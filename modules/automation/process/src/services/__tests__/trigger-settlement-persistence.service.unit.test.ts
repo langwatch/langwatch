@@ -4,7 +4,7 @@ import { Temporal, type Instant } from "@langwatch/time";
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
-import { monitorGateOver } from "../../__tests__/testing.ts";
+import { monitorGateOver, NOTHING_HELD } from "../../__tests__/testing.ts";
 import { TriggerSettlementPersistenceService } from "../../features/settlement/services/trigger-settlement-persistence.service.ts";
 import type { AutomationSettlementTraceRepository } from "../../repositories/automation-settlement-read.repository.ts";
 
@@ -71,6 +71,7 @@ function runtime(
     }),
     confirmation: { confirms: vi.fn().mockResolvedValue(overrides.confirms ?? true) } as never,
     persistActions: { dispatch } as never,
+    holds: NOTHING_HELD,
     monitorGate: monitorGateOver([]),
     clock: { now: () => Temporal.Instant.from("2026-01-01T00:00:00Z") } as never,
     observability: { recordOverflow: vi.fn(), capture } as never,

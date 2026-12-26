@@ -101,6 +101,35 @@ describe("OtlpSpanCostEnrichmentService", () => {
         });
       });
 
+      /** @scenario "A project's own cost rule on the last part of an ARN still matches" */
+      it("prices an application profile ARN by a rule written on its profile id", async () => {
+        const { port } = catalog([
+          cost({
+            model: "ACME profile",
+            regex: "^a1b2c3d4e5f6$",
+            inputCostPerToken: 0.000_001,
+            outputCostPerToken: 0.000_002,
+          }),
+        ]);
+        const service = OtlpSpanCostEnrichmentService.create({ modelCosts: port });
+        const target = span([
+          {
+            key: "gen_ai.request.model",
+            value: {
+              stringValue:
+                "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3d4e5f6",
+            },
+          },
+        ]);
+
+        await service.enrichSpan({ span: target, tenantId: "project-1" });
+
+        expect(rates(target)).toEqual({
+          "langwatch.model.inputCostPerToken": 0.000_001,
+          "langwatch.model.outputCostPerToken": 0.000_002,
+        });
+      });
+
       /** @scenario "A rule that leaves a cache rate unset stamps no cache rate" */
       it("omits a cache rate the rule does not define, rather than stamping zero", async () => {
         const { port } = catalog([

@@ -18,8 +18,10 @@ import {
 import { withQuotedNameHint } from "./commands/agents/quoted-name-hint.js";
 import { TRACE_SOURCES } from "./commands/dashboards/definitionInput";
 import type { QuestionDraft } from "./commands/instant-evals/questionFlags";
+import type { CreateModelProviderOptions } from "./commands/model-providers/create";
 import type { ListModelProvidersOptions } from "./commands/model-providers/list";
 import type { SetModelProviderOptions } from "./commands/model-providers/set";
+import type { TryModelOptions } from "./commands/models/models";
 import { parsePromptSpec } from "./types";
 import { parseDatasetVersionFlag } from "./utils/datasetVersionFlag";
 import { SOURCE_TYPE_BY_TOOL } from "./utils/governance/otel-env-block";
@@ -409,6 +411,7 @@ export function buildProgram({ bin }: { bin?: string } = {}): Command {
   registerAnalyticsReportCommands(program);
   registerDashboardCommands(program);
   registerModelProviderCommands(program);
+  registerModelsCommands(program);
   registerModelDefaultCommands(program);
   registerVirtualKeysCommands(program);
   registerGatewayBudgetsCommands(program);
@@ -1587,6 +1590,11 @@ function registerScenarioDocsCommands(program: Command): void {
     });
 }
 
+const EVALUATOR_SETTINGS_HELP =
+  'Settings of a built-in evaluator, as JSON, e.g. {"model":"openai/gpt-6-luna","prompt":"Did the agent help in {{conversation}}?"}. A prompt reads the query\'s AS names';
+const EVALUATOR_FAIL_ON_HELP =
+  "The answers of an LLM judge that count as a fail, comma-separated: true or false for langevals/llm_boolean, category names for langevals/llm_category";
+
 function registerEvaluatorCommands(program: Command): void {
   // Add evaluator command group
   const evaluatorCmd = program.command("evaluator").description("Manage evaluator definitions");
@@ -1686,8 +1694,10 @@ function registerEvaluatorCommands(program: Command): void {
       .description("Create a new evaluator: a built-in one (--type) or a custom code one (--code)")
       .option(
         "--type <evaluatorType>",
-        "Built-in evaluator type (e.g. langevals/llm_boolean; see `langwatch evaluator types`)",
+        "Built-in evaluator type (e.g. langevals/llm_boolean; see `langwatch evaluator types`). langwatch/query judges by a column of the online evaluation's own query, with no model",
       )
+      .option("--settings <json>", EVALUATOR_SETTINGS_HELP)
+      .option("--fail-on <answers>", EVALUATOR_FAIL_ON_HELP)
       .option(
         "--code <file>",
         "Python file for a custom code evaluator (a class Code with __call__)",
@@ -1698,7 +1708,16 @@ function registerEvaluatorCommands(program: Command): void {
         collectParam,
       )
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async (name: string, options: { type?: string; code?: string; input?: string[] }) => {
+    async (
+      name: string,
+      options: {
+        type?: string;
+        code?: string;
+        input?: string[];
+        settings?: string;
+        failOn?: string;
+      },
+    ) => {
       try {
         const { createEvaluatorCommand: impl } = await import("./commands/evaluators/create.js");
         return await impl(name, options);
@@ -1716,11 +1735,12 @@ function registerEvaluatorCommands(program: Command): void {
       .description("Update an evaluator by id or slug (find the id with `evaluator get <name>`)")
       .option("--name <name>", "New evaluator name")
       .option("--settings <json>", "Evaluator config settings as JSON")
+      .option("--fail-on <answers>", `${EVALUATOR_FAIL_ON_HELP}. none clears them`)
       .option("--commit-message <message>", "What changed, kept on the version this update creates")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
     async (
       idOrSlug: string,
-      options: { name?: string; settings?: string; commitMessage?: string },
+      options: { name?: string; settings?: string; failOn?: string; commitMessage?: string },
     ) => {
       try {
         const { updateEvaluatorCommand: impl } = await import("./commands/evaluators/update.js");
@@ -2505,6 +2525,45 @@ function registerDashboardCommands(program: Command): void {
   );
 }
 
+function registerModelsCommands(program: Command): void {
+  const modelsCmd = program
+    .command("models")
+    .description("LangWatch's own models: list them with prices, read your credits, try one");
+
+  emitsResult(
+    modelsCmd
+      .command("list")
+      .description("List the LangWatch models this key can call, with their prices")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async () => {
+      const { listModelsCommand: impl } = await import("./commands/models/models.js");
+      return impl();
+    },
+  );
+
+  emitsResult(
+    modelsCmd
+      .command("credits")
+      .description("Show the organization's credits, auto top-up and monthly limit")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async () => {
+      const { modelsCreditsCommand: impl } = await import("./commands/models/models.js");
+      return impl();
+    },
+  );
+
+  emitsResult(
+    modelsCmd
+      .command("try <model> <question>")
+      .description("Ask a LangWatch model one yes or no question (the PII model redacts the text)")
+      .option("--input <text>", "The text the question is about (default: the question itself)")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (model: string, question: string, options: TryModelOptions) => {
+      const { tryModelCommand: impl } = await import("./commands/models/models.js");
+      return impl(model, question, options);
+    },
+  );
+}
 function registerModelProviderCommands(program: Command): void {
   // Add model-provider command group
   const modelProviderCmd = program
@@ -2524,6 +2583,37 @@ function registerModelProviderCommands(program: Command): void {
       const { listModelProvidersCommand: impl } =
         await import("./commands/model-providers/list.js");
       return impl(options);
+    },
+  );
+
+  emitsResult(
+    modelProviderCmd
+      .command("create <provider>")
+      .description(
+        "Add a model provider next to any the organization already has (needs organization:manage)",
+      )
+      .requiredOption(
+        "--scope <scope>",
+        "Who can use it: organization, team or project (team and project need --scope-id)",
+      )
+      .option("--scope-id <id>", "The team or project id, with --scope team or --scope project")
+      .option("--name <name>", "Name that tells it apart (default: the provider's own name)")
+      .option("--enabled <boolean>", "Create it enabled (default) or disabled", (v) => v === "true")
+      .option(
+        "--custom-key <NAME=VALUE>",
+        "A credential field, repeatable (e.g. AWS_REGION_NAME=eu-central-1)",
+        (value: string, previous: string[] | undefined) => [...(previous ?? []), value],
+      )
+      .option(
+        "--custom-keys-from-env <names>",
+        "Comma-separated variable names whose values are read from the environment",
+      )
+      .option("--custom-keys-stdin", "Read KEY=value lines from standard input")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (provider: string, options: CreateModelProviderOptions) => {
+      const { createModelProviderCommand: impl } =
+        await import("./commands/model-providers/create.js");
+      return impl(provider, options);
     },
   );
 
@@ -4613,7 +4703,7 @@ function registerTriggerCommands(program: Command): void {
       )
       .option(
         "--action-params <json>",
-        'Delivery configuration for the chosen action, as JSON. ADD_TO_DATASET on a rows --query may leave out datasetMapping and set sampleRate (above 0, at most 1); ADD_LABEL takes {"label":"needs-review"}',
+        'Delivery configuration for the chosen action, as JSON. SEND_EMAIL takes {"members":["you@example.com"]}; ADD_TO_DATASET on a rows --query may leave out datasetMapping and set sampleRate (above 0, at most 1); ADD_LABEL takes {"label":"needs-review"}',
       )
       .option("--filters <json>", TRIGGER_FILTERS_HELP)
       .option(
@@ -4893,6 +4983,41 @@ function registerSecretCommands(program: Command): void {
   );
 }
 
+interface MonitorFlags {
+  checkType?: string;
+  executionMode?: string;
+  sample?: string;
+  evaluatorId?: string;
+  evaluatorLabel?: string;
+  level?: string;
+  query?: string;
+  queryFile?: string;
+  schedule?: string;
+  timezone?: string;
+  windowDays?: string;
+  quietMinutes?: string;
+  endsWhen?: string;
+  endedAttribute?: boolean;
+  dailyCap?: string;
+  parameters?: string;
+}
+
+const MONITOR_LEVEL_HELP =
+  "What one judged item is: trace (default), conversation (also accepted as thread) or batch, which runs on --schedule";
+const MONITOR_QUERY_HELP =
+  "One LangWatchQL statement choosing what to judge, with no LIMIT. Its AS names are the evaluator's {{variables}}. Trace: \"SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE Attributes['langwatch.origin'] IN ('', 'application')\". Conversation: \"SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation FROM conversations WHERE Origin IN ('', 'application')\". Run `langwatch monitor check-query --level batch` for a batch one";
+const MONITOR_SCHEDULE_HELP =
+  'When a batch runs, as a five-field cron, e.g. "0 9 * * 1". Only with --level batch';
+const MONITOR_QUIET_MINUTES_HELP =
+  "Minutes with no new trace after which a conversation counts as ended (default: 30)";
+const MONITOR_ENDS_WHEN_HELP =
+  "A condition over traces that ends a conversation, e.g. \"Attributes['metadata.status'] = 'resolved'\"";
+const MONITOR_ENDED_ATTRIBUTE_HELP =
+  "Do not end a conversation on the langwatch.conversation.ended span attribute";
+const MONITOR_DAILY_CAP_HELP = "The most to spend judging in a UTC day, in USD";
+const MONITOR_EVALUATOR_LABEL_HELP =
+  "Run the evaluator version this deploy label points at, e.g. production; latest runs the newest";
+
 function registerMonitorCommands(program: Command): void {
   // Add monitor (online evaluation) command group
   const monitorCmd = program
@@ -4924,11 +5049,10 @@ function registerMonitorCommands(program: Command): void {
   emitsResult(
     monitorCmd
       .command("create <name>")
-      .description("Create a new online evaluation monitor")
-      .requiredOption(
-        "--check-type <type>",
-        "Evaluator check type (e.g. ragas/toxicity, custom/my-eval)",
+      .description(
+        "Create an online evaluation: an evaluator judging live traffic. Without --query it takes the default one, application traffic only, when the evaluator can read it; else at trace level it judges every trace. The answer says what it judges",
       )
+      .option("--check-type <type>", "Evaluator check type; read from the evaluator when left out")
       .option(
         "--execution-mode <mode>",
         "Execution mode: ON_MESSAGE (default), AS_GUARDRAIL, MANUALLY",
@@ -4939,22 +5063,49 @@ function registerMonitorCommands(program: Command): void {
         "--evaluator-id <id>",
         "Saved evaluator to run (required; see `langwatch evaluator list`)",
       )
-      .option("--level <level>", "Evaluation level: trace (default) or thread")
+      .option("--evaluator-label <label>", MONITOR_EVALUATOR_LABEL_HELP)
+      .option("--level <level>", MONITOR_LEVEL_HELP)
+      .option("--query <sql>", MONITOR_QUERY_HELP)
+      .option("--query-file <path>", "Read the query from a file")
+      .option("--schedule <cron>", MONITOR_SCHEDULE_HELP)
+      .option("--timezone <zone>", "The schedule's IANA time zone (default: UTC)")
+      .option("--window-days <days>", "Days each batch looks back, 1 to 90")
+      .option("--quiet-minutes <minutes>", MONITOR_QUIET_MINUTES_HELP)
+      .option("--ends-when <condition>", MONITOR_ENDS_WHEN_HELP)
+      .option("--no-ended-attribute", MONITOR_ENDED_ATTRIBUTE_HELP)
+      .option("--daily-cap <usd>", MONITOR_DAILY_CAP_HELP)
       .option("--parameters <json>", "Evaluator settings as JSON")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async (
-      name: string,
-      options: {
-        checkType: string;
-        executionMode?: string;
-        sample?: string;
-        evaluatorId?: string;
-        level?: string;
-        parameters?: string;
-      },
-    ) => {
+    async (name: string, options: MonitorFlags) => {
       const { createMonitorCommand: impl } = await import("./commands/monitors/create.js");
       return impl(name, options);
+    },
+  );
+
+  emitsResult(
+    monitorCmd
+      .command("check-query")
+      .description(
+        "Check a query before saving it: whether it can run at the level, the variables it gives the evaluator and about how many traces it matched. Without --query it prints and checks the default one. Saves nothing",
+      )
+      .option("--query <sql>", MONITOR_QUERY_HELP)
+      .option("--query-file <path>", "Read the query from a file")
+      .option("--level <level>", MONITOR_LEVEL_HELP)
+      .option(
+        "--evaluator-id <id>",
+        "Also check that the query selects what this evaluator reads, and what judging costs",
+      )
+      .option("--sample <rate>", "Sampling rate the cost is counted at, 0.0-1.0 (default: 1.0)")
+      .option("--schedule <cron>", MONITOR_SCHEDULE_HELP)
+      .option("--timezone <zone>", "The schedule's IANA time zone (default: UTC)")
+      .option("--window-days <days>", "Days each batch looks back, 1 to 90")
+      .option("--quiet-minutes <minutes>", MONITOR_QUIET_MINUTES_HELP)
+      .option("--ends-when <condition>", MONITOR_ENDS_WHEN_HELP)
+      .option("--no-ended-attribute", MONITOR_ENDED_ATTRIBUTE_HELP)
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (options: MonitorFlags) => {
+      const { checkMonitorQueryCommand: impl } = await import("./commands/monitors/checkQuery.js");
+      return impl(options);
     },
   );
 
@@ -4966,18 +5117,25 @@ function registerMonitorCommands(program: Command): void {
       .option("--enabled <boolean>", "Enable or disable the monitor (true/false)")
       .option("--execution-mode <mode>", "Execution mode: ON_MESSAGE, AS_GUARDRAIL, MANUALLY")
       .option("--sample <rate>", "Sampling rate 0.0-1.0")
+      .option("--evaluator-id <id>", "Run another saved evaluator")
+      .option(
+        "--check-type <type>",
+        "Check type of the new evaluator; read from the evaluator when left out",
+      )
+      .option("--evaluator-label <label>", MONITOR_EVALUATOR_LABEL_HELP)
+      .option("--level <level>", MONITOR_LEVEL_HELP)
+      .option("--query <sql>", MONITOR_QUERY_HELP)
+      .option("--query-file <path>", "Read the query from a file")
+      .option("--schedule <cron>", MONITOR_SCHEDULE_HELP)
+      .option("--timezone <zone>", "The schedule's IANA time zone")
+      .option("--window-days <days>", "Days each batch looks back, 1 to 90")
+      .option("--quiet-minutes <minutes>", `${MONITOR_QUIET_MINUTES_HELP}; none removes it`)
+      .option("--ends-when <condition>", MONITOR_ENDS_WHEN_HELP)
+      .option("--no-ended-attribute", MONITOR_ENDED_ATTRIBUTE_HELP)
+      .option("--daily-cap <usd>", `${MONITOR_DAILY_CAP_HELP}; none removes it`)
       .option("--parameters <json>", "Updated evaluator settings as JSON")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async (
-      id: string,
-      options: {
-        name?: string;
-        enabled?: string;
-        executionMode?: string;
-        sample?: string;
-        parameters?: string;
-      },
-    ) => {
+    async (id: string, options: MonitorFlags & { name?: string; enabled?: string }) => {
       const { updateMonitorCommand: impl } = await import("./commands/monitors/update.js");
       return impl(id, options);
     },

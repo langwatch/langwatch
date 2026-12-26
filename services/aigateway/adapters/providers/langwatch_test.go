@@ -345,3 +345,30 @@ func TestLangWatchDoesNotFollowRedirects(t *testing.T) {
 		t.Fatalf("resp = %+v, err = %v: want the redirect relayed as it came", resp, err)
 	}
 }
+
+// A far gateway reports the tokens written to the prompt cache next to those
+// read from it, and they are priced apart.
+func TestLangWatchUsage_CacheWrites(t *testing.T) {
+	const (
+		chat      = `{"prompt_tokens":12000,"completion_tokens":5,"total_tokens":12005,"prompt_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000}}`
+		responses = `{"input_tokens":12000,"output_tokens":5,"input_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000}}`
+	)
+	want := domain.Usage{PromptTokens: 12000, CompletionTokens: 5, TotalTokens: 12005, CacheReadTokens: 4000, CacheCreationTokens: 7000}
+	streamed := func(frame string) domain.Usage {
+		usage, ok := parseLangWatchStreamUsage([]byte("data: " + frame + "\n\n"))
+		if !ok {
+			t.Errorf("no usage read from %s", frame)
+		}
+		return usage
+	}
+	for name, got := range map[string]domain.Usage{
+		"answer in the chat dialect":            langWatchUsage([]byte(`{"usage":`+chat+`}`), 200),
+		"answer in the Responses dialect":       langWatchUsage([]byte(`{"usage":`+responses+`}`), 200),
+		"last chunk of a chat stream":           streamed(`{"choices":[],"usage":` + chat + `}`),
+		"completed event of a Responses stream": streamed(`{"type":"response.completed","response":{"usage":` + responses + `}}`),
+	} {
+		if got != want {
+			t.Errorf("%s: usage = %+v, want %+v", name, got, want)
+		}
+	}
+}

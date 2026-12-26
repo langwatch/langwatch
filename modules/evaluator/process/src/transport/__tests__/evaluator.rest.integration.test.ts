@@ -14,6 +14,7 @@ import {
 import type { RestResolvedProjectCredential } from "@langwatch/authorization";
 import {
   AVAILABLE_EVALUATORS,
+  QUERY_EVALUATOR_TYPE,
   type Evaluator,
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
@@ -125,6 +126,13 @@ const request = (hono: MountedFamily, path: string, init?: RequestInit) =>
 const post = (hono: MountedFamily, body: unknown) =>
   request(hono, "/api/evaluators", {
     method: "POST",
+    headers: jsonHeaders,
+    body: JSON.stringify(body),
+  });
+
+const put = (hono: MountedFamily, body: unknown) =>
+  request(hono, "/api/evaluators/evaluator_1", {
+    method: "PUT",
     headers: jsonHeaders,
     body: JSON.stringify(body),
   });
@@ -349,7 +357,9 @@ describe("the evaluators REST family", () => {
 
       expect(reason?.code).toBe("schema_failure");
       expect(reason?.meta.field).toBe("config.evaluatorType");
-      expect(reason?.meta.expected).toEqual(Object.keys(AVAILABLE_EVALUATORS).toSorted());
+      expect(reason?.meta.expected).toEqual(
+        [...Object.keys(AVAILABLE_EVALUATORS), QUERY_EVALUATOR_TYPE].toSorted(),
+      );
       expect(reason?.meta.received).toBe("ragas/answer_relevancy");
     });
 
@@ -575,6 +585,181 @@ describe("the evaluators REST family", () => {
       expect(response.status).toBe(422);
       await expect(response.json()).resolves.toMatchObject({ meta: { fields: ["workflowId"] } });
       expect(mocks.createWithResolvedDefaults).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when a write says which answers of a judge fail", () => {
+    const judge = {
+      name: "Tone",
+      config: {
+        evaluatorType: "langevals/llm_category",
+        settings: { categories: [{ name: "polite" }, { name: "rude" }] },
+      },
+      failOn: ["rude"],
+      decisionAsks: {
+        questions: [{ id: "refund", kind: "boolean", instructions: "Did they ask for a refund?" }],
+      },
+    };
+
+    /** @scenario "The REST create saves the answers that fail a judge" */
+    it("hands the failing answers and the extra questions to the application", async () => {
+      const { hono, mocks } = buildApi();
+
+      const response = await post(hono, judge);
+
+      expect(response.status).toBe(200);
+      expect(mocks.createWithResolvedDefaults).toHaveBeenCalledWith({
+        projectId: "project-1",
+        type: "evaluator",
+        caller: KEY_CALLER,
+        ...judge,
+      });
+    });
+
+    /** @scenario "The REST update changes the answers that fail a judge" */
+    it("saves them, clears them on null and leaves them alone when absent", async () => {
+      const { hono, mocks } = buildApi();
+      const put = (body: unknown) =>
+        request(hono, "/api/evaluators/evaluator_1", {
+          method: "PUT",
+          headers: jsonHeaders,
+          body: JSON.stringify(body),
+        });
+
+      const answered = [
+        await put({ failOn: ["false"] }),
+        await put({ failOn: null }),
+        await put({ name: "Renamed" }),
+      ];
+
+      expect(answered.map((response) => response.status)).toEqual([200, 200, 200]);
+      expect(mocks.update).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ failOn: ["false"] }),
+      );
+      expect(mocks.update).toHaveBeenNthCalledWith(2, expect.objectContaining({ failOn: null }));
+      expect(mocks.update).toHaveBeenNthCalledWith(
+        3,
+        expect.not.objectContaining({ failOn: expect.anything() }),
+      );
+    });
+
+    /** @scenario "The REST API refuses an empty list of failing answers" */
+    it("answers 422 on failOn for an empty list, on a create and on an update", async () => {
+      const { hono, mocks } = buildApi();
+
+      for (const response of [
+        await post(hono, { ...judge, failOn: [] }),
+        await put(hono, { failOn: [] }),
+      ]) {
+        expect(response.status).toBe(422);
+        await expect(response.json()).resolves.toMatchObject({
+          code: "validation_error",
+          meta: { fields: ["failOn"] },
+        });
+      }
+      expect(mocks.createWithResolvedDefaults).not.toHaveBeenCalled();
+      expect(mocks.update).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The REST read shows the answers that fail a judge" */
+    it("answers the saved failing answers, and null where there are none", async () => {
+      const engine = { kind: "llm_judge" as const, resultType: "category" as const };
+      const read = async (row: typeof enriched) => {
+        const { hono } = buildApi({ findByIdOrSlugWithFields: vi.fn(async () => row) });
+        const response = await request(hono, "/api/evaluators/evaluator_1");
+        return (await response.json()) as { failOn: unknown; engine?: unknown };
+      };
+
+      const saved = await read({ ...enriched, engine: { ...engine, failOn: ["rude"] } });
+      const none = await read({ ...enriched, engine });
+
+      expect(saved.failOn).toEqual(["rude"]);
+      expect(saved).not.toHaveProperty("engine");
+      expect(none.failOn).toBeNull();
+    });
+
+    /** @scenario "The REST read shows a decision model's extra questions and reason codes" */
+    it("answers the saved questions as decisionAsks, and null where there are none", async () => {
+      const read = async (row: typeof enriched) => {
+        const { hono } = buildApi({ findByIdOrSlugWithFields: vi.fn(async () => row) });
+        const response = await request(hono, "/api/evaluators/evaluator_1");
+        return (await response.json()) as { decisionAsks: unknown };
+      };
+      const engine = {
+        kind: "decision" as const,
+        resultType: "pass_fail" as const,
+        ...judge.decisionAsks,
+      };
+
+      const saved = await read({ ...enriched, engine } as typeof enriched);
+      const none = await read(enriched);
+
+      expect(saved.decisionAsks).toEqual(judge.decisionAsks);
+      expect(none.decisionAsks).toBeNull();
+    });
+  });
+
+  describe("when a create names a deterministic evaluator", () => {
+    /** @scenario "The REST create makes a deterministic evaluator" */
+    it("hands the column it reads to the application", async () => {
+      const { hono, mocks } = buildApi();
+      const config = {
+        evaluatorType: "langwatch/query",
+        settings: { resultType: "matched", column: "is_long", failOnMatch: true },
+      };
+
+      const response = await post(hono, { name: "Long answers", config });
+
+      expect(response.status).toBe(200);
+      expect(mocks.createWithResolvedDefaults).toHaveBeenCalledWith(
+        expect.objectContaining({ type: "evaluator", config }),
+      );
+    });
+
+    /** @scenario "The REST create refuses a deterministic setting it does not know" */
+    it("answers 422 on config.settings and creates nothing", async () => {
+      const { hono, mocks } = buildApi();
+
+      const response = await post(hono, {
+        name: "Long answers",
+        config: { evaluatorType: "langwatch/query", settings: { colum: "is_long" } },
+      });
+
+      expect(response.status).toBe(422);
+      await expect(response.json()).resolves.toMatchObject({
+        code: "validation_error",
+        meta: { fields: ["config.settings"] },
+      });
+      expect(mocks.createWithResolvedDefaults).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The REST update refuses a deterministic setting it does not know" */
+    it("answers the create's 422 on an update, and saves a valid one", async () => {
+      const stored = {
+        ...evaluator,
+        config: {
+          evaluatorType: "langwatch/query",
+          settings: { resultType: "matched", column: "is_long" },
+        },
+      };
+      const { hono, mocks } = buildApi({ findById: vi.fn(async () => stored) });
+
+      const refused = await put(hono, { config: { settings: { colum: "is_long" } } });
+      expect(refused.status).toBe(422);
+      await expect(refused.json()).resolves.toMatchObject({
+        code: "validation_error",
+        meta: { fields: ["config.settings"] },
+      });
+      expect(mocks.update).not.toHaveBeenCalled();
+
+      const settings = { resultType: "matched", column: "is_short", failOnMatch: true };
+      expect((await put(hono, { config: { settings } })).status).toBe(200);
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { config: { evaluatorType: "langwatch/query", settings } },
+        }),
+      );
     });
   });
 

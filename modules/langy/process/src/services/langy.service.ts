@@ -18,6 +18,7 @@ import {
   type LangyTurnOutcomeCounts,
   type LangyUsageCount,
 } from "@langwatch/langy-contract";
+import type { Instant } from "@langwatch/time";
 
 import type { LangyConversationCommands } from "../eventing/langy-conversation.commands.ts";
 import {
@@ -143,6 +144,10 @@ export class LangyService {
     return this.conversations.getPage(input);
   }
 
+  findRunConversationIds(input: { projectId: string; since: Instant }): Promise<string[]> {
+    return this.conversations.findRunConversationIds(input);
+  }
+
   findRecentTeamConversationIds(input: { projectId: string; limit: number }): Promise<string[]> {
     return this.conversations.findRecentTeamConversationIds(input);
   }
@@ -166,11 +171,11 @@ export class LangyService {
     return this.conversations.findTurn(input);
   }
 
-  /** Writes one line into the transcript without starting a turn (ADR-129). */
-  recordUserMessage(
-    input: Parameters<LangyConversationService["recordUserMessage"]>[0],
-  ): ReturnType<LangyConversationService["recordUserMessage"]> {
-    return this.conversations.recordUserMessage(input);
+  /** Writes one system notice into the transcript without starting a turn (ADR-129). */
+  recordSystemNotice(
+    input: Parameters<LangyConversationService["recordSystemNotice"]>[0],
+  ): ReturnType<LangyConversationService["recordSystemNotice"]> {
+    return this.conversations.recordSystemNotice(input);
   }
 
   /** Every card the developer's machine raised in one conversation (ADR-129). */

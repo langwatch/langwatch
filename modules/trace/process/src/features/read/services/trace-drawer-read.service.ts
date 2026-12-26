@@ -3,6 +3,7 @@ import {
   narrowAuthorization,
   ownProjectIdReadBy,
 } from "@langwatch/authorization";
+import { createLogger } from "@langwatch/observability";
 import {
   traceSummaryReadSchema,
   traceWithholdingOf,
@@ -22,13 +23,16 @@ import {
   type AgentCallGraph,
 } from "@langwatch/trace-contract";
 
+import { MAX_DERIVATION_SPANS } from "../../../repositories/span-storage.repository.ts";
 import { buildAgentCallGraph, visibleResourcesOf } from "../../../rules/agent-call-graph.rules.ts";
+import { hiddenCategoryAudience } from "../../../rules/trace-attribute-redaction.rules.ts";
 import {
   deriveTraceDropPrivacy,
   mapLegacySpanSummaryToTreeNode,
   mapSpanDetailsByOwner,
+  mapSpansToDetailDtos,
   mapTraceSummaryToHeader,
-  redactV2Content,
+  redactTraceHeader,
   type TraceReadMapperMembers,
 } from "../../../rules/trace-read-mappers.rules.ts";
 import { gateHeaderCost, resourceInfoOf } from "../../../rules/trace-view-gates.rules.ts";
@@ -78,6 +82,7 @@ type OpenedTrace = Readonly<{ authorization: Authorization; protections: Protect
  */
 export class TraceDrawerReadService {
   readonly #owners: TraceOwnerProtectionsService;
+  readonly #logger = createLogger("langwatch:traces:drawer-read");
 
   private constructor(private readonly deps: TraceDrawerReadDependencies) {
     this.#owners = TraceOwnerProtectionsService.create(deps);
@@ -107,16 +112,26 @@ export class TraceDrawerReadService {
     );
     const rawHeader = mapTraceSummaryToHeader(summary);
     // Privacy follows the member the trace was found in (ADR-177 decision 9).
+    const authorization = narrowAuthorization({
+      authorization: input.authorization,
+      projectId: summary.tenantId,
+    });
     const memberProtections = await reads.resolveViewerProtections({
       projectId: input.projectId,
       userId: input.viewerUserId,
-      authorization: narrowAuthorization({
-        authorization: input.authorization,
-        projectId: summary.tenantId,
-      }),
+      authorization,
     });
     const header = gateHeaderCost({
-      header: redactV2Content(rawHeader, memberProtections, mappers.contentPrivacy),
+      header: redactTraceHeader({
+        header: rawHeader,
+        shownSteps: await this.#stepsShownBeside({
+          header: rawHeader,
+          authorization,
+          protections: memberProtections,
+        }),
+        protections: memberProtections,
+        contentPrivacy: mappers.contentPrivacy,
+      }),
       protections: memberProtections,
     });
     return {
@@ -130,6 +145,50 @@ export class TraceDrawerReadService {
         canSeeCosts: memberProtections.canSeeCosts === true,
       })),
     };
+  }
+
+  /**
+   * The trace's own spans as this viewer reads them, to check the header's text against. Read only
+   * for a viewer who cannot see tool calls; none when the read fails or may be cut short. A coding
+   * agent's text is joined from its log records before the protections run, as the step list does.
+   */
+  async #stepsShownBeside({
+    header,
+    authorization,
+    protections,
+  }: OpenedTrace & { header: TraceHeader }): Promise<SpanDetail[]> {
+    const { reads, mappers } = this.deps;
+    const mayShowText =
+      (protections.canSeeCapturedInput === true && header.input != null) ||
+      (protections.canSeeCapturedOutput === true && header.output != null);
+    if (!mayShowText || !hiddenCategoryAudience({ protections, category: "tools" }).hidden) {
+      return [];
+    }
+    try {
+      const spans = await reads.readSpans({
+        authorization,
+        traceId: header.traceId,
+        occurredAtMs: header.timestamp,
+        visibilityCutoffMs: protections.visibilityCutoffMs,
+        limit: MAX_DERIVATION_SPANS,
+      });
+      if (spans.length >= MAX_DERIVATION_SPANS) return [];
+      const joinedSpans = await reads.enrichSpansFromCodingAgentLogs({
+        projectId: ownProjectIdReadBy(authorization),
+        traceId: header.traceId,
+        spans: spans.filter((span) => !span.ownerProjectId),
+        occurredAtMs: header.timestamp,
+      });
+
+      return mapSpansToDetailDtos({ spans: joinedSpans, protections, ports: mappers });
+    } catch (error) {
+      this.#logger.warn(
+        { error, traceId: header.traceId },
+        "span read failed; the trace's input and output stay hidden",
+      );
+
+      return [];
+    }
   }
 
   async spansPage(

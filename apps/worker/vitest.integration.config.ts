@@ -1,4 +1,8 @@
+import { withdrawWorkerCountOverride } from "@langwatch/test-harness/integration-file-concurrency";
 import { defineConfig } from "vitest/config";
+
+// The live suites share one Redis queue: two at once take each other's jobs.
+withdrawWorkerCountOverride(process.env);
 
 /**
  * This application's integration lane: every `*.integration.test.ts` under

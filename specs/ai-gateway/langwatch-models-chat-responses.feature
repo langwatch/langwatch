@@ -29,7 +29,7 @@ Feature: LangWatch models answer an OpenAI client in its own JSON schema
   @unit
   Scenario: Instant on chat honours the project's routed Instant flag
     When a chat completion on "langwatch/instant-preview" reaches the models door
-    Then the completion is asked with the project's routed Instant flag, read as System One reads it
+    Then the completion is asked with the project's routed Instant flag and every-call flag, read as System One reads them
     And a call on Evals or Judge never reads the flag
 
   @unit

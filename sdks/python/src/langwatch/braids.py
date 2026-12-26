@@ -21,6 +21,7 @@ from typing import Literal
 from opentelemetry import baggage, trace
 from opentelemetry.context import Context, attach, detach, get_current
 from opentelemetry.sdk.trace import ReadableSpan, Span, SpanProcessor
+from opentelemetry.trace import format_trace_id
 
 BRAID_SIGNATURE_KEY = "langwatch.signature"
 """The baggage entry, and the span attribute, the signature travels as."""
@@ -140,7 +141,7 @@ def sign_baggage(
             "sign_baggage needs a context holding a valid span: the signature covers its trace id",
         )
     signature = compute_braid_signature(
-        signing_key, format(span_context.trace_id, "032x"), entries
+        signing_key, format_trace_id(span_context.trace_id), entries
     )
     for key, value in entries.items():
         ctx = baggage.set_baggage(key, value, ctx)

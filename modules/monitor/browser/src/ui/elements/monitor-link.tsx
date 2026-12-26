@@ -12,7 +12,8 @@ const Anchor = chakra("a");
 
 export type MonitorLinkProps = AnchorHTMLAttributes<HTMLAnchorElement> & {
   href: string;
-  children: ReactNode;
+  /** None when it is a card's opener, named by its aria-label. */
+  children?: ReactNode;
 };
 
 export function MonitorLink({ href, children, onClick, ...props }: MonitorLinkProps) {
@@ -29,6 +30,8 @@ export function MonitorLink({ href, children, onClick, ...props }: MonitorLinkPr
         const isModifiedClick = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
         if (isModifiedClick) return;
         if (event.button !== 0) return;
+        // Another scheme, such as mailto, is not a page of ours to navigate to.
+        if (/^[a-z][a-z+.-]*:/i.test(href)) return;
         event.preventDefault();
         host.navigate(href);
       }}
