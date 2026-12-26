@@ -246,7 +246,11 @@ export class GatewayGuardrailEvaluationService {
         };
       }
       logger.warn(
-        { guardrailId: guardrail.id, projectId, error: redactedErrorOf(error) },
+        {
+          guardrailId: guardrail.id,
+          projectId,
+          error: withholdWhere({ error, holds: holdsKeyText }),
+        },
         "guardrail evaluator could not be read",
       );
       return {
