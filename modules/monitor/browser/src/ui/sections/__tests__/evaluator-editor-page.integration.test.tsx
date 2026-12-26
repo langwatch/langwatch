@@ -1446,21 +1446,18 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
   });
 
   /** @scenario "The evaluator page asks the price when it cannot read the gateway guardrails" */
-  it("asks the price when the gateway guardrails could not be read", async () => {
-    store.guardrailsError = new Error("offline");
+  it.each([
+    { why: "could not be read", error: new Error("offline") },
+    {
+      why: "may not be seen",
+      error: Object.assign(new Error("no"), { data: { httpStatus: 403 } }),
+    },
+  ])("asks the price when the gateway guardrails $why", async ({ error }) => {
+    store.guardrailsError = error;
     await savePii();
 
     await screen.findByTestId("pii-price-dialog");
     expect(store.writes).toEqual([]);
-  });
-
-  /** @scenario "The evaluator page asks no price where no evaluation starts PII detection" */
-  it("asks no price when the member may not see the gateway guardrails", async () => {
-    store.guardrailsError = Object.assign(new Error("no"), { data: { httpStatus: 403 } });
-    await savePii();
-
-    await waitFor(() => expect(written("evaluators.update")).toHaveLength(1));
-    expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
   });
 
   /** @scenario "The evaluator page asks no price where no evaluation starts PII detection" */

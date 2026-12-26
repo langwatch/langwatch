@@ -185,10 +185,30 @@ describe("given the previous drawer saves PII detection", () => {
     ])("writes nothing while the label's version is $read", async ({ read, readsAgain }) => {
       labelledAt(PII);
       state.versionsRead = read;
-      await saveStoredAs({ enabled: true, checkType: PII, evaluatorLabel: "production" });
+      state.mockMonitor = Object.assign(state.mockMonitor, {
+        enabled: true,
+        checkType: EXACT_MATCH,
+        evaluatorLabel: "production",
+      });
+      render(<OnlineEvaluationDrawer open monitorId="monitor-1" />, { wrapper: Wrapper });
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(await screen.findByRole("combobox", { name: "Deploy label" }));
+      await user.click(await screen.findByRole("option", { name: /latest/i }));
+      await user.click(screen.getByTestId("online-evaluation-save"));
 
       expect(mockUpdateMutate).not.toHaveBeenCalled();
       expect(readVersionsAgain).toHaveBeenCalledTimes(readsAgain);
+      const error = screen.queryByText("Couldn't read the evaluator's versions. Try again.");
+      expect(error === null).toBe(read === "reading");
+    });
+
+    /** @scenario "The previous drawer saves a rename while the versions cannot be read" */
+    it.each(["reading", "failed"] as const)("saves a rename while they are %s", async (read) => {
+      state.versionsRead = read;
+      await saveStoredAs({ enabled: true, checkType: PII, evaluatorLabel: "production" });
+
+      expect(screen.queryByTestId("pii-price-question")).toBeNull();
+      expect(mockUpdateMutate).toHaveBeenCalledExactlyOnceWith(SAVED);
     });
 
     /** @scenario "The previous drawer asks the price by the version the deploy label points at" */

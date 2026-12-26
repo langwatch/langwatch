@@ -256,7 +256,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
     saved: savedAsItRuns({
       saved: monitorQuery.data,
       selectedEvaluator,
-      versionAt: labelOptions.versionAt,
+      labelOptions,
     }),
   });
 
@@ -396,9 +396,11 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
   // Compute field groups for the dropdown
   const fieldGroups = useMemo(() => getFieldOptionsByCategory(), []);
 
-  const held = heldSaveOf({
+  const hold = useSaveHold({
     isSaving: createMutation.isPending || updateMutation.isPending,
-    labels: [evaluatorLabel, monitorQuery.data?.evaluatorLabel],
+    saved: monitorQuery.data,
+    selectedEvaluator,
+    evaluatorLabel,
     labelOptions,
   });
   const configureRef = useRef<HTMLButtonElement>(null);
@@ -410,7 +412,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
   });
 
   const handleSave = useCallback(() => {
-    if (held) return held.press();
+    if (hold.isHeld()) return;
     const sent = saveMonitor({
       monitorId,
       projectId: project?.id,
@@ -424,14 +426,14 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
         level,
         threadIdleTimeout,
         evaluatorLabel,
-        labelledVersion: labelOptions.versionAt(evaluatorLabel),
+        labelledVersion: hold.keptVersion ?? labelOptions.versionAt(evaluatorLabel),
       },
       create: (payload) => piiPrice.ask(payload, createMutation.mutate),
       update: (payload) => piiPrice.ask(payload, updateMutation.mutate),
     });
     if (!sent) rejectSave();
   }, [
-    held,
+    hold,
     rejectSave,
     selectedEvaluator,
     project?.id,
@@ -462,7 +464,7 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
       title={monitorId ? "Edit Online Evaluation" : "New Online Evaluation"}
       footer={onlineEvaluationFooter({
         monitorId,
-        isLoading: held?.isLoading ?? false,
+        isLoading: hold.isLoading,
         onCancel: handleClose,
         onSave: handleSave,
       })}
@@ -564,6 +566,8 @@ export function OnlineEvaluationDrawer(props: OnlineEvaluationDrawerProps) {
             <HorizontalFormControl
               label="Deploy label"
               helper="Which version of the evaluator this online evaluation runs"
+              invalid={!!hold.labelError}
+              error={hold.labelError}
             >
               <DeployLabelSelect
                 value={evaluatorLabel}
@@ -840,37 +844,83 @@ function checkTypeOf({
   });
 }
 
-/** Why Save writes nothing yet: it is saving, or what a deploy label points at is not known. */
-function heldSaveOf({
+/** Holds Save while it is saving, or while what a changed deploy label points at is not known. */
+function useSaveHold({
   isSaving,
-  labels,
+  saved,
+  selectedEvaluator,
+  evaluatorLabel,
   labelOptions: { isUnread, isReading, readAgain },
 }: {
   isSaving: boolean;
-  labels: readonly (string | null | undefined)[];
+  saved: SavedCheck | undefined;
+  selectedEvaluator: WireEvaluatorWithFields | null;
+  evaluatorLabel: string | undefined;
   labelOptions: ReturnType<typeof useEvaluatorLabelOptions>;
-}): { isLoading: boolean; press: () => void } | undefined {
-  const isLabelUnread = isUnread && labels.some(Boolean);
-  if (isSaving || (isLabelUnread && isReading)) return { isLoading: true, press: () => undefined };
-  return isLabelUnread ? { isLoading: false, press: readAgain } : undefined;
+}) {
+  const [isPressed, setIsPressed] = useState(false);
+  const keptVersion = keptVersionOf({ saved, selectedEvaluator, evaluatorLabel, isUnread });
+  const isLabelUnread =
+    isUnread && !keptVersion && [evaluatorLabel, saved?.evaluatorLabel].some(Boolean);
+  const isLoading = isSaving || (isLabelUnread && isReading);
+  const isFailed = isLabelUnread && !isLoading;
+  return {
+    keptVersion,
+    isLoading,
+    labelError:
+      isPressed && isFailed ? "Couldn't read the evaluator's versions. Try again." : undefined,
+    /** Whether a press of Save writes nothing; versions that could not be read are read again. */
+    isHeld: () => {
+      setIsPressed(true);
+      if (isFailed) readAgain();
+      return isLoading || isFailed;
+    },
+  };
 }
 
-/** The saved evaluation with the check type its own deploy label runs. */
-function savedAsItRuns<
-  Saved extends {
-    checkType: string;
-    evaluatorId?: string | null | undefined;
-    evaluatorLabel?: string | null | undefined;
-  },
->({
+/**
+ * What the saved evaluation runs, while the versions are not known and the edit leaves its
+ * evaluator and label alone: such an edit switches nothing on, so it need not wait for them.
+ */
+function keptVersionOf({
   saved,
   selectedEvaluator,
-  versionAt,
+  evaluatorLabel,
+  isUnread,
+}: {
+  saved: SavedCheck | undefined;
+  selectedEvaluator: WireEvaluatorWithFields | null;
+  evaluatorLabel: string | undefined;
+  isUnread: boolean;
+}): LabelledEvaluatorVersion | undefined {
+  if (!isUnread || !saved?.evaluatorLabel || !selectedEvaluator) return undefined;
+  if (saved.evaluatorId !== selectedEvaluator.id) return undefined;
+  if (saved.evaluatorLabel !== evaluatorLabel) return undefined;
+  const { checkType, parameters } = saved;
+  return {
+    type: selectedEvaluator.type,
+    config: { evaluatorType: checkType, settings: parameters ?? {} },
+  };
+}
+
+type SavedCheck = {
+  checkType: string;
+  evaluatorId?: string | null | undefined;
+  evaluatorLabel?: string | null | undefined;
+  parameters?: unknown;
+};
+
+/** The saved evaluation with the check type its own deploy label runs. */
+function savedAsItRuns<Saved extends SavedCheck>({
+  saved,
+  selectedEvaluator,
+  labelOptions: { isUnread, versionAt },
 }: {
   saved: Saved | undefined;
   selectedEvaluator: WireEvaluatorWithFields | null;
-  versionAt: (label: string | null | undefined) => LabelledEvaluatorVersion | undefined;
+  labelOptions: Pick<ReturnType<typeof useEvaluatorLabelOptions>, "isUnread" | "versionAt">;
 }): Saved | undefined {
+  if (saved?.evaluatorLabel && isUnread) return saved;
   if (!saved || !selectedEvaluator || saved.evaluatorId !== selectedEvaluator.id) return saved;
   const labelledVersion = versionAt(saved.evaluatorLabel);
   // Its latest version may have left PII detection; one that became it was never asked about here.

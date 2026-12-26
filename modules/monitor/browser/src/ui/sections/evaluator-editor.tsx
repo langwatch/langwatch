@@ -172,7 +172,7 @@ function SaveVersion({
 }) {
   const host = useMonitorHost();
   const piiPrice = usePiiPriceConfirm();
-  if (!isAsked || !form.isJudgeChanged || !versions.isRead || !gateway.isRead) return null;
+  if (!isAsked || !form.isJudgeChanged || !versions.isRead) return null;
 
   const onSave = (input: SaveEvaluatorInput) => {
     const isPii = form.judge.engine === "pii";
@@ -186,14 +186,12 @@ function SaveVersion({
       labels: versions.labels,
     };
     const starting = startsPiiIn({ ...version, monitors });
-    const guarding = startsPiiIn({ ...version, monitors: gateway.guardrails });
-    const mayGuard = gateway.isFailed && isPii && !wasPii;
     const save = async ({ confirmsPiiPrice }: PiiPriceAnswer) => {
       if (!(await form.save(input))) return;
       onClose();
       onPriceAnswer(confirmsPiiPrice ? starting : []);
     };
-    const asksPrice = starting.length > 0 || guarding.length > 0 || mayGuard;
+    const asksPrice = starting.length > 0 || gateway.mayStartPii(version);
     piiPrice.ask({ isPii: asksPrice, run: (answer) => void save(answer) });
   };
 
@@ -371,7 +369,7 @@ export function EvaluatorEditor({
             <SaveButton
               form={form}
               isEdit={saved !== undefined}
-              isWaiting={isVersionOpen && !(versions.isRead && gateway.isRead)}
+              isWaiting={isVersionOpen && !versions.isRead}
               onSave={onSave}
             />
           </HStack>

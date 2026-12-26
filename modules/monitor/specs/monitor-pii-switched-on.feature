@@ -257,7 +257,20 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given the previous drawer and an evaluator whose label points at another version than its latest
     When the member saves with that label
     Then the price is asked when the label's version is PII detection, and only then
-    And while the label's version is being read the save waits, and one that could not be read is read again
+    And while the label's version is being read the save waits
+    And one that could not be read says so and is read again
+
+  @integration
+  Scenario: The previous drawer saves a rename while the versions cannot be read
+    Given the previous drawer, an evaluation at a label and versions that could not be read
+    When the member saves it with its evaluator and label as they were
+    Then it is saved without a question about the price
+
+  @integration
+  Scenario: The editor counts the gateway guardrails that name the evaluator
+    Given an evaluation that is paused, and a gateway guardrail that names its evaluator itself
+    When the member changes the judge to PII detection and saves the version
+    Then the price is asked before anything is written, and the save carries no yes for the evaluation
 
   @integration
   Scenario: The previous drawer goes by what runs, not by an old check type
@@ -307,7 +320,7 @@ Feature: PII detection runs only once someone switches it on with its price know
 
   @integration
   Scenario: The evaluator page asks the price when it cannot read the gateway guardrails
-    Given an evaluator, and gateway guardrails that could not be read
+    Given an evaluator, and gateway guardrails that could not be read or that the member may not see
     When a member saves the first version of it that detects PII
     Then the price is asked before anything is written
 

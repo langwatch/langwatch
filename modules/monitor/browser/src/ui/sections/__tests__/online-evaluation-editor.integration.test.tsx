@@ -156,6 +156,8 @@ const store = vi.hoisted(() => ({
     | { kind: "loading" }
     | { kind: "fail"; code?: string }
     | { kind: "found"; monitor: unknown },
+  /** The project's gateway guardrails. */
+  guardrails: [] as unknown[],
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   estimated: [] as unknown[],
   /** How each estimate was sent: a long draft asks to go in a request's body. */
@@ -403,6 +405,12 @@ async function readListAgain(_input: unknown, filters: unknown): Promise<void> {
   store.listReads.push({ filters });
   if (store.listReadFails) throw new Error("offline");
 }
+
+vi.mock("@langwatch/gateway-client", () => ({
+  gatewayClient: {
+    gatewayGuardrails: { list: { useQuery: () => ({ data: store.guardrails }) } },
+  },
+}));
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const invalidate = { invalidate: () => Promise.resolve() };
@@ -739,6 +747,7 @@ beforeEach(() => {
   store.providers = [{ provider: "openai", enabled: true }];
   store.saved = { kind: "none" };
   store.versions = { versions: [], labels: [], availableLabels: [] };
+  store.guardrails = [];
   store.estimated = [];
   store.estimateContexts = [];
   store.estimate = undefined;
@@ -4284,6 +4293,36 @@ describe("given PII detection", () => {
 
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
     expect(wrote("monitors.update")[0]).toMatchObject({ confirmsPiiPrice: true });
+  });
+
+  const savePausedAsPii = async ({ guardrailEvaluatorId }: { guardrailEvaluatorId: string }) => {
+    store.saved = { kind: "found", monitor: savedMonitor({ enabled: false }) };
+    store.guardrails = [
+      { id: "gr_1", evaluatorId: guardrailEvaluatorId, evaluatorLabel: null, usesMonitor: false },
+    ];
+    renderEdit();
+    await pickEngine("pii");
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+  };
+
+  /** @scenario "The editor counts the gateway guardrails that name the evaluator" */
+  it("asks the price of a paused evaluation when a guardrail names its evaluator", async () => {
+    await savePausedAsPii({ guardrailEvaluatorId: "evaluator_saved" });
+    await screen.findByTestId("pii-price-dialog");
+    expect(store.writes).toEqual([]);
+    await user().click(screen.getByTestId("pii-switch-on"));
+
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).not.toHaveProperty("confirmsPiiPrice");
+  });
+
+  /** @scenario "The editor counts the gateway guardrails that name the evaluator" */
+  it("asks no price of a paused evaluation when the guardrail names another", async () => {
+    await savePausedAsPii({ guardrailEvaluatorId: "evaluator_other" });
+
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
   });
 
   /** @scenario "A deployment with no PII model says so and Save is refused" */
