@@ -4,14 +4,19 @@ import {
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
   INSTANT_EVAL_JUDGE_JOBS,
   INSTANT_EVAL_JUDGE_MODES,
+  GUARDRAIL_ROUTE,
   type InstantEvalJudgeRouteRequest,
+  type InstantEvalQuestion,
   instantEvalJudgeRoutePricingSchema,
   instantEvalTextBudget,
 } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it } from "vitest";
 
 import {
+  choiceOf,
   gatedRouteTable,
+  rating,
+  SYNTHETIC_KINDS,
   syntheticRouteTable,
   yesNo,
 } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
@@ -708,6 +713,59 @@ describe("a gated entry's plan", () => {
       "backend gate-a: no price in the route pricing",
       "backend gate-a: no jev key or channel on this install",
     ]);
+  });
+});
+
+describe("a guardrail check's plan", () => {
+  const withKinds = syntheticRouteTable({ kinds: SYNTHETIC_KINDS });
+  const planOf = (on: typeof withKinds, question: InstantEvalQuestion) =>
+    instantEvalJudgeRoutePlanOf({
+      route: GUARDRAIL_ROUTE,
+      text: "x",
+      questions: [question],
+      table: on,
+      kind: question.kind,
+    });
+
+  /** @scenario "A routed guardrail asks one backend and never escalates" */
+  it.each([
+    ["yes or no", UPSET],
+    ["score", rating("s", "how polite")],
+    ["category", choiceOf("c", "which topic", ["a", "b"])],
+  ])("asks a %s slot's primary alone, with its fallbacks", (_, question) => {
+    const guarded = planOf(withKinds, question);
+    expect(guarded.primary).toBe("decision-a");
+    expect(guarded.escalateTo).toBeUndefined();
+    expect(guarded.pairWith).toBeUndefined();
+    expect(guarded.fallbacks["decision-a"]).toEqual(["decision-b"]);
+  });
+
+  /** @scenario "A routed guardrail asks one backend and never escalates" */
+  it("asks the table's guardrail backend, and no gate, where it names one", () => {
+    const guarded = planOf({ ...gatedRouteTable(), guardrail: { backend: "llm-a" } }, UPSET);
+    expect(guarded.primary).toBe("llm-a");
+    expect(guarded.gate).toBeUndefined();
+    expect(guarded.escalateTo).toBeUndefined();
+  });
+
+  /** @scenario "A table's guardrail backend is checked at start" */
+  it("asks a price for a guardrail backend no slot reaches", () => {
+    const base = gatedRouteTable({
+      backends: { quick: { kind: "openai_responses", model: "quick-model" } },
+    });
+    const pricing = {
+      version: "t",
+      backends: Object.fromEntries(
+        ["gate-a", "decision-a", "llm-a", "llm-b"].map((name) => [
+          name,
+          { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 0 },
+        ]),
+      ),
+    };
+    expect(routeMessagesOf({ table: base, pricing })).toEqual([]);
+    expect(
+      routeMessagesOf({ table: { ...base, guardrail: { backend: "quick" } }, pricing }),
+    ).toEqual(["backend quick: no price in the route pricing"]);
   });
 });
 

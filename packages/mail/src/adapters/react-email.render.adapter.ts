@@ -13,6 +13,10 @@ import {
   renderMonitorAutoPausedEmail,
 } from "../templates/monitor-auto-paused-email.tsx";
 import {
+  type MonitorQueryRefusedEmailProps,
+  renderMonitorQueryRefusedEmail,
+} from "../templates/monitor-query-refused-email.tsx";
+import {
   type PlatformOperatorChangeEmailProps,
   renderPlatformOperatorChangeEmail,
 } from "../templates/platform-operator-change-email.tsx";
@@ -70,6 +74,12 @@ export class ReactEmailMailRenderer extends MailRender {
     input: MonitorAutoPausedEmailProps,
   ): Promise<{ subject: string; html: string }> {
     return renderMonitorAutoPausedEmail(input);
+  }
+
+  renderMonitorQueryRefused(
+    input: MonitorQueryRefusedEmailProps,
+  ): Promise<{ subject: string; html: string }> {
+    return renderMonitorQueryRefusedEmail(input);
   }
 
   renderTraceErasureCompleted(

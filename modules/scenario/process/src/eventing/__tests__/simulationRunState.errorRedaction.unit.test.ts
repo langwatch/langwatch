@@ -96,6 +96,20 @@ describe("simulationRunStateFoldProjection error redaction", () => {
     expect(state.Evaluations[1]!.details).toBe("token count: 1234, all fine");
   });
 
+  /** @scenario "A scenario run files an evaluator's failure under the cause it was set" */
+  it("shows a code evaluator's own message when its cause was set, and stores no cause", () => {
+    const details = "ValueError: order 401 has no items";
+    const errored = { ...judgeError, details, reason: "evaluator_error" };
+    const event = { ...evaluated, data: { ...evaluated.data, evaluations: [errored] } };
+
+    const state = foldProjection.apply(
+      foldProjection.apply(foldProjection.init(), finished),
+      event,
+    );
+
+    expect(state.Evaluations).toEqual([{ ...judgeError, details }]);
+  });
+
   /** @scenario "A scenario run's judge error is stored with its hint and no key text" */
   it("keeps a judged run's reasoning as the judge wrote it", () => {
     const reasoning = "token count: 1234, max_token: 1024. Secret sauce: tomato.";

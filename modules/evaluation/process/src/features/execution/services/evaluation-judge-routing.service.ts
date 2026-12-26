@@ -7,10 +7,11 @@
 import type { FeatureFlagApi, FeatureFlagKey } from "@langwatch/feature-flag-contract";
 import {
   INSTANT_EVALS_HOSTED_DISABLED_FLAG,
+  INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG,
   INSTANT_EVALS_ROUTED_FLAG,
 } from "@langwatch/instant-eval-judge-contract";
 
-import type { EvaluationJudgeRouting } from "./evaluation-judging.service.ts";
+import type { EvaluationJudgeRouting } from "./evaluation-judge-route.service.ts";
 
 export class EvaluationJudgeRoutingService implements EvaluationJudgeRouting {
   static create(deps: { flags: Pick<FeatureFlagApi, "isEnabled"> }): EvaluationJudgeRoutingService {
@@ -25,11 +26,20 @@ export class EvaluationJudgeRoutingService implements EvaluationJudgeRouting {
   }): Promise<boolean> =>
     this.isOrganizationFlagged({ flagKey: "release_instant_evals_judge_router", ...input });
 
-  readonly isInstantRouted = (input: {
+  readonly isInstantRouted = ({
+    projectId,
+    organizationId,
+    isEveryCall,
+  }: {
     projectId: string;
     organizationId: string | undefined;
+    isEveryCall?: true;
   }): Promise<boolean> =>
-    this.isOrganizationFlagged({ flagKey: INSTANT_EVALS_ROUTED_FLAG, ...input });
+    this.isOrganizationFlagged({
+      flagKey: isEveryCall ? INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG : INSTANT_EVALS_ROUTED_FLAG,
+      projectId,
+      organizationId,
+    });
 
   readonly isHostedOff = (input: {
     projectId: string;

@@ -12,8 +12,20 @@ import {
   decodeScenarioError,
   ScenarioInfraErrorCode,
 } from "@langwatch/scenario-contract";
+import type * as TestHarness from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const captured = vi.hoisted(() => ({
+  lines: [] as { level: number; msg?: string; [field: string]: unknown }[],
+}));
+
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const harness = await vi.importActual<typeof TestHarness>("@langwatch/test-harness");
+  const { logger, lines } = harness.createTestLogger();
+  captured.lines = lines;
+  return { ...(await importOriginal<object>()), createLogger: () => logger };
+});
 
 import { ScenarioFailureHandlerService } from "../services/scenario-failure-handler.service.ts";
 
@@ -283,6 +295,19 @@ describe("ScenarioFailureHandlerService", () => {
           }),
         }),
       );
+    });
+  });
+
+  describe("when the run's error quotes the conversation", () => {
+    /** @scenario "A scenario child that exits with an error is logged without what it printed" */
+    it("records the error on the run and logs its length", async () => {
+      const error = "Child process exited with code 1: said zq7marka";
+
+      await handler.finishUnsuccessfulRun({ ...baseParams, error });
+
+      expect(JSON.stringify(emittedFailureResults())).toContain("zq7marka");
+      expect(JSON.stringify(captured.lines)).not.toContain("zq7marka");
+      expect(captured.lines).toContainEqual(expect.objectContaining({ errorLength: error.length }));
     });
   });
 

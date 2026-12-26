@@ -7,6 +7,7 @@ import {
   datasetActionParamsSchema,
   labelActionParamsSchema,
   type TriggerEvaluationRow,
+  type TriggerMatchPlan,
 } from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";
 
@@ -47,6 +48,24 @@ function labelTrigger(actionParams: Record<string, unknown>) {
     query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
     matchPlan: failingResultsPlan("monitor_1"),
   });
+}
+
+/** The label a score with no pass or fail takes off a trigger on these conditions. */
+function scoreLabelOn(conditions: TriggerMatchPlan["evaluationRow"]) {
+  const plan = failingResultsPlan("monitor_1");
+  const trigger = settlementTrigger("ADD_LABEL", {
+    actionParams: { label: "needs-review" },
+    query: "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Score IS NOT NULL",
+    matchPlan: {
+      ...plan,
+      evaluationRow: [
+        { column: "EvaluatorId", operator: "equals", value: "monitor_1" },
+        ...conditions,
+      ],
+    },
+  });
+  return (score: number | null) =>
+    deriveLabelRemovedOnPass({ trigger, queryFlagOn: true, row: row({ passed: null, score }) });
 }
 
 describe("the trigger sample rate", () => {
@@ -121,6 +140,34 @@ describe("deriveLabelRemovedOnPass", () => {
     });
 
     expect(label).toBe("needs-review");
+  });
+
+  /** @scenario "A score over the line takes off a label added under it" */
+  it("names the label for a score over the trigger's line, never for one under it", () => {
+    const removedOn = scoreLabelOn([{ column: "Score", operator: "less", value: 3 }]);
+
+    expect(removedOn(4)).toBe("needs-review");
+    expect(removedOn(2)).toBeUndefined();
+    expect(removedOn(null)).toBeUndefined();
+  });
+
+  /** @scenario "Only a score that is not under the line counts as a pass" */
+  it("keeps a label added over a line, whatever the later score", () => {
+    const removedOn = scoreLabelOn([{ column: "Score", operator: "greater", value: 8 }]);
+
+    expect(removedOn(2)).toBeUndefined();
+    expect(removedOn(9)).toBeUndefined();
+  });
+
+  /** @scenario "Only a score that is not under the line counts as a pass" */
+  it("keeps the label on a score under the line that misses another condition", () => {
+    const removedOn = scoreLabelOn([
+      { column: "Score", operator: "lessOrEquals", value: 3 },
+      { column: "Label", operator: "equals", value: "unsafe" },
+    ]);
+
+    expect(removedOn(3)).toBeUndefined();
+    expect(removedOn(4)).toBe("needs-review");
   });
 
   /** @scenario "A trigger with removal turned off keeps the label" */

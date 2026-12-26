@@ -89,6 +89,13 @@ describe("given the nurturing module installed on a worker", () => {
         customerIoBaseUrl: void 0,
         posthogKey: void 0,
         posthogHost: void 0,
+        emailVerifiedSync: {
+          enabled: false,
+          scope: "list",
+          userIds: [],
+          maxPerRun: 500,
+          laterRunsBeforeAlarm: 4,
+        },
       },
       repositorySelection: { tier: "memory", members: {} },
       role: "worker",

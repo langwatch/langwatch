@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-18
 
-**Status:** Proposed
+**Status:** Proposed. [ADR-275](275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md) replaces parts of decisions 6 and 7: an item skipped with `budget_exceeded` counts as capped like `daily_cap_reached`, an evaluation can be recorded as stopped more than once a day, and its stopped mark is cleared once a run has budget again.
 
 **Builds on:** [ADR-235](235-online-evaluation-query.md) (the query, the level and the schedule),
 [ADR-241](241-online-evaluation-daily-cap.md) (the daily cap),
@@ -28,9 +28,12 @@ level, customer copy says traces or conversations, never "runs".
 ## Decision
 
 1. **The window.** A window is the time from the schedule's previous cron slot to the slot that
-   just passed, in the schedule's time zone. The editor offers every hour, every day (00:00) and
-   every week (Monday 00:00), written as cron. `windowDays`, when a writer still sends it, sets the
-   window's length back from the slot instead. Analytics passes take a `timeWindow`, which binds the
+   just passed, in the schedule's time zone. The editor offers every hour, every day and every
+   week, written as cron. A new batch starts at the hour (and weekday) it was set up, so batches
+   do not all run at midnight; the member can move both. `windowDays`, which the editor offers too,
+   sets the window's length back from the slot instead. A window longer than the time between
+   slots overlaps the next one, so an item is judged in each; the editor says so next to the
+   estimate, which counts each item once. Analytics passes take a `timeWindow`, which binds the
    period parameters exactly as a dashboard binds them; the runtime never rewrites the statement.
 2. **The statement.** At batch level the statement reads `FROM traces` (one item per trace) or
    `FROM conversations` (one item per conversation, keyed by its latest trace), must output
@@ -83,12 +86,12 @@ level, customer copy says traces or conversations, never "runs".
    after a released window counts once. A run skipped with reason code `daily_cap_reached` counts
    as capped, any other skip as skipped, before or after the judge call; only a run that ended
    with an error counts as failed. "120 of 312 judged" is that judged count over matched. A lost
-   write elsewhere cannot change the counts: they are the results. The Redis tally each settled
-   item still adds to (kept 90 days, one script per item, retried when refused) is read only for a
-   window none of whose runs carries the window: runs written before the column, or a target that
-   lacks it while an upgrade rolls. A window whose runs have not landed yet reads 0 until the fold
-   writes them, seconds behind. Once the tally also expired, 90 days after the window started, the
-   window reads its sent items as judged. `BatchPeriodEnd` stays out of the LangWatchQL
+   write elsewhere cannot change the counts: they are the results. A window none of whose runs
+   carries it reads 0: its runs have not landed yet, seconds behind, or were written before the
+   column. Runs follow the project's retention and the window row does not, so a window that sent
+   items, finished at least 7 days ago (the shortest retention) and has no run left reads
+   "312 of 312 sent, results no longer kept" instead of 0 judged. A window whose worker stopped is stored as `crashed` and shown as failed with "Took
+   longer than an hour"; only a crashed window may run again (ADR-266). `BatchPeriodEnd` stays out of the LangWatchQL
    `evaluations` view, like the judge token columns.
 8. **The judged run.** A batch item is judged with the variables it carries, never sampled (a batch
    judges what it matched; the cap bounds what it spends), never queued for the micro-batch, and

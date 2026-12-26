@@ -428,6 +428,22 @@ describe("ops.upgrade.listTenants", () => {
       );
     });
 
+    /** @scenario "A listing of held tenants leaves out the settled ones" */
+    it("answers only the held tenant when asked for held ones", async () => {
+      const { operator, repositories } = mount();
+      const row = { migrationName: "ops:steady", status: "migrated", report: null } as const;
+      await repositories.tenantStepState.upsertRecord({ ...row, tenantId: "org_settled" });
+      await repositories.tenantStepState.upsertRecord({
+        ...row,
+        tenantId: "org_held",
+        heldReason: "proof",
+      });
+
+      const { items } = await operator.listTenants({ state: "migrated", heldOnly: true });
+
+      expect(items.map((item) => item.tenantId)).toEqual(["org_held"]);
+    });
+
     /** @scenario "A non-operator asking for the tenant list is refused by the door" */
     it("refuses a user without ops:view", async () => {
       const { outsider } = await seeded();

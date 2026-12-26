@@ -8,9 +8,9 @@ import {
   type EvaluationResult,
   type EvaluationResultError,
   type EvaluationResultSkipped,
-} from "./evaluators.generated.ts";
+} from "./evaluators.catalogue.ts";
 
-/** Main's `traces.getSampleTraces` check: a generated catalogue evaluator or a custom one. */
+/** Main's `traces.getSampleTraces` check: a catalogue evaluator or a custom one. */
 const preconditionMatchInputSchemaDefinition = z.object({
   evaluatorType: evaluatorsSchema.keyof().or(z.string().startsWith("custom/")),
   // The preview refuses what a run would hold, so it never shows a trace the run skips.

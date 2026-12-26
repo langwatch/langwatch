@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { EvaluatorAttachment } from "../../evaluator-attachments.ts";
 import { runEvaluatorDefinitionOf } from "../../features/run/scenario-run-evaluators.ts";
+import { recordEvaluationsCommandDataSchema } from "../../features/simulation/simulation.commands.ts";
 import { ScenarioNotFoundError, SimulationRunNotFoundError } from "../../scenario.errors.ts";
 import { MAX_STORED_INPUT_LENGTH } from "../constants.ts";
 import {
@@ -178,6 +179,26 @@ describe("runScenarioEvaluations", () => {
       await expect(
         runScenarioEvaluations({ deps, payload, isFinalAttempt: false }),
       ).resolves.toEqual(expect.any(Array));
+    });
+  });
+
+  describe("given a code evaluator that raised an error naming order 401", () => {
+    /** @scenario "A scenario run files an evaluator's failure under the cause it was set" */
+    it("records it and reports it on the trace with the cause it was set", async () => {
+      const details = "ValueError: order 401 has no items";
+      const errored = { status: "error" as const, error_type: "EvaluatorError", traceback: [] };
+      const deps = makeDeps();
+      deps.runEvaluation = vi.fn(async () => ({ ...errored, details, reason: "evaluator_error" }));
+
+      await runScenarioEvaluations({ deps, payload, isFinalAttempt: false });
+
+      const command = recordEvaluationsCommandDataSchema.parse(recorded(deps));
+      expect(command.evaluations).toEqual([
+        expect.objectContaining({ status: "error", details, reason: "evaluator_error" }),
+      ]);
+      expect(deps.reportEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ error: details, reason: "evaluator_error" }),
+      );
     });
   });
 

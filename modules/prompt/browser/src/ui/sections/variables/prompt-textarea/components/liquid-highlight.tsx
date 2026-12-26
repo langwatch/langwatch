@@ -16,6 +16,19 @@ function emphasis({ color, borderless }: { color: string; borderless: boolean })
   };
 }
 
+/**
+ * A variable reads as a light badge with a thin border. Background, radius and box-shadow leave
+ * the text metrics alone, so the caret still lines up with the textarea beneath.
+ */
+function badge(palette: "blue" | "red") {
+  return {
+    color: `var(--chakra-colors-${palette}-fg)`,
+    background: `var(--chakra-colors-${palette}-subtle)`,
+    boxShadow: `0 0 0 1px var(--chakra-colors-${palette}-muted)`,
+    borderRadius: "4px",
+  };
+}
+
 /** The name before any filter pipe or property access. */
 function variableNameOf(token: LiquidToken): string {
   const inner = token.value.slice(2, -2).trim();
@@ -37,9 +50,9 @@ function tokenNode({
   if (token.type === "variable") {
     const name = variableNameOf(token);
     const isInvalid = name ? !isKnownVariable(name) : true;
-    const color = isInvalid ? "var(--chakra-colors-red-fg)" : "var(--chakra-colors-blue-fg)";
+    const palette = isInvalid ? "red" : "blue";
     return (
-      <span key={`var-${index}`} style={emphasis({ color, borderless })}>
+      <span key={`var-${index}`} style={badge(palette)}>
         {token.value}
       </span>
     );

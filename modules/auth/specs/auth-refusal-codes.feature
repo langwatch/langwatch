@@ -64,3 +64,21 @@ Feature: Auth refusals reach the browser under registered codes
     Given the password reset request endpoint refuses an address it cannot read
     When the refusal leaves better-auth
     Then the answer is better-auth's own, not the handled-error envelope
+
+  @unit
+  Scenario: A value the store cannot hold is refused as invalid on an auth endpoint
+    Given an auth request whose text holds a character the database refuses
+    When better-auth's read or write of it fails
+    Then the refusal is the handled error "validation_error" with status 422
+
+  @unit
+  Scenario: A value the store cannot hold on a sign-in callback still lands on the error screen
+    Given a sign-in callback whose text holds a character the database refuses
+    When better-auth's read of it fails
+    Then better-auth's own server error stands, which the door sends to the sign-in error screen
+
+  @unit
+  Scenario: A profile update whose name is not text is refused as a bad request
+    Given a signed-in person
+    When they update their profile with a name or image that is not text
+    Then it is refused with status 400 and the code "VALIDATION_ERROR"

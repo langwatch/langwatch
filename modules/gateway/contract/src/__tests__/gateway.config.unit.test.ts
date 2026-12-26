@@ -28,7 +28,15 @@ describe("gateway server configuration", () => {
         allowedProxyHosts: [],
         configSealingPublicKey: undefined,
         internalStrict: false,
+        modelsOrgRpm: 600,
       });
+    });
+  });
+
+  describe("given a deployment sets the LangWatch models request limit", () => {
+    it("reads it as a number, and 0 as the limit turned off", () => {
+      expect(read({ LW_GATEWAY_MODELS_ORG_RPM: "120" })).toMatchObject({ modelsOrgRpm: 120 });
+      expect(read({ LW_GATEWAY_MODELS_ORG_RPM: "0" })).toMatchObject({ modelsOrgRpm: 0 });
     });
   });
 

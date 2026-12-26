@@ -62,4 +62,20 @@ describe("given the application renders its error toaster", () => {
       );
     });
   });
+
+  describe("when the refusal says the account is being reviewed", () => {
+    /** @scenario "A held person can email support from the message" */
+    it("links the support address to a new email", async () => {
+      BrowserUiFeedback.create().failed({
+        error: { data: { error: { code: "account_under_review", httpStatus: 403 } } },
+        fallbackTitle: "Couldn't create the key",
+      });
+
+      const link = await screen.findByRole("link", { name: "support@langwatch.ai" });
+      expect(link.getAttribute("href")).toBe("mailto:support@langwatch.ai");
+      expect(link.parentElement?.textContent).toBe(
+        "Your account is being reviewed. This usually doesn't take long. Questions? Email support@langwatch.ai.",
+      );
+    });
+  });
 });

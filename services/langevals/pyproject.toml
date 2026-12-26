@@ -170,6 +170,7 @@ constraint-dependencies = [
   "multidict>=6.9.1", # multidict advisory covering 6.7.0-6.9.0
   "langgraph-sdk>=0.4.6", # langgraph-sdk advisories covering <=0.4.3 and 0.4.0-0.4.5 (#3301)
   "langgraph>=1.2.14", # LangGraph SDK v3 streaming identifiers advisory (#3302)
+  "langgraph-checkpoint>=4.4.1", # GHSA-p437-qqcj-92cc covering 4.0.1-4.4.0
   "joserfc>=1.7.7", # joserfc advisories covering <1.7.5 (high) and <1.7.6, then JWE recipients and compact JWS size (#3364, #3365)
   "filelock>=4.4.2", # filelock lock-file advisories covering <=4.2.0 (#3303, #3304), then GHSA-57mj-2m8m-5rrq, GHSA-fc9f-wpf7-548x and GHSA-wr33-425q-xc9r covering <=4.4.1
   # pydantic-ai-slim advisories covering <2.53.0 (#2770-#2772, #2774, #2775). Nothing
@@ -182,6 +183,8 @@ constraint-dependencies = [
   "websockets>=17.4", # GHSA-6m5v-9gmr-5665 covering <17.4
   "pydantic>=2.14.2", # CVE-2026-133424, CVE-2026-133426, CVE-2026-133428 and CVE-2026-133429, fixed in 2.14.0 and 2.14.2
   "pyyaml>=6.0.5", # CVE-2026-142207 covering <=6.0.4
+  "transformers>=5.25.0", # CVE-2026-145808 covering <5.25.0
+  "pyarrow<26", # pyarrow 26 needs numpy 2; the lock is on numpy 1.26
 ]
 
 [tool.uv.workspace]
