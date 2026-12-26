@@ -22,7 +22,8 @@ class PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1:
     Attributes:
         kind (Literal['score']):
         instructions (str):
-        range_ (PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1Range):
+        range_ (PostApiMonitorsEstimateBodyEngineExtraQuestionsItemType1Range): The lowest and highest score: 2 to 10
+            whole levels, such as 1 to 5.
         id (str | Unset):
     """
 

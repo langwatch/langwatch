@@ -22,7 +22,8 @@ class GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemTyp
     Attributes:
         kind (Literal['score']):
         instructions (str):
-        range_ (GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1Range):
+        range_ (GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1Range): The lowest and
+            highest score: 2 to 10 whole levels, such as 1 to 5.
         id (str | Unset):
     """
 

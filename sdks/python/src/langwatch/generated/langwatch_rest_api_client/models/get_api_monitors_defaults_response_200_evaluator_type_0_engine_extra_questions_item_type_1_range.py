@@ -10,7 +10,8 @@ T = TypeVar("T", bound="GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExt
 
 @_attrs_define
 class GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemType1Range:
-    """
+    """The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+
     Attributes:
         min_ (int):
         max_ (int):
