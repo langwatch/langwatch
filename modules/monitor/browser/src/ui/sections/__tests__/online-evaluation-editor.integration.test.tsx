@@ -1364,6 +1364,12 @@ describe("given a priced model", () => {
 
   /** @scenario "The cost strip prices no Decision model nobody picked" */
   it("shows no cost and no price while no Decision model is chosen", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: [{ traceId: "trace_1", variables: { input: "question" } }],
+      hasMore: true,
+      cutToDays: null,
+    };
     store.estimate = estimateOf({
       pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
     });

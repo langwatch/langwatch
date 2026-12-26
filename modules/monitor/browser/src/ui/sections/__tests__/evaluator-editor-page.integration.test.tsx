@@ -469,7 +469,7 @@ describe("given a new evaluator", () => {
       countedAt: "2026-12-13T00:00:00Z",
       isCached: false,
     };
-    renderNew();
+    renderPage({}, [...GRANTS, "analytics:view"]);
     await user().click(await screen.findByTestId("engine-decision"));
     const model = await screen.findByRole("combobox", { name: "Model" });
     await waitFor(
