@@ -166,6 +166,7 @@ Reusable framework decisions live with their packages:
 | [281](./281-language-detection-runs-in-nlpgo.md)                                      | Language detection runs in nlpgo, on a small copy of lingua-go                                                             | Proposed                  |
 | [282](./282-a-guardrail-passes-only-what-its-evaluator-judged.md)                     | A guardrail passes only what its evaluator judged, within 30 seconds                                                       | Proposed                  |
 | [285](./285-a-gateway-guardrail-names-its-evaluator-and-label.md)                     | A gateway guardrail names its evaluator, label and variables; only fast engines run                                        | Accepted                  |
+| [287](./287-exact-checks-run-on-the-code-engine.md)                                   | Exact checks run on the code engine                                                                                        | Proposed                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

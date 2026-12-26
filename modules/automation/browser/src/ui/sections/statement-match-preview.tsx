@@ -197,21 +197,25 @@ export function StatementMatchPreview({
     },
     isEnabled: isMessage && isSettled(state),
   });
-  if (state.kind === "idle") return null;
+  // A value alert watches one number, so it has no single traces to list.
+  const hasTraces = !(state.kind === "unavailable" && state.reason === "value");
+  if (state.kind === "idle" || (!hasTraces && !isMessage)) return null;
 
   const slug = host.project()?.slug ?? "";
   return (
     <SimpleGrid
-      columns={{ base: 1, lg: isMessage ? 2 : 1 }}
+      columns={{ base: 1, lg: isMessage && hasTraces ? 2 : 1 }}
       gap={6}
       data-testid="statement-match-preview"
     >
-      <Titled title="What it matches">
-        <MatchedTraces
-          state={state}
-          traceHref={(traceId) => `/${slug}/traces/${encodeURIComponent(traceId)}`}
-        />
-      </Titled>
+      {hasTraces && (
+        <Titled title="What it matches">
+          <MatchedTraces
+            state={state}
+            traceHref={(traceId) => `/${slug}/traces/${encodeURIComponent(traceId)}`}
+          />
+        </Titled>
+      )}
       {isMessage && (
         <Titled title="What it sends">
           <MessagePreview

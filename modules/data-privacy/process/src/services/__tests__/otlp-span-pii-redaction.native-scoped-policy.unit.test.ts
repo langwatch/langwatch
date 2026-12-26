@@ -408,6 +408,59 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
     });
   });
 
+  describe("given the strict PII level and a text over 250,000 characters", () => {
+    const filler = "the agent wrote a summary. ".repeat(12_000);
+
+    /** @scenario A long Strict text gets the native pass before the analysis service */
+    it("sends the analysis service the text with its identifiers masked", async () => {
+      const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => [...texts]);
+      const service = OtlpSpanPiiRedactionService.create({
+        transport: transportFor(batchSpy),
+        isLangevalsConfigured: async () => true,
+        isProduction: false,
+        nativePolicyEnforced: true,
+        piiRedactionMaxAttributeLength: 400_000,
+        dataPrivacy: resolverFor(mkPolicy({ piiLevel: "strict" })),
+      });
+      const span = spanWith({ input: `${filler}write to jane@example.com` });
+
+      await service.redactSpan({
+        span,
+        resource: null,
+        piiRedactionLevel: "ESSENTIAL",
+        tenantId: TENANT,
+      });
+
+      expect(batchSpy).toHaveBeenCalled();
+      expect(JSON.stringify(batchSpy.mock.calls)).not.toContain("jane@example.com");
+      expect(attr(span, "input")).toBe(`${filler}write to [EMAIL_ADDRESS]`);
+    });
+
+    /** @scenario A long Strict text gets the native pass before the analysis service */
+    it("masks its identifiers when the analysis service is unavailable", async () => {
+      const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => texts.map(() => "[REDACTED]"));
+      const service = OtlpSpanPiiRedactionService.create({
+        transport: transportFor(batchSpy),
+        isLangevalsConfigured: async () => false,
+        isProduction: false,
+        nativePolicyEnforced: true,
+        piiRedactionMaxAttributeLength: 250_000,
+        dataPrivacy: resolverFor(mkPolicy({ piiLevel: "strict" })),
+      });
+      const span = spanWith({ input: `${filler}write to jane@example.com` });
+
+      await service.redactSpan({
+        span,
+        resource: null,
+        piiRedactionLevel: "ESSENTIAL",
+        tenantId: TENANT,
+      });
+
+      expect(attr(span, "input")).toBe(`${filler}write to [EMAIL_ADDRESS]`);
+      expect(batchSpy).not.toHaveBeenCalled();
+    });
+  });
+
   describe("given PII redaction disabled", () => {
     /** @scenario Disabling PII keeps personal data */
     it("keeps an email address while secrets stay scrubbed", async () => {

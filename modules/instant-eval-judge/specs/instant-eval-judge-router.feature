@@ -260,8 +260,46 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   Scenario: An unsure score or category answer escalates to the LLM leg
     Given a plan that escalates when an answer's sureness is below the threshold
     When a score is widely spread or has no distribution, or a category's top two options are close
-    Then the LLM answers with a score in the range or one offered label, taken as sure
+    Then the LLM answers with a score in the range or one offered label, compared with nothing and not asked how sure it is
     And when the LLM answers nothing readable the decision model's verdict is kept, flagged
+
+  @unit
+  Scenario: An unsure LLM primary escalates on how sure it says it is
+    Given a plan whose primary is an LLM and which escalates below a sureness threshold
+    When a yes-or-no, score or category question is judged
+    Then the same single call asks, after the reasoning and the answer, how likely the answer is right from 0 to 100
+    And its sureness is that number's distance above 50 over 50, so 50 or less is 0 and 100 is 1
+    And an answer under the threshold is judged by the escalation on the full text, with both calls billed
+    And an answer at or over the threshold is kept and the escalation is not called
+
+  @unit
+  Scenario: An LLM primary that does not say how sure it is escalates
+    Given a plan whose primary is an LLM and which escalates below a sureness threshold
+    When the number is missing, out of range or not a number
+    Then the answer has a sureness of 0 and escalates, with no error and no dropped answer
+    And when the escalation fails too, the primary's answer is kept, flagged
+
+  @unit
+  Scenario: Only an LLM answer the router compares is asked how sure it is
+    Given routes where an LLM answers alone, as the escalation, behind a gate or on a guardrail
+    When the call is judged
+    Then the LLM's prompt and tool are the ones sent without the sureness field, and its answer stands
+    And an LLM that answers for a decision primary that is down is asked, only for the kinds that escalate
+    And a send's worst case counts the longer prompt only where the number is asked
+
+  @unit
+  Scenario: How sure an LLM says it is never reaches a verdict
+    Given an LLM primary that says it is 70 percent sure and is kept
+    When the verdict is read
+    Then yes or no is still a probability of one or zero, a score its number and a category its label
+    And the stated number is in no field of the verdict
+
+  @unit
+  Scenario: A route table takes an LLM primary with an escalation and a threshold
+    Given a route table whose entry has an LLM primary, an escalation and a threshold
+    When the judge starts
+    Then the table is accepted and the entry routes
+    And a pair with an LLM backend is still refused
 
   @unit
   Scenario: Questions of several kinds in one call are routed per kind and merged in order

@@ -115,7 +115,7 @@ Things the sandbox enforces, in the order people trip on them:
 - **Entry point**: `class Code` with `__call__` (no constructor arguments).
 - **`secrets` is injected** into the module globals. It is _not_ the Python stdlib `secrets` module. Do **not** `import secrets`; that would shadow the injected namespace. `os.environ` is _not_ populated in the sandbox.
 - **Return every declared output key**, or the run fails with `missing_output`.
-- **Available packages**: `requests`, `httpx`, `pydantic`, `langwatch`.
+- **Available packages**: `requests`, `httpx`, `pydantic`, `sqlglot`, `markdown`, `jsonschema`, `langwatch`.
 - **Budget**: the token fetch _plus_ your API call must finish inside the runner's wall-clock limit (60s by default). Keep explicit timeouts on both requests.
 - **Failure behavior**: `raise_for_status()` puts the URL and status code in the error, never the request body, so a rejected credential fails with a clear error and does not expose the secret.
 
@@ -39990,7 +39990,7 @@ LangWatch provides a library of ready-to-use evaluators:
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
-The evaluator picker in the platform has two more entries. **Custom (Code)** runs a Python function you write in a sandbox with `requests`, `httpx`, `pydantic` and the LangWatch SDK available, with a 10 minute limit per call by default. **Custom (from Workflow)** runs one of your workflows as the evaluator.
+The evaluator picker in the platform has two more entries. **Custom (Code)** runs a Python function you write in a sandbox with `requests`, `httpx`, `pydantic`, `sqlglot`, `markdown`, `jsonschema` and the LangWatch SDK available, with a 10 minute limit per call by default. **Custom (from Workflow)** runs one of your workflows as the evaluator.
 
 ## Quick Examples
 
@@ -43433,7 +43433,7 @@ Put them under `data` when a variable has the name of one of the call's own fiel
 
 ### Conversations
 
-An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission. A `conversation` you send yourself is used first.
+An evaluator that reads `{{conversation}}` can be given a thread instead. LangWatch reads the turns stored for that thread. The API key needs the `traces:view` permission, and must be allowed to see all the content of the thread. A `conversation` you send yourself is used first.
 
 <Warning>
   `thread_id` (`threadId` in TypeScript) needs LangWatch 3.38.0 or later with the new online
@@ -43470,7 +43470,7 @@ const guardrail = await langwatch.evaluations.evaluate("evaluators/stays-on-topi
 
 A turn is stored only after its trace is processed, so the newest message is not in the thread yet. A very long thread is read from its latest turns.
 
-An evaluator that takes the conversation as a list of turns, such as `langevals/query_resolution`, reads `conversation` and no `input`. Send it the whole conversation, with the newest turn last, instead of a `thread_id`:
+An evaluator that takes the conversation as a list of turns, such as `langevals/query_resolution`, reads `conversation` and no `input`. Send it the full list as `conversation`, newest turn included and last. It replaces the turns stored under a `thread_id`:
 
 ```json
 {"conversation": [{"input": "Can I return it?", "output": "Yes, within 30 days."}, {"input": "How?"}]}
@@ -43482,9 +43482,11 @@ A guardrail answers within 30 seconds. It answers `passed: false` with a `code` 
 
 | Code                      | What happened                                                                                                                       |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `evaluator_missing_field` | A variable the evaluator reads was not sent. `details` names it.                                                                    |
+| `evaluator_missing_field` | A variable the evaluator reads was not sent, or the call has none it can read. `details` names one.                                 |
 | `evaluator_timeout`       | The evaluator did not finish in time.                                                                                               |
-| `evaluator_skipped`       | The evaluator skipped the content. `details` says why.                                                                              |
+| `evaluator_skipped`       | The evaluator skipped the content, or the thread holds content the API key may not see. `details` says why.                         |
+| `evaluator_no_verdict`    | The evaluator ran and answered no pass, fail or score, such as only a label.                                                        |
+| `permission_denied`       | The evaluator had to read the stored conversation of `thread_id` and the API key has no `traces:view`.                                |
 | `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
 | `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
 
@@ -83185,6 +83187,7 @@ To stop any single statement from a worker running too long, add `statement_time
 | Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](#background-work-and-a-busy-postgresql) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
+| Code, exact match, basic rule, blocklist or format evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB |
 | Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
 

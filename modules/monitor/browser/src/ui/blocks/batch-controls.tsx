@@ -180,10 +180,14 @@ export function BatchSlotPickers({
   );
 }
 
+/** The schedule in words, only where the pickers miss some of it: no slot, or another timezone. */
 export function BatchHint({ schedule }: { schedule: BatchSchedule }) {
+  const viewerZone = viewerTimeZone();
+  const slot = batchSlotOf(schedule.cron);
+  if (slot && slot.period !== "hourly" && schedule.timezone === viewerZone) return null;
   return (
     <Text textStyle="xs" color="fg.subtle" data-testid="batch-hint">
-      {batchHintOf({ schedule, viewerZone: viewerTimeZone() })}
+      {batchHintOf({ schedule, viewerZone })}
     </Text>
   );
 }

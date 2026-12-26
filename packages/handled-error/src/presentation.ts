@@ -1568,6 +1568,16 @@ const presentations = {
         : "Map all of its required fields before running it.";
     },
   },
+  evaluator_no_verdict: {
+    title: "The evaluator gave no verdict",
+    describe: () =>
+      "It answered no pass, fail or score, so a guardrail does not pass. Pick an evaluator that answers one.",
+  },
+  evaluator_skipped: {
+    title: "The evaluator skipped this content",
+    describe: () =>
+      "It judged none of what was sent, so a guardrail does not pass. Check the fields you send and the evaluator's settings.",
+  },
   evaluator_input_too_large: {
     title: "That's too much text for this evaluator",
     describe: () => "Shorten the input and try again.",

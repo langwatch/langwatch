@@ -23,10 +23,12 @@ const PASS: MigrationPassSummary = {
 
 function latched(runPass: SystemMigrationsServiceDependencies["runPass"]) {
   const hasTenantAwaitingRedrive = vi.fn(async () => false);
+  const hasSkippedStepReady = vi.fn(async () => false);
   const service = SystemMigrationsService.create(
     createApiFixture<SystemMigrationsServiceDependencies>(
       {
         hasTenantAwaitingRedrive,
+        hasSkippedStepReady,
         runPass,
         state: createApiFixture<SystemMigrationStateReader>(
           { findRecordsByStatus: async () => [] },
@@ -36,7 +38,7 @@ function latched(runPass: SystemMigrationsServiceDependencies["runPass"]) {
       "system migration deps",
     ),
   );
-  return { service, hasTenantAwaitingRedrive };
+  return { service, hasTenantAwaitingRedrive, hasSkippedStepReady };
 }
 
 describe("SystemMigrationsService.executePass", () => {
@@ -84,6 +86,21 @@ describe("SystemMigrationsService.executePass", () => {
 
       expect(runPass).toHaveBeenCalledOnce();
       expect(hasTenantAwaitingRedrive).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A step that waited for an older release starts within a minute of its end" */
+    it("runs a pass once a step the last pass skipped can run", async () => {
+      const runPass = vi.fn(async () => PASS);
+      const { service, hasTenantAwaitingRedrive, hasSkippedStepReady } = latched(runPass);
+      hasTenantAwaitingRedrive.mockResolvedValue(true);
+      await service.executePass({ redrive: true, due: false });
+
+      await service.executePass({ redrive: true, due: false });
+      expect(runPass).toHaveBeenCalledOnce();
+
+      hasSkippedStepReady.mockResolvedValue(true);
+      await service.executePass({ redrive: true, due: false });
+      expect(runPass).toHaveBeenCalledTimes(2);
     });
   });
 });

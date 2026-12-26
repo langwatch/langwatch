@@ -100,6 +100,12 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     And a caller that stopped waiting names no cause
 
   @unit
+  Scenario: A code evaluator's run over the size limit says how large it is
+    Given a code evaluator whose code and inputs are over the size limit of the engine
+    When its run is refused
+    Then its error names the size of the run, the limit and what to do
+
+  @unit
   Scenario: A trace re-evaluated on demand stores its failure's cause
     Given a member re-evaluates one trace with an evaluator that fails or skips it
     When the run is recorded
