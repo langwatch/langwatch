@@ -119,6 +119,41 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When the service loads its config and builds the code-block executor
       Then the executor's ceiling is 7 seconds
 
+  # Every run starts an interpreter of its own, about 14 MB each, so the number
+  # in progress is bounded for the process as a whole.
+  Rule: Only so many code runs are in progress at once
+
+    @unit
+    Scenario: The operator's limit on code runs at once reaches the executor
+      Given NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS is set to 3
+      When the service builds the code-block executor
+      Then at most 3 code runs are in progress at once
+      And with the setting absent, 0 or negative the limit is 8 for each CPU the process may use
+
+    @unit
+    Scenario: A code run over the limit waits for one that ends
+      Given an executor with a limit of 1 and a run in progress
+      When a second run is asked for
+      Then it starts once the first has ended
+
+    @unit
+    Scenario: A code run that gets no turn within half its time answers busy
+      Given an executor with a limit of 1 and a run that does not end
+      When a second run with a deadline of 2 seconds is asked for
+      Then it ends after about 1 second with the error type "code_runner_busy"
+      And the deadline is the sooner of the run's own and the caller's
+
+    # A run that calls LangWatch may start a workflow whose own code runs here.
+    # The run gives its turn away while the call is open, or the two would wait
+    # for each other.
+    @integration
+    Scenario: Code that calls LangWatch does not hold back the code LangWatch runs for it
+      Given an executor with a limit of 1
+      And code that calls LangWatch, which runs other code to answer
+      When the first code runs
+      Then the other code runs, and both finish
+      And the limit is still 1 afterwards
+
   # A per-node budget is a way to ask for LESS of the operator's ceiling,
   # never more: the ceiling bounds how long untrusted customer code may hold
   # a worker, so a workflow author cannot raise it by writing a bigger number.

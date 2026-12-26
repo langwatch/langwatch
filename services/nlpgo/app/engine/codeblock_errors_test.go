@@ -34,6 +34,13 @@ func TestNodeErrorFromCodeBlock(t *testing.T) {
 			rawTypeIsAName: true,
 		},
 		{
+			name:           "a run that got no turn in time gets the busy code",
+			err:            codeblock.Error{Type: codeblock.BusyType, Message: "code_runner_busy"},
+			wantType:       "code_runner_busy",
+			wantMessage:    "too many code blocks are running at once; try again in a moment",
+			rawTypeIsAName: true,
+		},
+		{
 			name:           "the runner failing to run at all is a code-runner error",
 			err:            codeblock.Error{Type: codeblock.RunnerErrorType, Message: "empty_result"},
 			wantType:       "code_runner_error",

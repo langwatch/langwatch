@@ -536,7 +536,7 @@ def execute(**inputs):
 // code_runner_error means. The Python class name is not lost — it leads the
 // message, where it belongs, rather than posing as a code.
 //
-// The two synthesized types are the codeblock package's own consts rather than
+// The synthesized types are the codeblock package's own consts rather than
 // literals repeated here: the switch has no way to tell a renamed discriminant
 // from a customer exception, so a rename on the producing side used to send the
 // timeout down `default` and reclassify it as code_runner_error, with nothing
@@ -548,6 +548,11 @@ func nodeErrorFromCodeBlock(err *codeblock.Error) *NodeError {
 			Type:      "code_block_timeout",
 			Message:   "the code block ran past its time limit and was stopped",
 			Traceback: err.Traceback,
+		}
+	case codeblock.BusyType:
+		return &NodeError{
+			Type:    "code_runner_busy",
+			Message: "too many code blocks are running at once; try again in a moment",
 		}
 	case codeblock.RunnerErrorType:
 		return &NodeError{

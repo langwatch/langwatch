@@ -286,6 +286,24 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
       expect(result.details).toBe(message);
     });
 
+    /** @scenario "Code that got no turn in the sandbox records that it was busy" */
+    it("records CodeRunnerBusy, with and without the code engine's checks", async () => {
+      const busy: WorkflowRunAnswer = {
+        status: "error",
+        error: { type: "code_runner_busy", message: "too many code blocks" },
+      };
+      const { result } = await runEngine({ answer: busy });
+      const { service } = buildService(busy);
+      const unchecked = await service.execute({
+        projectId: PROJECT_ID,
+        evaluatorId: EVALUATOR_ID,
+        data: BOTH,
+      });
+
+      expect(errorTypeOf(result)).toBe("CodeRunnerBusy");
+      expect(unchecked).toEqual(result);
+    });
+
     /** @scenario A failure of the engine itself is not blamed on the code */
     it.each([
       ["code_runner_error", "the code block returned no result"],

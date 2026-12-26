@@ -91,6 +91,9 @@ type Options struct {
 	RunnerPath string
 	// DefaultTimeout caps execution when the request doesn't specify one.
 	DefaultTimeout time.Duration
+	// MaxConcurrentRuns caps how many runs may be in progress at once. A
+	// non-positive number means runsPerCPU for each CPU the process may use.
+	MaxConcurrentRuns int
 	// EnvAllowlist names the environment variables propagated into the
 	// user-code subprocess. Anything not named here is withheld — the
 	// runner never inherits the pod environment, so AWS credentials, the
@@ -193,6 +196,8 @@ type Executor struct {
 	// where there is no channel and the payload goes on stdin.
 	payload *payloadChannel
 	egress  *egressProxy
+	// slots bounds how many runs are in progress at once.
+	slots *runSlots
 	// confined: the platform accepts the seccomp filter that makes the egress
 	// proxy the only way out. Independent of how runs are torn down.
 	confined bool
@@ -342,6 +347,7 @@ func New(opts Options) (*Executor, error) {
 		scratchRoot:    scratchRoot,
 		payload:        channel,
 		egress:         egress,
+		slots:          newRunSlots(maxRunsFor(opts.MaxConcurrentRuns)),
 		confined:       confined,
 	}, nil
 }
@@ -498,7 +504,7 @@ type Error struct {
 	Exit string `json:"-"`
 }
 
-// TimeoutType and RunnerErrorType are the only two Error.Type values this
+// TimeoutType, RunnerErrorType and BusyType are the only Error.Type values this
 // package produces itself; every other value is whatever Python exception class
 // the customer's own code raised.
 //
@@ -513,6 +519,8 @@ const (
 	// RunnerErrorType marks the runner itself failing, as opposed to the
 	// customer's code raising.
 	RunnerErrorType = "RunnerError"
+	// BusyType marks a run that never started: no slot came free in time.
+	BusyType = "RunnerBusy"
 )
 
 func (e *Error) String() string { return fmt.Sprintf("%s: %s", e.Type, e.Message) }
@@ -522,6 +530,12 @@ func (e *Error) String() string { return fmt.Sprintf("%s: %s", e.Type, e.Message
 // wiring that builds the executor from operator config can be asserted on.
 func (e *Executor) DefaultTimeout() time.Duration {
 	return e.opts.DefaultTimeout
+}
+
+// MaxConcurrentRuns reports how many runs may be in progress at once. Exported
+// for the same reason as DefaultTimeout.
+func (e *Executor) MaxConcurrentRuns() int {
+	return e.slots.limit
 }
 
 // egressSocket names the proxy the runner routes through, or nothing where the
@@ -537,11 +551,11 @@ func (e *Executor) egressSocket() string {
 
 // egressRun registers the execution with the proxy when the runner will route
 // through it; its token travels in the payload, never in the environment.
-func (e *Executor) egressRun() (string, func(), error) {
+func (e *Executor) egressRun(slot *runSlot) (string, func(), error) {
 	if !e.confined {
 		return "", func() {}, nil
 	}
-	return e.egress.openRun()
+	return e.egress.openRun(slot)
 }
 
 // childEnv builds the environment handed to the user-code subprocess from
@@ -625,6 +639,14 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 	runCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	// The wait spends the run's own time, and at most half of it: a run that
+	// starts has the other half left, and one that does not can be sent again.
+	slot, ok := e.slots.acquire(runCtx, patienceOf(runCtx))
+	if !ok {
+		return &Result{Error: &Error{Type: BusyType, Message: "code_runner_busy"}}, nil
+	}
+	defer slot.end()
+
 	// One directory per execution, holding the result file and whatever user
 	// code writes, removed on the way out. It carries no code, so there is
 	// nothing in it a later execution could be made to load.
@@ -648,7 +670,7 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 		return nil, err
 	}
 
-	egressToken, endEgress, err := e.egressRun()
+	egressToken, endEgress, err := e.egressRun(slot)
 	if err != nil {
 		return nil, err
 	}

@@ -268,9 +268,12 @@ describe("evaluatorResultFailureOf", () => {
     expect(text).toBe("ValueError: [redacted] refused");
   });
 
-  it("reads code stopped at its limit as a timeout, and an unknown type by its text", () => {
+  it("reads code stopped at its limit as a timeout, code with no turn as ours, and an unknown type by its text", () => {
     expect(deriveEvaluatorResultCause({ error_type: CODE_ENGINE_ERROR_TYPES.timeout })).toBe(
       "evaluator_timeout",
+    );
+    expect(deriveEvaluatorResultCause({ error_type: CODE_ENGINE_ERROR_TYPES.busy })).toBe(
+      "evaluator_internal_error",
     );
     const provider = { details: "Error code: 401", error_type: "AuthenticationError" };
     expect(deriveEvaluatorResultCause(provider)).toBeUndefined();

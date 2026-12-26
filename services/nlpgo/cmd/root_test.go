@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"os"
+	"runtime"
 	"testing"
 	"time"
 
@@ -160,6 +161,23 @@ func TestNewCodeExecutor_AppliesConfiguredCodeBlockTimeout(t *testing.T) {
 	}
 	if got, want := exec.DefaultTimeout(), 5*time.Minute; got != want {
 		t.Errorf("DefaultTimeout() = %v; want %v (NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_SECONDS=300)", got, want)
+	}
+}
+
+// @scenario "The operator's limit on code runs at once reaches the executor"
+func TestNewCodeExecutor_AppliesTheConfiguredRunLimit(t *testing.T) {
+	perCPU := 8 * runtime.GOMAXPROCS(0)
+	for configured, want := range map[int]int{3: 3, 0: perCPU, -1: perCPU} {
+		exec, err := newCodeExecutorForTest(nlpgo.EngineConfig{
+			SandboxPython:              nlpgo.DefaultSandboxPython,
+			CodeBlockMaxConcurrentRuns: configured,
+		}, func(string) string { return "" })
+		if err != nil {
+			t.Fatalf("newCodeExecutor: %v", err)
+		}
+		if got := exec.MaxConcurrentRuns(); got != want {
+			t.Errorf("MaxConcurrentRuns() = %d with %d configured; want %d", got, configured, want)
+		}
 	}
 }
 

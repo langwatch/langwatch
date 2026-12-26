@@ -115,6 +115,19 @@ Feature: An online evaluation runs inline code as its code engine, with named va
     When the sandbox reports a failure with no Python exception, or the code runner is unavailable
     Then the run records an error of type CodeEngineFailed with the sandbox's message
 
+  @unit
+  Scenario: Code that got no turn in the sandbox records that it was busy
+    Given a code evaluator run, with or without the code engine's checks
+    When the sandbox answers that too many code runs are in progress
+    Then the run records an error of type CodeRunnerBusy that says to try again
+
+  @unit
+  Scenario: A queued online run whose code got no turn is tried again
+    Given a queued online evaluation on code
+    When the sandbox answers that too many code runs are in progress
+    Then the run goes back to the queue instead of recording an error
+    And a run outside the queue answers the error to its caller
+
   # --- Results ---
 
   @unit

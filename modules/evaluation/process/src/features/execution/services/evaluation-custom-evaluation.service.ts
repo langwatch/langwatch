@@ -1,9 +1,14 @@
+import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
 import type {
   CodeEvaluatorConfig,
   EvaluatorApi,
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import { getCodeEvaluatorId, isCodeEvaluatorCheckType } from "@langwatch/evaluator-contract";
+import {
+  CODE_ENGINE_ERROR_TYPES,
+  getCodeEvaluatorId,
+  isCodeEvaluatorCheckType,
+} from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import type { Trace } from "@langwatch/trace-contract";
@@ -15,6 +20,8 @@ import type { EvaluationMonitorReference } from "./evaluation-monitor-judgments.
 
 /** How long an online evaluation's code may run before the sandbox stops it (ADR-242). */
 export const CODE_ENGINE_TIMEOUT_MS = 30_000;
+/** How long a queued run whose code got no turn waits before it is tried again. */
+const BUSY_RETRY_AFTER_MS = 5_000;
 
 type EvaluationCustomEvaluationDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "executeCode" | "resolveWorkflowVersion">;
@@ -43,6 +50,15 @@ type CustomEvaluationParams = {
   onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
 };
 
+function throwIfBusy(result: SingleEvaluationResult): void {
+  if (result.status !== "error" || result.error_type !== CODE_ENGINE_ERROR_TYPES.busy) return;
+  throw new EvaluatorExecutionError(result.details, {
+    meta: { retryAfterMs: BUSY_RETRY_AFTER_MS },
+    httpStatus: 503,
+    retryable: true,
+  });
+}
+
 /** A custom evaluator: a code evaluator answers in-process; anything else is a workflow run. */
 export class EvaluationCustomEvaluationService {
   static create(deps: EvaluationCustomEvaluationDeps): EvaluationCustomEvaluationService {
@@ -65,7 +81,7 @@ export class EvaluationCustomEvaluationService {
     } = params;
     if (isCodeEvaluatorCheckType(evaluatorType)) {
       const engineRun = await this.engineRunOf({ projectId, monitor });
-      return this.deps.evaluators.executeCode({
+      const result = await this.deps.evaluators.executeCode({
         ...(engineRun ? { engineRun } : {}),
         projectId,
         evaluatorId: getCodeEvaluatorId(evaluatorType),
@@ -78,6 +94,9 @@ export class EvaluationCustomEvaluationService {
         ...(signal === undefined ? {} : { signal }),
         ...(monitor?.queued ? { waitForPendingGrant: false } : {}),
       });
+      // A busy sandbox is a wait, not a verdict, where the queue tries the run again.
+      if (monitor?.queued) throwIfBusy(result);
+      return result;
     }
 
     return this.runWorkflow(params);
