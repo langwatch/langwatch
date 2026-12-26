@@ -273,6 +273,12 @@ describe("the result of a file call", () => {
       "Added 3 lines, removed 1 line",
     ],
     [
+      "a search that left files out",
+      { ...envelope, tool: "local_grep", params: { pattern: "nope" } },
+      "No line matches nope.\n[2 files that may hold secrets were left out: a, b; reading one asks first]",
+      "No match, 2 left out",
+    ],
+    [
       "a search with no match",
       { ...envelope, tool: "local_grep", params: { pattern: "nope" } },
       "No line matches nope.",
@@ -360,6 +366,16 @@ describe("the transcript one call produces", () => {
       });
 
       expect(writer.lines).toEqual(["  ⎿  Failed: old text not found"]);
+    });
+  });
+
+  describe("when sharing ends with background processes still running", () => {
+    it("names the log of each process that has one, and leaves it out when there is none", () => {
+      const writer = recordingWriter();
+      createUi(writer).backgroundKept([{ pid: 11, logPath: "/acme/a.log" }, { pid: 12 }]);
+      const text = writer.lines.join("\n");
+      expect(text).toContain("process 11, log /acme/a.log");
+      expect(text).toMatch(/process 12(?!, log)/);
     });
   });
 

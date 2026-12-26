@@ -90,6 +90,10 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.resolve({ providers: [] });
   }
 
+  countDefaultsByModel(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
+
   findOpsFactsForOrganization(): Promise<never[]> {
     return Promise.resolve([]);
   }
@@ -171,6 +175,9 @@ export class TestModelProviderService implements ModelProviderApi {
     headers: Record<string, string>;
   }> {
     return Promise.resolve({ parameters: {}, headers: {} });
+  }
+  assertEvaluatorModelEnabled(): Promise<void> {
+    return Promise.resolve();
   }
   prepareEvaluatorModelEnv(): Promise<{
     env: Record<string, string>;
@@ -308,6 +315,10 @@ export class TestModelProviderService implements ModelProviderApi {
     throw new Error("Not used by Coding Agent tests.");
   }
 
+  createUnattributed(): Promise<never> {
+    throw new Error("Not used by Coding Agent tests.");
+  }
+
   validateStoredKey(): Promise<ModelProviderCredentialVerdict> {
     return Promise.resolve({
       outcome: "unchecked",
@@ -411,5 +422,6 @@ export function buildTestCodingAgentProcessingPipeline(
     github,
     installationBackfill,
     receivedFacts,
+    erasedTraces: { findErasedTraceIds: async () => [] },
   }).build();
 }

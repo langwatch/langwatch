@@ -41,6 +41,7 @@ import { gatewayPlatformRest } from "./transport/gateway-platform.rest.ts";
 import { gatewaySpendEventTrpcTransport } from "./transport/gateway-spend-event.trpc.ts";
 import { gatewaySpendRest } from "./transport/gateway-spend.rest.ts";
 import { gatewayUsageTrpcTransport } from "./transport/gateway-usage.trpc.ts";
+import { langwatchModelsPlaygroundTrpcTransport } from "./transport/langwatch-models-playground.trpc.ts";
 import { virtualKeyTrpcTransport } from "./transport/virtual-key.trpc.ts";
 
 export const gatewayProcessModule: PublishedProcessModule<
@@ -63,6 +64,7 @@ export const gatewayProcessModule: PublishedProcessModule<
     gatewaySpendRest,
     gatewaySpendEventTrpcTransport,
     gatewayUsageTrpcTransport,
+    langwatchModelsPlaygroundTrpcTransport,
     virtualKeyTrpcTransport,
   )
   .withEventing(gatewayGovernanceEventsEventing)

@@ -39,6 +39,21 @@ describe("given two versions of an LLM judge", () => {
     ]);
   });
 
+  /** @scenario "A version that only moves a message to another role shows in the prompt's changes" */
+  it("reads a message moved to another role as a changed prompt, beside a changed model", () => {
+    const versionOf = ({ model, role }: { model: string; role: string }) =>
+      judge({ model, prompt: "Be fair.", messages: [{ role, content: "Is {{output}} polite?" }] });
+    const changes = evaluatorVersionChanges({
+      before: versionOf({ model: "openai/gpt-5-mini", role: "user" }),
+      after: versionOf({ model: "openai/gpt-5", role: "assistant" }),
+    });
+    expect(changes.map((change) => change.key)).toEqual(["model", "prompt"]);
+    expect(changes[1]).toMatchObject({
+      before: "User:\nIs {{output}} polite?",
+      after: "Assistant:\nIs {{output}} polite?",
+    });
+  });
+
   it("finds nothing when a version repeats the one before it", () => {
     const version = judge({ model: "openai/gpt-5", prompt: "Same" });
     expect(evaluatorVersionChanges({ before: version, after: version })).toEqual([]);

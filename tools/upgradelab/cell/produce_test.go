@@ -66,6 +66,56 @@ func TestBuildIsSkippedWhileItsStampRecordsTheCommit(t *testing.T) {
 	}
 }
 
+// @scenario "Two builds of one checkout never count as each other's"
+func TestEachBuildHasItsOwnStamp(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "node_modules"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	commit := func() {
+		if out, err := gitIn(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x"); err != nil {
+			t.Skipf("git unavailable: %v %s", err, out)
+		}
+	}
+	if out, err := gitIn(root, "init", "-q"); err != nil {
+		t.Skipf("git unavailable: %v %s", err, out)
+	}
+	whole := Build{Root: root, Output: "node_modules", Args: []string{"sh", "-c", "echo whole >> runs.txt"}}
+	part := Build{Root: root, Output: "node_modules", Args: []string{"sh", "-c", "echo part >> runs.txt"}}
+	built := func(builds ...Build) string {
+		t.Helper()
+		_ = os.Remove(filepath.Join(root, "runs.txt"))
+		for _, build := range builds {
+			if err := build.Ensure(t.Context(), filepath.Join(t.TempDir(), "build.log")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		runs, _ := os.ReadFile(filepath.Join(root, "runs.txt")) // #nosec G304 -- the test's own directory.
+		return strings.Join(strings.Fields(string(runs)), " ")
+	}
+	commit()
+	if got := built(whole, part, whole, part); got != "whole part" {
+		t.Errorf("one commit built %q, want each build once", got)
+	}
+	commit()
+	if got := built(part, whole); got != "part whole" {
+		t.Errorf("the next commit built %q, want both again", got)
+	}
+	if out, err := gitIn(root, "tag", "first"); err != nil {
+		t.Fatalf("tag: %v %s", err, out)
+	}
+	commit()
+	if got := built(part); got != "part" {
+		t.Errorf("a third commit built %q, want the part again", got)
+	}
+	if out, err := gitIn(root, "checkout", "-q", "first"); err != nil {
+		t.Fatalf("checkout: %v %s", err, out)
+	}
+	if got := built(whole, part); got != "whole part" {
+		t.Errorf("back at a commit whose output another build replaced it built %q, want both again", got)
+	}
+}
+
 // @scenario "produce skips a cached key unless forced"
 func TestProduceSkipsACachedKeyUnlessForced(t *testing.T) {
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())

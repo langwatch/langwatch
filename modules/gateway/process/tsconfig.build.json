@@ -134,6 +134,9 @@
       "path": "../../../enterprise/modules/governance/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../enterprise/modules/connect/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../enterprise/modules/billing/contract/tsconfig.build.json"
     },
     {

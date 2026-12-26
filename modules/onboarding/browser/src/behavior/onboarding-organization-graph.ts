@@ -4,12 +4,16 @@
  * to one hook since both are read together on every onboarding screen.
  */
 
+import { trpcQueryKey } from "@langwatch/api/web";
 import { useUiHostServices } from "@langwatch/browser-host/capabilities";
+import { useReadFreshness } from "@langwatch/browser-host/read-freshness";
 import type { TimeInput } from "@langwatch/time";
 import { useMemo } from "react";
 
 import type { OnboardingOrganization, OnboardingTeam } from "../model/onboarding-host.ts";
 import { onboardingApi } from "./onboarding-api.ts";
+
+const GRAPH_INPUT = { isDemo: false };
 
 type GraphProject = {
   id: string;
@@ -67,6 +71,8 @@ export type OnboardingOrganizationGraph = {
   organizations: readonly OnboardingOrganization[] | undefined;
   activeProject: OnboardingActiveProject | undefined;
   isLoading: boolean;
+  /** True while the list is still the copy restored from disk, which may predate a sign-up. */
+  isOrganizationListUnconfirmed: boolean;
 };
 
 function findActiveProject(
@@ -86,11 +92,14 @@ export function useOnboardingOrganizationGraph(input: {
   projectId: string | undefined;
 }): OnboardingOrganizationGraph {
   const { session } = useUiHostServices();
-  const graphQuery = onboardingApi.organization.getAll.useQuery(
-    { isDemo: false },
-    { enabled: !!session.currentUser() },
-  );
+  const graphQuery = onboardingApi.organization.getAll.useQuery(GRAPH_INPUT, {
+    enabled: !!session.currentUser(),
+  });
   const graph = asOrganizationGraph(graphQuery.data);
+  // Read beside the list: a subscriber further down hears the fetch a tick before the list moves.
+  const { confirmed } = useReadFreshness({
+    queryKey: trpcQueryKey("organization.getAll", { input: GRAPH_INPUT, type: "query" }),
+  });
 
   return useMemo(() => {
     const rawOrganization = graph?.find((candidate) => candidate.id === input.organizationId);
@@ -99,6 +108,7 @@ export function useOnboardingOrganizationGraph(input: {
       organizations: graph?.map(toHostOrganization),
       activeProject: findActiveProject(rawOrganization, input.projectId),
       isLoading: graphQuery.isLoading,
+      isOrganizationListUnconfirmed: !confirmed,
     };
-  }, [graph, graphQuery.isLoading, input.organizationId, input.projectId]);
+  }, [graph, graphQuery.isLoading, confirmed, input.organizationId, input.projectId]);
 }

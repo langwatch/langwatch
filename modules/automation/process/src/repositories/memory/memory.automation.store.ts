@@ -50,6 +50,8 @@ export class MemoryAutomationStore {
   }
 
   readonly triggers = new Map<string, Trigger>();
+  /** When the first refusal in a row of a trigger's query was, by trigger id (epoch ms). */
+  readonly queryRefusedAt = new Map<string, number>();
   /**
    * Columns an earlier release stored as JSON text, by trigger id: what Postgres holds as a jsonb
    * string. The row in `triggers` is what reading it answers; a test seeds the text here.

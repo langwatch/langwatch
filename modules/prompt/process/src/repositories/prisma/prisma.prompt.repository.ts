@@ -1,5 +1,6 @@
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
+import { skipTenantCheck } from "@langwatch/prisma-client";
 import { uniqueConstraintTargets } from "@langwatch/prisma-client/errors";
 import type {
   LlmPromptConfig,
@@ -20,6 +21,7 @@ import {
   parseLlmConfigVersion as parseLlmConfigVersionStrict,
   parseRuntimeParameters,
   sortKeysDeep,
+  type PromptModelCount,
   type PromptUsageCount,
 } from "@langwatch/prompt-contract";
 import { nowInstant, toDate } from "@langwatch/time";
@@ -51,7 +53,7 @@ const parseLlmConfigVersion: typeof parseLlmConfigVersionStrict = (version) =>
  */
 export type PromptConfigDatabase = Pick<
   PrismaClient,
-  "llmPromptConfig" | "llmPromptConfigVersion" | "project" | "$transaction"
+  "llmPromptConfig" | "llmPromptConfigVersion" | "project" | "$transaction" | "$queryRaw"
 >;
 
 /**
@@ -98,6 +100,27 @@ export class PrismaLlmConfigRepository extends LlmConfigRepository {
       }),
     ]);
     return { prompts, ...(first ? { firstPromptAt: first.createdAt.getTime() } : {}) };
+  }
+
+  countByModel({ models }: { models: readonly string[] }): Promise<PromptModelCount[]> {
+    return this.prisma.$queryRaw<PromptModelCount[]>`
+      SELECT v."config"->>'model' AS "model", c."projectId", COUNT(DISTINCT c."id")::int AS "prompts"
+      FROM "LlmPromptConfig" c
+      JOIN "LlmPromptConfigVersion" v ON v."configId" = c."id"
+      WHERE c."deletedAt" IS NULL
+        AND v."config"->>'model' = ANY(${[...models]})
+        AND (
+          v."version" = (
+            SELECT MAX(l."version") FROM "LlmPromptConfigVersion" l WHERE l."configId" = c."id"
+          )
+          OR EXISTS (SELECT 1 FROM "PromptTagAssignment" t WHERE t."versionId" = v."id")
+        )
+      GROUP BY 1, 2
+      ${skipTenantCheck({
+        // Staff count every project's saved use of a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
   }
 
   countVersioned({ projectId }: { projectId: string }): Promise<number> {

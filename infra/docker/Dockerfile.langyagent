@@ -36,8 +36,9 @@ COPY services/go.* services/
 COPY tools/go.* tools/
 COPY sdks/go/go.* sdks/go/
 COPY infra/clickhouse-serverless/go.* infra/clickhouse-serverless/
-# services/go.mod replaces the Go scenario SDK with this vendored copy.
+# services/go.mod replaces these modules with vendored copies.
 COPY services/third_party/scenario-go/ services/third_party/scenario-go/
+COPY services/third_party/lingua-go/ services/third_party/lingua-go/
 COPY sdks/go ./sdks/go
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
@@ -112,7 +113,7 @@ WORKDIR /src
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && curl -fsSL https://deb.nodesource.com/setup_22.x | bash - \
     && apt-get install -y --no-install-recommends nodejs \
-    && npm install -g pnpm@12.6.0 \
+    && npm install -g pnpm@12.10.1 \
     && rm -rf /var/lib/apt/lists/*
 
 # Since ADR-076 the repo is a SINGLE pnpm workspace, so the lockfile and
@@ -180,12 +181,12 @@ WORKDIR /src/sdks/typescript
 # the generators. These are written INTO the image, so .dockerignore's
 # `*.generated.*` filter (a host→context rule) does not strip them.
 COPY modules/trace/contract/src/trace-format.schemas.ts /src/modules/trace/contract/src/trace-format.schemas.ts
+COPY modules/evaluator/contract/src/evaluators.catalogue.ts /src/modules/evaluator/contract/src/evaluators.catalogue.ts
 COPY modules/evaluator/contract/src/evaluators.native.ts /src/modules/evaluator/contract/src/evaluators.native.ts
 COPY modules/model-provider/contract/src/catalog/model-catalog.json /src/modules/model-provider/contract/src/catalog/model-catalog.json
 COPY modules/scenario/contract/src/suite-fields.ts /src/modules/scenario/contract/src/suite-fields.ts
 COPY modules/scenario/contract/src/evaluator-attachments.ts /src/modules/scenario/contract/src/evaluator-attachments.ts
 COPY packages/redaction/src                           /src/packages/redaction/src
-COPY services/langevals/ts-integration/evaluators.generated.ts /src/services/langevals/ts-integration/evaluators.generated.ts
 # copy-types.sh also embeds the repo-root feature-map.json (feature-map.generated.ts),
 # and generate-skills-bundle.mjs walks the whole skills/ tree (feature-skills.ts,
 # each published SKILL.mdx, recipes/, version.txt, and the committed _compiled/native

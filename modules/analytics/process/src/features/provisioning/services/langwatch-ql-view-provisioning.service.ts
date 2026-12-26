@@ -9,6 +9,8 @@ import { TRACE_REMOVALS_TABLE } from "@langwatch/clickhouse-markers";
 
 import { flooredViewName } from "../../../rules/lwql-dedup-floor.rules.ts";
 import { traceIdsViewName } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import { windowedViewName } from "../../../rules/lwql-dedup-window.rules.ts";
+import { unjoinedViewName } from "../../../rules/lwql-unused-join.rules.ts";
 import { LWQL_VIEW_CATALOG, TENANT_COLUMN } from "../../../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLDedupStrategy } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import type {
@@ -131,6 +133,8 @@ export class LangWatchQLViewProvisioningService {
       viewStatements.viewStatement({ ...input, view }),
       ...twinStatements.flooredViewStatements({ ...input, view }),
       ...twinStatements.traceIdsViewStatements({ ...input, view }),
+      ...twinStatements.unjoinedViewStatements({ ...input, view }),
+      ...twinStatements.windowedViewStatements({ ...input, view }),
     ]);
   }
 
@@ -199,6 +203,14 @@ function viewsNaming({
     ...named(
       traceIdsViewName(view.name),
       twinStatements.traceIdsViewStatements({ ...input, view }),
+    ),
+    ...named(
+      unjoinedViewName(view.name),
+      twinStatements.unjoinedViewStatements({ ...input, view }),
+    ),
+    ...named(
+      windowedViewName(view.name),
+      twinStatements.windowedViewStatements({ ...input, view }),
     ),
   ]);
 }

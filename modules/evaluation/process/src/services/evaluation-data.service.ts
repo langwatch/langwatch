@@ -25,7 +25,7 @@ import {
   type EvaluatorTypes,
 } from "@langwatch/evaluator-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
-import type { Protections, Trace } from "@langwatch/trace-contract";
+import type { Trace } from "@langwatch/trace-contract";
 
 import type {
   DataForEvaluation,
@@ -35,6 +35,10 @@ import {
   canonicalMappingsOf,
   evaluatorDataOfVariables,
 } from "../rules/evaluation-dispatch.rules.ts";
+import {
+  INTERNAL_PROTECTIONS,
+  type ReadProtections,
+} from "../rules/evaluation-read-protections.rules.ts";
 import { EVALUATION_THREAD_READ_MAX_BYTES } from "../rules/evaluation-render-budget.rules.ts";
 import {
   hasThreadMappings,
@@ -44,19 +48,6 @@ import {
   findUnavailability,
   unavailableEvaluatorMessage,
 } from "../rules/evaluator-availability-service.rules.ts";
-
-// Evaluations need full access to trace data — no user-facing redaction.
-/** The three redactions a trace read honours. */
-type ReadProtections = Pick<
-  Protections,
-  "canSeeCosts" | "canSeeCapturedInput" | "canSeeCapturedOutput"
->;
-
-const INTERNAL_PROTECTIONS: ReadProtections = {
-  canSeeCosts: true,
-  canSeeCapturedInput: true,
-  canSeeCapturedOutput: true,
-};
 
 /**
  * What a built-in judge's prompt may name beyond its canonical fields: the statement's variables

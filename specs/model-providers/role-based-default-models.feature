@@ -182,10 +182,12 @@ Feature: Role-based default models with per-scope overrides
     # stale open panel, never a failed save.
 
   @integration
-  Scenario: Adding a config for a scope that already has one says it will replace it
+  Scenario: Adding a config for a scope that already has one says what it keeps and what it replaces
     Given the organization already has a config
     When I open the drawer for a new config and pick the organization scope
-    Then a note under the scope picker says the organization's current config will be replaced on save
+    Then a note under the scope picker says the roles picked here replace the organization's current config
+    And it says each role left on Inherit keeps that config's model
+    But when another picked scope has no config, or a saved config is being edited, it says roles left on Inherit come from the wider scopes
 
   @unit
   Scenario: Config cells resolve inherited values only from the row's own scope chain

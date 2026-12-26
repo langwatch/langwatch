@@ -282,10 +282,7 @@ export class ScenarioExecutionPoolService implements ScenarioExecutionPool {
       () => this.settleUnregisteredJob(jobData.scenarioRunId),
       (error: unknown) => {
         logger.error(
-          {
-            scenarioRunId: jobData.scenarioRunId,
-            error: error instanceof Error ? error.message : String(error),
-          },
+          { scenarioRunId: jobData.scenarioRunId, error },
           "Scenario execution failed unexpectedly",
         );
         // Ensure we deregister even on unexpected errors

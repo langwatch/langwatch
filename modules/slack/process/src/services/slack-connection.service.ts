@@ -58,7 +58,7 @@ type SlackConnectionServiceDeps = Readonly<{
   claims: SlackConnectionClaimRepository;
   projects: Pick<ProjectApi, "listNamesByIds">;
   organizations: Pick<OrganizationApi, "getSettings">;
-  authorization: Pick<AuthzApi, "hasPermission">;
+  authorization: Pick<AuthzApi, "authorizeContentPermission" | "hasPermission">;
   webApi: SlackWebApiChannel;
   fingerprintKey: string;
   /** The key a rotation retired: it finds a stored fingerprint, and none is written under it. */
