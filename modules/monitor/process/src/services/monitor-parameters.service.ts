@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { resolveEvaluatorEffectiveSettings } from "@langwatch/evaluation-contract";
 import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
+import { pMapLimited } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   MonitorParametersUnusedError,
@@ -23,6 +24,9 @@ type MonitorParametersOptions = Readonly<{
   evaluators: Pick<EvaluatorApi, "getById" | "findById" | "atLabelOrLatest">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
 }>;
+
+/** Labelled evaluators one staff read looks up at once. */
+const LABEL_READS_IN_FLIGHT = 8;
 
 type LabelledRow = Pick<MonitorModelRunRow, "evaluatorId" | "evaluatorLabel" | "projectId">;
 
@@ -98,35 +102,37 @@ export class MonitorParametersService {
     const { rows, models } = input;
     if (rows.length === 0) return [];
     const recoveryDisabled = await this.readRecoveryDisabled();
-    return Promise.all(
-      rows.map(async (row) =>
-        monitorModelRunOf({ row: await this.atItsLabel(row), models, recoveryDisabled }),
-      ),
-    );
+    const labelled = await this.atTheirLabels(rows);
+    return labelled.map((row) => monitorModelRunOf({ row, models, recoveryDisabled }));
   }
 
   /** The tags in the judge prompts monitors run from their own settings. */
   async promptConditionsOf(rows: readonly MonitorPromptRow[]): Promise<MonitorPromptConditions[]> {
     if (rows.length === 0) return [];
     const recoveryDisabled = await this.readRecoveryDisabled();
-    const found = await Promise.all(
-      rows.map(async (row) =>
-        findMonitorPromptConditions({ row: await this.atItsLabel(row), recoveryDisabled }),
-      ),
-    );
-    return found.flat();
+    const labelled = await this.atTheirLabels(rows);
+    return labelled.flatMap((row) => findMonitorPromptConditions({ row, recoveryDisabled }));
   }
 
-  /** The row with its evaluator at the pinned label, else as it is. */
-  private async atItsLabel<Row extends LabelledRow>(row: Row): Promise<Row> {
-    const { evaluatorId, evaluatorLabel: label, projectId } = row;
-    if (evaluatorId === null || label === null) return row;
-    const evaluator = await this.options.evaluators.findById({ id: evaluatorId, projectId });
-    if (!evaluator) return row;
-    return {
-      ...row,
-      evaluator: await this.options.evaluators.atLabelOrLatest({ evaluator, label }),
-    };
+  /** Each row with its evaluator at the pinned label, read once per evaluator and label. */
+  private async atTheirLabels<Row extends LabelledRow>(rows: readonly Row[]): Promise<Row[]> {
+    const pinned = new Map(rows.map((row) => [pinKeyOf(row), row]));
+    const evaluators = new Map<string, Evaluator>();
+    await pMapLimited({
+      items: [...pinned],
+      concurrency: LABEL_READS_IN_FLIGHT,
+      fn: async ([key, { evaluatorId, evaluatorLabel: label, projectId }]) => {
+        if (evaluatorId === null || label === null) return;
+        const evaluator = await this.options.evaluators.findById({ id: evaluatorId, projectId });
+        if (!evaluator) return;
+        const atLabel = await this.options.evaluators.atLabelOrLatest({ evaluator, label });
+        evaluators.set(key, atLabel);
+      },
+    });
+    return rows.map((row) => {
+      const evaluator = evaluators.get(pinKeyOf(row));
+      return evaluator ? { ...row, evaluator } : row;
+    });
   }
 
   /** The operator's rollback switch; unreadable leaves recovery active, as the runner does. */
@@ -144,4 +150,8 @@ export class MonitorParametersService {
       return false;
     }
   }
+}
+
+function pinKeyOf({ projectId, evaluatorId, evaluatorLabel }: LabelledRow): string {
+  return JSON.stringify([projectId, evaluatorId, evaluatorLabel]);
 }

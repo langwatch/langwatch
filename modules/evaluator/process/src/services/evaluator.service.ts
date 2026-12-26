@@ -11,6 +11,7 @@ import {
   type EvaluatorModelCount,
   type EvaluatorModelUse,
   type EvaluatorPromptConditions,
+  type EvaluatorPromptConditionsQuery,
   type EvaluatorCreateInput,
   type EvaluatorField,
   type EvaluatorHistoryEntry,
@@ -150,8 +151,10 @@ export class EvaluatorService {
     return this.options.repository.findModelUses(input);
   }
 
-  findPromptConditions(): Promise<EvaluatorPromptConditions[]> {
-    return this.options.repository.findPromptConditions();
+  findPromptConditions(
+    input: EvaluatorPromptConditionsQuery,
+  ): Promise<EvaluatorPromptConditions[]> {
+    return this.options.repository.findPromptConditions(input);
   }
 
   getAll(input: { projectId: string }): Promise<Evaluator[]> {

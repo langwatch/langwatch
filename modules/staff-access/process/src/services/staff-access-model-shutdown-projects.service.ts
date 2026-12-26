@@ -19,6 +19,7 @@ import {
   SHUTDOWN_NOTICE_DAYS,
 } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorModelRun } from "@langwatch/monitor-contract";
+import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type {
   StaffAccessFunctionInput,
@@ -49,6 +50,8 @@ type ModelShutdownProjectsDeps = Readonly<{
   traces: Pick<TraceApi, "countIngestionByProject">;
   evaluations: Pick<EvaluationApi, "findLastEvaluations">;
 }>;
+
+const logger = createLogger("langwatch:staff-access:model-shutdown-projects");
 
 const DEFAULT_ACTIVE_DAYS = 30;
 /** Project ids one read of their organizations asks for. */
@@ -84,7 +87,7 @@ export class StaffAccessModelShutdownProjectsService {
     return new StaffAccessModelShutdownProjectsService(deps);
   }
 
-  /** One page of what runs, per project and model; only its projects' activity is then read. */
+  /** One page of the projects something runs in; only theirs is then read, per organization. */
   async shutdownProjects({
     input,
     at,
@@ -102,27 +105,38 @@ export class StaffAccessModelShutdownProjectsService {
       today: at.toString().slice(0, 10),
     });
     const models = shutdowns.map(({ modelId }) => modelId);
-    const running = await this.runningOn({ models, window });
+    const [saved, onDefaults] = await Promise.all([
+      this.savedRunsOn({ models }),
+      this.projectIdsOnDefaults({ models }),
+    ]);
     const organizationOf = await this.organizationsOf({
-      projectIds: [...new Set(running.map(({ projectId }) => projectId))],
+      projectIds: [...new Set([...saved.map(({ projectId }) => projectId), ...onDefaults])],
     });
-    const rows = shutdowns.flatMap(({ modelId: model, date: shutdownDate, isShutDown }) =>
-      [...countsByProject(running.filter((run) => run.model === model))].flatMap(
-        ([projectId, counts]) => {
-          const organizationId = organizationOf.get(projectId);
-          if (organizationId === undefined) return [];
-          return [{ organizationId, projectId, model, shutdownDate, isShutDown, ...counts }];
-        },
-      ),
-    );
     const page = pageOf({
-      rows,
-      keyOf: (row) => `${row.projectId} ${row.model}`,
+      rows: [...organizationOf.keys()],
+      keyOf: (projectId) => projectId,
       name: "models.shutdown_projects",
       ...pageInputOf(input),
     });
-    const { activity, plans } = await this.factsOf({ rows: page.items, window });
-    const items = page.items.flatMap((row) => {
+    const projectIds = page.items;
+    const topicClusterings = await this.topicClusteringsOn({
+      projectIds: projectIds.filter((projectId) => onDefaults.has(projectId)),
+      models,
+      window,
+    });
+    const running = [...saved, ...topicClusterings];
+    const rows = projectIds.flatMap((projectId) => {
+      const organizationId = organizationOf.get(projectId);
+      if (organizationId === undefined) return [];
+      const inProject = running.filter((run) => run.projectId === projectId);
+      return shutdowns.flatMap(({ modelId: model, date: shutdownDate, isShutDown }) => {
+        const runs = inProject.filter((run) => run.model === model);
+        if (runs.length === 0) return [];
+        return [{ organizationId, projectId, model, shutdownDate, isShutDown, ...countsOf(runs) }];
+      });
+    });
+    const { activity, plans, organizationsUnread } = await this.factsOf({ rows, window });
+    const items = rows.flatMap((row) => {
       const active = activity.get(row.projectId);
       const plan = plans.get(row.organizationId);
       if (!active || !plan) return [];
@@ -136,25 +150,18 @@ export class StaffAccessModelShutdownProjectsService {
         },
       ];
     });
-    return { ...page, items, total: items.length };
+    return { organizationsUnread, projects: { ...page, items, total: items.length } };
   }
 
-  /** Everything that runs by itself on the models, in every project. */
-  private async runningOn({
-    models,
-    window,
-  }: {
-    models: readonly string[];
-    window: Window;
-  }): Promise<Running[]> {
-    const [uses, workflows, topicClusterings] = await Promise.all([
+  /** The evaluations, guardrails and workflows that run by themselves on the models. */
+  private async savedRunsOn({ models }: { models: readonly string[] }): Promise<Running[]> {
+    const [uses, workflows] = await Promise.all([
       this.deps.evaluators.findModelUses({ models }),
       this.deps.evaluators
         .findPinnedWorkflowVersionIds()
         .then((pinnedVersionIds) =>
           this.deps.workflows.countByModel({ models, pinnedVersionIds, publishedOnly: true }),
         ),
-      this.topicClusteringsOn({ models, window }),
     ]);
     const judges = await this.judgesOn({ models, uses });
     return [
@@ -165,7 +172,6 @@ export class StaffAccessModelShutdownProjectsService {
         kind: "publishedWorkflows" as const,
         count,
       })),
-      ...topicClusterings,
     ];
   }
 
@@ -182,15 +188,11 @@ export class StaffAccessModelShutdownProjectsService {
       models,
       evaluatorIds: [...new Set(usedIds)],
     });
-    const guardrails = await this.deps.gateway.findAttachedGuardrails({
-      evaluatorIds: [
-        ...new Set([...usedIds, ...monitors.flatMap(({ evaluatorId }) => evaluatorId ?? [])]),
-      ],
+    const guardrails = await this.guardrailsOnMonitors({
+      monitors: monitors.filter(({ isGuardrail }) => isGuardrail),
     });
     const guardrailMonitors = await this.guardrailMonitorsOf({ models, guardrails });
     const modelsAt = modelsAtLabelOf(uses);
-    // The gateway refuses a guardrail attached to an archived evaluator; a monitor still runs it.
-    const attachedModelsAt = modelsAtLabelOf(uses.filter(({ isArchived }) => !isArchived));
     const modelsOf = (monitor: MonitorModelRun) =>
       monitor.isOnOwnSettings ? monitor.ownModels : modelsAt(monitor);
     return [
@@ -205,13 +207,11 @@ export class StaffAccessModelShutdownProjectsService {
         })),
       ),
       ...guardrails.flatMap((guardrail) => {
-        const { projectId, evaluatorId, usesMonitor } = guardrail;
+        const { projectId, evaluatorId } = guardrail;
         const monitor = guardrailMonitors.find(
           (candidate) => candidate.projectId === projectId && candidate.evaluatorId === evaluatorId,
         );
-        const byMonitor = monitor ? modelsOf(monitor) : [];
-        const named = usesMonitor ? byMonitor : attachedModelsAt(guardrail);
-        return named.map((model) => ({
+        return (monitor ? modelsOf(monitor) : []).map((model) => ({
           projectId,
           model,
           kind: "gatewayGuardrails" as const,
@@ -219,6 +219,21 @@ export class StaffAccessModelShutdownProjectsService {
         }));
       }),
     ];
+  }
+
+  /**
+   * The gateway guardrails that run a monitor. One attached to an evaluator directly is left out:
+   * the gateway refuses it when the evaluator asks a language model, and only those shut down.
+   */
+  private async guardrailsOnMonitors({
+    monitors,
+  }: {
+    monitors: readonly MonitorModelRun[];
+  }): Promise<GatewayAttachedGuardrail[]> {
+    const evaluatorIds = [...new Set(monitors.flatMap(({ evaluatorId }) => evaluatorId ?? []))];
+    if (evaluatorIds.length === 0) return [];
+    const attached = await this.deps.gateway.findAttachedGuardrails({ evaluatorIds });
+    return attached.filter(({ usesMonitor }) => usesMonitor);
   }
 
   /** Every guardrail monitor of the evaluators, oldest first: the gateway runs the first one. */
@@ -229,32 +244,41 @@ export class StaffAccessModelShutdownProjectsService {
     models: readonly string[];
     guardrails: readonly GatewayAttachedGuardrail[];
   }): Promise<MonitorModelRun[]> {
-    const onMonitors = guardrails.filter(({ usesMonitor }) => usesMonitor);
-    if (onMonitors.length === 0) return [];
-    const evaluatorIds = [...new Set(onMonitors.map(({ evaluatorId }) => evaluatorId))];
+    if (guardrails.length === 0) return [];
+    const evaluatorIds = [...new Set(guardrails.map(({ evaluatorId }) => evaluatorId))];
     const found = await this.deps.monitors.findEnabledOnModels({ models, evaluatorIds });
     return found.filter(({ isGuardrail }) => isGuardrail);
   }
 
   /**
-   * Topic clustering reads the project's default models, so only the projects of an organization
-   * that saved one of the models as a default are asked, which is a handful of organizations.
+   * The projects whose topic clustering may run on one of the models: it reads the project's
+   * default models, so those of an organization that saved one of the models as a default.
    */
+  private async projectIdsOnDefaults({
+    models,
+  }: {
+    models: readonly string[];
+  }): Promise<Set<string>> {
+    const defaults = await this.deps.modelProviders.countDefaultsByModel({ models });
+    const projectIds = new Set<string>();
+    for (const organizationId of new Set(defaults.map((row) => row.organizationId))) {
+      const live = await this.deps.projects.findLiveNonGovernanceIdsByOrganization({
+        organizationId,
+      });
+      for (const projectId of live) projectIds.add(projectId);
+    }
+    return projectIds;
+  }
+
   private async topicClusteringsOn({
+    projectIds,
     models,
     window,
   }: {
+    projectIds: string[];
     models: readonly string[];
     window: Window;
   }): Promise<Running[]> {
-    const defaults = await this.deps.modelProviders.countDefaultsByModel({ models });
-    const organizationIds = [...new Set(defaults.map(({ organizationId }) => organizationId))];
-    const projectIds: string[] = [];
-    for (const organizationId of organizationIds) {
-      projectIds.push(
-        ...(await this.deps.projects.findLiveNonGovernanceIdsByOrganization({ organizationId })),
-      );
-    }
     const found: Running[] = [];
     await pMapLimited({
       items: projectIds,
@@ -316,7 +340,10 @@ export class StaffAccessModelShutdownProjectsService {
     return organizations;
   }
 
-  /** The page's active projects, one read per organization, and the plans of their owners. */
+  /**
+   * The page's active projects, one read per organization, and the plans of their owners. An
+   * organization that cannot be read is named instead, so the rest of the page still answers.
+   */
   private async factsOf({
     rows,
     window,
@@ -326,7 +353,9 @@ export class StaffAccessModelShutdownProjectsService {
   }): Promise<{
     activity: Map<string, ProjectActivity>;
     plans: Map<string, { plan: string; paid: boolean }>;
+    organizationsUnread: string[];
   }> {
+    const organizationsUnread: string[] = [];
     const activity = new Map<string, ProjectActivity>();
     const plans = new Map<string, { plan: string; paid: boolean }>();
     await pMapLimited({
@@ -335,24 +364,45 @@ export class StaffAccessModelShutdownProjectsService {
       fn: async (organizationId) => {
         const owned = rows.filter((row) => row.organizationId === organizationId);
         const projectIds = [...new Set(owned.map(({ projectId }) => projectId))];
-        const [traces, evaluations] = await Promise.all([
-          this.deps.traces.countIngestionByProject({ projectIds, ...window }),
-          this.deps.evaluations.findLastEvaluations({ projectIds, ...window }),
-        ]);
-        for (const projectId of projectIds) {
-          const lastTraceAt =
-            traces.find((row) => row.projectId === projectId)?.lastTraceAt ?? null;
-          const lastEvaluationAt =
-            evaluations.find((row) => row.projectId === projectId)?.lastEvaluationAt ?? null;
-          if (lastTraceAt === null && lastEvaluationAt === null) continue;
-          activity.set(projectId, { lastTraceAt, lastEvaluationAt });
+        try {
+          const active = await this.activityOf({ projectIds, window });
+          if (active.size === 0) return;
+          const plan = await this.deps.entitlements.getActivePlan({ organizationId });
+          for (const [projectId, times] of active) activity.set(projectId, times);
+          plans.set(organizationId, { plan: plan.type, paid: !plan.free });
+        } catch (error) {
+          logger.warn(
+            { error, organizationId },
+            "Could not read an organization's activity or plan",
+          );
+          organizationsUnread.push(organizationId);
         }
-        if (!projectIds.some((projectId) => activity.has(projectId))) return;
-        const plan = await this.deps.entitlements.getActivePlan({ organizationId });
-        plans.set(organizationId, { plan: plan.type, paid: !plan.free });
       },
     });
-    return { activity, plans };
+    return { activity, plans, organizationsUnread: organizationsUnread.toSorted() };
+  }
+
+  /** The last trace and evaluation of one organization's projects, for those that had any. */
+  private async activityOf({
+    projectIds,
+    window,
+  }: {
+    projectIds: string[];
+    window: Window;
+  }): Promise<Map<string, ProjectActivity>> {
+    const [traces, evaluations] = await Promise.all([
+      this.deps.traces.countIngestionByProject({ projectIds, ...window }),
+      this.deps.evaluations.findLastEvaluations({ projectIds, ...window }),
+    ]);
+    const active = new Map<string, ProjectActivity>();
+    for (const projectId of projectIds) {
+      const lastTraceAt = traces.find((row) => row.projectId === projectId)?.lastTraceAt ?? null;
+      const lastEvaluationAt =
+        evaluations.find((row) => row.projectId === projectId)?.lastEvaluationAt ?? null;
+      if (lastTraceAt === null && lastEvaluationAt === null) continue;
+      active.set(projectId, { lastTraceAt, lastEvaluationAt });
+    }
+    return active;
   }
 }
 
@@ -374,11 +424,8 @@ function modelsAtLabelOf(uses: readonly EvaluatorModelUse[]) {
       .map(({ model }) => model);
 }
 
-function countsByProject(running: readonly Running[]): Map<string, Counts> {
-  const byProject = new Map<string, Counts>();
-  for (const { projectId, kind, count } of running) {
-    const counts = byProject.get(projectId) ?? NOTHING_RUNS;
-    byProject.set(projectId, { ...counts, [kind]: counts[kind] + count });
-  }
-  return byProject;
+function countsOf(running: readonly Running[]): Counts {
+  const counts = { ...NOTHING_RUNS };
+  for (const { kind, count } of running) counts[kind] += count;
+  return counts;
 }

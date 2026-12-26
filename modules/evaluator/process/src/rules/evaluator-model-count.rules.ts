@@ -32,7 +32,6 @@ export type EvaluatorVersionRow = {
   projectId: string;
   type: string;
   config: unknown;
-  isArchived: boolean;
   /** The label that points to this version; null for the evaluator's latest settings. */
   label: string | null;
 };
@@ -59,7 +58,6 @@ export function findEvaluatorModelUses({
           model,
           projectId: first.projectId,
           evaluatorId,
-          isArchived: first.isArchived,
           isLatest: on.some(({ label }) => label === null),
           labels: labelsOf(on),
           otherLabels: labelsOf(versions.filter((row) => !isOnModel(row))),

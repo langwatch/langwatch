@@ -3,6 +3,7 @@
  * call. Peers are stand-ins (support/staff-access-platform-peers.ts) over the memory twins.
  * @see modules/staff-access/specs/staff-access-functions-platform.feature
  */
+import { isDecisionModelId, modelIdsWithShutdownDate } from "@langwatch/model-provider-contract";
 import { Temporal } from "@langwatch/time";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -378,46 +379,48 @@ describe("the platform ops functions", () => {
       const answered = await call("models.shutdown_projects", {});
 
       expect(answered.output).toEqual({
-        items: [
-          {
-            organizationId: ACME.id,
-            projectId: ACME_PROJECT,
-            plan: "GROWTH_SEAT_EUR_MONTHLY",
-            paid: true,
-            model: "openai/gpt-5.4-nano",
-            shutdownDate: "2027-04-01",
-            isShutDown: false,
-            lastTraceAt: "2027-03-10T09:30:00.000Z",
-            lastEvaluationAt: "2027-03-10T09:00:00.000Z",
-            ...NOTHING,
-            onlineEvaluations: 2,
-            guardrailMonitors: 1,
-            gatewayGuardrails: 1,
-          },
-          {
-            organizationId: GLOBEX.id,
-            projectId: "org_globex_project",
-            plan: "FREE",
-            paid: false,
-            model: "openai/gpt-5",
-            shutdownDate: "2026-12-11",
-            isShutDown: true,
-            lastTraceAt: "2027-03-10T09:30:00.000Z",
-            lastEvaluationAt: null,
-            ...NOTHING,
-            gatewayGuardrails: 1,
-            publishedWorkflows: 1,
-          },
-          expect.objectContaining({
-            projectId: INITECH_PROJECT,
-            model: "openai/gpt-5.4-nano",
-            ...NOTHING,
-            topicClusterings: 1,
-          }),
-        ],
-        nextCursor: null,
-        truncated: false,
-        total: 3,
+        organizationsUnread: [],
+        projects: {
+          items: [
+            {
+              organizationId: ACME.id,
+              projectId: ACME_PROJECT,
+              plan: "GROWTH_SEAT_EUR_MONTHLY",
+              paid: true,
+              model: "openai/gpt-5.4-nano",
+              shutdownDate: "2027-04-01",
+              isShutDown: false,
+              lastTraceAt: "2027-03-10T09:30:00.000Z",
+              lastEvaluationAt: "2027-03-10T09:00:00.000Z",
+              ...NOTHING,
+              onlineEvaluations: 2,
+              guardrailMonitors: 1,
+              gatewayGuardrails: 1,
+            },
+            {
+              organizationId: GLOBEX.id,
+              projectId: "org_globex_project",
+              plan: "FREE",
+              paid: false,
+              model: "openai/gpt-5",
+              shutdownDate: "2026-12-11",
+              isShutDown: true,
+              lastTraceAt: "2027-03-10T09:30:00.000Z",
+              lastEvaluationAt: null,
+              ...NOTHING,
+              publishedWorkflows: 1,
+            },
+            expect.objectContaining({
+              projectId: INITECH_PROJECT,
+              model: "openai/gpt-5.4-nano",
+              ...NOTHING,
+              topicClusterings: 1,
+            }),
+          ],
+          nextCursor: null,
+          truncated: false,
+          total: 3,
+        },
       });
       const text = JSON.stringify(answered.output);
       expect(text).not.toContain(ACME.name);
@@ -431,12 +434,35 @@ describe("the platform ops functions", () => {
       w.state.modelRuns.quiet.add(ACME_PROJECT);
 
       const first = await call("models.shutdown_projects", { limit: 1 });
-      const { nextCursor } = first.output as { nextCursor: string };
+      const { nextCursor } = (first.output as { projects: { nextCursor: string } }).projects;
       const second = await call("models.shutdown_projects", { limit: 1, cursor: nextCursor });
 
-      expect(first.output).toMatchObject({ items: [], total: 0 });
-      expect(second.output).toMatchObject({ items: [{ projectId: "org_globex_project" }] });
+      expect(first.output).toMatchObject({ projects: { items: [], total: 0 } });
+      expect(second.output).toMatchObject({
+        projects: { items: [{ projectId: "org_globex_project" }] },
+      });
       expect(w.state.modelRuns.traceAsks).toEqual([[ACME_PROJECT], ["org_globex_project"]]);
+      expect(w.state.modelDefaultAsks).toEqual([]);
+    });
+
+    /** @scenario "models.shutdown_projects names an organization it cannot read and answers the rest" */
+    it("names the organization whose traces cannot be read and answers the others", async () => {
+      w.state.modelRuns.unreadable.add("org_globex_project");
+
+      const answered = await call("models.shutdown_projects", {});
+
+      expect(answered.output).toMatchObject({
+        organizationsUnread: [GLOBEX.id],
+        projects: {
+          items: [{ projectId: ACME_PROJECT }, { projectId: INITECH_PROJECT }],
+          total: 2,
+        },
+      });
+    });
+
+    /** @scenario "models.shutdown_projects answers the active projects that run a model that shuts down" */
+    it("knows of no shutdown of a model the gateway runs for a directly attached guardrail", () => {
+      expect(modelIdsWithShutdownDate.filter(isDecisionModelId)).toEqual([]);
     });
 
     /** @scenario "models.shutdown_projects reads the guardrail monitor the gateway runs" */
@@ -445,7 +471,8 @@ describe("the platform ops functions", () => {
 
       const answered = await call("models.shutdown_projects", {});
 
-      const { items } = answered.output as { items: { projectId: string }[] };
+      const { items } = (answered.output as { projects: { items: { projectId: string }[] } })
+        .projects;
       expect(items.find((row) => row.projectId === ACME_PROJECT)).toMatchObject({
         guardrailMonitors: 1,
         gatewayGuardrails: 0,
@@ -466,9 +493,11 @@ describe("the platform ops functions", () => {
 
       const answered = await call("models.shutdown_projects", {});
 
-      const { items } = answered.output as {
-        items: { projectId: string; topicClusterings: number }[];
-      };
+      const { items } = (
+        answered.output as {
+          projects: { items: { projectId: string; topicClusterings: number }[] };
+        }
+      ).projects;
       expect(items.find((row) => row.projectId === INITECH_PROJECT)?.topicClusterings).toBe(1);
     });
 
@@ -478,7 +507,7 @@ describe("the platform ops functions", () => {
 
       const answered = await call("models.shutdown_projects", {});
 
-      expect(answered.output).toMatchObject({ total: 2 });
+      expect(answered.output).toMatchObject({ projects: { total: 2 } });
       expect(JSON.stringify(answered.output)).not.toContain(INITECH_PROJECT);
     });
   });
@@ -488,6 +517,8 @@ describe("the platform ops functions", () => {
     it("answers how many judges hold each form and which, a page at a time", async () => {
       const call = await opsRead(world(), ["evaluators.prompt_conditions"]);
       const totals = {
+        evaluators: 2,
+        monitors: 1,
         evaluatorsByLatest: { closedConditions: 1, unclosedConditions: 1, otherTags: 0 },
         evaluatorsByOlderVersions: { closedConditions: 2, unclosedConditions: 0, otherTags: 1 },
         monitorsOnOwnSettings: { closedConditions: 0, unclosedConditions: 1, otherTags: 1 },
@@ -496,27 +527,48 @@ describe("the platform ops functions", () => {
       const first = await call("evaluators.prompt_conditions", { limit: 2 });
 
       expect(first.output).toMatchObject({
-        ...totals,
+        totals,
         judges: {
           items: [
             { kind: "evaluator", ...PROMPT_CONDITIONS[1] },
-            { kind: "monitor", ...MONITOR_PROMPT_CONDITIONS[0] },
+            { kind: "evaluator", ...PROMPT_CONDITIONS[0] },
           ],
-          total: 3,
+          total: 2,
           truncated: true,
         },
       });
       const { nextCursor } = (first.output as { judges: { nextCursor: string } }).judges;
       const second = await call("evaluators.prompt_conditions", { limit: 2, cursor: nextCursor });
       expect(second.output).toEqual({
-        ...totals,
+        totals: null,
         judges: {
-          items: [{ kind: "evaluator", ...PROMPT_CONDITIONS[0] }],
-          total: 3,
+          items: [{ kind: "monitor", ...MONITOR_PROMPT_CONDITIONS[0] }],
+          total: 1,
           truncated: false,
           nextCursor: null,
         },
       });
+    });
+
+    /** @scenario "evaluators.prompt_conditions reads each judge once over its pages" */
+    it("answers every judge once when it is read one at a time", async () => {
+      const call = await opsRead(world(), ["evaluators.prompt_conditions"]);
+      const kinds: string[] = [];
+      let cursor: string | null | undefined;
+
+      do {
+        const page = await call("evaluators.prompt_conditions", {
+          limit: 1,
+          ...(cursor ? { cursor } : {}),
+        });
+        const { judges } = page.output as {
+          judges: { items: { kind: string }[]; nextCursor: string | null };
+        };
+        kinds.push(...judges.items.map(({ kind }) => kind));
+        cursor = judges.nextCursor;
+      } while (cursor && kinds.length < 10);
+
+      expect(kinds).toEqual(["evaluator", "evaluator", "monitor"]);
     });
   });
 

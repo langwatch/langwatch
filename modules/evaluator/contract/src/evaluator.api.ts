@@ -122,13 +122,16 @@ export type EvaluatorModelUse = Readonly<{
   model: string;
   projectId: string;
   evaluatorId: string;
-  /** Monitors still run an archived evaluator; a guardrail attached to it directly does not. */
-  isArchived: boolean;
   isLatest: boolean;
   /** Labels whose version is on the model. */
   labels: readonly string[];
   /** The evaluator's other labels, whose versions are not. */
   otherLabels: readonly string[];
+}>;
+
+export type EvaluatorPromptConditionsQuery = Readonly<{
+  afterEvaluatorId?: string;
+  limit?: number;
 }>;
 
 /** One saved judge whose prompt or messages hold `{% %}` tags. */
@@ -165,8 +168,11 @@ export interface EvaluatorApi {
   findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]>;
   /** Workflow versions unarchived evaluators are pinned to, across every project (staff reads). */
   findPinnedWorkflowVersionIds(): Promise<string[]>;
-  /** Judges whose prompt or messages hold `{% %}` tags, in every project (staff reads). */
-  findPromptConditions(): Promise<EvaluatorPromptConditions[]>;
+  /**
+   * Judges whose prompt or messages hold `{% %}` tags, in every project (staff reads), in the
+   * store's id order: every one, or the first `limit` after `afterEvaluatorId`.
+   */
+  findPromptConditions(input: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]>;
   /** Every evaluator in the project. */
   getAll(input: { projectId: string }): Promise<Evaluator[]>;
   /** Every evaluator in the project, with its computed input and output fields. */

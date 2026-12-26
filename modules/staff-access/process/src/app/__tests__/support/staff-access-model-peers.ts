@@ -1,4 +1,8 @@
-import type { EvaluatorModelUse, EvaluatorPromptConditions } from "@langwatch/evaluator-contract";
+import type {
+  EvaluatorModelUse,
+  EvaluatorPromptConditions,
+  EvaluatorPromptConditionsQuery,
+} from "@langwatch/evaluator-contract";
 import type { GatewayAttachedGuardrail } from "@langwatch/gateway-contract";
 import type {
   MonitorModelRun,
@@ -60,6 +64,8 @@ export type ModelRunState = {
   quiet: Set<string>;
   /** Whether the monitors are the two on one evaluator instead of the usual ones. */
   hasTwoGuardrailMonitors: boolean;
+  /** Projects whose traces the store cannot read. */
+  unreadable: Set<string>;
   traceAsks: string[][];
   monitorAsks: MonitorModelRunQuery[];
   workflowAsks: { publishedOnly?: boolean }[];
@@ -69,6 +75,7 @@ export function modelRunState(): ModelRunState {
   return {
     quiet: new Set(),
     hasTwoGuardrailMonitors: false,
+    unreadable: new Set(),
     traceAsks: [],
     monitorAsks: [],
     workflowAsks: [],
@@ -81,7 +88,6 @@ const RUNS: EvaluatorModelUse[] = [
     model: NANO,
     projectId: PROJECTS.acme,
     evaluatorId: "judge_labelled",
-    isArchived: false,
     isLatest: false,
     labels: ["production"],
     otherLabels: [],
@@ -90,7 +96,6 @@ const RUNS: EvaluatorModelUse[] = [
     model: NANO,
     projectId: PROJECTS.acme,
     evaluatorId: "judge_latest",
-    isArchived: false,
     isLatest: true,
     labels: [],
     otherLabels: ["staging"],
@@ -99,7 +104,6 @@ const RUNS: EvaluatorModelUse[] = [
     model: "openai/gpt-5",
     projectId: PROJECTS.globex,
     evaluatorId: "judge_gateway",
-    isArchived: false,
     isLatest: true,
     labels: [],
     otherLabels: [],
@@ -108,16 +112,6 @@ const RUNS: EvaluatorModelUse[] = [
     model: "openai/gpt-5",
     projectId: ARCHIVED_PROJECT,
     evaluatorId: "judge_archived",
-    isArchived: false,
-    isLatest: true,
-    labels: [],
-    otherLabels: [],
-  },
-  {
-    model: "openai/gpt-5",
-    projectId: PROJECTS.acme,
-    evaluatorId: "judge_deleted",
-    isArchived: true,
     isLatest: true,
     labels: [],
     otherLabels: [],
@@ -154,6 +148,7 @@ const OLDER_GUARDRAIL = { ...online("judge_two_monitors", null), isGuardrail: tr
 const NEWER_GUARDRAIL = { ...OLDER_GUARDRAIL, isOnOwnSettings: true, ownModels: [NANO] };
 
 const GUARDRAILS: GatewayAttachedGuardrail[] = [
+  // Attached directly to a language model judge, which the gateway refuses to run.
   {
     projectId: PROJECTS.globex,
     evaluatorId: "judge_gateway",
@@ -165,13 +160,6 @@ const GUARDRAILS: GatewayAttachedGuardrail[] = [
     evaluatorId: "judge_gateway",
     evaluatorLabel: null,
     usesMonitor: true,
-  },
-  // Its evaluator is archived, so the gateway refuses to run it.
-  {
-    projectId: PROJECTS.acme,
-    evaluatorId: "judge_deleted",
-    evaluatorLabel: null,
-    usesMonitor: false,
   },
   { projectId: PROJECTS.acme, evaluatorId: "judge_own", evaluatorLabel: null, usesMonitor: true },
   {
@@ -210,6 +198,16 @@ export const PROMPT_CONDITIONS: EvaluatorPromptConditions[] = [
   },
 ];
 
+/** The judges after an evaluator, in id order, as the evaluator store pages them. */
+export async function promptConditionsAfter({
+  afterEvaluatorId = "",
+  limit,
+}: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]> {
+  return PROMPT_CONDITIONS.filter(({ evaluatorId }) => evaluatorId > afterEvaluatorId)
+    .toSorted((a, b) => (a.evaluatorId < b.evaluatorId ? -1 : 1))
+    .slice(0, limit);
+}
+
 /** The monitor evaluators.prompt_conditions finds on settings of its own. */
 export const MONITOR_PROMPT_CONDITIONS: MonitorPromptConditions[] = [
   {
@@ -238,6 +236,7 @@ export const modelRunPeers = {
       if (new Set(projectIds.map((id) => id.split("_project")[0])).size > 1) {
         throw new Error("a trace count spans organizations");
       }
+      if (projectIds.some((id) => state.unreadable.has(id))) throw new Error("store is down");
       state.traceAsks.push([...projectIds]);
       return projectIds.map((projectId) => {
         const newest = newestTraceBefore({ until, isQuiet: state.quiet.has(projectId) });

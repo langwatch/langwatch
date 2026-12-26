@@ -11,6 +11,7 @@ import {
   type EvaluatorModelCount,
   type EvaluatorModelUse,
   type EvaluatorPromptConditions,
+  type EvaluatorPromptConditionsQuery,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
@@ -125,14 +126,10 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
   }
 
   async findModelUses({ models }: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
-    const saved = [...this.#rows.values()].map((row) => ({
-      ...row,
-      isArchived: Boolean(row.archivedAt),
-    }));
-    const rows = saved.flatMap((row) => [
+    const rows = [...this.#rows.values()].flatMap((row) => [
       { ...row, label: null },
       ...this.#labels
-        .filter((label) => label.evaluatorId === row.id && !row.isArchived)
+        .filter((label) => label.evaluatorId === row.id && !row.archivedAt)
         .flatMap(({ label, versionId }) =>
           this.#versions
             .filter((version) => version.id === versionId)
@@ -142,8 +139,13 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     return findEvaluatorModelUses({ rows, models });
   }
 
-  async findPromptConditions(): Promise<EvaluatorPromptConditions[]> {
-    const rows = [...this.#rows.values()].flatMap((row) => {
+  async findPromptConditions({
+    afterEvaluatorId = "",
+    limit,
+  }: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]> {
+    const after = [...this.#rows.values()].filter(({ id }) => id > afterEvaluatorId);
+    const sorted = after.toSorted((a, b) => (a.id < b.id ? -1 : 1));
+    const rows = sorted.flatMap((row) => {
       const { id, projectId } = row;
       const saved = { id, projectId, isArchived: Boolean(row.archivedAt) };
       const versions = this.#versions.filter((version) => version.evaluatorId === id);
@@ -155,7 +157,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
           .map(({ type, config, engine }) => ({ ...saved, isLatest: false, type, config, engine })),
       ];
     });
-    return findEvaluatorPromptConditions({ rows });
+    return findEvaluatorPromptConditions({ rows }).slice(0, limit);
   }
 
   async findPinnedWorkflowVersionIds(): Promise<string[]> {

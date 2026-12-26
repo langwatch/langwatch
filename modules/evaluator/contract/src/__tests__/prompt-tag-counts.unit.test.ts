@@ -62,4 +62,22 @@ describe("the tags of a judge's prompt", () => {
   ])("counts another form once: %s", (_, prompt) => {
     expect(promptTagCountsOf(prompt)).toEqual(counts({ other: 1 }));
   });
+
+  /** @scenario "A long prompt of tags that nothing closes is counted quickly" */
+  it.each([
+    ["raw blocks nothing closes", "{% raw %}", counts({ other: 100_000 })],
+    ["tags that never end", "{% if a ", counts({})],
+    ["conditions nothing closes", "{% if a %}", counts({ unclosed: 100_000 })],
+    [
+      "closers of another block",
+      "{% if a %}{% endfor %}",
+      counts({ unclosed: 100_000, other: 100_000 }),
+    ],
+  ])("counts 100,000 %s in under two seconds", (_, tag, expected) => {
+    const prompt = tag.repeat(100_000);
+    const startedAt = performance.now();
+
+    expect(promptTagCountsOf(prompt)).toEqual(expected);
+    expect(performance.now() - startedAt).toBeLessThan(2_000);
+  });
 });

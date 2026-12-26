@@ -11,6 +11,12 @@ Feature: Which monitors hold tags in a judge prompt of their own
     And the settings recovery switch decides for an evaluator with settings at the top level of its config
     And a monitor that runs another check is left out
 
+  @unit
+  Scenario: Monitors pinned to the same deploy label share one read of its version
+    Given 300 monitors pinned to a deploy label of 30 saved evaluators
+    When staff ask which monitors hold tags
+    Then each evaluator is read at its label once, at most 8 at the same time
+
   @integration
   Scenario: Monitors with tags in their own settings are read across every project
     Given an enabled and a disabled monitor with tags in their settings, and one without

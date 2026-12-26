@@ -160,7 +160,6 @@ function contractCases(backend: Backend): void {
             model,
             projectId: backend.projectId(),
             evaluatorId: labelled.id,
-            isArchived: false,
             isLatest: false,
             labels: ["production"],
             otherLabels: ["staging"],
@@ -169,7 +168,6 @@ function contractCases(backend: Backend): void {
             model,
             projectId: backend.otherProjectId(),
             evaluatorId: elsewhere.id,
-            isArchived: false,
             isLatest: true,
             labels: [],
             otherLabels: [],
@@ -179,7 +177,6 @@ function contractCases(backend: Backend): void {
             model,
             projectId: backend.projectId(),
             evaluatorId: archived.id,
-            isArchived: true,
             isLatest: true,
             labels: [],
             otherLabels: [],
@@ -222,7 +219,7 @@ function contractCases(backend: Backend): void {
         config: { evaluatorType: "langevals/exact_match", settings: { prompt: closed } },
       });
 
-      const found = (await repository.findPromptConditions()).filter(({ projectId }) =>
+      const found = (await repository.findPromptConditions({})).filter(({ projectId }) =>
         [backend.projectId(), backend.otherProjectId()].includes(projectId),
       );
 
@@ -253,6 +250,28 @@ function contractCases(backend: Backend): void {
           },
         ]),
       );
+    });
+
+    /** @scenario "Saved judges with tags are read from one evaluator on, up to a limit" */
+    it("reads the judges after an evaluator, up to a limit", async () => {
+      const repository = backend.repository();
+      const ids = ["tags-page-1", "tags-page-2", "tags-page-3"].map((suffix) => backend.id(suffix));
+      for (const id of ids) {
+        const settings = { prompt: "{% if input %}Asked{% endif %}" };
+        const config = { evaluatorType: "langevals/llm_boolean", settings };
+        await create({ id, name: id, config });
+      }
+      const read = async (query: { afterEvaluatorId?: string; limit?: number }) =>
+        (await repository.findPromptConditions(query)).map(({ evaluatorId }) => evaluatorId);
+      const all = await read({});
+      const [first = "", ...others] = all.filter((id) => ids.includes(id));
+
+      const rest = await read({ afterEvaluatorId: first });
+
+      expect(others).toHaveLength(2);
+      expect(rest).not.toContain(first);
+      expect(rest.filter((id) => ids.includes(id))).toEqual(others);
+      await expect(read({ afterEvaluatorId: first, limit: 1 })).resolves.toHaveLength(1);
     });
 
     /** @scenario "Saved models are counted across every project from what still runs" */

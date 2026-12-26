@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:145`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:148`; nothing else in this package is public.
 
 #### `executeCode`
 
@@ -72,10 +72,10 @@ findPinnedWorkflowVersionIds(): Promise<string[]>;
 
 #### `findPromptConditions`
 
-Judges whose prompt or messages hold `{% %}` tags, in every project (staff reads).
+Judges whose prompt or messages hold `{% %}` tags, in every project (staff reads), in the store's id order: every one, or the first `limit` after `afterEvaluatorId`.
 
 ```typescript
-findPromptConditions(): Promise<EvaluatorPromptConditions[]>;
+findPromptConditions(input: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]>;
 ```
 
 #### `getAll`

@@ -75,4 +75,37 @@ describe("the tags in a monitor's own judge prompt", () => {
 
     await expect(answersOf({ ...pinned, atProduction: SAVED })).resolves.toEqual([]);
   });
+
+  /** @scenario "Monitors pinned to the same deploy label share one read of its version" */
+  it("reads each evaluator and label once, a few at a time", async () => {
+    const reads: string[] = [];
+    let inFlight = 0;
+    let most = 0;
+    const known = new FakeMonitorEvaluators(Array.from({ length: 30 }, (_, i) => `evaluator_${i}`));
+    const service = MonitorParametersService.create({
+      evaluators: {
+        getById: (input) => known.getById(input),
+        findById: async (input) => {
+          reads.push(input.id);
+          inFlight += 1;
+          most = Math.max(most, inFlight);
+          await Promise.resolve();
+          inFlight -= 1;
+          return known.findById(input);
+        },
+        atLabelOrLatest: (input) => known.atLabelOrLatest(input),
+      },
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+    });
+    const rows = Array.from({ length: 300 }, (_, i) => ({
+      ...row,
+      monitorId: `monitor_${i}`,
+      evaluatorId: `evaluator_${i % 30}`,
+      evaluatorLabel: "production",
+    }));
+
+    await expect(service.promptConditionsOf(rows)).resolves.toHaveLength(300);
+    expect(reads).toHaveLength(30);
+    expect(most).toBeLessThanOrEqual(8);
+  });
 });

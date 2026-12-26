@@ -41,8 +41,8 @@ type OpenBlock = {
   counts: PromptTagTotal;
 };
 
-/** One tag, or a whole `raw` or `comment` block, whose contents are text. */
-const TAG = /\{%-?\s*(raw|comment)\s*-?%\}[\s\S]*?\{%-?\s*end\1\s*-?%\}|\{%[\s\S]*?%\}/g;
+/** Opens a block whose contents are text, not tags. */
+const TEXT_BLOCK = /^\{%-?\s*(raw|comment)\s*-?%\}$/;
 // A judge's prompt reads a condition only when each of its tags is on one line.
 const CONDITION = /^\{%[^\S\r\n]*if[^\S\r\n]+([A-Za-z_][\w.]*)[^\S\r\n]*%\}$/;
 const ELSE = /^\{%[^\S\r\n]*else[^\S\r\n]*%\}$/;
@@ -90,15 +90,30 @@ function blockOpenedBy({ tag, keyword }: { tag: string; keyword: string }): Open
 }
 
 /** The blocks still open, innermost last; the text itself is the first and never closes. */
-type OpenBlocks = [OpenBlock, ...OpenBlock[]];
+type OpenBlocks = {
+  blocks: [OpenBlock, ...OpenBlock[]];
+  /** How many blocks of each keyword are open. */
+  perKeyword: Map<string, number>;
+};
 
-function innermost(open: OpenBlocks): OpenBlock {
-  return open.at(-1) ?? open[0];
+function innermost({ blocks }: OpenBlocks): OpenBlock {
+  return blocks.at(-1) ?? blocks[0];
+}
+
+function openBlock({ open, block }: { open: OpenBlocks; block: OpenBlock }): void {
+  open.blocks.push(block);
+  open.perKeyword.set(block.keyword, (open.perKeyword.get(block.keyword) ?? 0) + 1);
+}
+
+function endInnermost(open: OpenBlocks): OpenBlock {
+  const block = open.blocks.pop() ?? open.blocks[0];
+  open.perKeyword.set(block.keyword, (open.perKeyword.get(block.keyword) ?? 0) - 1);
+  return block;
 }
 
 /** Ends the innermost block unclosed: what it holds is read as if it were not there. */
 function leaveUnclosed(open: OpenBlocks): void {
-  const { isCondition, counts } = open.pop() ?? open[0];
+  const { isCondition, counts } = endInnermost(open);
   const { counts: total } = innermost(open);
   if (isCondition) total.unclosedConditions += 1;
   else total.otherTags += 1;
@@ -108,7 +123,7 @@ function leaveUnclosed(open: OpenBlocks): void {
 /** Closes the innermost block of the keyword. Another form takes what it encloses with it. */
 function closeBlock({ open, tag, keyword }: { open: OpenBlocks; tag: string; keyword: string }) {
   while (innermost(open).keyword !== keyword) leaveUnclosed(open);
-  const { isCondition, counts } = open.pop() ?? open[0];
+  const { isCondition, counts } = endInnermost(open);
   const { counts: total } = innermost(open);
   if (!isCondition || !END_IF.test(tag)) {
     total.otherTags += 1;
@@ -121,12 +136,12 @@ function closeBlock({ open, tag, keyword }: { open: OpenBlocks; tag: string; key
 function readTag({ open, tag }: { open: OpenBlocks; tag: string }): void {
   const keyword = KEYWORD.exec(tag)?.[1] ?? "";
   const closes = keyword.startsWith("end") ? keyword.slice("end".length) : "";
-  if (closes !== "" && open.some((block) => block.keyword === closes)) {
+  if (closes !== "" && (open.perKeyword.get(closes) ?? 0) > 0) {
     closeBlock({ open, tag, keyword: closes });
     return;
   }
   if (BLOCKS.has(keyword)) {
-    open.push(blockOpenedBy({ tag, keyword }));
+    openBlock({ open, block: blockOpenedBy({ tag, keyword }) });
     return;
   }
   const block = innermost(open);
@@ -138,15 +153,42 @@ function readTag({ open, tag }: { open: OpenBlocks; tag: string }): void {
   block.counts.otherTags += 1;
 }
 
+/**
+ * The tags in order, a closed `raw` or `comment` block as one. Reads the text once: a closer that
+ * is not found is not searched for again, so a long text of unclosed tags stays quick.
+ */
+function* tagsOf(text: string): Generator<{ tag: string; isTextBlock: boolean }> {
+  const closers = new Map([
+    ["raw", /\{%-?\s*endraw\s*-?%\}/g],
+    ["comment", /\{%-?\s*endcomment\s*-?%\}/g],
+  ]);
+  let at = 0;
+  for (;;) {
+    const start = text.indexOf("{%", at);
+    const end = start === -1 ? -1 : text.indexOf("%}", start + 2);
+    if (end === -1) return;
+    const tag = text.slice(start, end + 2);
+    at = end + 2;
+    const name = TEXT_BLOCK.exec(tag)?.[1] ?? "";
+    const closer = closers.get(name);
+    if (closer) closer.lastIndex = at;
+    const isTextBlock = closer?.test(text) === true;
+    if (closer && isTextBlock) at = closer.lastIndex;
+    else closers.delete(name);
+    yield { tag, isTextBlock };
+  }
+}
+
 /** The tags of one text. A block of another form counts once, with whatever it encloses. */
 export function promptTagCountsOf(text: string): EvaluatorPromptTagCounts {
-  const open: OpenBlocks = [blockOpenedBy({ tag: "", keyword: "" })];
-  for (const [tag, textBlock] of text.matchAll(TAG)) {
-    if (textBlock === undefined) readTag({ open, tag });
-    else innermost(open).counts.otherTags += 1;
+  const root = blockOpenedBy({ tag: "", keyword: "" });
+  const open: OpenBlocks = { blocks: [root], perKeyword: new Map() };
+  for (const { tag, isTextBlock } of tagsOf(text)) {
+    if (isTextBlock) innermost(open).counts.otherTags += 1;
+    else readTag({ open, tag });
   }
-  while (open.length > 1) leaveUnclosed(open);
-  return open[0].counts;
+  while (open.blocks.length > 1) leaveUnclosed(open);
+  return root.counts;
 }
 
 /** A message's content: one text, or parts that each hold one. */

@@ -240,10 +240,10 @@ Feature: Platform ops functions
     And online evaluations, guardrails, gateway guardrails, a published workflow and a daily topic clustering run on GPT-5, which shut down on 11 December 2026, or on GPT-5.4 nano, which shuts down on 1 April 2027
     And an online evaluation is pinned to a deploy label whose version is on another model
     And an archived project has an online evaluation on GPT-5
-    And a gateway guardrail is attached directly to an archived evaluator on GPT-5
+    And a gateway guardrail is attached directly to an LLM judge on GPT-5, which the gateway refuses to run
     When the agent calls "models.shutdown_projects"
     Then each project and model carries its shutdown date, how many of each kind run on it, the plan and whether it is paid, and the last trace and evaluation times
-    And the online evaluation on another version, the guardrail on the archived evaluator and the archived project are not counted
+    And the online evaluation on another version, the guardrail attached directly and the archived project are not counted
     And no name, prompt text or evaluator setting
 
   @integration
@@ -252,7 +252,14 @@ Feature: Platform ops functions
     And the first project on a model had its last trace four months ago and no evaluation
     When the agent calls "models.shutdown_projects" one project at a time
     Then the first page is empty and carries a cursor, and the next page carries the next project
-    And each page read the traces of its own project only
+    And each page read the traces and default models of its own project only
+
+  @integration
+  Scenario: models.shutdown_projects names an organization it cannot read and answers the rest
+    Given a page with three organizations, and the trace store of one of them does not answer
+    When the agent calls "models.shutdown_projects"
+    Then the answer names that organization as not read
+    And the projects of the other two are answered
 
   @integration
   Scenario: models.shutdown_projects counts topic clustering once when an online evaluation took it over
@@ -297,8 +304,14 @@ Feature: Platform ops functions
     And a judge with closed and unclosed conditions, and an archived one with tags only in older versions
     And a disabled monitor with tags in a judge prompt of its own
     When the agent calls "evaluators.prompt_conditions" with a limit of 2, then with the cursor it answered
-    Then each page carries how many evaluators hold each form in their latest version and in older ones, and how many monitors do
-    And each row's project id, evaluator or monitor id and counts, and no prompt text
+    Then the first page carries how many evaluators hold each form in their latest version and in older ones, and how many monitors do
+    And each page carries its rows' project id, evaluator or monitor id and counts, and no prompt text
+
+  @integration
+  Scenario: evaluators.prompt_conditions reads each judge once over its pages
+    Given two evaluators and a monitor with tags
+    When the agent reads "evaluators.prompt_conditions" one judge at a time
+    Then the evaluators come first and then the monitor, each once
 
   @integration
   Scenario: models.shutdown_projects reads the guardrail monitor the gateway runs
