@@ -36,6 +36,9 @@
       "path": "../../../../packages/observability/tsconfig.build.json"
     },
     {
+      "path": "../../../../packages/ksuid/tsconfig.build.json"
+    },
+    {
       "path": "../../../../modules/instant-eval-judge/contract/tsconfig.build.json"
     },
     {

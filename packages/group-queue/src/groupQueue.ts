@@ -251,6 +251,19 @@ export function getBackoffMs(attempt: number, random: () => number = Math.random
 }
 
 /**
+ * The longest one job's retries can run: every wait at its full rung, across the overload budget.
+ * For a dedup window that must outlive every re-run of a job; a handler-named delay longer than
+ * its rung (a few seconds, on the first rungs only) is not counted.
+ */
+export function longestRetryChainMs(): number {
+  let total = 0;
+  for (let attempt = 1; attempt < JOB_RETRY_CONFIG.maxOverloadedAttempts; attempt += 1) {
+    total += getBackoffMs(attempt, () => 1);
+  }
+  return total;
+}
+
+/**
  * TTL for retry-chain counter; must outlive the longest backoff interval,
  * derived from retry config to prevent fresh-delivery misreads on re-expire.
  */
@@ -1878,16 +1891,19 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     }
     // Mixed-command groups (ADR-066 pillar 2): a drained sibling can belong to a
     // different job than the dispatched one, so only coalesce siblings whose
-    // `__jobName` matches; restage the rest. Read names via `readJobRoutingMeta`
+    // `__jobType` and `__jobName` match; restage the rest. Read via `readJobRoutingMeta`
     // (null when absent), not the `jobName` local, which defaults to "unknown"
     // and would wrongly match a sibling's null.
     if (drainedSiblings.length > 0) {
-      const dispatchedJobName = readJobRoutingMeta(jobDataJson).jobName;
+      const dispatchedJob = readJobRoutingMeta(jobDataJson);
       const matchingSiblings: DrainedJob[] = [];
       const foreignSiblings: DrainedJob[] = [];
       for (const sibling of drainedSiblings) {
-        const siblingJobName = readJobRoutingMeta(sibling.jobDataJson).jobName;
-        if (siblingJobName === dispatchedJobName) {
+        const siblingJob = readJobRoutingMeta(sibling.jobDataJson);
+        if (
+          siblingJob.jobType === dispatchedJob.jobType &&
+          siblingJob.jobName === dispatchedJob.jobName
+        ) {
           matchingSiblings.push(sibling);
         } else {
           foreignSiblings.push(sibling);
@@ -2856,6 +2872,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     this.logger.error(
       {
         queueName: this.queueName,
+        projectId: tenantIdFromGroupId(groupId),
         groupId,
         stagedJobId,
         deadJobIds,
@@ -3360,6 +3377,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     this.logger.error(
       {
         queueName: this.queueName,
+        projectId: tenantIdFromGroupId(groupId),
         groupId,
         stagedJobId,
         restagedAs: newStagedJobId,

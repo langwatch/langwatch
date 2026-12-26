@@ -4,7 +4,11 @@
  * finishes after the caller stopped waiting.
  * @see ../../../../specs/evaluate-door-failure-modes.feature
  */
-import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  canonicalErrorResponse,
+  createRestRuntime,
+} from "@langwatch/api/rest";
 import type {
   EvaluationApi,
   EvaluationCostRecord,
@@ -18,7 +22,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const logged = await vi.hoisted(async () => {
   const { createTestLogger } = await import("@langwatch/test-harness");
@@ -65,6 +69,7 @@ function slowJudgeDoor({
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
@@ -72,8 +77,12 @@ function slowJudgeDoor({
     },
   });
   const app = runtime.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () =>
       createApiFixture<EvaluationApi>({
+        guardrailCallsFailClosed: async () => false,
         findMonitorBySlug: async () => null,
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,

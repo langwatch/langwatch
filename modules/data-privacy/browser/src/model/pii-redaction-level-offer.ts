@@ -72,6 +72,10 @@ export function includedFor({ licensed }: { licensed: boolean }): string {
 export function strictFreeNote({ licensed }: { licensed: boolean }): string {
   return licensed ? STRICT_LICENSED_NOTE : STRICT_FREE_NOTE;
 }
+
+/** While LangWatch's monthly limit has stopped the model; `until` as "1 January". */
+export const strictStoppedLabel = (until: string): string => `Stopped until ${until}`;
+
 const STRICT_SPLIT_NOTE = `A span over ${PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-US")} characters is sent to the model in several parts`;
 
 /**
@@ -126,7 +130,19 @@ export type PiiRedactionModel =
 
 type PricedOrIncludedModel =
   | { kind: "model"; free: false; split: boolean; currency: PrivacyBillingCurrency }
-  | { kind: "model"; free: true; split: boolean; licensed: boolean };
+  | {
+      kind: "model";
+      free: true;
+      split: boolean;
+      licensed: boolean;
+      /** LangWatch's monthly limit stopped the model until this day, "1 January". */
+      stoppedUntil?: string;
+    };
+
+/** The day a stopped model runs again; undefined while it runs, and always at a price. */
+export function stoppedUntilOf(model: PiiRedactionModel): string | undefined {
+  return model.free ? model.stoppedUntil : undefined;
+}
 
 /** What the page offers for Strict: the model, the rule-based detector with a note, or null. */
 export type PiiRedactionModelOffer =
@@ -145,6 +161,7 @@ export function piiRedactionModelOfferOf({
   isSaaS,
   modelFlag,
   freeFlag,
+  stoppedUntil,
   splitFlag,
   licence,
   mayManageLicence,
@@ -155,6 +172,8 @@ export function piiRedactionModelOfferOf({
   /** `undefined` while the flags are not answered yet: no offer then, so nothing flashes. */
   modelFlag: boolean | undefined;
   freeFlag: boolean;
+  /** The day the model runs again for an organization past LangWatch's monthly limit. */
+  stoppedUntil?: string | undefined;
   splitFlag: boolean;
   licence: PrivacyLicence;
   mayManageLicence: boolean;
@@ -165,7 +184,10 @@ export function piiRedactionModelOfferOf({
 }): PiiRedactionModelOffer {
   if (isSaaS) {
     if (modelFlag !== true) return null;
-    if (freeFlag) return { kind: "model", free: true, split: splitFlag, licensed: false };
+    if (freeFlag) {
+      const free = { kind: "model", free: true, split: splitFlag, licensed: false } as const;
+      return stoppedUntil ? { ...free, stoppedUntil } : free;
+    }
     return currency === "unknown" || currency === "loading"
       ? {
           kind: "model",

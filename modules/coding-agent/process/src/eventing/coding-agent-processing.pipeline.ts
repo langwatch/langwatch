@@ -33,6 +33,8 @@ import {
   METRIC_DATA_POINT_RECEIVED_EVENT_TYPE,
 } from "@langwatch/metric-contract";
 import {
+  admitEventsOfKeptTraces,
+  type ErasedTraceLookup,
   SPAN_RECEIVED_EVENT_TYPE,
   spanReceivedEventDataSchema,
   type SpanReceivedEventData,
@@ -106,6 +108,8 @@ export interface CodingAgentProcessingPipelineDeps {
   github?: CodingAgentPullRequestMapping;
   /** Relinks an organization's sessions when GitHub records a connect; absent, no lane mounts. */
   installationBackfill?: CodingAgentPullRequestMappingBackfill;
+  /** Which traces were deleted forever: no fact of one is stored or folded (ADR-217 §9). */
+  erasedTraces: ErasedTraceLookup;
   /** Lifts what log and metric received into this pipeline's contribution commands. */
   receivedFacts: Pick<
     CodingAgentReceivedFactsService,
@@ -162,6 +166,7 @@ export class EventingCodingAgentProcessingAdapter {
         logFactsContributedEventSchema,
         metricFactsContributedEventSchema,
       ])
+      .withEventAdmission(admitEventsOfKeptTraces(deps.erasedTraces))
       .withClickHouseFoldProjection(
         CodingAgentSessionFoldProjection.create({
           store: sessionStore,

@@ -1,4 +1,5 @@
 import {
+  type InstantEvalMediaPart,
   readClassifierVerdicts,
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
@@ -91,6 +92,27 @@ describe("decisionRequestBodyOf", () => {
           },
         },
       });
+    });
+  });
+
+  describe("when the call carries an image and a clip", () => {
+    const media: InstantEvalMediaPart[] = [
+      { type: "text", text: "[image 1] in the output:" },
+      { type: "image", data: "aW1hZ2U=", mediaType: "image/png" },
+      { type: "audio", data: "YXVkaW8=", mediaType: "audio/wav" },
+    ];
+
+    /** @scenario "Gemini Decision reads the media" */
+    it("sends them to Gemini as input parts before the text", () => {
+      const wire = "gemini_decisions";
+      const call = { providerModel: "gemini-decision-1", text: "hello", questions: QUESTIONS };
+
+      expect(decisionRequestBodyOf({ ...call, wire, media })["input"]).toEqual([
+        { type: "text", text: "[image 1] in the output:" },
+        { type: "image", data: "aW1hZ2U=", mime_type: "image/png" },
+        { type: "audio", data: "YXVkaW8=", mime_type: "audio/wav" },
+        { type: "text", text: "hello" },
+      ]);
     });
   });
 

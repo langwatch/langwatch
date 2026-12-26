@@ -43,6 +43,13 @@ Feature: Gateway budget decision service
     When its detail reads the recent ledger and its spend
     Then each read answers empty without sending a statement
 
+  @unit
+  Scenario: Resolving a request's budgets reads only the ids of the principal's groups
+    Given a virtual key whose principal belongs to a group with a budget
+    When the budgets that apply to a request are resolved
+    Then the group's budget applies
+    And the organization module is asked for the principal's group ids and nothing else
+
   @integration
   Scenario: A budget listing carries each row's scope reach
     Given a page of budgets, one of which no active key can reach

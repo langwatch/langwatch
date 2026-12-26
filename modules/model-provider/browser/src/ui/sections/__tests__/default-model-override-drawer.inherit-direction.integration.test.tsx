@@ -21,6 +21,8 @@ const mockGetInheritedValues = vi.fn();
 const mockListAllForProjectForFrontend = vi.fn();
 const mockSave = vi.fn();
 const mockInvalidate = vi.fn();
+const ORG_SCOPE_PICK = [{ scopeType: "ORGANIZATION", scopeId: "org-1" }];
+const mockPickedScopes = { current: ORG_SCOPE_PICK };
 
 // The drawer asks the judge router flag; off unless a case turns it on.
 vi.mock("@langwatch/feature-flag-client", () => ({
@@ -39,9 +41,9 @@ vi.mock("@langwatch/browser-host/drawer", () => ({
   useDrawerParams: () => ({}),
 }));
 
-// The picker stub exposes one button that picks the organization scope,
-// so create-mode tests can drive the scope selection without the real
-// multi-select dropdown.
+// The picker stub exposes one button that picks the organization scope (or the
+// scopes a test sets), so create-mode tests can drive the scope selection
+// without the real multi-select dropdown.
 vi.mock("@langwatch/design-system/scope-chip-picker", async () => {
   const actual = await vi.importActual<typeof actualModule>(
     "@langwatch/design-system/scope-chip-picker",
@@ -57,7 +59,7 @@ vi.mock("@langwatch/design-system/scope-chip-picker", async () => {
         type="button"
         data-testid="pick-org-scope"
         aria-label="Pick organization scope"
-        onClick={() => onChange([{ scopeType: "ORGANIZATION", scopeId: "org-1" }])}
+        onClick={() => onChange(mockPickedScopes.current)}
       />
     ),
   };
@@ -157,6 +159,7 @@ function savedConfig(): Record<string, string> | undefined {
 describe("<DefaultModelOverrideDrawer/> inherit direction and save integrity", () => {
   beforeEach(() => {
     host = new FakeModelProviderHost();
+    mockPickedScopes.current = ORG_SCOPE_PICK;
     mockGetDefaultModels.mockReturnValue({
       data: payloadWith([ORG_CONFIG_ROW, PROJECT_CONFIG_ROW]),
       isLoading: false,
@@ -394,8 +397,8 @@ describe("<DefaultModelOverrideDrawer/> inherit direction and save integrity", (
   });
 
   describe("when adding a config for a scope that already has one", () => {
-    /** @scenario Adding a config for a scope that already has one says it will replace it */
-    it("shows a note that the existing config gets replaced", () => {
+    /** @scenario Adding a config for a scope that already has one says what it keeps and what it replaces */
+    it("shows a note that picked roles replace the config and Inherit keeps its models", () => {
       renderDrawer(undefined);
 
       expect(screen.queryByTestId("replaced-configs-note")).not.toBeInTheDocument();
@@ -404,7 +407,32 @@ describe("<DefaultModelOverrideDrawer/> inherit direction and save integrity", (
 
       const note = screen.getByTestId("replaced-configs-note");
       expect(note).toHaveTextContent("Acme already has default models");
+      expect(note).toHaveTextContent(
+        "Roles you pick here replace that config's models; roles left on Inherit keep them",
+      );
+    });
+
+    /** @scenario Adding a config for a scope that already has one says what it keeps and what it replaces */
+    it("says nothing is kept when another picked scope has no config", () => {
+      mockPickedScopes.current = [...ORG_SCOPE_PICK, { scopeType: "TEAM", scopeId: "team-1" }];
+      renderDrawer(undefined);
+
+      fireEvent.click(screen.getByTestId("pick-org-scope"));
+
+      const note = screen.getByTestId("replaced-configs-note");
       expect(note).toHaveTextContent("Saving replaces that config");
+      expect(note).toHaveTextContent("roles left on Inherit come from the wider scopes");
+    });
+
+    /** @scenario Adding a config for a scope that already has one says what it keeps and what it replaces */
+    it("says nothing is kept when an edited config takes another config's scope", () => {
+      renderDrawer("cfg_proj");
+
+      fireEvent.click(screen.getByTestId("pick-org-scope"));
+
+      const note = screen.getByTestId("replaced-configs-note");
+      expect(note).toHaveTextContent("Acme already has default models");
+      expect(note).toHaveTextContent("roles left on Inherit come from the wider scopes");
     });
   });
 });

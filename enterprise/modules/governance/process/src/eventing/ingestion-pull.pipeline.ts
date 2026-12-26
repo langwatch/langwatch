@@ -7,11 +7,13 @@ import {
   ingestionPullDisabledEventDataSchema,
   ingestionPullRunCompletedEventDataSchema,
   ingestionPullRunFailedEventDataSchema,
+  ingestionPullRunSkippedEventDataSchema,
   type IngestionPullProcessingEvent,
   ingestionPullConfiguredEventSchema,
   ingestionPullDisabledEventSchema,
   ingestionPullRunCompletedEventSchema,
   ingestionPullRunFailedEventSchema,
+  ingestionPullRunSkippedEventSchema,
   ingestionPullAgentsListingRequestedEventSchema,
   ingestionPullAgentsListedEventSchema,
   ingestionPullAgentsListingRefusedEventSchema,
@@ -80,6 +82,7 @@ export class IngestionPullEventingAdapter {
     disable: typeof DisableIngestionPullCommand;
     recordRunCompleted: typeof RecordIngestionPullRunCompletedCommand;
     recordRunFailed: typeof RecordIngestionPullRunFailedCommand;
+    recordRunSkipped: typeof RecordIngestionPullRunSkippedCommand;
     requestAgentsListing: typeof RequestIngestionPullAgentsListingCommand;
     recordAgentsListed: typeof RecordIngestionPullAgentsListedCommand;
     recordAgentsListingRefused: typeof RecordIngestionPullAgentsListingRefusedCommand;
@@ -92,6 +95,7 @@ export class IngestionPullEventingAdapter {
       disable: DisableIngestionPullCommand,
       recordRunCompleted: RecordIngestionPullRunCompletedCommand,
       recordRunFailed: RecordIngestionPullRunFailedCommand,
+      recordRunSkipped: RecordIngestionPullRunSkippedCommand,
       requestAgentsListing: RequestIngestionPullAgentsListingCommand,
       recordAgentsListed: RecordIngestionPullAgentsListedCommand,
       recordAgentsListingRefused: RecordIngestionPullAgentsListingRefusedCommand,
@@ -113,6 +117,7 @@ export class IngestionPullEventingAdapter {
         ingestionPullDisabledEventSchema,
         ingestionPullRunCompletedEventSchema,
         ingestionPullRunFailedEventSchema,
+        ingestionPullRunSkippedEventSchema,
         ingestionPullAgentsListingRequestedEventSchema,
         ingestionPullAgentsListedEventSchema,
         ingestionPullAgentsListingRefusedEventSchema,
@@ -127,6 +132,7 @@ export class IngestionPullEventingAdapter {
       .withCommand("disable", DisableIngestionPullCommand)
       .withCommand("recordRunCompleted", RecordIngestionPullRunCompletedCommand)
       .withCommand("recordRunFailed", RecordIngestionPullRunFailedCommand)
+      .withCommand("recordRunSkipped", RecordIngestionPullRunSkippedCommand)
       .withCommand("requestAgentsListing", RequestIngestionPullAgentsListingCommand)
       .withCommand("recordAgentsListed", RecordIngestionPullAgentsListedCommand)
       .withCommand("recordAgentsListingRefused", RecordIngestionPullAgentsListingRefusedCommand)
@@ -197,6 +203,21 @@ const RecordIngestionPullRunFailedCommand = defineCommand({
     "payload.run_id": data.runId,
   }),
   makeJobId: (data) => `${data.sourceId}:ingestion_pull:${data.runId}:failed`,
+});
+
+const RecordIngestionPullRunSkippedCommand = defineCommand({
+  commandType: INGESTION_PULL_COMMAND_TYPES.RECORD_RUN_SKIPPED,
+  eventType: INGESTION_PULL_EVENT_TYPES.RUN_SKIPPED,
+  eventVersion: INGESTION_PULL_EVENT_VERSIONS.RUN_SKIPPED,
+  aggregateType: INGESTION_PULL_AGGREGATE_TYPE,
+  schema: ingestionPullRunSkippedEventDataSchema,
+  aggregateId: (data) => data.sourceId,
+  idempotencyKey: (data) => `${data.sourceId}:ingestion_pull:${data.runId}:skipped`,
+  spanAttributes: (data) => ({
+    "payload.source_id": data.sourceId,
+    "payload.run_id": data.runId,
+  }),
+  makeJobId: (data) => `${data.sourceId}:ingestion_pull:${data.runId}:skipped`,
 });
 
 /** The api only sends; the worker also hosts the pull process manager. */

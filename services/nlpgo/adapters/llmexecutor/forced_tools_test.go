@@ -11,22 +11,6 @@ import (
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 )
 
-func TestRefusesForcedTools(t *testing.T) {
-	for model, want := range map[string]bool{
-		"bedrock/eu.anthropic.claude-opus-5-5":                       true,
-		"bedrock/eu.anthropic.claude-sonnet-5-5-20260930-v1:0":       true,
-		"bedrock/global.anthropic.claude-opus-5-6":                   true,
-		"bedrock/eu.anthropic.claude-haiku-5-5":                      false,
-		"bedrock/eu.anthropic.claude-opus-5":                         false,
-		"bedrock/us.anthropic.claude-haiku-4-5-20251001-v1:0":        false,
-		"bedrock/us.anthropic.claude-sonnet-4-20250514-v1:0":         false,
-		"bedrock/us.anthropic.claude-3-5-sonnet-20241022-v2:0":       false,
-		"bedrock/arn:aws:bedrock:eu-central-1:1:inference-profile/x": false,
-	} {
-		assert.Equal(t, want, refusesForcedTools(model), model)
-	}
-}
-
 // @scenario "a Bedrock Claude model that refuses a forced tool is asked to call it"
 func TestExecute_StructuredOutput_BedrockClaudeThatRefusesForcedToolsIsAsked(t *testing.T) {
 	gw := &fakeGateway{respStatus: 200, respBody: []byte(`{

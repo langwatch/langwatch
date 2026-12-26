@@ -8,12 +8,15 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { type ClickHouseClient, ClickHouseError, createClient } from "@clickhouse/client";
 import {
   type GooseOptions,
+  isServerBusyError,
   parseConnectionUrl,
   reconcileTTL,
+  clickHouseSettingsFor,
   resolveClickHouseMigrationTaskConfig,
   runMigrations,
 } from "@langwatch/clickhouse-migrations";
@@ -84,21 +87,65 @@ export type ImageUpgradeInputs = Readonly<{
   publish?: (channel: string, message: string) => Promise<unknown>;
 }>;
 
-/** Rows as JSON; a database goose has not created yet holds none (upgrade-command.feature). */
+/** How long a read is tried again while ClickHouse has every query slot taken (Code 202). */
+export const BUSY_READ_WAIT_MS = 60_000;
+const BUSY_READ_FIRST_DELAY_MS = 500;
+const BUSY_READ_MAX_DELAY_MS = 5_000;
+
+/** Runs `read` again after a growing pause while ClickHouse refuses it as busy (Code 202). */
+async function readWhileBusy<T>({
+  read,
+  busyWaitMs,
+  wait,
+  now,
+}: {
+  read: () => Promise<T>;
+  busyWaitMs: number;
+  wait: (ms: number) => Promise<unknown>;
+  now: () => number;
+}): Promise<T> {
+  const deadline = now() + busyWaitMs;
+  for (let delayMs = BUSY_READ_FIRST_DELAY_MS; ; delayMs *= 2) {
+    try {
+      return await read();
+    } catch (error) {
+      const leftMs = deadline - now();
+      if (!isServerBusyError(error) || leftMs <= 0) throw error;
+      const waitMs = Math.min(delayMs, BUSY_READ_MAX_DELAY_MS, leftMs);
+      logger.warn({ waitMs, leftMs }, "ClickHouse is too busy to answer a read; asking again");
+      await wait(waitMs);
+    }
+  }
+}
+
+/**
+ * Rows as JSON; a database goose has not created yet holds none, and a server refusing the read
+ * because it is busy is asked again for up to `busyWaitMs` (upgrade-command.feature).
+ */
 export function sqlReader({
   client,
-  signal,
+  busyWaitMs = BUSY_READ_WAIT_MS,
+  wait = (ms, signal) => sleep(ms, undefined, { signal }),
+  now = () => performance.now(),
 }: {
   client: Pick<ClickHouseClient, "query">;
-  /** Abandons a query in flight once the upgrade loses its lease. */
-  signal?: AbortSignal;
+  busyWaitMs?: number;
+  /** Injectable for tests; the default ends early once the read's `signal` aborts. */
+  wait?: (ms: number, signal: AbortSignal | undefined) => Promise<unknown>;
+  now?: () => number;
 }): UpgradeClickHouse {
-  const abort = signal ? { abort_signal: signal } : {};
   return {
-    async queryRows<Row extends object>(sql: string): Promise<Row[]> {
-      try {
+    async queryRows<Row extends object>(
+      sql: string,
+      { signal }: { signal?: AbortSignal } = {},
+    ): Promise<Row[]> {
+      const abort = signal ? { abort_signal: signal } : {};
+      const read = async () => {
         const result = await client.query({ query: sql, format: "JSONEachRow", ...abort });
-        return await result.json<Row>();
+        return result.json<Row>();
+      };
+      try {
+        return await readWhileBusy({ read, busyWaitMs, wait: (ms) => wait(ms, signal), now });
       } catch (error) {
         if (error instanceof ClickHouseError && error.type === "UNKNOWN_DATABASE") return [];
         throw error;
@@ -107,15 +154,27 @@ export function sqlReader({
   };
 }
 
-function clickhouseTargets({ environment }: Pick<ImageUpgradeInputs, "environment">) {
+type MigrationTaskConfig = ReturnType<typeof resolveClickHouseMigrationTaskConfig>;
+
+/** Every ClickHouse server the upgrade migrates, each with the settings it is migrated by. */
+export function clickhouseTargets({ environment }: Pick<ImageUpgradeInputs, "environment">): {
+  config: MigrationTaskConfig;
+  targets: { name: string; url: string; settings: MigrationTaskConfig["settings"] }[];
+} {
   const config = resolveClickHouseMigrationTaskConfig({ ...environment });
   if (config.buildTime) return { config, targets: [] };
-  const targets: { name: string; url: string }[] = [];
-  if (config.sharedUrl) targets.push({ name: "shared", url: config.sharedUrl });
+  const targets: ReturnType<typeof clickhouseTargets>["targets"] = [];
+  if (config.sharedUrl) {
+    targets.push({ name: "shared", url: config.sharedUrl, settings: config.settings });
+  }
   for (const endpoint of config.privateEndpoints) {
     if (targets.some((target) => target.url === endpoint.url)) continue;
     const name = `${PRIVATE_TARGET_PREFIX}${endpoint.organizationId ?? "unknown"}`;
-    targets.push({ name, url: endpoint.url });
+    const settings = clickHouseSettingsFor({
+      settings: config.settings,
+      serverKind: endpoint.serverKind,
+    });
+    targets.push({ name, url: endpoint.url, settings });
   }
   return { config, targets };
 }
@@ -209,7 +268,9 @@ export function clickHouseRunOptions({
   privateTarget = false,
 }: {
   url: string;
-  settings: Pick<GooseOptions, "clusterName" | "childEnvironment" | "waitSeconds"> | undefined;
+  settings:
+    | Pick<GooseOptions, "clusterName" | "managed" | "childEnvironment" | "waitSeconds">
+    | undefined;
   upTo: number | undefined;
   /** The upgrade lease's signal: losing the lease kills goose. */
   signal: AbortSignal | undefined;
@@ -222,6 +283,7 @@ export function clickHouseRunOptions({
   return {
     connectionUrl: url,
     clusterName: settings?.clusterName,
+    ...(settings?.managed === undefined ? {} : { managed: settings.managed }),
     childEnvironment: settings?.childEnvironment,
     waitSeconds,
     verbose: true,
@@ -245,8 +307,7 @@ async function migrateClickHouse({
   /** The only targets to migrate, as the runner's catch-up names them; absent: every target. */
   only?: ReadonlySet<string>;
 }): Promise<SchemaTargetReport[]> {
-  const { config, targets } = clickhouseTargets(inputs);
-  const settings = config.settings;
+  const { targets } = clickhouseTargets(inputs);
   const reports: SchemaTargetReport[] = [];
   const chosen = targets.filter(({ name }) => (only?.has(name) ?? true) && !skipTargets?.has(name));
   for (const target of chosen) {
@@ -255,7 +316,7 @@ async function migrateClickHouse({
       await runMigrations(
         clickHouseRunOptions({
           url: target.url,
-          settings,
+          settings: target.settings,
           upTo,
           signal,
           privateTarget: isPrivateTarget({ target: target.name }),
@@ -297,17 +358,18 @@ function redactedFailure({
 const PRIVATE_READ_TIMEOUT_MS = PRIVATE_TARGET_WAIT_SECONDS * 1000;
 
 /** Opens the reader one goose history read queries, then closes. */
-export type GooseHistoryConnect = (config: {
-  url: string;
-  requestTimeoutMs?: number;
-  signal?: AbortSignal;
-}) => { clickhouse: UpgradeClickHouse; close(): Promise<void> };
+export type GooseHistoryConnect = (config: { url: string; requestTimeoutMs?: number }) => {
+  clickhouse: UpgradeClickHouse;
+  close(): Promise<void>;
+};
 
 /** The image's reader: a ClickHouse client over `sqlReader`. */
-const connectClickHouse: GooseHistoryConnect = ({ url, requestTimeoutMs, signal }) => {
+const connectClickHouse: GooseHistoryConnect = ({ url, requestTimeoutMs }) => {
   const timeout = requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs };
   const client = createClient({ url, ...timeout });
-  return { clickhouse: sqlReader({ client, signal }), close: () => client.close() };
+  // A private target's read is tried again only as long as its request may take.
+  const clickhouse = sqlReader({ client, busyWaitMs: requestTimeoutMs });
+  return { clickhouse, close: () => client.close() };
 };
 
 /**
@@ -334,8 +396,8 @@ async function readGooseApplied({
   try {
     const { databaseUrl } = parseConnectionUrl({ connectionUrl: url });
     secrets.push(databaseUrl);
-    client = connect({ url: databaseUrl, signal, ...timeout });
-    const applied = await gooseAppliedStepIds({ clickhouse: client.clickhouse });
+    client = connect({ url: databaseUrl, ...timeout });
+    const applied = await gooseAppliedStepIds({ clickhouse: client.clickhouse, signal });
     return { applied, error: null };
   } catch (failure) {
     return { applied: null, error: redactedFailure({ failure, secrets }) };
@@ -502,7 +564,7 @@ function stepSchemaTo({ inputs }: { inputs: ImageUpgradeInputs }): StepSchemaTo 
 
 /** Each ClickHouse target's TTL, then the module work the entry point hands in. */
 function reconcilers({ inputs }: { inputs: ImageUpgradeInputs }): UpgradeReconciler[] {
-  const { config, targets } = clickhouseTargets(inputs);
+  const { targets } = clickhouseTargets(inputs);
   return [
     ...targets.map((target) => ({
       name: `clickhouse-ttl:${target.name}`,
@@ -510,9 +572,10 @@ function reconcilers({ inputs }: { inputs: ImageUpgradeInputs }): UpgradeReconci
       run: () =>
         reconcileTTL({
           connectionUrl: target.url,
-          clusterName: config.settings?.clusterName,
-          coldStorageEnabled: config.settings?.coldStorageEnabled ?? false,
-          hotDayOverrides: config.settings?.hotDayOverrides ?? {},
+          clusterName: target.settings?.clusterName,
+          coldStorageEnabled: target.settings?.coldStorageEnabled ?? false,
+          hotDayOverrides: target.settings?.hotDayOverrides ?? {},
+          managed: target.settings?.managed ?? false,
           verbose: true,
         }),
     })),

@@ -106,6 +106,7 @@ describe("EvaluatorEngineMoveService", () => {
         config: { evaluatorType: "langwatch/api_keys_and_secrets_detection" },
       });
       await create({ id: "query", config: { evaluatorType: "langwatch/query" } });
+      await create({ id: "language", config: { evaluatorType: "lingua/language_detection" } });
       await create({ id: "code", type: "code", config: { code: "x" } });
 
       const report = await service.moveToEngines({ projectId, dryRun: false });

@@ -1,5 +1,5 @@
 /**
- * Why an organization copy stopped, with the source password never in the message. Spec:
+ * Why an organization copy stopped, with no server's password in the message. Spec:
  * specs/private-dataplane/clickhouse-organization-copy.feature
  */
 import type { OrganizationCopyReport } from "./organization-copy.report.ts";
@@ -19,7 +19,7 @@ export class OrganizationCopyShortfallError extends Error {
   }
 }
 
-/** A failed copy statement as an error naming the table, with the source password cut out. */
+/** A failed copy statement as an error naming the table, with the given password cut out. */
 export function redactedCopyFailure({
   error,
   table,

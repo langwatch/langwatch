@@ -49,8 +49,8 @@ const maxGenAIJSONBodyBytes = 256 * 1024
 // The cache paths follow the same lanes: Anthropic states cache reads and
 // writes next to input_tokens (message_start on the stream, a bare usage on
 // the non-stream body), with the hour-long share of the writes nested under
-// usage.cache_creation; OpenAI reports only reads, as cached_tokens under
-// prompt_tokens_details (chat) or input_tokens_details (responses).
+// usage.cache_creation; OpenAI reports cached_tokens and cache_write_tokens
+// under prompt_tokens_details (chat) or input_tokens_details (responses).
 var (
 	genAIInputTokenPaths = []string{
 		"usage.input_tokens",
@@ -73,6 +73,9 @@ var (
 	}
 	genAICacheCreationTokenPaths = []string{
 		"usage.cache_creation_input_tokens",
+		"usage.prompt_tokens_details.cache_write_tokens",
+		"usage.input_tokens_details.cache_write_tokens",
+		"response.usage.input_tokens_details.cache_write_tokens",
 		"message.usage.cache_creation_input_tokens",
 	}
 	genAICacheCreation1hTokenPaths = []string{
