@@ -129,12 +129,14 @@ describe("JudgeTraceHandoffChannel", () => {
 
   describe("when sending to the worker fails", () => {
     it("refuses the pin with the send error and answers a read 504", async () => {
-      const proc = new FakeWorkerProcess(() => [], new Error("channel closed"));
+      const cause = new Error("channel closed");
+      const proc = new FakeWorkerProcess(() => [], cause);
       const handoff = channel(proc);
 
       await expect(handoff.pin(RUN_TRACE)).resolves.toEqual({
         ok: false,
         error: "the message could not be sent to the worker",
+        cause,
       });
       await expect(handoff.read({ traceId: RUN_TRACE, signal: undefined })).resolves.toEqual({
         status: 504,

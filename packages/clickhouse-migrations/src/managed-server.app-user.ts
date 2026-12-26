@@ -413,13 +413,26 @@ export class AdministratorMissingError extends Error {
   }
 }
 
+/** One server that does not answer holds up the start of a worker for no longer than this. */
+const WORKER_ASKS_WITHIN_MS = 5_000;
+/** The upgrade that runs alone waits for a server that is slow, such as one that wakes up. */
+const UPGRADE_ASKS_WITHIN_MS = 30_000;
+
 /** The managed endpoints whose sign-in cannot change the schema; one that is down is not told. */
 export async function managedServersWithoutAdministrator<
   Endpoint extends { readonly url: string; readonly adminVariable?: string },
->({ endpoints }: { endpoints: readonly Endpoint[] }): Promise<Endpoint[]> {
+>({
+  endpoints,
+  withinMs = WORKER_ASKS_WITHIN_MS,
+}: {
+  endpoints: readonly Endpoint[];
+  withinMs?: number;
+}): Promise<Endpoint[]> {
   const found = await Promise.all(
     endpoints.map(async (endpoint) =>
-      endpoint.adminVariable === undefined || (await createsTables(endpoint)) ? [] : [endpoint],
+      endpoint.adminVariable === undefined || (await createsTables({ url: endpoint.url, withinMs }))
+        ? []
+        : [endpoint],
     ),
   );
   return found.flat();
@@ -431,23 +444,30 @@ export async function managedServersWithoutAdministrator<
  */
 export async function assertManagedServersAdministered({
   endpoints,
+  isWorker = false,
 }: {
   endpoints: readonly { readonly url: string; readonly adminVariable?: string }[];
+  /** A worker's start waits for the answer, and the next upgrade asks again. */
+  isWorker?: boolean;
 }): Promise<void> {
-  const missing = await managedServersWithoutAdministrator({ endpoints });
+  const withinMs = isWorker ? WORKER_ASKS_WITHIN_MS : UPGRADE_ASKS_WITHIN_MS;
+  const missing = await managedServersWithoutAdministrator({ endpoints, withinMs });
   const variables = missing.flatMap(({ adminVariable }) => adminVariable ?? []);
   if (variables.length > 0) throw new AdministratorMissingError({ variables });
 }
 
-/** One server that does not answer holds up the start of a worker for no longer than this. */
-const ADMINISTRATOR_ASKED_WITHIN_MS = 5_000;
-
-async function createsTables({ url }: { url: string }): Promise<boolean> {
+async function createsTables({
+  url,
+  withinMs,
+}: {
+  url: string;
+  withinMs: number;
+}): Promise<boolean> {
   const database = new URL(url).pathname.replace(/^\//, "") || "default";
   assertAccessIdentifier({ value: database, role: "database" });
   const client = createClient({
     url,
-    request_timeout: ADMINISTRATOR_ASKED_WITHIN_MS,
+    request_timeout: withinMs,
     log: { level: ClickHouseLogLevel.OFF },
   });
   try {
@@ -625,13 +645,13 @@ async function settled({
   return { sent, next };
 }
 
-/** Names the reads that stay because the administrator may not take them. */
+/** Names the reads left in place: wide ones, and those the administrator may not take. */
 function warnOfReadsLeft({ user, left }: { user: string; left: Progress["left"] }): void {
   const reads = [...left.values()].flat();
   if (reads.length === 0) return;
   logger.warn(
     { user, reads },
-    "The administrator of a managed ClickHouse may not take these reads from the app's user",
+    "The app's user on a managed ClickHouse has more reads than it needs; they were left in place, and an administrator can revoke them",
   );
 }
 

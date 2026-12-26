@@ -179,6 +179,41 @@ Feature: Moving an organization's ClickHouse data to its own server
     When the copy runs with 384 MiB of memory for each statement
     Then every row is on the target
 
+  # FINAL opens every part it reads at once, so one statement over all weeks needs more memory with
+  # every week. A row can count once in each week, on both servers alike.
+  @integration
+  Scenario: Counting many weeks takes the memory of one
+    Given an organization with rows in 40 weeks, more than one statement can count within its limit
+    When the copy counts them
+    Then it counts every row, one week at a time
+
+  @integration
+  Scenario: A row that is in two weeks counts the same on both servers
+    Given a row that shared holds in two weeks
+    When the full copy counts both servers
+    Then it counts the row twice on each, and the servers match
+
+  @integration
+  Scenario: Comparing many weeks takes the memory of one
+    Given both servers hold the same rows in 40 weeks, more than one statement can compare
+    When the move compares every week, and then again after one row of the oldest week is gone
+    Then it finds no difference, and then the one of the oldest week
+
+  @integration
+  Scenario: Bringing late rows over takes the same memory for a week of any size
+    Given a week with more keys on both servers than one statement can hold within its limit
+    And rows of that week that shared alone has
+    When the driver adds the late rows
+    Then the managed server has every one of them once
+    And no statement took more than its limit
+
+  @integration
+  Scenario: Adding what a table gained takes the same memory for a table of any size
+    Given a table that counts a row twice where it arrives twice
+    And a base of it with more rows than one statement can hold within its limit
+    When the last copy adds the rows shared gained since that base
+    Then the managed server has every one of them once
+
   @integration
   Scenario: Deleting the old rows takes little of the shared server's memory
     Given shared holds the organization's old rows in large parts of 20 weeks

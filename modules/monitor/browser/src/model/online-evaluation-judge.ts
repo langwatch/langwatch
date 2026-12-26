@@ -4,6 +4,10 @@
  * writes a draft back and checks it with the evaluator contract's rules (ADR-238, 240, 242).
  */
 import {
+  onlineEvaluationEstimateAsksOf,
+  type OnlineEvaluationEstimateEngine,
+} from "@langwatch/evaluation-contract";
+import {
   type DecisionQuestion,
   type DecisionReasons,
   DECISION_QUESTIONS_MAX,
@@ -974,7 +978,7 @@ function piiEvaluatorWriteOf({
 
 /** A decision model judge's written questions and reasons, each only when it has one. */
 function writtenAsksOf(judge: JudgeDraft): DecisionAsksWrite {
-  const questions = judge.questions.filter((question) => question.instructions.trim().length > 0);
+  const questions = writtenQuestionsOf(judge);
   const reasons = reasonsOf(judge);
   return { ...(questions.length ? { questions } : {}), ...(reasons ? { reasons } : {}) };
 }
@@ -1098,31 +1102,38 @@ export function isSameJudge(a: JudgeWrite, b: JudgeWrite): boolean {
   );
 }
 
+/** The extra questions a save keeps: those with text. */
+function writtenQuestionsOf(judge: JudgeDraft): DecisionQuestion[] {
+  return judge.questions.filter((question) => question.instructions.trim().length > 0);
+}
+
+/** The engine a draft is priced as; this editor writes none that runs an agent. */
+export type EstimatedEngine = Readonly<
+  Omit<OnlineEvaluationEstimateEngine, "kind"> & {
+    kind: Exclude<OnlineEvaluationEstimateEngine["kind"], "agent">;
+  }
+>;
+
 /**
- * What the cost strip prices: the picked engine with its model, prompt and question count. A
- * saved evaluator this editor cannot read has no price here.
+ * What the cost strip prices: the picked engine with its model, its prompt and the questions a save
+ * keeps. A saved evaluator this editor cannot read has no price here.
  */
-export function estimateEngineOf(draft: JudgeDraft):
-  | Readonly<{
-      kind: Exclude<JudgeEngineKind, "topics">;
-      model?: string;
-      prompt?: string;
-      questions?: number;
-    }>
-  | undefined {
+export function estimateEngineOf(draft: JudgeDraft): EstimatedEngine | undefined {
   const judge = judgeRunOf(draft);
   if (!judge.engine || judge.engine === "specialised") return undefined;
   if (judge.engine === "topics") return { kind: "specialised" };
   if (judge.engine === "code" || judge.engine === "query" || judge.engine === "pii") {
     return { kind: judge.engine };
   }
-  const reasons = judge.resultType !== "score" && judge.reasons.some((name) => name.trim()) ? 1 : 0;
   return judge.engine === "decision"
     ? {
         kind: "decision",
         ...(judge.decisionModel ? { model: judge.decisionModel } : {}),
         prompt: judge.prompt,
-        questions: Math.min(6, 1 + judge.questions.length + reasons),
+        ...onlineEvaluationEstimateAsksOf({
+          engine: { resultType: judge.resultType, ...writtenAsksOf(judge) },
+          settings: { min: judge.scoreMin, max: judge.scoreMax, categories: judge.categories },
+        }),
       }
     : {
         kind: "llm_judge",

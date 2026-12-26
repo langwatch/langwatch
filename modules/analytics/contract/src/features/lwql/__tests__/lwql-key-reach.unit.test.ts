@@ -22,6 +22,12 @@ describe("the LangWatchQL key reach", () => {
       expect(langWatchQLKeyReachSchema.parse(langy)).toEqual(langy);
     });
 
+    it("accepts a team conversation's key and keeps its mark", () => {
+      const team = { ...API_KEY, userId: null, isLangyTeamKey: true };
+
+      expect(langWatchQLKeyReachSchema.parse(team)).toEqual(team);
+    });
+
     /** @scenario "An organization key whose credential carries no Langy flag still runs a query" */
     it("accepts an organization key whose Langy flag is absent or undefined", () => {
       expect(langWatchQLKeyReachSchema.parse(API_KEY)).toEqual(API_KEY);

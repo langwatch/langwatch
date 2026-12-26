@@ -35,8 +35,27 @@ import {
   redactedCopyFailure,
 } from "./organization-copy.errors.ts";
 import { assertDeletable, assertFits, bytesOf } from "./organization-copy.fit.ts";
+import {
+  type AddedRows,
+  anyOf,
+  hashOf,
+  lackingFrom,
+  type LackingRows,
+  returnedQueryOf,
+  type ReturnedRows,
+  rowNameOf,
+  withinOf,
+} from "./organization-copy.lacking.ts";
 import type { ServerMemoryGate } from "./organization-copy.memory.ts";
 import {
+  countFinal,
+  countStored,
+  KEYS_AT_ONCE,
+  keyPartsOf,
+  partsFor,
+} from "./organization-copy.parts.ts";
+import {
+  type ReplacedRows,
   countsWithFinal,
   planOrganizationCopy,
   type TableCopyPlan,
@@ -46,6 +65,7 @@ import {
   type ReplicatedDatabase,
   untilEveryReplicaHas,
   untilEveryReplicaServes,
+  rowsOf,
 } from "./organization-copy.replicas.ts";
 import {
   verdictOf,
@@ -77,6 +97,11 @@ const COPY_SETTINGS = {
   connect_timeout_with_failover_secure_ms: 10_000,
 } as const;
 
+/** How many rows one delete names. */
+const NAMES_AT_ONCE = 1_000;
+
+/** The rows of the partitions named, by the id a partition has on every server. */
+const IN_PARTITIONS = "_partition_id IN {partitions:Array(String)}";
 /** A pushed insert reaches the target as blocks and is written before it answers. */
 const PUSH_SETTINGS = { async_insert: 0, distributed_foreground_insert: 1 } as const;
 
@@ -85,6 +110,9 @@ const CONSISTENT_SETTINGS = { select_sequential_consistency: "1" } as const;
 
 /** A replica may need long to fetch a large part. */
 const REPLICAS_WITHIN_MS = 3_600_000;
+
+/** For a few late rows, on a server that serves the organization. */
+const ADDED_WITHIN_MS = 3 * 60_000;
 
 interface ApplyingStates {
   added: string[];
@@ -119,8 +147,10 @@ export class ClickHouseOrganizationCopy {
       push: boolean;
       targetReplicas: number | undefined;
       only: readonly string[] | undefined;
-      replaced: readonly string[];
+      written: ReadonlyMap<string, readonly string[]>;
+      replaced: ReplacedRows;
       tablesAtOnce: number;
+      keysAtOnce: number;
       isComparedLater: boolean;
       limit: CopyLimit | undefined;
       signal: AbortSignal | undefined;
@@ -177,10 +207,14 @@ export class ClickHouseOrganizationCopy {
     targetReplicas?: number;
     /** The tables written since the last delta, where that is known: no other one is read. */
     only?: readonly string[] | undefined;
-    /** Tables a delta to a target that takes no writes replaces in full. */
-    replaced?: readonly string[];
+    /** The partitions written since the window began, by table: a table named reads no other. */
+    written?: ReadonlyMap<string, readonly string[]>;
+    /** What a delta to a target that takes no writes copies again, whatever its time. */
+    replaced?: ReplacedRows;
     /** Tables counted and copied beside each other; one unless given. */
     tablesAtOnce?: number;
+    /** How many keys a statement that compares both servers' rows holds in memory. */
+    keysAtOnce?: number;
     /**
      * Whoever runs the copy compares both servers after it, and copies again a table that differs:
      * the copy then counts nothing it does not decide by, and a catch-up leaves no marks.
@@ -221,8 +255,10 @@ export class ClickHouseOrganizationCopy {
       push: options.push ?? false,
       targetReplicas: options.targetReplicas,
       only: options.only,
-      replaced: options.replaced ?? [],
+      written: options.written ?? new Map(),
+      replaced: options.replaced ?? new Map(),
       tablesAtOnce: options.tablesAtOnce ?? 1,
+      keysAtOnce: options.keysAtOnce ?? KEYS_AT_ONCE,
       isComparedLater: options.isComparedLater ?? false,
       limit: options.limit,
       signal: options.signal,
@@ -355,7 +391,8 @@ export class ClickHouseOrganizationCopy {
     const full = planned.tables.flatMap(
       ({ plan }): Extract<TableCopyPlan, { action: "copy" | "refill" }>[] => {
         if (plan.action !== "copy" && plan.action !== "refill") return [];
-        const isReplaced = plan.action === "copy" ? plan.replace : plan.cleared;
+        const isReplaced =
+          plan.action === "copy" ? plan.replace || plan.partitions.length > 0 : plan.cleared;
         return isReplaced || !this.windowed() ? [plan] : [];
       },
     );
@@ -658,6 +695,7 @@ export class ClickHouseOrganizationCopy {
         source: this.remoteOf({ table }),
         into: (role) => this.targetTable({ table: nameOf(role) }),
         baseRead: this.targetTable({ table: nameOf("base") }),
+        liveRead: this.targetTable({ table }),
       };
     }
     const database = quoted({ identifier: this.options.sourceDatabase });
@@ -666,6 +704,7 @@ export class ClickHouseOrganizationCopy {
       source: `${database}.${quoted({ identifier: table })}`,
       into: (role) => `FUNCTION ${this.remoteOf({ table: nameOf(role) })}`,
       baseRead: this.remoteOf({ table: nameOf("base") }),
+      liveRead: this.remoteOf({ table }),
     };
   }
 
@@ -740,9 +779,12 @@ export class ClickHouseOrganizationCopy {
     try {
       if (plan.catchUp !== null) {
         const quotedColumns = plan.columns.map((identifier) => quoted({ identifier }));
+        const read = { client: this.options.target, from: base, where, params };
+        const isJoined = plan.catchUp.kind === "new-rows";
+        const keyParts = isJoined ? this.partsFor(await countStored(read)) : 1;
         if (this.options.isComparedLater) {
           const { catchUp } = plan;
-          const gain = { into, base, transport, columns: quotedColumns, where, catchUp };
+          const gain = { into, base, transport, columns: quotedColumns, where, catchUp, keyParts };
           await run(directCatchUpStatements(gain));
           return;
         }
@@ -757,6 +799,7 @@ export class ClickHouseOrganizationCopy {
             columns: quotedColumns,
             where,
             catchUp: plan.catchUp,
+            keyParts,
             engine: this.copyTableEngine(),
           }),
         );
@@ -773,6 +816,7 @@ export class ClickHouseOrganizationCopy {
         await run(replaceStatements({ into, base, marks, transport, columns, where, engine }));
         return;
       }
+      if (plan.partitions.length > 0) await this.deleteOrganizationRows(plan);
       await run([
         {
           query: `INSERT INTO ${transport.into("live")} (${columns}) SELECT ${columns} FROM ${transport.source} WHERE ${where}`,
@@ -782,6 +826,148 @@ export class ClickHouseOrganizationCopy {
     } catch (error) {
       throw this.redacted({ error, table: plan.table });
     }
+  }
+
+  /**
+   * Adds the rows a live target lacks of the tables named, and says how many there were and how
+   * many are left. A table that counts a row twice where it arrives twice is left out.
+   */
+  async addLacking({ wanted }: { wanted: readonly LackingRows[] }): Promise<AddedRows[]> {
+    // Rows the target already holds, which a full copy refuses, are what each row is compared with.
+    const planned = await this.planWith({ migrated: true, isCounted: false });
+    const plans = new Map(planned.tables.map(({ plan }) => [plan.table, plan]));
+    const added = await this.eachTable({
+      items: wanted,
+      run: async (lacking): Promise<AddedRows[]> => {
+        const plan = plans.get(lacking.table);
+        if (plan?.action !== "copy" || !plan.repeatable) return [];
+        await this.untilRoom();
+        try {
+          return [await this.addLackingOf({ plan, lacking })];
+        } catch (error) {
+          throw this.redacted({ error, table: plan.table });
+        }
+      },
+    });
+    return added.flat();
+  }
+
+  /** Deletes again what the live target deleted and a move added after that. */
+  async dropReturned({ returned }: { returned: readonly ReturnedRows[] }): Promise<void> {
+    const planned = await this.planWith({ migrated: true, isCounted: false });
+    for (const each of returned) {
+      const plan = planned.tables.find((table) => table.plan.table === each.table)?.plan;
+      if (plan?.action !== "copy") continue;
+      try {
+        await this.dropReturnedOf({ tenantColumn: plan.tenantColumn, returned: each });
+      } catch (error) {
+        throw this.redacted({ error, table: plan.table });
+      }
+    }
+  }
+
+  private async dropReturnedOf({
+    tenantColumn,
+    returned,
+  }: {
+    tenantColumn: string;
+    returned: ReturnedRows;
+  }): Promise<void> {
+    const { table, partitions, deletedSince } = returned;
+    const transport = this.transportOf({ table });
+    const read = this.besideTheAppOf({ transport, partitions });
+    const deleted = await countStored({
+      ...read,
+      from: transport.liveRead,
+      where: `${withinOf(tenantColumn)} AND ${anyOf(deletedSince)}`,
+    });
+    const hash = hashOf(returned.key);
+    const isNamed = `${rowNameOf(returned)} IN {names:Array(String)}`;
+    for (const keys of keyPartsOf({ parts: this.partsFor(deleted), hash })) {
+      const query = returnedQueryOf({ returned, tenantColumn, transport, keys });
+      const rows = await rowsOf<{ name: string }>({ ...read, query });
+      for (let from = 0; from < rows.length; from += NAMES_AT_ONCE) {
+        const names = rows.slice(from, from + NAMES_AT_ONCE).map(({ name }) => name);
+        await this.deleteOrganizationRows({
+          table,
+          tenantColumn,
+          partitions,
+          only: { condition: `${anyOf(deletedSince)} AND ${isNamed}`, params: { names } },
+        });
+      }
+    }
+  }
+
+  private partsFor(rows: number): number {
+    return partsFor({ rows, keysAtOnce: this.options.keysAtOnce });
+  }
+
+  /** How a statement that joins the target in use with the other server is read. */
+  private besideTheAppOf({
+    transport,
+    partitions,
+  }: {
+    transport: CopyTransport;
+    partitions: readonly string[];
+  }) {
+    return {
+      client: transport.runsOn === "source" ? this.options.source : this.options.target,
+      params: { tenants: [...this.options.tenantIds], partitions: [...partitions] },
+      settings: this.targetReplicated ? CONSISTENT_SETTINGS : {},
+    };
+  }
+
+  /** Adds one part of the keys after another: the join holds every key it reads in memory. */
+  private async addLackingOf({
+    plan,
+    lacking,
+  }: {
+    plan: Extract<TableCopyPlan, { action: "copy" }>;
+    lacking: LackingRows;
+  }): Promise<AddedRows> {
+    const { table } = plan;
+    const transport = this.transportOf({ table });
+    const columns = plan.columns.map((identifier) => quoted({ identifier })).join(", ");
+    const { tenantColumn } = plan;
+    const read = this.besideTheAppOf({ transport, partitions: lacking.partitions });
+    const where = withinOf(tenantColumn);
+    const [late, live] = await Promise.all([
+      countStored({ ...read, from: transport.source, where }),
+      countStored({ ...read, from: transport.liveRead, where }),
+    ]);
+    const parts = keyPartsOf({
+      parts: this.partsFor(Math.max(late, live)),
+      hash: hashOf(lacking.key),
+    });
+    const fromOf = (keys: string) =>
+      lackingFrom({ lacking, columns, tenantColumn, transport, keys });
+    const count = async (keys: string) => {
+      const query = `SELECT toUInt32(uniqExact(late_key)) AS rows ${fromOf(keys)}`;
+      const [row] = await rowsOf<{ rows: number }>({ ...read, query });
+      return row?.rows ?? 0;
+    };
+    let added = 0;
+    for (const keys of parts) {
+      const rows = await count(keys);
+      if (rows === 0) continue;
+      const query = `INSERT INTO ${transport.into("live")} (${columns}) SELECT ${columns} ${fromOf(keys)}`;
+      await this.runStatements({
+        table,
+        params: read.params,
+        statements: [{ query, ...runsOnOf(transport), consistent: true }],
+      });
+      added += rows;
+    }
+    if (added === 0) return { table, added, left: 0 };
+    // The next read may ask a replica that has not fetched these rows yet.
+    const server = this.managedServer();
+    if (server !== undefined) {
+      const work = untilEveryReplicaHas({ server, tables: [table], withinMs: ADDED_WITHIN_MS });
+      await unlessAborted({ signal: this.options.signal, work });
+    }
+    let left = 0;
+    for (const keys of parts) left += await count(keys);
+    return { table, added, left };
   }
 
   /** Runs one table's statements in order; the catch-up's insert runs under its pending id. */
@@ -912,16 +1098,30 @@ export class ClickHouseOrganizationCopy {
   private async deleteOrganizationRows({
     table,
     tenantColumn,
+    partitions = [],
+    only: rows,
   }: {
     table: string;
     tenantColumn: string;
+    /** The only partitions deleted from; every one where none is named. */
+    partitions?: readonly string[];
+    /** The only rows deleted; every one of the organization where none is named. */
+    only?: { readonly condition: string; readonly params: Record<string, unknown> };
   }): Promise<void> {
     const into = `${quoted({ identifier: this.options.targetDatabase })}.${quoted({ identifier: table })}`;
     await this.untilRoom();
-    const command = `DELETE FROM ${into} WHERE ${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}`;
+    const only = [
+      partitions.length === 0 ? "" : ` AND ${IN_PARTITIONS}`,
+      rows === undefined ? "" : ` AND ${rows.condition}`,
+    ].join("");
+    const command = `DELETE FROM ${into} WHERE ${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}${only}`;
     await this.options.target.command({
       query: markedAsOwn({ command }),
-      query_params: { tenants: [...this.options.tenantIds] },
+      query_params: {
+        tenants: [...this.options.tenantIds],
+        partitions: [...partitions],
+        ...rows?.params,
+      },
       clickhouse_settings: { ...COPY_SETTINGS, lightweight_deletes_sync: "2" },
     });
   }
@@ -988,11 +1188,17 @@ export class ClickHouseOrganizationCopy {
     const clauses = [`${quoted({ identifier: plan.tenantColumn })} IN {tenants:Array(String)}`];
     const params: Record<string, unknown> = { tenants: [...this.options.tenantIds] };
     const { since, until } = this.options.window;
+    const partitions = plan.action === "copy" ? plan.partitions : [];
     if (timeColumn !== null && since !== undefined) {
-      clauses.push(
-        `${quoted({ identifier: timeColumn })} >= parseDateTime64BestEffort({since:String}, 3, 'UTC')`,
-      );
+      const isLater = `${quoted({ identifier: timeColumn })} >= parseDateTime64BestEffort({since:String}, 3, 'UTC')`;
+      clauses.push(partitions.length === 0 ? isLater : `(${isLater} OR ${IN_PARTITIONS})`);
       params.since = since;
+      params.partitions = [...partitions];
+      const written = this.options.written.get(plan.table);
+      if (written !== undefined) {
+        clauses.push("_partition_id IN {written:Array(String)}");
+        params.written = [...written];
+      }
     }
     if (timeColumn !== null && until !== undefined) {
       clauses.push(
@@ -1017,14 +1223,9 @@ export class ClickHouseOrganizationCopy {
     const database = side === "source" ? this.options.sourceDatabase : this.options.targetDatabase;
     const timeColumn = plan.action === "copy" ? plan.timeColumn : null;
     const { where, params } = this.filterOf({ plan, timeColumn });
-    const withFinal = final && countsWithFinal({ engine: plan.engine }) ? " FINAL" : "";
-    const from = `${quoted({ identifier: database })}.${quoted({ identifier: plan.table })}${withFinal}`;
-    const result = await client.query({
-      query: `SELECT count() AS rows FROM ${from} WHERE ${where}`,
-      query_params: params,
-      format: "JSONEachRow",
-    });
-    const [row] = await result.json<{ rows: string | number }>();
-    return Number(row?.rows ?? 0);
+    const from = `${quoted({ identifier: database })}.${quoted({ identifier: plan.table })}`;
+    const read = { client, from, where, params };
+    const isFinal = final && countsWithFinal({ engine: plan.engine });
+    return isFinal ? countFinal(read) : countStored(read);
   }
 }

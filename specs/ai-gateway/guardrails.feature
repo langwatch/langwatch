@@ -66,14 +66,32 @@ Feature: Guardrails wrap every gateway dispatch
       And the redaction is transparent to the client (no error, no warning header)
       And the OTel trace has `langwatch.guardrail.post.verdict=modify`
 
-    @integration @unimplemented
-    Scenario: content-block responses skip post-evaluation
-      Given the upstream returns a tool_calls response (no text)
-      When the post-guardrail would otherwise run
-      Then the guardrail is NOT invoked on the tool_calls payload
-      And the OTel trace has `langwatch.guardrail.post.skipped=no_text`
-      # Deny / modify decisions on structured output go through `pre` or a
-      # dedicated content-aware guardrail; post-response only evaluates text.
+    @unit
+    Scenario: a response guardrail reads the text and the tool calls of every format
+      Given the same answer from /v1/chat/completions, /v1/responses, /v1/messages and Gemini's generateContent
+      When the gateway sends it to a response guardrail
+      Then the guardrail gets the text of the answer, then the name and the arguments of each tool call
+      And it gets every choice of an answer with more than one
+      And it gets no reasoning, id or token count
+
+    @unit
+    Scenario: a part of an answer the gateway does not know is judged as it came
+      Given an answer with a text and a part of another kind, such as a web search the provider ran
+      When the gateway sends it to a response guardrail
+      Then the guardrail gets the text, then the JSON of that part
+      And only reasoning is left out
+
+    @unit
+    Scenario: a streamed answer is read as the same answer in one piece
+      Given an answer that arrived as a stream of pieces
+      When the gateway sends it to a response guardrail
+      Then the guardrail gets the text it would get had the answer not been streamed
+
+    @unit
+    Scenario: an answer the gateway cannot read is judged as it came
+      Given an answer with no text or tool call the gateway knows, or one it cannot read to its end
+      When the gateway sends it to a response guardrail
+      Then the guardrail gets the whole body
 
     @integration @unimplemented
     Scenario: post-guardrail fires on /v1/chat/completions AND /v1/messages
@@ -286,6 +304,35 @@ Feature: Guardrails wrap every gateway dispatch
       Given one evaluator with two enabled guardrail monitors on different version labels
       When the gateway checks a request
       Then it runs the monitor created first, by creation time and then id, on every request
+
+    @unit
+    Scenario: the gateway allows a request whose PII detection is switched off
+      Given a fail-closed guardrail whose PII evaluator has only switched-off guardrail monitors
+      When the gateway checks a request
+      Then the request is allowed and no evaluator runs
+      And a guardrail on another evaluator without an enabled monitor still follows its failure mode
+
+    @unit
+    Scenario: a guardrail whose monitor cannot be read follows its failure mode
+      Given a guardrail without an enabled monitor, and a read of its switched-off monitors that fails
+      When the gateway checks a request
+      Then a fail-open guardrail allows the request
+      And a fail-closed one has no verdict, which the data plane receives as a retryable 503
+
+    @unit
+    Scenario: PII detection that is not paid for lets the call through whatever the failure mode
+      Given a guardrail that runs PII detection, on its evaluator or on a monitor
+      And PII detection is skipped because the plan does not include it or its price is not accepted
+      When the gateway checks a request
+      Then the request is allowed on a fail-closed guardrail as on a fail-open one
+      And the answer names the guardrail with why its text was not checked
+      And PII detection that could not run still follows the failure mode
+
+    @unit
+    Scenario: a block wins over a guardrail whose monitor is still being read
+      Given a guardrail that blocks beside one whose switched-off monitors are still being read
+      When the gateway checks a request
+      Then the answer is the block, with its reason
 
     @unit
     Scenario: the gateway hands the monitor's mappings to the guardrail check

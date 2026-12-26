@@ -151,6 +151,20 @@ Feature: API key lifecycle
     And only keys carrying the reserved Langy session name are considered
 
   @unit
+  Scenario: The sweep retires elapsed team conversation keys
+    Given a Langy team conversation's key whose lifetime has passed
+    When the sweep runs
+    Then the key is revoked as of the moment the sweep read the clock
+    And a customer's own key under the same name is left alone
+
+  @regression @unit
+  Scenario: A team conversation's key is known by its own row
+    Given a key LangWatch minted for a Langy team conversation, which no person owns
+    When a request arrives with it
+    Then it is resolved as a team conversation's key, whatever else is stored about it
+    And a customer's key under that name, a key a person owns and a workflow run's key are not
+
+  @unit
   Scenario: The worker composes the sandbox sweep from the feature package
     Given a worker graph composed with the process database
     When the API-key feature installs

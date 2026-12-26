@@ -58,7 +58,7 @@ The rest of this section is about the sandbox. Measured on the built NLP service
 | 16               | 1.5 s, 2.0 s                      | 2.8 s, 3.7 s                                     |
 | 32, half waiting | 3.0 s, 5.0 s                      | 5.5 s, 9.0 s                                     |
 
-That is about 11 `langevals/basic` checks a second for each CPU, or 6 SQL checks. The shared service on Cloud gets two replicas of one CPU each, so about 22 or 12 a second for all guarded projects together. A call guarded on its request and its response takes two. Each replica runs 16 at once, and the rest wait for a turn. Nothing limits what one project may use of it.
+That is about 11 `langevals/basic` checks a second for each CPU, or 6 SQL checks. The shared service on Cloud has two replicas of one CPU each, so about 22 or 12 a second for all guarded projects together. A call guarded on its request and its response takes two. Each replica runs 16 at once, and the rest wait for a turn. Nothing limits what one project may use of it.
 
 So a busy service adds seconds to a guarded call, and at 32 at once a slow check comes near the 10 s limit. The start of a project's function on Cloud is not in these numbers.
 
@@ -80,7 +80,7 @@ Long contexts take longer. A context check compares every retrieved context with
 - The NLP image grows by the four libraries and their bytecode. The image compiles them once, because the runtime writes no bytecode.
 - An app newer than its NLP service finds no `sqlglot`, `markdown`, `jsonschema` or `rapidfuzz` in the sandbox, and langevals answers those checks until the service is updated.
 - On Cloud the first online evaluation after a project's function is created or updated waits until AWS has it ready, up to 30 s. A guardrail waits for that only when the shared service did not take its run, and follows its failure mode when time runs out.
-- The shared service gets the load of every guarded project's checks. The infrastructure change that gives it two replicas on different nodes has to be applied before this reaches Cloud. If the checks a second above are no longer enough, it needs more replicas or a limit for each project.
+- The shared service gets the load of every guarded project's checks. On Cloud it runs two replicas on different nodes. If the checks a second above are no longer enough, it needs more replicas or a limit for each project.
 - langevals can go for these seven once the other checks on streamed chunks have another answer and saved ones are code evaluators.
 
 ## References

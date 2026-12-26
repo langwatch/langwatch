@@ -16,6 +16,7 @@ import {
   monitorReadOf,
   storedPreconditionsOf,
 } from "../rules/monitor-move.rules.ts";
+import type { MonitorQueryColumns } from "../rules/monitor-query-write.rules.ts";
 import { monitorWriteMarksOf } from "../rules/monitor-write-marks.rules.ts";
 import type { MonitorDependencyService } from "./monitor-dependency.service.ts";
 import type { MonitorQueryService } from "./monitor-query.service.ts";
@@ -25,7 +26,9 @@ type MonitorSaveServiceOptions = Readonly<{
   monitors: Pick<
     MonitorService,
     | "create"
+    | "assertCreatable"
     | "update"
+    | "assertUpdatable"
     | "getById"
     | "getAllByIds"
     | "findUnreadableQuerySettings"
@@ -34,6 +37,17 @@ type MonitorSaveServiceOptions = Readonly<{
   queries: Pick<MonitorQueryService, "columnsFor" | "forReaders">;
   dependencies: Pick<MonitorDependencyService, "assertSavable">;
 }>;
+
+type MonitorSave = {
+  input: MonitorUpdateInput;
+  isFullSave: boolean;
+  /** Whether this write is the fix a monitor that paused itself waits for. */
+  canResume: boolean;
+  namesPreconditions: boolean;
+  kept: { keepsCheckType?: true };
+  /** The updatedAt the caller read the monitor at, which the write holds to. */
+  revision?: Instant | undefined;
+};
 
 /**
  * Writes a monitor's settings with the columns its query derives, and answers it as a reader
@@ -48,6 +62,17 @@ export class MonitorSaveService {
 
   /** Writes the query fields only where the project has them, with the plan derived from them. */
   async create(input: MonitorCreateInput): Promise<Monitor> {
+    return this.asReaderSees(await this.options.monitors.create(await this.createWrite(input)));
+  }
+
+  /** Refuses what {@link create} refuses, and writes nothing. */
+  async assertCreatable(input: MonitorCreateInput): Promise<void> {
+    await this.options.monitors.assertCreatable(await this.createWrite(input));
+  }
+
+  private async createWrite(
+    input: MonitorCreateInput,
+  ): Promise<Parameters<MonitorService["create"]>[0]> {
     const columns = await this.options.queries.columnsFor({
       projectId: input.projectId,
       write: input,
@@ -56,13 +81,11 @@ export class MonitorSaveService {
       projectId: input.projectId,
       matchPlan: columns.matchPlan,
     });
-    return this.asReaderSees(
-      await this.options.monitors.create({
-        ...input,
-        ...columns,
-        preconditions: storedPreconditionsOf({ input, columns, existing: undefined }),
-      }),
-    );
+    return {
+      ...input,
+      ...columns,
+      preconditions: storedPreconditionsOf({ input, columns, existing: undefined }),
+    };
   }
 
   update(input: MonitorUpdateInput): Promise<Monitor> {
@@ -80,6 +103,18 @@ export class MonitorSaveService {
    * to the monitor as the caller read it, where naming the query resumes one that paused itself.
    */
   async patch(input: MonitorPatchInput): Promise<Monitor> {
+    return this.save(await this.patchSave(input));
+  }
+
+  /** Refuses what {@link patch} refuses, and writes nothing. */
+  async assertPatchable(input: MonitorPatchInput): Promise<void> {
+    const save = await this.patchSave(input);
+    const planned = await this.planned(save);
+    const { matchPlan: _matchPlan, cappedUntil: _cappedUntil, ...columns } = planned.columns;
+    await this.options.monitors.assertUpdatable({ ...planned.input, ...columns, ...save.kept });
+  }
+
+  private async patchSave(input: MonitorPatchInput): Promise<MonitorSave> {
     const { id, projectId, changes, revision } = input;
     const existing = await this.options.monitors.getById({ id, projectId });
     await this.options.monitors.assertPatchParametersWillRun({ existing, changes });
@@ -89,7 +124,7 @@ export class MonitorSaveService {
     // whose evaluator changed shape does not fail every later edit.
     const existingParameters = monitorSettingsSchema.safeParse(existing.parameters);
 
-    return this.save({
+    return {
       isFullSave: false,
       canResume: revision !== undefined && changes.query !== undefined,
       namesPreconditions: changes.preconditions !== undefined,
@@ -117,7 +152,7 @@ export class MonitorSaveService {
         dailyCapUsd: changes.dailyCapUsd,
         threadIdleTimeout: changes.threadIdleTimeout,
       },
-    });
+    };
   }
 
   /** The monitor as a reader of the project sees it. */
@@ -129,30 +164,17 @@ export class MonitorSaveService {
     return shown ?? monitor;
   }
 
-  /**
-   * Writes the monitor; only a full save names a judge saved after it. Naming the preconditions, or
-   * a first query, makes a match answer to them (ADR-274); any other patch keeps the mark, so an
-   * older query row stays as is (ADR-239).
-   */
-  private async save({
+  /** The write as it lands beside the monitor it changes, refused where it cannot be saved. */
+  private async planned({
     input: given,
     isFullSave,
-    canResume,
-    namesPreconditions,
     kept,
     revision,
-    retried = false,
-  }: {
+  }: Pick<MonitorSave, "input" | "isFullSave" | "kept" | "revision">): Promise<{
+    existing: Monitor | undefined;
     input: MonitorUpdateInput;
-    isFullSave: boolean;
-    /** Whether this write is the fix a monitor that paused itself waits for. */
-    canResume: boolean;
-    namesPreconditions: boolean;
-    kept: { keepsCheckType?: true };
-    /** The updatedAt the caller read the monitor at, which the write holds to. */
-    revision?: Instant | undefined;
-    retried?: boolean;
-  }): Promise<Monitor> {
+    columns: MonitorQueryColumns;
+  }> {
     const [[existing], unreadable] = await Promise.all([
       this.options.monitors.getAllByIds({ monitorIds: [given.id], projectId: given.projectId }),
       this.options.monitors.findUnreadableQuerySettings({
@@ -174,6 +196,29 @@ export class MonitorSaveService {
       monitorId: input.id,
       matchPlan: columns.matchPlan,
     });
+    return { existing, input, columns };
+  }
+
+  /**
+   * Writes the monitor; only a full save names a judge saved after it. Naming the preconditions, or
+   * a first query, makes a match answer to them (ADR-274); any other patch keeps the mark, so an
+   * older query row stays as is (ADR-239).
+   */
+  private async save({
+    input: given,
+    isFullSave,
+    canResume,
+    namesPreconditions,
+    kept,
+    revision,
+    retried = false,
+  }: MonitorSave & { retried?: boolean }): Promise<Monitor> {
+    const { existing, input, columns } = await this.planned({
+      input: given,
+      isFullSave,
+      kept,
+      revision,
+    });
     const write = {
       ...input,
       ...columns,
@@ -182,7 +227,9 @@ export class MonitorSaveService {
     const resumed = canResume && resumesOnSave({ existing, write: input });
     const addsFirstQuery = !existing?.query && typeof columns.query === "string";
     // The query-only mark reads the settings this write keeps, so it holds to the row (ADR-274).
-    const holds = revision !== undefined || keepsMarkedSettings({ input, columns });
+    // So does a save that says on: the upgrade may have switched PII detection off meanwhile.
+    const holds =
+      revision !== undefined || keepsMarkedSettings({ input, columns }) || input.enabled === true;
     const read = existing && holds && monitorReadOf(existing);
     try {
       return await this.asReaderSees(
@@ -202,7 +249,7 @@ export class MonitorSaveService {
     } catch (error) {
       if (!read || retried || !(error instanceof MonitorNotFoundError)) throw error;
       return this.save({
-        input: given,
+        input: retriedInput({ given, read: existing }),
         isFullSave,
         canResume,
         namesPreconditions,
@@ -225,6 +272,17 @@ function assertUnchanged({
   if (existing.updatedAt.getTime() !== revision.epochMilliseconds) {
     throw new MonitorChangedError(existing.id);
   }
+}
+
+/** What a stale save sends again: one that was on when read keeps the switch as stored now. */
+function retriedInput({
+  given,
+  read,
+}: {
+  given: MonitorUpdateInput;
+  read: Monitor;
+}): MonitorUpdateInput {
+  return read.enabled && given.enabled ? { ...given, enabled: undefined } : given;
 }
 
 /** The write as it lands: one that keeps the check type is judged by the stored one. */

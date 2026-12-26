@@ -3,7 +3,7 @@ import { createHmac } from "node:crypto";
 import { InMemoryProcessStore, type IntentContext } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { WebhookApi, WebhookDeliveryRequest } from "@langwatch/webhook-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type {
   AnomalyAlertHttpClient,
@@ -69,9 +69,13 @@ function dispatchInput(destinationConfig: Record<string, unknown> = {}) {
   };
 }
 
-function createDispatcher(http: AnomalyAlertHttpClient) {
+function createDispatcher(
+  http: AnomalyAlertHttpClient,
+  warn: (message: string, context: Record<string, unknown>) => void = () => undefined,
+) {
   return AnomalyAlertDispatcherService.create({
     http,
+    diagnostics: { warn },
     retryBackoffMs: 0,
   });
 }
@@ -150,6 +154,26 @@ describe("AnomalyAlertDispatcherService", () => {
       status: "failed",
       reason: expect.stringContaining("401"),
     });
+  });
+
+  /** @scenario "A refusal of another service is logged by its status" */
+  /** @scenario "A log line names an outbound address by its origin" */
+  it("logs and records a refused delivery by its status", async () => {
+    const warn = vi.fn();
+    const http = new RecordingHttp(() => ({ status: 401, ok: false, statusText: "their words" }));
+
+    const { outcomes } = await createDispatcher(http, warn).dispatchAlert(
+      dispatchInput({
+        destinations: [{ type: "webhook", url: "https://hooks.test/alert/zq7marka" }],
+      }),
+    );
+
+    expect(outcomes[0]).toMatchObject({ status: "failed", reason: "HTTP 401" });
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      expect.objectContaining({ status: 401, url: "https://hooks.test" }),
+    );
+    expect(JSON.stringify(warn.mock.calls)).not.toMatch(/their words|zq7marka/);
   });
 
   /** @scenario "Anomaly delivery delegates network safety" */

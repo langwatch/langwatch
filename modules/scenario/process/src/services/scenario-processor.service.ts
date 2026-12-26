@@ -18,6 +18,7 @@ import {
 import type { ScenarioBatchStopReader } from "../repositories/scenario-batch-stop.repository.ts";
 import { redTeamRunEnvironment } from "../rules/red-team-job.rules.ts";
 import { isCustomerActionablePrefetchFailure } from "../rules/scenario-prefetch-failure.rules.ts";
+import { scenarioRunFailureFacts } from "../rules/scenario-run-failure-log.rules.ts";
 import { hookCallsEnvironment } from "../rules/scenario-run-hooks.rules.ts";
 import type {
   ExecutionJobData,
@@ -78,7 +79,11 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
   }): void {
     const customerActionable = isCustomerActionablePrefetchFailure(prefetchResult.reason);
     jobLogger[customerActionable ? "warn" : "error"](
-      { error: prefetchResult.error, reason: prefetchResult.reason, phase: "prefetch" },
+      {
+        ...scenarioRunFailureFacts({ error: prefetchResult.error }),
+        reason: prefetchResult.reason,
+        phase: "prefetch",
+      },
       customerActionable
         ? "Scenario prefetch blocked by project configuration; failing the run with its remediation message"
         : "Failed to prefetch scenario data",
@@ -410,7 +415,12 @@ export class ScenarioProcessorService implements ScenarioExecutionRunner {
 
     this.options.metrics.failed();
     jobLogger.warn(
-      { success: false, error: result.error, durationMs, childDurationMs },
+      {
+        success: false,
+        ...scenarioRunFailureFacts({ error: result.error }),
+        durationMs,
+        childDurationMs,
+      },
       "Scenario job completed with failure",
     );
     await this.handleFailed({

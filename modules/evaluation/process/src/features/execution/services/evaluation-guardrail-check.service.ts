@@ -90,21 +90,7 @@ export class EvaluationGuardrailCheckService {
           verdictEngine: input.verdictEngine,
         }),
       });
-      if (exactCheckTimedOut({ evaluatorType: input.evaluatorType, result })) return NO_ANSWER;
-      if (codeGotNoTurn(result)) {
-        logger.warn(
-          {
-            projectId: input.projectId,
-            guardrailId: input.guardrail.id,
-            evaluatorType: input.evaluatorType,
-          },
-          "guardrail check found too many code runs in progress",
-        );
-        return NO_ANSWER;
-      }
-      void this.recordCost({ input, result });
-
-      return { status: "evaluated", result };
+      return this.outcomeOf({ input, result });
     } catch (error) {
       if (signal.aborted) return stopped();
       if (!exactCheckGotNoAnswer({ evaluatorType: input.evaluatorType, error })) throw error;
@@ -125,6 +111,27 @@ export class EvaluationGuardrailCheckService {
     } finally {
       clearTimeout(timer);
     }
+  }
+
+  /** The result, or no answer from code that never started or ran out of time (ADR-287). */
+  private outcomeOf({
+    input,
+    result,
+  }: {
+    input: GuardrailCheckInput;
+    result: SingleEvaluationResult;
+  }): GuardrailCheckOutcome {
+    const { projectId, evaluatorType, guardrail } = input;
+    if (exactCheckTimedOut({ evaluatorType, result })) return NO_ANSWER;
+    if (codeGotNoTurn(result)) {
+      logger.warn(
+        { projectId, guardrailId: guardrail.id, evaluatorType },
+        "guardrail check found too many code runs in progress",
+      );
+      return NO_ANSWER;
+    }
+    void this.recordCost({ input, result });
+    return { status: "evaluated", result };
   }
 
   private async recordCost({

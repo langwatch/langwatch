@@ -98,6 +98,7 @@ describe("Feature: A decision model judge asks several questions in one request"
     /** @scenario Each answer in the details sits under its question's text */
     it("keeps the verdict and writes each answer under its question, never the reason", () => {
       const result = withDecisionAnswers({
+        engine: ENGINE,
         result: { status: "processed", passed: false, score: 0, details: "Instant Evals: false" },
         verdictQuestion: "Did the agent answer the question?",
         extraQuestions,
@@ -128,6 +129,7 @@ describe("Feature: A decision model judge asks several questions in one request"
       const skipped = { status: "skipped" as const, details: "Instant Evals skipped this" };
 
       const result = withDecisionAnswers({
+        engine: ENGINE,
         result: skipped,
         verdictQuestion: "Did the agent answer the question?",
         extraQuestions,

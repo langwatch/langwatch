@@ -3,9 +3,20 @@
  */
 import { ChildProcess } from "node:child_process";
 import { Socket } from "node:net";
+import { PassThrough } from "node:stream";
 
+import type * as observability from "@langwatch/observability";
 import { VOICE_MEDIA_UPGRADE_REFUSED_MESSAGE } from "@langwatch/scenario-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const line = vi.hoisted(() => vi.fn());
+
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const actual = await importOriginal<typeof observability>();
+  const createLogger: typeof actual.createLogger = (...args) =>
+    Object.assign(actual.createLogger(...args), { info: line, warn: line, error: line });
+  return { ...actual, createLogger };
+});
 
 import { MemoryVoiceNonceRepository } from "../../../../repositories/memory/memory.voice-nonce.repository.ts";
 import { VoiceMediaDoorService } from "../voice-media-door.service.ts";
@@ -51,6 +62,30 @@ function registryOn(clock: { now: number }): VoiceNonceRegistryService {
 }
 
 describe("VoiceMediaDoorService", () => {
+  describe("given a call the door answers", () => {
+    beforeEach(() => line.mockClear());
+
+    /** @scenario "The media listener's log lines never name the nonce" */
+    it.each(["handed over", "refused", "failed", "without a TCP socket"])(
+      "logs a call that is %s without its nonce",
+      async (outcome) => {
+        const nonces = registryOn({ now: 0 });
+        const { child } = fakeChild();
+        if (outcome === "handed over") await nonces.register({ nonce: "zq7marka", child });
+        if (outcome === "failed") {
+          vi.spyOn(nonces, "consume").mockRejectedValue(new Error("store is down"));
+        }
+        const upgrade = upgradeFor({ nonce: "zq7marka", socket: refusableSocket().socket });
+        const socket = outcome === "without a TCP socket" ? new PassThrough() : upgrade.socket;
+
+        VoiceMediaDoorService.create({ nonces }).accept({ ...upgrade, socket });
+
+        await vi.waitFor(() => expect(line).toHaveBeenCalledTimes(1));
+        expect(JSON.stringify(line.mock.calls)).not.toContain("zq7marka");
+      },
+    );
+  });
+
   describe("given the child registered its nonce with the parent", () => {
     let nonces: VoiceNonceRegistryService;
     let send: ReturnType<typeof vi.fn>;

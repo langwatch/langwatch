@@ -219,7 +219,7 @@ export class S3PollingPullerService implements PullerAdapter<S3PollingConfig> {
           adapter: this.id,
           bucket: config.bucket,
           key,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
         this.diagnostics.capture(error instanceof Error ? error : new Error(String(error)), {
           adapter: this.id,
@@ -260,7 +260,7 @@ export class S3PollingPullerService implements PullerAdapter<S3PollingConfig> {
         this.diagnostics.warn("skipping malformed event", {
           adapter: this.id,
           key,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
         this.diagnostics.capture(error instanceof Error ? error : new Error(String(error)), {
           adapter: this.id,

@@ -1,6 +1,6 @@
 /**
- * Whether two servers hold the same rows of one organization: a count and a sum of row hashes for
- * each partition, on every replica of both.
+ * Whether two servers hold the same rows of one organization: a count and a sum of hashes of each
+ * row's key and version, by partition, on every replica of both.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
 import type { ClickHouseSettings } from "@clickhouse/client";
@@ -8,6 +8,7 @@ import { nowEpochMs } from "@langwatch/time";
 
 import { eachAtOnce } from "./each-at-once.ts";
 import { copyCatalogueOf } from "./organization-copy.catalogue.ts";
+import { IN_ONE_PARTITION, partitionsWith } from "./organization-copy.parts.ts";
 import {
   countsWithFinal,
   planOrganizationCopy,
@@ -22,8 +23,14 @@ export interface ComparedTable {
   readonly table: string;
   readonly tenantColumn: string;
   readonly isFinal: boolean;
-  /** The columns hashed: the sorting key, the version, the retention, and every whole sum. */
+  /**
+   * The expressions hashed: the sorting key, the version and the retention. Every column where rows
+   * are summed or collapse, as no version there says which values a row has.
+   */
   readonly columns: readonly string[];
+  readonly sortingKey: readonly string[];
+  /** The column whose highest value is the row that counts, where the engine names one. */
+  readonly version: string | null;
   /** When a row expires, or null: a server removes an expired row whenever it next merges. */
   readonly expiresAt: string | null;
 }
@@ -82,9 +89,16 @@ function isComparable({ type }: { type: string }): boolean {
   return !(/AggregateFunction\(\s*sum/.test(type) && type.includes("Float"));
 }
 
+/** Types with one value a row that is never null: hashing it as it is takes half the time. */
+const HASHED_AS_IS =
+  /^(?:LowCardinality\()?(?:String|FixedString|U?Int\d+|Date(?:Time)?(?:32|64)?)\b/;
+
+/** Never null, as a hash with one null in it is null, and a sum of hashes passes over that row. */
 function hashedColumnOf({ name, type }: { name: string; type: string }): string {
   const column = quoted({ identifier: name });
-  return type.startsWith("AggregateFunction") ? `finalizeAggregation(${column})` : column;
+  if (HASHED_AS_IS.test(type)) return column;
+  const value = type.startsWith("AggregateFunction") ? `finalizeAggregation(${column})` : column;
+  return `ifNull(toString(${value}), '\\\\N')`;
 }
 
 /**
@@ -102,16 +116,13 @@ export function comparedTablesOf({
   return planOrganizationCopy({ tables, windowed: false }).flatMap((plan) => {
     const table = byName.get(plan.table);
     if (plan.action !== "copy" || table === undefined) return [];
-    const isAggregating = /(?:Aggregating|Summing)MergeTree$/.test(table.engine);
-    const named = new Set([
-      ...(sortingKeys.get(plan.table) ?? []),
-      ...engineArgumentsOf(table),
-      "_retention_days",
-    ]);
+    const isWhole = /(?:Aggregating|Summing|Collapsing)MergeTree$/.test(table.engine);
+    const sortingKey = sortingKeys.get(plan.table) ?? [];
+    const engineArguments = engineArgumentsOf(table);
+    const [version] = table.engine.endsWith("ReplacingMergeTree") ? engineArguments : [];
+    const named = new Set([...sortingKey, ...engineArguments, "_retention_days"]);
     const columns = table.columns
-      .filter(
-        ({ name, defaultKind }) => (isAggregating || named.has(name)) && defaultKind !== "ALIAS",
-      )
+      .filter(({ name, defaultKind }) => (isWhole || named.has(name)) && defaultKind !== "ALIAS")
       .filter(isComparable)
       .map(hashedColumnOf);
     return [
@@ -120,6 +131,8 @@ export function comparedTablesOf({
         tenantColumn: plan.tenantColumn,
         isFinal: countsWithFinal({ engine: table.engine }),
         columns,
+        sortingKey: sortingKey.map((identifier) => quoted({ identifier })),
+        version: version === undefined ? null : quoted({ identifier: version }),
         expiresAt: expiresAtOf(table),
       },
     ];
@@ -165,7 +178,7 @@ export class OrganizationMoveContents {
     const keys = await rowsOf<{ name: string; keys: string[] }>({
       client,
       query:
-        "SELECT table AS name, groupArray(name) AS keys FROM system.columns WHERE database = {database:String} AND is_in_sorting_key GROUP BY table",
+        "SELECT c.table AS name, groupArray(c.name) AS keys FROM system.columns AS c WHERE c.database = {database:String} AND c.is_in_sorting_key GROUP BY c.table",
       params: { database },
     });
     const tables = comparedTablesOf({
@@ -191,13 +204,15 @@ export class OrganizationMoveContents {
     const settings = withLimits ? this.options.settings : {};
     if (partitions === undefined) this.expiryBoundMs = nowEpochMs() + EXPIRY_MARGIN_MS;
     const found = await eachAtOnce({
-      items: this.tablesIn({ partitions }),
+      items: partitionsOf({
+        tables: this.tables,
+        partitions: partitions ?? (await this.everyPartition({ tenantIds, settings })),
+      }),
       atOnce: this.options.tablesAtOnce,
-      run: async (table) => {
-        const only = partitions?.get(table.table);
+      run: async ({ table, partition }) => {
         const [source, target] = await Promise.all([
-          this.contentOf({ side: "source", tenantIds, table, only, settings }),
-          this.contentOf({ side: "target", tenantIds, table, only, settings }),
+          this.contentOf({ side: "source", tenantIds, table, partition, settings }),
+          this.contentOf({ side: "target", tenantIds, table, partition, settings }),
         ]);
         const { replicas: sourceReplicas } = this.options.source;
         const { replicas: targetReplicas } = this.options.target;
@@ -226,16 +241,15 @@ export class OrganizationMoveContents {
     partitions: ReadonlyMap<string, readonly string[]>;
   }): Promise<SourceContents> {
     const found = await eachAtOnce({
-      items: this.tablesIn({ partitions }),
+      items: partitionsOf({ tables: this.tables, partitions }),
       atOnce: this.options.tablesAtOnce,
-      run: async (table) => {
-        const only = partitions.get(table.table);
+      run: async ({ table, partition }) => {
         const { settings } = this.options;
         const contents = await this.contentOf({
           side: "source",
           tenantIds,
           table,
-          only,
+          partition,
           settings,
           isOne: true,
         });
@@ -245,27 +259,47 @@ export class OrganizationMoveContents {
     return new Map(found.flat());
   }
 
-  private tablesIn({
-    partitions,
+  /** Every partition that a replica of either server holds rows of the organization in. */
+  private async everyPartition({
+    tenantIds,
+    settings,
   }: {
-    partitions: ReadonlyMap<string, readonly string[]> | undefined;
-  }): readonly ComparedTable[] {
-    if (partitions === undefined) return this.tables;
-    return this.tables.filter(({ table }) => partitions.has(table));
+    tenantIds: readonly string[];
+    settings: ClickHouseSettings;
+  }): Promise<ReadonlyMap<string, readonly string[]>> {
+    const { source, target } = this.options;
+    const held = await eachAtOnce({
+      items: this.tables,
+      atOnce: this.options.tablesAtOnce,
+      run: async ({ table, tenantColumn }): Promise<[string, readonly string[]]> => {
+        const reads = [source, target].map((server) =>
+          partitionsWith({
+            client: server.client,
+            from: server.everywhere(server.named(table)),
+            where: ofTenants({ tenantColumn }),
+            params: { tenants: [...tenantIds] },
+            settings,
+          }),
+        );
+        return [table, [...new Set((await Promise.all(reads)).flat())]];
+      },
+    });
+    return new Map(held);
   }
 
+  /** One partition a statement: FINAL opens every part it reads at once. */
   private contentOf({
     side,
     tenantIds,
     table,
-    only,
+    partition,
     settings,
     isOne = false,
   }: {
     side: "source" | "target";
     tenantIds: readonly string[];
     table: ComparedTable;
-    only: readonly string[] | undefined;
+    partition: string;
     settings: ClickHouseSettings;
     /** Asks the replica that answers alone, and not every one. */
     isOne?: boolean;
@@ -273,8 +307,7 @@ export class OrganizationMoveContents {
     const server = this.options[side];
     const named = server.named(table.table);
     const from = isOne ? named : server.everywhere(named);
-    const clauses = [`${quoted({ identifier: table.tenantColumn })} IN {tenants:Array(String)}`];
-    if (only !== undefined) clauses.push("_partition_id IN {partitions:Array(String)}");
+    const clauses = [ofTenants(table), IN_ONE_PARTITION];
     if (table.expiresAt !== null) {
       clauses.push(`${table.expiresAt} > toDateTime({expiry:UInt32})`);
     }
@@ -282,17 +315,34 @@ export class OrganizationMoveContents {
       client: server.client,
       query: `SELECT concat(hostName(), ':', toString(serverUUID())) AS replica,
           _partition_id AS partition, toUInt32(count()) AS rows,
-          toString(sum(cityHash64(${table.columns.map((column) => `toString(${column})`).join(", ")}))) AS hash
+          toString(sum(cityHash64(${table.columns.join(", ")}))) AS hash
         FROM ${from}${table.isFinal ? " FINAL" : ""} WHERE ${clauses.join(" AND ")}
         GROUP BY replica, partition`,
       params: {
         tenants: [...tenantIds],
-        partitions: [...(only ?? [])],
+        partition,
         expiry: Math.floor(this.expiryBoundMs / 1_000),
       },
       settings,
     });
   }
+}
+
+function ofTenants({ tenantColumn }: { tenantColumn: string }): string {
+  return `${quoted({ identifier: tenantColumn })} IN {tenants:Array(String)}`;
+}
+
+/** The partitions named, one by one, of the tables that are compared. */
+function partitionsOf({
+  tables,
+  partitions,
+}: {
+  tables: readonly ComparedTable[];
+  partitions: ReadonlyMap<string, readonly string[]>;
+}): { table: ComparedTable; partition: string }[] {
+  return tables.flatMap((table) =>
+    (partitions.get(table.table) ?? []).map((partition) => ({ table, partition })),
+  );
 }
 
 function entriesOf({
@@ -308,21 +358,40 @@ function entriesOf({
   ]);
 }
 
-/** Partitions of the source whose rows are not the ones it held before. */
+/** The partitions of a table that `contents` holds rows in. */
+export function partitionsHeldOf({
+  table,
+  contents,
+}: {
+  table: string;
+  contents: SourceContents;
+}): string[] {
+  const start = partitionKey({ table, partition: "" });
+  return [...contents.keys()]
+    .filter((key) => key.startsWith(start))
+    .map((key) => key.slice(start.length));
+}
+
+/** Of the partitions `asked` for, those whose rows are not the ones the source held before. */
 export function lateRowsOf({
   before,
   after,
+  asked,
 }: {
   before: SourceContents;
   after: SourceContents;
+  asked: ReadonlyMap<string, readonly string[]>;
 }): ContentDifference[] {
-  return [...after].flatMap(([key, { rows, hash }]) => {
-    const known = before.get(key);
-    if (known?.hash === hash) return [];
-    const [table = "", partition = ""] = key.split(" ");
-    const targetRows = known?.rows ?? 0;
-    return [{ table, partition, sourceRows: rows, targetRows, replica: "the old server" }];
-  });
+  return [...asked].flatMap(([table, partitions]) =>
+    partitions.flatMap((partition) => {
+      const key = partitionKey({ table, partition });
+      // One that lost its last row is not in `after` at all.
+      const [known, now] = [before.get(key), after.get(key)];
+      if (known?.hash === now?.hash) return [];
+      const [sourceRows, targetRows] = [now?.rows ?? 0, known?.rows ?? 0];
+      return [{ table, partition, sourceRows, targetRows, replica: "the old server" }];
+    }),
+  );
 }
 
 /**

@@ -4,6 +4,7 @@
  * The evaluator page over an API fixture that keeps what was written, answers each tested row and
  * parses the statements these tests use with the real match plan.
  * @see modules/monitor/specs/evaluator-editor.feature
+ * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
 import { deriveMonitorMatchPlan, MonitorChangedError } from "@langwatch/monitor-contract";
@@ -56,6 +57,9 @@ const store = vi.hoisted(() => ({
   versionsRead: "ready" as "ready" | "loading" | "failed",
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   templates: [] as unknown[],
+  /** What the price read answers; none while undefined. */
+  estimate: undefined as unknown,
+  priced: [] as Record<string, unknown>[],
   /** When the stored online evaluation was last changed, which a patch must name. */
   revision: "",
   rewrite: {
@@ -232,6 +236,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               store.revision = savedAt(store.writes.length);
               return { id: input.id, updatedAt: store.revision };
             }),
+            toggle: {
+              useMutation: () => ({
+                mutate: (input: Input) =>
+                  store.writes.push({ procedure: "monitors.toggle", input }),
+              }),
+            },
           } as never,
           "monitorApi.monitors",
         ),
@@ -261,7 +271,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         evaluations: createApiFixture(
           {
             availableEvaluators: { useQuery: () => read({ "presidio/pii_detection": {} }) },
-            estimateOnlineEvaluationCost: { useQuery: () => read(undefined) },
+            estimateOnlineEvaluationCost: {
+              useQuery: (input: Input, options: { enabled: boolean }) => {
+                if (options.enabled) store.priced.push(input);
+                return read(store.estimate);
+              },
+            },
             testEvaluator: {
               useMutation: () => ({
                 mutateAsync: async (input: unknown) => answerTest(input as TestInput),
@@ -293,6 +308,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         } as never,
         instantEval: { access: { useQuery: () => read({ hostedReleased: true }) } } as never,
         traces: { getFieldNames: { useQuery: () => read(undefined) } } as never,
+        dataPrivacy: {
+          getPiiRedactionLevel: { useQuery: () => read(undefined) },
+          turnOnPiiRedaction: { useMutation: () => ({ isPending: false }) },
+        } as never,
+        plan: { getActivePlan: { useQuery: () => read({ type: "FREE" }) } } as never,
+        currency: {
+          billedCurrency: { useQuery: () => read(undefined) },
+          detectCurrency: { useQuery: () => read({ currency: "USD" }) },
+        } as never,
       },
       "monitorApi",
     ),
@@ -349,7 +373,13 @@ const GUARDRAIL = monitorOf({
 
 const AT_V3 = {
   versions: [
-    { id: "version_3", version: 3, labels: ["production"], createdAt: "2026-12-20T10:00:00.000Z" },
+    {
+      ...SAVED,
+      id: "version_3",
+      version: 3,
+      labels: ["production"],
+      createdAt: "2026-12-20T10:00:00.000Z",
+    },
   ],
   labels: [{ label: "production", version: 3 }],
   availableLabels: ["production"],
@@ -375,6 +405,8 @@ beforeEach(() => {
   store.versionsRead = "ready";
   store.versions = AT_V3;
   store.templates = [];
+  store.estimate = undefined;
+  store.priced = [];
   store.revision = savedAt(0);
   store.rewrite.writes = [];
   store.rewrite.answer = { outcome: "rewritten", query: FILTERED };
@@ -478,6 +510,43 @@ describe("given a new evaluator", () => {
     }
     expect(screen.queryByTestId("engine-query")).not.toBeInTheDocument();
     expect(screen.queryByTestId("engine-topics")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "A price shows once a decision model is picked" */
+  it("shows no price for a decision model nobody picked, and one once it is picked", async () => {
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
+      traces: { perDay: 200, isAtLeast: false },
+      matched: { perDay: 200, isAtLeast: false },
+      calls: { perDay: 200, isAtLeast: false },
+      costPerCallUsd: 0.0004,
+      costPerDayUsd: 0.08,
+      pricing: {
+        basis: "decision_rate",
+        detail: "routed_judge_price",
+        tokensPerCall: 300,
+        sizedFrom: "sample",
+      },
+      countedAt: "2026-12-13T00:00:00Z",
+      isCached: false,
+    };
+    renderPage({}, [...GRANTS, "analytics:view"]);
+    await user().click(await screen.findByTestId("engine-decision"));
+    const model = await screen.findByRole("combobox", { name: "Model" });
+    await waitFor(
+      () => expect(store.priced.at(-1)).toMatchObject({ engine: { kind: "decision" } }),
+      { timeout: 3_000 },
+    );
+    expect(screen.queryByText(/per 1,000/)).not.toBeInTheDocument();
+    await row("trace_1");
+    expect(screen.getByTestId("judge-test-summary")).not.toHaveTextContent("to run");
+    await user().click(model);
+    await user().click(await screen.findByRole("option", { name: /LangWatch Instant/ }));
+    expect(
+      await screen.findByText("$0.40 per 1,000 decisions", {}, { timeout: 3_000 }),
+    ).toBeVisible();
+    expect(screen.getByTestId("judge-test-summary")).toHaveTextContent("to run");
   });
 
   /** @scenario "Specialised model opens the ready-made evaluators" */
@@ -1249,6 +1318,66 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
       config: { settings: { prompt: `${PROMPT} Say why.` } },
     });
     expect(written("evaluators.assignLabel")).toEqual([]);
+  });
+
+  /** @scenario "The evaluator page asks the price before a version starts PII detection" */
+  it("asks the price of PII detection before the version, and keeps the yes", async () => {
+    store.monitors = [monitorOf({ enabled: true }), GUARDRAIL];
+    renderSaved();
+    await user().click(await screen.findByTestId("engine-pii"));
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+
+    await screen.findByTestId("pii-price-dialog");
+    expect(store.writes).toEqual([]);
+    await user().click(await screen.findByTestId("pii-switch-on"));
+    await waitFor(() => expect(written("monitors.toggle")).toHaveLength(1));
+    expect(store.writes.map(({ procedure }) => procedure)).toEqual([
+      "evaluators.update",
+      "monitors.toggle",
+    ]);
+    expect(written("evaluators.update")[0]).toMatchObject({
+      config: { evaluatorType: "presidio/pii_detection" },
+    });
+    // Without "enabled": the list may be older than a pause.
+    expect(written("monitors.toggle")[0]).toEqual({
+      projectId: "proj-1",
+      id: "monitor_1",
+      confirmsPiiPrice: true,
+    });
+  });
+
+  /** @scenario "The evaluator page writes nothing when the price is declined" */
+  it("writes nothing when the price is declined", async () => {
+    store.monitors = [monitorOf({ enabled: true })];
+    renderSaved();
+    await user().click(await screen.findByTestId("engine-pii"));
+    await save();
+    const saveVersion = await screen.findByTestId("save-version");
+    // The save dialog hides all that is outside it a frame after it opens: the price dialog too,
+    // were it open by then.
+    const behind = screen.getByTestId("save-evaluator");
+    await waitFor(() => expect(behind.closest("[aria-hidden=true]")).not.toBeNull());
+    await user().click(saveVersion);
+
+    const price = await screen.findByTestId("pii-price-dialog");
+    await user().click(within(price).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByTestId("pii-price-dialog")).toBeNull());
+    expect(screen.getByTestId("save-evaluator-dialog")).toBeInTheDocument();
+    expect(store.writes).toEqual([]);
+  });
+
+  /** @scenario "The evaluator page asks no price where no evaluation starts PII detection" */
+  it("asks no price when the evaluations that would run it are off", async () => {
+    store.monitors = [monitorOf({ enabled: false })];
+    renderSaved();
+    await user().click(await screen.findByTestId("engine-pii"));
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+
+    await waitFor(() => expect(written("evaluators.update")).toHaveLength(1));
+    expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
+    expect(written("monitors.toggle")).toEqual([]);
   });
 
   /** @scenario "A label is moved to the new version" */

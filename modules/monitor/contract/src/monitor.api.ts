@@ -15,6 +15,7 @@ import type {
   MonitorAppliedTemplates,
   MonitorApplyTemplatesInput,
   MonitorTemplateSpanNames,
+  MonitorTemplatesPreview,
 } from "./monitor-template.ts";
 import type {
   EnabledGuardrailMonitor,
@@ -26,12 +27,15 @@ import type {
   MonitorIdInput,
   MonitorNameAvailabilityInput,
   MonitorPatchInput,
+  MonitorPreviewEnableInput,
+  MonitorSpendingPreview,
   MonitorReplicationInput,
   MonitorRunnableCheckInput,
   MonitorSummary,
   MonitorToggleInput,
   MonitorUpdateInput,
   MonitorWithEvaluator,
+  MonitorsOfEvaluatorInput,
 } from "./monitor.ts";
 
 /** How many monitors of one project name one model in their own settings. */
@@ -94,6 +98,8 @@ export interface MonitorApi {
    * @throws MonitorTemplateNeedsSpanError when a template naming a span is sent without one.
    */
   applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates>;
+  /** What {@link applyTemplates} would turn on, after the same checks and the same refusals. */
+  previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview>;
   /** The tool span names the project sent in the last 7 days, most sent first. */
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames>;
   /** One monitor, or `undefined` when the project has none. */
@@ -101,14 +107,15 @@ export interface MonitorApi {
   /** The project's monitor carrying this slug, or none. */
   findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]>;
   /** The project's monitors that run one evaluator, by id and name. */
-  findByEvaluator(input: {
-    projectId: string;
-    evaluatorId: string;
-  }): Promise<{ id: string; name: string }[]>;
+  findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<{ id: string; name: string }[]>;
+  /** The guardrails that run one evaluator, on or off, each with the version it runs. */
+  findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]>;
   isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }>;
   /** Refuses by name when this check cannot run; answers nothing when it can. */
   assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void>;
   create(input: MonitorCreateInput): Promise<Monitor>;
+  /** What {@link create} would switch on, after the same checks and the same refusals. */
+  previewCreate(input: MonitorCreateInput): Promise<MonitorSpendingPreview>;
   update(input: MonitorUpdateInput): Promise<Monitor>;
   /**
    * Applies a partial change, keeping every field the caller did not mention. A query sent with
@@ -116,6 +123,8 @@ export interface MonitorApi {
    * @throws MonitorChangedError when `revision` is sent and the monitor was written since.
    */
   patch(input: MonitorPatchInput): Promise<Monitor>;
+  /** What enabling would switch on; changes sent with it are refused as {@link patch} does. */
+  previewEnable(input: MonitorPreviewEnableInput): Promise<MonitorSpendingPreview>;
   upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor>;
   toggle(input: MonitorToggleInput): Promise<{ success: true }>;
   delete(input: MonitorIdInput): Promise<{ success: true }>;

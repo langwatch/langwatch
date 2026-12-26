@@ -11,6 +11,7 @@ import {
 import { deriveRunStatus, isTerminalStatus } from "@/client-sdk/services/experiments/run-status";
 
 import { resolveCredentials } from "../../utils/apiKey";
+import { commandValidationError } from "../../utils/errorOutput";
 import { formatTable } from "../../utils/formatting";
 import type { CommandResult } from "../../utils/output";
 import { createSpinner } from "../../utils/spinner";
@@ -30,6 +31,12 @@ export interface ExperimentResultsOptions {
   wait?: string;
   /** Poll interval of `wait`, for tests. */
   pollMs?: number;
+  /** Comma-separated dataset row indices to keep. */
+  index?: string;
+  /** Comma-separated dataset row indices to drop. */
+  excludeIndex?: string;
+  /** Keep only dataset entries and evaluations of this target. */
+  target?: string;
 }
 
 const DEFAULT_LIMIT = 20;
@@ -107,14 +114,189 @@ export const readUntilComplete = async ({
 
 type PollListener = (completeness: ExperimentRunCompleteness | null) => void;
 
+const validationError = (message: string): Error =>
+  Object.assign(new Error(message), commandValidationError(message));
+
 const parseWaitSeconds = (wait: string | undefined): number | null => {
   if (wait === undefined) return null;
   const seconds = Number(wait);
   if (!Number.isFinite(seconds) || seconds < 0) {
-    throw new Error(`--wait takes a number of seconds, got "${wait}"`);
+    throw validationError(`--wait takes a number of seconds, got "${wait}"`);
   }
   return seconds;
 };
+
+/** Parses a comma-separated list of dataset row indices, such as "3,7,12". */
+export const parseIndexList = ({
+  value,
+  flag,
+}: {
+  value: string | undefined;
+  flag: string;
+}): number[] | null => {
+  if (value === undefined) return null;
+  const parts = value.split(",").map((part) => part.trim());
+  const invalid = parts.find((part) => !/^\d+$/.test(part) || !Number.isSafeInteger(Number(part)));
+  if (invalid !== undefined) {
+    throw validationError(
+      `${flag} takes comma-separated row indices (non-negative integers), got "${invalid}" in "${value}"`,
+    );
+  }
+  return [...new Set(parts.map(Number))];
+};
+
+type IndexSelection = { keep: number[] | null; drop: number[] | null };
+
+const indexSelectionOf = (options: ExperimentResultsOptions): IndexSelection => ({
+  keep: parseIndexList({ value: options.index, flag: "--index" }),
+  drop: parseIndexList({ value: options.excludeIndex, flag: "--exclude-index" }),
+});
+
+const isNarrowed = ({
+  selection: { keep, drop },
+  target,
+}: {
+  selection: IndexSelection;
+  target: string | null;
+}): boolean => keep !== null || drop !== null || target !== null;
+
+const parseTarget = (target: string | undefined): string | null => {
+  if (target === undefined) return null;
+  const trimmed = target.trim();
+  if (!trimmed) throw validationError("--target takes a target id, got an empty value");
+  return trimmed;
+};
+
+/** True when the evaluation belongs to `target`, or no target was asked for. */
+const ofTarget = ({
+  targetId,
+  target,
+}: {
+  targetId?: string | null;
+  target: string | null;
+}): boolean => target === null || targetId === target;
+
+/** Refuses a target the whole run never held, so a wrong id never reads as "nothing failed". */
+const assertTargetInRun = ({
+  results,
+  target,
+  complete,
+}: {
+  results: ExperimentRunResultsResponse;
+  target: string | null;
+  complete: boolean;
+}): void => {
+  if (target === null || !complete) return;
+  const targets = new Set([
+    ...(results.targets ?? []).map(({ id }) => id),
+    ...results.dataset.map((entry) => entry.targetId ?? ""),
+  ]);
+  if (targets.has(target)) return;
+  const known = [...targets].filter(Boolean).map((id) => `"${id}"`);
+  throw validationError(
+    `--target "${target}" is not a target of this run. Its targets are: ${known.join(", ") || "none"}`,
+  );
+};
+
+/**
+ * Keeps the dataset rows `--index` names and drops the ones `--exclude-index` names. Run row
+ * `r * repeat + k` is repetition `k` of dataset row `r`, so a named row takes all its repetitions.
+ */
+const selectByIndex = <Row extends { entry: { index: number } }>({
+  rows,
+  selection: { keep, drop },
+  repeat,
+}: {
+  rows: Row[];
+  selection: IndexSelection;
+  repeat: number;
+}): Row[] =>
+  rows.filter((row) => {
+    const datasetRow = datasetRowOf({ index: row.entry.index, repeat });
+    return (keep === null || keep.includes(datasetRow)) && !drop?.includes(datasetRow);
+  });
+
+/**
+ * The targets every named row owes an entry for. A recorded target counts with no entry stored,
+ * since a target whose calls all threw stores none. Two kinds never owe one: a comparison column,
+ * which stores only verdicts under its own id, and scores logged on rows stored without a target.
+ */
+const expectedTargetsOf = ({
+  results,
+  target,
+}: {
+  results: ExperimentRunResultsResponse;
+  target: string | null;
+}): string[] => {
+  if (target !== null) return [target];
+  const stored = results.dataset.map(({ targetId }) => targetId ?? "");
+  const storedWithoutTarget = stored.length > 0 && !stored.some(Boolean);
+  // The type rules out a metric that shares its target's name.
+  const owesNoEntry = ({ id, type }: { id: string; type?: string }): boolean =>
+    results.evaluations.some(
+      ({ evaluator, targetId }) =>
+        targetId === id && (storedWithoutTarget || (type === "evaluator" && evaluator === id)),
+    );
+  const recorded = (results.targets ?? [])
+    .filter((recordedTarget) => !owesNoEntry(recordedTarget))
+    .map(({ id }) => id);
+  const named = new Set([...recorded, ...stored].filter(Boolean));
+  return named.size > 0 ? [...named] : [""];
+};
+
+/**
+ * Rows `--index` named that lack an entry for some expected target or some repetition. Warned on
+ * stderr so a gap never reads as a pass.
+ */
+const missingRowsOf = ({
+  results,
+  target,
+  keep,
+  repeat,
+}: {
+  results: ExperimentRunResultsResponse;
+  target: string | null;
+  keep: number[] | null;
+  repeat: number;
+}): number[] | null => {
+  if (keep === null) return null;
+  const present = new Set(results.dataset.map((entry) => rowKey(entry.index, entry.targetId)));
+  const targets = expectedTargetsOf({ results, target });
+  const repetitions = Array.from({ length: repeat }, (_, k) => k);
+  const missing = keep.filter((datasetRow) =>
+    targets.some((targetId) =>
+      repetitions.some((k) => !present.has(rowKey(datasetRow * repeat + k, targetId))),
+    ),
+  );
+  if (missing.length > 0) {
+    console.error(
+      chalk.yellow(`No full result for dataset rows ${missing.join(", ")} named by --index.`),
+    );
+  }
+  return missing;
+};
+
+/** The dataset row a run index belongs to: the key `--index` and `--exclude-index` take. */
+const datasetRowOf = ({ index, repeat }: { index: number; repeat: number }): number =>
+  Math.floor(index / repeat);
+
+/** Adds `datasetRow`, so a caller copies the key the index flags take, never the run index. */
+const withDatasetRow = <Item extends { index: number }>({
+  item,
+  repeat,
+}: {
+  item: Item;
+  repeat: number;
+}): Item & { datasetRow: number } => ({
+  ...item,
+  datasetRow: datasetRowOf({ index: item.index, repeat }),
+});
+
+/** Puts the row's `traceId` on its verdict, so a failure and the trace to open read as one. */
+const besideTraceOf =
+  ({ traceId }: ExperimentRunDatasetEntry) =>
+  (evaluation: ExperimentRunEvaluation): ExperimentRunEvaluation & { traceId?: string } =>
+    traceId ? { ...evaluation, traceId } : evaluation;
 
 const storedSoFar = (pending: ExperimentRunCompleteness | null): string =>
   pending ? countPhrase({ ...pending.evaluations, noun: "evaluations" }) : "nothing yet";
@@ -182,6 +364,52 @@ const isFailedRow = ({
   return evaluations.some((e) => isFailedEvaluation(e));
 };
 
+/**
+ * Comparison failures aren't visible through the dataset join: a comparison verdict covers
+ * every target on its row index, so it counts against each row at that index.
+ */
+const keepFailedRows = <
+  Row extends { entry: ExperimentRunDatasetEntry; evaluations: ExperimentRunEvaluation[] },
+>({
+  rows,
+  rowIndependentEvaluations,
+}: {
+  rows: Row[];
+  rowIndependentEvaluations: ExperimentRunEvaluation[];
+}): Row[] => {
+  const byIndex = new Map<number, ExperimentRunEvaluation[]>();
+  for (const evaluation of rowIndependentEvaluations) {
+    const list = byIndex.get(evaluation.index) ?? [];
+    list.push(evaluation);
+    byIndex.set(evaluation.index, list);
+  }
+  return rows.filter((row) =>
+    isFailedRow({
+      entry: row.entry,
+      evaluations: [...row.evaluations, ...(byIndex.get(row.entry.index) ?? [])],
+    }),
+  );
+};
+
+/** Verdicts no dataset entry carries, such as a comparison judge's. */
+const rowIndependentOf = ({
+  results,
+  evaluatorFilter,
+  target,
+}: {
+  results: ExperimentRunResultsResponse;
+  evaluatorFilter: string | undefined;
+  target: string | null;
+}): ExperimentRunEvaluation[] => {
+  const datasetKeys = new Set(results.dataset.map((entry) => rowKey(entry.index, entry.targetId)));
+  return results.evaluations.filter(
+    (evaluation) =>
+      (!evaluatorFilter || evaluation.evaluator === evaluatorFilter) &&
+      ofTarget({ targetId: evaluation.targetId, target }) &&
+      !datasetKeys.has(rowKey(evaluation.index, evaluation.targetId)),
+  );
+};
+
 type RunStatus = ReturnType<typeof deriveRunStatus>;
 type ResultRow = {
   entry: ExperimentRunResultsResponse["dataset"][number];
@@ -232,12 +460,14 @@ const rowStatus = ({ entry, evaluations }: ResultRow): string => {
 
 const emptyResultsNotice = ({
   filter,
+  narrowedByIndex,
   runStatus,
 }: {
   filter: ExperimentResultsFilter;
+  narrowedByIndex: boolean;
   runStatus: RunStatus;
 }): string => {
-  if (filter === "failed") return "No rows matched the filter.";
+  if (filter === "failed" || narrowedByIndex) return "No rows matched the filter.";
   if (runStatus === "running") {
     return "No rows recorded yet. The run is still in progress; run this again shortly.";
   }
@@ -249,13 +479,17 @@ const printResultsTable = ({
   runStatus,
   shownRows,
   filter,
+  narrowedByIndex,
   evaluatorNames,
   tableTruncated,
   totalMatching,
+  repeat,
 }: {
+  repeat: number;
   runStatus: RunStatus;
   shownRows: ResultRow[];
   filter: ExperimentResultsFilter;
+  narrowedByIndex: boolean;
   evaluatorNames: string[];
   tableTruncated: boolean;
   totalMatching: number;
@@ -271,20 +505,24 @@ const printResultsTable = ({
   }
 
   if (shownRows.length === 0) {
-    console.log(chalk.gray(emptyResultsNotice({ filter, runStatus })));
+    console.log(chalk.gray(emptyResultsNotice({ filter, narrowedByIndex, runStatus })));
     return;
   }
 
-  const headers = ["#", "Target", ...evaluatorNames, "Status"];
+  // On a repeated run the run index is not the key the index flags take, so the row shows too.
+  const rowHeaders = repeat > 1 ? ["#", "Row"] : ["#"];
+  const evaluatorColumns = evaluatorColumnHeaders({ evaluatorNames });
+  const headers = [...rowHeaders, "Target", ...evaluatorColumns.map((c) => c.header), "Status"];
   const tableData = shownRows.map((row) => ({
-    "#": String(row.entry.index),
-    Target: summarizeEntry(row.entry.entry),
     ...Object.fromEntries(
-      evaluatorNames.map((name) => [
-        name,
+      evaluatorColumns.map(({ name, header }) => [
+        header,
         evaluatorCell(row.evaluations.find((x) => x.evaluator === name)),
       ]),
     ),
+    "#": String(row.entry.index),
+    Row: String(datasetRowOf({ index: row.entry.index, repeat })),
+    Target: summarizeEntry(row.entry.entry),
     Status: rowStatus(row),
   }));
 
@@ -298,6 +536,24 @@ const printResultsTable = ({
       ),
     );
   }
+};
+
+const FIXED_TABLE_COLUMNS = new Set(["#", "Row", "Target", "Status"]);
+
+/** An evaluator named like a fixed column gets its own header, so no cell replaces another. */
+export const evaluatorColumnHeaders = ({
+  evaluatorNames,
+}: {
+  evaluatorNames: string[];
+}): { name: string; header: string }[] => {
+  const taken = new Set([...FIXED_TABLE_COLUMNS, ...evaluatorNames]);
+  return evaluatorNames.map((name) => {
+    if (!FIXED_TABLE_COLUMNS.has(name)) return { name, header: name };
+    let header = `${name} (evaluator)`;
+    for (let n = 2; taken.has(header); n++) header = `${name} (evaluator ${n})`;
+    taken.add(header);
+    return { name, header };
+  });
 };
 
 export const experimentResultsCommand = async ({
@@ -320,6 +576,8 @@ export const experimentResultsCommand = async ({
   const spinner = createSpinner(`Fetching results for "${experimentSlug}"...`).start();
 
   try {
+    const selection = indexSelectionOf(options);
+    const target = parseTarget(options.target);
     const runId = await resolveRunId({
       service,
       experimentSlug,
@@ -344,46 +602,32 @@ export const experimentResultsCommand = async ({
       mustBeWhole: Boolean(options.requireComplete) || waitSeconds !== null,
     });
 
+    assertTargetInRun({ results, target, complete: completeness.complete });
+
     const evaluationsByRow = groupByRow({ evaluations: results.evaluations, evaluatorFilter });
 
     // Comparison evaluator verdicts: keyed to row, not (row, target).
     // They follow rows that survive filter and limit.
-    const datasetKeys = new Set(
-      results.dataset.map((entry) => rowKey(entry.index, entry.targetId)),
-    );
-    const rowIndependentEvaluations = results.evaluations.filter((evaluation) => {
-      if (evaluatorFilter && evaluation.evaluator !== evaluatorFilter) {
-        return false;
-      }
-      return !datasetKeys.has(rowKey(evaluation.index, evaluation.targetId));
-    });
+    const rowIndependentEvaluations = rowIndependentOf({ results, evaluatorFilter, target });
 
     // Determine evaluator columns to show, capped at 3 to keep table readable
     const evaluatorNames = evaluatorFilter
       ? [evaluatorFilter]
       : Array.from(new Set(results.evaluations.map((e) => e.evaluator))).slice(0, 3);
 
-    let rows = results.dataset.map((entry) => ({
-      entry,
-      evaluations: evaluationsByRow.get(rowKey(entry.index, entry.targetId)) ?? [],
-    }));
-
-    // Comparison failures aren't visible through dataset join.
-    // Grouped by row index. The comparison covers the whole field on that row.
-    const rowIndependentByIndex = new Map<number, ExperimentRunEvaluation[]>();
-    for (const evaluation of rowIndependentEvaluations) {
-      const list = rowIndependentByIndex.get(evaluation.index) ?? [];
-      list.push(evaluation);
-      rowIndependentByIndex.set(evaluation.index, list);
-    }
-
+    // Narrowing order: --target first (its rows, evaluations and comparison verdicts),
+    // then --index/--exclude-index, then --filter failed judged on what remains.
+    const repeat = Math.max(results.repeat ?? 1, 1);
+    let rows = results.dataset
+      .filter((entry) => ofTarget({ targetId: entry.targetId, target }))
+      .map((entry) => ({
+        entry,
+        evaluations: evaluationsByRow.get(rowKey(entry.index, entry.targetId)) ?? [],
+      }));
+    const missingIndex = missingRowsOf({ results, target, keep: selection.keep, repeat });
+    rows = selectByIndex({ rows, selection, repeat });
     if (filter === "failed") {
-      rows = rows.filter((r) =>
-        isFailedRow({
-          entry: r.entry,
-          evaluations: [...r.evaluations, ...(rowIndependentByIndex.get(r.entry.index) ?? [])],
-        }),
-      );
+      rows = keepFailedRows({ rows, rowIndependentEvaluations });
     }
 
     const totalMatching = rows.length;
@@ -403,8 +647,11 @@ export const experimentResultsCommand = async ({
     return {
       data: {
         ...results,
-        dataset: rows.map((row) => row.entry),
-        evaluations: [...rows.flatMap((row) => row.evaluations), ...returnedRowIndependent],
+        dataset: rows.map((row) => withDatasetRow({ item: row.entry, repeat })),
+        evaluations: [
+          ...rows.flatMap((row) => row.evaluations.map(besideTraceOf(row.entry))),
+          ...returnedRowIndependent,
+        ].map((evaluation) => withDatasetRow({ item: evaluation, repeat })),
         completeness,
         meta: {
           /** False while the platform is still storing the run, or the run has not ended. */
@@ -422,6 +669,11 @@ export const experimentResultsCommand = async ({
           runSelection: options.runId?.trim() ? "explicit" : "latest-at-call-time",
           filter,
           evaluator: evaluatorFilter ?? null,
+          index: selection.keep,
+          excludeIndex: selection.drop,
+          /** Rows `--index` named that some target or repetition holds no entry for. */
+          missingIndex,
+          target,
         },
       },
       table: () =>
@@ -429,9 +681,11 @@ export const experimentResultsCommand = async ({
           runStatus,
           shownRows,
           filter,
+          narrowedByIndex: isNarrowed({ selection, target }),
           evaluatorNames,
           tableTruncated,
           totalMatching,
+          repeat,
         }),
     };
   } catch (error) {

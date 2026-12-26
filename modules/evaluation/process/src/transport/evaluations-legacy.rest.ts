@@ -18,7 +18,6 @@ import {
   type RestProtocolProducer,
 } from "@langwatch/api/rest";
 import type { PrincipalRef } from "@langwatch/authorization";
-import { mapZodIssuesToLogContext } from "@langwatch/config";
 import {
   EvaluationApi,
   EngineNotRealtimeError,
@@ -46,7 +45,7 @@ import {
   type EvaluationMonitorSummary,
   type EvaluationRESTParams,
   type EvaluationRESTResult,
-  redactedErrorOf,
+  holdsKeyText,
   redactSecretFragments,
 } from "@langwatch/evaluation-contract";
 import {
@@ -70,7 +69,7 @@ import {
 } from "@langwatch/experiment-contract";
 import { HandledError, ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, withholdWhere } from "@langwatch/observability";
 import { getOtelSpanContext } from "@langwatch/observability/context";
 import { FeatureApiUnavailableError } from "@langwatch/process";
 import { nowEpochMs, nowInstant, wholeTimerMs } from "@langwatch/time";
@@ -412,7 +411,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     summary: "Run an evaluator as a guardrail",
     requestBody: { schema: guardrailInputSchema },
     description:
-      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that ran out of time, which answer `passed: false`. PII detection that is not paid for is skipped with `passed: true` either way, and its text goes through unchecked.",
+      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that ran out of time, which answer `passed: false`. PII detection that is not paid for, or whose guardrails are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through unchecked. When you need a completed check, also read `status`.",
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
@@ -782,7 +781,10 @@ function failedClosedOnError({
       200,
     );
   }
-  logger.error({ err: redactedErrorOf(error), projectId }, "guardrail failed before its verdict");
+  logger.error(
+    { err: withholdWhere({ error, holds: holdsKeyText }), projectId },
+    "guardrail failed before its verdict",
+  );
 
   return answer(
     guardrailNotJudgedBody({ code: "evaluator_execution_error", details: GUARDRAIL_NOT_RUN }),
@@ -802,7 +804,13 @@ async function settleEvaluatorCall(call: SettlingCall): Promise<LegacyAnswer> {
     ? null
     : await app.findMonitorBySlug({ projectId, slug: evaluatorSlug });
 
-  const switchedOff = buildDisabledGuardrailAnswer({ monitor, isGuardrail: failsClosed });
+  const switchedOff = await buildDisabledGuardrailAnswer({
+    app,
+    projectId,
+    saved,
+    monitor,
+    isGuardrail: failsClosed,
+  });
   if (switchedOff) return switchedOff;
 
   await refuseStoredResultsEngine({
@@ -836,7 +844,13 @@ async function settleEvaluatorCall(call: SettlingCall): Promise<LegacyAnswer> {
   }
 
   const isGuardrail = !!(asGuardrail || params.as_guardrail);
-  const disabled = buildDisabledGuardrailAnswer({ monitor, isGuardrail });
+  const disabled = await buildDisabledGuardrailAnswer({
+    app,
+    projectId,
+    saved,
+    monitor,
+    isGuardrail,
+  });
 
   if (disabled) return disabled;
 
@@ -985,17 +999,30 @@ async function withThreadConversation({
 }
 
 /**
- * A guardrail whose monitor an operator has switched off does not block the
- * request it was guarding: it skips, and says it passed.
+ * A guardrail that is switched off does not block the request it was guarding: it skips, and says
+ * it passed. PII detection is also asked for by its evaluator, which the copied code names.
  */
-function buildDisabledGuardrailAnswer({
+async function buildDisabledGuardrailAnswer({
+  app,
+  projectId,
+  saved,
   monitor,
   isGuardrail,
 }: {
+  app: EvaluationApi;
+  projectId: string;
+  saved: ResolvedEvaluator;
   monitor: EvaluationMonitorSummary | null;
   isGuardrail: boolean;
-}): LegacyAnswer | null {
-  if (!monitor || monitor.enabled || !isGuardrail) return null;
+}): Promise<LegacyAnswer | null> {
+  if (!isGuardrail || monitor?.enabled) return null;
+  const evaluatorId = saved.savedEvaluatorId;
+  const isOff =
+    monitor !== null ||
+    (evaluatorId !== undefined &&
+      saved.checkType === PII_DETECTION_EVALUATOR &&
+      (await app.isPiiGuardrailSwitchedOff({ projectId, evaluatorId })));
+  if (!isOff) return null;
 
   return answer({ status: "skipped", details: `Guardrail is not enabled`, passed: true }, 200);
 }
@@ -1225,7 +1252,7 @@ function failedRunResult({
     reason: deriveThrownFailureCause({ error, engine, evaluatorType }),
   };
   const { kind } = evaluatorResultFailureOf(result);
-  const err = redactedErrorOf(error);
+  const err = withholdWhere({ error, holds: holdsKeyText });
   // A provider refusing the project's own key or limits is the project's to fix, not ours;
   // our own evaluator runtime failing is ours, whatever its message reads like.
   const ours = error instanceof HandledError && error.fault === "platform";
@@ -1754,7 +1781,7 @@ function sentenceFor(error: unknown): string {
   return String(error);
 }
 
-/** One rejected input, with the zod issues a reader needs to find it. */
+/** One rejected input; the logger states the schema's issues by their paths and rules. */
 function logInvalid({
   error,
   projectId,
@@ -1764,16 +1791,7 @@ function logInvalid({
   projectId: string;
   message: string;
 }): void {
-  logger.warn(
-    {
-      err: error,
-      ...(error instanceof ZodErrorClass
-        ? { zodIssues: mapZodIssuesToLogContext(error.issues) }
-        : {}),
-      projectId,
-    },
-    message,
-  );
+  logger.warn({ err: error, projectId }, message);
 }
 
 /** A run that failed because its request was cut, or because the process closed under it. */
