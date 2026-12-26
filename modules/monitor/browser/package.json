@@ -23,6 +23,7 @@
     "@langwatch/analytics-client": "workspace:*",
     "@langwatch/analytics-contract": "workspace:*",
     "@langwatch/analytics-filters": "workspace:*",
+    "@langwatch/annotation-contract": "workspace:*",
     "@langwatch/api": "workspace:*",
     "@langwatch/browser": "workspace:*",
     "@langwatch/browser-host": "workspace:*",
