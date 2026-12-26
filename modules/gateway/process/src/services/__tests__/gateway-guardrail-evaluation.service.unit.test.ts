@@ -50,6 +50,12 @@ const answersAfter =
   () =>
     new Promise((resolve) => setTimeout(() => resolve(result), ms));
 
+/** What a guardrail with each failure mode answers when its monitors cannot be read. */
+type FailureModeRow = {
+  failureMode: GatewayGuardrailFailureMode;
+  expected: Record<string, unknown>;
+};
+
 /** The module's own repository over the named live guardrails of the project. */
 function guardrailsOf({
   rows,
@@ -751,7 +757,7 @@ describe("GatewayGuardrailEvaluationService", () => {
     });
 
     /** @scenario "a guardrail whose monitor cannot be read follows its failure mode" */
-    it.each<{ failureMode: GatewayGuardrailFailureMode; expected: Record<string, unknown> }>([
+    it.each<FailureModeRow>([
       {
         failureMode: "FAIL_OPEN",
         expected: { status: "evaluated", verdict: { decision: "allow" } },
