@@ -11,6 +11,7 @@ import {
   projectRequestContext,
   type RestConfirmation,
   type RestDoorCredential,
+  type RestSpendingConfirmation,
   type RestTransportDeclaration,
 } from "@langwatch/api/rest";
 import {
@@ -36,6 +37,11 @@ import { z } from "zod";
 
 import { monitorWriterOf } from "../rules/monitor-actor.rules.ts";
 import { monitorPath } from "../rules/monitor-platform-url.rules.ts";
+import {
+  dailyLimitSentence,
+  templatesCost,
+  templatesTitle,
+} from "../rules/monitor-spending-card.rules.ts";
 
 const notFound = documentedResponses({ 404: badRequestSchema });
 
@@ -52,6 +58,52 @@ function monitorConfirmation(action: "delete" | "disable"): RestConfirmation<Mon
     name: async ({ app, projectId, id }) => (await app.findById({ id, projectId }))?.name,
   };
 }
+
+/** What a create starts: it is on as soon as it is made. */
+const createdMonitorSchema = monitorRestCreateInputSchema.pick({ name: true, dailyCapUsd: true });
+
+const createSpends: RestSpendingConfirmation<MonitorApi> = {
+  resource: "monitor",
+  action: "create",
+  starts: async ({ input }) => {
+    const { name, dailyCapUsd } = createdMonitorSchema.parse(input);
+    return { name, cost: dailyLimitSentence(dailyCapUsd) };
+  },
+};
+
+const applyTemplatesBodySchema = monitorApplyTemplatesInputSchema.omit({ projectId: true });
+
+const applyTemplatesSpends: RestSpendingConfirmation<MonitorApi> = {
+  resource: "templates",
+  action: "enable",
+  starts: async ({ app, projectId, input }) => {
+    const { names, dailyCapUsd } = await app.previewTemplates({
+      ...applyTemplatesBodySchema.parse(input),
+      projectId,
+    });
+    return { name: templatesTitle(names), ...templatesCost(dailyCapUsd) };
+  },
+};
+
+const enabledMonitorSchema = monitorRestUpdateInputSchema.pick({
+  enabled: true,
+  dailyCapUsd: true,
+});
+
+/** Asks only when the call turns on a monitor that is off, with the cap it would then have. */
+const enableSpends: RestSpendingConfirmation<MonitorApi> = {
+  resource: "monitor",
+  action: "enable",
+  starts: async ({ app, projectId, input }) => {
+    const { enabled, dailyCapUsd } = enabledMonitorSchema.parse(input);
+    if (enabled !== true) return null;
+    const { id } = monitorRestIdParamsSchema.parse(input);
+    const monitor = await app.getForReaders({ id, projectId });
+    if (monitor.enabled) return null;
+    const cap = dailyCapUsd === undefined ? monitor.dailyCapUsd : dailyCapUsd;
+    return { name: monitor.name, recordId: id, cost: dailyLimitSentence(cap) };
+  },
+};
 
 /** Where an online evaluation opens in the platform. */
 function monitorWire(params: {
@@ -176,8 +228,9 @@ export function createMonitorsRest(): Readonly<{
       .spends()
       .runsCode()
       .keepsRecords()
+      .confirmsSpending(applyTemplatesSpends)
       .withAudit("monitors.applyTemplates")
-      .withInput(monitorApplyTemplatesInputSchema.omit({ projectId: true }))
+      .withInput(applyTemplatesBodySchema)
       .withPermission("evaluations:create")
       .withOutput(monitorAppliedTemplatesSchema)
       .withStatus(201)
@@ -216,6 +269,7 @@ export function createMonitorsRest(): Readonly<{
       .spends()
       .runsCode()
       .keepsRecords()
+      .confirmsSpending(createSpends)
       .withAudit("monitors.create")
       .withInput(monitorRestCreateInputSchema)
       .withPermission("evaluations:create")
@@ -263,6 +317,7 @@ export function createMonitorsRest(): Readonly<{
       .withPermission("evaluations:update")
       // An update that switches the monitor off is a disable, and the toggle's click covers it.
       .withConfirmation(monitorConfirmation("disable"))
+      .confirmsSpending(enableSpends)
       .withOutput(monitorRestResponseSchema)
       .withDocs({
         tags: ["Monitors"],
@@ -289,6 +344,7 @@ export function createMonitorsRest(): Readonly<{
       .withInput(monitorRestToggleInputSchema)
       .withPermission("evaluations:update")
       .withConfirmation(monitorConfirmation("disable"))
+      .confirmsSpending(enableSpends)
       .withOutput(monitorRestToggledSchema)
       .withDocs({
         tags: ["Monitors"],

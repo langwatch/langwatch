@@ -33,6 +33,7 @@ interface EvaluatorsApi {
   archive(id: string): Promise<void>;
   archiveRows(ids: readonly string[]): Promise<void>;
   disable(id: string): Promise<void>;
+  create(name: string): Promise<void>;
   /** Undefined when there is no such evaluator. */
   nameOf(id: string): Promise<string | undefined>;
 }
@@ -101,10 +102,12 @@ export function deleteConfirmationFixture({
   ]);
   const archived: string[] = [];
   const disabled: string[] = [];
+  const created: string[] = [];
   const app: EvaluatorsApi = {
     archive: async (id) => void archived.push(id),
     archiveRows: async (ids) => void archived.push(...ids),
     disable: async (id) => void disabled.push(id),
+    create: async (name) => void created.push(name),
     nameOf: async (id) => names.get(id),
   };
 
@@ -155,6 +158,25 @@ export function deleteConfirmationFixture({
     .handle(async ({ app: evaluators, input }) => {
       await evaluators.archiveRows(input.ids);
       return { archived: input.ids.length };
+    })
+    .post("/", "create")
+    .spends()
+    .keepsRecords()
+    .confirmsSpending({
+      resource: "evaluator",
+      action: "create",
+      starts: async ({ input }) => ({
+        name: String(input.name),
+        cost: `It stops at USD ${String(input.dailyCapUsd)} a day.`,
+      }),
+    })
+    .withAudit("evaluators.create")
+    .withInput(z.object({ name: z.string(), dailyCapUsd: z.number() }))
+    .withPermission("evaluations:create")
+    .withOutput(z.object({ created: z.string() }))
+    .handle(async ({ app: evaluators, input }) => {
+      await evaluators.create(input.name);
+      return { created: input.name };
     })
     .build()
     .router();
@@ -238,6 +260,7 @@ export function deleteConfirmationFixture({
     ended,
     archived,
     disabled,
+    created,
     waits,
     gate,
     cardFor,
@@ -254,6 +277,21 @@ export function deleteConfirmationFixture({
       call({ key, method: "DELETE", path: `/${id}` }),
     disableEvaluator: (id: string, key: keyof typeof keys = "turn1") =>
       call({ key, method: "POST", path: `/${id}/disable` }),
+    createEvaluator: (
+      body: { name: string; dailyCapUsd: number },
+      key: keyof typeof keys = "turn1",
+    ) => call({ key, method: "POST", path: "", body }),
+    /** An answer to the newest card shown, by the label it offers. */
+    answerNewest: async (label: string) => {
+      const card = started.at(-1);
+      const question = card?.questions?.[0]?.question;
+      if (!card || !question) throw new Error("no card was shown");
+      await waits.answer({
+        waitId: card.waitId,
+        userId: USER_ID,
+        answers: [{ question, selected: [label] }],
+      });
+    },
     deleteMany: (ids: string[], key: keyof typeof keys = "turn1") =>
       call({ key, method: "POST", path: "/rows/delete", body: { ids } }),
     /** A click on the card's own button, as the panel answers it. */

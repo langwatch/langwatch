@@ -19,6 +19,7 @@ import {
   type MonitorApplyTemplatesInput,
   type MonitorCopyInput,
   type MonitorTemplateSpanNames,
+  type MonitorTemplatesPreview,
   type MonitorCreateInput,
   type MonitorDependent,
   type MonitorDescribeQueryInput,
@@ -253,6 +254,10 @@ export class MonitorModule implements MonitorApi {
 
   applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates> {
     return this.#templates.applyTemplates(input);
+  }
+
+  previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview> {
+    return this.#templates.previewTemplates(input);
   }
 
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames> {

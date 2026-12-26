@@ -1,10 +1,15 @@
 /**
  * The words and ids of a confirmation card, and how an answer is read against them. Pure: no
- * store is reachable from here. Spec: specs/langy/langy-delete-confirmation.feature
+ * store is reachable from here.
+ * Specs: specs/langy/langy-delete-confirmation.feature, langy-spending-confirmation.feature
  */
+import type { RestSpendingStart } from "@langwatch/api/rest";
 import { QUESTION_WAIT_BUDGET_MS } from "@langwatch/langy-contract";
 
 import type { UserWaitConfirm, UserWaitQuestion } from "./langy-local-user-wait-record.rules.ts";
+
+/** What a card says of a request that starts something that spends, beside its name. */
+export type CardStart = Omit<RestSpendingStart, "name">;
 
 /** How long one Yes click stays unspent. */
 export const CONFIRM_GRANT_TTL_SECONDS = 5 * 60;
@@ -44,7 +49,8 @@ function oneLine(text: string): string {
 
 /**
  * One record as the card and the refusal name it: `evaluator "Toxicity check" (…a1b2)`. The tail
- * of the id tells apart two records that share a name; a record with no name is named by its id.
+ * of the id tells apart two records that share a name; a record with no name is named by its id,
+ * and one that does not exist yet has none.
  */
 export function namedRecord({
   resource,
@@ -53,10 +59,11 @@ export function namedRecord({
 }: {
   resource: string;
   name: string | null;
-  id: string;
+  id: string | undefined;
 }): string {
-  const shownId = oneLine(id);
   const title = name === null ? "" : oneLine(name);
+  if (id === undefined) return title === "" ? resource : `${resource} "${title}"`;
+  const shownId = oneLine(id);
   if (title === "") return `${resource} "${shownId}"`;
 
   return `${resource} "${title}" (…${shownId.slice(-ID_TAIL_LENGTH)})`;
@@ -68,17 +75,22 @@ export function confirmationCard({
   action,
   id,
   name,
+  starts,
 }: {
   resource: string;
   action: string;
   id: string;
   name: string | null;
+  /** Present when the request starts something that spends, rather than removing a record. */
+  starts?: CardStart | undefined;
 }): { question: UserWaitQuestion; confirm: UserWaitConfirm } {
   const options = [
     { id: YES_OPTION_ID, label: `Yes, ${action}` },
-    { id: NO_OPTION_ID, label: "No, keep it" },
+    { id: NO_OPTION_ID, label: starts ? "No, don't" : "No, keep it" },
   ];
-  const question = `${capitalized(action)} ${namedRecord({ resource, name, id })}?`;
+  const record = namedRecord({ resource, name, id: starts ? starts.recordId : id });
+  const cost = starts?.cost ? ` ${starts.cost}` : "";
+  const question = `${capitalized(action)} ${record}?${cost}`;
 
   return {
     question: {

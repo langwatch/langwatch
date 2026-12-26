@@ -13,6 +13,7 @@ import type {
   MonitorAppliedTemplates,
   MonitorApplyTemplatesInput,
   MonitorTemplateSpanNames,
+  MonitorTemplatesPreview,
 } from "./monitor-template.ts";
 import type {
   EnabledGuardrailMonitor,
@@ -86,6 +87,8 @@ export interface MonitorApi {
    * @throws MonitorTemplateNeedsSpanError when a template naming a span is sent without one.
    */
   applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates>;
+  /** What {@link applyTemplates} would turn on, after the same checks and the same refusals. */
+  previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview>;
   /** The tool span names the project sent in the last 7 days, most sent first. */
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames>;
   /** One monitor, or `undefined` when the project has none. */

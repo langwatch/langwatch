@@ -50,7 +50,12 @@ import {
   type RestAddressing,
   type RestAddressingOptions,
 } from "./addressing.ts";
-import { assertConfirmationMark, type RestConfirmation } from "./confirmation.ts";
+import {
+  assertCardWords,
+  assertConfirmationMark,
+  type RestConfirmation,
+  type RestSpendingConfirmation,
+} from "./confirmation.ts";
 import type { RestIdempotency } from "./idempotency.ts";
 import {
   isKeyDoor,
@@ -721,6 +726,8 @@ export type RestTransportRoute<Api> = Readonly<{
   readonly auditExempt?: string;
   /** Present exactly when a Langy key needs the person's click before the route runs. */
   readonly confirmation?: RestConfirmation<Api>;
+  /** Present exactly when a Langy key needs the person's click before the route starts spending. */
+  readonly spendingConfirmation?: RestSpendingConfirmation<Api>;
   /** Present exactly when a route that removes something says why it asks for no click. */
   readonly confirmationExempt?: string;
   /** Present exactly when a write route declared it never removes or disables a record. */
@@ -816,6 +823,7 @@ type RouteState = Readonly<{
   audit?: string;
   auditExempt?: string;
   confirmation?: RestConfirmation<never>;
+  spendingConfirmation?: RestSpendingConfirmation<never>;
   confirmationExempt?: string;
   keepsRecords?: true;
 }>;
@@ -2032,6 +2040,23 @@ class RouteBuilder<in out Api, in out S extends RouteShape> {
     });
   }
 
+  /**
+   * The route can switch on something that keeps spending, so a Langy session key runs it only
+   * once the person clicked Yes on a card for that request
+   * (spec: specs/langy/langy-spending-confirmation.feature).
+   */
+  confirmsSpending(mark: RestSpendingConfirmation<Api>): RouteBuilder<Api, S> {
+    assertCardWords({ address: `REST ${this.operation}`, mark });
+
+    return new RouteBuilder<Api, S>({
+      router: this.router,
+      method: this.method,
+      path: this.path,
+      operation: this.operation,
+      state: { ...this.state, spendingConfirmation: mark },
+    });
+  }
+
   /** The route removes something, yet a Langy key never reaches it; the reason says why. */
   withoutConfirmation(reason: string): RouteBuilder<Api, S> {
     if (reason.trim().length === 0) throw new Error("REST withoutConfirmation needs a reason");
@@ -2102,6 +2127,9 @@ export function routeWrites(
 
 /** A run route says whether it spends: `spends()`, or `withoutSpend("<reason>")` (ADR-202). */
 function assertSpendDeclared({ operation, state }: { operation: string; state: RouteState }): void {
+  if (state.spendingConfirmation && !state.spends) {
+    throw new Error(`REST ${operation} declares confirmsSpending(), so it declares spends() too`);
+  }
   if (state.auditExempt !== RUN_NOT_A_CHANGE) return;
   if (state.spends || state.spendExempt !== void 0) return;
 
@@ -2308,6 +2336,9 @@ function doorParts(state: RouteState): Partial<RestTransportRoute<unknown>> {
     ...(state.auditExempt ? { auditExempt: state.auditExempt } : {}),
     ...(state.confirmation
       ? { confirmation: state.confirmation as RestConfirmation<unknown> }
+      : {}),
+    ...(state.spendingConfirmation
+      ? { spendingConfirmation: state.spendingConfirmation as RestSpendingConfirmation<unknown> }
       : {}),
     ...(state.confirmationExempt ? { confirmationExempt: state.confirmationExempt } : {}),
     ...(state.keepsRecords ? { keepsRecords: true as const } : {}),

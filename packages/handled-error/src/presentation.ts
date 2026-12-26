@@ -6531,7 +6531,7 @@ const presentations = {
   langy_confirmation_required: {
     title: "Waiting for your confirmation",
     describe: () =>
-      "Langy asked to remove or turn off something. It runs only after you choose Yes on the card in the conversation.",
+      "Langy asked to remove something, or to switch something on or off. It runs only after you choose Yes on the card in the conversation.",
   },
   langy_wait_expired: {
     title: "That card is not waiting any more",

@@ -60,6 +60,13 @@ export type MonitorApplyTemplatesInput = z.infer<typeof monitorApplyTemplatesInp
   actorId?: string | null;
 };
 
+/** What turning templates on would start: each one's name, and what they can cost together. */
+export type MonitorTemplatesPreview = Readonly<{
+  names: readonly string[];
+  /** The daily caps added up, in USD; 0 when none of them calls a paid judge. */
+  dailyCapUsd: number;
+}>;
+
 const monitorAppliedTemplatesSchemaDefinition = z
   .object({
     created: z.array(
