@@ -16,6 +16,7 @@ import {
   messageOf,
   pause,
   rowsOf,
+  rowsOfReplicas,
   untilEveryReplicaHas,
 } from "./organization-copy.replicas.ts";
 import { limitedToTenants, literal, markedAsOwn, quoted } from "./organization-copy.sql.ts";
@@ -169,7 +170,7 @@ export class OrganizationMoveServer {
 
   /** The databases of earlier runs under a prefix, on any replica that answers. */
   async databasesStartingWith({ prefix }: { prefix: string }): Promise<string[]> {
-    const rows = await rowsOf<{ name: string }>({
+    const rows = await rowsOfReplicas<{ name: string }>({
       client: this.client,
       query: `SELECT DISTINCT name FROM ${this.everywhere("system.databases")} WHERE startsWith(name, {prefix:String}) ORDER BY name`,
       params: { prefix },
@@ -321,7 +322,7 @@ export class OrganizationMoveServer {
    * part too, so this names more than what changed, and never less.
    */
   async changedSince({ since }: { since: Instant }): Promise<Map<string, string[]>> {
-    const rows = await rowsOf<{ table: string; partitions: string[] }>({
+    const rows = await rowsOfReplicas<{ table: string; partitions: string[] }>({
       client: this.client,
       query: `SELECT table, groupUniqArray(partition_id) AS partitions
         FROM ${this.everywhere("system.parts")}
@@ -349,7 +350,7 @@ export class OrganizationMoveServer {
       tenants: [...tenantIds],
     };
     // A statement reaches each replica in its own time, so every one of them is asked.
-    const mutations = await rowsOf<{ table: string; id: string; command: string }>({
+    const mutations = await rowsOfReplicas<{ table: string; id: string; command: string }>({
       client: this.client,
       query: `SELECT m.table AS table, m.mutation_id AS id, any(m.command) AS command
         FROM ${this.everywhere("system.mutations")} AS m
@@ -379,7 +380,7 @@ export class OrganizationMoveServer {
   /** The tables where some of `mutations` have not ended on every replica. */
   async pendingOf({ mutations }: { mutations: readonly MoveMutation[] }): Promise<string[]> {
     if (mutations.length === 0) return [];
-    const rows = await rowsOf<{ table: string }>({
+    const rows = await rowsOfReplicas<{ table: string }>({
       client: this.client,
       query: `SELECT DISTINCT table FROM ${this.everywhere("system.mutations")}
         WHERE database = {database:String} AND NOT is_done AND NOT is_killed
@@ -489,7 +490,7 @@ export class OrganizationMoveServer {
     from: string;
     params: Record<string, unknown>;
   }): Promise<{ replica: string; found: number }[]> {
-    return rowsOf<{ replica: string; found: number }>({
+    return rowsOfReplicas<{ replica: string; found: number }>({
       client: this.client,
       query: `SELECT concat(hostName(), ':', toString(serverUUID())) AS replica,
           toUInt32(countIf(${counted})) AS found

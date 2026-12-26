@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { messageOf, rowsOf } from "../organization-copy.replicas.ts";
 import { describeEstimate, type MoveStep } from "../organization-move.ts";
+import { neverAnswer } from "./support/never-answer.ts";
 import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
 
 const BEFORE_THE_SWITCH: readonly MoveStep[] = ["prepared", "held", "closed", "last copy"];
@@ -20,16 +21,6 @@ const SERVED_AS_BEFORE = {
   writeRole: null,
   recordedLabel: null,
 };
-
-/** Lets the next statement that begins so hang for good; the ones after it are sent. */
-function neverAnswer({ client, begins }: { client: ClickHouseClient; begins: string }): void {
-  const send = client.command.bind(client);
-  const spy = vi.spyOn(client, "command").mockImplementation((command) => {
-    if (!command.query.startsWith(begins)) return send(command);
-    spy.mockRestore();
-    return new Promise(() => undefined);
-  });
-}
 
 /** Lets the next insert of a copy hang until its caller gives up on it. */
 function hangOnce({

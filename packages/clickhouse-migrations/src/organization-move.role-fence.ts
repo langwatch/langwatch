@@ -12,7 +12,13 @@ import {
 } from "@langwatch/clickhouse-client";
 
 import { MANAGED_APP_WRITE_RIGHTS, managedAppWriteRoleOf } from "./managed-server.app-user.ts";
-import { assertCanRead, messageOf, pause, rowsOf } from "./organization-copy.replicas.ts";
+import {
+  assertCanRead,
+  messageOf,
+  pause,
+  rowsOf,
+  rowsOfReplicas,
+} from "./organization-copy.replicas.ts";
 import { quoted } from "./organization-copy.sql.ts";
 import type { MoveFence, MoveWay } from "./organization-move.fence.ts";
 import {
@@ -203,7 +209,7 @@ export class RoleFence implements MoveFence {
 
   async dropAll(): Promise<void> {
     const { server, label } = this.options;
-    const roles = await rowsOf<{ name: string }>({
+    const roles = await rowsOfReplicas<{ name: string }>({
       client: server.client,
       query: `SELECT DISTINCT name FROM ${server.everywhere("system.roles")}
         WHERE startsWith(name, {prefix:String}) ORDER BY name`,

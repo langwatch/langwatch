@@ -7,7 +7,7 @@ import { type Instant, Temporal } from "@langwatch/time";
 
 import { CopyCutShortError, OrganizationCopyRefusedError } from "./organization-copy.errors.ts";
 import type { ServerMemoryGate } from "./organization-copy.memory.ts";
-import { messageOf, pause } from "./organization-copy.replicas.ts";
+import { endsWithin, messageOf, pause } from "./organization-copy.replicas.ts";
 import type { CopyWindow, OrganizationCopyReport } from "./organization-copy.report.ts";
 import { isOwnMutation } from "./organization-copy.sql.ts";
 import type { CopyLimit } from "./organization-copy.ts";
@@ -98,6 +98,8 @@ export interface MoveTiming {
   readonly statementWithinMs: number;
   /** How long writes run on the old server between two holds. */
   readonly holdAgainAfterMs: number;
+  /** How long what a try left on the servers may take to drop, while the lease is still held. */
+  readonly leftoversWithinMs: number;
   /** How long after the switch the old server is watched for rows that came late. */
   readonly watchLateMs: number;
 }
@@ -110,6 +112,7 @@ export const MOVE_TIMING: MoveTiming = {
   maxHoldMs: 15_000,
   statementWithinMs: 5_000,
   holdAgainAfterMs: 60_000,
+  leftoversWithinMs: 60_000,
   watchLateMs: 11 * 60_000,
 };
 
@@ -255,8 +258,11 @@ export class OrganizationMove {
       return { ...outcome, late: await this.finish({ isWatched: true }), isLateWatched: true };
     } catch (error) {
       if (!this.isSwitched(await ledger.read())) {
-        await this.undo({ note: messageOf(error) });
+        await this.openAgain({ note: messageOf(error) });
         this.say("Opened again on the server it was on");
+        await this.dropLeftovers().catch((left: unknown) => {
+          this.say(`Leftovers of this try may stay until the next run: ${messageOf(left)}`);
+        });
       }
       throw error;
     }
@@ -264,12 +270,28 @@ export class OrganizationMove {
 
   /** Opens the organization on the server that serves it, and drops what earlier runs left. */
   async undo({ note }: { note: string }): Promise<void> {
+    await this.openAgain({ note });
+    // A process that has not read this yet is refused, holds its write, and reads it within 1 s.
+    await this.dropLeftovers();
+  }
+
+  private async openAgain({ note }: { note: string }): Promise<void> {
     const { ledger, fences } = this.options;
     const serving = this.isSwitched(await ledger.read()) ? fences.target : fences.source;
     await OrganizationMove.reopen({ ledger, serving, note });
-    // A process that has not read this yet is refused, holds its write, and reads it within 1 s.
-    await fences.source.dropAll();
-    await fences.target.dropAll();
+  }
+
+  /** A replica that is away never answers, and an upgrade waits for the lease all that time. */
+  private dropLeftovers(): Promise<void> {
+    const { source, target } = this.options.fences;
+    return endsWithin({
+      what: "the servers to drop what the move made",
+      withinMs: this.timing.leftoversWithinMs,
+      work: async () => {
+        await source.dropAll();
+        await target.dropAll();
+      },
+    });
   }
 
   /** Opens the organization with the server that serves it alone: the other one may be down. */
@@ -282,7 +304,11 @@ export class OrganizationMove {
     serving: MoveFence;
     note: string;
   }): Promise<void> {
-    await serving.openDirect({ timeoutMs: AGREE_WITHIN_MS });
+    await endsWithin({
+      what: "the server to give the app its writes back",
+      withinMs: 2 * AGREE_WITHIN_MS,
+      work: () => serving.openDirect({ timeoutMs: AGREE_WITHIN_MS }),
+    });
     await ledger.undo({ note });
   }
 

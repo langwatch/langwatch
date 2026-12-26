@@ -399,6 +399,15 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then the driver opens the writes on the old server and tries again later
     And what it gave up on sends no insert after that
 
+  # The move holds the platform's upgrade lease, and a statement to a server that went away waits up
+  # to 10 minutes for its answer.
+  @integration
+  Scenario: A server that does not answer keeps no lease
+    Given a move that failed during the hold, and a server that does not answer the drop of its database
+    When the driver has opened the writes on the old server
+    Then it stops within the time a drop may take, and says that leftovers may stay
+    And the next run drops them first
+
   @integration
   Scenario: Closing the old server ends with the hold
     Given the drop that closes the old server never answers
