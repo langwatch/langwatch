@@ -146,8 +146,9 @@ override-dependencies = [
   # torch: deserialization advisory in torch.load.
   "torch>=2.13.0",
   # tornado: HTTP header, multipart and chunked body advisories (#3331-#3333),
-  # then the triple-slash open redirect covering <=6.6.0 (GHSA-5cjw-f85j-cv6r).
-  "tornado>=6.6.1",
+  # then the triple-slash open redirect covering <=6.6.0 (GHSA-5cjw-f85j-cv6r),
+  # then CVE-2026-156148 and 4 more covering <6.6.2.
+  "tornado>=6.6.2",
   # httpx2: two advisories fixed in 2.11.0 and one in 2.12.0.
   "httpx2>=2.12.0",
   #
@@ -181,6 +182,7 @@ constraint-dependencies = [
   "websockets>=17.4", # GHSA-6m5v-9gmr-5665 covering <17.4
   "pydantic>=2.14.2", # CVE-2026-133424, CVE-2026-133426, CVE-2026-133428 and CVE-2026-133429, fixed in 2.14.0 and 2.14.2
   "pyyaml>=6.0.5", # CVE-2026-142207 covering <=6.0.4
+  "starlette>=1.11.2,<2", # CVE-2026-155725, CVE-2026-155940, CVE-2026-156195 and CVE-2026-152758, fixed by 1.11.2
   "transformers>=5.25.0", # CVE-2026-145808 covering <5.25.0
   "pyarrow<26", # pyarrow 26 needs numpy 2; the lock is on numpy 1.26
 ]
