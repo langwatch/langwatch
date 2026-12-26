@@ -321,17 +321,24 @@ describe("the routed judge call's expected price", () => {
     });
 
     /** @scenario "A switched-off backend is estimated as the one that answers for it" */
-    it("prices no gate and the hard branch when the gate is off", () => {
-      const gated = gatedRouteTable();
-      const table = {
-        ...gated,
-        backends: {
-          ...gated.backends,
-          "gate-a": { ...gated.backends["gate-a"]!, enabled: false },
-        },
-      };
+    it("prices the escalation and no gate for a gated entry whose gate is off", () => {
+      const { backends, routes } = gatedRouteTable();
+      const gateOff = { ...backends["gate-a"]!, enabled: false };
+      const entry = routes.llm_judge["all"]!.balanced!;
+      const table = tableOf({ backends: { "gate-a": gateOff }, entry });
+      const { system, user, tool } = instantEvalLlmJudgePromptOf({
+        job: "llm_judge",
+        question: Q,
+        text: TEXT,
+      });
 
-      expect(estimateOf({ table })).toEqual(estimateOf({ mode: "accurate" }));
+      const estimate = estimateOf({ table, mode: "instant" });
+
+      // One LLM request and nothing else: no gate request is counted beside it.
+      expect(estimate).toEqual({
+        ...estimateOf({ mode: "accurate" }),
+        judgedTokens: estimateJudgedTextTokens({ text: system + user + JSON.stringify(tool) }),
+      });
     });
 
     /** @scenario "A switched-off backend is estimated as the one that answers for it" */

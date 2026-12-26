@@ -57,6 +57,14 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And only the estimate differs
 
   @unit
+  Scenario: A call nothing hosted here can answer has no estimated price
+    Given a deployment with no hosted classifier
+    And a judge call of a kind the route table does not route
+    When its price is estimated
+    Then it has no price, as a run of it is skipped
+    And its input tokens are still given
+
+  @unit
   Scenario: A call with no route is estimated on the route it would be given
     Given a route table that names no hosted classifier
     When a call with no route is estimated

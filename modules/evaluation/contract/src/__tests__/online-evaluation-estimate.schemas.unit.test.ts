@@ -27,22 +27,42 @@ describe("the engine a draft is priced as", () => {
   const engineOf = (over: object) =>
     onlineEvaluationEstimateEngineSchema.safeParse({ kind: "decision", ...over });
 
-  /** @scenario "A draft's question kinds and question count have to agree" */
-  it("refuses two lengths that differ and takes either one alone", () => {
-    const questionKinds = ["score", "boolean", "category"];
+  /** @scenario "A draft's questions and question count have to agree" */
+  it("refuses a count that differs from the questions named and takes either one alone", () => {
+    const named = {
+      extraQuestions: [{ kind: "boolean", instructions: "Did it apologise?" }],
+      reasons: [{ name: "rude" }],
+    };
 
-    expect(engineOf({ questionKinds, questions: 3 }).success).toBe(true);
-    expect(engineOf({ questionKinds }).success).toBe(true);
+    expect(engineOf({ ...named, questions: 3 }).success).toBe(true);
+    expect(engineOf(named).success).toBe(true);
     expect(engineOf({ questions: 3 }).success).toBe(true);
     for (const questions of [1, 4]) {
-      expect(engineOf({ questionKinds, questions }).error?.issues[0]?.path).toEqual([
-        "questionKinds",
-      ]);
+      expect(engineOf({ ...named, questions }).error?.issues[0]?.path).toEqual(["questions"]);
     }
+  });
+
+  /** @scenario "A draft still being written is priced" */
+  it("takes an answer with no name yet, and a question with one answer", () => {
+    const half = { kind: "category", instructions: "Which one?", options: [{ name: "" }] };
+
+    expect(engineOf({ categories: [{ name: "" }], extraQuestions: [half] }).success).toBe(true);
   });
 });
 
 describe("the online evaluation estimate schema", () => {
+  /** @scenario "A client published before routed prices reads every estimate" */
+  it("adds what is new in an optional field and no value to the closed basis", () => {
+    const [estimated] = z.toJSONSchema(onlineEvaluationEstimateSchema).anyOf ??
+      z.toJSONSchema(onlineEvaluationEstimateSchema).oneOf ?? [{}];
+    const pricing = estimated?.properties?.pricing as z.core.JSONSchema.JSONSchema;
+
+    expect(pricing.properties?.basis).toMatchObject({
+      enum: ["model_rate", "decision_rate", "no_model_call", "unpriced"],
+    });
+    expect(pricing.required).not.toContain("detail");
+  });
+
   /** @scenario An estimate from a server that does not name what it counted still reads */
   it("reads an estimate with and without the unit counted", () => {
     const conversations = { ...ESTIMATE, matchedUnit: "conversation" };

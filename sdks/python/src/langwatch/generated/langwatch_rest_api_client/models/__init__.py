@@ -3042,11 +3042,32 @@ from .get_api_monitors_defaults_response_200_evaluator_type_0 import GetApiMonit
 from .get_api_monitors_defaults_response_200_evaluator_type_0_engine import (
     GetApiMonitorsDefaultsResponse200EvaluatorType0Engine,
 )
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_categories_item import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineCategoriesItem,
+)
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItem,
+)
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_kind import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemKind,
+)
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_options_item import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemOptionsItem,
+)
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_range import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemRange,
+)
 from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_kind import (
     GetApiMonitorsDefaultsResponse200EvaluatorType0EngineKind,
 )
-from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_question_kinds_item import (
-    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineQuestionKindsItem,
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_range import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineRange,
+)
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_reasons_item import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineReasonsItem,
+)
+from .get_api_monitors_defaults_response_200_evaluator_type_0_engine_result_type import (
+    GetApiMonitorsDefaultsResponse200EvaluatorType0EngineResultType,
 )
 from .get_api_monitors_defaults_response_200_level import GetApiMonitorsDefaultsResponse200Level
 from .get_api_monitors_defaults_response_404 import GetApiMonitorsDefaultsResponse404
@@ -9314,10 +9335,23 @@ from .post_api_monitors_describe_query_response_200_type_1_issues_item_field imp
 )
 from .post_api_monitors_estimate_body import PostApiMonitorsEstimateBody
 from .post_api_monitors_estimate_body_engine import PostApiMonitorsEstimateBodyEngine
-from .post_api_monitors_estimate_body_engine_kind import PostApiMonitorsEstimateBodyEngineKind
-from .post_api_monitors_estimate_body_engine_question_kinds_item import (
-    PostApiMonitorsEstimateBodyEngineQuestionKindsItem,
+from .post_api_monitors_estimate_body_engine_categories_item import PostApiMonitorsEstimateBodyEngineCategoriesItem
+from .post_api_monitors_estimate_body_engine_extra_questions_item import (
+    PostApiMonitorsEstimateBodyEngineExtraQuestionsItem,
 )
+from .post_api_monitors_estimate_body_engine_extra_questions_item_kind import (
+    PostApiMonitorsEstimateBodyEngineExtraQuestionsItemKind,
+)
+from .post_api_monitors_estimate_body_engine_extra_questions_item_options_item import (
+    PostApiMonitorsEstimateBodyEngineExtraQuestionsItemOptionsItem,
+)
+from .post_api_monitors_estimate_body_engine_extra_questions_item_range import (
+    PostApiMonitorsEstimateBodyEngineExtraQuestionsItemRange,
+)
+from .post_api_monitors_estimate_body_engine_kind import PostApiMonitorsEstimateBodyEngineKind
+from .post_api_monitors_estimate_body_engine_range import PostApiMonitorsEstimateBodyEngineRange
+from .post_api_monitors_estimate_body_engine_reasons_item import PostApiMonitorsEstimateBodyEngineReasonsItem
+from .post_api_monitors_estimate_body_engine_result_type import PostApiMonitorsEstimateBodyEngineResultType
 from .post_api_monitors_estimate_body_level import PostApiMonitorsEstimateBodyLevel
 from .post_api_monitors_estimate_response_200_type_0 import PostApiMonitorsEstimateResponse200Type0
 from .post_api_monitors_estimate_response_200_type_0_calls import PostApiMonitorsEstimateResponse200Type0Calls
@@ -9328,6 +9362,9 @@ from .post_api_monitors_estimate_response_200_type_0_matched_unit import (
 from .post_api_monitors_estimate_response_200_type_0_pricing import PostApiMonitorsEstimateResponse200Type0Pricing
 from .post_api_monitors_estimate_response_200_type_0_pricing_basis import (
     PostApiMonitorsEstimateResponse200Type0PricingBasis,
+)
+from .post_api_monitors_estimate_response_200_type_0_pricing_detail import (
+    PostApiMonitorsEstimateResponse200Type0PricingDetail,
 )
 from .post_api_monitors_estimate_response_200_type_0_pricing_sized_from_type_0 import (
     PostApiMonitorsEstimateResponse200Type0PricingSizedFromType0,
@@ -14753,8 +14790,15 @@ __all__ = (
     "GetApiMonitorsDefaultsResponse200EndRuleType0",
     "GetApiMonitorsDefaultsResponse200EvaluatorType0",
     "GetApiMonitorsDefaultsResponse200EvaluatorType0Engine",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineCategoriesItem",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItem",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemKind",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemOptionsItem",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineExtraQuestionsItemRange",
     "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineKind",
-    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineQuestionKindsItem",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineRange",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineReasonsItem",
+    "GetApiMonitorsDefaultsResponse200EvaluatorType0EngineResultType",
     "GetApiMonitorsDefaultsResponse200Level",
     "GetApiMonitorsDefaultsResponse404",
     "GetApiMonitorsResponse200Item",
@@ -17687,8 +17731,15 @@ __all__ = (
     "PostApiMonitorsDescribeQueryResponse200Type1IssuesItemField",
     "PostApiMonitorsEstimateBody",
     "PostApiMonitorsEstimateBodyEngine",
+    "PostApiMonitorsEstimateBodyEngineCategoriesItem",
+    "PostApiMonitorsEstimateBodyEngineExtraQuestionsItem",
+    "PostApiMonitorsEstimateBodyEngineExtraQuestionsItemKind",
+    "PostApiMonitorsEstimateBodyEngineExtraQuestionsItemOptionsItem",
+    "PostApiMonitorsEstimateBodyEngineExtraQuestionsItemRange",
     "PostApiMonitorsEstimateBodyEngineKind",
-    "PostApiMonitorsEstimateBodyEngineQuestionKindsItem",
+    "PostApiMonitorsEstimateBodyEngineRange",
+    "PostApiMonitorsEstimateBodyEngineReasonsItem",
+    "PostApiMonitorsEstimateBodyEngineResultType",
     "PostApiMonitorsEstimateBodyLevel",
     "PostApiMonitorsEstimateResponse200Type0",
     "PostApiMonitorsEstimateResponse200Type0Calls",
@@ -17696,6 +17747,7 @@ __all__ = (
     "PostApiMonitorsEstimateResponse200Type0MatchedUnit",
     "PostApiMonitorsEstimateResponse200Type0Pricing",
     "PostApiMonitorsEstimateResponse200Type0PricingBasis",
+    "PostApiMonitorsEstimateResponse200Type0PricingDetail",
     "PostApiMonitorsEstimateResponse200Type0PricingSizedFromType0",
     "PostApiMonitorsEstimateResponse200Type0Traces",
     "PostApiMonitorsEstimateResponse200Type0Window",

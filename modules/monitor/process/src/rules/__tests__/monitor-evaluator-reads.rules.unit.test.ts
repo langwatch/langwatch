@@ -198,7 +198,13 @@ describe("monitorEvaluatorReadsOf() on a judge", () => {
       },
     );
 
-    expect(engine).toMatchObject({ kind: "decision", questions: 6 });
+    expect(engine).toMatchObject({
+      kind: "decision",
+      questions: 6,
+      resultType: "pass_fail",
+      extraQuestions: questions,
+      reasons: [{ name: "rude", description: "" }],
+    });
     expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
   });
 });

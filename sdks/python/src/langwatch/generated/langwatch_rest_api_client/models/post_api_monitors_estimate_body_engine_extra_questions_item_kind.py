@@ -1,7 +1,7 @@
 from enum import Enum
 
 
-class PostApiMonitorsEstimateBodyEngineQuestionKindsItem(str, Enum):
+class PostApiMonitorsEstimateBodyEngineExtraQuestionsItemKind(str, Enum):
     BOOLEAN = "boolean"
     CATEGORY = "category"
     SCORE = "score"

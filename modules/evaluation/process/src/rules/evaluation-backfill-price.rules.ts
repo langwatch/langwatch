@@ -3,7 +3,7 @@
  * average, else the engine the draft estimate prices. Pure. ADR-277.
  */
 import {
-  DECISION_ASKS_MAX,
+  onlineEvaluationEstimateAsksOf,
   type OnlineEvaluationEstimateInput,
 } from "@langwatch/evaluation-contract";
 import { type EvaluatorEngine, PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
@@ -11,17 +11,6 @@ import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 
 import type { OnlineEvaluationResultBucket } from "../repositories/online-evaluation-results.repository.ts";
 import type { ResolvedEvaluatorVersion } from "./evaluation-resolved-version.rules.ts";
-
-const VERDICT_KINDS = { pass_fail: "boolean", score: "score", category: "category" } as const;
-
-type QuestionKinds = NonNullable<OnlineEvaluationEstimateInput["engine"]["questionKinds"]>;
-
-/** The kind of each question a decision judge asks: its verdict, its questions, its reason. */
-function questionKindsOf(engine: Extract<EvaluatorEngine, { kind: "decision" }>): QuestionKinds {
-  const extra = (engine.questions ?? []).map((question) => question.kind);
-  const reason: QuestionKinds = engine.reasons ? ["category"] : [];
-  return [VERDICT_KINDS[engine.resultType], ...extra, ...reason].slice(0, DECISION_ASKS_MAX);
-}
 
 /** Whether a judge call can cost anything: a column of the query or inline code never does. */
 export function paysJudge(engine: EvaluatorEngine | null): boolean {
@@ -55,8 +44,7 @@ export function estimateInputOf({
     if (resolved.evaluatorType === PII_DETECTION_EVALUATOR) return { kind: "pii" };
     if (engine?.kind === "llm_judge") return { kind: "llm_judge", ...said };
     if (engine?.kind !== "decision") return { kind: engine?.kind ?? "specialised" };
-    const questionKinds = questionKindsOf(engine);
-    return { kind: "decision", ...said, questions: questionKinds.length, questionKinds };
+    return { kind: "decision", ...said, ...onlineEvaluationEstimateAsksOf({ engine, settings }) };
   };
   return {
     projectId: monitor.projectId,

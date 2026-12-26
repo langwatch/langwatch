@@ -1,6 +1,7 @@
 import {
   ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS,
   type OnlineEvaluationEstimate,
+  type OnlineEvaluationEstimateEngine,
 } from "@langwatch/evaluation-contract";
 /**
  * The cost strip's figures for the statement being edited: counted by
@@ -16,14 +17,7 @@ import { useDebouncedValue } from "./use-debounced-value.ts";
 const UNPICKED_ENGINE = { kind: "decision" } as const;
 
 /** The engine a draft is priced as: its kind, and for a judge its model, prompt and questions. */
-export type EstimatedEngine = Readonly<{
-  kind: "llm_judge" | "decision" | "code" | "query" | "pii" | "specialised";
-  model?: string;
-  prompt?: string;
-  questions?: number;
-  /** The kind of each question a decision model asks, verdict first. */
-  questionKinds?: ("boolean" | "score" | "category")[];
-}>;
+export type EstimatedEngine = Readonly<OnlineEvaluationEstimateEngine>;
 
 export type CostEstimate =
   | Readonly<{ status: "waiting" }>

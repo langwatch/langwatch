@@ -465,7 +465,12 @@ describe("given a new evaluator", () => {
       calls: { perDay: 200, isAtLeast: false },
       costPerCallUsd: 0.0004,
       costPerDayUsd: 0.08,
-      pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
+      pricing: {
+        basis: "decision_rate",
+        detail: "routed_judge_price",
+        tokensPerCall: 300,
+        sizedFrom: "sample",
+      },
       countedAt: "2026-12-13T00:00:00Z",
       isCached: false,
     };

@@ -29367,6 +29367,27 @@ func (e GetApiMonitorsDefaultsParamsLevel) Valid() bool {
 	}
 }
 
+// Defines values for GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKind.
+const (
+	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKindBoolean  GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKind = "boolean"
+	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKindCategory GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKind = "category"
+	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKindScore    GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKind = "score"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKind enum.
+func (e GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKind) Valid() bool {
+	switch e {
+	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKindBoolean:
+		return true
+	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKindCategory:
+		return true
+	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKindScore:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind.
 const (
 	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKindAgent       GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind = "agent"
@@ -29400,21 +29421,21 @@ func (e GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind) Valid() b
 	}
 }
 
-// Defines values for GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKinds.
+// Defines values for GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType.
 const (
-	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKindsBoolean  GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKinds = "boolean"
-	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKindsCategory GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKinds = "category"
-	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKindsScore    GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKinds = "score"
+	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultTypeCategory GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType = "category"
+	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultTypePassFail GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType = "pass_fail"
+	GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultTypeScore    GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType = "score"
 )
 
-// Valid indicates whether the value is a known member of the GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKinds enum.
-func (e GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKinds) Valid() bool {
+// Valid indicates whether the value is a known member of the GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType enum.
+func (e GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType) Valid() bool {
 	switch e {
-	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKindsBoolean:
+	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultTypeCategory:
 		return true
-	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKindsCategory:
+	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultTypePassFail:
 		return true
-	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKindsScore:
+	case GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultTypeScore:
 		return true
 	default:
 		return false
@@ -29820,6 +29841,27 @@ func (e PostApiMonitorsDescribeQuery200JSONResponseBody1Valid) Valid() bool {
 	}
 }
 
+// Defines values for PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKind.
+const (
+	PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKindBoolean  PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKind = "boolean"
+	PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKindCategory PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKind = "category"
+	PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKindScore    PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKind = "score"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKind enum.
+func (e PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKind) Valid() bool {
+	switch e {
+	case PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKindBoolean:
+		return true
+	case PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKindCategory:
+		return true
+	case PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKindScore:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PostApiMonitorsEstimateJSONBodyEngineKind.
 const (
 	PostApiMonitorsEstimateJSONBodyEngineKindAgent       PostApiMonitorsEstimateJSONBodyEngineKind = "agent"
@@ -29853,21 +29895,21 @@ func (e PostApiMonitorsEstimateJSONBodyEngineKind) Valid() bool {
 	}
 }
 
-// Defines values for PostApiMonitorsEstimateJSONBodyEngineQuestionKinds.
+// Defines values for PostApiMonitorsEstimateJSONBodyEngineResultType.
 const (
-	PostApiMonitorsEstimateJSONBodyEngineQuestionKindsBoolean  PostApiMonitorsEstimateJSONBodyEngineQuestionKinds = "boolean"
-	PostApiMonitorsEstimateJSONBodyEngineQuestionKindsCategory PostApiMonitorsEstimateJSONBodyEngineQuestionKinds = "category"
-	PostApiMonitorsEstimateJSONBodyEngineQuestionKindsScore    PostApiMonitorsEstimateJSONBodyEngineQuestionKinds = "score"
+	Category PostApiMonitorsEstimateJSONBodyEngineResultType = "category"
+	PassFail PostApiMonitorsEstimateJSONBodyEngineResultType = "pass_fail"
+	Score    PostApiMonitorsEstimateJSONBodyEngineResultType = "score"
 )
 
-// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyEngineQuestionKinds enum.
-func (e PostApiMonitorsEstimateJSONBodyEngineQuestionKinds) Valid() bool {
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyEngineResultType enum.
+func (e PostApiMonitorsEstimateJSONBodyEngineResultType) Valid() bool {
 	switch e {
-	case PostApiMonitorsEstimateJSONBodyEngineQuestionKindsBoolean:
+	case Category:
 		return true
-	case PostApiMonitorsEstimateJSONBodyEngineQuestionKindsCategory:
+	case PassFail:
 		return true
-	case PostApiMonitorsEstimateJSONBodyEngineQuestionKindsScore:
+	case Score:
 		return true
 	default:
 		return false
@@ -29915,12 +29957,10 @@ func (e PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit) Valid() bool {
 
 // Defines values for PostApiMonitorsEstimate200JSONResponseBody0PricingBasis.
 const (
-	DecisionRate     PostApiMonitorsEstimate200JSONResponseBody0PricingBasis = "decision_rate"
-	ModelRate        PostApiMonitorsEstimate200JSONResponseBody0PricingBasis = "model_rate"
-	NoModelCall      PostApiMonitorsEstimate200JSONResponseBody0PricingBasis = "no_model_call"
-	OwnModel         PostApiMonitorsEstimate200JSONResponseBody0PricingBasis = "own_model"
-	RoutedJudgePrice PostApiMonitorsEstimate200JSONResponseBody0PricingBasis = "routed_judge_price"
-	Unpriced         PostApiMonitorsEstimate200JSONResponseBody0PricingBasis = "unpriced"
+	DecisionRate PostApiMonitorsEstimate200JSONResponseBody0PricingBasis = "decision_rate"
+	ModelRate    PostApiMonitorsEstimate200JSONResponseBody0PricingBasis = "model_rate"
+	NoModelCall  PostApiMonitorsEstimate200JSONResponseBody0PricingBasis = "no_model_call"
+	Unpriced     PostApiMonitorsEstimate200JSONResponseBody0PricingBasis = "unpriced"
 )
 
 // Valid indicates whether the value is a known member of the PostApiMonitorsEstimate200JSONResponseBody0PricingBasis enum.
@@ -29932,11 +29972,25 @@ func (e PostApiMonitorsEstimate200JSONResponseBody0PricingBasis) Valid() bool {
 		return true
 	case NoModelCall:
 		return true
+	case Unpriced:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsEstimate200JSONResponseBody0PricingDetail.
+const (
+	OwnModel         PostApiMonitorsEstimate200JSONResponseBody0PricingDetail = "own_model"
+	RoutedJudgePrice PostApiMonitorsEstimate200JSONResponseBody0PricingDetail = "routed_judge_price"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimate200JSONResponseBody0PricingDetail enum.
+func (e PostApiMonitorsEstimate200JSONResponseBody0PricingDetail) Valid() bool {
+	switch e {
 	case OwnModel:
 		return true
 	case RoutedJudgePrice:
-		return true
-	case Unpriced:
 		return true
 	default:
 		return false
@@ -41675,13 +41729,13 @@ func (e PostApiScenarioEventsJSONBody2Messages2Parts7Type) Valid() bool {
 
 // Defines values for PostApiScenarioEventsJSONBody2Messages2Parts8Type.
 const (
-	Image PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
+	PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarioEventsJSONBody2Messages2Parts8Type enum.
 func (e PostApiScenarioEventsJSONBody2Messages2Parts8Type) Valid() bool {
 	switch e {
-	case Image:
+	case PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage:
 		return true
 	default:
 		return false
@@ -66547,11 +66601,47 @@ type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0 struct {
 
 	// Engine The engine to send to POST /api/v1/monitors/estimate to price it.
 	Engine struct {
-		Kind          GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind             `json:"kind"`
-		Model         *string                                                                   `json:"model,omitempty"`
-		Prompt        *string                                                                   `json:"prompt,omitempty"`
-		QuestionKinds *[]GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKinds `json:"questionKinds,omitempty"`
-		Questions     *int                                                                      `json:"questions,omitempty"`
+		// Categories A category verdict's answers.
+		Categories *[]struct {
+			Description *string `json:"description,omitempty"`
+			Name        string  `json:"name"`
+		} `json:"categories,omitempty"`
+
+		// ExtraQuestions The questions a Decision model asks beside its verdict, each in its own words.
+		ExtraQuestions *[]struct {
+			Id           *string                                                                     `json:"id,omitempty"`
+			Instructions string                                                                      `json:"instructions"`
+			Kind         GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKind `json:"kind"`
+			Options      *[]struct {
+				Description *string `json:"description,omitempty"`
+				Name        string  `json:"name"`
+			} `json:"options,omitempty"`
+			Range *struct {
+				Max float32 `json:"max"`
+				Min float32 `json:"min"`
+			} `json:"range,omitempty"`
+		} `json:"extraQuestions,omitempty"`
+		Kind   GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind `json:"kind"`
+		Model  *string                                                       `json:"model,omitempty"`
+		Prompt *string                                                       `json:"prompt,omitempty"`
+
+		// Questions How many questions a Decision model asks: the verdict, its extra questions and a reason. One that extraQuestions and reasons do not name is priced with the prompt as its text.
+		Questions *int `json:"questions,omitempty"`
+
+		// Range A score verdict's lowest and highest score.
+		Range *struct {
+			Max float32 `json:"max"`
+			Min float32 `json:"min"`
+		} `json:"range,omitempty"`
+
+		// Reasons The reasons a Decision model picks from when the check fails.
+		Reasons *[]struct {
+			Description *string `json:"description,omitempty"`
+			Name        string  `json:"name"`
+		} `json:"reasons,omitempty"`
+
+		// ResultType What a Decision model's verdict question answers; absent, pass or fail.
+		ResultType *GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType `json:"resultType,omitempty"`
 	} `json:"engine"`
 
 	// MissingVariables The names it reads that the default query above does not select.
@@ -66564,11 +66654,14 @@ type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0 struct {
 	Variables []string `json:"variables"`
 }
 
+// GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKind defines parameters for GetApiMonitorsDefaults.
+type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestionsKind string
+
 // GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind defines parameters for GetApiMonitorsDefaults.
 type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind string
 
-// GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKinds defines parameters for GetApiMonitorsDefaults.
-type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineQuestionKinds string
+// GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType defines parameters for GetApiMonitorsDefaults.
+type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineResultType string
 
 // GetApiMonitorsDefaults200JSONResponseBody_Evaluator defines parameters for GetApiMonitorsDefaults.
 type GetApiMonitorsDefaults200JSONResponseBody_Evaluator struct {
@@ -66708,22 +66801,61 @@ type PostApiMonitorsDescribeQuery200JSONResponseBody struct {
 // PostApiMonitorsEstimateJSONBody defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimateJSONBody struct {
 	Engine struct {
-		Kind          PostApiMonitorsEstimateJSONBodyEngineKind             `json:"kind"`
-		Model         *string                                               `json:"model,omitempty"`
-		Prompt        *string                                               `json:"prompt,omitempty"`
-		QuestionKinds *[]PostApiMonitorsEstimateJSONBodyEngineQuestionKinds `json:"questionKinds,omitempty"`
-		Questions     *int                                                  `json:"questions,omitempty"`
+		// Categories A category verdict's answers.
+		Categories *[]struct {
+			Description *string `json:"description,omitempty"`
+			Name        string  `json:"name"`
+		} `json:"categories,omitempty"`
+
+		// ExtraQuestions The questions a Decision model asks beside its verdict, each in its own words.
+		ExtraQuestions *[]struct {
+			Id           *string                                                 `json:"id,omitempty"`
+			Instructions string                                                  `json:"instructions"`
+			Kind         PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKind `json:"kind"`
+			Options      *[]struct {
+				Description *string `json:"description,omitempty"`
+				Name        string  `json:"name"`
+			} `json:"options,omitempty"`
+			Range *struct {
+				Max float32 `json:"max"`
+				Min float32 `json:"min"`
+			} `json:"range,omitempty"`
+		} `json:"extraQuestions,omitempty"`
+		Kind   PostApiMonitorsEstimateJSONBodyEngineKind `json:"kind"`
+		Model  *string                                   `json:"model,omitempty"`
+		Prompt *string                                   `json:"prompt,omitempty"`
+
+		// Questions How many questions a Decision model asks: the verdict, its extra questions and a reason. One that extraQuestions and reasons do not name is priced with the prompt as its text.
+		Questions *int `json:"questions,omitempty"`
+
+		// Range A score verdict's lowest and highest score.
+		Range *struct {
+			Max float32 `json:"max"`
+			Min float32 `json:"min"`
+		} `json:"range,omitempty"`
+
+		// Reasons The reasons a Decision model picks from when the check fails.
+		Reasons *[]struct {
+			Description *string `json:"description,omitempty"`
+			Name        string  `json:"name"`
+		} `json:"reasons,omitempty"`
+
+		// ResultType What a Decision model's verdict question answers; absent, pass or fail.
+		ResultType *PostApiMonitorsEstimateJSONBodyEngineResultType `json:"resultType,omitempty"`
 	} `json:"engine"`
 	Level  PostApiMonitorsEstimateJSONBodyLevel `json:"level"`
 	Query  string                               `json:"query"`
 	Sample *float32                             `json:"sample,omitempty"`
 }
 
+// PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKind defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyEngineExtraQuestionsKind string
+
 // PostApiMonitorsEstimateJSONBodyEngineKind defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimateJSONBodyEngineKind string
 
-// PostApiMonitorsEstimateJSONBodyEngineQuestionKinds defines parameters for PostApiMonitorsEstimate.
-type PostApiMonitorsEstimateJSONBodyEngineQuestionKinds string
+// PostApiMonitorsEstimateJSONBodyEngineResultType defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyEngineResultType string
 
 // PostApiMonitorsEstimateJSONBodyLevel defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimateJSONBodyLevel string
@@ -66746,7 +66878,10 @@ type PostApiMonitorsEstimate200JSONResponseBody0 struct {
 	// MatchedUnit What matched counts: traces, or conversations.
 	MatchedUnit *PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit `json:"matchedUnit,omitempty"`
 	Pricing     struct {
-		Basis         PostApiMonitorsEstimate200JSONResponseBody0PricingBasis      `json:"basis"`
+		Basis PostApiMonitorsEstimate200JSONResponseBody0PricingBasis `json:"basis"`
+
+		// Detail What the basis leaves out. routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because the organization's own Decision model is billed by its provider.
+		Detail        *PostApiMonitorsEstimate200JSONResponseBody0PricingDetail    `json:"detail,omitempty"`
 		SizedFrom     *PostApiMonitorsEstimate200JSONResponseBody0PricingSizedFrom `json:"sizedFrom"`
 		TokensPerCall *int                                                         `json:"tokensPerCall"`
 	} `json:"pricing"`
@@ -66767,6 +66902,9 @@ type PostApiMonitorsEstimate200JSONResponseBody0MatchedUnit string
 
 // PostApiMonitorsEstimate200JSONResponseBody0PricingBasis defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimate200JSONResponseBody0PricingBasis string
+
+// PostApiMonitorsEstimate200JSONResponseBody0PricingDetail defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimate200JSONResponseBody0PricingDetail string
 
 // PostApiMonitorsEstimate200JSONResponseBody0PricingSizedFrom defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimate200JSONResponseBody0PricingSizedFrom string

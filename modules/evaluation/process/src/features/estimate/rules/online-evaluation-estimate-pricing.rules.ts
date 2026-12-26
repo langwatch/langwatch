@@ -4,7 +4,11 @@
  * query at nothing. @see dev/docs/adr/243-online-evaluation-cost-estimate.md
  */
 import { PII_REDACTION_NANO_USD_PER_CHARACTER } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
+import type {
+  OnlineEvaluationEstimate,
+  OnlineEvaluationEstimateInput,
+} from "@langwatch/evaluation-contract";
+import type { DecisionQuestion } from "@langwatch/evaluator-contract";
 import {
   estimateInstantEvalRequestTokens,
   type InstantEvalQuestion,
@@ -13,13 +17,20 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { pickServedModelMetadata } from "@langwatch/model-provider-contract";
 
+import { decisionExtraQuestionsOf } from "../../../rules/evaluation-decision-questions.rules.ts";
 import {
   JUDGE_AUDIO_TOKENS_PER_SECOND,
   JUDGE_IMAGE_TOKENS,
   JUDGE_MEDIA_MAX_FILES,
 } from "../../../rules/evaluation-judge-media.rules.ts";
 import { llmJudgeTokenBudgetOf } from "../../../rules/evaluation-llm-judge-budget.rules.ts";
-import { instantEvalJudgeTextRoomBytes } from "../../../rules/instant-eval-judge-question.rules.ts";
+import {
+  INSTANT_EVAL_CONTENT_KEYS,
+  INSTANT_EVAL_PROMPT_PLACEHOLDER,
+  type InstantEvalJudge,
+  instantEvalJudgeTextRoomBytes,
+  instantEvalVerdictQuestionOf,
+} from "../../../rules/instant-eval-judge-question.rules.ts";
 import type { EstimateMedia } from "./online-evaluation-estimate.rules.ts";
 
 /** The judge's system framing and verdict tool, sent on every call beside the content. */
@@ -31,6 +42,7 @@ const BYTES_PER_TOKEN = 4;
 export const ESTIMATE_CLIP_SECONDS = 60;
 
 type Engine = OnlineEvaluationEstimateInput["engine"];
+type Pricing = Extract<OnlineEvaluationEstimate, { valid: true }>["pricing"];
 
 /** Whether an engine's call is priced from what it sends, so a sample of matches is read. */
 export function engineReadsContent(engine: Engine): boolean {
@@ -57,15 +69,9 @@ export function estimateCallsOf({
 /** What one call costs, how it was priced, and the input tokens it was priced at. */
 export type EstimateCallPrice = Readonly<{
   costPerCallUsd: number | null;
-  basis:
-    | "model_rate"
-    | "decision_rate"
-    | "routed_judge_price"
-    | "no_model_call"
-    | "own_model"
-    | "unpriced";
   tokensPerCall: number | null;
-}>;
+}> &
+  Readonly<Pick<Pricing, "basis" | "detail">>;
 
 /** A call whose price is not known: its engine has no rate, or its size could not be read. */
 export const UNPRICED_CALL: EstimateCallPrice = {
@@ -115,17 +121,21 @@ export function priceEstimateCall({
       if (isOwnModel) {
         return {
           costPerCallUsd: null,
-          basis: "own_model",
+          basis: "unpriced",
+          detail: "own_model",
           tokensPerCall: estimateInstantEvalRequestTokens(
             estimatedDecisionCallOf({ engine, textBytes }),
           ),
         };
       }
       if (routedJudge) {
+        const { priceUsd: costPerCallUsd, judgedTokens: tokensPerCall } = routedJudge;
+        if (costPerCallUsd === null) return { costPerCallUsd, basis: "unpriced", tokensPerCall };
         return {
-          costPerCallUsd: routedJudge.priceUsd,
-          basis: routedJudge.priceUsd === null ? "unpriced" : "routed_judge_price",
-          tokensPerCall: routedJudge.judgedTokens,
+          costPerCallUsd,
+          basis: "decision_rate",
+          detail: "routed_judge_price",
+          tokensPerCall,
         };
       }
       return priceDecisionCall({ engine, textBytes });
@@ -206,8 +216,8 @@ function priceJudgeCall({
 }
 
 /**
- * The text and questions a decision call is priced from: the kinds the check asks, since the judge
- * routes each on its own, and the text cut to the room they leave, as the judge cuts it.
+ * The text and questions a decision call is priced from: the questions a run would send, since the
+ * judge routes each kind on its own, and the text cut to the room they leave, as the judge cuts it.
  */
 export function estimatedDecisionCallOf({
   engine,
@@ -216,40 +226,74 @@ export function estimatedDecisionCallOf({
   engine: Engine;
   textBytes: number;
 }): { text: string; questions: InstantEvalQuestion[] } {
-  const instructions = engine.prompt ?? "";
-  const asked = engine.questions ?? Math.max(1, engine.questionKinds?.length ?? 1);
-  const questions = Array.from({ length: asked }, (_, at) =>
-    standInQuestionOf({ id: `q${at}`, kind: engine.questionKinds?.[at], instructions }),
-  );
+  const questions = estimatedQuestionsOf(engine);
   const roomBytes = instantEvalJudgeTextRoomBytes({ questions });
   return { text: "x".repeat(Math.min(textBytes, roomBytes)), questions };
 }
 
-function standInQuestionOf({
-  id,
-  kind = "boolean",
-  instructions,
+/** The verdict and what is asked beside it, worded by the rules a run words them by. */
+function estimatedQuestionsOf(engine: Engine): InstantEvalQuestion[] {
+  const { prompt = "", resultType = "pass_fail", extraQuestions = [], reasons, questions } = engine;
+  const named = [...prompt.matchAll(INSTANT_EVAL_PROMPT_PLACEHOLDER)]
+    .map(([, name = ""]) => ({ name, text: name }))
+    .filter(({ name }) => !INSTANT_EVAL_CONTENT_KEYS.includes(name));
+  const asked = [
+    instantEvalVerdictQuestionOf({ judge: estimatedJudgeOf({ engine, prompt }), named }),
+    ...decisionExtraQuestionsOf({
+      engine: {
+        kind: "decision",
+        resultType,
+        questions: extraQuestions.map(draftQuestionOf),
+        ...(reasons ? { reasons: { options: reasons.map(answerOf), askWhen: "fail" } } : {}),
+      },
+      verdictInstructions: prompt,
+    }),
+  ];
+  // Only counted, not named: each repeats the prompt, the one text this draft gives.
+  const counted = Array.from({ length: Math.max(0, (questions ?? 1) - asked.length) }, (_, at) => ({
+    id: `question_${at + 1}`,
+    kind: "boolean" as const,
+    instructions: prompt,
+  }));
+  return [...asked, ...counted];
+}
+
+function estimatedJudgeOf({
+  engine: { resultType, range, categories = [] },
+  prompt,
 }: {
-  id: string;
-  kind: InstantEvalQuestion["kind"] | undefined;
-  instructions: string;
-}): InstantEvalQuestion {
+  engine: Engine;
+  prompt: string;
+}): InstantEvalJudge {
+  switch (resultType) {
+    case "score":
+      return { evaluatorType: "langevals/llm_score", settings: { prompt, ...range } };
+    case "category":
+      return {
+        evaluatorType: "langevals/llm_category",
+        settings: { prompt, categories: categories.map(answerOf) },
+      };
+    default:
+      return { evaluatorType: "langevals/llm_boolean", settings: { prompt } };
+  }
+}
+
+type DraftQuestion = NonNullable<Engine["extraQuestions"]>[number];
+
+function draftQuestionOf(question: DraftQuestion, at: number): DecisionQuestion {
+  const { id = `question_${at + 1}`, kind, instructions } = question;
   switch (kind) {
     case "boolean":
       return { id, kind, instructions };
     case "score":
-      return { id, kind, instructions, range: { min: 1, max: 5 } };
+      return { id, kind, instructions, range: question.range ?? { min: 1, max: 5 } };
     case "category":
-      return {
-        id,
-        kind,
-        instructions,
-        options: [
-          { name: "a", description: "a" },
-          { name: "b", description: "b" },
-        ],
-      };
+      return { id, kind, instructions, options: (question.options ?? []).map(answerOf) };
   }
+}
+
+function answerOf({ name, description = "" }: { name: string; description?: string | undefined }) {
+  return { name, description };
 }
 
 function priceDecisionCall(call: { engine: Engine; textBytes: number }): EstimateCallPrice {

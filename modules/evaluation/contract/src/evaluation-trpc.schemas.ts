@@ -6,6 +6,7 @@ import {
   codeEvaluatorConfigSchema,
   DECISION_QUESTIONS_MAX,
   evaluatorEngineSchema,
+  evaluatorJudgeResultTypeSchema,
   evaluatorsSchema,
 } from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
@@ -510,6 +511,19 @@ export const ONLINE_EVALUATION_ESTIMATE_ENGINES = [
 
 /** The most questions one decision call asks: the verdict, the extra questions and a reason. */
 export const DECISION_ASKS_MAX = DECISION_QUESTIONS_MAX + 2;
+
+/** The most answers one question of an estimate may list. */
+const ESTIMATE_ANSWERS_MAX = 200;
+/** An answer as a draft holds it: unlike a saved one, its name may still be blank. */
+const estimateAnswersSchema = z
+  .array(
+    z
+      .object({ name: z.string().max(10_000), description: z.string().max(10_000).optional() })
+      .strict(),
+  )
+  .max(ESTIMATE_ANSWERS_MAX);
+const estimateRangeSchema = z.object({ min: z.number(), max: z.number() }).strict();
+
 /** The engine a draft is priced as. */
 const onlineEvaluationEstimateEngineSchemaDefinition = z
   .object({
@@ -518,22 +532,49 @@ const onlineEvaluationEstimateEngineSchemaDefinition = z
     model: z.string().min(1).max(200).optional(),
     /** The judge's prompt, counted into every call. */
     prompt: z.string().max(100_000).optional(),
-    /**
-     * Questions a decision model asks in one request: the verdict, the most extra questions an
-     * editor keeps and a reason. Absent, one for each of `questionKinds`, else one.
-     */
-    questions: z.number().int().min(1).max(DECISION_ASKS_MAX).optional(),
-    /** The kind of each question a decision engine asks, verdict first; absent, yes or no. */
-    questionKinds: z
-      .array(z.enum(["boolean", "score", "category"]))
+    questions: z
+      .number()
+      .int()
+      .min(1)
       .max(DECISION_ASKS_MAX)
-      .optional(),
+      .optional()
+      .describe(
+        "How many questions a Decision model asks: the verdict, its extra questions and a reason. One that extraQuestions and reasons do not name is priced with the prompt as its text.",
+      ),
+    resultType: evaluatorJudgeResultTypeSchema
+      .optional()
+      .describe("What a Decision model's verdict question answers; absent, pass or fail."),
+    range: estimateRangeSchema.optional().describe("A score verdict's lowest and highest score."),
+    categories: estimateAnswersSchema.optional().describe("A category verdict's answers."),
+    extraQuestions: z
+      .array(
+        z
+          .object({
+            id: z.string().max(40).optional(),
+            kind: z.enum(["boolean", "score", "category"]),
+            instructions: z.string().max(100_000),
+            range: estimateRangeSchema.optional(),
+            options: estimateAnswersSchema.optional(),
+          })
+          .strict(),
+      )
+      .max(DECISION_QUESTIONS_MAX)
+      .optional()
+      .describe("The questions a Decision model asks beside its verdict, each in its own words."),
+    reasons: estimateAnswersSchema
+      .optional()
+      .describe("The reasons a Decision model picks from when the check fails."),
   })
   .strict()
   .refine(
-    ({ questions, questionKinds }) =>
-      questions === undefined || questionKinds === undefined || questions === questionKinds.length,
-    { path: ["questionKinds"], message: "Name one kind for each question, or leave one out." },
+    ({ questions, extraQuestions, reasons }) =>
+      questions === undefined ||
+      (extraQuestions === undefined && reasons === undefined) ||
+      questions === 1 + (extraQuestions?.length ?? 0) + (reasons ? 1 : 0),
+    {
+      path: ["questions"],
+      message: "Count the verdict, each of extraQuestions and the reasons, or leave this out.",
+    },
   );
 export interface OnlineEvaluationEstimateEngineSchema extends Named<
   typeof onlineEvaluationEstimateEngineSchemaDefinition
@@ -597,18 +638,14 @@ const onlineEvaluationEstimateSchemaDefinition = z.discriminatedUnion("valid", [
       costPerDayUsd: z.number().min(0).nullable(),
       pricing: z
         .object({
-          /**
-           * `routed_judge_price`: a routed call's expected charge for the legs it sends first.
-           * `own_model`: the organization's own decision model, which its provider bills.
-           */
-          basis: z.enum([
-            "model_rate",
-            "decision_rate",
-            "routed_judge_price",
-            "own_model",
-            "no_model_call",
-            "unpriced",
-          ]),
+          /** Closed: a published client refuses a value it does not know; `detail` tells more. */
+          basis: z.enum(["model_rate", "decision_rate", "no_model_call", "unpriced"]),
+          detail: z
+            .enum(["routed_judge_price", "own_model"])
+            .optional()
+            .describe(
+              "What the basis leaves out. routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because the organization's own Decision model is billed by its provider.",
+            ),
           /** Input tokens one call sends, as priced; null when no model is called. */
           tokensPerCall: z.number().int().min(0).nullable(),
           /** Measured from sampled matches, or the default size when none could be read. */

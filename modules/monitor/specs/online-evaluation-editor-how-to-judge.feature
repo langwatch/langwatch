@@ -465,17 +465,17 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And the strip says it is priced as the LLM judge's model
 
   @unit
-  Scenario: The estimate is told the kind of each question a save asks
+  Scenario: The estimate is told each question a save asks, in its own words
     Given a Decision model draft
     When the estimate is asked for it
-    Then it is told the kind of the verdict, of each written question and of a reason, in order
+    Then it is told what the verdict answers, each written question in its own words and the reasons
 
   @unit
   Scenario: The estimate counts every question a save asks, up to the most it keeps
     Given a Decision model draft with the most extra questions and a reason
     When the estimate is asked for it
     Then the question count is the verdict, those questions and the reason
-    And the kinds list ends with the reason's kind
+    And every one of those questions is named
 
   @unit
   Scenario: The estimate counts the questions a save keeps

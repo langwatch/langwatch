@@ -82,7 +82,7 @@ const HOSTED_NAME = "Instant (preview)";
 function pricedAs({ estimate, engine }: Extract<CostEstimate, { status: "estimated" }>): string {
   const kind = engine ?? "decision";
   if (kind === "specialised") return PRICED_AS.specialised;
-  if (estimate.pricing.basis === "own_model") {
+  if (estimate.pricing.detail === "own_model") {
     return "your own decision model is billed by its provider";
   }
   if (estimate.pricing.basis === "unpriced") {
@@ -92,7 +92,7 @@ function pricedAs({ estimate, engine }: Extract<CostEstimate, { status: "estimat
       : "this model has no known price";
   }
   let priced: string = PRICED_AS[kind];
-  if (estimate.pricing.basis === "routed_judge_price") {
+  if (estimate.pricing.detail === "routed_judge_price") {
     priced = `priced at the ${HOSTED_NAME} rate`;
   }
   // The price is per call; the size of a call lets it be set against a price per million tokens.

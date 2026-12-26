@@ -1,15 +1,26 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from attrs import define as _attrs_define
 
 from ..models.post_api_monitors_estimate_body_engine_kind import PostApiMonitorsEstimateBodyEngineKind
-from ..models.post_api_monitors_estimate_body_engine_question_kinds_item import (
-    PostApiMonitorsEstimateBodyEngineQuestionKindsItem,
-)
+from ..models.post_api_monitors_estimate_body_engine_result_type import PostApiMonitorsEstimateBodyEngineResultType
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.post_api_monitors_estimate_body_engine_categories_item import (
+        PostApiMonitorsEstimateBodyEngineCategoriesItem,
+    )
+    from ..models.post_api_monitors_estimate_body_engine_extra_questions_item import (
+        PostApiMonitorsEstimateBodyEngineExtraQuestionsItem,
+    )
+    from ..models.post_api_monitors_estimate_body_engine_range import PostApiMonitorsEstimateBodyEngineRange
+    from ..models.post_api_monitors_estimate_body_engine_reasons_item import (
+        PostApiMonitorsEstimateBodyEngineReasonsItem,
+    )
+
 
 T = TypeVar("T", bound="PostApiMonitorsEstimateBodyEngine")
 
@@ -21,15 +32,27 @@ class PostApiMonitorsEstimateBodyEngine:
         kind (PostApiMonitorsEstimateBodyEngineKind):
         model (str | Unset):
         prompt (str | Unset):
-        questions (int | Unset):
-        question_kinds (list[PostApiMonitorsEstimateBodyEngineQuestionKindsItem] | Unset):
+        questions (int | Unset): How many questions a Decision model asks: the verdict, its extra questions and a
+            reason. One that extraQuestions and reasons do not name is priced with the prompt as its text.
+        result_type (PostApiMonitorsEstimateBodyEngineResultType | Unset): What a Decision model's verdict question
+            answers; absent, pass or fail.
+        range_ (PostApiMonitorsEstimateBodyEngineRange | Unset): A score verdict's lowest and highest score.
+        categories (list[PostApiMonitorsEstimateBodyEngineCategoriesItem] | Unset): A category verdict's answers.
+        extra_questions (list[PostApiMonitorsEstimateBodyEngineExtraQuestionsItem] | Unset): The questions a Decision
+            model asks beside its verdict, each in its own words.
+        reasons (list[PostApiMonitorsEstimateBodyEngineReasonsItem] | Unset): The reasons a Decision model picks from
+            when the check fails.
     """
 
     kind: PostApiMonitorsEstimateBodyEngineKind
     model: str | Unset = UNSET
     prompt: str | Unset = UNSET
     questions: int | Unset = UNSET
-    question_kinds: list[PostApiMonitorsEstimateBodyEngineQuestionKindsItem] | Unset = UNSET
+    result_type: PostApiMonitorsEstimateBodyEngineResultType | Unset = UNSET
+    range_: PostApiMonitorsEstimateBodyEngineRange | Unset = UNSET
+    categories: list[PostApiMonitorsEstimateBodyEngineCategoriesItem] | Unset = UNSET
+    extra_questions: list[PostApiMonitorsEstimateBodyEngineExtraQuestionsItem] | Unset = UNSET
+    reasons: list[PostApiMonitorsEstimateBodyEngineReasonsItem] | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         kind = self.kind.value
@@ -40,12 +63,34 @@ class PostApiMonitorsEstimateBodyEngine:
 
         questions = self.questions
 
-        question_kinds: list[str] | Unset = UNSET
-        if not isinstance(self.question_kinds, Unset):
-            question_kinds = []
-            for question_kinds_item_data in self.question_kinds:
-                question_kinds_item = question_kinds_item_data.value
-                question_kinds.append(question_kinds_item)
+        result_type: str | Unset = UNSET
+        if not isinstance(self.result_type, Unset):
+            result_type = self.result_type.value
+
+        range_: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.range_, Unset):
+            range_ = self.range_.to_dict()
+
+        categories: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.categories, Unset):
+            categories = []
+            for categories_item_data in self.categories:
+                categories_item = categories_item_data.to_dict()
+                categories.append(categories_item)
+
+        extra_questions: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.extra_questions, Unset):
+            extra_questions = []
+            for extra_questions_item_data in self.extra_questions:
+                extra_questions_item = extra_questions_item_data.to_dict()
+                extra_questions.append(extra_questions_item)
+
+        reasons: list[dict[str, Any]] | Unset = UNSET
+        if not isinstance(self.reasons, Unset):
+            reasons = []
+            for reasons_item_data in self.reasons:
+                reasons_item = reasons_item_data.to_dict()
+                reasons.append(reasons_item)
 
         field_dict: dict[str, Any] = {}
 
@@ -60,13 +105,32 @@ class PostApiMonitorsEstimateBodyEngine:
             field_dict["prompt"] = prompt
         if questions is not UNSET:
             field_dict["questions"] = questions
-        if question_kinds is not UNSET:
-            field_dict["questionKinds"] = question_kinds
+        if result_type is not UNSET:
+            field_dict["resultType"] = result_type
+        if range_ is not UNSET:
+            field_dict["range"] = range_
+        if categories is not UNSET:
+            field_dict["categories"] = categories
+        if extra_questions is not UNSET:
+            field_dict["extraQuestions"] = extra_questions
+        if reasons is not UNSET:
+            field_dict["reasons"] = reasons
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.post_api_monitors_estimate_body_engine_categories_item import (
+            PostApiMonitorsEstimateBodyEngineCategoriesItem,
+        )
+        from ..models.post_api_monitors_estimate_body_engine_extra_questions_item import (
+            PostApiMonitorsEstimateBodyEngineExtraQuestionsItem,
+        )
+        from ..models.post_api_monitors_estimate_body_engine_range import PostApiMonitorsEstimateBodyEngineRange
+        from ..models.post_api_monitors_estimate_body_engine_reasons_item import (
+            PostApiMonitorsEstimateBodyEngineReasonsItem,
+        )
+
         d = dict(src_dict)
         kind = PostApiMonitorsEstimateBodyEngineKind(d.pop("kind"))
 
@@ -76,21 +140,59 @@ class PostApiMonitorsEstimateBodyEngine:
 
         questions = d.pop("questions", UNSET)
 
-        _question_kinds = d.pop("questionKinds", UNSET)
-        question_kinds: list[PostApiMonitorsEstimateBodyEngineQuestionKindsItem] | Unset = UNSET
-        if _question_kinds is not UNSET:
-            question_kinds = []
-            for question_kinds_item_data in _question_kinds:
-                question_kinds_item = PostApiMonitorsEstimateBodyEngineQuestionKindsItem(question_kinds_item_data)
+        _result_type = d.pop("resultType", UNSET)
+        result_type: PostApiMonitorsEstimateBodyEngineResultType | Unset
+        if isinstance(_result_type, Unset):
+            result_type = UNSET
+        else:
+            result_type = PostApiMonitorsEstimateBodyEngineResultType(_result_type)
 
-                question_kinds.append(question_kinds_item)
+        _range_ = d.pop("range", UNSET)
+        range_: PostApiMonitorsEstimateBodyEngineRange | Unset
+        if isinstance(_range_, Unset):
+            range_ = UNSET
+        else:
+            range_ = PostApiMonitorsEstimateBodyEngineRange.from_dict(_range_)
+
+        _categories = d.pop("categories", UNSET)
+        categories: list[PostApiMonitorsEstimateBodyEngineCategoriesItem] | Unset = UNSET
+        if _categories is not UNSET:
+            categories = []
+            for categories_item_data in _categories:
+                categories_item = PostApiMonitorsEstimateBodyEngineCategoriesItem.from_dict(categories_item_data)
+
+                categories.append(categories_item)
+
+        _extra_questions = d.pop("extraQuestions", UNSET)
+        extra_questions: list[PostApiMonitorsEstimateBodyEngineExtraQuestionsItem] | Unset = UNSET
+        if _extra_questions is not UNSET:
+            extra_questions = []
+            for extra_questions_item_data in _extra_questions:
+                extra_questions_item = PostApiMonitorsEstimateBodyEngineExtraQuestionsItem.from_dict(
+                    extra_questions_item_data
+                )
+
+                extra_questions.append(extra_questions_item)
+
+        _reasons = d.pop("reasons", UNSET)
+        reasons: list[PostApiMonitorsEstimateBodyEngineReasonsItem] | Unset = UNSET
+        if _reasons is not UNSET:
+            reasons = []
+            for reasons_item_data in _reasons:
+                reasons_item = PostApiMonitorsEstimateBodyEngineReasonsItem.from_dict(reasons_item_data)
+
+                reasons.append(reasons_item)
 
         post_api_monitors_estimate_body_engine = cls(
             kind=kind,
             model=model,
             prompt=prompt,
             questions=questions,
-            question_kinds=question_kinds,
+            result_type=result_type,
+            range_=range_,
+            categories=categories,
+            extra_questions=extra_questions,
+            reasons=reasons,
         )
 
         return post_api_monitors_estimate_body_engine

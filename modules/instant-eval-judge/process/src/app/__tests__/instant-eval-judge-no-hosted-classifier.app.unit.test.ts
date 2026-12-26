@@ -5,6 +5,7 @@
  * @vitest-environment node
  */
 import {
+  estimateInstantEvalRequestTokens,
   instantEvalJudgeRouteTableSchema,
   type InstantEvalJudgement,
   type InstantEvalJudgeRoutePricing,
@@ -158,6 +159,21 @@ describe("given LangWatch Cloud with the hosted classifier key", () => {
       expect(
         await app.routedSearchCall({ text, questions: [rating("q1", "How polite")] }),
       ).toMatchObject({ outcome: "routed", isOnlyAnswer: true });
+    });
+
+    /** @scenario "A call nothing hosted here can answer has no estimated price" */
+    it("knows no price for a kind the table cannot route, with a route or without", async () => {
+      const { app } = await boot({ table: tableWithoutClassifier() });
+      const call = { text, questions: [rating("q1", "How polite")] };
+      const judgement = await app.classify({ projectId: "project-1", ...call });
+
+      expect(judgement.skippedReason).toBe("classifier_not_configured");
+      for (const route of [undefined, SEARCH_ROUTE]) {
+        expect(await app.routedJudgeEstimate({ ...call, route })).toEqual({
+          outcome: "unpriced",
+          judgedTokens: estimateInstantEvalRequestTokens(call),
+        });
+      }
     });
 
     /** @scenario "A call with no route is estimated on the route it would be given" */

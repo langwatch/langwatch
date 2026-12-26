@@ -3,6 +3,7 @@
  * contract's rules, and writing it back without losing what the form does not show.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import { onlineEvaluationEstimateEngineSchema } from "@langwatch/evaluation-contract";
 import { promptVariablesOf } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
@@ -482,23 +483,41 @@ describe("given a Decision model draft the cost strip prices", () => {
     range: { min: 1, max: 5 },
   } as const;
 
-  /** @scenario "The estimate is told the kind of each question a save asks" */
+  /** @scenario "The estimate is told each question a save asks, in its own words" */
   it.each([
-    { name: "pass or fail alone", draft: {}, kinds: ["boolean"] },
-    { name: "a score check", draft: { resultType: "score" as const }, kinds: ["score"] },
+    { name: "pass or fail alone", draft: {}, asks: { questions: 1, resultType: "pass_fail" } },
+    {
+      name: "a score check",
+      draft: { resultType: "score" as const, scoreMin: 1, scoreMax: 7 },
+      asks: { questions: 1, resultType: "score", range: { min: 1, max: 7 } },
+    },
     {
       name: "a category check with a score question and a reason",
-      draft: { resultType: "category" as const, questions: [score], reasons: ["rude"] },
-      kinds: ["category", "score", "category"],
+      draft: {
+        resultType: "category" as const,
+        categories: [{ name: "refund", description: "money back" }],
+        questions: [score],
+        reasons: ["rude"],
+      },
+      asks: {
+        questions: 3,
+        resultType: "category",
+        categories: [{ name: "refund", description: "money back" }],
+        extraQuestions: [score],
+        reasons: [{ name: "rude", description: "" }],
+      },
     },
-    { name: "a blank reason, which is not saved", draft: { reasons: [" "] }, kinds: ["boolean"] },
     {
-      name: "a blank question, which is not saved",
-      draft: { questions: [{ ...score, instructions: " " }] },
-      kinds: ["boolean"],
+      name: "a blank reason and a blank question, which are not saved",
+      draft: { reasons: [" "], questions: [{ ...score, instructions: " " }] },
+      asks: { questions: 1, resultType: "pass_fail" },
     },
-  ])("reads the kinds of $name", ({ draft, kinds }) => {
-    expect(estimateEngineOf({ ...DECISION, ...draft })).toMatchObject({ questionKinds: kinds });
+  ])("names the questions of $name", ({ draft, asks }) => {
+    const { prompt } = DECISION;
+    const engine = estimateEngineOf({ ...DECISION, ...draft });
+
+    expect(engine).toEqual({ kind: "decision", prompt, ...asks });
+    expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
   });
 
   /** @scenario "The estimate counts the questions a save keeps" */
@@ -515,24 +534,21 @@ describe("given a Decision model draft the cost strip prices", () => {
   });
 
   /** @scenario "The estimate counts every question a save asks, up to the most it keeps" */
-  it("counts the verdict, the most extra questions and a reason, and tells each kind", () => {
+  it("counts the verdict, the most extra questions and a reason", () => {
     const questions = [1, 2, 3, 4].map((n) => ({ ...yesNo, id: `q${n}` }));
     const engine = estimateEngineOf({ ...DECISION, questions, reasons: ["rude"] });
 
-    expect(engine).toMatchObject({ questions: 6 });
-    expect(engine?.questionKinds).toEqual([
-      "boolean",
-      "boolean",
-      "boolean",
-      "boolean",
-      "boolean",
-      "category",
-    ]);
+    expect(engine).toMatchObject({ questions: 6, extraQuestions: questions });
+    expect(engine?.reasons).toHaveLength(1);
   });
 
-  /** @scenario "The estimate is told the kind of each question a save asks" */
-  it("says nothing of the kind for an LLM judge", () => {
-    expect(estimateEngineOf(LLM)).not.toHaveProperty("questionKinds");
+  /** @scenario "The estimate is told each question a save asks, in its own words" */
+  it("names no questions for an LLM judge", () => {
+    expect(Object.keys(estimateEngineOf(LLM) ?? {}).toSorted()).toEqual([
+      "kind",
+      "model",
+      "prompt",
+    ]);
   });
 });
 

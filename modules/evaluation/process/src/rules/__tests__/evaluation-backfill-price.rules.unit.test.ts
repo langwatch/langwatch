@@ -24,23 +24,24 @@ function engineOf(engine: Extract<EvaluatorEngine, { kind: "decision" }>) {
     byConversation: false,
     resolved: { evaluatorType: "langevals/llm_boolean", evaluatorVersion: 1, engine },
     engine,
-    settings: { prompt: "Is it polite?" },
+    settings: { prompt: "Is it polite?", min: 1, max: 5 },
   }).engine;
 }
 
 describe("given a stored evaluation on a Decision model", () => {
   describe("when its backfill is priced from the engine", () => {
-    /** @scenario "The preview prices a Decision model by the kind of each question it asks" */
-    it("names the verdict's kind alone when it asks nothing else", () => {
+    /** @scenario "The preview prices a Decision model by each question it asks" */
+    it("names the verdict alone when it asks nothing else", () => {
       expect(engineOf({ kind: "decision", resultType: "score" })).toEqual({
         kind: "decision",
         prompt: "Is it polite?",
         questions: 1,
-        questionKinds: ["score"],
+        resultType: "score",
+        range: { min: 1, max: 5 },
       });
     });
 
-    /** @scenario "The preview prices a Decision model by the kind of each question it asks" */
+    /** @scenario "The preview prices a Decision model by each question it asks" */
     it("names the verdict, each question and the reason in order", () => {
       const engine = engineOf({
         kind: "decision",
@@ -51,7 +52,9 @@ describe("given a stored evaluation on a Decision model", () => {
 
       expect(engine).toMatchObject({
         questions: 3,
-        questionKinds: ["boolean", "category", "category"],
+        resultType: "pass_fail",
+        extraQuestions: [CATEGORY],
+        reasons: [{ name: "rude", description: "it insults" }],
       });
     });
   });

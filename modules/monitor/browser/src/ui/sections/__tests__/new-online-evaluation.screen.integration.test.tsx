@@ -847,7 +847,7 @@ describe("given a project with the editor on", () => {
 
       state.estimate = {
         ...ESTIMATE,
-        pricing: { ...ESTIMATE.pricing, basis: "routed_judge_price" },
+        pricing: { ...ESTIMATE.pricing, basis: "decision_rate", detail: "routed_judge_price" },
       };
       renderEditor();
       await waitFor(

@@ -1255,13 +1255,13 @@ describe("given a new online evaluation", () => {
     );
   });
 
-  /** @scenario "The estimate is told the kind of each question a save asks" */
-  it("asks the estimate for a Decision model with the kind of its verdict", async () => {
+  /** @scenario "The estimate is told each question a save asks, in its own words" */
+  it("asks the estimate for a Decision model with what its verdict answers", async () => {
     renderNew();
     await pickEngine("decision");
     await waitFor(() =>
       expect(store.estimated.at(-1)).toMatchObject({
-        engine: { kind: "decision", questionKinds: ["boolean"] },
+        engine: { kind: "decision", questions: 1, resultType: "pass_fail" },
       }),
     );
   });
@@ -1371,7 +1371,12 @@ describe("given a priced model", () => {
   /** @scenario "The cost strip names the hosted model once, as the picker does" */
   it("names the picked hosted model by the picker's name, and in full on hover", async () => {
     store.estimate = estimateOf({
-      pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
+      pricing: {
+        basis: "decision_rate",
+        detail: "routed_judge_price",
+        tokensPerCall: 300,
+        sizedFrom: "sample",
+      },
     });
     renderNew();
     await pickEngine("decision");
@@ -1389,7 +1394,12 @@ describe("given a priced model", () => {
   it("shows no cost and no price while no Decision model is chosen", async () => {
     store.preview = MATCHED_PREVIEW;
     store.estimate = estimateOf({
-      pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
+      pricing: {
+        basis: "decision_rate",
+        detail: "routed_judge_price",
+        tokensPerCall: 300,
+        sizedFrom: "sample",
+      },
     });
     renderNew();
     await pickEngine("decision");
@@ -1445,7 +1455,12 @@ describe("given a priced model", () => {
   it("shows no cost when the project has no provider to pick an LLM judge model from", async () => {
     store.providers = [{ provider: "custom", enabled: true }];
     store.estimate = estimateOf({
-      pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
+      pricing: {
+        basis: "decision_rate",
+        detail: "routed_judge_price",
+        tokensPerCall: 300,
+        sizedFrom: "sample",
+      },
     });
     renderNew();
     await pickEngine("llm_judge");
@@ -1502,7 +1517,12 @@ describe("given a priced model", () => {
   /** @scenario "The cost strip bridges a per call price to a per token one" */
   it("names the unit and the size of a call beside a picked hosted model's price", async () => {
     store.estimate = estimateOf({
-      pricing: { basis: "routed_judge_price", tokensPerCall: 300, sizedFrom: "sample" },
+      pricing: {
+        basis: "decision_rate",
+        detail: "routed_judge_price",
+        tokensPerCall: 300,
+        sizedFrom: "sample",
+      },
     });
     renderNew();
     await pickEngine("decision");
@@ -1524,7 +1544,7 @@ describe("given a priced model", () => {
     store.estimate = estimateOf({
       costPerCallUsd: null,
       costPerDayUsd: null,
-      pricing: { basis: "own_model", tokensPerCall: 300, sizedFrom: "sample" },
+      pricing: { basis: "unpriced", detail: "own_model", tokensPerCall: 300, sizedFrom: "sample" },
     });
     renderNew();
     await pickEngine("decision");

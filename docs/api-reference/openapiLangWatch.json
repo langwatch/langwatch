@@ -58612,10 +58612,16 @@
                               "enum": [
                                 "model_rate",
                                 "decision_rate",
-                                "routed_judge_price",
-                                "own_model",
                                 "no_model_call",
                                 "unpriced"
+                              ]
+                            },
+                            "detail": {
+                              "description": "What the basis leaves out. routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because the organization's own Decision model is billed by its provider.",
+                              "type": "string",
+                              "enum": [
+                                "routed_judge_price",
+                                "own_model"
                               ]
                             },
                             "tokensPerCall": {
@@ -58806,20 +58812,147 @@
                         "maxLength": 100000
                       },
                       "questions": {
+                        "description": "How many questions a Decision model asks: the verdict, its extra questions and a reason. One that extraQuestions and reasons do not name is priced with the prompt as its text.",
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 6
                       },
-                      "questionKinds": {
-                        "maxItems": 6,
+                      "resultType": {
+                        "description": "What a Decision model's verdict question answers; absent, pass or fail.",
+                        "type": "string",
+                        "enum": [
+                          "pass_fail",
+                          "score",
+                          "category"
+                        ]
+                      },
+                      "range": {
+                        "description": "A score verdict's lowest and highest score.",
+                        "type": "object",
+                        "properties": {
+                          "min": {
+                            "type": "number"
+                          },
+                          "max": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "min",
+                          "max"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "categories": {
+                        "description": "A category verdict's answers.",
+                        "maxItems": 200,
                         "type": "array",
                         "items": {
-                          "type": "string",
-                          "enum": [
-                            "boolean",
-                            "score",
-                            "category"
-                          ]
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "maxLength": 10000
+                            },
+                            "description": {
+                              "type": "string",
+                              "maxLength": 10000
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "extraQuestions": {
+                        "description": "The questions a Decision model asks beside its verdict, each in its own words.",
+                        "maxItems": 4,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "maxLength": 40
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "boolean",
+                                "score",
+                                "category"
+                              ]
+                            },
+                            "instructions": {
+                              "type": "string",
+                              "maxLength": 100000
+                            },
+                            "range": {
+                              "type": "object",
+                              "properties": {
+                                "min": {
+                                  "type": "number"
+                                },
+                                "max": {
+                                  "type": "number"
+                                }
+                              },
+                              "required": [
+                                "min",
+                                "max"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "options": {
+                              "maxItems": 200,
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "name": {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  },
+                                  "description": {
+                                    "type": "string",
+                                    "maxLength": 10000
+                                  }
+                                },
+                                "required": [
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              }
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "instructions"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "reasons": {
+                        "description": "The reasons a Decision model picks from when the check fails.",
+                        "maxItems": 200,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "maxLength": 10000
+                            },
+                            "description": {
+                              "type": "string",
+                              "maxLength": 10000
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ],
+                          "additionalProperties": false
                         }
                       }
                     },
@@ -121507,20 +121640,147 @@
                                   "maxLength": 100000
                                 },
                                 "questions": {
+                                  "description": "How many questions a Decision model asks: the verdict, its extra questions and a reason. One that extraQuestions and reasons do not name is priced with the prompt as its text.",
                                   "type": "integer",
                                   "minimum": 1,
                                   "maximum": 6
                                 },
-                                "questionKinds": {
-                                  "maxItems": 6,
+                                "resultType": {
+                                  "description": "What a Decision model's verdict question answers; absent, pass or fail.",
+                                  "type": "string",
+                                  "enum": [
+                                    "pass_fail",
+                                    "score",
+                                    "category"
+                                  ]
+                                },
+                                "range": {
+                                  "description": "A score verdict's lowest and highest score.",
+                                  "type": "object",
+                                  "properties": {
+                                    "min": {
+                                      "type": "number"
+                                    },
+                                    "max": {
+                                      "type": "number"
+                                    }
+                                  },
+                                  "required": [
+                                    "min",
+                                    "max"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                "categories": {
+                                  "description": "A category verdict's answers.",
+                                  "maxItems": 200,
                                   "type": "array",
                                   "items": {
-                                    "type": "string",
-                                    "enum": [
-                                      "boolean",
-                                      "score",
-                                      "category"
-                                    ]
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string",
+                                        "maxLength": 10000
+                                      },
+                                      "description": {
+                                        "type": "string",
+                                        "maxLength": 10000
+                                      }
+                                    },
+                                    "required": [
+                                      "name"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "extraQuestions": {
+                                  "description": "The questions a Decision model asks beside its verdict, each in its own words.",
+                                  "maxItems": 4,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "id": {
+                                        "type": "string",
+                                        "maxLength": 40
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "boolean",
+                                          "score",
+                                          "category"
+                                        ]
+                                      },
+                                      "instructions": {
+                                        "type": "string",
+                                        "maxLength": 100000
+                                      },
+                                      "range": {
+                                        "type": "object",
+                                        "properties": {
+                                          "min": {
+                                            "type": "number"
+                                          },
+                                          "max": {
+                                            "type": "number"
+                                          }
+                                        },
+                                        "required": [
+                                          "min",
+                                          "max"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      "options": {
+                                        "maxItems": 200,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "name": {
+                                              "type": "string",
+                                              "maxLength": 10000
+                                            },
+                                            "description": {
+                                              "type": "string",
+                                              "maxLength": 10000
+                                            }
+                                          },
+                                          "required": [
+                                            "name"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "instructions"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                },
+                                "reasons": {
+                                  "description": "The reasons a Decision model picks from when the check fails.",
+                                  "maxItems": 200,
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "name": {
+                                        "type": "string",
+                                        "maxLength": 10000
+                                      },
+                                      "description": {
+                                        "type": "string",
+                                        "maxLength": 10000
+                                      }
+                                    },
+                                    "required": [
+                                      "name"
+                                    ],
+                                    "additionalProperties": false
                                   }
                                 }
                               },

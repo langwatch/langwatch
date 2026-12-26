@@ -239,11 +239,45 @@ Feature: Cost strip for a draft online evaluation
       And the call is priced as routed
 
     @unit
-    Scenario: A draft's question kinds and question count have to agree
-      Given a draft that names the kind of each question a Decision model asks
+    Scenario: A draft's questions and question count have to agree
+      Given a draft that names the extra questions and the reasons of a Decision model
       When it names a number of questions that differs
-      Then the draft is refused, naming the kinds
-      And with no number named, one question is priced for each kind
+      Then the draft is refused, naming the count
+      And either one alone is taken
+
+    @unit
+    Scenario: A draft still being written is priced
+      Given a Decision model draft with an answer that has no name yet
+      When the viewer asks for the estimate
+      Then the draft is taken as it stands
+
+    @unit
+    Scenario: A decision call is priced on each question's own words
+      Given a Decision model draft with extra questions much shorter than its prompt
+      Or one with extra questions much longer than its prompt
+      When the viewer asks for the estimate
+      Then the price is asked for the questions a run of it sends, each in its own words
+      And the reason question names every reason and the check it is about
+
+    @unit
+    Scenario: A draft that only counts its questions is priced with the prompt for each
+      Given a REST caller that sends how many questions a Decision model asks and not their text
+      When it asks for the estimate
+      Then each question it does not name is priced with the prompt as its text
+
+    @unit
+    Scenario: A draft no hosted model may answer has no price
+      Given LangWatch's hosted model is switched off for the organization
+      When the estimate of a draft on it is asked for, from the editor, over REST or for a backfill
+      Then the cost reads as unpriced, because a run of it is skipped
+      And the matches and calls are still counted
+
+    @unit
+    Scenario: A client published before routed prices reads every estimate
+      Given a published client that refuses a basis it does not know
+      When an estimate is priced as routed or runs on the organization's own Decision model
+      Then the basis is one the client knows: the decision rate, or unpriced
+      And an optional field says which of the two it is
 
     @unit
     Scenario: A decision call is priced on the text the judge sends
@@ -277,8 +311,8 @@ Feature: Cost strip for a draft online evaluation
     Scenario: A draft on the organization's own decision model is not priced at our rate
       Given the draft runs on the organization's own decision model, with the routed flags on or off
       When the viewer asks for the estimate
-      Then the cost reads as unpriced with its own basis, because the organization's provider bills the call
-      And a call that is unpriced because its size could not be read keeps the plain unpriced basis
+      Then the cost reads as unpriced and says the organization's own provider bills the call
+      And a call that is unpriced because its size could not be read says no such thing
       And the matches and calls are still counted
       And no route is asked for
 
@@ -296,7 +330,7 @@ Feature: Cost strip for a draft online evaluation
       When the viewer asks for the estimate
       Then each call is priced at what the judge says it would charge for the sampled text
       And the price is the one the charge's rules give for the deployed table and prices, at the markup
-      And each question is sent with its kind, and a draft that names no kind asks yes or no questions
+      And each question is sent with its kind, and a draft that names no result type asks a yes or no verdict
       And the answer says the price is the expected charge on LangWatch Instant (preview)
       And a judge that says unrouted or cannot be read leaves the decision rate
       And a judge that knows no price for the call leaves it unpriced, never at 0

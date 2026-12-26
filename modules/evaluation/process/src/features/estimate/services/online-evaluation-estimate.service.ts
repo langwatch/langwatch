@@ -238,6 +238,7 @@ export class OnlineEvaluationEstimateService {
       costPerDayUsd: price.costPerCallUsd === null ? null : price.costPerCallUsd * calls.perDay,
       pricing: {
         basis: price.basis,
+        ...(price.detail ? { detail: price.detail } : {}),
         tokensPerCall: price.tokensPerCall,
         sizedFrom: sized === null ? null : sized.sizedFrom,
       },

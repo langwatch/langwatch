@@ -154,7 +154,7 @@ function pricedAs({
   "costPerCallUsd" | "pricing"
 >): TestEstimate {
   if (costPerCallUsd !== null) return { costPerCallUsd };
-  return pricing.basis === "own_model" ? {} : { isUnpriced: true };
+  return pricing.detail === "own_model" ? {} : { isUnpriced: true };
 }
 
 /** What the cost strip counted, as Test it reuses it: its match count and the engine's price. */

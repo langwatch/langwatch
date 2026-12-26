@@ -280,7 +280,8 @@ export interface InstantEvalRoutedJudgeEstimateInput {
 
 /**
  * `priceUsd`: the customer price of the legs the plan sends first; `judgedTokens` their input.
- * Unpriced where no backend that could answer is switched on, or one of them has no price.
+ * Unpriced where nothing hosted here can answer the call, or what answers it has no price;
+ * unrouted only where the single hosted classifier answers.
  */
 export type InstantEvalRoutedJudgeEstimate =
   | Readonly<{ outcome: "unrouted" }>

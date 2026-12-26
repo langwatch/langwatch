@@ -4,9 +4,10 @@
  * @see dev/docs/adr/243-online-evaluation-cost-estimate.md
  */
 import type { OnlineEvaluationEstimateInput } from "@langwatch/evaluation-contract";
-import type {
-  InstantEvalJudgeApi,
-  InstantEvalJudgeRouteRequest,
+import {
+  estimateInstantEvalRequestTokens,
+  type InstantEvalJudgeApi,
+  type InstantEvalJudgeRouteRequest,
 } from "@langwatch/instant-eval-judge-contract";
 import {
   customRateAttributesOf,
@@ -18,7 +19,10 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import { instantEvalJudgePickOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
-import type { EvaluationJudgeRouteService } from "../../../services/evaluation-judge-route.service.ts";
+import type {
+  EvaluationJudgeRouteService,
+  EvaluationJudgeRouting,
+} from "../../../services/evaluation-judge-route.service.ts";
 import {
   estimatedDecisionCallOf,
   priceEstimateCall,
@@ -35,6 +39,8 @@ export type OnlineEvaluationEstimatePricingDeps = Readonly<{
   >;
   /** The judge's own routing rule, so a call is priced as routed only when it would be. */
   routes: Pick<EvaluationJudgeRouteService, "routingOf">;
+  /** Whether LangWatch's hosted model is off for the organization, which skips the call. */
+  judgeRouting: Pick<EvaluationJudgeRouting, "isHostedOff">;
   /** What the judge's own route would charge a call, so the estimate matches the charge. */
   judges: Pick<InstantEvalJudgeApi, "routedJudgeEstimate">;
   projects: Pick<ProjectApi, "findOrganizationId">;
@@ -79,9 +85,9 @@ export class OnlineEvaluationEstimatePricingService {
   }
 
   /**
-   * What the judge would charge this draft's call on the route it would send, or that the
-   * organization's own model runs it. Undefined for a call the single hosted classifier answers,
-   * and for an estimate that cannot be read: both keep the single call's price.
+   * What the judge would charge this draft's call on the route it would send (no price where no
+   * hosted model may answer it), or that the organization's own model runs it. Undefined for a
+   * call the single hosted classifier answers and for an estimate that cannot be read.
    */
   async #routedOf({
     input: { projectId, engine },
@@ -97,6 +103,9 @@ export class OnlineEvaluationEstimatePricingService {
     const chosen = await this.#routeOf({ projectId, model: engine.model, call });
     // The organization's own model is billed by its provider: never priced at our hosted rate.
     if (chosen === "own_model") return chosen;
+    if (chosen === "hosted_off") {
+      return { priceUsd: null, judgedTokens: estimateInstantEvalRequestTokens(call) };
+    }
     try {
       // Asked with no route too: where no hosted classifier answers, the judge gives the call one.
       const estimate = await this.deps.judges.routedJudgeEstimate({ ...chosen, ...call });
@@ -120,7 +129,7 @@ export class OnlineEvaluationEstimatePricingService {
     projectId: string;
     model: string | undefined;
     call: ReturnType<typeof estimatedDecisionCallOf>;
-  }): Promise<"own_model" | Readonly<{ route?: InstantEvalJudgeRouteRequest }>> {
+  }): Promise<"own_model" | "hosted_off" | Readonly<{ route?: InstantEvalJudgeRouteRequest }>> {
     const pick = model === undefined ? {} : instantEvalJudgePickOf(model);
     try {
       const resolved = await this.deps.modelProviders.resolveDecisionModel({
@@ -128,16 +137,17 @@ export class OnlineEvaluationEstimatePricingService {
         ...(pick.decisionModel === undefined ? {} : { model: pick.decisionModel }),
       });
       if (resolved.kind !== "langwatch") return "own_model";
+      const organizationId = await this.deps.projects.findOrganizationId(projectId);
+      if (await this.deps.judgeRouting.isHostedOff({ projectId, organizationId })) {
+        return "hosted_off";
+      }
       return await this.deps.routes.routingOf({
         isHostedModel: true,
         isRoutable: pick.isRoutable ?? false,
         // The online evaluation editor writes no guardrail: one is edited in its own drawer.
         isGuardrail: false,
         ...call,
-        call: {
-          projectId,
-          organizationOf: () => this.deps.projects.findOrganizationId(projectId),
-        },
+        call: { projectId, organizationOf: async () => organizationId },
       });
     } catch (error) {
       logger.warn(

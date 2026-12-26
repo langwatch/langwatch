@@ -1,5 +1,6 @@
 import type { EventingCommands, ProcessStore } from "@langwatch/eventing";
 import {
+  estimateInstantEvalRequestTokens,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
   type InstantEvalClassification,
@@ -376,13 +377,16 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   async routedJudgeEstimate(
     input: InstantEvalRoutedJudgeEstimateInput,
   ): Promise<InstantEvalRoutedJudgeEstimate> {
-    return instantEvalJudgeRoutedEstimateOf({
+    const estimate = instantEvalJudgeRoutedEstimateOf({
       table: this.#routeTable,
       pricing: this.#routePricing,
       isCloud: this.#isCloud,
       ...input,
       route: input.route ?? this.#defaultRoute,
     });
+    if (estimate.outcome !== "unrouted" || this.#classifier !== undefined) return estimate;
+    // Neither the table nor a hosted classifier answers this call, so a run of it is skipped.
+    return { outcome: "unpriced", judgedTokens: estimateInstantEvalRequestTokens(input) };
   }
 
   #searchCall(
