@@ -5,6 +5,7 @@ import {
   THREAD_MAPPINGS,
   TRACE_EXPANSIONS,
   TRACE_MAPPINGS,
+  type MappingState,
 } from "@langwatch/dataset-contract";
 import type { Named } from "@langwatch/module";
 /** Wire shapes for `/api/monitors`, distinct from domain schemas. */
@@ -269,3 +270,50 @@ export interface MonitorRestDeletedSchema extends Named<
 > {}
 export const monitorRestDeletedSchema: MonitorRestDeletedSchema =
   monitorRestDeletedSchemaDefinition;
+
+type MappedField = MappingState["mapping"][string];
+
+/**
+ * Whether new mappings send the judge anything the saved ones do not. No field at all is not less:
+ * the evaluator's own fields are read then, which can be the whole trace.
+ */
+export function mappingsReadMore({ before, after }: { before: unknown; after: unknown }): boolean {
+  const saved = fieldsOf(before);
+  const next = fieldsOf(after);
+  if (next.length === 0) return saved.length > 0;
+  return next.some((field) => {
+    const at = saved.findIndex((wider) => covers({ wider, field }));
+    // Each saved field stands for one, so the same text sent twice reads as more.
+    if (at >= 0) saved.splice(at, 1);
+    return at < 0;
+  });
+}
+
+function fieldsOf(mappings: unknown): MappedField[] {
+  const parsed = mappingStateSchema.safeParse(mappings);
+  if (!parsed.success) return [];
+  return Object.values(parsed.data.mapping).filter(({ source }) => source !== "");
+}
+
+/** Whether a saved field already sends at least what the new one asks for. */
+function covers({ wider, field }: { wider: MappedField; field: MappedField }): boolean {
+  const isSameSource =
+    wider.source === field.source && (wider.type ?? "trace") === (field.type ?? "trace");
+  const isWithin = (["key", "subkey"] as const).every(
+    (part) => !wider[part] || wider[part] === field[part],
+  );
+  const isShorter = maxTokensOf(field) <= maxTokensOf(wider);
+  return isSameSource && isWithin && isShorter && picksWithin({ wider, field });
+}
+
+/** With none picked the reader sends a set of its own, so that covers only itself. */
+function picksWithin({ wider, field }: { wider: MappedField; field: MappedField }): boolean {
+  const picked = new Set(wider.selectedFields);
+  const asked = field.selectedFields ?? [];
+  if (picked.size === 0 || asked.length === 0) return picked.size === asked.length;
+  return asked.every((name) => picked.has(name));
+}
+
+function maxTokensOf(field: MappedField): number {
+  return ("maxTokens" in field ? field.maxTokens : undefined) ?? Infinity;
+}

@@ -12,6 +12,7 @@ import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { spendingChangesOf } from "../../rules/monitor-spending-change.rules.ts";
 import { errorCodeOf, mountMonitorRest, TEST_PROJECT } from "./monitor-rest.harness.ts";
 
 const APPLY = "/api/monitors/templates/apply";
@@ -578,6 +579,49 @@ describe("given a Langy key that changes one that is on", () => {
       change: "judge conversations sooner or more often",
       cost: "It stops at $1 a day.",
     });
+  });
+
+  /** @scenario "Sending the judge more of the trace waits for a click" */
+  it("asks before the judge reads one more field, and not before it reads one fewer", async () => {
+    const mapping = { input: { source: "input" }, output: { source: "output" } };
+    const api = mountRunning({
+      seed: [{ ...running, query: null, mappings: { mapping, expansions: [] } }],
+      estimates: async () => [{ costPerDayUsd: 2, isAtLeast: false }],
+    });
+
+    const removed = await api.patch(RUNNING, { mappings: { mapping: { input: mapping.input } } });
+    expect(removed.status).toBe(200);
+    expect(cards).toEqual([]);
+
+    const refused = await api.patch(RUNNING, {
+      mappings: { mapping: { input: mapping.input, spans: { source: "spans" } } },
+    });
+    expect(refused.status).toBe(409);
+    expect(shown()[0]?.starts).toEqual({
+      recordId: running.id,
+      change: "send more of the trace to the judge",
+      cost: "It stops at $1 a day.",
+    });
+  });
+
+  /** @scenario "Lowering the cost of an online evaluation that is on asks for no click" */
+  it("changes mappings that its query decides over without asking", () => {
+    const matchPlan: MonitorWithEvaluator["matchPlan"] = {
+      version: 2,
+      mode: "streaming",
+      conditions: [],
+      end: null,
+      reads: [],
+      dependsOn: [],
+      variables: [{ name: "input", appFunction: null, text: "Input", source: "trace_input" }],
+    };
+    const change = spendingChangesOf({
+      monitor: { ...running, matchPlan },
+      changes: { mappings: { mapping: { spans: { source: "spans" } }, expansions: [] } },
+      caps: { before: 1, after: 1 },
+    });
+
+    expect(change).toEqual([]);
   });
 
   /** @scenario "One card names every change one update makes" */

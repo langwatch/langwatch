@@ -456,6 +456,8 @@ export type MonitorSpendingChange = Readonly<
   | { kind: "conditions"; isEmptied: boolean }
   | { kind: "schedule"; to: "more_runs" | "more_days" }
   | { kind: "end_rule" }
+  /** A field added to what the judge reads, or swapped for another. */
+  | { kind: "trace_fields" }
   | { kind: "run_mode"; to: MonitorExecutionMode }
 >;
 

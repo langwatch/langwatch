@@ -57,6 +57,8 @@ function wordsOf(change: MonitorSpendingChange): string {
         : "change the schedule to read more days each time";
     case "end_rule":
       return "judge conversations sooner or more often";
+    case "trace_fields":
+      return "send more of the trace to the judge";
     case "run_mode":
       return `change the run mode to ${change.to === "AS_GUARDRAIL" ? "guardrail" : "live traffic"}`;
   }

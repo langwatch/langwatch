@@ -4,6 +4,7 @@ import type {
   MonitorIdInput,
   MonitorPatchInput,
   MonitorSpendingAsker,
+  MonitorSpendingChange,
   MonitorSpendingPreview,
   MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
@@ -27,6 +28,13 @@ type MonitorSpendingServiceOptions = Readonly<{
   /** Whether release_online_evaluations_editor is on for the project. */
   isEnabled: (projectId: string) => Promise<boolean>;
 }>;
+
+/** What no estimate reads, so after a change of it the last estimate is no longer the price. */
+const NOT_ESTIMATED: ReadonlySet<MonitorSpendingChange["kind"]> = new Set([
+  "schedule",
+  "end_rule",
+  "trace_fields",
+]);
 
 /**
  * What a write would switch on or let cost more, read before it runs: a write that would be refused
@@ -102,8 +110,7 @@ export class MonitorSpendingService {
     const raised = staysRunning({ monitor, changes })
       ? spendingChangesOf({ monitor, changes, caps })
       : [];
-    // An estimate reads neither, so after a change of either it is no longer the price.
-    const isRepriced = raised.some(({ kind }) => kind === "schedule" || kind === "end_rule");
+    const isRepriced = raised.some(({ kind }) => NOT_ESTIMATED.has(kind));
     const isPriced = starts || (raised.length > 0 && !isRepriced);
     return {
       name: monitor.name,

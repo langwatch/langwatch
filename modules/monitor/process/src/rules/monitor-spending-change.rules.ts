@@ -3,6 +3,7 @@
  * Spec: specs/langy/langy-spending-confirmation.feature
  */
 import {
+  mappingsReadMore,
   monitorQueryLevelOf,
   savedModelOfMonitor,
   storedMonitorLevel,
@@ -77,8 +78,22 @@ export function spendingChangesOf({
     ...conditionsChange({ monitor, changes }),
     ...scheduleChange({ monitor, changes }),
     ...endRuleChange({ monitor, changes }),
+    ...traceFieldsChange({ monitor, changes }),
     ...runModeChange({ monitor, changes }),
   ];
+}
+
+/** A query that names its own variables decides what the judge reads, and no mapping is read. */
+function traceFieldsChange({
+  monitor,
+  changes: { mappings },
+}: {
+  monitor: MonitorWithEvaluator;
+  changes: Changes;
+}): MonitorSpendingChange[] {
+  if (mappings === undefined || monitor.matchPlan?.variables.length) return [];
+  const readsMore = mappingsReadMore({ before: monitor.mappings, after: mappings });
+  return readsMore ? [{ kind: "trace_fields" }] : [];
 }
 
 /** A guardrail runs on each call it guards, live traffic on a share, so either can cost more. */

@@ -218,6 +218,14 @@ Feature: Langy asks before it switches on something that spends
     And the card shows no price, since no estimate reads the end rule
 
   @unit
+  Scenario: Sending the judge more of the trace waits for a click
+    Given an online evaluation that is on and sends the judge the input and the output
+    When Langy adds the spans, or swaps the output for the whole trace
+    Then a card asks "Send more of the trace to the judge for online evaluation "Angry customers"?"
+    And going back to the evaluator's own fields is asked about too, since they can be more
+    And the card shows no price, since no estimate reads the fields
+
+  @unit
   Scenario: One card names every change one update makes
     When Langy raises the daily limit and changes the query of one that is on, in one update
     Then one card names both changes
@@ -226,6 +234,7 @@ Feature: Langy asks before it switches on something that spends
   Scenario: Lowering the cost of an online evaluation that is on asks for no click
     When Langy lowers its daily limit, sets a first one, checks fewer traces or renames it
     Or Langy adds a condition, sets a rarer schedule or waits longer for a conversation to end
+    Or Langy removes a field the judge reads, or fields its query already decides
     Or Langy sets it to run only by hand
     Or Langy saves the settings it already has
     Then the requests run
