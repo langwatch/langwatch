@@ -67116,6 +67116,157 @@ For more advanced Azure AI integration patterns and best practices:
 
 ---
 
+# FILE: ./integration/typescript/integrations/eve.mdx
+
+---
+title: eve
+description: Test an eve agent in whole conversations, compare its eval runs, and trace it in LangWatch.
+sidebarTitle: eve
+keywords: eve, vercel eve, evals, simulated user, agent testing, langwatch, tracing, typescript, ai agents
+---
+
+[eve](https://github.com/vercel/eve) is Vercel's framework for AI agents that live in a folder of files. [Scenario](https://langwatch.ai/scenario) is our open source framework for testing agents with simulations. The LangWatch add-on lets you use it inside eve evals, and adds results pages and traces:
+
+- **Test whole conversations.** Describe a customer and what they want. Scenario talks to your agent the way that customer would.
+- **Compare eval runs.** Each run gets a results page, so you can see what a new prompt or model changed.
+- **See what the agent did.** Every turn, model call and tool call is traced, with cost and duration.
+
+## Install
+
+You need eve 1.28 or newer and Node 24 or newer.
+
+```bash
+npx eve add https://langwatch.ai/r/eve.json
+```
+
+This installs `@langwatch/scenario` and `@vercel/otel`, and creates `agent/instrumentation/langwatch.ts`, which exports the traces. It works next to other instrumentation files.
+
+For the conversations and the results page without tracing, install only the package:
+
+```bash
+npm install @langwatch/scenario
+```
+
+Create an [API key](https://app.langwatch.ai/settings/api-keys) and set it in `.env.local`:
+
+<CodeGroup>
+```bash LangWatch Cloud
+LANGWATCH_API_KEY="your-api-key"
+```
+
+```bash Self-hosted
+LANGWATCH_API_KEY="your-api-key"
+LANGWATCH_ENDPOINT="https://langwatch.example.com"
+```
+</CodeGroup>
+
+Only the traces and the results pages need the key. If it reaches more than one project, also set `LANGWATCH_PROJECT_ID`.
+
+## Test a whole conversation
+
+In an eve eval you usually write the messages yourself. That gets hard once the agent asks something back: you would need to know its question before you can write the answer.
+
+With `simulateUser` you describe the customer instead: what they want, how they talk, and what should be true at the end. Scenario then has the whole conversation with your agent in one eve session, and answers its questions along the way. It stops once it can tell whether your criteria are met, or after `maxTurns` messages. If a criterion is not met, the eval fails.
+
+```typescript evals/cancel-order.eval.ts
+import { defineEval } from "eve/evals";
+import { simulateUser } from "@langwatch/scenario/eve";
+
+export default defineEval({
+  description: "A customer finds and cancels an order",
+  timeoutMs: 120_000,
+  async test(t) {
+    await simulateUser(t, {
+      goal: "find out where order A-1001 is, then cancel it",
+      persona: "in a hurry, answers in a few words",
+      model: "openai/gpt-6-luna",
+      criteria: ["The agent looked the order up before cancelling it", "The order was cancelled"],
+      onInteraction: ({ call }) =>
+        call?.name === "cancel_order" ? { optionId: "approve" } : undefined,
+    });
+    t.calledTool("lookup_order");
+  },
+});
+```
+
+```bash
+npx eve eval cancel-order
+```
+
+Run it again after you change a prompt, a tool or the model, and you see whether that customer still gets the order cancelled.
+
+`onInteraction` answers when the agent waits for an approval, here with yes for `cancel_order`. Without an answer the eval fails, and the error shows the question.
+
+A model id such as `"openai/gpt-6-luna"` goes through the Vercel AI Gateway and needs `AI_GATEWAY_API_KEY`. To use a provider directly, pass its model object, for example `openai("gpt-6-luna")` from `@ai-sdk/openai`.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `goal` | Required | What the customer wants |
+| `model` | Required | Writes the customer's messages and checks the criteria. A Vercel AI Gateway model id, or a model object of AI SDK 5, 6 or 7 |
+| `persona` | | How the customer talks |
+| `judgeModel` | `model` | Checks the criteria, if you want another model for that |
+| `criteria` | The customer got what they wanted | What should be true at the end |
+| `maxTurns` | `6` | Messages the customer sends at most |
+| `onInteraction` | | Answers approvals and `ask_question` prompts with `{ optionId }`, `{ text }` or both |
+
+`simulateUser` returns the eve `session` and `turns`, so you can add assertions of your own.
+
+## Compare eval runs
+
+Add the reporter to your eval config:
+
+```typescript evals/evals.config.ts
+import { defineEvalConfig } from "eve/evals";
+import { langwatchReporter } from "@langwatch/scenario/eve";
+
+export default defineEvalConfig({ reporters: [langwatchReporter()] });
+```
+
+The run ends with a link to its results page, where every eval is a row with its first message, reply, verdict, scores, cost, duration and trace. Runs with the same `experiment` name are compared:
+
+```typescript
+langwatchReporter({ experiment: "support-agent" });
+```
+
+The conversations are under **Agent Testing**.
+
+A problem with LangWatch never fails the eval run. The reporter prints one line and waits at most 10 seconds.
+
+## What is sent
+
+**Traces** are sent without prompts, replies and tool data. To include them, remove `exportPolicy` from `agent/instrumentation/langwatch.ts`.
+
+**Eval runs** are sent with messages, replies, tool calls, criteria, reasons and errors. To send only eval ids, assertion names, scores, verdicts, durations, costs and trace ids:
+
+```typescript
+langwatchReporter({ redact: true });
+```
+
+An assertion label you set yourself with `.label()` counts as a name and is sent.
+
+`simulateUser` follows this setting: the conversation then stays in the eval process.
+
+Each eval run you send is tagged as coming from eve, with the Scenario version. We count how many projects send such runs and in which weeks. We do not read your evals to do this.
+
+## Check it worked
+
+Run `npx eve eval`. The last line is the link to the results page:
+
+```text
+LangWatch: https://app.langwatch.ai/my-project/experiments/eve-evals?runId=...
+```
+
+Open it. You should see one row per eval. The traces of the agent are in the same project.
+
+If the line says the results were not sent, it names the reason, such as a missing key or a plan limit.
+
+## Related
+
+- [Vercel AI SDK](/integration/typescript/integrations/vercel-ai-sdk)
+- [Scenario](https://langwatch.ai/scenario), the framework behind `simulateUser`
+
+---
+
 # FILE: ./integration/typescript/integrations/langchain.mdx
 
 ---

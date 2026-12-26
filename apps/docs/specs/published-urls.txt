@@ -880,6 +880,7 @@
 /integration/typescript/guide
 /integration/typescript/integrations
 /integration/typescript/integrations/azure
+/integration/typescript/integrations/eve
 /integration/typescript/integrations/langchain
 /integration/typescript/integrations/langgraph
 /integration/typescript/integrations/mastra
