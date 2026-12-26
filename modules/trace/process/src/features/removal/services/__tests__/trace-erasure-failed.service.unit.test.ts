@@ -13,8 +13,17 @@ const ORG = "org-acme";
 const PROJECT = "support-agent";
 const REQUEST = "traceerasure_2xY7K2Q";
 
+type Timeline = ReturnType<typeof initialErasureRequestState>["timeline"];
+
+const FAILED_AGAIN: Timeline = [
+  { at: 20, kind: "failed", owner: "marking", detail: "read refused" },
+  { at: 30, kind: "retried" },
+  { at: 40, kind: "failed", owner: "marking", detail: "read refused" },
+  { at: 50, kind: "failed", owner: "evaluation", detail: "read refused" },
+];
+
 /** One failed request whose marking stopped after its first page, and the service over it. */
-async function markingStopped() {
+async function markingStopped(timeline = FAILED_AGAIN) {
   const requests = MemoryTraceErasureRequestRepository.create();
   await requests.storeProjection({
     projection: {
@@ -29,12 +38,7 @@ async function markingStopped() {
         traceCount: 700,
         requestedAt: 10,
         status: "failed",
-        timeline: [
-          { at: 20, kind: "failed", owner: "marking", detail: "read refused" },
-          { at: 30, kind: "retried" },
-          { at: 40, kind: "failed", owner: "marking", detail: "read refused" },
-          { at: 50, kind: "failed", owner: "evaluation", detail: "read refused" },
-        ],
+        timeline,
         progress: {
           [PROJECT]: {
             chunkCount: null,
@@ -75,6 +79,14 @@ describe("TraceErasureFailedService", () => {
           ],
         },
       ]);
+    });
+
+    it("gives the earlier failure's time when the Retry left that failure out", async () => {
+      const { failed } = await markingStopped(FAILED_AGAIN.slice(0, 2));
+
+      const [request] = await failed.findFailedErasures({ organizationId: ORG });
+
+      expect(request?.failedAt).toBe(20);
     });
 
     /** @scenario Staff cannot retry a request the organization does not have */

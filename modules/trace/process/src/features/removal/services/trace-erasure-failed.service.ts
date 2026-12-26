@@ -55,10 +55,14 @@ export class TraceErasureFailedService implements FailedTraceErasureApi {
   }
 }
 
-function sinceLastRetry(
+/** When a Retry left a part that had just failed, the wait began with a failure before it. */
+function failuresWaiting(
   timeline: TraceErasureRequestRecord["timeline"],
 ): TraceErasureRequestRecord["timeline"] {
-  return timeline.slice(timeline.findLastIndex(({ kind }) => kind === "retried") + 1);
+  const lastRetry = timeline.findLastIndex(({ kind }) => kind === "retried");
+  const isFailure = ({ kind }: (typeof timeline)[number]) => kind === "failed";
+  const since = timeline.slice(lastRetry + 1).filter(isFailure);
+  return since.length > 0 ? since : timeline.filter(isFailure).slice(-1);
 }
 
 function failedErasureOf(record: TraceErasureRequestRecord): FailedTraceErasure {
@@ -70,7 +74,7 @@ function failedErasureOf(record: TraceErasureRequestRecord): FailedTraceErasure 
   return {
     requestId: record.requestId,
     requestedAt: record.requestedAt,
-    failedAt: sinceLastRetry(record.timeline).find(({ kind }) => kind === "failed")?.at ?? null,
+    failedAt: failuresWaiting(record.timeline)[0]?.at ?? null,
     retries: nextRetryNumber({ timeline: record.timeline }) - 1,
     traceCount: record.traceCount,
     erasedTraceCount: record.erasedTraceCount,
