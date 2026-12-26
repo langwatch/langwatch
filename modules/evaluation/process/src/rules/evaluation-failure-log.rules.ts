@@ -1,16 +1,17 @@
-import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import { type ExecuteEvaluationCommandData, holdsKeyText } from "@langwatch/evaluation-contract";
 import {
   evaluatorFailureLogFieldsOf,
   type EvaluatorFailureLogFields,
 } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
+import { withholdWhere } from "@langwatch/observability";
 
 /** What an online evaluation's failure line carries: the evaluator, its upstream, the run. */
 export type EvaluationFailureLog = EvaluatorFailureLogFields & {
   tenantId: string;
   evaluationId: string;
   traceId: string | undefined;
-  /** The error itself: the logger states one that can quote a customer by its facts. */
+  /** The error itself: the logger states one that quotes a customer or a key by its facts. */
   error: unknown;
 };
 
@@ -35,7 +36,7 @@ export function evaluationFailureLogOf({
     tenantId: data.tenantId,
     evaluationId: data.evaluationId,
     traceId: data.traceId,
-    error,
+    error: withholdWhere({ error, holds: holdsKeyText }),
   };
 }
 

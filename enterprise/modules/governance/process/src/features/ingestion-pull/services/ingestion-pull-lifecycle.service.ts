@@ -129,7 +129,7 @@ export class IngestionPullLifecycleService {
           "Reconciling this ingestion source's pull process failed; the next boot retries it",
           {
             sourceId: source.id,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
         );
       }

@@ -357,7 +357,7 @@ async function announceRunStarted(params: {
     });
   } catch (error) {
     logger.warn(
-      { projectId, runId, page, attempt, error: errorText(error) },
+      { projectId, runId, page, attempt, error },
       "Could not record clustering run start; running the page anyway (the run shows as in progress only once a page completes)",
     );
   }
@@ -374,8 +374,7 @@ async function recordClusteringFailure(params: {
   classified: ClassifiedClusteringError;
 }): Promise<void> {
   const { projectId, runId, page, attempt } = params.context;
-  const errorMessage = errorText(params.error);
-  const { classified } = params;
+  const { classified, error } = params;
   // A user-actionable failure is the customer's to fix, not an incident of
   // ours — it logs at warn, while an internal failure stays at error.
   logger[classified.isUserActionable ? "warn" : "error"](
@@ -384,7 +383,7 @@ async function recordClusteringFailure(params: {
       runId,
       page,
       attempt,
-      error: errorMessage,
+      error,
       errorCode: classified.code,
     },
     classified.isUserActionable
@@ -397,7 +396,7 @@ async function recordClusteringFailure(params: {
       occurredAt: params.occurredAt,
       runId,
       page,
-      error: errorMessage,
+      error: errorText(error),
       errorCode: classified.code,
       isUserActionable: classified.isUserActionable,
     });
@@ -408,9 +407,9 @@ async function recordClusteringFailure(params: {
         runId,
         page,
         attempt,
-        error: errorMessage,
+        error,
         errorCode: classified.code,
-        recordError: errorText(recordError),
+        recordError,
       },
       "Clustering page failed on final attempt AND recording run_failed failed; the run stalls until the next daily wake abandons it and starts fresh",
     );
@@ -442,7 +441,7 @@ async function recordClusteringSuccess(params: {
     });
   } catch (error) {
     logger.error(
-      { projectId, runId, page, attempt, error: errorText(error), outcome },
+      { projectId, runId, page, attempt, error, outcome },
       "Clustering page succeeded but recording its outcome failed; NOT re-running the page. The run stalls until the next daily wake abandons it and starts fresh",
     );
   }
@@ -581,10 +580,7 @@ export function createTopicClusteringRunHandler(
       // only the final attempt records the durable, visible failure.
       if (intentContext.attempt < maxAttempts) {
         deps.metrics.incrementPageTotal({ outcome: "failed_retryable" });
-        logger.warn(
-          { ...context, error: errorText(error) },
-          "Clustering page failed; outbox will retry",
-        );
+        logger.warn({ ...context, error }, "Clustering page failed; outbox will retry");
         throw error;
       }
       // The alertable outcome (ADR-054): retries exhausted, run_failed

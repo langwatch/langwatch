@@ -535,12 +535,7 @@ export function handleError({
   }
 
   // Fallback for non-BaseEventSourcingError errors
-  const errorMessage = error instanceof Error ? error.message : String(error);
-  const mergedContext = {
-    ...context,
-    error: errorMessage,
-    err: error,
-  };
+  const mergedContext = { ...context, err: error };
 
   switch (category) {
     case ErrorCategory.CRITICAL:

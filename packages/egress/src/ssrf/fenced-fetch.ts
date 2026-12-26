@@ -276,7 +276,7 @@ function createDispatcher({
       : undefined;
   if (proxyUrl) {
     logger.debug(
-      { hostname: validated.hostname },
+      { hostname: validated.logName ?? validated.hostname },
       "Sending the judged hop through the outbound proxy",
     );
     try {
@@ -445,11 +445,13 @@ async function followRedirect({
   }
 
   const redirectUrl = new URL(location, validated.originalUrl).toString();
+  const isSameOrigin = new URL(redirectUrl).origin === new URL(validated.originalUrl).origin;
+  const originalName = validated.logName ?? redactUrlForLog(validated.originalUrl);
 
   logger.debug(
     {
-      originalUrl: redactUrlForLog(validated.originalUrl),
-      redirectUrl: redactUrlForLog(redirectUrl),
+      originalUrl: originalName,
+      redirectUrl: isSameOrigin ? originalName : redactUrlForLog(redirectUrl),
       redirectCount: redirectCount + 1,
     },
     "Following redirect with SSRF validation",
@@ -467,7 +469,7 @@ async function followRedirect({
     _redirectCount: redirectCount + 1,
   };
 
-  if (new URL(redirectUrl).origin !== new URL(validated.originalUrl).origin) {
+  if (!isSameOrigin) {
     const headers = new Headers(init.headers);
     for (const name of ORIGIN_BOUND_HEADERS) headers.delete(name);
     redirectInit.headers = [...headers];

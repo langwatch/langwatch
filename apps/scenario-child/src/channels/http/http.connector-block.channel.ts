@@ -6,6 +6,8 @@
 
 import { randomBytes } from "crypto";
 
+import { markForeignText } from "@langwatch/observability";
+
 import {
   type ConnectorBlockKind,
   type ConnectorObject,
@@ -51,9 +53,10 @@ export class HttpConnectorBlockChannel implements ConnectorBlockChannel {
       const response = await this.transport.post({ event, signal: controller.signal, timeoutMs });
       const rawBody = await response.text();
       if (!response.ok) {
-        throw new ConnectorBlockError({
+        const refusal = new ConnectorBlockError({
           message: `The code runner answered the ${kind} block with HTTP ${response.status}: ${rawBody}`,
         });
+        throw markForeignText(Object.assign(refusal, { httpStatus: response.status }));
       }
       return rawBody;
     } catch (error) {

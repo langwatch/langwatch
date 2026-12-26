@@ -109,16 +109,15 @@ export class UsageWarningDispatchService {
         recipientsSuccessCount++;
       } else {
         recipientsFailureCount++;
-        const errorMessage =
-          result.reason instanceof Error ? result.reason.message : String(result.reason);
+        const error: unknown = result.reason;
         failedRecipients.push({
           userId: member.user.id,
-          error: errorMessage,
+          error: error instanceof Error ? error.message : String(error),
         });
         logger.error(
           {
             userId: member.user.id,
-            error: errorMessage,
+            error,
             organizationId,
           },
           "Failed to send usage limit warning email",

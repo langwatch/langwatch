@@ -66,6 +66,7 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
 import type { GovernanceHttpClient } from "../../../channels/governance-http.channel.ts";
+import { cursorForLog } from "../../ingestion-pull/rules/pull-cursor.rules.ts";
 import {
   configuredSinceMs,
   cursorSchema,
@@ -347,7 +348,7 @@ export class DatabricksGeniePullerService implements PullerAdapter<DatabricksGen
         );
       } catch {
         logger.warn(
-          { cursor },
+          { cursor: cursorForLog(cursor) },
           "unreadable databricks genie cursor; restarting from the configured watermark",
         );
       }
