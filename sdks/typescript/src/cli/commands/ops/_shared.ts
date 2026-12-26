@@ -153,7 +153,9 @@ export const staffAccessFetch = async <T>({
       body: parsed,
       status: response.status,
       message,
-    }) ?? new Error(`${method} ${path} failed: ${message}`)
+    }) ??
+    // The status goes along, or a masked server error reads as a network failure.
+    Object.assign(new Error(`${method} ${path} failed: ${message}`), { status: response.status })
   );
 };
 

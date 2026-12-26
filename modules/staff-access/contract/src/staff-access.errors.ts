@@ -372,7 +372,7 @@ export class StaffObservabilityStoreUnavailableError extends HandledError {
     reason: StaffObservabilityStoreFailure;
   }) {
     super("staff_observability_store_unavailable", "The store did not answer the read.", {
-      httpStatus: 502,
+      httpStatus: 503,
       fault: "platform",
       meta: { store, reason },
       ...remediation("staff_observability_store_unavailable"),
@@ -389,7 +389,7 @@ export class StaffTraceStoreUnavailableError extends HandledError {
 
   constructor({ reason }: { reason: StaffTraceStoreFailure }) {
     super("staff_trace_store_unavailable", "The trace store did not answer the read.", {
-      httpStatus: 502,
+      httpStatus: 503,
       fault: "platform",
       meta: { reason },
       ...remediation("staff_trace_store_unavailable"),
