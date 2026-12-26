@@ -114,6 +114,22 @@ export const defaultCodeEvaluatorConfig: CodeEvaluatorConfig = {
   outputs: codeEvaluatorOutputFields.map((field) => ({ ...field })),
 };
 
+/** The built-in evaluators that run as code; their programs are the `./exact-checks` subpath. */
+export const EXACT_CHECK_TYPES = [
+  "langevals/exact_match",
+  "langevals/basic",
+  "langevals/competitor_blocklist",
+  "langevals/valid_format",
+] as const;
+
+export type ExactCheckType = (typeof EXACT_CHECK_TYPES)[number];
+
+export const isExactCheckType = (evaluatorType: string): evaluatorType is ExactCheckType =>
+  (EXACT_CHECK_TYPES as readonly string[]).includes(evaluatorType);
+
+/** The error type of a run the code engine cannot do here at all, so another service must. */
+export const EXACT_CHECK_ENGINE_UNAVAILABLE = "ExactCheckEngineUnavailable";
+
 export const CODE_EVALUATOR_CHECK_PREFIX = "code/";
 export const isCodeEvaluatorCheckType = (value: string): boolean =>
   value.startsWith(CODE_EVALUATOR_CHECK_PREFIX);
