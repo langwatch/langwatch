@@ -39,13 +39,20 @@ export function testCanCostMoney({
   evaluatorType: string;
   engine: EvaluatorEngine | null;
 }): boolean {
-  if (!testCostIsReadable(evaluatorType)) return true;
+  if (!testCostIsReadable({ evaluatorType, engine })) return true;
   return !checkCallsNoModel(evaluatorType) && paysJudge(engine);
 }
 
 /** Whether LangWatch reads what a call cost; a workflow and custom code spend on their own. */
-export function testCostIsReadable(evaluatorType: string): boolean {
-  return !evaluatorType.startsWith("custom/") && !evaluatorType.startsWith("code/");
+export function testCostIsReadable({
+  evaluatorType,
+  engine,
+}: {
+  evaluatorType: string;
+  engine: EvaluatorEngine | null;
+}): boolean {
+  if (evaluatorType.startsWith("custom/") || evaluatorType.startsWith("code/")) return false;
+  return engine?.kind !== "code";
 }
 
 /** What the card a person says yes to tells of a run's cost: how much it judges, and its limit. */

@@ -132,7 +132,8 @@ export class OnlineEvaluationSpendingGate {
       this.spentUsd += cost.usd;
       this.priceUsd = Math.max(this.priceUsd ?? 0, cost.usd);
     }
-    if (cost.kind === "unknown") {
+    // Without a limit the evaluator costs nothing, so a cost it does not answer is no gap.
+    if (cost.kind === "unknown" && this.options.limitUsd !== null) {
       this.unknown += 1;
       this.assumedUsd += this.priceUsd ?? 0;
     }
