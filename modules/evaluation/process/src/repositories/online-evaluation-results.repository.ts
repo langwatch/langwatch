@@ -2,6 +2,8 @@
  * The online evaluation results read model over `evaluation_runs`: each run at its latest
  * revision, online and backfill runs only, bucketed by when it was scheduled (ADR-245).
  */
+import type { ReviewBatchItem } from "@langwatch/evaluation-contract";
+
 import type { BatchConversationSpan } from "../rules/evaluation-batch-item.rules.ts";
 import type { BatchWindowRunCounts } from "../rules/evaluation-batch.rules.ts";
 import { DETERMINISTIC_LABELS } from "../rules/evaluation-deterministic.rules.ts";
@@ -126,7 +128,15 @@ export abstract class OnlineEvaluationResultsRepository {
   abstract findLatestResults(
     input: OnlineEvaluationLatestResultQuery,
   ): Promise<StoredLatestResult[]>;
+  /** Up to `limit` answered results of one evaluator version, picked by `seed`, with traces. */
+  abstract findReviewSample(input: OnlineEvaluationReviewSampleQuery): Promise<ReviewBatchItem[]>;
 }
+
+export type OnlineEvaluationReviewSampleQuery = OnlineEvaluationLatestResultQuery & {
+  /** The version that judged them; null samples the results that name none. */
+  version: number | null;
+  seed: string;
+};
 
 export type OnlineEvaluationJudgedTracesQuery = {
   tenantId: string;
