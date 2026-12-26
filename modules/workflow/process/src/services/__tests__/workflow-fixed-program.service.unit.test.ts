@@ -9,9 +9,20 @@ import {
   WorkflowExecutionTimedOutError,
   type WorkflowRunAnswer,
 } from "@langwatch/workflow-contract";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WorkflowFixedProgramService } from "../workflow-fixed-program.service.ts";
+
+const logged = vi.hoisted(() => [] as unknown[][]);
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const keep = (...args: unknown[]) => void logged.push(args);
+  const logger = { debug: keep, info: keep, warn: keep, error: keep };
+  return { ...(await importOriginal<object>()), createLogger: () => logger };
+});
+
+beforeEach(() => {
+  logged.length = 0;
+});
 
 const answerOf = (from: string): WorkflowRunAnswer => ({ status: "success", result: { from } });
 
@@ -72,20 +83,26 @@ describe("given a deployment with a shared engine beside its projects' functions
 
   /** @scenario "A guardrail the shared service does not take runs on the project's function" */
   it.each([
-    ["is unreachable", throwing(new TypeError("fetch failed"))],
-    ["answers 503", throwing(new WorkflowExecutionFailedError({ meta: { upstreamStatus: 503 } }))],
+    ["is unreachable", "TypeError", throwing(new TypeError("fetch failed"))],
+    [
+      "answers 503",
+      "workflow_execution_failed",
+      throwing(new WorkflowExecutionFailedError({ meta: { upstreamStatus: 503 } })),
+    ],
     [
       "has every run slot taken",
+      "code_runner_busy",
       (): WorkflowRunAnswer => ({
         status: "error",
         error: { type: "code_runner_busy", message: "no free slot" },
       }),
     ],
-  ])("asks the project's function when the shared engine %s", async (_case, shared) => {
+  ])("asks the project's function when the shared engine %s", async (_case, reason, shared) => {
     const { run, asked } = programs({ shared });
 
     expect(await run()).toEqual(answerOf("project"));
     expect(asked).toEqual(["shared", "project"]);
+    expect(logged).toEqual([[{ projectId: "project-1", reason }, expect.any(String)]]);
   });
 
   it.each([

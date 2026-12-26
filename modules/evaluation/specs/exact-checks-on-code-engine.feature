@@ -100,6 +100,7 @@ Feature: Exact checks run on the code engine
       Given a shared NLP service that is down or has no room for the run
       When a guardrail runs an exact check
       Then the project's own function runs the program
+      And the log names the project and why, and never the texts
 
     @unit
     Scenario: Customer code never runs on the shared service
@@ -114,6 +115,7 @@ Feature: Exact checks run on the code engine
       Then the check gives no verdict, and langevals is not called
       And a guardrail that fails closed answers a retryable 503, not a block
       And one that fails open lets the call through, listed as failed open
+      And the log names the project, the guardrail and why, and never the texts
 
     @integration
     Scenario: A guardrail call does not start a timed-out check again

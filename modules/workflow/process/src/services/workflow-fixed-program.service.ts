@@ -1,3 +1,5 @@
+import { HandledError } from "@langwatch/handled-error";
+import { createLogger } from "@langwatch/observability";
 import {
   type FixedProgram,
   WorkflowExecutionFailedError,
@@ -7,6 +9,8 @@ import {
 import { fixedProgramEventOf } from "@langwatch/workflow-contract/code-evaluator-run";
 
 import type { WorkflowStudioSyncService } from "./workflow-studio-sync.service.ts";
+
+const logger = createLogger("langwatch:workflow:fixed-program");
 
 /** The node error type for code that never started, because too many runs were in progress. */
 const CODE_RUNNER_BUSY = "code_runner_busy";
@@ -54,11 +58,23 @@ export class WorkflowFixedProgramService {
     try {
       const answer = await shared.execute(run);
       if (answer.error?.type !== CODE_RUNNER_BUSY) return answer;
+      logMovedOn({ projectId: held.projectId, reason: CODE_RUNNER_BUSY });
     } catch (error) {
       if (held.signal?.aborted || isFinal(error)) throw error;
+      logMovedOn({ projectId: held.projectId, reason: reasonOf(error) });
     }
     return project.execute(run);
   }
+}
+
+function logMovedOn(fields: { projectId: string; reason: string }): void {
+  logger.warn(fields, "shared engine did not take the program, the project's function runs it");
+}
+
+/** What the failure is called; its message can quote a text. */
+function reasonOf(error: unknown): string {
+  if (HandledError.isHandled(error)) return error.code;
+  return error instanceof Error ? error.name : typeof error;
 }
 
 /** A failure the project's own function would answer too, or would answer too late. */

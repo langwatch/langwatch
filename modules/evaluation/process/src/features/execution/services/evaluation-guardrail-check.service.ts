@@ -6,7 +6,10 @@ import {
   type GuardrailCheckOutcome,
   type RunEvaluatorInput,
 } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  evaluatorFailureLogFieldsOf,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 
@@ -91,8 +94,21 @@ export class EvaluationGuardrailCheckService {
       return { status: "evaluated", result };
     } catch (error) {
       if (signal.aborted) return stopped();
-      if (exactCheckGotNoAnswer({ evaluatorType: input.evaluatorType, error })) return NO_ANSWER;
-      throw error;
+      if (!exactCheckGotNoAnswer({ evaluatorType: input.evaluatorType, error })) throw error;
+      logger.warn(
+        {
+          ...evaluatorFailureLogFieldsOf({
+            error,
+            projectId: input.projectId,
+            evaluatorId: input.evaluatorId ?? undefined,
+            evaluatorType: input.evaluatorType,
+            engine: { kind: "code" },
+          }),
+          guardrailId: input.guardrail.id,
+        },
+        "guardrail check got no answer from the code engine",
+      );
+      return NO_ANSWER;
     } finally {
       clearTimeout(timer);
     }

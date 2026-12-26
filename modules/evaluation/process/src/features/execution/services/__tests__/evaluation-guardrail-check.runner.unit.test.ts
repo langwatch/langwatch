@@ -29,6 +29,13 @@ import {
 } from "../evaluation-execution.service.ts";
 import { EvaluationGuardrailCheckService } from "../evaluation-guardrail-check.service.ts";
 
+const logged = vi.hoisted(() => [] as unknown[][]);
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const keep = (...args: unknown[]) => void logged.push(args);
+  const logger = { debug: keep, info: keep, warn: keep, error: keep };
+  return { ...(await importOriginal<object>()), createLogger: () => logger };
+});
+
 const passing: SingleEvaluationResult = { status: "processed", passed: true };
 
 function unused(member: string) {
@@ -187,6 +194,30 @@ describe("EvaluationGuardrailCheckService over the real runner", () => {
       await expect(
         guardrails.check({ ...check, evaluatorType: "langevals/basic" }),
       ).resolves.toEqual({ status: "stopped", by: "deadline" });
+    });
+
+    /** @scenario "A guardrail whose check got no answer follows its failure mode" */
+    it("logs why there was no answer, and not the error's text", async () => {
+      logged.length = 0;
+      const error = new WorkflowExecutionFailedError({
+        reasons: [new Error("could not read: your refund")],
+        meta: { upstreamStatus: 503 },
+      });
+      const { guardrails } = guardrailsOver({ executeNative: throwing(error) });
+
+      await guardrails.check({ ...check, evaluatorType: "langevals/basic" });
+
+      expect(logged).toContainEqual([
+        expect.objectContaining({
+          projectId: check.projectId,
+          guardrailId: check.guardrail.id,
+          evaluatorType: "langevals/basic",
+          engine: "code",
+          code: expect.any(String),
+        }),
+        "guardrail check got no answer from the code engine",
+      ]);
+      expect(JSON.stringify(logged)).not.toContain("your refund");
     });
 
     /** @scenario "A guardrail whose check got no answer follows its failure mode" */
