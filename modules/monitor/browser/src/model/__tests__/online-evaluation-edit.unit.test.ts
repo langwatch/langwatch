@@ -49,6 +49,7 @@ function originOf({
     dailyCapUsd: null,
     evaluatorLabel: null,
     parameters: {},
+    updatedAt: "2026-12-18T00:00:00.000Z",
     ...state,
   };
   return {
