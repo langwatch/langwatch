@@ -150,12 +150,19 @@ export function shortDate(date: string): string {
   return `${day ?? ""} ${MONTHS[(month ?? 1) - 1] ?? ""}`;
 }
 
+/** The bar of the fifteenth, which the chart's middle label names. */
+export const MIDDLE_DAY_BAR = 14;
+
 /** The chart's three axis labels: the first day, the fifteenth and the last. */
 export function chartAxis(days: readonly UsageDay[]): string[] {
   const first = days[0];
   const last = days.at(-1);
   if (!first || !last) return [];
-  return [shortDate(first.date), shortDate(days[14]?.date ?? first.date), shortDate(last.date)];
+  return [
+    shortDate(first.date),
+    shortDate(days[MIDDLE_DAY_BAR]?.date ?? first.date),
+    shortDate(last.date),
+  ];
 }
 
 /** One bar per day, titled for hover: "3 Nov: 4,800 events". */

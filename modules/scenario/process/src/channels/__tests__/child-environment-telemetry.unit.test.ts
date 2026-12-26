@@ -17,7 +17,7 @@ const config = {
   parentEnvironment: {
     logSettings: {
       LOG_LEVEL: "warn",
-      LOG_FORMAT: "json",
+      LOG_FORMAT: "pretty",
       PINO_LOG_LEVEL: "info",
     },
   },
@@ -25,7 +25,7 @@ const config = {
 
 describe("buildChildEnvironment telemetry", () => {
   /** @scenario "The child's environment carries the log settings and no collector credential" */
-  it("passes log level and format names and no collector endpoint or headers", () => {
+  it("passes the log level, writes JSON lines, and names no collector endpoint or headers", () => {
     const result = buildChildEnvironment({
       config,
       jobData: {

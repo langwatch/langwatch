@@ -158,6 +158,20 @@ describe("the online evaluation query over REST", () => {
       expect(listed[0]).toMatchObject({ level: "thread", query: QUERY, dailyCapUsd: 3 });
     });
 
+    /** @scenario "The link of a monitor with a query opens its own page" */
+    it("links to the page of a monitor with a query, and to the drawer without the fields", async () => {
+      const linkOf = async (onlineEvaluationsEditor: boolean) => {
+        const api = mountMonitorRest({ seed: [seeded], onlineEvaluationsEditor });
+        const monitor = (await (await api.get("/api/monitors/monitor-1")).json()) as {
+          platformUrl: string;
+        };
+        return monitor.platformUrl;
+      };
+
+      expect(await linkOf(true)).toMatch(/\/online-evaluations\/monitor-1$/);
+      expect(await linkOf(false)).toContain("drawer.open=onlineEvaluation");
+    });
+
     /** @scenario "The REST read answers when a capped monitor runs again, as the tRPC read does" */
     it("answers cappedUntil as an ISO instant, and null on a monitor never capped", async () => {
       const capped = {

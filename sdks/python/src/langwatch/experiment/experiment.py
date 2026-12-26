@@ -10,7 +10,7 @@ import threading
 import time
 import traceback
 from opentelemetry import trace, context as otel_context
-from opentelemetry.trace import Span
+from opentelemetry.trace import Span, format_trace_id
 from pydantic import BaseModel, Field
 from typing import (
     TYPE_CHECKING,
@@ -311,7 +311,7 @@ def _current_trace_id() -> str:
     With no span active this is OTel's all-zero invalid trace id, which reads
     as "no trace" wherever a trace id is expected.
     """
-    return format(trace.get_current_span().get_span_context().trace_id, "032x")
+    return format_trace_id(trace.get_current_span().get_span_context().trace_id)
 
 
 class Experiment:
@@ -1368,7 +1368,7 @@ class Experiment:
                 },
             ) as span:
                 span_context = span.get_span_context()
-                trace_id = format(span_context.trace_id, "032x")
+                trace_id = format_trace_id(span_context.trace_id)
                 ctx.trace_id = trace_id
 
                 try:
@@ -1516,7 +1516,7 @@ class Experiment:
                 if otel_span is not None:
                     sc = otel_span.get_span_context()
                     if sc and sc.trace_id:
-                        trace_id = format(sc.trace_id, "032x")
+                        trace_id = format_trace_id(sc.trace_id)
             except Exception:
                 trace_id = None
             active_trace.__exit__(None, None, None)
@@ -1555,7 +1555,7 @@ class Experiment:
                 },
             ) as span:
                 span_context = span.get_span_context()
-                trace_id = format(span_context.trace_id, "032x")
+                trace_id = format_trace_id(span_context.trace_id)
 
         # Create and set target context (for subsequent log() calls)
         ctx = TargetContext(

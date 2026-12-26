@@ -68,6 +68,25 @@ export const WithGroupsAndDisabledItems: Story = {
   ),
 };
 
+export const WithRadioGroups: Story = {
+  render: () => (
+    <Menu.Root defaultOpen>
+      <Menu.Trigger asChild>
+        <Button variant="outline">Examples from</Button>
+      </Menu.Trigger>
+      <Menu.Content>
+        <Menu.RadioItemGroup value="refunds">
+          <Menu.RadioItem value="traces">Traces</Menu.RadioItem>
+        </Menu.RadioItemGroup>
+        <Menu.RadioItemGroup title="Datasets" value="refunds">
+          <Menu.RadioItem value="refunds">Refund questions</Menu.RadioItem>
+          <Menu.RadioItem value="orders">Order questions</Menu.RadioItem>
+        </Menu.RadioItemGroup>
+      </Menu.Content>
+    </Menu.Root>
+  ),
+};
+
 export const WithCheckboxItems: Story = {
   args: { open: true },
   render: (args) => (

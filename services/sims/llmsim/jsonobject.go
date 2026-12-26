@@ -10,7 +10,7 @@ import (
 // a JSON schema block it embeds, else the **bold** field names its numbered
 // instructions list.
 var (
-	embeddedSchemaMarker = "JSON schema:"
+	embeddedSchemaMarker = regexp.MustCompile(`JSON [Ss]chema:`)
 	boldFieldLine        = regexp.MustCompile(`(?m)^[ \t]*(?:\d+\.[ \t]*)?\*\*([A-Za-z_][A-Za-z0-9_]*)\*\*[^\n]*`)
 	listHint             = regexp.MustCompile(`\b\d+\s*-\s*\d+\s+(?:[a-z]+\s+)?(?:criteria|items|steps|examples|points|bullets|questions|options)\b|\blist\b`)
 )
@@ -33,12 +33,12 @@ func promptObjectSchema(turns []turn) map[string]any {
 }
 
 func embeddedObjectSchema(text string) map[string]any {
-	i := strings.Index(text, embeddedSchemaMarker)
-	if i < 0 {
+	marker := embeddedSchemaMarker.FindStringIndex(text)
+	if marker == nil {
 		return nil
 	}
 	var schema map[string]any
-	dec := json.NewDecoder(strings.NewReader(strings.TrimSpace(text[i+len(embeddedSchemaMarker):])))
+	dec := json.NewDecoder(strings.NewReader(strings.TrimSpace(text[marker[1]:])))
 	if dec.Decode(&schema) != nil || schemaType(schema) != "object" {
 		return nil
 	}

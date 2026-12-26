@@ -14,7 +14,7 @@ import { validateLangWatchQL } from "./lwql-validate.ts";
 const POLICY = {
   allowedTables: ["analytics.traces", "analytics.spans", "analytics.trace_metrics"],
   gatedColumns: [] as readonly string[],
-  heldPermissions: ["input", "output", "costs"] as readonly string[],
+  heldPermissions: ["input", "output", "tools", "costs"] as readonly string[],
   defaultDatabase: "analytics",
 };
 

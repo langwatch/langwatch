@@ -13,6 +13,7 @@ import type {
   WorkflowNlpDispatchResponse,
   WorkflowNlpRuntime,
 } from "../../app/workflow.app.ts";
+import { InvokePayloadTooLargeError } from "../../channels/workflow-nlp-lambda.channel.ts";
 import { STUDIO_SYNC_TIMEOUT_DEFAULT_MS } from "../../rules/studio-sync.rules.ts";
 import { WorkflowStudioSyncService } from "../workflow-studio-sync.service.ts";
 
@@ -102,6 +103,30 @@ describe("WorkflowStudioSyncService", () => {
       await expect(
         service.execute({ projectId: "project_1", event, origin: "evaluation" }),
       ).rejects.toBe(storageTimeout);
+    });
+  });
+
+  describe("when the invoke is refused before the engine runs", () => {
+    const throttled = new Error("Rate exceeded");
+    throttled.name = "TooManyRequestsException";
+    const tooLarge = new InvokePayloadTooLargeError({ bytes: 2, limit: 1, path: "/go" });
+
+    /** @scenario "An invoke refused before the engine runs names why" */
+    it.each([
+      { refusal: throttled, meta: { upstreamStatus: 429 } },
+      { refusal: tooLarge, meta: { upstreamStatus: 413, bytes: 2, limitBytes: 1 } },
+    ])("throws $refusal.name with $meta", async ({ refusal, meta }) => {
+      const service = WorkflowStudioSyncService.create({
+        runtime: { dispatch: () => Promise.reject(refusal) },
+        logger: createTestLogger().logger,
+      });
+
+      await expect(
+        service.execute({ projectId: "project_1", event, origin: "evaluation" }),
+      ).rejects.toMatchObject({
+        code: "workflow_execution_failed",
+        meta: { ...meta, errorType: refusal.name },
+      });
     });
   });
 

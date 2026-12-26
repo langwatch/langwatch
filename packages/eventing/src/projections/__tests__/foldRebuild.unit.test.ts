@@ -315,6 +315,75 @@ describe("rebuilding a fold's aggregate for a missed hand-off", () => {
     });
   });
 
+  describe("given a fold that missed several events of one aggregate", () => {
+    const log = Array.from({ length: 9 }, (_, i) => ({
+      ...at(1_000 * (i + 1)),
+      idempotencyKey: `key-${i}`,
+    }));
+    const missed = [log[6]!, log[2]!, log[4]!];
+
+    /** Reads the log in order, or in pages for a fold that does not depend on event order. */
+    function foldOver({ history, isPaged }: { history: () => Event[]; isPaged: boolean }) {
+      const counting = countingFold({ log: history });
+      if (isPaged) {
+        counting.fold.eventLoaderUpToPaged = async () => history();
+        counting.fold.options = { ...counting.fold.options, refoldOnOutOfOrder: false };
+      }
+      return counting;
+    }
+
+    describe.each([
+      { isPaged: false, shape: "a fold that follows event order" },
+      { isPaged: true, shape: "a fold that reads its history in pages" },
+    ])("given $shape", ({ isPaged }) => {
+      describe.each([
+        { shown: "every missed event", history: log },
+        { shown: "none of them yet", history: log.filter((event) => !missed.includes(event)) },
+      ])("when the history read returns $shown", ({ history }) => {
+        /** @scenario "Rebuilding for several missed events ends as rebuilding for each in turn" */
+        it("ends with the state and applied set of one rebuild per event", async () => {
+          const once = foldOver({ history: () => history, isPaged });
+          await executor.execute(once.fold, log[0]!, context);
+          await executor.rebuildBatch(once.fold, missed, context);
+
+          let landed = history;
+          const inTurn = foldOver({ history: () => landed, isPaged });
+          await executor.execute(inTurn.fold, log[0]!, context);
+          for (const event of missed) {
+            await executor.rebuild(inTurn.fold, event, context);
+            // The log shows an event by the time the next one is rebuilt.
+            landed = log.filter((e) => landed.includes(e) || e === event);
+          }
+
+          expect(once.current()?.state.count).toBe(log.length);
+          expect(once.current()?.state.seen.toSorted()).toEqual(
+            inTurn.current()?.state.seen.toSorted(),
+          );
+          expect(once.current()?.applied.toSorted()).toEqual(inTurn.current()?.applied.toSorted());
+        });
+      });
+
+      /** @scenario "A missed event cannot hide a history that lags behind the fold's state" */
+      it("refuses a history behind the stored state, though a later missed event passes it", async () => {
+        const [before, folded, after] = [log[1]!, log[3]!, log[5]!];
+        const { fold, current } = foldOver({ history: () => [], isPaged });
+        // A store that keeps no applied set leaves only the occurred-at frontier to go by.
+        const readApplied = fold.store.getWithApplied!;
+        fold.store.getWithApplied = async (...args) => ({
+          ...(await readApplied(...args)),
+          appliedEventIds: [],
+        });
+        const strict = new FoldProjectionExecutor({ refoldHistoryRetryDelaysMs: [] });
+        await strict.execute(fold, folded, context);
+
+        await expect(strict.rebuildBatch(fold, [after, before], context)).rejects.toThrow(
+          "read an incomplete history; retrying",
+        );
+        expect(current()?.state.seen).toEqual([folded.id]);
+      });
+    });
+  });
+
   describe("given the fold's queued lanes", () => {
     /** @scenario "The rebuild job runs in the aggregate's own ordered lane" */
     it("routes the rebuild job to the same group as the aggregate's live fold jobs", () => {
@@ -346,6 +415,39 @@ describe("rebuilding a fold's aggregate for a missed hand-off", () => {
 
       expect(rebuild?.groupKey).toBe(`${tenantId}/fold/counter/${aggregateType}:${aggregateId}`);
       expect(rebuild?.groupKey).toBe(live?.groupKey);
+    });
+
+    /** @scenario "A fold that takes one event at a time rebuilds one missed event at a time" */
+    it("coalesces rebuild jobs up to the lane's own cap, and never for a lane that opted out", () => {
+      const globalJobRegistry = new Map<string, JobRegistryEntry>();
+      const manager = new QueueManager({
+        parseEvent: parseTestEvent,
+        aggregateType,
+        pipelineName: "test-pipeline",
+        globalQueue: {
+          send: vi.fn(),
+          sendBatch: vi.fn(),
+          close: vi.fn(),
+          waitUntilReady: vi.fn(),
+        },
+        globalJobRegistry,
+      });
+      manager.initializeProjectionQueues({
+        projections: {
+          counter: { name: "counter", coalesceMaxBatch: 50 },
+          oneByOne: { name: "oneByOne", coalesceMaxBatch: 1 },
+        },
+        onEvent: vi.fn(),
+        onRebuild: vi.fn(),
+        onRebuildBatch: vi.fn(),
+      });
+      const entryOf = (name: string) =>
+        globalJobRegistry.get(`test-pipeline:projectionRebuild:${name}`);
+
+      expect(entryOf("counter")?.route(at(1_000)).coalesceMaxBatch).toBe(50);
+      expect(entryOf("counter")?.readBatch).toBeDefined();
+      expect(entryOf("oneByOne")?.route(at(1_000)).coalesceMaxBatch).toBe(1);
+      expect(entryOf("oneByOne")?.readBatch).toBeUndefined();
     });
   });
 });

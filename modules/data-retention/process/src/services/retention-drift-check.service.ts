@@ -94,7 +94,7 @@ export class RetentionDriftCheckService {
               organizationId,
               projectId,
               category,
-              error: error instanceof Error ? error.message : String(error),
+              error,
             },
             "Retention drift check could not read a project's stored rows",
           );
@@ -122,7 +122,7 @@ export class RetentionDriftCheckService {
       teamOfProject = new Map(directory.projects.map((project) => [project.id, project.teamId]));
     } catch (error) {
       this.logger.warn(
-        { organizationId, error: error instanceof Error ? error.message : String(error) },
+        { organizationId, error },
         "Retention drift check could not read the apply status; every drift reads as unexpected",
       );
       return () => false;

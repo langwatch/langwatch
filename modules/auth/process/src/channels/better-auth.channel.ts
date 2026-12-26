@@ -92,4 +92,7 @@ export abstract class BetterAuthAnnouncements {
 
   /** Nurturing, once per session a member of some organization mints. Ids only. */
   abstract sessionNurturing(input: { userId: string }): void;
+
+  /** Nurturing, each time Better Auth renews a member's session on use (`updateAge`). Ids only. */
+  abstract sessionRenewalNurturing(input: { userId: string }): void;
 }

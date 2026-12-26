@@ -69,7 +69,7 @@ function warnResolutionFailure({
         spanId: span.spanId,
         traceId: span.traceId,
         attrKey,
-        error: (error as Error).message,
+        error,
       },
       "event_log row not found for eventref — keeping preview value",
     );
@@ -80,7 +80,7 @@ function warnResolutionFailure({
         spanId: span.spanId,
         traceId: span.traceId,
         attrKey,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       },
       "Failed to resolve eventref from event_log — keeping preview value",
     );

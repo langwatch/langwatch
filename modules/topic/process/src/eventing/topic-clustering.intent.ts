@@ -8,6 +8,8 @@ import {
   CLUSTERING_ERROR_CODES,
   ClusteringError,
   type ClassifiedClusteringError,
+  TOPIC_CLUSTERING_RUN_MODE,
+  TOPIC_CLUSTERING_SKIP_REASON,
   topicClusteringRequestedEventDataSchema,
   topicClusteringRunCompletedEventDataSchema,
   topicClusteringRunFailedEventDataSchema,
@@ -320,6 +322,8 @@ export interface TopicClusteringDispatchDeps {
   metrics: TopicClusteringMetrics;
   maxAttempts?: number;
   clock?: () => number;
+  /** A project whose organisation nobody stands in runs no page; its run ends skipped (ADR-209). */
+  mayRunScheduledWork: (input: { projectId: string }) => Promise<boolean>;
   /** A project whose topics come from its topic evaluation runs no page and records nothing. */
   readsFromEvaluation?: (input: { projectId: string }) => Promise<boolean>;
 }
@@ -353,7 +357,7 @@ async function announceRunStarted(params: {
     });
   } catch (error) {
     logger.warn(
-      { projectId, runId, page, attempt, error: errorText(error) },
+      { projectId, runId, page, attempt, error },
       "Could not record clustering run start; running the page anyway (the run shows as in progress only once a page completes)",
     );
   }
@@ -370,8 +374,7 @@ async function recordClusteringFailure(params: {
   classified: ClassifiedClusteringError;
 }): Promise<void> {
   const { projectId, runId, page, attempt } = params.context;
-  const errorMessage = errorText(params.error);
-  const { classified } = params;
+  const { classified, error } = params;
   // A user-actionable failure is the customer's to fix, not an incident of
   // ours — it logs at warn, while an internal failure stays at error.
   logger[classified.isUserActionable ? "warn" : "error"](
@@ -380,7 +383,7 @@ async function recordClusteringFailure(params: {
       runId,
       page,
       attempt,
-      error: errorMessage,
+      error,
       errorCode: classified.code,
     },
     classified.isUserActionable
@@ -393,7 +396,7 @@ async function recordClusteringFailure(params: {
       occurredAt: params.occurredAt,
       runId,
       page,
-      error: errorMessage,
+      error: errorText(error),
       errorCode: classified.code,
       isUserActionable: classified.isUserActionable,
     });
@@ -404,9 +407,9 @@ async function recordClusteringFailure(params: {
         runId,
         page,
         attempt,
-        error: errorMessage,
+        error,
         errorCode: classified.code,
-        recordError: errorText(recordError),
+        recordError,
       },
       "Clustering page failed on final attempt AND recording run_failed failed; the run stalls until the next daily wake abandons it and starts fresh",
     );
@@ -438,7 +441,7 @@ async function recordClusteringSuccess(params: {
     });
   } catch (error) {
     logger.error(
-      { projectId, runId, page, attempt, error: errorText(error), outcome },
+      { projectId, runId, page, attempt, error, outcome },
       "Clustering page succeeded but recording its outcome failed; NOT re-running the page. The run stalls until the next daily wake abandons it and starts fresh",
     );
   }
@@ -463,6 +466,55 @@ function clusteringPageOf({
   };
 }
 
+/**
+ * Whether the page ended on its organisation's standing (ADR-209). A suspended one ends the run
+ * as skipped; an unreadable standing retries, and its last attempt fails the run. Either frees
+ * the run's slot.
+ */
+async function endedByStanding({
+  deps,
+  context,
+  lastAttempt,
+  at,
+}: {
+  deps: TopicClusteringDispatchDeps;
+  context: PageContext;
+  lastAttempt: boolean;
+  at: number;
+}): Promise<boolean> {
+  const commands = deps.commands;
+  let mayRun: boolean;
+  try {
+    mayRun = await deps.mayRunScheduledWork({ projectId: context.projectId });
+  } catch (error) {
+    if (!lastAttempt) throw error;
+    deps.metrics.incrementPageTotal({ outcome: "failed_final" });
+    await recordClusteringFailure({
+      commands,
+      context,
+      occurredAt: at,
+      error,
+      classified: deps.classifyError(error),
+    });
+    return true;
+  }
+  if (mayRun) return false;
+  logger.info(context, "Skipped a clustering page: nobody in the project's organisation stands");
+  // Thrown on, so the outbox retries: no page ran, and a run left open would hold its slot.
+  await commands.recordClusteringRunCompleted({
+    tenantId: context.projectId,
+    occurredAt: at,
+    runId: context.runId,
+    page: context.page,
+    mode: TOPIC_CLUSTERING_RUN_MODE.INCREMENTAL,
+    tracesProcessed: 0,
+    topicsCount: 0,
+    subtopicsCount: 0,
+    skippedReason: TOPIC_CLUSTERING_SKIP_REASON.ORGANIZATION_SUSPENDED,
+  });
+  return true;
+}
+
 // The `run` intent executor (ADR-051 §4): one clustering page per dispatch.
 // At-least-once + idempotent; outcome commands carry deterministic idempotency keys.
 export function createTopicClusteringRunHandler(
@@ -479,6 +531,17 @@ export function createTopicClusteringRunHandler(
       page: payload.page,
       attempt: intentContext.attempt,
     };
+
+    if (
+      await endedByStanding({
+        deps,
+        context,
+        lastAttempt: intentContext.attempt >= maxAttempts,
+        at: clock(),
+      })
+    ) {
+      return;
+    }
 
     if (await deps.readsFromEvaluation?.({ projectId: context.projectId })) {
       logger.info(
@@ -517,10 +580,7 @@ export function createTopicClusteringRunHandler(
       // only the final attempt records the durable, visible failure.
       if (intentContext.attempt < maxAttempts) {
         deps.metrics.incrementPageTotal({ outcome: "failed_retryable" });
-        logger.warn(
-          { ...context, error: errorText(error) },
-          "Clustering page failed; outbox will retry",
-        );
+        logger.warn({ ...context, error }, "Clustering page failed; outbox will retry");
         throw error;
       }
       // The alertable outcome (ADR-054): retries exhausted, run_failed

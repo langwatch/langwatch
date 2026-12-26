@@ -1,6 +1,7 @@
 import type { StoredProjection, StoredProjectionRead } from "@langwatch/eventing";
 
 import {
+  type FinishedTraceErasure,
   type TraceErasureRequestRecord,
   TraceErasureRequestRepository,
 } from "../../features/removal/repositories/trace-erasure-request.repository.ts";
@@ -55,6 +56,16 @@ export class MemoryTraceErasureRequestRepository extends TraceErasureRequestRepo
     const projection = this.#rows.get(requestId);
     if (!projection || projection.state.organizationId !== organizationId) return null;
     return recordOf(projection);
+  }
+
+  async findFinished({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<FinishedTraceErasure[]> {
+    return [...this.#rows.values()]
+      .map((projection) => projection.state)
+      .filter((state) => state.organizationId === organizationId && state.status === "done");
   }
 }
 

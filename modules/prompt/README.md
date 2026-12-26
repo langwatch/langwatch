@@ -11,7 +11,7 @@ Prompts: versioned prompt configurations, their tags and handles, syncing from t
 | Classification | core (`modules/catalogue.json`)                                                                    |
 | Subjects       | prompt, prompt-tag, prompt-version                                                                 |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)        |
-| Api token      | `PromptApi` = `moduleApi<PromptApi>()("prompt")`, `contract/src/prompt.api.ts:248` (52 operations) |
+| Api token      | `PromptApi` = `moduleApi<PromptApi>()("prompt")`, `contract/src/prompt.api.ts:257` (53 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                         |
 
 ## What prompt owns
@@ -19,7 +19,7 @@ Prompts: versioned prompt configurations, their tags and handles, syncing from t
 | Kind                           | Name                                                                                       | Declared at                                                              |
 | ------------------------------ | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
 | Postgres, accessed not claimed | `LlmPromptConfig`, `LlmPromptConfigVersion`, `Project`, `PromptTag`, `PromptTagAssignment` | `process/src/repositories/prisma/prisma.prompt-version.repository.ts:32` |
-| Stores required                | prisma, rateLimiter                                                                        | `process/src/repositories/prisma/prisma.prompt.repositories.ts:22`       |
+| Stores required                | prisma, rateLimiter                                                                        | `process/src/repositories/prisma/prisma.prompt.repositories.ts:23`       |
 | Config                         | `publicBaseUrl` (BASE_HOST)                                                                | `contract/src/prompt.config.ts:5`                                        |
 
 Anything else prompt needs belongs to another module and is reached through its `*Api`.

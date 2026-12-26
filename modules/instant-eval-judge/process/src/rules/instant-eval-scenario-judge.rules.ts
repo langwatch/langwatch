@@ -12,6 +12,11 @@ import type {
 } from "@langwatch/instant-eval-judge-contract";
 import { z } from "zod";
 
+import {
+  INSTANT_EVAL_LLM_SURENESS,
+  instantEvalScenarioStatedPercentsOf,
+} from "./instant-eval-llm-sureness.rules.ts";
+
 /** A criterion longer than this is cut in its question; the whole call still carries it whole. */
 const MAX_CRITERION_CHARACTERS = 4_000;
 
@@ -83,9 +88,18 @@ const verdictCallSchema = z.object({
   reasoning: z.string().optional(),
 });
 
-/** What a judge's own verdict call said, per criterion key; an unreadable entry is left out. */
+/** Read apart from the criteria, so an unreadable number never drops an answer. */
+const statedPercentsSchema = z.looseObject({
+  [INSTANT_EVAL_LLM_SURENESS.field]: z.preprocess(criteriaObjectOf, z.unknown()),
+});
+
+/**
+ * What a judge's own verdict call said, per criterion key; an unreadable entry is left out.
+ * `statedPercents` is how sure it said it is of each, 0 to 100, for the router alone.
+ */
 export type InstantEvalScenarioVerdictReading = Readonly<{
   criteria: ReadonlyMap<string, "true" | "false" | "inconclusive">;
+  statedPercents: ReadonlyMap<string, number>;
   reasoning?: string;
 }>;
 
@@ -100,10 +114,14 @@ export function findInstantEvalScenarioVerdictReading(
     if (answer.success) criteria.set(key, answer.data);
   }
   const { reasoning } = parsed.data;
-  return { criteria, ...(reasoning ? { reasoning } : {}) };
+  const stated = statedPercentsSchema.safeParse(input);
+  const statedPercents = instantEvalScenarioStatedPercentsOf(
+    stated.data?.[INSTANT_EVAL_LLM_SURENESS.field],
+  );
+  return { criteria, statedPercents, ...(reasoning ? { reasoning } : {}) };
 }
 
-/** A whole-call answer as the verdict a routed leg supplies: sure, or read and left unsettled. */
+/** A whole-call answer as the verdict a routed leg supplies: one or zero, or left unsettled. */
 export function instantEvalScenarioLlmVerdictOf({
   questionId,
   answer,

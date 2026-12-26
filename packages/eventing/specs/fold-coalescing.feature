@@ -130,6 +130,15 @@ Feature: Group-coalesced fold projections
     Then each event is processed individually
     And the batch handler is never called
 
+  # A fold's live jobs and its rebuild jobs share one group and one job name. A batch holding both
+  # has no one handler, so each of its jobs would run alone.
+  @integration @coalescing @queue
+  Scenario: Jobs of different types in one group never share a batch
+    Given a group holding jobs of two types under one job name
+    When the group is processed
+    Then every batch handed to the handler holds jobs of one type
+    And every job is processed exactly once
+
   @integration @coalescing @queue
   Scenario: A failed coalesced batch re-stages its drained siblings
     Given a group whose first batch attempt fails

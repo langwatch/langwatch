@@ -10,6 +10,7 @@ import {
   instantEvalTokenCountSchema,
   toClassifierQuestions,
   type InstantEvalDecisionWire,
+  type InstantEvalMediaPart,
   type InstantEvalQuestion,
   type InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
@@ -22,14 +23,18 @@ export function decisionRequestBodyOf({
   providerModel,
   text,
   questions,
+  media = [],
 }: {
   wire: InstantEvalDecisionWire;
   providerModel: string;
   text: string;
   questions: readonly InstantEvalQuestion[];
+  /** Images and audio beside the text; only Gemini's wire carries them. */
+  media?: readonly InstantEvalMediaPart[] | undefined;
 }): Record<string, unknown> {
   if (wire === "gemini_decisions") {
-    return { model: providerModel, input: text, questions: toGeminiDecisionQuestions(questions) };
+    const input = media.length === 0 ? text : [...media.map(toGeminiPart), { type: "text", text }];
+    return { model: providerModel, input, questions: toGeminiDecisionQuestions(questions) };
   }
   if (wire !== "openai_decisions") {
     return { model: providerModel, state: text, questions: toClassifierQuestions(questions) };
@@ -39,6 +44,11 @@ export function decisionRequestBodyOf({
     input: text,
     questions: questions.map(toOpenAiDecisionQuestion),
   };
+}
+
+function toGeminiPart(part: InstantEvalMediaPart): Record<string, unknown> {
+  if (part.type === "text") return { type: "text", text: part.text };
+  return { type: part.type, data: part.data, mime_type: part.mediaType };
 }
 
 /** The Jev questions, with a yes or no question's sides under Gemini's description keys. */

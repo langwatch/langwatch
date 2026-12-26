@@ -157,7 +157,8 @@ describe("the private tenant listing", () => {
       });
       const listing = privateTenantListing({
         prisma: rows,
-        organizationIds: ["org-private"],
+        canBePrivate: true,
+        organizationIds: () => ["org-private"],
         pageSize: 2,
       });
 
@@ -172,7 +173,9 @@ describe("the private tenant listing", () => {
     it("offers no listing and never asks Postgres", () => {
       const { afters, rows } = projectRowsOver({ "project-a": "org-shared" });
 
-      expect(privateTenantListing({ prisma: rows, organizationIds: [] })).toBeUndefined();
+      expect(
+        privateTenantListing({ prisma: rows, canBePrivate: false, organizationIds: () => [] }),
+      ).toBeUndefined();
       expect(afters).toEqual([]);
     });
   });

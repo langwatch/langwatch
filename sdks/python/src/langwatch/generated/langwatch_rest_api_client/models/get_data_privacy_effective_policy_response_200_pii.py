@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
@@ -12,6 +12,12 @@ from ..models.get_data_privacy_effective_policy_response_200_pii_skip_categories
     GetDataPrivacyEffectivePolicyResponse200PiiSkipCategoriesItem,
 )
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.get_data_privacy_effective_policy_response_200_pii_read_around import (
+        GetDataPrivacyEffectivePolicyResponse200PiiReadAround,
+    )
+
 
 T = TypeVar("T", bound="GetDataPrivacyEffectivePolicyResponse200Pii")
 
@@ -25,6 +31,7 @@ class GetDataPrivacyEffectivePolicyResponse200Pii:
         except_patterns (list[str]):
         fields (list[str] | Unset):
         skip_categories (list[GetDataPrivacyEffectivePolicyResponse200PiiSkipCategoriesItem] | Unset):
+        read_around (GetDataPrivacyEffectivePolicyResponse200PiiReadAround | Unset):
     """
 
     level: GetDataPrivacyEffectivePolicyResponse200PiiLevel
@@ -32,6 +39,7 @@ class GetDataPrivacyEffectivePolicyResponse200Pii:
     except_patterns: list[str]
     fields: list[str] | Unset = UNSET
     skip_categories: list[GetDataPrivacyEffectivePolicyResponse200PiiSkipCategoriesItem] | Unset = UNSET
+    read_around: GetDataPrivacyEffectivePolicyResponse200PiiReadAround | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         level = self.level.value
@@ -51,6 +59,10 @@ class GetDataPrivacyEffectivePolicyResponse200Pii:
                 skip_categories_item = skip_categories_item_data.value
                 skip_categories.append(skip_categories_item)
 
+        read_around: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.read_around, Unset):
+            read_around = self.read_around.to_dict()
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -64,11 +76,17 @@ class GetDataPrivacyEffectivePolicyResponse200Pii:
             field_dict["fields"] = fields
         if skip_categories is not UNSET:
             field_dict["skipCategories"] = skip_categories
+        if read_around is not UNSET:
+            field_dict["readAround"] = read_around
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.get_data_privacy_effective_policy_response_200_pii_read_around import (
+            GetDataPrivacyEffectivePolicyResponse200PiiReadAround,
+        )
+
         d = dict(src_dict)
         level = GetDataPrivacyEffectivePolicyResponse200PiiLevel(d.pop("level"))
 
@@ -89,12 +107,20 @@ class GetDataPrivacyEffectivePolicyResponse200Pii:
 
                 skip_categories.append(skip_categories_item)
 
+        _read_around = d.pop("readAround", UNSET)
+        read_around: GetDataPrivacyEffectivePolicyResponse200PiiReadAround | Unset
+        if isinstance(_read_around, Unset):
+            read_around = UNSET
+        else:
+            read_around = GetDataPrivacyEffectivePolicyResponse200PiiReadAround.from_dict(_read_around)
+
         get_data_privacy_effective_policy_response_200_pii = cls(
             level=level,
             entities=entities,
             except_patterns=except_patterns,
             fields=fields,
             skip_categories=skip_categories,
+            read_around=read_around,
         )
 
         return get_data_privacy_effective_policy_response_200_pii

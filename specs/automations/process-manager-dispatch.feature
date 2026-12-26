@@ -46,6 +46,8 @@ Feature: Automation dispatch on the process-manager substrate
     When the settled match is re-checked at dispatch
     Then the evaluation read returns the latest version of each run on the trace
     And the automation is confirmed when the verdict matches and dropped when it does not
+    And the result of a confirmed automation is stored, and none of a dropped one
+    And an automation waiting for a passed evaluation fires when a failed one is reported again as passed
 
   Scenario: Replays never cause automation reactions
     Given committed trace, evaluation, and automation events

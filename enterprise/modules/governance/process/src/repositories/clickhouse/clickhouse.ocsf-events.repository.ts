@@ -248,14 +248,13 @@ export class ClickHouseOcsfEventsRepository
         });
       }
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : String(error);
       logger.error(
         {
           tenantId,
           rowCount: rows.length,
           firstEventId: rows[0]!.eventId,
           firstTraceId: rows[0]!.traceId,
-          error: errorMessage,
+          error,
         },
         "Failed to insert governance_ocsf_events rows",
       );

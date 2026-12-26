@@ -41,7 +41,7 @@ export async function runTask({ catalogue, argv, close, logger }: RunTaskInput):
       if (error instanceof HandledError) {
         logger.error(
           { task: name, code: error.code, availableNames: catalogue.names() },
-          error.message,
+          "No task has this name: pass one of the available task names",
         );
         return 1;
       }

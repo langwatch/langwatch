@@ -166,6 +166,7 @@ export function mountableModelProviderApp(options: {
     repositories,
     dependencies: {
       permissions: createApiFixture<AuthzApi>({
+        passesOwnerOnlyRule: async () => true,
         getDecision: async ({ permission, scope }) => ({
           permitted: permits(permission, scope),
           organizationRole: null,
@@ -207,6 +208,7 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
   return {
     estimateCost: (...args) => app.estimateCost(...args),
     countUsage: (...args) => app.countUsage(...args),
+    countDefaultsByModel: (...args) => app.countDefaultsByModel(...args),
     findOpsFactsForOrganization: (...args) => app.findOpsFactsForOrganization(...args),
     countEnabledInScopes: (...args) => app.countEnabledInScopes(...args),
     countInOrganization: (...args) => app.countInOrganization(...args),
@@ -226,6 +228,7 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
     prepareExecution: (...args) => app.prepareExecution(...args),
     prepareLangevalsExecution: (...args) => app.prepareLangevalsExecution(...args),
     prepareEvaluatorModelEnv: (...args) => app.prepareEvaluatorModelEnv(...args),
+    assertEvaluatorModelEnabled: (...args) => app.assertEvaluatorModelEnabled(...args),
     generateStructured: (...args) => app.generateStructured(...args),
     generateText: (...args) => app.generateText(...args),
     judgeStructured: (input) => app.judgeStructured(input),
@@ -233,6 +236,7 @@ function forwarded(app: ModelProviderModule): ModelProviderApi {
     runPlaygroundCompletion: (...args) => app.runPlaygroundCompletion(...args),
     upsert: (...args) => app.upsert(...args),
     upsertUnattributed: (...args) => app.upsertUnattributed(...args),
+    createUnattributed: (...args) => app.createUnattributed(...args),
     delete: (...args) => app.delete(...args),
     validateApiKey: (...args) => app.validateApiKey(...args),
     validateStoredKey: (...args) => app.validateStoredKey(...args),

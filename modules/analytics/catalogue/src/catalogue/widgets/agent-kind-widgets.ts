@@ -384,8 +384,8 @@ const perKLabel = (value) => (known(value) ? value.toFixed(1) : GAP);`,
   }));
   const series = [{ key: "dropped", label: "Dropped calls", colour: C.red }];
   if (checked) series.push({ key: "repeating", label: "Agent repeated itself", colour: C.orange });
-  const repeatsRose = checked && num(latest(points, "repeating")) >
-    num(earliest(points, "repeating")) * 1.25;
+  const repeatsRose = checked && comparable(points, "repeating") &&
+    latest(points, "repeating") > earliest(points, "repeating") * 1.25;
   signalProblem(change > 0.25 || repeatsRose);
   return (
     <Panel>

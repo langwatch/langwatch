@@ -56,6 +56,11 @@ export interface EventSubscriberOptions<E extends Event = Event> {
   /** Compile-time off switch. */
   disabled?: boolean;
   delay?: number;
+  /**
+   * The instant `delay` counts from, by default the event's `occurredAt`. A lane on an event dated
+   * in the past (ADR-087) names `createdAt`, or its delay is over before the event is written.
+   */
+  scoreFn?: (event: E) => number;
   deduplication?: DeduplicationStrategy<E>;
   groupKeyFn?: (event: E) => string;
   /**
@@ -133,7 +138,7 @@ interface PeerSubscriberDeclaration<Data extends ParsingSchema> {
    */
   options?: Pick<
     EventSubscriberOptions,
-    "delay" | "deduplication" | "groupKeyFn" | "coalesceMaxBatch" | "onExhausted"
+    "delay" | "scoreFn" | "deduplication" | "groupKeyFn" | "coalesceMaxBatch" | "onExhausted"
   > & {
     enqueue?: PeerSubscriberEnqueueOptions<Data>;
   };

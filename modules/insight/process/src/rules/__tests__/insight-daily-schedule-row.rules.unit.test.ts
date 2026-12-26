@@ -30,6 +30,7 @@ function settledRow(): InsightDailyScheduleState {
     hour: 9,
     timezone: "Europe/Amsterdam",
     maxInsights: 3,
+    instructions: null,
     lastRunId: "run-1",
     lastRunAt: SETTLED_AT,
     lastRunOutcome: "filed",
@@ -37,6 +38,7 @@ function settledRow(): InsightDailyScheduleState {
     lastRunFiled: 1,
     lastRunRenewed: 0,
     lastRunConversationId: "conversation-1",
+    conversationId: "conversation-1",
     consecutiveSkips: 0,
     skipStreakSlot: null,
   };

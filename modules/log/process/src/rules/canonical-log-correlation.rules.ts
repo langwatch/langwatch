@@ -17,7 +17,7 @@ export function normalizeId(value: unknown): string {
   return typeof normalized === "string" ? normalized.toLowerCase() : "";
 }
 
-function validTraceId(value: string): boolean {
+export function validTraceId(value: string): boolean {
   return /^[a-f0-9]{32}$/.test(value) && !/^0+$/.test(value);
 }
 

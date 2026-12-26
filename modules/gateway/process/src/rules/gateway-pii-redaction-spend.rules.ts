@@ -30,6 +30,7 @@ export function gatewayPricedSpendOfPiiRedaction({
     inputTokens: 0,
     inputChars: fact.characters,
     costNanoUsd: fact.priceNanoUsd,
+    ...(fact.onlineEvaluation ? { onlineEvaluation: fact.onlineEvaluation } : {}),
     metadata: JSON.stringify({
       pii_redaction: {
         cost_usd: fact.costNanoUsd / NANO_USD_PER_USD,

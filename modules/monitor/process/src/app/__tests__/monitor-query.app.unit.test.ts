@@ -584,6 +584,66 @@ describe("the online evaluation query on a monitor", () => {
       ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
     });
 
+    /** @scenario "An evaluation leaving the query engine is checked for the judge it names" */
+    it("saves the judge's query while the evaluator still runs the query engine", async () => {
+      const { app } = harness();
+      const onQuery = { ...deterministic, evaluatorId: QUERY_EVALUATOR };
+      const saved = await app.create({ ...onQuery, query: COSTLY_STAR });
+      const judged = {
+        ...onQuery,
+        id: saved.id,
+        mappings: {},
+        checkType: "langevals/llm_boolean",
+        query: COSTLY_NO_ID,
+      };
+
+      await expect(app.update(judged)).resolves.toMatchObject({ query: COSTLY_NO_ID });
+      await expect(app.update(judged)).resolves.toMatchObject({ query: COSTLY_NO_ID });
+    });
+
+    /** @scenario "A patch is checked for the evaluator its monitor runs, whatever it repeats" */
+    it("refuses a patch repeating the evaluator or a check type the evaluator does not run", async () => {
+      const { app } = harness();
+      const judged = {
+        ...deterministic,
+        checkType: "langevals/llm_boolean",
+        evaluatorId: QUERY_EVALUATOR,
+      };
+      const saved = await app.create({ ...judged, query: COSTLY_STAR });
+      const patches = [
+        { query: COSTLY_NO_ID },
+        { query: COSTLY_NO_ID, evaluatorId: QUERY_EVALUATOR },
+        { query: COSTLY_NO_ID, evaluatorId: QUERY_EVALUATOR, checkType: judged.checkType },
+        { query: COSTLY_NO_ID, evaluatorId: QUERY_EVALUATOR, checkType: "langevals/llm_score" },
+      ];
+
+      for (const changes of patches) {
+        await expect(
+          refusalOf(app.patch({ id: saved.id, projectId: created.projectId, changes })),
+        ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+      }
+    });
+
+    /** @scenario "An evaluation leaving the query engine is checked for the judge it names" */
+    it("checks the version a new label names, whatever judge the write names", async () => {
+      const { app } = harness();
+      const onQuery = { ...deterministic, evaluatorId: QUERY_EVALUATOR };
+      const saved = await app.create({ ...onQuery, query: COSTLY_STAR });
+
+      await expect(
+        refusalOf(
+          app.update({
+            ...onQuery,
+            id: saved.id,
+            mappings: {},
+            checkType: "langevals/llm_boolean",
+            evaluatorLabel: "production",
+            query: COSTLY_NO_ID,
+          }),
+        ),
+      ).resolves.toMatchObject({ issues: ["query_trace_id_missing"] });
+    });
+
     /** @scenario "A deterministic query may output TraceId through an alias or a star" */
     it("saves a query outputting TraceId through an alias or a star", async () => {
       const { app } = harness();
@@ -902,6 +962,26 @@ describe("the online evaluation query on a monitor", () => {
 
       const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
       expect(stored).toMatchObject({ dailyCapUsd: 2, cappedUntil: null });
+    });
+
+    /** @scenario "Changing what judges clears the capped mark" */
+    it.each([
+      ["clears the mark for another check", { checkType: "langevals/exact_match" }, null],
+      ["keeps the mark for a rename", { name: "Renamed" }, new Date("2026-12-14T00:00:00Z")],
+    ])("%s", async (_title, change, cappedUntil) => {
+      const { app, repository } = harness();
+      const monitor = await app.create({ ...created, dailyCapUsd: 1 });
+      await repository.markCapped({
+        id: monitor.id,
+        projectId: "project-1",
+        revision: fromDate(monitor.updatedAt),
+        until: Temporal.Instant.from("2026-12-14T00:00:00Z"),
+      });
+
+      await app.patch({ id: monitor.id, projectId: "project-1", changes: change });
+
+      const stored = await repository.findById({ id: monitor.id, projectId: "project-1" });
+      expect(stored?.cappedUntil).toEqual(cappedUntil);
     });
   });
 

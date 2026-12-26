@@ -43,3 +43,9 @@ Feature: Code typed into a form reads like code
   Scenario: An invalid field is marked
     Given a code field marked invalid
     Then the field is announced as invalid
+
+  @integration
+  Scenario: Selected text stays readable
+    Given a code field with text in it
+    When I select part of the text
+    Then the selection is drawn see-through, so the selected text still shows under it

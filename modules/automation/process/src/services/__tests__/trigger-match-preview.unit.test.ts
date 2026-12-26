@@ -1,0 +1,232 @@
+/**
+ * @vitest-environment node
+ * The recent traces an unsaved trigger query matched: run once as the member, ids only.
+ * @see specs/trigger-match-preview.feature
+ */
+import type {
+  AnalyticsApi,
+  LangWatchQLPassInput,
+  LangWatchQLQueryResult,
+  LangWatchQLRunCaller,
+} from "@langwatch/analytics-contract";
+import {
+  TRIGGER_EVALUATION_ORIGIN_GUARD,
+  type TriggerMatchPlan,
+  type TriggerQueryDescription,
+} from "@langwatch/automation-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it, vi } from "vitest";
+
+import { contentRestriction } from "../../__tests__/fixtures/content-restriction.fixture.ts";
+import { microbatchPlan } from "../../__tests__/testing.ts";
+import { TriggerMatchPreviewService } from "../trigger-match-preview.service.ts";
+import {
+  BROKEN_QUERY,
+  followUpRig,
+  PROJECT,
+  rowsQuery,
+  valueQuery,
+} from "./fixtures/follow-up-actions.fixture.ts";
+
+const NOW = Date.UTC(2026, 11, 24, 12);
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const TRACES_QUERY = "SELECT TraceId FROM traces WHERE TotalCost > 1";
+const MEMBER: LangWatchQLRunCaller = {
+  project: { id: PROJECT, lwqlKey: "key" },
+  protections: { catalogue: { permissions: [] }, canSeeCapturedOutput: false },
+};
+
+function resultOf(rows: Record<string, unknown>[]): LangWatchQLQueryResult {
+  return {
+    columns: [],
+    rows,
+    statistics: { elapsedMs: 1, rowsRead: 0, bytesRead: 0, rowsReturned: rows.length },
+    diagnostics: [],
+    followsTimeWindow: false,
+    followsGranularity: false,
+  };
+}
+
+type Describe = (input: { query: string }) => Promise<TriggerQueryDescription>;
+
+/** A preview over the matched ids, keeping what it asked analytics. */
+function rig({
+  rows,
+  describe: describeQuery,
+  run,
+  deadlineMs,
+  restricted = false,
+}: {
+  rows?: string[];
+  describe?: Describe;
+  run?: AnalyticsApi["executeLangWatchQLPass"];
+  deadlineMs?: number;
+  /** Whether the project's content setting hides captured text. */
+  restricted?: boolean;
+} = {}) {
+  const passes: LangWatchQLPassInput[] = [];
+  const calls: string[] = [];
+  const analytics = createApiFixture<AnalyticsApi>({
+    resolveRunCaller: async ({ userId }) => {
+      calls.push(`caller:${userId}`);
+      return MEMBER;
+    },
+    assertLangWatchQLWithinBounds: async () => void calls.push("bounds"),
+    executeLangWatchQLPass: async (input) => {
+      calls.push("pass");
+      passes.push(input);
+      if (run) return run(input);
+      return resultOf((rows ?? []).map((TraceId) => ({ TraceId })));
+    },
+  });
+  const service = TriggerMatchPreviewService.create({
+    queries: {
+      describe: describeQuery ?? followUpRig().queries.describe.bind(followUpRig().queries),
+    },
+    analytics,
+    traces: { hideRestrictedContent: contentRestriction({ restricted }) },
+    now: () => NOW,
+    ...(deadlineMs === undefined ? {} : { deadlineMs }),
+  });
+  const preview = (query: string) =>
+    service.preview({ projectId: PROJECT, query, userId: "user-1" });
+  return { preview, passes, calls };
+}
+
+/** A description of a rows statement on traces, as the planner answers it. */
+function describedAs({
+  plan = {},
+  selections = [{ text: "TraceId", alias: null }],
+}: {
+  plan?: Partial<TriggerMatchPlan>;
+  selections?: { text: string; alias: string | null }[];
+} = {}): Describe {
+  return async () => ({
+    valid: true,
+    plan: { ...microbatchPlan(), ...plan },
+    selections,
+  });
+}
+
+describe("TriggerMatchPreviewService", () => {
+  describe("given a query on traces that matches more than the preview lists", () => {
+    /** @scenario "A query on traces previews at most 5 matched traces" */
+    it("answers five ids, says there are more and runs as the member over a week", async () => {
+      const describeQuery = vi.fn(describedAs());
+      const { preview, passes, calls } = rig({
+        describe: describeQuery,
+        rows: ["t1", "t2", "t3", "t4", "t5", "t6"],
+      });
+
+      expect(await preview(TRACES_QUERY)).toEqual({
+        status: "ready",
+        window: { from: NOW - WEEK_MS, to: NOW },
+        traceIds: ["t1", "t2", "t3", "t4", "t5"],
+        hasMore: true,
+        hidesText: false,
+      });
+      expect(describeQuery).toHaveBeenCalledWith(
+        expect.objectContaining({ saver: { userId: "user-1" } }),
+      );
+      expect(calls).toEqual(["caller:user-1", "bounds", "pass"]);
+      expect(passes[0]).toMatchObject({
+        ...MEMBER,
+        sql: "SELECT TraceId\n, OccurredAt AS lwql_row_time\nFROM traces WHERE TotalCost > 1",
+        isInstantEvalsEnabled: false,
+        pass: { kind: "newest", limit: 6 },
+        window: { fromMs: NOW - WEEK_MS },
+      });
+    });
+  });
+
+  describe("given a query on evaluations", () => {
+    /** @scenario "A query on evaluations previews the traces its results are on" */
+    it("asks for each trace once, by its newest result, and leaves offline results out", async () => {
+      const { preview, passes } = rig({ rows: ["t3", "t1"] });
+
+      expect(await preview(rowsQuery("mon-1"))).toMatchObject({
+        traceIds: ["t3", "t1"],
+        hasMore: false,
+      });
+      expect(passes).toHaveLength(1);
+      expect(passes[0]?.pass).toEqual({ kind: "newest", limit: 6 });
+      expect(passes[0]?.sql).toContain(`WHERE ${TRIGGER_EVALUATION_ORIGIN_GUARD} AND (`);
+      expect(passes[0]?.sql).toContain("ScheduledAt AS lwql_row_time");
+    });
+
+    it("reads every online result when the query has no condition", async () => {
+      const { preview, passes } = rig({
+        describe: describedAs({ plan: { subject: "evaluations", conditions: [] } }),
+        rows: ["t1"],
+      });
+
+      expect(await preview("SELECT TraceId FROM evaluations")).toMatchObject({ traceIds: ["t1"] });
+      expect(passes[0]?.sql).toBe(
+        "SELECT TraceId\n, ScheduledAt AS lwql_row_time\n" +
+          `FROM evaluations WHERE ${TRIGGER_EVALUATION_ORIGIN_GUARD}`,
+      );
+    });
+  });
+
+  describe("given a project whose content setting hides trace text", () => {
+    /** @scenario "The preview hides the text the sent message hides" */
+    it("says that every message hides it", async () => {
+      const { preview } = rig({ describe: describedAs(), rows: ["t1"], restricted: true });
+
+      expect(await preview(TRACES_QUERY)).toMatchObject({ traceIds: ["t1"], hidesText: true });
+    });
+  });
+
+  describe("given a query that matches nothing", () => {
+    /** @scenario "A query matching nothing previews no traces" */
+    it("is ready with no traces", async () => {
+      const { preview } = rig({ describe: describedAs(), rows: [] });
+
+      expect(await preview(TRACES_QUERY)).toMatchObject({
+        status: "ready",
+        traceIds: [],
+        hasMore: false,
+      });
+    });
+  });
+
+  describe("given a query with no single matches to list", () => {
+    /** @scenario "A query with no single matches says why there is nothing to list" */
+    it.each([
+      { reason: "value", query: valueQuery("mon-1"), describe: undefined },
+      { reason: "invalid", query: BROKEN_QUERY, describe: undefined },
+      {
+        reason: "trace_id",
+        query: "SELECT TraceName FROM traces WHERE TotalCost > 1",
+        describe: describedAs({ selections: [{ text: "TraceName", alias: null }] }),
+      },
+    ])("answers $reason and runs nothing", async ({ reason, query, describe: described }) => {
+      const { preview, calls } = rig(described ? { describe: described } : {});
+
+      expect(await preview(query)).toEqual({ status: "unavailable", reason });
+      expect(calls).toEqual([]);
+    });
+  });
+
+  describe("given a query that does not answer in time", () => {
+    /** @scenario "A preview that takes too long is refused" */
+    it("refuses as a query that timed out", async () => {
+      const { preview } = rig({
+        describe: describedAs(),
+        run: () => new Promise(() => undefined),
+        deadlineMs: 20,
+      });
+
+      await expect(preview(TRACES_QUERY)).rejects.toMatchObject({ code: "query_timeout" });
+    });
+  });
+
+  describe("given analytics refuses the run", () => {
+    it("hands the refusal on", async () => {
+      const refusal = new Error("over the limit");
+      const { preview } = rig({ describe: describedAs(), run: () => Promise.reject(refusal) });
+
+      await expect(preview(TRACES_QUERY)).rejects.toBe(refusal);
+    });
+  });
+});

@@ -38,6 +38,7 @@ import {
   type CreatedUser,
   type SetFirstUserPasswordResult,
   type UserAccountOnDomain,
+  type UserEmailVerificationPosition,
   type UserUsageCount,
   type InboxHolder,
 } from "@langwatch/user-contract";
@@ -53,6 +54,7 @@ import type {
   UserAddressRow,
   UserBackfillRow,
   UserDeactivationOutcome,
+  UserEmailVerificationRow,
   UserRepository,
   StoredProfileChange,
   FederatedProof,
@@ -243,6 +245,49 @@ export class PrismaUserRepository
       take: limit,
     });
     return rows.map((row) => userProfileSchema.parse(row));
+  }
+
+  /** Keyset on (updatedAt, id): rows sharing a change time page by id, so none falls between. */
+  async findEmailVerifications({
+    after,
+    upTo,
+    limit,
+    userIds,
+  }: {
+    after?: UserEmailVerificationPosition;
+    upTo: number;
+    limit: number;
+    userIds?: readonly string[];
+  }): Promise<UserEmailVerificationRow[]> {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        deactivatedAt: null,
+        updatedAt: { lte: new Date(upTo) },
+        ...(userIds ? { id: { in: [...userIds] } } : {}),
+        ...(after
+          ? {
+              OR: [
+                { updatedAt: { gt: new Date(after.updatedAt) } },
+                { updatedAt: new Date(after.updatedAt), id: { gt: after.userId } },
+              ],
+            }
+          : {}),
+      },
+      select: {
+        id: true,
+        updatedAt: true,
+        emailVerified: true,
+        accounts: { select: { provider: true } },
+      },
+      orderBy: [{ updatedAt: "asc" }, { id: "asc" }],
+      take: limit,
+    });
+    return rows.map((row) => ({
+      id: row.id,
+      updatedAt: row.updatedAt.getTime(),
+      emailVerified: row.emailVerified,
+      providers: row.accounts.map(({ provider }) => provider),
+    }));
   }
 
   /** Install-wide on purpose: `@d` is the domain itself, `.d` any subdomain of it. */

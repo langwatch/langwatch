@@ -114,7 +114,7 @@ export class OrganizationService {
     });
   }
 
-  private readonly groupService: OrganizationGroupService;
+  readonly groupService: OrganizationGroupService;
 
   private readonly teamAccess: OrganizationTeamAccessService;
 

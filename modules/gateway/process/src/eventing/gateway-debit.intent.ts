@@ -13,6 +13,8 @@ export const writeGatewayDebitsSchema = z.object({
   virtual_key_id: z.string(),
   principal_user_id: z.string().default(""),
   end_user_id: z.string().default(""),
+  /** The online evaluation the call judged for; its daily bucket is charged too (ADR-275). */
+  online_evaluation_id: z.string().default(""),
   model: z.string(),
   model_provider_id: z.string(),
   usage: z

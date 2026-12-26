@@ -147,6 +147,13 @@ Feature: Using ops agent access
     Then each refusal wrote a trail row with its status and error code
 
   @integration
+  Scenario: A permission refused inside a handler shows as refused in the trail
+    Given a route that leaves a field's permission to its handler
+    When a staff key's call is refused that permission and the handler still answers 200
+    Then the call's one trail row holds the refusal's status and error code
+    And it does so when the answer had already started to stream
+
+  @integration
   Scenario: Every refused ops token call leaves exactly one trail row
     Given a redeemed ops token on ACME approved for "org.snapshot" only
     When it calls a function its approval did not name, an unknown or over-long name, or bad input

@@ -2,11 +2,12 @@
  * Judges a stored statement the way the project's own jobs run it, then describes it for the
  * module storing it. A refusal is an answer, never a throw. ADR-235.
  */
-import type {
-  LangWatchQLAcceptedStatement,
-  LangWatchQLStatementDescription,
-  LangWatchQLStatementIssue,
-  LangWatchQLTimeWindow,
+import {
+  findLangWatchQLMissingGates,
+  type LangWatchQLAcceptedStatement,
+  type LangWatchQLStatementDescription,
+  type LangWatchQLStatementIssue,
+  type LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
 import { HandledError } from "@langwatch/handled-error";
 
@@ -30,11 +31,15 @@ function violationsOf(error: HandledError): LangWatchQLStatementIssue[] {
   if (!Array.isArray(violations) || violations.length === 0) {
     return [{ code: error.code, message: error.message }];
   }
-  return violations.map((violation: { code?: unknown; message?: unknown; at?: unknown }) => ({
-    code: typeof violation.code === "string" ? violation.code : error.code,
-    message: typeof violation.message === "string" ? violation.message : error.message,
-    ...(isPosition(violation.at) ? { at: violation.at } : {}),
-  }));
+  return violations.map((violation: { code?: unknown; message?: unknown; at?: unknown }) => {
+    const missingGates = findLangWatchQLMissingGates([violation]);
+    return {
+      code: typeof violation.code === "string" ? violation.code : error.code,
+      message: typeof violation.message === "string" ? violation.message : error.message,
+      ...(isPosition(violation.at) ? { at: violation.at } : {}),
+      ...(missingGates.length > 0 ? { missingGates: [...missingGates] } : {}),
+    };
+  });
 }
 
 function isPosition(value: unknown): value is { line: number; column: number } {

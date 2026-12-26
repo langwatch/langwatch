@@ -11,6 +11,12 @@ Feature: Audit logging
     Then the entity's history names the actor and the action
 
   @unit
+  Scenario: An entry holding text the store cannot hold is still recorded
+    Given a refused call whose arguments hold a NUL character or half of a surrogate pair
+    When the refusal is recorded
+    Then the entry is stored with each such character replaced
+
+  @unit
   Scenario: Entity history stays inside the requested project and action family
     Given audit entries name an entity in id, agentId or newAgentId arguments
     And other projects and action families have entries naming the same entity
@@ -206,3 +212,17 @@ Feature: Audit logging
       Given billing recorded a platform operator's command as an audit fact keyed by an audit id
       When audit-log's subscriber receives the fact twice
       Then one audit row is stored under that key, with billing's action, arguments and target
+
+  Rule: An entity's history can be narrowed to what was done to it
+
+    @unit
+    Scenario: An entity's history can add the rows about it and leave out what failed
+      Given a create whose arguments name no id, and a refused update of the same entity
+      When the entity's history is asked for with its targets and only what succeeded
+      Then it holds the create and not the refused update
+
+    @unit
+    Scenario: A project's history can leave out what some people did
+      Given two people and somebody unnamed changed different entities of one project
+      When the project's history is asked for without an entity and without the first person
+      Then it holds what the second person and the unnamed one did

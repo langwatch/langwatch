@@ -58,7 +58,10 @@ export class InstantEvalSpendService {
       return;
     }
 
-    const requestId = instantEvalSpendRequestId(record.runId ? { runId: record.runId } : {});
+    const requestId = instantEvalSpendRequestId({
+      ...(record.runId ? { runId: record.runId } : {}),
+      ...(record.batchId ? { batchId: record.batchId } : {}),
+    });
     await this.peers.recordPricedSpend(
       instantEvalPricedSpend({
         record,

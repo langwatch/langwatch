@@ -123,6 +123,9 @@ export function instantEvalMergedJudgementOf({
   return {
     verdicts,
     ...(skippedReason ? { skippedReason } : {}),
+    ...(skippedReason && parts.some((part) => part.judgement.isTimedOut)
+      ? { isTimedOut: true }
+      : {}),
     inputTokens: parts.reduce((sum, part) => sum + part.judgement.inputTokens, 0),
     outputTokens: parts.reduce((sum, part) => sum + (part.judgement.outputTokens ?? 0), 0),
     isTextTruncated: parts.some((part) => part.judgement.isTextTruncated),

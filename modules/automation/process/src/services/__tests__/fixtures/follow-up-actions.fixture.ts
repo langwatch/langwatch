@@ -18,6 +18,7 @@ import { SilentLogger } from "../../../__tests__/fixtures/graph-activity.fixture
 import {
   createTestSlackConnections,
   createTestSlackDestinations,
+  NOTHING_HELD,
 } from "../../../__tests__/testing.ts";
 import { MemoryAutomationStore } from "../../../repositories/memory/memory.automation.store.ts";
 import { MemoryTriggerRepository } from "../../../repositories/memory/memory.trigger.repository.ts";
@@ -130,7 +131,14 @@ export function followUpRig({
   flagOffProjects = [],
   monitorIds = ["mon-1", "mon-2", "mon-9"],
   failsDelete = false,
-}: { flagOffProjects?: string[]; monitorIds?: string[]; failsDelete?: boolean } = {}) {
+  refusedSaver,
+}: {
+  flagOffProjects?: string[];
+  monitorIds?: string[];
+  failsDelete?: boolean;
+  /** The member analytics hides cost from; every statement of the rig reads it for them. */
+  refusedSaver?: string;
+} = {}) {
   const store = MemoryAutomationStore.create();
   const triggers = MemoryTriggerRepository.create(store);
   const softDeleted: string[] = [];
@@ -156,7 +164,16 @@ export function followUpRig({
     validateTemplateDraft: () => undefined,
   });
   const queries = TriggerQueryService.create({
-    analytics: createApiFixture<AnalyticsApi>({ describeLangWatchQLStatement: describeStatement }),
+    analytics: createApiFixture<AnalyticsApi>({
+      describeLangWatchQLStatement: async (input) => {
+        const { saver } = input;
+        if (!refusedSaver || !saver || !("userId" in saver) || saver.userId !== refusedSaver) {
+          return describeStatement(input);
+        }
+        const issue = { code: "GATED_COLUMN", message: "column TotalCost is hidden" };
+        return { valid: false, issues: [issue] };
+      },
+    }),
     monitors: createApiFixture<MonitorApi>({
       findById: async ({ id }) => (monitorIds.includes(id) ? ({ id } as never) : undefined),
     }),
@@ -194,6 +211,7 @@ export function followUpRig({
       decryptWebhookHeaders: () => ({}),
       decryptWebhookSigningSecrets: () => [],
     },
+    holds: NOTHING_HELD,
     slackChannels: { list: async () => ({ channels: [], error: null, gaps: [] }) },
     slackDestinations: createTestSlackDestinations(),
     slackConnections,

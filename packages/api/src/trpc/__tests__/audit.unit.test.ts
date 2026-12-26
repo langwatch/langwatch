@@ -1252,3 +1252,30 @@ describe("callerTraceContext", () => {
     });
   });
 });
+
+describe("given a Models Playground run in the audit trail", () => {
+  /** @scenario "A run's text never reaches the audit trail" */
+  it("keeps the project, model and mode but not the text, question or what to check", () => {
+    const redacted = redactAuditArgs({
+      input: {
+        projectId: "project-1",
+        model: "langwatch/evals-preview",
+        mode: "judge",
+        text: "Hi, I'm Ada Lovelace, reach me at ada@example.com",
+        question: "Does it share an email?",
+        criteria: "Never share an email address.",
+      },
+      action: "langwatchModelsPlayground.run",
+    }) as Record<string, unknown>;
+
+    expect(JSON.stringify(redacted)).not.toContain("Ada");
+    expect(redacted).toEqual({
+      projectId: "project-1",
+      model: "langwatch/evals-preview",
+      mode: "judge",
+      text: "[redacted]",
+      question: "[redacted]",
+      criteria: "[redacted]",
+    });
+  });
+});

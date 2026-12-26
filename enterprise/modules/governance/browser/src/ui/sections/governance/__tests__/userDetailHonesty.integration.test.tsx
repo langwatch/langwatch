@@ -10,6 +10,8 @@ const ACTOR = "ada@acme.test";
 
 const harness = vi.hoisted(() => ({
   rows: [] as unknown[],
+  workspace: null as unknown,
+  privacy: undefined as unknown,
 }));
 
 vi.mock("../../../../behavior/governance-api.ts", async (importOriginal) => ({
@@ -26,8 +28,11 @@ vi.mock("../../../../behavior/governance-api.ts", async (importOriginal) => ({
     },
     governance: {
       resolveActorPersonalProject: {
-        useQuery: () => ({ data: undefined, isLoading: false, error: null }),
+        useQuery: () => ({ data: harness.workspace, isLoading: false, error: null }),
       },
+    },
+    project: {
+      personalPrivacy: { useQuery: () => ({ data: harness.privacy, isError: false }) },
     },
   },
 }));
@@ -45,6 +50,8 @@ const renderPage = () =>
   });
 
 beforeEach(() => {
+  harness.workspace = null;
+  harness.privacy = undefined;
   harness.rows = [
     {
       actor: ACTOR,
@@ -101,5 +108,61 @@ describe("given a person with no spend in the window", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View all people" })).toBeInTheDocument();
     expect(screen.getAllByText(ACTOR).length).toBeGreaterThan(0);
+  });
+});
+
+describe("given a person with a personal project", () => {
+  const LINK = "View Ada's personal workspace →";
+  const PRIVATE = "Their personal project is private. Spend is still counted here.";
+  const open = { areAdminsClosedOut: false, isClosed: false };
+  const closed = { areAdminsClosedOut: true, isClosed: true };
+
+  beforeEach(() => {
+    harness.workspace = {
+      userId: "ada",
+      displayName: "Ada",
+      teamId: "team-ada",
+      projectId: "project-ada",
+      projectSlug: "personal-ada",
+    };
+  });
+
+  const spendShown = () => {
+    expect(screen.getByText("$4.25")).toBeInTheDocument();
+    expect(screen.getByText("118")).toBeInTheDocument();
+  };
+
+  /** @scenario "A person's governance page links to their traces for someone who may look inside" */
+  it("links to their traces and says each access is recorded", () => {
+    harness.privacy = open;
+    renderPage();
+
+    spendShown();
+    expect(screen.getByRole("link", { name: LINK })).toHaveAttribute(
+      "href",
+      "/personal-ada/traces",
+    );
+    expect(document.body.textContent).toContain("Each access is recorded at /settings/audit-log.");
+    expect(document.body.textContent).not.toContain("the owner can see it");
+    expect(screen.queryByText(PRIVATE)).toBeNull();
+  });
+
+  /** @scenario "A person's governance page has no link into a closed project" */
+  it.each([["with spend"], ["without spend"]])("has no link when it is closed, %s", (spend) => {
+    harness.privacy = closed;
+    if (spend === "without spend") harness.rows = [];
+    renderPage();
+
+    if (spend === "with spend") spendShown();
+    expect(screen.getByText(PRIVATE)).toBeInTheDocument();
+    const hrefs = screen.getAllByRole("link").map((link) => link.getAttribute("href") ?? "");
+    expect(hrefs.filter((href) => href.includes("personal-ada"))).toEqual([]);
+  });
+
+  it("shows neither the link nor the sentence while the answer is awaited", () => {
+    renderPage();
+
+    expect(screen.queryByRole("link", { name: LINK })).toBeNull();
+    expect(screen.queryByText(PRIVATE)).toBeNull();
   });
 });

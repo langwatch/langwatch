@@ -10,7 +10,7 @@ import {
  * `experiment_run_processing` as a deployment without Redis composes it: the run-state fold
  * reads ClickHouse uncached, and the cell command and execution manager ride with it.
  */
-import type { EventSubscriberDefinition } from "@langwatch/eventing";
+import { createTenantId, type EventSubscriberDefinition } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { SPAN_RECEIVED_EVENT_TYPE } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -22,8 +22,10 @@ import { ClickHouseExperimentRunProcessingRepository } from "../../repositories/
 import { ClickHouseExperimentSession } from "../../repositories/clickhouse/clickhouse.experiment-session.store.ts";
 import { MemoryExperimentRunEventStreamRepository } from "../../repositories/memory/memory.experiment-run-event-stream.repository.ts";
 import { MemoryExperimentRunFoldRepository } from "../../repositories/memory/memory.experiment-run-fold.repository.ts";
+import { EXPERIMENT_RUN_EVENT_TYPES } from "../../rules/experiment-run-event-types.rules.ts";
 import type { ExperimentRunActivityRecorder } from "../experiment-run-activity.subscriber.ts";
 import { ExecuteExperimentCellCommand } from "../experiment-run-cell.commands.ts";
+import { targetResultEventSchema } from "../experiment-run-events.process.ts";
 import { completeRun, executeCell, failLostCell } from "../experiment-run-execution.intent.ts";
 import { createExperimentRunFramesSubscriber } from "../experiment-run-frames.subscriber.ts";
 import { ExperimentRunPlanStore } from "../experiment-run-plan.store.ts";
@@ -78,6 +80,10 @@ function build() {
         boardWriteBack: createApiFixture<ExperimentRunBoardWriteBackService>({}, "boardWriteBack"),
       }),
     },
+    erasedTraces: {
+      findErasedTraceIds: async ({ traceIds }) =>
+        traceIds.filter((traceId) => traceId === "trace-erased"),
+    },
     traceMetricsSync: async () => undefined,
     runActivity: createApiFixture<ExperimentRunActivityRecorder>({}, "runActivity"),
     runFrames: createExperimentRunFramesSubscriber({
@@ -111,6 +117,31 @@ describe("experiment_run_processing without Redis", () => {
       expect(pipeline.commands.map((command) => command.definition.name)).toContain(
         "executeExperimentCell",
       );
+    });
+
+    /** @scenario Another owner's late event of a deleted trace is not written */
+    it("admits no event that names a trace deleted forever", async () => {
+      const { pipeline } = build();
+      const resultOf = (index: number, traceId: string) =>
+        targetResultEventSchema.parse({
+          id: `result-of-${traceId}`,
+          aggregateId: "exp:run",
+          aggregateType: "experiment_run",
+          tenantId: createTenantId("project-1"),
+          type: EXPERIMENT_RUN_EVENT_TYPES.TARGET_RESULT,
+          version: "2026-12-02",
+          createdAt: 1,
+          occurredAt: 1,
+          data: { runId: "run", experimentId: "exp", index, targetId: "t", entry: {}, traceId },
+        });
+      const kept = resultOf(1, "trace-kept");
+
+      const admitted = await pipeline.eventAdmission?.({
+        tenantId: "project-1",
+        events: [resultOf(0, "trace-erased"), kept],
+      });
+
+      expect(admitted).toEqual([kept]);
     });
 
     /** @scenario "Result commands of a backed-up row are appended together" */

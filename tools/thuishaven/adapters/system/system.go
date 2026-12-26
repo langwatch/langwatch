@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -246,6 +247,9 @@ func (System) TotalMemory() uint64 {
 // A signal that cannot be read stays zero, which classifies green. That is
 // deliberate — a governor that cannot see the machine must not throttle it.
 func (s System) MemStat() domain.MemStat {
+	if runtime.GOOS == "linux" {
+		return s.procMemStat("/proc")
+	}
 	m := domain.MemStat{TotalBytes: s.TotalMemory()}
 	if runtime.GOOS != "darwin" {
 		return m
@@ -262,6 +266,20 @@ func (s System) MemStat() domain.MemStat {
 		if used, total, ok := domain.ParseSwapUsage(string(out)); ok {
 			m.SwapUsedBytes, m.SwapTotalBytes = used, total
 		}
+	}
+	return m
+}
+
+// procMemStat reads Linux's own figures from proc: two small files, no process.
+// Memory that cannot be read leaves only the total, which is not a known sample.
+func (s System) procMemStat(proc string) domain.MemStat {
+	raw, err := os.ReadFile(filepath.Join(proc, "meminfo"))
+	if err != nil {
+		return domain.MemStat{TotalBytes: s.TotalMemory(), Procfs: true}
+	}
+	m, _ := domain.ParseMeminfo(string(raw))
+	if stall, err := os.ReadFile(filepath.Join(proc, "pressure", "memory")); err == nil {
+		m.StallPercent, _ = domain.ParseMemoryStall(string(stall))
 	}
 	return m
 }

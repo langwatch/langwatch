@@ -1,6 +1,7 @@
 import {
   DASHBOARD_KSUID_RESOURCE,
   dashboardCreateInputSchema,
+  dashboardDataFromSchema,
   dashboardDetailsUpdateSchema,
   DashboardHomeNeedsOrgScopeError,
   dashboardHomeProductSchema,
@@ -12,6 +13,7 @@ import {
   newDashboardScope,
   projectIdSchema,
   type Board,
+  type DashboardDataFrom,
   type DashboardHomeProduct,
   type DashboardScope,
   type BoardSummary,
@@ -21,8 +23,16 @@ import { generate } from "@langwatch/ksuid";
 
 import type { BoardRepository } from "../repositories/board.repository.ts";
 import type { DashboardAccessService } from "./dashboard-access.service.ts";
+import type { DashboardDataFromService } from "./dashboard-data-from.service.ts";
 
 type BoardRef = Readonly<{ projectId: string; dashboardId: string; viewer?: DashboardViewer }>;
+
+/** What the service is made of; `dataFrom` holds the rule for the source a new board may read. */
+type BoardServiceOptions = Readonly<{
+  repository: BoardRepository;
+  access: DashboardAccessService;
+  dataFrom: Pick<DashboardDataFromService, "assertMayPick">;
+}>;
 
 /**
  * The Dashboards area's boards (DashboardsV2): listing, opening, making, editing and deleting
@@ -32,16 +42,15 @@ type BoardRef = Readonly<{ projectId: string; dashboardId: string; viewer?: Dash
 export class BoardService {
   #repository: BoardRepository;
   #access: DashboardAccessService;
+  #dataFrom: BoardServiceOptions["dataFrom"];
 
-  private constructor(options: { repository: BoardRepository; access: DashboardAccessService }) {
+  private constructor(options: BoardServiceOptions) {
     this.#repository = options.repository;
     this.#access = options.access;
+    this.#dataFrom = options.dataFrom;
   }
 
-  static create(options: {
-    repository: BoardRepository;
-    access: DashboardAccessService;
-  }): BoardService {
+  static create(options: BoardServiceOptions): BoardService {
     return new BoardService(options);
   }
 
@@ -58,11 +67,19 @@ export class BoardService {
     // Every guest is a board of the reader's own organization.
     const organizationId = guests[0]?.organizationId ?? null;
 
-    const [starred, owners] = await Promise.all([
+    const dataFromProjectIds = [...listed.home, ...guests].flatMap(({ dataFrom }) =>
+      dataFrom?.kind === "project" ? [dataFrom.projectId] : [],
+    );
+
+    const [starred, owners, aggregateNames] = await Promise.all([
       this.#starredIds({ projectId, viewer: input.viewer, sharedProjectIds }),
       this.#access.findProjects({
         organizationId,
         projectIds: sharedProjectIds,
+        viewer: input.viewer,
+      }),
+      this.#access.findAggregateNames({
+        projectIds: [...new Set(dataFromProjectIds)],
         viewer: input.viewer,
       }),
     ]);
@@ -70,6 +87,10 @@ export class BoardService {
 
     return [...listed.home, ...guests].map((board) => ({
       ...board,
+      dataFromAggregateName:
+        board.dataFrom?.kind === "project"
+          ? aggregateNames.get(board.dataFrom.projectId)
+          : undefined,
       isStarred: starred.has(board.id),
       ownerProject: board.projectId === projectId ? null : (ownerById.get(board.projectId) ?? null),
     }));
@@ -84,9 +105,9 @@ export class BoardService {
   }
 
   /**
-   * A new board at Project, homed in LLM Ops unless named; starred for its maker when asked
-   * (ADR-003, decision 6) or when it is their My dashboard (AC160b, AC170). The app refuses it
-   * where Dashboards is off (AC189); Project outside LLM Ops is refused before any write.
+   * A new board, at Project in LLM Ops unless named; starred when asked (ADR-003, decision 6) or
+   * when it is its maker's My dashboard (AC160b, AC170). The app refuses it where Dashboards is off
+   * (AC189). Project outside LLM Ops, or a Data from its maker may not pick, is refused unwritten.
    */
   async createBoard(input: {
     projectId: string;
@@ -95,20 +116,33 @@ export class BoardService {
     scope?: DashboardScope;
     homeProduct?: DashboardHomeProduct;
     starred?: boolean;
+    dataFrom?: DashboardDataFrom;
   }): Promise<Board> {
-    const { createdById, scope: asked, homeProduct: home, starred = false, ...fields } = input;
+    const {
+      createdById,
+      scope: asked,
+      homeProduct: home,
+      starred = false,
+      dataFrom: picked,
+      ...fields
+    } = input;
     const parsed = dashboardCreateInputSchema.parse(fields);
+    const dataFrom = dashboardDataFromSchema.optional().parse(picked);
     const homeProduct = dashboardHomeProductSchema.parse(home ?? DEFAULT_DASHBOARD_HOME_PRODUCT);
     const fallback = newDashboardScope({ name: parsed.name, createdById });
     const scope = asked ?? fallback;
     if (!homeAllowsScope({ homeProduct, scope })) {
       throw new DashboardHomeNeedsOrgScopeError(homeProduct);
     }
-    // Checked before the write, so a refused scope leaves no board behind.
+    // Checked before the write, so a refused scope or Data from leaves no board behind.
     const { organizationId } =
       scope === fallback
         ? { organizationId: null }
         : await this.#access.getScopeStamp({ projectId: parsed.projectId, createdById, scope });
+    if (dataFrom !== undefined) {
+      const viewer = createdById === undefined ? undefined : { userId: createdById };
+      await this.#dataFrom.assertMayPick({ projectId: parsed.projectId, dataFrom, viewer });
+    }
 
     const myDashboardOfUserId = await this.#newMyDashboardOwner({
       projectId: parsed.projectId,
@@ -124,6 +158,7 @@ export class BoardService {
       homeProduct,
       organizationId,
       myDashboardOfUserId,
+      ...(dataFrom === undefined ? {} : { dataFrom }),
     });
     // Stored as an ordinary star, so unstarring it later removes it for good.
     if (createdById !== undefined && (starred || parsed.name === MY_DASHBOARD_NAME)) {

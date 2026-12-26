@@ -25,6 +25,13 @@ export interface EvaluatorTypeEntry {
 const catalog: Record<string, CatalogDefinition> = {
   ...(AVAILABLE_EVALUATORS as unknown as Record<string, CatalogDefinition>),
   ...(NATIVE_EVALUATOR_DEFINITIONS as unknown as Record<string, CatalogDefinition>),
+  "langwatch/query": {
+    name: "Deterministic",
+    description:
+      "Judges with no model, by a column of the online evaluation's own query. Settings: resultType (matched or score), column, failOnMatch.",
+    category: "custom",
+    isGuardrail: false,
+  },
 };
 
 /** Every evaluator type the platform accepts, sorted by slug. */

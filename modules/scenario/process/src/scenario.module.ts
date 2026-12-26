@@ -21,6 +21,7 @@ import { RunMetricsRecomputeService } from "./services/run-metrics-recompute.ser
 import { SimulationStoredErrorRedactionService } from "./services/simulation-stored-error-redaction.service.ts";
 import { StalledRunsBackfillService } from "./services/stalled-runs-backfill.service.ts";
 import { RunMetricsRecomputeTask } from "./tasks/run-metrics-recompute.task.ts";
+import { ScenarioRedactStoredErrorsTask } from "./tasks/scenario-redact-stored-errors.task.ts";
 import { judgePreviewRest } from "./transport/judge-preview.rest.ts";
 import { scenarioAgentTestRest } from "./transport/scenario-agent-test.rest.ts";
 import { scenarioEventsRest } from "./transport/scenario-event.rest.ts";
@@ -113,6 +114,13 @@ export const scenarioProcessModule: PublishedProcessModule<
         traces: dependencies.traces,
         metrics: app,
       }),
+    }),
+    ScenarioRedactStoredErrorsTask.create({
+      redaction: SimulationStoredErrorRedactionService.create({
+        storedErrors: repositories.storedErrors,
+        traces: dependencies.traces,
+      }),
+      projects: dependencies.projects,
     }),
   ])
   .withIdIndexes(SCENARIO_ID_INDEXES, {

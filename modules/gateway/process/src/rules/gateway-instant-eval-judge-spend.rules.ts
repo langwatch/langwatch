@@ -39,6 +39,7 @@ export function gatewayPricedSpendOfJudge({
     inputTokens: fact.inputTokens,
     ...(fact.outputTokens ? { outputTokens: fact.outputTokens } : {}),
     costNanoUsd: fact.priceNanoUsd,
+    ...(fact.onlineEvaluation ? { onlineEvaluation: fact.onlineEvaluation } : {}),
     metadata: JSON.stringify({
       instant_eval: {
         cost_usd: fact.costNanoUsd / NANO_USD_PER_USD,

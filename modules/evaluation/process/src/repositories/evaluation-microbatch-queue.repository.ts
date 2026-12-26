@@ -3,6 +3,10 @@ import type { MicrobatchQueuedTrace } from "../rules/evaluation-microbatch.rules
 /** One monitor of one project. */
 export type MicrobatchMonitorKey = Readonly<{ projectId: string; monitorId: string }>;
 
+/** One statement a monitor revision runs: its stored query, or its conversation's end check. */
+export type MicrobatchStatementKey = MicrobatchMonitorKey &
+  Readonly<{ revision: number; statement: "query" | "end" }>;
+
 /** A queued slot and its entry; an entry this release cannot read is absent. */
 export type MicrobatchQueuedRead = Readonly<{
   slot: string;
@@ -51,6 +55,10 @@ export interface EvaluationMicrobatchQueueRepository {
   ): Promise<void>;
   /** Drops every trace of a monitor and the monitor from its project. */
   clearMonitor(input: MicrobatchMonitorKey): Promise<void>;
+  /** Keeps when a statement was first refused in a row of ticks, and answers that time. */
+  keepFirstRefusal(input: MicrobatchStatementKey & { at: number }): Promise<number>;
+  /** Forgets a statement's refusal: it was accepted, so the count starts over. */
+  clearRefusal(input: MicrobatchStatementKey): Promise<void>;
   /** Drops the monitor from its project once its queue is empty. */
   settleMonitor(input: MicrobatchMonitorKey): Promise<void>;
   /** Drops the project from the listed projects when none of its monitors holds a trace. */

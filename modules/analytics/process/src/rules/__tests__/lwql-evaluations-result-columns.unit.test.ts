@@ -30,4 +30,14 @@ describe("given the LangWatchQL evaluations view", () => {
       ["CostUsd", ["cost:view"]],
     ]);
   });
+
+  /** @scenario The Origin column is described by the origins a stored run has */
+  it("describes Origin without audit, which no stored run has", () => {
+    const description = pickLwqlViewByName("evaluations")?.columns.find(
+      ({ name }) => name === "Origin",
+    )?.description;
+
+    for (const origin of ["online", "backfill", "evaluate"]) expect(description).toContain(origin);
+    expect(description).not.toContain("audit");
+  });
 });

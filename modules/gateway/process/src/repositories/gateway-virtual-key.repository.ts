@@ -84,6 +84,8 @@ export type CreateGatewayVirtualKeyInput = {
 export type UpdateGatewayVirtualKeyInput = {
   id: string;
   organizationId: string;
+  /** Undefined writes over whatever the row holds; a revision writes only over that one. */
+  seenRevision?: string | undefined;
   name: string;
   description: string | null;
   config: unknown;
@@ -149,7 +151,10 @@ export abstract class GatewayVirtualKeyRepository {
     transaction?: GatewayPersistenceTransaction,
   ): Promise<GatewayVirtualKeyRecord[]>;
   /** Every unrevoked key of the organization, product-managed ones too: a suspension's read. */
-  abstract findUnrevokedInOrganization(organizationId: string): Promise<GatewayVirtualKeyRecord[]>;
+  abstract findUnrevokedInOrganization(
+    organizationId: string,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayVirtualKeyRecord[]>;
   /**
    * Unrevoked keys in these organizations the person created or holds: a suspension's read. A
    * product-managed key answers to no person (ADR-210), so it is never one of them.
@@ -190,7 +195,10 @@ export abstract class GatewayVirtualKeyRepository {
     id: string;
     organizationId: string;
   }): Promise<VirtualKeyProviderCredentialKeys | null>;
-  /** Applies an edit and bumps the revision the gateway long-polls on. */
+  /**
+   * Applies an edit and bumps the revision the gateway long-polls on.
+   * @throws VirtualKeyChangedError when the row is no longer at `seenRevision`.
+   */
   abstract update(
     input: UpdateGatewayVirtualKeyInput,
     transaction?: GatewayPersistenceTransaction,

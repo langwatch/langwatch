@@ -297,6 +297,19 @@ describe("the evaluation-day map", () => {
     ).resolves.toEqual([]);
   });
 
+  /** @scenario "An audit result is no use of the product" */
+  it("marks no day for an audit result", async () => {
+    const audit = reported("project-1", NOON);
+
+    const days = await deliverEach([
+      { ...audit, data: { ...audit.data, origin: "audit" } } as typeof audit,
+    ]);
+
+    await expect(
+      days.findForProjects({ projectIds: ["project-1"], afterDay: "2026-01-01" }),
+    ).resolves.toEqual([]);
+  });
+
   /** @scenario "A project's evaluation days are kept once each, whatever order and however often they land" */
   it("holds the same days whatever order the evaluations land in", async () => {
     const facts = [0, 1, 2].map((n) => evaluated("project-1", NOON + n * DAY_MS));

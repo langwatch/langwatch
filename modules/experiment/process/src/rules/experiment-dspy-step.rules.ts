@@ -14,6 +14,8 @@ import {
 import {
   computeCost,
   findMatchingModelCost,
+  findMatchingOwnCostRule,
+  getStaticModelCostRates,
   type ModelCostRate,
 } from "@langwatch/model-provider-contract";
 import { z } from "zod";
@@ -29,10 +31,11 @@ export function dspyStepOf(input: {
   tenantId: string;
   experimentId: string;
   param: DSPyStepRESTParams;
-  costs: readonly ModelCostRate[];
+  /** The project's own cost rules; the catalogue prices what none of them matches. */
+  ownRules: readonly ModelCostRate[];
   now: number;
 }): ExperimentDspyStep {
-  const { tenantId, experimentId, param, costs, now } = input;
+  const { tenantId, experimentId, param, ownRules, now } = input;
 
   const examples = param.examples.map((example) => ({
     ...example,
@@ -48,7 +51,7 @@ export function dspyStepOf(input: {
 
   const llmCalls = param.llm_calls
     .map((call) => ({ ...call, hash: hashOf(call) }))
-    .map((call) => priceLlmCall(call, costs))
+    .map((call) => priceLlmCall(call, ownRules))
     .map((llmCall) => {
       if (llmCall.response?.output) {
         delete llmCall.response.choices;
@@ -98,14 +101,17 @@ const llmCallCostFieldsSchema = z.object({
     .optional(),
 });
 
-function priceLlmCall(call: DSPyLLMCall, costs: readonly ModelCostRate[]): DSPyLLMCall {
+function priceLlmCall(call: DSPyLLMCall, ownRules: readonly ModelCostRate[]): DSPyLLMCall {
   if (call.__class__ !== "dsp.modules.gpt3.GPT3" && call.response?.object !== "chat.completion") {
     return call;
   }
   const fields = llmCallCostFieldsSchema.safeParse(call.response);
   const costFields = fields.success ? fields.data : undefined;
   const model = costFields?.model;
-  const rate = model ? findMatchingModelCost(model, costs)[0] : undefined;
+  const rate = model
+    ? (findMatchingOwnCostRule(model, ownRules)[0] ??
+      findMatchingModelCost(model, getStaticModelCostRates())[0])
+    : undefined;
   const promptTokens = costFields?.usage?.prompt_tokens;
   const completionTokens = costFields?.usage?.completion_tokens;
   return {

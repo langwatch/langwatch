@@ -1,6 +1,7 @@
 import { isLegacyOnlineEvaluationWorkbenchState } from "@langwatch/experiment-contract";
 
 import { monitorApi } from "./monitor-api.ts";
+import { useModelNotices } from "./use-model-notices.ts";
 
 /** The project's online evaluations, their seven-day performance and the legacy workbenches. */
 export function useOnlineEvaluations({
@@ -35,6 +36,8 @@ export function useOnlineEvaluations({
     },
   );
 
+  const modelNotices = useModelNotices({ projectId, monitors: monitors.data });
+
   const performanceByMonitor = new Map(
     performance.data?.map((item) => [item.monitorId, item] as const) ?? [],
   );
@@ -56,8 +59,10 @@ export function useOnlineEvaluations({
       checkType: monitor.checkType,
       enabled: monitor.enabled,
       autoPausedReason: monitor.enabled ? null : (monitor.autoPausedReason ?? null),
+      autoPausedCause: monitor.enabled ? null : (monitor.autoPausedCause ?? null),
       executionMode: monitor.executionMode,
       createdByName: monitor.createdBy?.name ?? null,
+      modelNotice: modelNotices.get(monitor.id),
       performance: performanceByMonitor.get(monitor.id),
       hasPerformanceError: performance.isError,
     })) ?? [];

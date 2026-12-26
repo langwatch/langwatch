@@ -33,6 +33,7 @@ function MappedVariables(props: {
   isMappingDisabled?: boolean;
   missing?: string[];
   width?: string;
+  nameBadges?: boolean;
 }) {
   const [mappings, setMappings] = useState(props.initialMappings ?? {});
   return (
@@ -51,6 +52,7 @@ function MappedVariables(props: {
         }}
         {...(props.isMappingDisabled ? { isMappingDisabled: true } : {})}
         {...(props.missing ? { missingMappingIds: new Set(props.missing) } : {})}
+        {...(props.nameBadges ? { nameBadges: true } : {})}
       />
     </Box>
   );
@@ -84,6 +86,25 @@ export const Mapped: Story = {
 };
 
 export const MissingMapping: Story = { args: { missing: ["question"] } };
+
+/** Names as variable badges, where the rows describe what a judge reads. */
+export const NameBadges: Story = { args: { nameBadges: true } };
+
+/** Without its heading, for a form that labels the list in its own column. */
+export const WithoutTitle: Story = {
+  render: () => (
+    <Box width="480px">
+      <VariablesSection
+        variables={VARIABLES}
+        onChange={() => undefined}
+        canAddRemove={false}
+        showTypes={false}
+        nameBadges
+        hideTitle
+      />
+    </Box>
+  ),
+};
 
 export const Disabled: Story = { args: { isMappingDisabled: true } };
 

@@ -511,6 +511,7 @@ Feature: Unified Audit Log
     Given an "acme" administrator filters the audit trail by one of "acme"'s projects
     When the audit trail is read
     Then only rows recorded against that project are returned
+    And a look over several personal projects counts as recorded against each of them
     And organization-wide events, such as membership, billing and sign-on changes, are not
 
   @integration @unimplemented

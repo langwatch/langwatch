@@ -1,4 +1,4 @@
-import type { AuthzApi } from "@langwatch/authz-contract";
+import type { AuthzApi, AuthzPrincipalRef } from "@langwatch/authz-contract";
 import type {
   ModelDefaultScope,
   ModelDefaultApiKeyPrincipal,
@@ -68,6 +68,22 @@ export class ModelProviderAuthorizationService {
       organizationId: apiKey.organizationId,
       scope: { type: scope.scopeType === "ORGANIZATION" ? "org" : "team", id: scope.scopeId },
       permission,
+    });
+  }
+
+  /**
+   * Whether the personal-project rule (ADR-272) leaves this scope's model settings to the asker: a
+   * personal project's and its team's are its owner's alone, overseer access or not.
+   */
+  async passesOwnerOnlyRule(
+    asker: AuthzPrincipalRef | null,
+    { scopeType, scopeId }: ModelDefaultScope,
+  ): Promise<boolean> {
+    if (scopeType === "ORGANIZATION") return true;
+
+    return this.authz.passesOwnerOnlyRule({
+      asker,
+      scope: { type: scopeType === "TEAM" ? "team" : "project", id: scopeId },
     });
   }
 

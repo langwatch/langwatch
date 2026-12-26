@@ -18,6 +18,10 @@
     "./testing": {
       "types": "./dist/clickhouse-test-endpoints.d.ts",
       "default": "./src/clickhouse-test-endpoints.ts"
+    },
+    "./builder": {
+      "types": "./dist/builder/index.d.ts",
+      "default": "./src/builder/index.ts"
     }
   },
   "scripts": {
@@ -36,7 +40,9 @@
   },
   "devDependencies": {
     "@testcontainers/clickhouse": "catalog:",
+    "@types/js-yaml": "catalog:",
     "@types/node": "catalog:",
+    "js-yaml": "catalog:",
     "nanoid": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

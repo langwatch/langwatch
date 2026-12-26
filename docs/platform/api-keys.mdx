@@ -30,7 +30,9 @@ An [ingestion template](/ai-governance/ingestion-templates) mints an ingestion k
 | **When the owner leaves** | Removing the owner from the organization revokes their bindings, so the key can no longer do anything. A deactivated owner's key is rejected | Keeps working                                         |
 
 <Info>
-  The **Project API Key** shown on the project setup page, and in the **Legacy** row of **Settings > API Keys**, still works and is not going away. It carries its project, so it does not need `LANGWATCH_PROJECT_ID`. Rotate it from that row. Create keys from **Settings > API Keys** when you need scoped permissions.
+  The **Project API Key** shown on the project setup page, and in the **Legacy** row of **Settings > API Keys**, still works and is not going away. It carries its project, so it does not need `LANGWATCH_PROJECT_ID`. You can revoke it from that row. Create keys from **Settings > API Keys** when you need scoped permissions.
+
+  On a **personal project**, that key can only send traces, logs, metrics and tracked events. Anything else, such as scenarios, experiments and prompts, is refused with a `403`; the check of the key itself, `POST /api/auth/validate`, still answers. If the project is yours, [create a personal key](#create-a-personal-key) with that project in its scope, and use that. A service key is refused there too.
 </Info>
 
 ## Create a personal key
@@ -170,13 +172,7 @@ A **Restricted** key holds read or write access per category. Read grants the `v
 
 The [LangWatch MCP Server](/integration/mcp) is hosted at `https://app.langwatch.ai/mcp`. Most AI clients connect to it with OAuth: you sign in and approve a project, and no key is involved. See the [MCP setup guide](/integration/mcp).
 
-A client that cannot sign in can send a personal key as a header instead. The key gives the MCP server access to traces, analytics, prompts and the other features your key allows:
-
-```bash
-claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer sk-lw-..."
-```
-
-To run the MCP server on your machine instead, give it both `LANGWATCH_API_KEY` and `LANGWATCH_PROJECT_ID`:
+The hosted server does not accept a personal or service key. For a client that cannot sign in, run the MCP server on your machine and give it both `LANGWATCH_API_KEY` and `LANGWATCH_PROJECT_ID`. The key gives it access to traces, analytics, prompts and the other features your key allows:
 
 <Tabs>
 <Tab title="Claude Code">

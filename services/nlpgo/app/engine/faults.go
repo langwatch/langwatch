@@ -70,7 +70,8 @@ func classifyNodeFault(ne *NodeError) fault {
 // the stable message CloudWatch metric filters key on. The ctx logger
 // already carries project_id, trace_id and origin (workflow, evaluation,
 // playground, scenario) from the request boundary, so failures are
-// attributable per customer and per surface.
+// attributable per customer and per surface. The node error keeps the whole
+// text for the author; the line holds none of it: see pkg/logsafe.
 func logNodeFailure(ctx context.Context, node *dsl.Node, ne *NodeError) {
 	f := classifyNodeFault(ne)
 	fields := []zap.Field{
@@ -78,10 +79,14 @@ func logNodeFailure(ctx context.Context, node *dsl.Node, ne *NodeError) {
 		zap.String("node_id", ne.NodeID),
 		zap.String("node_type", string(node.Type)),
 		zap.String("error_type", ne.Type),
-		zap.String("message", ne.Message),
+		zap.Int("message_length", len(ne.Message)),
+	}
+	if ne.cause != "" {
+		fields = append(fields, zap.String("cause", ne.cause))
 	}
 	if ne.Status > 0 {
 		fields = append(fields, zap.Int("upstream_status", ne.Status))
 	}
+	fields = append(fields, ne.refusal.LogFields()...)
 	clog.Get(ctx).Log(f.level(), "workflow_node_failed", fields...)
 }

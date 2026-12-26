@@ -1,8 +1,9 @@
 import type { GatewayBudget } from "@langwatch/gateway-contract";
+import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant, Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   MemoryGatewayStore,
@@ -64,6 +65,39 @@ const baseCheck = {
   virtualKeyId: "vk_01",
   principalUserId: null,
 };
+
+describe("GatewayService.resolveApplicableBudgets", () => {
+  describe("given a key whose principal belongs to a group with a budget", () => {
+    /** @scenario "Resolving a request's budgets reads only the ids of the principal's groups" */
+    it("applies the group's budget from the principal's group ids alone", async () => {
+      const listGroupIdsForMember = vi.fn(async () => ["group_01"]);
+      const store = MemoryGatewayStore.create();
+      for (const budget of [
+        memoryBudgetSeed({ id: "b_mine", scopeType: "GROUP", scopeId: "group_01" }),
+        memoryBudgetSeed({ id: "b_other", scopeType: "GROUP", scopeId: "group_02" }),
+      ]) {
+        store.budgets.set(budget.id, budget);
+      }
+      const { service } = memoryGatewayService({
+        store,
+        projects: createApiFixture<ProjectApi>({}),
+        // The fixture throws on any other organization call.
+        organizations: createApiFixture<OrganizationApi>({ listGroupIdsForMember }),
+      });
+
+      const applicable = await service.resolveApplicableBudgets({
+        ...baseCheck,
+        principalUserId: "user_01",
+      });
+
+      expect(applicable.map(({ budget }) => budget.id)).toEqual(["b_mine"]);
+      expect(listGroupIdsForMember).toHaveBeenCalledExactlyOnceWith({
+        organizationId: "org_01",
+        userId: "user_01",
+      });
+    });
+  });
+});
 
 describe("GatewayService.check", () => {
   describe("given an applicable budget filtered to one provider", () => {

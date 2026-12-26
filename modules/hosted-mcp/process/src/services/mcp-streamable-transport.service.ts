@@ -215,7 +215,7 @@ export class McpStreamableTransportService {
     void sessions.touchRecord({ sessionId, apiKey: session.apiKey });
     // nginx buffers a streamed response unless told not to.
     input.res.setHeader("X-Accel-Buffering", "no");
-    await sessions.runAs(session.apiKey, () =>
+    await sessions.runAs(session, () =>
       session.transport.handleRequest(input.req, input.res, input.body),
     );
   }
@@ -261,7 +261,9 @@ export class McpStreamableTransportService {
     http.noteLogFields(input.res, { sessionOutcome: "opened" });
     input.res.setHeader("X-Accel-Buffering", "no");
     await sessions.connectServer({ transport, apiKey, projectId, userId });
-    await sessions.runAs(apiKey, () => transport.handleRequest(input.req, input.res, input.body));
+    await sessions.runAs({ apiKey, projectId }, () =>
+      transport.handleRequest(input.req, input.res, input.body),
+    );
   }
 
   /**

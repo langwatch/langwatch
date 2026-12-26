@@ -26,12 +26,14 @@ class PostApiEvaluationsBatchLogResultsResponse403:
         meta (PostApiEvaluationsBatchLogResultsResponse403Meta | Unset): What the code needs to be acted on, such as the
             missing field
         retryable (bool | Unset): True when the same call can simply be sent again
+        passed (bool | Unset): False on a guardrail call that was cut before it ran
     """
 
     error: str
     kind: str | Unset = UNSET
     meta: PostApiEvaluationsBatchLogResultsResponse403Meta | Unset = UNSET
     retryable: bool | Unset = UNSET
+    passed: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -44,6 +46,8 @@ class PostApiEvaluationsBatchLogResultsResponse403:
             meta = self.meta.to_dict()
 
         retryable = self.retryable
+
+        passed = self.passed
 
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
@@ -58,6 +62,8 @@ class PostApiEvaluationsBatchLogResultsResponse403:
             field_dict["meta"] = meta
         if retryable is not UNSET:
             field_dict["retryable"] = retryable
+        if passed is not UNSET:
+            field_dict["passed"] = passed
 
         return field_dict
 
@@ -81,11 +87,14 @@ class PostApiEvaluationsBatchLogResultsResponse403:
 
         retryable = d.pop("retryable", UNSET)
 
+        passed = d.pop("passed", UNSET)
+
         post_api_evaluations_batch_log_results_response_403 = cls(
             error=error,
             kind=kind,
             meta=meta,
             retryable=retryable,
+            passed=passed,
         )
 
         post_api_evaluations_batch_log_results_response_403.additional_properties = d

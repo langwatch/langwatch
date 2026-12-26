@@ -24,6 +24,7 @@ import { MemoryGatewayGuardrailRepository } from "./memory.gateway-guardrail.rep
 import { MemoryGatewayInternalStoreRepository } from "./memory.gateway-internal-store.repository.ts";
 import { MemoryGatewayKeyBudgetRepository } from "./memory.gateway-key-budget.repository.ts";
 import { MemoryGatewayLangWatchModelsSpendRepository } from "./memory.gateway-langwatch-models-spend.repository.ts";
+import { MemoryGatewayModelsOrgLimitRepository } from "./memory.gateway-models-org-limit.repository.ts";
 import { MemoryGatewayOpenAdmissionsRepository } from "./memory.gateway-open-admissions.repository.ts";
 import { MemoryGatewayOrganizationDirectoryRepository } from "./memory.gateway-organization-directory.repository.ts";
 import { MemoryGatewayPiiRedactionLedgerRepository } from "./memory.gateway-pii-redaction-ledger.repository.ts";
@@ -97,6 +98,7 @@ export class MemoryGatewayRepositories {
       spendFoldCache: MemoryGatewaySpendFoldCacheRepository.create(),
       budgetChangeDedupe: MemoryGatewayBudgetChangeDedupeRepository.create(),
       internalNonces: MemoryGatewayInternalNonceRepository.create(),
+      modelsOrgLimit: MemoryGatewayModelsOrgLimitRepository.create(),
     };
   }
 }

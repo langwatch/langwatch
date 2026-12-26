@@ -1,7 +1,7 @@
 import type { NurturingSignal, NurturingSignalOf } from "@langwatch/enterprise-nurturing-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 /**
@@ -15,6 +15,7 @@ import { MemoryNurturingErasedUserRepository } from "../../repositories/memory/m
 import { MemoryNurturingOrganizationMemberRepository } from "../../repositories/memory/memory.nurturing-organization-member.repository.ts";
 import { MemoryNurturingClaimRepository } from "../../repositories/memory/memory.nurturing.repositories.ts";
 import type { NurturingErasedUserRepository } from "../../repositories/nurturing-erased-user.repository.ts";
+import { resetCache } from "../../rules/nurturing-activity-tracking-service.rules.ts";
 import { NurturingDeliveryService } from "../nurturing-delivery.service.ts";
 import { NurturingService } from "../nurturing.service.ts";
 import { memberCopyOf, unplacedMemberFacts } from "./nurturing-member-facts.test-helpers.ts";
@@ -159,6 +160,8 @@ function claims() {
       seen.add(key);
       return true;
     }),
+    exists: vi.fn(async (key: string) => seen.has(key)),
+    release: vi.fn(async (key: string) => void seen.delete(key)),
   };
 }
 
@@ -788,7 +791,7 @@ describe("NurturingDeliveryService", () => {
       expect(sent).toEqual(expect.arrayContaining(["/v1/identify", "/v1/batch"]));
       expect(reported.length).toBeGreaterThan(0);
 
-      // The failed track keeps its hourly limit: a second session sends nothing more.
+      // The failed track keeps its daily limit: a second session sends nothing more.
       const sentBefore = sent.length;
       await delivery.deliver({
         key: "session_started:event-27",
@@ -818,6 +821,55 @@ describe("NurturingDeliveryService", () => {
         },
         ...trackRequests({ userId: "user-app-active", event: "app_active" }),
       ]);
+    });
+  });
+
+  describe("when a member's renewed session is delivered", () => {
+    const renewed = { kind: "session_renewed", ...source } as const;
+
+    /** @scenario "A member's renewed session pushes last_active_at to Customer.io" */
+    it("sends Customer.io last_active_at and the app_active event", async () => {
+      const { cio, delivery } = deliveryOverBothSinks();
+
+      await delivery.deliver({
+        key: "session_renewed:event-70",
+        signal: { ...renewed, sourceEventId: "event-70", userId: "user-renewed" },
+      });
+      await settle();
+
+      expect(cio.sent).toEqual([
+        {
+          path: "/v1/identify",
+          body: expect.objectContaining({
+            userId: "user-renewed",
+            traits: { last_active_at: expect.any(Number), email: "user-renewed@example.com" },
+          }),
+        },
+        ...trackRequests({ userId: "user-renewed", event: "app_active" }),
+      ]);
+    });
+
+    /** @scenario "last_active_at is sent at most once a day per person" */
+    it("sends one last_active_at for a session signed in on and renewed the same day", async () => {
+      const { cio, delivery } = deliveryOverBothSinks();
+      const person = { ...source, userId: "user-same-day" };
+
+      await delivery.deliver({
+        key: "session_started:event-71",
+        signal: {
+          kind: "session_started",
+          ...person,
+          sourceEventId: "event-71",
+          hasOrganization: true,
+        },
+      });
+      await delivery.deliver({
+        key: "session_renewed:event-72",
+        signal: { ...renewed, ...person, sourceEventId: "event-72" },
+      });
+      await settle();
+
+      expect(cio.sent.filter(({ path }) => path === "/v1/identify")).toHaveLength(1);
     });
   });
 
@@ -1350,6 +1402,9 @@ describe("NurturingDeliveryService", () => {
   });
 
   describe("given Customer.io fails while a rule's decision is sent", () => {
+    // app_active is debounced per person in module state that other files share.
+    beforeEach(() => resetCache());
+
     /** @scenario "Activity tracking failure does not break the login flow" */
     it("session_started: returns normally and reports the failure", async () => {
       const cio = customerIo(500);
@@ -1470,7 +1525,7 @@ describe("NurturingDeliveryService", () => {
     });
 
     /** @scenario "Customer.io failure during signup does not block onboarding" */
-    it("signed_up: returns normally and reports the failure", async () => {
+    it("signed_up: fails its own queued delivery, so the job retries it", async () => {
       const cio = customerIo(500);
       const delivery = NurturingDeliveryService.create({
         erasedUsers: MemoryNurturingErasedUserRepository.create(),
@@ -1494,9 +1549,7 @@ describe("NurturingDeliveryService", () => {
             organizationName: "Acme Corp",
           },
         }),
-      ).resolves.toBeUndefined();
-      await settle();
-      expect(cio.reported.length).toBeGreaterThan(0);
+      ).rejects.toThrow("HTTP 500");
     });
   });
 

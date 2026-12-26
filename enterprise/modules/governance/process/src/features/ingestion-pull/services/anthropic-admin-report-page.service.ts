@@ -8,7 +8,7 @@ import {
   type PullRunOptions,
 } from "@langwatch/enterprise-governance-contract";
 import { DispatchError, parseRetryAfterMs } from "@langwatch/eventing";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, markForeignText } from "@langwatch/observability";
 import { toEpochMs } from "@langwatch/time";
 import type { z } from "zod";
 
@@ -80,7 +80,7 @@ export class AnthropicAdminReportPageService {
         {
           adapter: ANTHROPIC_ADMIN_ADAPTER_ID,
           report: config.report,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "anthropic admin fetch failed; leaving the cursor where it was",
       );
@@ -291,7 +291,8 @@ export class AnthropicAdminReportPageService {
   ): Promise<Error> {
     const detail = await AdminUsageReportAdapter.safeResponseText(response);
     const suffix = detail ? `: ${detail}` : "";
-    return new Error(`HTTP ${response.status} (anthropic ${report}_report)${suffix}`);
+    const error = new Error(`HTTP ${response.status} (anthropic ${report}_report)${suffix}`);
+    return markForeignText(Object.assign(error, { status: response.status }));
   }
 
   /**

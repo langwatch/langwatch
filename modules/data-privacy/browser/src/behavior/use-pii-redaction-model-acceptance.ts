@@ -23,12 +23,15 @@ export function usePiiRedactionModelAcceptance({
   organizationId: shownOrganizationId,
   host,
   onAccepted,
+  tellRefused,
 }: {
   snapshot: DataPrivacySnapshot | undefined;
   /** The organization of the project shown; an acceptance given for another one does not count. */
   organizationId: string | null;
   host: DataPrivacyHostApi;
   onAccepted: () => void;
+  /** Tells an acceptance no bill can charge in its own words; false for any other failure. */
+  tellRefused: (error: unknown) => boolean;
 }): PiiRedactionModelAcceptanceState {
   const acceptPrice = dataPrivacyApi.dataPrivacy.acceptPiiRedactionModel.useMutation();
   const [acceptedHere, setAcceptedHere] = useState<ReadonlySet<string>>(() => new Set());
@@ -39,6 +42,7 @@ export function usePiiRedactionModelAcceptance({
       try {
         await acceptPrice.mutateAsync({ organizationId });
       } catch (error) {
+        if (tellRefused(error)) return false;
         host.failed({ error, fallbackTitle: "Couldn't accept the PII Redaction Model's price" });
         return false;
       }

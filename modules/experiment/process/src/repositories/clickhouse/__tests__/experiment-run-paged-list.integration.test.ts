@@ -99,6 +99,8 @@ async function duplicateRunRow(runId: string): Promise<void> {
 
 beforeAll(async () => {
   ({ client } = await startMigratedClickHouse());
+  // A background merge folds the duplicate row away before the list reads it.
+  await client.command({ query: "SYSTEM STOP MERGES experiment_runs" });
   states = ClickHouseExperimentRunStateRepository.create({
     clickhouse: new SuiteClickHouse(),
     defaultRetentionDays: () => 90,
@@ -123,6 +125,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!client) return;
+  await client.command({ query: "SYSTEM START MERGES experiment_runs" });
   await deleteMigratedTenantRows({ client, tenantId, tables: ["experiment_runs"] });
 });
 

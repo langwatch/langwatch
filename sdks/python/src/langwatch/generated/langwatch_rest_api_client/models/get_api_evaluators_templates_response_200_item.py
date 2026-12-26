@@ -42,6 +42,7 @@ class GetApiEvaluatorsTemplatesResponse200Item:
         level (GetApiEvaluatorsTemplatesResponse200ItemLevel):
         use_cases (list[GetApiEvaluatorsTemplatesResponse200ItemUseCasesItem]):
         security (bool):
+        search_words (list[str]):
         query (str):
         span (GetApiEvaluatorsTemplatesResponse200ItemSpanType0 | None):
         judge (GetApiEvaluatorsTemplatesResponse200ItemJudgeType0 | GetApiEvaluatorsTemplatesResponse200ItemJudgeType1 |
@@ -55,6 +56,7 @@ class GetApiEvaluatorsTemplatesResponse200Item:
     level: GetApiEvaluatorsTemplatesResponse200ItemLevel
     use_cases: list[GetApiEvaluatorsTemplatesResponse200ItemUseCasesItem]
     security: bool
+    search_words: list[str]
     query: str
     span: GetApiEvaluatorsTemplatesResponse200ItemSpanType0 | None
     judge: (
@@ -95,6 +97,8 @@ class GetApiEvaluatorsTemplatesResponse200Item:
 
         security = self.security
 
+        search_words = self.search_words
+
         query = self.query
 
         span: dict[str, Any] | None
@@ -124,6 +128,7 @@ class GetApiEvaluatorsTemplatesResponse200Item:
                 "level": level,
                 "useCases": use_cases,
                 "security": security,
+                "searchWords": search_words,
                 "query": query,
                 "span": span,
                 "judge": judge,
@@ -169,6 +174,8 @@ class GetApiEvaluatorsTemplatesResponse200Item:
             use_cases.append(use_cases_item)
 
         security = d.pop("security")
+
+        search_words = cast(list[str], d.pop("searchWords"))
 
         query = d.pop("query")
 
@@ -235,6 +242,7 @@ class GetApiEvaluatorsTemplatesResponse200Item:
             level=level,
             use_cases=use_cases,
             security=security,
+            search_words=search_words,
             query=query,
             span=span,
             judge=judge,

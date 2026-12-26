@@ -83,7 +83,7 @@ function sentence(parts: string[]): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Actions whose slug reads poorly as words: LangWatch staff and operator access. */
+/** Actions whose slug reads poorly as words: looks, LangWatch staff and operator access. */
 const NAMED_ACTIONS: Readonly<Record<string, string>> = {
   "staffAccess.approved": "Approved LangWatch staff access",
   "staffAccess.write": "Made a change as LangWatch staff",
@@ -92,6 +92,10 @@ const NAMED_ACTIONS: Readonly<Record<string, string>> = {
   "staffAccess.orgCopy": "LangWatch staff started an organization setup copy",
   "staffAccess.orgCopyPlanned": "LangWatch staff planned an organization setup copy",
   "staffAccess.orgCopyStopped": "LangWatch staff organization setup copy stopped",
+  "personal_project.view": "Looked inside a personal project",
+  "personal_project.right_given": "Gave the right to look inside personal projects",
+  "personal_project.right_taken": "Took away the right to look inside personal projects",
+  "overseerAccess.request": "Requested overseer access",
   "admin/impersonate": "Started impersonating a member",
   "admin/impersonate.stop": "Stopped impersonating a member",
   "admin/impersonate.expired": "Impersonation ended",
@@ -129,14 +133,19 @@ const BRAID_PHRASES: Readonly<Record<string, string>> = {
   revoke: "Removed braid",
 };
 
-/** An entry's phrase: braid wording when its target is a braid, `auditActionPhrase` otherwise. */
+/** An entry's phrase: its own for a braid and a look over several, else `auditActionPhrase`. */
 export function auditEntryPhrase({
   action,
   targetKind,
+  projectCount = 1,
 }: {
   action: string;
   targetKind: string | null | undefined;
+  projectCount?: number;
 }): string {
+  if (action === "personal_project.view" && projectCount > 1) {
+    return "Looked inside personal projects";
+  }
   if (targetKind === BRAID_AUDIT_TARGET_KIND) {
     const phrase = BRAID_PHRASES[action.split(".").at(-1) ?? ""];
     if (phrase) return phrase;
@@ -144,15 +153,32 @@ export function auditEntryPhrase({
   return auditActionPhrase(action);
 }
 
+/** Rows that always name a person: who got, or lost, the right to look (ADR-272). */
+const PERSON_TARGET_ACTIONS: ReadonlySet<string> = new Set([
+  "personal_project.right_given",
+  "personal_project.right_taken",
+]);
+
+/** The name of what an entry is about, or null where only its id is known. */
+export function auditTargetName({
+  action,
+  targetName,
+}: Pick<EnrichedAuditLog, "action"> & { targetName?: string | null }): string | null {
+  if (targetName) return targetName;
+  return PERSON_TARGET_ACTIONS.has(action) ? "Someone no longer here" : null;
+}
+
 /** The line under an entry's phrase: a braid by its owner project, never its grant id. */
 export type AuditTargetLine = { kind: "words"; text: string } | { kind: "id"; id: string } | null;
 
 export function auditTargetLine({
+  action = "",
   targetKind,
   targetId,
   targetName = null,
   projectName,
 }: {
+  action?: string;
   targetKind: string | null | undefined;
   targetId: string | null | undefined;
   targetName?: string | null;
@@ -161,8 +187,21 @@ export function auditTargetLine({
   if (targetKind === BRAID_AUDIT_TARGET_KIND) {
     return { kind: "words", text: projectName ? `Braid owned by ${projectName}` : "Braid" };
   }
-  if (targetName) return { kind: "words", text: targetName };
+  const name = auditTargetName({ action, targetName });
+  if (name) return { kind: "words", text: name };
   return targetId ? { kind: "id", id: targetId } : null;
+}
+
+/** What the page and the CSV say in place of the details of a closed personal project. */
+export const AUDIT_DETAILS_HIDDEN =
+  "This is a personal project. Its details, including any error, are shown only to its owner.";
+
+/** Whether the action failed: by its error, or by the mark a row whose error is hidden carries. */
+export function hasAuditActionFailed({
+  error,
+  hasFailed,
+}: Pick<EnrichedAuditLog, "error" | "hasFailed">): boolean {
+  return Boolean(error) || hasFailed === true;
 }
 
 type ActorFields = Pick<
@@ -271,8 +310,10 @@ type RunFields = Pick<
   | "targetName"
   | "projectId"
   | "error"
+  | "hasFailed"
   | "source"
->;
+> &
+  Partial<Pick<EnrichedAuditLog, "projects" | "apiKeyId">>;
 
 /** One feed entry: consecutive entries by the same actor doing the same thing, newest first. */
 export type AuditRun<T> = { id: string; entries: [T, ...T[]] };
@@ -281,12 +322,15 @@ function runKey(log: RunFields): string {
   return JSON.stringify([
     log.userId,
     log.actorUserId,
+    log.apiKeyId ?? null,
     log.action,
     log.targetKind,
     log.targetId,
     log.targetName,
     log.projectId,
+    log.projects?.map(({ id }) => id),
     log.error,
+    hasAuditActionFailed(log),
     log.source,
   ]);
 }

@@ -34,17 +34,22 @@ const mocks = vi.hoisted(() => ({
     isStarred: false,
     updatedAt: new Date("2026-01-02"),
   },
+  create: { mutate: vi.fn(), error: null },
   rename: { mutate: vi.fn(), isPending: false },
   remove: { mutate: vi.fn(), isPending: false },
   utils: {
     boards: {
       getAll: { invalidate: vi.fn() },
       listStarred: { invalidate: vi.fn() },
+      listInOrganization: { invalidate: vi.fn() },
     },
     licenseEnforcement: { checkLimit: { invalidate: vi.fn() } },
   },
   host: {
     project: () => ({ id: "project-1", slug: "acme", name: "Acme", hasFirstMessage: true }),
+    userId: () => "user-1",
+    hasPermission: () => true,
+    navigate: vi.fn(),
     failed: vi.fn(),
   },
 }));
@@ -64,6 +69,7 @@ vi.mock("../../../../behavior/analytics-api.ts", () => ({
           };
         },
       },
+      create: { useMutation: () => mocks.create },
       update: { useMutation: () => mocks.rename },
       delete: { useMutation: () => mocks.remove },
     },
@@ -74,6 +80,7 @@ vi.mock("../../../../model/analytics-host.ts", () => ({
   useAnalyticsHost: () => mocks.host,
 }));
 
+import { useLandingBoard } from "../use-landing-board.ts";
 import { useSavedDashboards } from "../use-saved-dashboards.ts";
 
 beforeEach(() => {
@@ -107,6 +114,36 @@ describe("given the project has boards", () => {
 
     // The mock answers `boards.getAll` alone; a `dashboards.*` read would throw.
     expect(mocks.listInputs).not.toHaveLength(0);
+  });
+});
+
+describe("given a member renames or deletes a board", () => {
+  /** @scenario "Quick Search follows a dashboard's create, rename and delete at once" */
+  it("re-reads the organization's list after each, which Quick Search reads", () => {
+    const succeed = (_input: unknown, { onSuccess }: { onSuccess: () => void }) => onSuccess();
+    mocks.rename.mutate.mockImplementationOnce(succeed);
+    mocks.remove.mutate.mockImplementationOnce(succeed);
+    const { invalidate } = mocks.utils.boards.listInOrganization;
+    const { result } = renderHook(() => useSavedDashboards());
+
+    act(() => result.current.renameBoard({ dashboardId: "board-1", name: "Monthly" }));
+    expect(invalidate).toHaveBeenCalledTimes(1);
+
+    act(() => result.current.deleteBoard({ dashboardId: "board-1", onDeleted: vi.fn() }));
+    expect(invalidate).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("given a member with no My dashboard opens the Dashboards area", () => {
+  /** @scenario "Quick Search follows a dashboard's create, rename and delete at once" */
+  it("re-reads the organization's list once their board is made", () => {
+    mocks.create.mutate.mockImplementationOnce(
+      (_input: unknown, { onSuccess }: { onSuccess: () => void }) => onSuccess(),
+    );
+
+    renderHook(() => useLandingBoard());
+
+    expect(mocks.utils.boards.listInOrganization.invalidate).toHaveBeenCalledTimes(1);
   });
 });
 

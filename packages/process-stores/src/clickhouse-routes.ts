@@ -6,6 +6,7 @@
 import {
   parseRetiredRoutingTable,
   parseRoutingTable,
+  parseServerKinds,
   PRIVATE_ROUTE_ENV_PREFIX,
   privateRouteNameOf,
   RETIRED_ROUTE_ENV_PREFIX,
@@ -20,16 +21,30 @@ import type {
 
 const logger = createLogger("langwatch:stores:clickhouse-routes");
 
-/** Each organization's own server, and the variables present but unusable, from the family. */
+/** `CLICKHOUSE_READER_URL__<label>__<orgId>`: each private server as the app reader (ADR-272). */
+export const READER_ROUTE_ENV_PREFIX = "CLICKHOUSE_READER_URL__";
+
+/** `CLICKHOUSE_WRITER_URL__<label>__<orgId>`: each private server as the insert-only writer. */
+export const WRITER_ROUTE_ENV_PREFIX = "CLICKHOUSE_WRITER_URL__";
+
+/**
+ * Each organization's own server, the variables present but unusable, and the retired routes,
+ * from the family; `prefix` names the identity's family (system, reader or writer). A route whose
+ * server kind cannot be read is unusable too: its statements would be sent on a guess.
+ */
 export function clickhouseRouteFamilyOf(
   family: ReadonlyMap<string, string>,
   retiredFamily: ReadonlyMap<string, string> = new Map(),
+  {
+    prefix = PRIVATE_ROUTE_ENV_PREFIX,
+    serverKinds = new Map(),
+  }: { prefix?: string; serverKinds?: ReadonlyMap<string, string> } = {},
 ): {
   routes: readonly ClickHousePrivateRoute[];
   malformed: readonly MalformedPrivateVariable[];
   retired: readonly ClickHouseRetiredRoute[];
 } {
-  const table = parseRoutingTable(Object.fromEntries(family));
+  const table = parseRoutingTable(Object.fromEntries(family), { prefix });
 
   for (const { envVar, reason } of table.skipped) {
     logger.warn({ envVar, reason }, "ClickHouse private route skipped");
@@ -38,19 +53,35 @@ export function clickhouseRouteFamilyOf(
     logger.warn({ envVar, organizationId }, "ClickHouse private route name is ambiguous");
   }
 
-  const labelOf = (variable: string) =>
-    privateRouteNameOf({ prefix: PRIVATE_ROUTE_ENV_PREFIX, variable }).label;
-  const routes = [...table.routes].map(([organizationId, url]) => {
+  const { kinds, refused } = parseServerKinds(Object.fromEntries(serverKinds));
+  const labelOf = (variable: string) => privateRouteNameOf({ prefix, variable }).label;
+  const unreadable = [...refused].filter(([organizationId]) => table.routes.has(organizationId));
+  for (const [organizationId, variables] of unreadable) {
+    logger.error(
+      { organizationId, variables },
+      'ClickHouse server kind must be one variable set to exactly "managed" or "self-run": the organisation\'s route is refused',
+    );
+  }
+  const served = [...table.routes].filter(([organizationId]) => !refused.has(organizationId));
+  const routes = served.map(([organizationId, url]) => {
     const variable = table.variables?.get(organizationId);
+    const managed = kinds.get(organizationId) === "managed" ? { isManaged: true } : {};
     return variable === undefined
-      ? { organizationId, url }
-      : { organizationId, url, variable, label: labelOf(variable) };
+      ? { organizationId, url, ...managed }
+      : { organizationId, url, variable, label: labelOf(variable), ...managed };
   });
-  const malformed = [...(table.malformed ?? [])].map(([organizationId, variable]) => ({
-    organizationId,
-    variable,
-    label: labelOf(variable),
-  }));
+  const malformed = [
+    ...[...(table.malformed ?? [])].map(([organizationId, variable]) => ({
+      organizationId,
+      variable,
+      label: labelOf(variable),
+    })),
+    ...unreadable.map(([organizationId, variables]) => ({
+      organizationId,
+      variable: variables.join(" and "),
+      label: labelOf(table.variables?.get(organizationId) ?? ""),
+    })),
+  ];
   return { routes, malformed, retired: retiredRoutesOf(retiredFamily) };
 }
 

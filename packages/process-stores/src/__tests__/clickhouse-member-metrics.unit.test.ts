@@ -81,12 +81,12 @@ describe("given a process that built its ClickHouse member", () => {
       expect(metrics.recorded).toContainEqual({
         instrument: "clickhouse_query_total",
         value: 1,
-        attributes: { query_type: "SELECT", status: "success" },
+        attributes: { query_type: "SELECT", target: "shared", status: "success" },
       });
       expect(metrics.recorded).toContainEqual(
         expect.objectContaining({
           instrument: "clickhouse_query_duration_seconds",
-          attributes: { query_type: "SELECT", table: "unknown" },
+          attributes: { query_type: "SELECT", table: "unknown", target: "shared" },
         }),
       );
     });

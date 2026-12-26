@@ -7,6 +7,7 @@
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import type { InstantEvalJudgeSpendPricedEventData } from "@langwatch/instant-eval-judge-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
@@ -20,6 +21,7 @@ import {
 import { INSTANT_EVAL_JUDGE_HOLD_STORE_WAIT_MS } from "../../rules/instant-eval-judge-hold.rules.ts";
 import { instantEvalJudgeSpendPricedOf } from "../../rules/instant-eval-judge-spend.rules.ts";
 import { InstantEvalJudgeFactsService } from "../../services/instant-eval-judge-facts.service.ts";
+import type { InstantEvalJudgeSpendOutbox } from "../../services/instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../../services/instant-eval-judge.service.ts";
 import { RecordInstantEvalJudgeSpendPricedCommand } from "../instant-eval-judge-spend.commands.ts";
 import { buildInstantEvalJudgeSpendPipeline } from "../instant-eval-judge-spend.pipeline.ts";
@@ -40,7 +42,10 @@ function harness() {
     eventStore: EventStoreMemory.createForTesting(),
     processStore: InMemoryProcessStore.createForTesting(),
   });
-  const registered = eventing.register(buildInstantEvalJudgeSpendPipeline({ facts }));
+  const judge = createApiFixture<Pick<InstantEvalJudgeService, "recordKeptSpend">>();
+  const registered = eventing.register(
+    buildInstantEvalJudgeSpendPipeline({ facts, judge, pruneRecorded: async () => void 0 }),
+  );
   const append = (fact: InstantEvalJudgeSpendPricedEventData) =>
     registered.commands.recordSpendPriced.send(fact);
   return { repositories, facts, append };
@@ -70,6 +75,7 @@ describe("given the judge's spend pipeline", () => {
         ...publicInstantEvalJudgeRouter({ classifier, limiter }),
         isCloud: true,
         recordSpendPriced: append,
+        spendOutbox: createApiFixture<InstantEvalJudgeSpendOutbox>(),
         mintRequestId: () => "request-1",
         now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
       });

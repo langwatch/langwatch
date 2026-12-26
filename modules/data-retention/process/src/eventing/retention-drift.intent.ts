@@ -28,10 +28,7 @@ export function runRetentionDriftSweep(
         before: startedAt - DISPATCHED_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Retention drift check outbox retention failed",
-      );
+      logger.warn({ error }, "Retention drift check outbox retention failed");
     }
   };
 }

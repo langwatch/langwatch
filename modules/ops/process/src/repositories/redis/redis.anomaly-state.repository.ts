@@ -24,10 +24,7 @@ export class RedisAnomalyStateRepository extends AnomalyStateRepository {
     try {
       await this.redis.hset(RedisAnomalyStateRepository.hashKey, field, JSON.stringify(anomaly));
     } catch (err) {
-      logger.warn(
-        { field, err: err instanceof Error ? err.message : String(err) },
-        "AnomalyStateStore.upsert failed",
-      );
+      logger.warn({ field, err }, "AnomalyStateStore.upsert failed");
     }
   }
 
@@ -42,10 +39,7 @@ export class RedisAnomalyStateRepository extends AnomalyStateRepository {
       try {
         anomalies.push(anomalySchema.parse(JSON.parse(json)));
       } catch (err) {
-        logger.warn(
-          { err: err instanceof Error ? err.message : String(err) },
-          "AnomalyStateStore: skipping unparseable entry",
-        );
+        logger.warn({ err }, "AnomalyStateStore: skipping unparseable entry");
       }
     }
     return anomalies;

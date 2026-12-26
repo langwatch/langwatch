@@ -15,6 +15,8 @@ import { fromDate, toDate, type Instant } from "@langwatch/time";
 import { Cron } from "croner";
 
 import type { AutomationNotificationDelivery } from "../../../channels/automation-notification-delivery.channel.ts";
+import type { ReportDispatchOutcome } from "../../../eventing/report-schedule.intent.ts";
+import type { AutomationHolds } from "../../../services/automation-owner-hold.service.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
 
 const logger = createLogger("langwatch:report-dispatch");
@@ -25,6 +27,8 @@ export type ReportFire = { projectId: string; triggerId: string; slot: Instant }
 export interface ReportDispatchDeps {
   findTrigger(params: { projectId: string; triggerId: string }): Promise<Trigger | null>;
   findProject(projectId: string): Promise<ReportProject | null>;
+  /** Whether the report waits for its personal project's owner (ADR-272). */
+  holds: Pick<AutomationHolds, "isHeld">;
   /**
    * The same outbound provider surface every other automation notification
    * goes through, so a report email carries the ADR-031 unsubscribe footer and
@@ -161,16 +165,15 @@ export class ReportDispatchService {
   private constructor(private readonly deps: ReportDispatchDeps) {}
 
   /**
-   * ADR-044 Phase 3c: the scheduler's report handler. When a report's
+   * ADR-044 Phase 3c: the scheduler's report handler. `held` when it waits for the owner.
    */
-  async dispatchScheduledReport(fire: ReportFire): Promise<void> {
+  async dispatchScheduledReport(fire: ReportFire): Promise<ReportDispatchOutcome> {
     const deps = this.deps;
     const loaded = await findDispatch({ deps, fire });
-    if (!loaded) {
-      return;
-    }
+    if (!loaded) return "sent";
 
     const { trigger, report, project } = loaded;
+    if (await deps.holds.isHeld(trigger)) return "held";
 
     const params = trigger.actionParams as { members?: string[] };
 
@@ -214,7 +217,7 @@ export class ReportDispatchService {
     });
 
     if (!(await deliverReport({ deps, trigger, project, params, context }))) {
-      return;
+      return "sent";
     }
 
     await recordReportFire({
@@ -223,6 +226,7 @@ export class ReportDispatchService {
       triggerId: trigger.id,
       firedAt: fire.slot,
     });
+    return "sent";
   }
 }
 

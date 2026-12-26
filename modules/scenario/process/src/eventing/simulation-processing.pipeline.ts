@@ -31,7 +31,12 @@ import {
   SimulationRunDeletedEventSchema,
   SimulationSetArchivedEventSchema,
 } from "@langwatch/scenario-contract";
-import { SPAN_RECEIVED_EVENT_TYPE, spanReceivedEventDataSchema } from "@langwatch/trace-contract";
+import {
+  admitEventsOfKeptTraces,
+  type ErasedTraceLookup,
+  SPAN_RECEIVED_EVENT_TYPE,
+  spanReceivedEventDataSchema,
+} from "@langwatch/trace-contract";
 
 import type { ScenarioModule } from "../app/scenario.app.ts";
 import { ComputeRunMetricsCommand } from "./compute-run-metrics.commands.ts";
@@ -77,6 +82,8 @@ interface SimulationProcessingPipelineDeps {
   snapshotUpdateBroadcast: SnapshotUpdateBroadcastSubscriberDeps;
   traceMetricsSync: TraceMetricsSyncSubscriberDeps;
   traceSpanMetricsSync: TraceSpanMetricsSyncDeps;
+  /** Which traces were deleted forever: no event naming one is stored or folded (ADR-217 §9). */
+  erasedTraces: ErasedTraceLookup;
   /** Each tenant's retention, stamped on the run rows in place of the default (§9). */
   retention?: RetentionPolicyResolver;
 }
@@ -138,6 +145,7 @@ function buildSimulationProcessingPipelineDefinition(
       SimulationRunDeletedEventSchema,
       SimulationSetArchivedEventSchema,
     ])
+    .withEventAdmission(admitEventsOfKeptTraces(deps.erasedTraces))
     .withClickHouseFoldProjection(
       SimulationRunStateFoldProjection.create({ store: deps.simulationRunStore }),
     )

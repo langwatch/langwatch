@@ -92,7 +92,7 @@ export class OverPlanService {
       marks = await this.options.marks.findOpen();
     } catch (error) {
       logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
+        { error },
         "Over-plan sweep could not read the open marks; the next sweep retries",
       );
       return { ended: 0, failed: 1 };
@@ -105,7 +105,7 @@ export class OverPlanService {
         logger.warn(
           {
             organizationId: mark.organizationId,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Over-plan sweep could not check a mark; the next sweep retries it",
         );

@@ -8,6 +8,7 @@
 // `terminal-session.unit.test.ts`. The span goes in as claude emits it, under
 // the CLI's own names, and every surface runs the real normalisation.
 // See specs/coding-agent/cache-write-ttl-pricing.feature.
+import { llmModels } from "@langwatch/model-provider-contract";
 import type { SpanReceivedEvent } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
@@ -36,11 +37,20 @@ const CALL = {
   cache_creation_tokens: 17_854,
 };
 
-/** What the provider charged for that turn, with hour-long cache writes. */
-const CHARGED_USD = 0.1930215;
+/** Read rather than pinned: the weekly sync may change these rates. */
+const OPUS_5 = llmModels.models["anthropic/claude-opus-5"]!.pricing;
+const WITHOUT_WRITES_USD =
+  CALL.input_tokens * OPUS_5.inputCostPerToken +
+  CALL.output_tokens * OPUS_5.outputCostPerToken +
+  CALL.cache_read_tokens * OPUS_5.inputCacheReadPerToken!;
+
+/** What the provider charges for that turn, with hour-long cache writes. */
+const CHARGED_USD =
+  WITHOUT_WRITES_USD + CALL.cache_creation_tokens * OPUS_5.inputCacheWrite1hPerToken!;
 
 /** The same call with five-minute writes: what a call stating no context is priced at. */
-const SHORT_LIVED_USD = 0.126069;
+const SHORT_LIVED_USD =
+  WITHOUT_WRITES_USD + CALL.cache_creation_tokens * OPUS_5.inputCacheWritePerToken!;
 
 /** Folds round their running total, so the surfaces agree to a millionth of a dollar. */
 const CENTS_OF_A_CENT = 6;

@@ -19,6 +19,7 @@ import {
   monitorIdInputSchema,
   monitorMappingsInputSchema,
   monitorNameAvailabilityInputSchema,
+  monitorPreconditionsSchema,
   monitorReplicationInputSchema,
   monitorToggleInputSchema,
   monitorUpdateInputSchema,
@@ -42,6 +43,7 @@ import {
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
+import { monitorReadOf, storedPreconditionsOf } from "../rules/monitor-move.rules.ts";
 import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
 import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.service.ts";
@@ -49,15 +51,10 @@ import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.ser
 import { MonitorParametersService } from "./monitor-parameters.service.ts";
 
 type MonitorUpdateWrite = MonitorUpdateInput &
-  Pick<
-    Parameters<MonitorRepository["update"]>[0],
-    | "matchPlan"
-    | "cappedUntil"
-    | "systemCreated"
-    | "preconditionsAfterQuery"
-    | "keepsCheckType"
-    | "read"
-  >;
+  Omit<Parameters<MonitorRepository["update"]>[0], keyof MonitorUpdateInput>;
+
+/** `matchPlan` is derived from the query by the caller, never taken from a writer. */
+type Planned<T> = T & { matchPlan?: MonitorMatchPlan | null | undefined };
 
 type MonitorServiceOptions = {
   repository: MonitorRepository;
@@ -250,11 +247,11 @@ export class MonitorService {
     return { success: true };
   }
 
-  /** `matchPlan` is derived from the query by the caller, never taken from a writer. */
-  async create({
-    matchPlan,
+  /** Refuses what {@link create} refuses, and writes nothing. */
+  async assertCreatable({
+    matchPlan: _matchPlan,
     ...input
-  }: MonitorCreateInput & { matchPlan?: MonitorMatchPlan | null }): Promise<Monitor> {
+  }: Planned<MonitorCreateInput>): Promise<void> {
     const parsed = monitorCreateInputSchema.parse(input);
     if (!parsed.evaluatorId) throw new MonitorEvaluatorRequiredError();
     const evaluator = await this.options.evaluators.getById({
@@ -263,6 +260,11 @@ export class MonitorService {
     });
     await this.parameters.assertWillRun({ evaluator, parameters: parsed.parameters });
     await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
+  }
+
+  async create({ matchPlan, ...input }: Planned<MonitorCreateInput>): Promise<Monitor> {
+    await this.assertCreatable(input);
+    const parsed = monitorCreateInputSchema.parse(input);
     const name = await this.uniqueName(parsed.projectId, parsed.name);
     const id = parsed.id ?? this.options.generateId();
 
@@ -279,24 +281,29 @@ export class MonitorService {
     });
   }
 
+  /** Refuses what {@link update} refuses, and writes nothing. */
+  async assertUpdatable(input: MonitorUpdateInput): Promise<void> {
+    const parsed = monitorUpdateInputSchema.parse(input);
+    const { evaluatorId, projectId } = parsed;
+    if (evaluatorId === null) throw new MonitorEvaluatorRequiredError();
+    if (evaluatorId !== undefined) {
+      await this.options.evaluators.getById({ id: evaluatorId, projectId });
+    }
+    await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
+  }
+
   async update({
     matchPlan,
     cappedUntil,
     systemCreated,
+    evaluatorSince,
     preconditionsAfterQuery,
     keepsCheckType,
     read,
     ...input
   }: MonitorUpdateWrite): Promise<Monitor> {
+    await this.assertUpdatable(input);
     const parsed = monitorUpdateInputSchema.parse(input);
-    if (parsed.evaluatorId === null) throw new MonitorEvaluatorRequiredError();
-    if (parsed.evaluatorId !== undefined) {
-      await this.options.evaluators.getById({
-        id: parsed.evaluatorId,
-        projectId: parsed.projectId,
-      });
-    }
-    await MonitorEvaluatorInputsService.create(this.options).assertMapped(parsed);
 
     return this.options.repository.update({
       ...parsed,
@@ -304,6 +311,7 @@ export class MonitorService {
       ...(matchPlan === undefined ? {} : { matchPlan }),
       ...(cappedUntil === undefined ? {} : { cappedUntil }),
       ...(systemCreated === undefined ? {} : { systemCreated }),
+      ...(evaluatorSince === undefined ? {} : { evaluatorSince }),
       ...(preconditionsAfterQuery === undefined ? {} : { preconditionsAfterQuery }),
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
       ...(read === undefined ? {} : { read }),
@@ -329,9 +337,7 @@ export class MonitorService {
   }
 
   async deleteForExperiment(input: { projectId: string; experimentId: string }): Promise<void> {
-    const published = (await this.options.repository.findAll({ projectId: input.projectId }))
-      .filter((monitor) => monitor.experimentId === input.experimentId)
-      .map((monitor) => monitor.id);
+    const published = (await this.options.repository.findByExperiment(input)).map(({ id }) => id);
     // By the ids read, so every monitor removed is one whose deleted fact is recorded.
     await this.options.repository.deleteForExperiment({ ...input, ids: published });
     await this.recordDeleted({ projectId: input.projectId, monitorIds: published });
@@ -356,17 +362,43 @@ export class MonitorService {
     }
   }
 
-  async upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor> {
+  /**
+   * Publishing again rewrites the preconditions and keeps the row's query, so the query-only mark
+   * is stored again from the query as read; a row changed since is read once more (ADR-274).
+   */
+  async upsertForExperiment(
+    input: MonitorExperimentUpsertInput,
+    { retried = false }: { retried?: boolean } = {},
+  ): Promise<Monitor> {
     const parsed = monitorExperimentUpsertInputSchema.parse(input);
-
-    return this.options.repository.upsertForExperiment({
-      ...parsed,
-      // A monitor the experiment already owns keeps its id; the generator only
-      // answers for the row this call may have to create.
-      id: this.options.generateId(),
-      mappings: monitorMappingsInputSchema.parse(parsed.mappings),
-      executionMode: monitorExecutionModeSchema.parse(parsed.executionMode),
+    const executionMode = monitorExecutionModeSchema.parse(parsed.executionMode);
+    const [existing] = await this.options.repository.findByExperiment({
+      projectId: parsed.projectId,
+      experimentId: parsed.experimentId,
     });
+
+    try {
+      return await this.options.repository.upsertForExperiment({
+        ...parsed,
+        // A monitor the experiment already owns keeps its id; the generator only
+        // answers for the row this call may have to create.
+        id: this.options.generateId(),
+        mappings: monitorMappingsInputSchema.parse(parsed.mappings),
+        executionMode,
+        preconditions: storedPreconditionsOf({
+          input: {
+            executionMode,
+            preconditions: monitorPreconditionsSchema.parse(parsed.preconditions),
+          },
+          columns: {},
+          existing,
+        }),
+        ...(existing ? { read: monitorReadOf(existing) } : {}),
+      });
+    } catch (error) {
+      if (!existing || retried || !(error instanceof MonitorNotFoundError)) throw error;
+      return this.upsertForExperiment(input, { retried: true });
+    }
   }
 
   async isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }> {
@@ -376,7 +408,7 @@ export class MonitorService {
     return { available: holder === undefined || holder === parsed.checkId };
   }
 
-  async replicate(input: MonitorReplicationInput): Promise<Monitor> {
+  async replicate({ matchPlan, ...input }: Planned<MonitorReplicationInput>): Promise<Monitor> {
     const parsed = monitorReplicationInputSchema.parse(input);
     const source = await this.getById({
       id: parsed.sourceMonitorId,
@@ -405,6 +437,7 @@ export class MonitorService {
     // project rather than having it fire the moment it is replicated.
     const replica = await this.options.repository.createReplica({
       ...source,
+      ...(matchPlan === undefined ? {} : { matchPlan }),
       id,
       projectId: parsed.targetProjectId,
       experimentId: null,

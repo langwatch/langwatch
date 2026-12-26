@@ -20,15 +20,27 @@ import {
 
 export type LwqlGate = LwqlContent | AuthzPermission;
 
+/** Every content gate, keyed so a new content kind cannot be left out. */
+const CONTENT_GATE_SET: Readonly<Record<LwqlContent, true>> = {
+  input: true,
+  output: true,
+  tools: true,
+};
+
+/** The gates that stand for captured content rather than a registry permission. */
+export const LWQL_CONTENT_GATES = Object.keys(CONTENT_GATE_SET) as readonly LwqlContent[];
+
 /**
  * The gates a caller holds: the catalogue permissions authz granted and the content the policy
  * shows. `cost:view` needs `canSeeCosts` as well, so the two sources can only narrow each other.
+ * `tools` is held unless the protections hide it: an unnamed category is visible, as on span reads.
  */
 export function heldLwqlGates(protections: LangWatchQLProtections): ReadonlySet<LwqlGate> {
   const held = new Set<LwqlGate>(protections.catalogue.permissions);
   if (protections.canSeeCosts !== true) held.delete("cost:view");
   if (protections.canSeeCapturedInput === true) held.add("input");
   if (protections.canSeeCapturedOutput === true) held.add("output");
+  if (protections.contentCategories?.tools?.canSee !== false) held.add("tools");
   return held;
 }
 

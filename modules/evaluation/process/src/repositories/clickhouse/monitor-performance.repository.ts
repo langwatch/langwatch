@@ -114,7 +114,7 @@ const queryForTimeZone = ({ timeZone, late }: { timeZone: string; late: string }
         *,
         row_number() OVER (
           PARTITION BY TenantId, EvaluatorId, ConversationId
-          ORDER BY ScheduledAt DESC, EvaluationId DESC
+          ORDER BY ScheduledAt DESC, JudgedAt DESC, EvaluationId DESC
         ) AS ConversationRank
       FROM (
         SELECT
@@ -129,11 +129,13 @@ const queryForTimeZone = ({ timeZone, late }: { timeZone: string; late: string }
           tupleElement(Latest, 7) AS IsGuardrail,
           tupleElement(Latest, 8) AS Origin,
           tupleElement(Latest, 9) AS ConversationId,
-          tupleElement(Latest, 10) AS ScheduledAt
+          tupleElement(Latest, 10) AS ScheduledAt,
+          JudgedAt
         FROM (
           SELECT
             TenantId,
             EvaluationId,
+            max(UpdatedAt) AS JudgedAt,
             argMax(
               tuple(
                 TraceId, EvaluatorId, Status, Score, Passed, Label, IsGuardrail, Origin,
@@ -170,10 +172,27 @@ const queryForTimeZone = ({ timeZone, late }: { timeZone: string; late: string }
   ORDER BY EvaluatorId, Period, Day
 `;
 
-const outcomeErrorCode = evaluatorErrorCodeSql({ column: "Error" });
+/** The error's code by its stored cause, which a target mid-upgrade may lack a column for. */
+const errorCodeWithReason = evaluatorErrorCodeSql({ column: "Error", reasonColumn: "Reason" });
+const errorCodeByTextAlone = evaluatorErrorCodeSql({
+  column: "Error",
+  reasonColumn: "CAST(NULL AS Nullable(String))",
+});
+
+/** Runs a read by the stored cause, and again by the text alone where `Reason` is not there. */
+async function readWithErrorCode<Row>(
+  read: (errorCode: ReturnType<typeof evaluatorErrorCodeSql>) => Promise<Row[]>,
+): Promise<Row[]> {
+  try {
+    return await read(errorCodeWithReason);
+  } catch (error) {
+    if (!ClickHouseColumns.isMissing({ error, column: "Reason" })) throw error;
+    return read(errorCodeByTextAlone);
+  }
+}
 
 /** Each run at its latest revision; the error text becomes its code inside ClickHouse. */
-const OUTCOME_QUERY = `
+const outcomeQueryOf = (errorCodeSql: string): string => `
   SELECT
     TenantId,
     EvaluatorId,
@@ -200,7 +219,7 @@ const OUTCOME_QUERY = `
             EvaluatorId,
             EvaluatorType,
             Status,
-            if(Status = 'error', ${outcomeErrorCode.sql}, ''),
+            if(Status = 'error', ${errorCodeSql}, ''),
             coalesce(CompletedAt, UpdatedAt)
           ),
           UpdatedAt
@@ -375,7 +394,7 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         {
           tenantId: input.tenantId,
           evaluatorCount: input.evaluatorIds.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to load online evaluation performance",
       );
@@ -397,22 +416,24 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
     const client = await this.options.resolveClient(firstTenantId);
     let rows: ClickHouseOutcomeRow[];
     try {
-      const result = await client.query({
-        query: OUTCOME_QUERY,
-        query_params: {
-          ...outcomeErrorCode.params,
+      rows = await readWithErrorCode(async ({ sql, params }) => {
+        const result = await client.query({
+          query: outcomeQueryOf(sql),
+          query_params: {
+            ...params,
+            tenantIds,
+            since: clickHouseMomentOf(input.since),
+            until: clickHouseMomentOf(input.until),
+            limit: input.limitPerTenant,
+          },
+          format: "JSONEachRow",
+          clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
           tenantIds,
-          since: clickHouseMomentOf(input.since),
-          until: clickHouseMomentOf(input.until),
-          limit: input.limitPerTenant,
-        },
-        format: "JSONEachRow",
-        clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
-        tenantIds,
-        // A set that times out is read again in halves, so retrying it whole only waits longer.
-        ...(tenantIds.length > 1 ? { retryOnTimeout: false as const } : {}),
+          // A set that times out is read again in halves, so retrying it whole only waits longer.
+          ...(tenantIds.length > 1 ? { retryOnTimeout: false as const } : {}),
+        });
+        return result.json<ClickHouseOutcomeRow>();
       });
-      rows = await result.json<ClickHouseOutcomeRow>();
     } catch (error) {
       if (tenantIds.length < 2 || !isOverLimit(error)) throw error;
       throw new EvaluatorOutcomeReadOverLimitError({ tenantCount: tenantIds.length, cause: error });
@@ -450,10 +471,11 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
     organizationId: string | undefined;
   }): Promise<EvaluatorTypeUsageRow[]> {
     const client = await this.options.resolveClient("");
-    const result = await client.query({
-      ...(organizationId === undefined ? {} : { organizationId }),
-      // Every tenant's runs at their latest revision, per evaluator type.
-      query: `
+    const rows = await readWithErrorCode(async ({ sql, params }) => {
+      const result = await client.query({
+        ...(organizationId === undefined ? {} : { organizationId }),
+        // Every tenant's runs at their latest revision, per evaluator type.
+        query: `
   SELECT
     EvaluatorType,
     uniqExact(TenantId) AS Projects,
@@ -472,7 +494,7 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         TenantId,
         EvaluationId,
         argMax(
-          tuple(EvaluatorType, Status, if(Status = 'error', ${outcomeErrorCode.sql}, '')),
+          tuple(EvaluatorType, Status, if(Status = 'error', ${sql}, '')),
           UpdatedAt
         ) AS Latest
       FROM evaluation_runs
@@ -485,20 +507,22 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
   ORDER BY Runs DESC, EvaluatorType
   LIMIT {limit:UInt32}
 `,
-      query_params: {
-        ...outcomeErrorCode.params,
-        since: clickHouseMomentOf(input.since),
-        until: clickHouseMomentOf(input.until),
-        limit: input.limit,
-      },
-      format: "JSONEachRow",
-      clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
-      retryOnTimeout: false,
-      signal: AbortSignal.timeout(STAFF_REPORT_ABORT_MS),
-      // A staff platform report (ADR-202): counts per evaluator type over every tenant at once.
-      SKIP_TENANT_CHECK: true,
+        query_params: {
+          ...params,
+          since: clickHouseMomentOf(input.since),
+          until: clickHouseMomentOf(input.until),
+          limit: input.limit,
+        },
+        format: "JSONEachRow",
+        clickhouse_settings: STAFF_REPORT_CLICKHOUSE_SETTINGS,
+        retryOnTimeout: false,
+        signal: AbortSignal.timeout(STAFF_REPORT_ABORT_MS),
+        // A staff platform report (ADR-202): counts per evaluator type over every tenant at once.
+        SKIP_TENANT_CHECK: true,
+      });
+      return result.json<ClickHouseTypeUsageRow>();
     });
-    return (await result.json<ClickHouseTypeUsageRow>()).map((row): EvaluatorTypeUsageRow => ({
+    return rows.map((row): EvaluatorTypeUsageRow => ({
       evaluatorType: row.EvaluatorType,
       projects: Number(row.Projects),
       runs: Number(row.Runs),

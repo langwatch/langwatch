@@ -62,6 +62,10 @@ app:
   - "services/langevals/**"
   - "dev/scripts/**"
   - ".gitattributes"
+  - "sdks/python/Makefile"
+  - "sdks/python/openapi-templates/**"
+  - "sdks/python/scripts/**"
+  - "sdks/python/src/langwatch/generated/**"
   - ".github/workflows/pr.yml"
   - ".github/pr-filters.yml"
 e2e:
@@ -93,6 +97,7 @@ nlp:
   - ".github/pr-filters.yml"
 langevals:
   - "services/langevals/**"
+  - "modules/evaluator/contract/src/__tests__/fixtures/exact-check-verdicts.json"
   - "modules/model-provider/contract/src/catalog/model-catalog*.json"
   - "infra/docker/Dockerfile.langevals"
   - "infra/docker/Dockerfile.langevals.lambda"

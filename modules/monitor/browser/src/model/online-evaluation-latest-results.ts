@@ -71,7 +71,7 @@ export function latestResultRowsOf({
       title: titleOf({ result, when }),
       when,
       verdict: verdictOf(result),
-      detail: result.details === null ? null : reasonTextOf(result.details),
+      detail: result.details === null ? null : reasonTextOf(result.details, result),
     };
   });
 }

@@ -1,4 +1,8 @@
-import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import {
+  canonicalErrorResponse,
+  createRestRuntime,
+  recordProjectCredential,
+} from "@langwatch/api/rest";
 import { type LangyApi, LangyLocalRequestInvalidError } from "@langwatch/langy-contract";
 /** The control family hands the door's actor to one operation and answers its result (§8). */
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -8,6 +12,24 @@ import { describe, expect, it, vi } from "vitest";
 import { langyLocalControlDatedRests, langyLocalControlRest } from "../langy-local-control.rest.ts";
 
 const OWNER = { type: "user", id: "user-1" } as const;
+const LOGIN_KEY: Parameters<typeof recordProjectCredential>[1] = {
+  type: "apiKey",
+  apiKeyId: "login-key",
+  userId: OWNER.id,
+  organizationId: "org-1",
+  ingestSourceType: null,
+  ingestionTemplateId: null,
+  project: {
+    id: "project-1",
+    name: "Demo",
+    slug: "demo",
+    teamId: "team-1",
+    organizationId: "org-1",
+    isPersonal: false,
+    ownerUserId: null,
+    kind: "application",
+  },
+};
 const APPROVED = {
   sessionKey: "sk-lw-session",
   endpoint: "https://app.test",
@@ -29,7 +51,12 @@ function family(actor: typeof OWNER | null, router = langyLocalControlRest) {
   const hono = createRestRuntime({
     audit: { record: () => {} },
     authorization: restTestAuthorization(),
-    identity: { authenticate: () => ({ actor, scope: { tier: "project", id: "project-1" } }) },
+    identity: {
+      authenticate: ({ request }) => {
+        recordProjectCredential(request, LOGIN_KEY);
+        return { actor, scope: { tier: "project", id: "project-1" } };
+      },
+    },
   }).mount(router.router(), {
     app: () => createApiFixture<LangyApi>(ops),
     onError: (error, context) => canonicalErrorResponse(error, context),
@@ -64,6 +91,7 @@ describe("the terminal's control requests", () => {
     expect(await response.json()).toMatchObject({ code: "langy_local_request_invalid" });
   });
 
+  /** @scenario "Sharing a folder from the terminal names the key it was approved with" */
   it("answers an approval's session key once, status 200", async () => {
     const api = family(OWNER);
 
@@ -76,6 +104,7 @@ describe("the terminal's control requests", () => {
     expect(api.ops.approveLocalControlRequest).toHaveBeenCalledWith({
       actor: OWNER,
       requestId: "request-1",
+      requestingApiKeyId: "login-key",
     });
   });
 
@@ -113,6 +142,7 @@ describe("the terminal's control requests at main's dated mounts", () => {
     expect(api.ops.approveLocalControlRequest).toHaveBeenCalledWith({
       actor: OWNER,
       requestId: "request-1",
+      requestingApiKeyId: "login-key",
     });
   });
 });

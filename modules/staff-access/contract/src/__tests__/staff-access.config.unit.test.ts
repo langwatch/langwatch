@@ -69,4 +69,29 @@ describe("staff access configuration", () => {
       /TEMPO_QUERY_ENDPOINT|tempoQueryEndpoint/,
     );
   });
+
+  it("names no log reader unless the deployment does", () => {
+    expect(read({})).toMatchObject({ logReaderEndpoint: undefined, logReaderTokenFile: undefined });
+  });
+
+  it("reads the log reader's address and token file", () => {
+    const config = read({
+      LOG_READER_ENDPOINT: "http://log-reader:8080",
+      LOG_READER_TOKEN_FILE: "/var/run/secrets/log-reader/token",
+    });
+
+    expect(config.logReaderEndpoint).toBe("http://log-reader:8080");
+    expect(config.logReaderTokenFile).toBe("/var/run/secrets/log-reader/token");
+  });
+
+  /** @scenario "The log reader's address is an origin and its token file an absolute path" */
+  it.each([
+    { LOG_READER_ENDPOINT: "http://log-reader:8080/prefix" },
+    { LOG_READER_ENDPOINT: "http://log-reader:8080?message=x" },
+    { LOG_READER_ENDPOINT: "http://user:password@log-reader:8080" },
+    { LOG_READER_TOKEN_FILE: "token" },
+    { LOG_READER_TOKEN_FILE: "../token" },
+  ])("refuses %j", (env) => {
+    expect(() => read(env)).toThrow(/LOG_READER_|logReader/);
+  });
 });

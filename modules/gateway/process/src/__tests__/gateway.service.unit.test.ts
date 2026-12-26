@@ -16,6 +16,7 @@ import { GatewayGuardrailRepository } from "../repositories/gateway-guardrail.re
 import { GatewayCacheRuleService } from "../services/gateway-cache-rule.service.ts";
 import { GatewayGuardrailService } from "../services/gateway-guardrail.service.ts";
 import { GatewayService } from "../services/gateway.service.ts";
+import { guardrailEvaluatorsWith } from "./support/guardrail-evaluators.fixture.ts";
 
 class FakeBudgetRepository extends GatewayBudgetRepository {
   input: GatewayBudgetCheckReadInput | null = null;
@@ -167,10 +168,14 @@ function serviceFor(result: GatewayBudgetCheckResult): {
       cacheRules: GatewayCacheRuleService.create(new EmptyCacheRuleRepository()),
       guardrails: GatewayGuardrailService.create({
         repository: new EmptyGuardrailRepository(),
+        transactions: { run: (work) => work({}) },
         evaluators: createApiFixture<EvaluatorApi>(),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: unusedMonitors(),
         projects,
         audit: new NullGatewayAudit(),
+        virtualKeys: { findUnrevokedInOrganization: async () => [] },
+        changes: { append: async () => ({ revision: 0n }) },
       }),
     }),
     repository,
@@ -204,10 +209,14 @@ function serviceOverCatalogues({
     cacheRules: GatewayCacheRuleService.create(cacheRuleRepository),
     guardrails: GatewayGuardrailService.create({
       repository: guardrailRepository,
+      transactions: { run: (work) => work({}) },
       evaluators: createApiFixture<EvaluatorApi>(),
+      guardrailEvaluators: guardrailEvaluatorsWith(),
       monitors: unusedMonitors(),
       projects,
       audit: new NullGatewayAudit(),
+      virtualKeys: { findUnrevokedInOrganization: async () => [] },
+      changes: { append: async () => ({ revision: 0n }) },
     }),
   });
 }

@@ -55,4 +55,22 @@ describe("resultTracesHrefOf", () => {
     expect(params.get("from")).toBe(String(DAY_MS));
     expect(params.get("to")).toBe(String(2 * DAY_MS));
   });
+
+  /** @scenario "A conversation or batch evaluation's links reach back to the traces it judged" */
+  it("reaches back in trace time only, keeping the results run inside the window", () => {
+    const href = resultTracesHrefOf({
+      projectSlug: "acme",
+      monitorId: "mon_1",
+      start: 2 * DAY_MS,
+      end: 3 * DAY_MS,
+      verdict: "fail",
+      leadMs: DAY_MS,
+    });
+    const params = new URLSearchParams(href.split("?")[1]);
+    expect(params.get("q")).toBe(
+      `(evaluator:mon_1 AND evaluatorVerdict:fail AND evaluatorRunAt:>=${2 * DAY_MS} AND evaluatorRunAt:<${3 * DAY_MS})`,
+    );
+    expect(params.get("from")).toBe(String(DAY_MS));
+    expect(params.get("to")).toBe(String(3 * DAY_MS));
+  });
 });

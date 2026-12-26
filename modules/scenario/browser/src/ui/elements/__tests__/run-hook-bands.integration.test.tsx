@@ -57,7 +57,7 @@ describe("<SetupBand/>", () => {
       const user = userEvent.setup();
       renderSetup({ status: "ok", durationMs: 400, state: STATE });
 
-      await user.click(screen.getByRole("button", { name: "Copy state at start" }));
+      await user.click(screen.getByRole("button", { name: "Copy handoff state" }));
 
       await waitFor(async () =>
         expect(await navigator.clipboard.readText()).toBe(JSON.stringify(STATE, null, 2)),
@@ -124,9 +124,37 @@ describe("<SetupBand/>", () => {
       expect(screen.queryByRole("list", { name: "Created" })).toBeNull();
     });
   });
+
+  describe("given a setup with a state whose changes were over a limit", () => {
+    /** @scenario "Hook changes over a limit show the note" */
+    it("shows the note, not the no-changes note or the hint, and folds the state", () => {
+      renderSetup({ status: "ok", durationMs: 400, state: STATE, changesTooLarge: true });
+
+      const band = screen.getByTestId("hook-band-setup");
+      expect(band).toHaveTextContent(
+        "Setup's changes were over a limit, so the run keeps no copy of them.",
+      );
+      expect(band).not.toHaveTextContent("Setup reported no changes.");
+      expect(screen.queryByTestId("hook-setup-asks-for-changes")).toBeNull();
+      expect(screen.queryByRole("list", { name: "Created" })).toBeNull();
+      expect(screen.getByRole("button", { name: /Handoff state/ })).toBeInTheDocument();
+      expect(screen.queryByTestId("hook-setup-state")).toBeNull();
+    });
+  });
 });
 
 describe("<TeardownBand/>", () => {
+  describe("given a teardown whose changes were over a limit", () => {
+    /** @scenario "Hook changes over a limit show the note" */
+    it("shows the note", () => {
+      renderTeardown({ status: "ok", durationMs: 200, changesTooLarge: true });
+
+      expect(screen.getByTestId("hook-band-teardown")).toHaveTextContent(
+        "Teardown's changes were over a limit, so the run keeps no copy of them.",
+      );
+    });
+  });
+
   describe("given a teardown that succeeded and returned an object", () => {
     const returned = { archivedProjects: ["project_1"], errors: [] };
 

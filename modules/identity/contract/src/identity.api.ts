@@ -639,6 +639,8 @@ export type SsoArrivalAdmission = {
   domain: string;
   account: Readonly<{ providerId: string; accountId: string }>;
   assertedEmail: string | null;
+  /** The session this very sign-in minted, once committed: the one an adoption's endings keep. */
+  mintedSessionId?: string;
 };
 
 /** A member a matching domain admitted, and whether the policy did it with nobody approving. */

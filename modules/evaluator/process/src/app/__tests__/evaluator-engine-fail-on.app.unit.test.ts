@@ -72,6 +72,35 @@ describe("Feature: The engine an evaluator judges with, failing answers", () => 
       });
     });
 
+    describe("when the API creates a judge with failOn or with extra questions", () => {
+      /** @scenario A judge created with default models keeps its failing answers and extra questions */
+      it("records both on the engine", async () => {
+        const { app } = createEvaluatorTestApp({ editorFlag: true });
+        const question = { id: "tone", kind: "boolean", instructions: "Is it polite?" } as const;
+
+        const failing = await app.createWithResolvedDefaults({
+          projectId,
+          name: "Solved",
+          config: categoryConfig(),
+          caller: ada,
+          failOn: ["unsolved"],
+        });
+        const asking = await app.createWithResolvedDefaults({
+          projectId,
+          name: "Handled",
+          config: {
+            evaluatorType: "langevals/llm_boolean",
+            settings: { model: "langwatch/instant-evals", prompt: "Was it handled?" },
+          },
+          caller: ada,
+          decisionAsks: { questions: [question] },
+        });
+
+        expect(failing.engine).toMatchObject({ kind: "llm_judge", failOn: ["unsolved"] });
+        expect(asking.engine).toMatchObject({ kind: "decision", questions: [question] });
+      });
+    });
+
     describe("when the user edits the prompt without sending failOn, then drops the category", () => {
       /** @scenario A save that does not name the failing answers keeps those the judge can still give */
       it("keeps unsolved while the judge can answer it, and drops it once it cannot", async () => {

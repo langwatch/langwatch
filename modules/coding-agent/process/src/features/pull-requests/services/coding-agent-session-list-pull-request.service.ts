@@ -1,6 +1,5 @@
 import type {
   CodingAgentSession,
-  CodingAgentSessionBranchRepository,
   CodingAgentSessionListPullRequest as ListedPullRequest,
 } from "@langwatch/coding-agent-contract";
 import type { GithubPullRequest, GithubApi } from "@langwatch/github-contract";
@@ -55,7 +54,7 @@ export class CodingAgentSessionListPullRequestService {
   private listBranchDrives(sessions: readonly CodingAgentSession[]): ListBranchDrive[] {
     const drives: ListBranchDrive[] = [];
     for (const session of sessions) {
-      for (const branch of this.branchRepositoriesOf(session)) {
+      for (const branch of this.dependencies.assignments.branchRepositoriesOf(session)) {
         drives.push({
           tenantId: session.tenantId,
           sessionId: session.sessionId,
@@ -68,29 +67,6 @@ export class CodingAgentSessionListPullRequestService {
     }
 
     return drives;
-  }
-
-  /**
-   * Each branch with the repository it was declared in. A branch with none on record (a row
-   * folded before 00149 or by an older image, or a declaration that named no repository) takes
-   * the session's, and is dropped when the session has none either.
-   */
-  private branchRepositoriesOf(session: CodingAgentSession): CodingAgentSessionBranchRepository[] {
-    const declared = new Set(session.gitBranchRepositories.map((entry) => entry.branch));
-    const unknown = [
-      ...session.gitBranchRepositories.filter((entry) => !hasRepository(entry)).map(nameOf),
-      ...this.dependencies.assignments.branchesOf(session).filter((name) => !declared.has(name)),
-    ];
-    const inSession = hasRepository(session)
-      ? unknown.map((branch) => ({
-          repositoryHost: session.repositoryHost,
-          repositoryOwner: session.repositoryOwner,
-          repositoryName: session.repositoryName,
-          branch,
-        }))
-      : [];
-
-    return [...session.gitBranchRepositories.filter(hasRepository), ...inSession];
   }
 
   private uniqueBranchKeys(
@@ -186,11 +162,3 @@ type ListBranchDrive = {
   repositoryFullName: string;
   headBranch: string;
 };
-
-function hasRepository(entry: { repositoryOwner: string; repositoryName: string }): boolean {
-  return entry.repositoryOwner !== "" && entry.repositoryName !== "";
-}
-
-function nameOf(entry: CodingAgentSessionBranchRepository): string {
-  return entry.branch;
-}

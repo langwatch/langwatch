@@ -5,11 +5,14 @@
 import {
   ModelProviderAmbiguousError,
   ModelProviderNotFoundError,
+  type ModelDefaultScope,
   type ModelProvider,
+  type ModelProviderCreateRequest,
   type ModelProviderWriteInput,
 } from "@langwatch/model-provider-contract";
 
 import type { ModelProviderRepository } from "../repositories/model-provider.repository.ts";
+import { uniqueScopesOf } from "../rules/model-provider-write.rules.ts";
 
 export class ModelProviderKeyTargetService {
   static create(input: {
@@ -32,6 +35,14 @@ export class ModelProviderKeyTargetService {
     }
     const [existing] = await this.findOwnProjectRows(input);
     return existing ? { ...input, id: existing.id } : input;
+  }
+
+  /** A new row's scopes, each once: the ones the key names, or its whole organization. */
+  resolveNew(
+    input: ModelProviderCreateRequest,
+  ): ModelProviderCreateRequest & { scopes: ModelDefaultScope[] } {
+    const whole = [{ scopeType: "ORGANIZATION" as const, scopeId: input.organizationId }];
+    return { ...input, scopes: uniqueScopesOf(input.scopes ?? whole) };
   }
 
   /** With no project, an id must name one of the organization's own organization-level rows. */

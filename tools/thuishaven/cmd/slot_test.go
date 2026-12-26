@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -171,21 +173,23 @@ func TestSlotRunUnderPressure(t *testing.T) {
 	t.Setenv("VITEST_MAX_WORKERS", "")
 
 	t.Run("a pressured run gets the floor and its units", func(t *testing.T) {
-		got := childEnv(t, &slotJob{sem: sem, label: "pressured", pressure: domain.Red}, "GOMEMLIMIT", "GOMAXPROCS", "VITEST_MAX_WORKERS")
+		t.Setenv("CHECK_PRESSURE", "red")
+		got := childEnv(t, &slotJob{sem: sem, label: "pressured"}, "GOMEMLIMIT", "GOMAXPROCS", "VITEST_MAX_WORKERS")
 		if strings.Join(got, " ") != "3GiB 2 unset" {
 			t.Fatalf("child env = %v, want the 3GiB floor, GOMAXPROCS=2 and no worker count", got)
 		}
 	})
 
 	t.Run("a green run is capped to its units too", func(t *testing.T) {
-		got := childEnv(t, &slotJob{sem: sem, label: "green", pressure: domain.Green}, "GOMAXPROCS")
+		t.Setenv("CHECK_PRESSURE", "green")
+		got := childEnv(t, &slotJob{sem: sem, label: "green"}, "GOMAXPROCS")
 		if strings.Join(got, " ") != "2" {
 			t.Fatalf("child GOMAXPROCS = %v, want 2 on a green machine", got)
 		}
 	})
 
 	t.Run("a test run gets its worker count", func(t *testing.T) {
-		got := childEnv(t, &slotJob{sem: sem, label: "vitest", class: domain.ClassTest, pressure: domain.Green}, "GOMAXPROCS", "VITEST_MAX_WORKERS")
+		got := childEnv(t, &slotJob{sem: sem, label: "vitest", class: domain.ClassTest}, "GOMAXPROCS", "VITEST_MAX_WORKERS")
 		if strings.Join(got, " ") != "2 2" {
 			t.Fatalf("child env = %v, want GOMAXPROCS=2 VITEST_MAX_WORKERS=2", got)
 		}
@@ -198,7 +202,7 @@ func TestSlotRunKeepsTheOperatorsParallelism(t *testing.T) {
 	t.Setenv("CI", "")
 	t.Setenv("GOMAXPROCS", "7")
 	t.Setenv("VITEST_MAX_WORKERS", "3")
-	job := &slotJob{sem: semaphore.New(t.TempDir()), label: "vitest", class: domain.ClassTest, pressure: domain.Red}
+	job := &slotJob{sem: semaphore.New(t.TempDir()), label: "vitest", class: domain.ClassTest}
 	got := childEnv(t, job, "GOMAXPROCS", "VITEST_MAX_WORKERS")
 	if strings.Join(got, " ") != "7 3" {
 		t.Fatalf("child env = %v, want the operator's 7 and 3", got)
@@ -209,7 +213,7 @@ func TestSlotRunKeepsTheOperatorsParallelism(t *testing.T) {
 
 	t.Setenv("CHECK_SLOTS", "1")
 	t.Setenv("VITEST_MAX_WORKERS", "4")
-	small := &slotJob{sem: semaphore.New(t.TempDir()), label: "vitest", class: domain.ClassTest, pressure: domain.Red}
+	small := &slotJob{sem: semaphore.New(t.TempDir()), label: "vitest", class: domain.ClassTest}
 	if got := childEnv(t, small, "GOMAXPROCS", "VITEST_MAX_WORKERS"); strings.Join(got, " ") != "7 2" {
 		t.Fatalf("child env = %v, want GOMAXPROCS 7 and 4 workers capped at the 2 units held", got)
 	}
@@ -218,7 +222,7 @@ func TestSlotRunKeepsTheOperatorsParallelism(t *testing.T) {
 // refusingSlots fails the test if a run touches the budget at all.
 type refusingSlots struct{ t *testing.T }
 
-func (r refusingSlots) TryAcquireUnits(string, int, domain.SlotClaim) (func(), bool, error) {
+func (r refusingSlots) TryAcquireUnits(string, domain.UnitRoom, domain.SlotClaim) (func(), bool, error) {
 	r.t.Fatal("a run inside a slot must not take a second one")
 	return nil, false, nil
 }
@@ -241,7 +245,7 @@ func TestSlotJobLetsTheHeadOfTheQueueGoFirst(t *testing.T) {
 		Command: "vitest run", Caller: domain.SubAgent, QueuedAt: time.Now().Add(-time.Minute),
 	}}
 	job := &slotJob{caller: domain.SubAgent, queuedAt: time.Now(), registry: &fakeWaiterRegistry{snapshots: []fileregistry.WaiterSnapshot{head}}}
-	if !job.shouldYieldToHigherPriority() {
+	if !job.roomInQueue().Yield {
 		t.Fatal("a typecheck queued after a test run of the same class must let it go first")
 	}
 }
@@ -252,7 +256,7 @@ func TestExplainUnitHoldersNamesClassUnitsAndWorktree(t *testing.T) {
 	if out := captureStdout(t, func() { explainUnitHolders(sem) }); strings.TrimSpace(out) != "unit holders: none" {
 		t.Fatalf("expected \"unit holders: none\", got %q", out)
 	}
-	release, ok, err := sem.TryAcquireUnits(checkSlotName, 8, domain.SlotClaim{
+	release, ok, err := sem.TryAcquireUnits(checkSlotName, domain.UnitRoom{Budget: 8}, domain.SlotClaim{
 		PID: os.Getpid(), Class: "test", Units: 3, Worktree: "/src/langwatch", Label: "vitest run", StartedAt: time.Now(),
 	})
 	if err != nil || !ok {
@@ -618,7 +622,7 @@ func TestSlotHeartbeatRepeatsPositionAndNamesHolders(t *testing.T) {
 // fakeWaiterRegistry is a waiterRegistry test double: ClaimWaiter is a no-op
 // (nothing here asserts on the registration itself) and WaiterSnapshots
 // always answers with a fixed, caller-supplied list of other waiters - what
-// lets shouldYieldToHigherPriority be tested as the pure decision it is,
+// lets roomInQueue be tested as the pure decision it is,
 // without racing two goroutines that share this test's own pid (a real
 // `haven machine slot run` is always a separate OS process, so the production code
 // keys a claim by pid; two slotJobs in one test process would collide on
@@ -639,6 +643,35 @@ func (f *fakeWaiterRegistry) ClaimHolder(int, string, fileregistry.HolderClaim) 
 
 func (f *fakeWaiterRegistry) HolderSnapshots(string) []fileregistry.HolderSnapshot { return nil }
 
+// fullDiskRegistry writes the first waiter claim and refuses the next ones.
+type fullDiskRegistry struct {
+	fakeWaiterRegistry
+	full    bool
+	dropped int
+}
+
+func (f *fullDiskRegistry) ClaimWaiter(int, string, fileregistry.WaiterClaim) (func(), error) {
+	if f.full {
+		return nil, errors.New("no space left on device")
+	}
+	return func() { f.dropped++ }, nil
+}
+
+func TestSlotJobLeavesTheQueueAfterAClaimItCouldNotRewrite(t *testing.T) {
+	registry := &fullDiskRegistry{}
+	job := &slotJob{registry: registry, queuedAt: time.Now()}
+	job.registerWaiter()
+	registry.full = true
+	job.registerWaiter()
+	if job.registered {
+		t.Fatal("a failed rewrite must be tried again")
+	}
+	job.leaveQueue()
+	if registry.dropped != 1 {
+		t.Fatalf("the first claim was dropped %d times, want once", registry.dropped)
+	}
+}
+
 // @scenario "Priority classes rank a person above a main session above a sub-agent"
 func TestSlotJobYieldsToAHigherPriorityWaiter(t *testing.T) {
 	job := &slotJob{
@@ -648,7 +681,7 @@ func TestSlotJobYieldsToAHigherPriorityWaiter(t *testing.T) {
 			{PID: os.Getpid() + 1, WaiterClaim: fileregistry.WaiterClaim{Caller: domain.Interactive, QueuedAt: time.Now()}},
 		}},
 	}
-	if !job.shouldYieldToHigherPriority() {
+	if !job.roomInQueue().Yield {
 		t.Fatal("a sub-agent queued at the same moment as a person must yield to them")
 	}
 }
@@ -662,7 +695,7 @@ func TestSlotJobDoesNotYieldToALowerPriorityWaiter(t *testing.T) {
 			{PID: os.Getpid() + 1, WaiterClaim: fileregistry.WaiterClaim{Caller: domain.SubAgent, QueuedAt: time.Now()}},
 		}},
 	}
-	if job.shouldYieldToHigherPriority() {
+	if job.roomInQueue().Yield {
 		t.Fatal("a person must not yield to a sub-agent queued at the same moment")
 	}
 }
@@ -670,7 +703,7 @@ func TestSlotJobDoesNotYieldToALowerPriorityWaiter(t *testing.T) {
 // @scenario "Priority scheduling is additive: with no registry wired, nothing yields"
 func TestSlotJobNeverYieldsWithNoRegistryWired(t *testing.T) {
 	job := &slotJob{caller: domain.SubAgent, queuedAt: time.Now()}
-	if job.shouldYieldToHigherPriority() {
+	if job.roomInQueue().Yield {
 		t.Fatal("with no registry wired, every existing call site must behave exactly as before")
 	}
 }
@@ -685,7 +718,7 @@ func TestSlotJobExcludesItsOwnRegistrationFromOthers(t *testing.T) {
 			{PID: os.Getpid(), WaiterClaim: fileregistry.WaiterClaim{Caller: domain.SubAgent, QueuedAt: time.Now()}},
 		}},
 	}
-	if job.shouldYieldToHigherPriority() {
+	if job.roomInQueue().Yield {
 		t.Fatal("a job must not compare itself against its own registration")
 	}
 }
@@ -696,14 +729,14 @@ func TestSlotJobHonoredOverrideRaisesEffectivePriority(t *testing.T) {
 
 	t.Run("without the override the sub-agent yields to a waiting main session", func(t *testing.T) {
 		job := &slotJob{caller: domain.SubAgent, queuedAt: time.Now(), registry: &fakeWaiterRegistry{snapshots: []fileregistry.WaiterSnapshot{other}}}
-		if !job.shouldYieldToHigherPriority() {
+		if !job.roomInQueue().Yield {
 			t.Fatal("a sub-agent must yield to a main session queued at the same moment")
 		}
 	})
 
 	t.Run("an honored override closes the gap", func(t *testing.T) {
 		job := &slotJob{caller: domain.SubAgent, queuedAt: time.Now(), overrideHonored: true, registry: &fakeWaiterRegistry{snapshots: []fileregistry.WaiterSnapshot{other}}}
-		if job.shouldYieldToHigherPriority() {
+		if job.roomInQueue().Yield {
 			t.Fatal("an honored HAVEN_PRIORITY=high claim must close a one-class-step gap")
 		}
 	})
@@ -826,43 +859,146 @@ func TestSignalRelayForwardsASignalThatArrivedBeforeTheChild(t *testing.T) {
 }
 
 // @scenario "A slot reads the published memory pressure instead of measuring it"
-// @scenario "A slot measures the pressure when no fresh level is published"
-func TestSlotPressureReadsThePublishedLevel(t *testing.T) {
-	now := time.Now()
-	cases := []struct {
-		name      string
-		rec       domain.PressureRecord
-		ok        bool
-		want      domain.Pressure
-		wantFresh bool
-	}{
-		{"a fresh record is believed without probing", domain.PressureRecord{Version: domain.PressureRecordVersion, Level: "red", WrittenAt: now.Add(-5 * time.Second)}, true, domain.Red, true},
-		{"a missing record is measured", domain.PressureRecord{}, false, domain.Green, false},
-		{"an unknown version is measured", domain.PressureRecord{Version: 99, Level: "red", WrittenAt: now}, true, domain.Green, false},
-		{"a stale record is measured", domain.PressureRecord{Version: domain.PressureRecordVersion, Level: "red", WrittenAt: now.Add(-domain.PressureStaleAfter - time.Second)}, true, domain.Green, false},
+func TestSlotRunReadsTheRecordTheDaemonWrote(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("LANGWATCH_PORTLESS_HOME", home)
+	t.Setenv("CHECK_PRESSURE", "")
+	t.Setenv("CI", "")
+	publish(t, home, "amber")
+	if _, got := resolveSlotCapacity(true, domain.CheckEnv{}, nil); got != domain.Amber {
+		t.Fatalf("got %s, want the published amber", got)
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got, fresh := freshPublishedPressure(tc.rec, tc.ok)
-			if got != tc.want || fresh != tc.wantFresh {
-				t.Fatalf("got %s fresh=%v, want %s fresh=%v", got, fresh, tc.want, tc.wantFresh)
-			}
-		})
-	}
+}
 
-	t.Run("slot run reads the record the daemon wrote", func(t *testing.T) {
-		home := t.TempDir()
-		t.Setenv("LANGWATCH_PORTLESS_HOME", home)
-		t.Setenv("CHECK_PRESSURE", "")
-		t.Setenv("CI", "")
-		rec := domain.PressureRecord{Version: domain.PressureRecordVersion, Level: "amber", WrittenAt: time.Now()}
-		if err := fileregistry.New(home).WritePressure(rec); err != nil {
-			t.Fatalf("writing the record: %v", err)
-		}
-		if got := resolveSlotPressure(); got != domain.Amber {
-			t.Fatalf("resolveSlotPressure() = %s, want the published amber", got)
-		}
-	})
+// publish writes the daemon's record as if it had just sampled the machine.
+func publish(t *testing.T, home, level string) {
+	t.Helper()
+	if err := fileregistry.New(home).WritePressure(domain.PressureRecord{
+		Version: domain.PressureRecordVersion, Level: level, WrittenAt: time.Now(),
+		Capacity: domain.CapacityReading{Tier: domain.CapacityNormal, NumCPU: runtime.NumCPU(), AvailableBytes: 32 << 30},
+	}); err != nil {
+		t.Fatalf("writing the record: %v", err)
+	}
+}
+
+// queueHome is a private haven home with the daemon's record in it, and a clean
+// environment for a run that resolves the machine's own budget.
+func queueHome(t *testing.T, level string) *semaphore.Semaphore {
+	t.Helper()
+	home := t.TempDir()
+	for name, value := range map[string]string{
+		"LANGWATCH_PORTLESS_HOME": home, "CHECK_PRESSURE": "", "CHECK_SLOTS": "", "CI": "", "HAVEN_BOOT": "", "VITEST_MAX_WORKERS": "",
+	} {
+		t.Setenv(name, value)
+	}
+	publish(t, home, level)
+	return semaphore.New(home)
+}
+
+// machineOnly refuses a run whose budget is still its launch hint.
+type machineOnly struct{ *semaphore.Semaphore }
+
+func (s machineOnly) TryAcquireUnits(name string, room domain.UnitRoom, claim domain.SlotClaim) (func(), bool, error) {
+	if !room.MachineWide {
+		return nil, false, nil
+	}
+	return s.Semaphore.TryAcquireUnits(name, room, claim)
+}
+
+// @scenario "A queued run re-reads the machine while it waits"
+func TestAQueuedRunLeavesItsLaunchHintBehind(t *testing.T) {
+	sem := machineOnly{queueHome(t, "green")}
+	t.Setenv("CHECK_PRESSURE", "red")
+	var progress bytes.Buffer
+	job := &slotJob{sem: sem, label: "hinted", progress: &progress, argv: []string{"true"}}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if code := job.run(ctx); code != 0 {
+		t.Fatalf("exit %d: the run must start on the machine's own budget; it said %q", code, progress.String())
+	}
+	if !strings.Contains(progress.String(), "memory pressure") {
+		t.Fatalf("the first wait must name the hinted level, got %q", progress.String())
+	}
+}
+
+// @scenario "A memory shortage counts every unit that is held"
+func TestAShortMachineCountsUnitsHeldAboveTheBudget(t *testing.T) {
+	sem := semaphore.New(t.TempDir())
+	low, ok, _ := sem.TryAcquireUnits(checkSlotName, domain.UnitRoom{Budget: 4}, domain.SlotClaim{PID: os.Getpid(), Units: 2, Label: "low"})
+	if !ok {
+		t.Fatal("holding the low units")
+	}
+	high, ok, _ := sem.TryAcquireUnits(checkSlotName, domain.UnitRoom{Budget: 4}, domain.SlotClaim{PID: os.Getpid(), Units: 2, Label: "high"})
+	if !ok {
+		t.Fatal("holding the high units")
+	}
+	low()
+	job := &slotJob{
+		sem: sem, class: domain.ClassCheck, label: "third", progress: io.Discard, queuedAt: time.Now(),
+		units: 2, budget: 2, capacity: domain.Capacity{Units: 2, Source: "pressure", MachineWide: true},
+	}
+	if release, done := job.attemptAcquire(); done {
+		release()
+		t.Fatal("a red budget of 2 is already held above the first two units")
+	}
+	high()
+	release, done := job.attemptAcquire()
+	if !done || release == nil {
+		t.Fatal("the run must start once nothing is held")
+	}
+	release()
+}
+
+// @scenario "A run with a smaller budget does not hold back the runs behind it"
+// @scenario "A run with a smaller budget is not starved by the runs behind it"
+func TestARunBehindASmallerBudgetTakesOnlyTheOtherUnits(t *testing.T) {
+	sem := semaphore.New(t.TempDir())
+	low, ok, _ := sem.TryAcquireUnits(checkSlotName, domain.UnitRoom{Budget: 1}, domain.SlotClaim{PID: os.Getpid(), Units: 1, Label: "low"})
+	if !ok {
+		t.Fatal("holding the first unit")
+	}
+	defer low()
+	head := fileregistry.WaiterSnapshot{PID: os.Getpid() + 1, WaiterClaim: fileregistry.WaiterClaim{
+		Caller: domain.SubAgent, QueuedAt: time.Now().Add(-time.Minute), Units: 2, Budget: 2,
+	}}
+	job := &slotJob{
+		sem: sem, class: domain.ClassCheck, label: "behind", progress: io.Discard, queuedAt: time.Now(), caller: domain.SubAgent,
+		registry: &fakeWaiterRegistry{snapshots: []fileregistry.WaiterSnapshot{head}},
+		units:    2, budget: 10, capacity: domain.Capacity{Units: 10, Source: "machine", MachineWide: true},
+	}
+	release, done := job.attemptAcquire()
+	if !done || release == nil {
+		t.Fatalf("units above the head's 2 are free, so the run behind it starts; room %+v", job.room)
+	}
+	defer release()
+	second, ok, _ := sem.TryAcquireUnits(checkSlotName, domain.UnitRoom{Budget: 2}, domain.SlotClaim{PID: os.Getpid(), Units: 1, Label: "head"})
+	if !ok {
+		t.Fatal("the head's free unit must be left alone by the run behind it")
+	}
+	second()
+}
+
+// @scenario "A waiting run says why it waits"
+func TestTheWaitingLineSaysWhy(t *testing.T) {
+	sem := queueHome(t, "red")
+	hold, ok, _ := sem.TryAcquireUnits(checkSlotName, domain.UnitRoom{Budget: 2}, domain.SlotClaim{PID: os.Getpid(), Units: 2, Label: "first"})
+	if !ok {
+		t.Fatal("holding the units")
+	}
+	defer hold()
+	job := &slotJob{sem: sem, class: domain.ClassCheck, label: "third", progress: io.Discard, queuedAt: time.Now()}
+	job.resolveCapacity(true)
+	if got := job.waitReason(); !strings.HasPrefix(got, "memory pressure, load ") || !strings.HasSuffix(got, "2 in use, this run needs 2") {
+		t.Fatalf("waitReason() = %q, want the memory and the units in use", got)
+	}
+	job.room = domain.QueueRoom{Reserved: 2}
+	if got := job.waitReason(); !strings.HasSuffix(got, "2 in use, the first 2 are kept for an earlier run, this run needs 2") {
+		t.Fatalf("waitReason() = %q, want the units kept for the earlier run", got)
+	}
+	job.room = domain.QueueRoom{Yield: true}
+	if got := job.waitReason(); !strings.HasSuffix(got, "an earlier run goes first") {
+		t.Fatalf("waitReason() = %q, want the earlier run", got)
+	}
 }
 
 // @scenario "An agent's run on macOS runs in the utility band"

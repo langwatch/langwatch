@@ -84,7 +84,8 @@ export class WorkflowProviderSpendService {
         const response = await inner.dispatch(input);
         if (!response.ok) return response;
         const text = await response.text();
-        await this.recordSyncAnswer({ projectId: input.projectId, body: input.body, text });
+        const { projectId, body, onlineEvaluation } = input;
+        await this.recordSyncAnswer({ projectId, body, text, onlineEvaluation });
         return readAgain(response, text);
       },
     };
@@ -94,6 +95,7 @@ export class WorkflowProviderSpendService {
     projectId: string;
     body: unknown;
     text: string;
+    onlineEvaluation: GatewayProviderUsage["onlineEvaluation"];
   }): Promise<void> {
     let result: unknown;
     try {
@@ -107,6 +109,7 @@ export class WorkflowProviderSpendService {
         projectId: input.projectId,
         workflowId: workflowIdOfEvent(input.body),
         occurredAt: nowInstant().epochMilliseconds,
+        onlineEvaluation: input.onlineEvaluation,
       }),
     );
   }

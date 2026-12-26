@@ -61,6 +61,7 @@ function buildService(options?: {
       pagination: { page: 1, limit: 50, total: 1 },
     }),
     findForMember: vi.fn().mockResolvedValue([{ ...group, memberCount: 1 }]),
+    findIdsForMember: vi.fn().mockResolvedValue(["group_1", "group_2"]),
     findMembers: vi.fn().mockResolvedValue([]),
     findMembersForGroups: vi.fn().mockResolvedValue(new Map()),
     nextAvailableSlug: vi.fn().mockResolvedValue("reviewers"),
@@ -235,6 +236,24 @@ describe("OrganizationService groups", () => {
       ).resolves.toMatchObject([
         { id: "group_1", name: "Reviewers", grants: [{ role: "VIEWER" }] },
       ]);
+    });
+  });
+
+  describe("when only the ids of a member's groups are read", () => {
+    /** @scenario "Reading a member's group ids reads no access grants" */
+    it("answers from the membership read and never lists the organization's bindings", async () => {
+      const { service, authz, groupRepository } = buildService();
+
+      await expect(
+        service.groupService.listGroupIdsForMember({ organizationId: "org_1", userId: "user_1" }),
+      ).resolves.toEqual(["group_1", "group_2"]);
+
+      expect(groupRepository.findIdsForMember).toHaveBeenCalledWith({
+        organizationId: "org_1",
+        userId: "user_1",
+      });
+      expect(authz.listOrganizationBindings).not.toHaveBeenCalled();
+      expect(authz.listGroupBindings).not.toHaveBeenCalled();
     });
   });
 

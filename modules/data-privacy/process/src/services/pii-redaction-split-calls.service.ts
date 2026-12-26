@@ -10,10 +10,14 @@ import {
   throttleWaitMsOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
+  type CallOutcome,
+  type FailedCall,
   failedRun,
+  keepsTurn,
   outcomeAtDeadline,
   shedOutcome,
   type SplitOutcome,
+  type UnsentCall,
 } from "../rules/pii-redaction-split-outcome.rules.ts";
 import {
   type PieceAnswer,
@@ -31,6 +35,8 @@ import {
   type TurnHolder,
 } from "./pii-redaction-split-turns.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
+
+type SplitCallsMetrics = Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaitStarted">;
 
 /** What a run's calls send of its batch. */
 type SplitCallsInput = {
@@ -69,25 +75,11 @@ type SplitRunInput = {
   queue?: SpanQueue | undefined;
   /** Whether an answer can be used; one that cannot counts as the model refusing the piece. */
   isReadable?: (answer: PieceAnswer) => boolean;
+  /** Told of a call answered after the run had ended without it, which cost all the same. */
+  onLateAnswer?: ((durationMs: number) => void) | undefined;
   /** False when the caller keeps its own earlier answers, as redaction does by line. */
   reuseAnswers?: boolean;
 };
-
-/** A try the model did not answer. */
-type FailedCall = Readonly<{
-  kind: "failed";
-  reason: "timeout" | "throttled" | "error";
-  error: unknown;
-}>;
-
-/** A try that was not sent: the breaker is open, the slot queue is full, or the run is over. */
-type UnsentCall = Readonly<{ kind: "refused" | "full" | "over" }>;
-
-/** One try of a piece. */
-type CallOutcome =
-  | Readonly<{ kind: "answered"; answers: PieceAnswer[]; durationMs: number }>
-  | FailedCall
-  | UnsentCall;
 
 /** One piece of a run, on the worker that holds its turn. */
 type PieceWork = Readonly<{ run: SplitRun; splitCall: SplitCall; holder: TurnHolder }>;
@@ -105,6 +97,7 @@ type SplitRun = {
   readonly rules: SplitRunRules;
   readonly slots: ConcurrencyLimiter;
   readonly isReadable: (answer: PieceAnswer) => boolean;
+  readonly onLateAnswer: SplitRunInput["onLateAnswer"];
   readonly answers: PieceAnswer[];
   readonly callDurationsMs: number[];
   next: number;
@@ -133,7 +126,7 @@ export class PiiRedactionSplitCallsService {
   static create(input: {
     model: PresidioRedactionService;
     breakers: PiiRedactionModelBreakersService;
-    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaitStarted">;
+    metrics: SplitCallsMetrics;
     /** Redaction spans' slots; the context table's count by default, as for checks. */
     slots?: ConcurrencyLimiter | undefined;
     /** Evaluator checks' slots. */
@@ -152,10 +145,7 @@ export class PiiRedactionSplitCallsService {
 
   private readonly model: PresidioRedactionService;
   private readonly breakers: PiiRedactionModelBreakersService;
-  private readonly metrics: Pick<
-    PiiAnalysisMetricsOtelService,
-    "modelPressure" | "slotWaitStarted"
-  >;
+  private readonly metrics: SplitCallsMetrics;
   private readonly pieceAnswers: PiiPieceAnswersService | undefined;
   /** Per process: each context's calls in flight, the same slots for all its texts (decision 9). */
   private readonly slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;
@@ -170,7 +160,7 @@ export class PiiRedactionSplitCallsService {
   private constructor(input: {
     model: PresidioRedactionService;
     breakers: PiiRedactionModelBreakersService;
-    metrics: Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaitStarted">;
+    metrics: SplitCallsMetrics;
     slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;
     pieceAnswers?: PiiPieceAnswersService | undefined;
   }) {
@@ -215,6 +205,7 @@ export class PiiRedactionSplitCallsService {
     rules,
     queue,
     isReadable = () => true,
+    onLateAnswer,
   }: SplitRunInput): Promise<SplitOutcome> {
     return new Promise((resolve) => {
       const over = new AbortController();
@@ -229,6 +220,7 @@ export class PiiRedactionSplitCallsService {
         rules,
         slots,
         isReadable,
+        onLateAnswer,
         answers: [],
         callDurationsMs: [],
         next: 0,
@@ -279,7 +271,8 @@ export class PiiRedactionSplitCallsService {
     while (!run.ended) {
       const isRetry = failures.length > 0;
       const outcome = await this.#onSlot({ run, splitCall, isRetry, holder });
-      if (run.ended || outcome.kind === "over") return;
+      if (run.ended) return tellLateAnswer({ run, outcome });
+      if (outcome.kind === "over") return;
       if (!keepsTurn(outcome)) this.turns.letGo(holder);
       if (outcome.kind === "answered") {
         return this.#keep({ run, splitCall, outcome, retried: failures.length > 0 });
@@ -481,11 +474,9 @@ export class PiiRedactionSplitCallsService {
   }
 }
 
-/** Whether the worker keeps its turn: after an answer or a failure tried again at once. */
-function keepsTurn(outcome: CallOutcome): boolean {
-  return (
-    outcome.kind === "answered" || (outcome.kind === "failed" && outcome.reason !== "throttled")
-  );
+/** A call answered after its run ended bills nothing and masks nothing, but it was paid for. */
+function tellLateAnswer({ run, outcome }: { run: SplitRun; outcome: CallOutcome }): void {
+  if (outcome.kind === "answered") run.onLateAnswer?.(outcome.durationMs);
 }
 
 /** Ends the run once every call is answered: one answer per piece, or the call had thrown. */

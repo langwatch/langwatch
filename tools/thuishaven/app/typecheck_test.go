@@ -31,9 +31,9 @@ func (f *fakeSemaphore) TryAcquire(name string, slots int) (func(), int, bool, e
 
 func (f *fakeSemaphore) Holders(string) []domain.SlotClaim { return nil }
 
-func (f *fakeSemaphore) TryAcquireUnits(name string, budget int, _ domain.SlotClaim) (func(), bool, error) {
+func (f *fakeSemaphore) TryAcquireUnits(name string, room domain.UnitRoom, _ domain.SlotClaim) (func(), bool, error) {
 	f.acquired++
-	f.lastSlots = budget
+	f.lastSlots = room.Budget
 	f.lastName = name
 	return func() { f.released++ }, true, nil
 }

@@ -21,7 +21,7 @@ export const SYSTEM_MIGRATION_FOLLOW_UP_REQUESTER = SCHEDULED_SINGLETON_PROJECT_
 export const systemMigrationPassIntentSchema = z.object({
   /** A re-drive runs only when a tenant could still move; an operator's kick always runs. */
   redrive: z.boolean(),
-  /** False on a wake with nothing pending inside the hour: only a process's first pass runs. */
+  /** False on a wake with nothing pending: only a first pass, or a step freed to run, needs one. */
   due: z.boolean().default(true),
   requestedAt: z.number().int(),
 });

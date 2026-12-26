@@ -126,6 +126,8 @@ export type RestIdentity = Readonly<{
     keyKinds?: readonly RestKeyKind[];
     /** The legacy key scope flags the route names (`withPermission`'s `legacyKey`). */
     legacyKeyScopes?: readonly string[];
+    /** An open socket asks again: decided as ever, and no new look inside a personal project. */
+    recheck?: boolean;
   }): Promise<RestCaller> | RestCaller;
   /** Every legacy key scope flag this door knows; a route naming another is refused at mount. */
   legacyKeyScopes?: readonly string[];

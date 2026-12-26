@@ -141,6 +141,7 @@ async function handOffThenCheck({ checkedAfterMs }: { checkedAfterMs: number }) 
       return { token: "fresh-key", apiKeyId: "apikey_new" };
     },
     revokeSessionKey: async () => {},
+    isSessionKeyRetired: async () => false,
     failTurn: {
       failTurn: async (input) => {
         failed.push(input.turnId);

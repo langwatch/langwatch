@@ -1,5 +1,10 @@
-import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type {
+  CodeEvaluatorConfig,
+  EvaluatorApi,
+  SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import { getCodeEvaluatorId, isCodeEvaluatorCheckType } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
@@ -28,10 +33,14 @@ type CustomEvaluationParams = {
   evaluatorId?: string | null;
   /** The evaluator version a code or workflow evaluator runs; absent, its latest. */
   evaluatorVersion?: number | null;
+  /** A draft's code, run in place of a saved version's. */
+  unsavedCode?: CodeEvaluatorConfig | undefined;
   parentCausalityDepth?: number;
   signal?: AbortSignal | undefined;
   /** The monitor an online run is for; its inline code engine runs with the engine's checks. */
   monitor?: EvaluationMonitorReference | undefined;
+  /** The online evaluation the run's spend rows name (ADR-275). */
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
 };
 
 /** A custom evaluator: a code evaluator answers in-process; anything else is a workflow run. */
@@ -50,6 +59,7 @@ export class EvaluationCustomEvaluationService {
       trace,
       parentCausalityDepth,
       evaluatorVersion,
+      unsavedCode,
       signal,
       monitor,
     } = params;
@@ -60,6 +70,7 @@ export class EvaluationCustomEvaluationService {
         projectId,
         evaluatorId: getCodeEvaluatorId(evaluatorType),
         ...(typeof evaluatorVersion === "number" ? { version: evaluatorVersion } : {}),
+        ...(unsavedCode === undefined ? {} : { unsaved: unsavedCode }),
         data,
         traceId: trace?.trace_id,
         parentCausalityDepth,
@@ -103,6 +114,7 @@ export class EvaluationCustomEvaluationService {
     parentCausalityDepth,
     signal,
     monitor,
+    onlineEvaluation,
   }: CustomEvaluationParams): Promise<SingleEvaluationResult> {
     const resolvedWorkflowId = workflowId ?? evaluatorType.split("/")[1];
 
@@ -139,6 +151,7 @@ export class EvaluationCustomEvaluationService {
       ...(signal === undefined ? {} : { signal }),
       // A queued run's own retry waits out a pending run key, never a wait inside the run too.
       ...(monitor?.queued ? { waitForPendingGrant: false } : {}),
+      ...(onlineEvaluation ? { onlineEvaluation } : {}),
     });
 
     if (response.status !== "success") {

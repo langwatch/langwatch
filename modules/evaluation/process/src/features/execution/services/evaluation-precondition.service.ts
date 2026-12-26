@@ -1,5 +1,5 @@
 import {
-  findPreconditionProblems,
+  findPreconditionRunProblems,
   matchesPreconditions,
   PRECONDITION_RULES,
   preconditionsReadEvents,
@@ -10,6 +10,8 @@ import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
 import type { EvaluationTraceEvent, EvaluationTraceSpan } from "@langwatch/trace-contract";
 import { z } from "zod";
 
+import type { buildTraceEvaluationFields } from "../../../rules/evaluation-trace-fields.rules.ts";
+
 const preconditionSchema = z.object({
   field: z.string().min(1),
   rule: z.enum(PRECONDITION_RULES),
@@ -19,6 +21,10 @@ const preconditionSchema = z.object({
 });
 
 const preconditionsSchema = z.array(preconditionSchema);
+
+/** What the preconditions read of a run's command: the fields a trace summary folds into it. */
+type PreconditionFields = Omit<ReturnType<typeof buildTraceEvaluationFields>, "spanEndedAt"> &
+  Pick<ExecuteEvaluationCommandData, "spanTypes">;
 
 export class EvaluationPreconditionService {
   static create(): EvaluationPreconditionService {
@@ -44,7 +50,7 @@ export class EvaluationPreconditionService {
    * can apply; none when every element can. A held run is never a silent skip.
    */
   findHeldReasons(preconditions: unknown): string[] {
-    const [first, ...rest] = findPreconditionProblems(preconditions);
+    const [first, ...rest] = findPreconditionRunProblems(preconditions);
     if (first === undefined) return [];
     const more = rest.length > 0 ? ` The list has ${rest.length} more problem(s).` : "";
     return [`${first.message}${more} Edit the online evaluation's preconditions to run it again.`];
@@ -57,7 +63,7 @@ export class EvaluationPreconditionService {
   }
 
   areMet(input: {
-    data: ExecuteEvaluationCommandData;
+    data: PreconditionFields;
     preconditions: unknown;
     spans: EvaluationTraceSpan[];
     events: EvaluationTraceEvent[] | null;
@@ -75,7 +81,7 @@ export class EvaluationPreconditionService {
 
   /** The command's trace as the shared matchers read it; annotations arrive after the trace. */
   private traceData(input: {
-    data: ExecuteEvaluationCommandData;
+    data: PreconditionFields;
     spans: EvaluationTraceSpan[];
     events: EvaluationTraceEvent[] | null;
   }): PreconditionTraceData {

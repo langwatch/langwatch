@@ -157,24 +157,54 @@ describe("LangyUiActionService against real Redis", () => {
     }
     const actionId = appended[0]!.actionId;
 
+    // Two tabs of the turn's own user race for the one claim.
     const [first, second] = await Promise.all([
       service.claim({ ...IDS, actionId }),
-      service.claim({ ...IDS, userId: "user-tab-2", actionId }),
+      service.claim({ ...IDS, actionId }),
     ]);
     expect([first.isClaimed, second.isClaimed].toSorted((a, b) => Number(a) - Number(b))).toEqual([
       false,
       true,
     ]);
 
-    const claimant = first.isClaimed ? IDS.userId : "user-tab-2";
     await service.complete({
       ...IDS,
-      userId: claimant,
       actionId,
       completion: { ok: true },
     });
     const outcome = await dispatch;
     expect(outcome).toMatchObject({ executedVia: "browser" });
+  });
+
+  /** @scenario Only the turn's own user may claim its action */
+  it("refuses a teammate's claim and returns the turn's user's completion", async () => {
+    const appended: { actionId: string }[] = [];
+    const service = makeService({ appended });
+
+    const dispatch = service.dispatch({
+      ...IDS,
+      kind: "workbench.duplicateTarget",
+      payload: { targetId: "t1" },
+    });
+
+    const pages = (async () => {
+      while (appended.length === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      const actionId = appended[0]!.actionId;
+      expect(await service.claim({ ...IDS, userId: "user-teammate", actionId })).toEqual({
+        isClaimed: false,
+      });
+      expect(await service.claim({ ...IDS, actionId })).toEqual({ isClaimed: true });
+      await service.complete({
+        ...IDS,
+        actionId,
+        completion: { ok: true, result: { targetId: "t2" } },
+      });
+    })();
+
+    const [outcome] = await Promise.all([dispatch, pages]);
+    expect(outcome).toMatchObject({ executedVia: "browser", result: { targetId: "t2" } });
   });
 
   /** @scenario With no browser attached the same verb executes on the backend transparently */

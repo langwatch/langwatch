@@ -89,9 +89,10 @@ function buildLangyConversationProducerPipeline(input: {
     stash: refuse("stash a turn handoff"),
     isStopped: refuse("read a turn's stop marker"),
   };
-  const sessionKeys: Pick<LangySessionKeyService, "mintForUser" | "revoke"> = {
+  const sessionKeys: Pick<LangySessionKeyService, "mintForUser" | "revoke" | "isRetired"> = {
     mintForUser: refuse("mint a session key"),
     revoke: refuse("revoke a session key"),
+    isRetired: refuse("check a session key"),
   };
   const titleGenerator: LangyTitleGenerator = refuse("generate a conversation title");
   const localConnectTurn = {

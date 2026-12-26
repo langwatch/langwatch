@@ -1,7 +1,6 @@
 /**
- * The server half of `currency.*`. The rule is the application's — CDN country
- * header, then a geo-IP lookup, then the default. SaaS-only: a self-hosted
- * installation mounts an empty router rather than a surface that guesses.
+ * The server half of `currency.*`. Detection is the application's rule: CDN country header, then
+ * a geo-IP lookup, then the default; SaaS-only. The billed currency takes `organization:view`.
  */
 import {
   callerAddressContext,
@@ -12,6 +11,7 @@ import {
 import {
   currencyTrpc,
   currencyRequestHeadersSchema,
+  type Currency,
   type CurrencyRequest,
   type DetectedCurrency,
 } from "@langwatch/enterprise-billing-contract";
@@ -21,6 +21,8 @@ import { moduleApi } from "@langwatch/module";
 export interface BillingCurrencyApi {
   /** The reader's currency, and the country it was decided from. */
   detectCurrency(request: CurrencyRequest): DetectedCurrency;
+  /** The currency the organization is billed in; null when nothing fixes one. */
+  billedCurrency(input: { organizationId: string }): Promise<{ currency: Currency | null }>;
 }
 
 export const BillingCurrencyApi = moduleApi<BillingCurrencyApi>()("billing");
@@ -51,4 +53,9 @@ export const currencyTrpcTransport: TrpcRouterDeclaration<BillingCurrencyApi, ty
     .handle(({ app }, headers, callerAddress) =>
       app.detectCurrency(headers === null ? { callerAddress } : { headers, callerAddress }),
     )
+
+    .procedure("billedCurrency")
+    .withPermission("organization:view")
+    // What the organization's prices are quoted in on pages outside Plan & billing.
+    .handle(({ app, input }) => app.billedCurrency({ organizationId: input.organizationId }))
     .build();

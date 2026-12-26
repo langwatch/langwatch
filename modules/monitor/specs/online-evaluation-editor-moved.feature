@@ -9,7 +9,7 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
   when it stored none. The editor reads the same mappings through the same function.
 
   # The kinds: a trace-level and a conversation-level LLM judge, PII detection, a yes/no, a score
-  # and a category judge, a code evaluator, and a workflow evaluator shown read only.
+  # and a category judge, a code evaluator, and a workflow evaluator.
 
   @integration
   Scenario: How to judge names what a moved evaluation reads
@@ -24,7 +24,7 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
   Scenario: A variable added to a moved evaluation replaces its mappings
     Given a moved evaluation that maps input and output
     When the member's query selects a variable
-    Then How to judge names that variable alone
+    Then How to judge no longer names the mapped fields, and the variable's row says "Not in the prompt"
     And Test it sends no mappings that would replace it with the mapped fields
 
   @integration
@@ -39,20 +39,48 @@ Feature: The editor opens an online evaluation the upgrade moved onto a query
     When its drafted query selects no variable
     Then How to judge says nothing reaches the judge yet
     And Save writes nothing and Test it stays blocked
+    And Test it lists no trace and says nothing failed to load
 
   @integration
   Scenario: Test it lists and judges what a moved evaluation reads
-    Given a moved evaluation of each kind the editor can write
+    Given a moved evaluation of each kind
     When the member opens it and runs the test
     Then the preview and the test name the evaluation's own mappings
     And the preview names the judge's model and token limit, so a long trace is cut as the run cuts it
     And the listed rows and verdicts show
 
   @integration
-  Scenario: Test it says when it does not apply the kept conditions
+  Scenario: Backtest reads a moved evaluation's own inputs
+    Given a moved LLM judge whose prompt names input, and a moved PII detection
+    When the member opens Backtest
+    Then a run on past traces sends the evaluation's own mappings
+    And on a dataset each field the evaluation reads takes a column
+    And a field the judge's prompt does not name may be left out, as may PII detection's until none is left
+    And the run sends the columns picked
+
+  @integration
+  Scenario: Test it and the estimate apply the kept conditions
     Given a moved evaluation with a condition kept from its earlier setup
     When the member opens it
-    Then Test it says it leaves out the conditions under Only when
+    Then the listed traces, each test, a backtest on past traces and the estimate all send that condition
+    And a condition still being written, or a batch evaluation, sends none
+
+  @unit @integration
+  Scenario: Conditions no run can read show under Only when and judge nothing
+    Given an evaluation whose stored conditions are not a list, as an older version left them
+    When the member opens it
+    Then "Only when" says the condition cannot be read, and offers to remove it
+    And the listed traces, each test, a backtest and the estimate send a condition no trace meets
+    And saving writes the stored value back unchanged
+    When they remove it
+    Then "Only when" is gone and nothing is sent for it
+
+  @unit @integration
+  Scenario: Test it says how many matches its conditions were checked on when it lists too few
+    Given the conditions were checked on the first 200 matches and more matched
+    When none of them meets the conditions
+    Then Test it and the backtest say "0 of the first 200 match" in place of an empty result
+    And with 3 that do, the line above the list says "3 of the first 200 match"
 
   @integration
   Scenario: Saving a moved evaluation unchanged writes back what the judge reads

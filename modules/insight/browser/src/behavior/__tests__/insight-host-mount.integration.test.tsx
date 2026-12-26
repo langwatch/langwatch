@@ -28,6 +28,7 @@ import InsightHostMount from "../insight-host-mount.tsx";
 type Case = {
   case: string;
   insights: boolean | undefined;
+  actions: boolean | undefined;
   dashboards: boolean | undefined;
   permissions: readonly string[];
   project: InsightHostProject | undefined;
@@ -54,9 +55,10 @@ class CaseSession extends UiSession {
 
   override snapshot(): UiSessionSnapshot {
     const { project, permissions } = this.given;
+    const team = project && { id: "team-1", isPersonal: project.isPersonal === true };
     return {
       session: { status: "anonymous", user: null },
-      scope: { status: "ready", organization: { id: "org-1" }, team: undefined, project },
+      scope: { status: "ready", organization: { id: "org-1" }, team, project },
       permissions: {
         status: "ready",
         isLoading: false,
@@ -75,10 +77,18 @@ function HostReader() {
     <span data-testid="answers">
       {JSON.stringify({
         enabled: host.isEnabled() ?? "unanswered",
+        actions: host.isActionsEnabled() ?? "unanswered",
         dashboards: host.isDashboardsEnabled() ?? "unanswered",
         analyticsView: host.hasPermission("analytics:view"),
         otherPermission: host.hasPermission("project:update"),
-        project: project ? { id: project.id, slug: project.slug, kind: project.kind } : "none",
+        project: project
+          ? {
+              id: project.id,
+              slug: project.slug,
+              kind: project.kind,
+              personal: project.isPersonal === true,
+            }
+          : "none",
       })}
     </span>
   );
@@ -87,6 +97,7 @@ function HostReader() {
 function realAnswers(given: Case): string | null {
   const answers: Record<string, boolean | undefined> = {
     [FrontendFlags.release_insights.name]: given.insights,
+    [FrontendFlags.release_insight_actions.name]: given.actions,
     [FrontendFlags.release_dashboards.name]: given.dashboards,
   };
   const flags = { flag: ({ name }: { name: string }) => answers[name] };
@@ -114,6 +125,7 @@ function stubAnswers(given: Case): string | null {
       value={
         new StubInsightHost({
           enabled: given.insights,
+          actionsEnabled: given.actions,
           dashboardsEnabled: given.dashboards,
           permissions: given.permissions,
           project: given.project,
@@ -134,6 +146,7 @@ const CASES: Case[] = [
   {
     case: "both flags on, a viewer, a project",
     insights: true,
+    actions: true,
     dashboards: true,
     permissions: ["analytics:view"],
     project: PROJECT,
@@ -141,6 +154,15 @@ const CASES: Case[] = [
   {
     case: "release_insights off",
     insights: false,
+    actions: true,
+    dashboards: true,
+    permissions: ["analytics:view"],
+    project: PROJECT,
+  },
+  {
+    case: "release_insight_actions off",
+    insights: true,
+    actions: false,
     dashboards: true,
     permissions: ["analytics:view"],
     project: PROJECT,
@@ -148,6 +170,7 @@ const CASES: Case[] = [
   {
     case: "release_dashboards off",
     insights: true,
+    actions: true,
     dashboards: false,
     permissions: ["analytics:view"],
     project: PROJECT,
@@ -155,6 +178,7 @@ const CASES: Case[] = [
   {
     case: "both flags still loading",
     insights: undefined,
+    actions: undefined,
     dashboards: undefined,
     permissions: ["analytics:view"],
     project: PROJECT,
@@ -162,6 +186,7 @@ const CASES: Case[] = [
   {
     case: "no analytics:view",
     insights: true,
+    actions: true,
     dashboards: true,
     permissions: [],
     project: PROJECT,
@@ -169,13 +194,23 @@ const CASES: Case[] = [
   {
     case: "an aggregate project",
     insights: true,
+    actions: true,
     dashboards: true,
     permissions: ["analytics:view"],
     project: { ...PROJECT, kind: "aggregate" },
   },
   {
+    case: "a personal project",
+    insights: true,
+    actions: true,
+    dashboards: true,
+    permissions: ["analytics:view"],
+    project: { ...PROJECT, isPersonal: true },
+  },
+  {
     case: "no project in scope",
     insights: true,
+    actions: true,
     dashboards: true,
     permissions: ["analytics:view"],
     project: undefined,
@@ -183,17 +218,29 @@ const CASES: Case[] = [
 ];
 
 describe("given the real insight host and the stub, fed the same conditions", () => {
-  it("the real host reads release_insights and release_dashboards by their own keys", () => {
+  it("the real host reads release_insights, release_insight_actions and release_dashboards by their own keys", () => {
     const answers = JSON.parse(
       realAnswers({
         case: "flags differ",
         insights: true,
+        actions: false,
         dashboards: false,
         permissions: ["analytics:view"],
         project: PROJECT,
       }) ?? "{}",
     );
-    expect(answers).toMatchObject({ enabled: true, dashboards: false });
+    expect(answers).toMatchObject({ enabled: true, actions: false, dashboards: false });
+    const actionsOnly = JSON.parse(
+      realAnswers({
+        case: "only actions on",
+        insights: false,
+        actions: true,
+        dashboards: false,
+        permissions: ["analytics:view"],
+        project: PROJECT,
+      }) ?? "{}",
+    );
+    expect(actionsOnly).toMatchObject({ enabled: false, actions: true, dashboards: false });
   });
 
   it.each(CASES)("both answer alike when $case", (given) => {

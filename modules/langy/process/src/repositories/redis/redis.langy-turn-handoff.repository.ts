@@ -43,11 +43,13 @@ export class LangyTurnHandoffRedisRepository extends LangyTurnHandoffRepository 
   }
 
   async markStopped(input: { conversationId: string; turnId: string }): Promise<void> {
+    // The longer TTL: a finished turn's worker keeps refreshing the handoff while it delivers
+    // the answer (12 minutes at most), and a parked handoff lives this long to begin with.
     await this.redis.set(
       `langy:stopped:{${input.conversationId}}:${input.turnId}`,
       "1",
       "EX",
-      LANGY_HANDOFF_TTL_SECONDS,
+      LANGY_PARKED_HANDOFF_TTL_SECONDS,
     );
   }
 

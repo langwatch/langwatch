@@ -5,6 +5,7 @@ import {
   LangyUiActionRepository,
   type LangyUiActionResultWait,
   type PendingUiAction,
+  pendingUiActionSchema,
 } from "../langy-ui-action.repository.ts";
 
 /** The Redis keys of one action, unchanged from the channel's first release. */
@@ -49,11 +50,15 @@ export class RedisLangyUiActionRepository extends LangyUiActionRepository {
   async readPending(actionId: string): Promise<LangyUiActionPendingRead> {
     const raw = await this.redis.get(uiActionKeys.pending(actionId));
     if (!raw) return { kind: "miss" };
+    let json: unknown;
     try {
-      return { kind: "hit", pending: JSON.parse(raw) as PendingUiAction };
+      json = JSON.parse(raw);
     } catch {
       return { kind: "miss" };
     }
+    // A record written before the turn's user was pinned names nobody, so no session may act on it.
+    const parsed = pendingUiActionSchema.safeParse(json);
+    return parsed.success ? { kind: "hit", pending: parsed.data } : { kind: "miss" };
   }
 
   async dropPending(actionId: string): Promise<void> {

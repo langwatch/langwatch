@@ -26,7 +26,9 @@ Call them with a project API key, the same `sk-lw-` key that sends your traces. 
 
 ## Before the first call
 
-An organization admin must accept the PII Redaction 1 price first, the same acceptance [Strict PII redaction](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model) asks for. Until then every call answers `403 pii_price_not_accepted` and is not charged.
+An organization admin must accept the PII Redaction 1 price first, the same acceptance [Strict PII redaction](/platform/data-privacy#strict-with-the-langwatch-pii-redaction-model) asks for. Until then every call is refused and not charged, with `403 pii_price_not_accepted` or, where PII checks are a paid feature on your plan, `402 pii_checks_not_paid`.
+
+An organization with PII redaction included needs an accepted price for these calls as well. An organization admin accepts it in Settings, Data privacy. If that page has no price to accept, write to support@langwatch.ai to turn these calls on.
 
 ## Request
 
@@ -104,6 +106,7 @@ A refusal is not charged, and neither is a call the model failed on, timed out o
 | `bad_request`                | 400  | The body is not JSON.                                                                                                                                                                    |
 | `invalid_request`            | 400  | The body has no `text`, or `entities` is not a list of names.                                                                                                                            |
 | `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent.                                                                                                                                       |
+| `pii_checks_not_paid`        | 402  | PII checks are a paid feature on this plan, and there is no accepted price or no bill to charge. `meta.reason` is `price_not_accepted` or `not_chargeable`.                              |
 | `pii_price_not_accepted`     | 403  | No organization admin has accepted the PII Redaction 1 price.                                                                                                                            |
 | `payload_too_large`          | 413  | The text is over 8,000 UTF-16 code units, or the body is over 2 MiB. Split the text across calls.                                                                                        |
 | `hosted_service_unavailable` | 503  | The PII model failed, timed out, answered unreadably or is off for the organization. Read the message before retrying.                                                                   |

@@ -15,7 +15,17 @@ import { EmptyFilterState } from "../empty-filter-state.tsx";
 let projectKind = "aggregate";
 
 vi.mock("../../../../../behavior/use-organization-team-project.ts", () => ({
-  useOrganizationTeamProject: () => ({ project: { id: "project-1", kind: projectKind } }),
+  useOrganizationTeamProject: () => ({
+    project: { id: "project-1", kind: projectKind },
+    organization: { id: "org-1" },
+  }),
+}));
+
+let leavesOutPrivateProjects = false;
+
+vi.mock("../../../../../behavior/reads/use-project-reads.ts", () => ({
+  useLeavesOutPrivateProjects: () => leavesOutPrivateProjects,
+  useDataPrivacySnapshot: () => ({ data: undefined }),
 }));
 
 vi.mock("../../../../../features/explorer/behavior/use-explorer-counts.ts", () => ({
@@ -43,6 +53,7 @@ function showLastHours(hours: number) {
 
 describe("<EmptyFilterState /> on an empty trace list", () => {
   beforeEach(() => {
+    leavesOutPrivateProjects = false;
     useExplorerStore.getState().clearAll();
     showLastHours(12);
   });
@@ -72,6 +83,42 @@ describe("<EmptyFilterState /> on an empty trace list", () => {
         expect(screen.getByRole("button", { name: "Last 24 hours" })).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Last 7 days" })).toBeInTheDocument();
       });
+    });
+  });
+
+  describe("given an aggregate project over personal projects closed to the reader", () => {
+    const PRIVATE = /Personal projects are private in this organization/;
+
+    beforeEach(() => {
+      projectKind = "aggregate";
+    });
+
+    /** @scenario "PP53 An empty view over all personal projects says that they are private" */
+    it("says that they are private, and still offers a wider time window", () => {
+      leavesOutPrivateProjects = true;
+      renderWithDesignSystem(<EmptyFilterState />);
+
+      expect(screen.getByRole("heading", { name: PRIVATE })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Last 7 days" })).toBeInTheDocument();
+    });
+
+    /** @scenario "PP53 An empty view over all personal projects says that they are private" */
+    it("keeps the filter's own words first, and the sentence below them", () => {
+      leavesOutPrivateProjects = true;
+      useExplorerStore.setState({ queryText: "status:error" });
+      renderWithDesignSystem(<EmptyFilterState />);
+
+      expect(
+        screen.getByRole("heading", { name: "Nothing matches these filters" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText(PRIVATE)).toBeInTheDocument();
+    });
+
+    /** @scenario "PP53 An empty view over all personal projects says that they are private" */
+    it("does not say so when none is left out", () => {
+      renderWithDesignSystem(<EmptyFilterState />);
+
+      expect(screen.queryByText(PRIVATE)).not.toBeInTheDocument();
     });
   });
 

@@ -6,6 +6,7 @@ import { TopicApi } from "@langwatch/topic-contract";
 
 import type { EvaluationChannels } from "../evaluation.channels.ts";
 import { NullLangevalsChannel } from "../null.langevals.channel.ts";
+import { HttpEvaluationMediaLinkChannel } from "./http.evaluation-media-link.channel.ts";
 import { HttpLangevalsChannel } from "./http.langevals.channel.ts";
 
 /**
@@ -35,6 +36,13 @@ export class HttpEvaluationChannels {
       spend: bound.spend,
       instantEvalResults: bound.instantEvalResults,
       topics: bound.topics,
+      mediaLinks: HttpEvaluationMediaLinkChannel.create({
+        policy: {
+          blockLocal: config.blockLocalHttpCalls,
+          allowedHosts: config.allowedProxyHosts,
+          verifyTls: config.isSaas,
+        },
+      }),
     };
   }
 }

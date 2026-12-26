@@ -12,7 +12,9 @@ import type {
 import type { EventSourcedQueueProcessor } from "../queues/index.ts";
 import type { ExecutionTarget, RetentionPolicyResolver } from "../runtime.types.ts";
 import type { JobRegistryEntry } from "../services/queues/queueManager.ts";
+import type { EventAdmission } from "../stores/eventAdmission.types.ts";
 import type { EventStore, EventStoreReadContext } from "../stores/eventStore.types.ts";
+import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
 import type { EventSubscriberDefinition } from "../subscribers/eventSubscriber.types.ts";
 import type { SubscriberDispatchDefinition } from "../subscribers/subscriber.types.ts";
 
@@ -78,6 +80,12 @@ export interface EventSourcingPipelineDefinition<
   replayMarkerChecker?: ReplayMarkerChecker;
   retentionPolicyResolver?: RetentionPolicyResolver;
   prepareEventForProjection?: (event: EventType) => EventType;
+
+  /** Which of a command's events may be stored; absent, all of them. */
+  eventStoreGate?: EventStoreGate<EventType> | undefined;
+
+  /** Which events may still be stored and projected; absent, all of them. */
+  eventAdmission?: EventAdmission<EventType> | undefined;
   warnWhenProjectionsRunInline?: boolean;
 }
 

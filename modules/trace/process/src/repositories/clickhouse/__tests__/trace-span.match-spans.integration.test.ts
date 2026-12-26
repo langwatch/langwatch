@@ -22,6 +22,9 @@ const TRACE = `trace-${nanoid()}`;
 const SIBLING_TRACE = `trace-${nanoid()}`;
 const FOREIGN_TRACE = `trace-${nanoid()}`;
 const LARGE_TRACE = `trace-${nanoid()}`;
+const LATE_TRACE = `trace-${nanoid()}`;
+const LATE_ARRIVED_AT = Date.now() - 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 /** One row past the read's cap, `MAX_LIGHT_SPAN_READ_ROWS` in the repository. */
 const LARGE_TRACE_SPANS = 10_001;
 
@@ -122,6 +125,29 @@ beforeAll(async () => {
   });
   await ch.insert({
     table: "stored_spans",
+    values: [
+      { name: "ask", hoursBefore: 71 },
+      { name: "look_up", hoursBefore: 48 + 1 / 6 },
+      { name: "answer", hoursBefore: 48 - 1 / 6 },
+    ].map(({ name, hoursBefore }) => ({
+      ...spanRow({
+        tenantId: TENANT,
+        traceId: LATE_TRACE,
+        spanId: `span-${name}`,
+        name,
+        type: "tool",
+        statusCode: 1,
+        startTime: LATE_ARRIVED_AT - hoursBefore * HOUR_MS,
+      }),
+      "Events.Timestamp": [new Date(LATE_ARRIVED_AT - hoursBefore * HOUR_MS)],
+      "Events.Name": [name],
+      "Events.Attributes": [{}],
+    })),
+    format: "JSONEachRow",
+    clickhouse_settings: { async_insert: 0, wait_for_async_insert: 0 },
+  });
+  await ch.insert({
+    table: "stored_spans",
     values: Array.from({ length: LARGE_TRACE_SPANS }, (_, index) =>
       spanRow({
         tenantId: TENANT,
@@ -165,6 +191,20 @@ describe.skipIf(!clickHouseConfigured)(
       });
 
       expect(spans).toEqual({ spans: [], complete: true });
+    });
+
+    /** @scenario "A late trace is judged on every span it has" */
+    it("reads the spans and events of a trace that arrived three days after it started", async () => {
+      const read = {
+        authorization: ownProof({ projectId: TENANT }),
+        traceId: LATE_TRACE,
+        occurredAtMs: LATE_ARRIVED_AT,
+      };
+
+      const matched = await repository.findEvaluationMatchSpans(read);
+      expect(matched.spans.map(({ name }) => name)).toEqual(["ask", "look_up", "answer"]);
+      expect(await repository.findEvaluationSpans(read)).toHaveLength(3);
+      expect(await repository.findEvaluationEvents(read)).toHaveLength(3);
     });
 
     /** @scenario "A span read past its row cap says it is not the whole trace" */

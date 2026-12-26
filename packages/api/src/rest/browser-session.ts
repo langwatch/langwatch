@@ -1,7 +1,12 @@
 import type { PlatformTierPermission } from "@langwatch/authorization";
 import { HandledError } from "@langwatch/handled-error";
 
-import { platformPrincipalOf, type Authorize, type PlatformDecision } from "../access/access.ts";
+import {
+  askerOf,
+  platformPrincipalOf,
+  type Authorize,
+  type PlatformDecision,
+} from "../access/access.ts";
 import { SurfaceUnverifiedError } from "../errors.ts";
 import type { RestCaller, RestIdentity } from "../hosting/api-door.ts";
 import type { SessionReader } from "../hosting/session-reader.ts";
@@ -98,7 +103,7 @@ export class BrowserSessionIdentity implements RestIdentity {
   authorize({ caller, permission, target }: Parameters<NonNullable<RestIdentity["authorize"]>>[0]) {
     if (!caller.actor || caller.actor.type !== "user") throw new SurfaceUnverifiedError("browser");
 
-    return this.#authz.getDecision({ userId: caller.actor.id, permission, scope: target });
+    return this.#authz.getDecision({ ...askerOf(caller.actor), permission, scope: target });
   }
 
   /** Asked of the operator behind an impersonated session; no platform question refuses. */

@@ -23,6 +23,7 @@ import {
   resolveLiveTurnError,
 } from "../logic/langy-error-explainer.ts";
 import { turnHadSideEffects, useLangyTurnRecovery } from "../use-langy-turn-recovery.ts";
+import type { LangyRestoreUnsent } from "./use-langy-panel-send.ts";
 
 type ErrorActionKind = NonNullable<LangyErrorPresentation["action"]>["kind"];
 
@@ -97,6 +98,27 @@ function useLostConnectionCheck({
   return { isTurnStillRunning, followsLostTurn };
 }
 
+/** Each failure gives back what its send carried, less what the panel's own retry sends again. */
+function useUnsentGivenBack({
+  turnError,
+  willRetry,
+  restoreDraftOnFailure,
+}: {
+  turnError: LangyErrorPresentation | null;
+  willRetry: boolean;
+  restoreDraftOnFailure: LangyRestoreUnsent;
+}) {
+  const utils = api.useUtils();
+  // Read when the failure arrives: the retry starting is not a second failure.
+  const willRetryRef = useRef(willRetry);
+  willRetryRef.current = willRetry;
+  useEffect(() => {
+    if (!turnError) return;
+    restoreDraftOnFailure({ willRetry: willRetryRef.current });
+    if (turnError.kind === "langy_turn_in_progress") void utils.langy.messages.invalidate();
+  }, [turnError, restoreDraftOnFailure, utils]);
+}
+
 /**
  * A failed turn, handled rather than only reported: the recovery policy re-drives the kinds that
  * heal themselves; a failure gives the draft back; "Sign in to Codex" swaps the column to setup.
@@ -117,9 +139,8 @@ export function useLangyTurnFailure({
   messages: UIMessage[];
   /** The engine's retry, which keeps the failed reply on screen while it re-drives the turn. */
   retryEngineTurn: () => void;
-  restoreDraftOnFailure: () => void;
+  restoreDraftOnFailure: LangyRestoreUnsent;
 }) {
-  const utils = api.useUtils();
   const { isTurnStillRunning, followsLostTurn } = useLostConnectionCheck({ error, turnActive });
   const turnError = useMemo(
     () => presentTurnError({ error, isBusy, durableLastError, isTurnStillRunning }),
@@ -161,11 +182,11 @@ export function useLangyTurnFailure({
   const needsGithubConnect =
     turnError?.render === "suppress" && turnError.action?.kind === "connect-github";
 
-  useEffect(() => {
-    if (!turnError) return;
-    restoreDraftOnFailure();
-    if (turnError.kind === "langy_turn_in_progress") void utils.langy.messages.invalidate();
-  }, [turnError, restoreDraftOnFailure, utils]);
+  useUnsentGivenBack({
+    turnError,
+    willRetry: recovery.willAutoRecover || recovery.isRecovering,
+    restoreDraftOnFailure,
+  });
 
   // INVARIANT: between send and a terminal state the column always shows SOMETHING — a working
   // line, a recovering line, a card, or the answer — never blank.

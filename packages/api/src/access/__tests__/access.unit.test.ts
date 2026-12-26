@@ -67,6 +67,7 @@ describe("deciding access for one call", () => {
       expect(seen.decisions).toEqual([
         {
           userId: "reviewer-1",
+          impersonatorId: null,
           permission: "annotations:view",
           scope: { tier: "project", id: "project-1" },
         },
@@ -76,6 +77,22 @@ describe("deciding access for one call", () => {
         actor: { type: "user", id: "reviewer-1" },
         scope: { tier: "project", id: "project-1" },
       });
+    });
+
+    it("names the operator acting as the caller to the decision", async () => {
+      const seen = { decisions: [] as unknown[] };
+
+      await decide({
+        declaration: { kind: "permission", permission: "annotations:view" },
+        caller: { actor: { type: "user", id: "sam", impersonatorId: "operator-1" } },
+        input: { projectId: "project-1" },
+        authorize: authorize({}, seen),
+        denials,
+      });
+
+      expect(seen.decisions).toEqual([
+        expect.objectContaining({ userId: "sam", impersonatorId: "operator-1" }),
+      ]);
     });
 
     it("refuses an anonymous caller before reading any scope id", async () => {

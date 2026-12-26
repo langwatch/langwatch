@@ -1,5 +1,9 @@
 import { getEvaluator as apiGetEvaluator, getEvaluatorType } from "../langwatch-api-evaluators.ts";
 
+function configLines(config: Record<string, unknown> | null | undefined): string[] {
+  return config ? ["\n## Config", "```json", JSON.stringify(config, null, 2), "```"] : [];
+}
+
 /**
  * Handles the platform_get_evaluator MCP tool: retrieves an evaluator by
  * ID or slug and formats it as AI-readable markdown.
@@ -16,12 +20,9 @@ export async function handleGetEvaluator(params: { idOrSlug: string }): Promise<
   lines.push(`**Kind**: ${evaluator.type}`);
   if (evaluatorType) lines.push(`**Evaluator Type**: ${evaluatorType}`);
 
-  if (evaluator.config) {
-    lines.push("\n## Config");
-    lines.push("```json");
-    lines.push(JSON.stringify(evaluator.config, null, 2));
-    lines.push("```");
-  }
+  if (evaluator.failOn) lines.push(`**Fails on**: ${evaluator.failOn.join(", ")}`);
+
+  lines.push(...configLines(evaluator.config));
 
   if (Array.isArray(evaluator.fields) && evaluator.fields.length > 0) {
     lines.push("\n## Input Fields");

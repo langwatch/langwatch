@@ -16,11 +16,13 @@ vi.mock("../../../../ui/sections/gateway-layout.tsx", () => ({
 const state = vi.hoisted(() => ({
   guardrails: [] as unknown[],
   monitors: [] as unknown[],
+  evaluators: [] as unknown[],
 }));
 
 vi.mock("../../../../behavior/gateway-api.ts", () => {
   const data: Record<string, () => unknown> = {
     "gatewayGuardrails.list": () => state.guardrails,
+    "gatewayGuardrails.evaluators": () => state.evaluators,
     "monitors.getAllForProject": () => state.monitors,
   };
   const node = (path: string[]): unknown =>
@@ -91,6 +93,7 @@ function renderPage(input: { permissions?: readonly string[]; withProject?: bool
 beforeEach(() => {
   state.guardrails = [];
   state.monitors = [MONITOR];
+  state.evaluators = [];
 });
 afterEach(() => cleanup());
 
@@ -155,6 +158,19 @@ describe("guardrails page", () => {
       expect(screen.getByText("ev-gone")).toBeInTheDocument();
       expect(screen.getByText("Fail open")).toBeInTheDocument();
       expect(screen.getAllByRole("button", { name: /^Actions for/ })).toHaveLength(2);
+    });
+
+    /** @scenario "The list names a guardrail's evaluator, or the monitor of one made on a monitor" */
+    it("names the evaluator itself for a guardrail that names it", () => {
+      state.evaluators = [{ id: "ev-1", name: "PII evaluator", slug: "pii-evaluator" }];
+      state.guardrails = [
+        guardrail({ usesMonitor: false, evaluatorLabel: "production" }),
+        guardrail({ id: "gr-2", name: "On a monitor", usesMonitor: true }),
+      ];
+      renderPage();
+
+      expect(screen.getByRole("row", { name: /Block PII/ })).toHaveTextContent("PII evaluator");
+      expect(screen.getByRole("row", { name: /On a monitor/ })).toHaveTextContent("PII check");
     });
 
     it("offers no authoring controls without the manage grant", () => {

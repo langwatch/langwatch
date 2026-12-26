@@ -3,6 +3,7 @@ import {
   EVALUATION_REPORTED_EVENT_VERSION_LATEST,
   evaluationReportedEventDataSchema,
   evaluatorErrorTextOf,
+  parseEvaluatorFailureCause,
   isOffloadedInputsMarker,
   scrubbedErrorText,
   safeEvaluatorDetails,
@@ -37,6 +38,16 @@ export type EvaluationReportedResult = {
   columns?: EvaluationResultColumns;
 };
 
+/**
+ * The evaluated trace's end, or the last millisecond of a batch item's window, so a late result
+ * is on the day it is about. Spec: monitor-evaluation-business-time.feature
+ */
+function businessTimeOf(
+  data: Pick<ExecuteEvaluationCommandData, "spanEndedAt" | "batch" | "occurredAt">,
+): number {
+  return data.spanEndedAt ?? (data.batch ? data.batch.periodEndMs - 1 : data.occurredAt);
+}
+
 export class EvaluationReportedEventService {
   static create({
     inputsOffload,
@@ -70,6 +81,8 @@ export class EvaluationReportedEventService {
       tenantId: data.tenantId,
       evaluatorId: data.evaluatorId,
     });
+    // The cause set where the run failed; a customer's own message is stored as written.
+    const cause = parseEvaluatorFailureCause(result.columns?.reason);
     const eventData = evaluationReportedEventDataSchema.parse({
       evaluationId: data.evaluationId,
       evaluatorId: data.evaluatorId,
@@ -82,9 +95,13 @@ export class EvaluationReportedEventService {
       passed: result.passed ?? null,
       label: result.label ?? null,
       // A provider error can quote the key it refused; a verdict's explanation is kept.
-      details: safeEvaluatorDetails({ status: result.status, details: result.details ?? null }),
+      details: safeEvaluatorDetails({
+        status: result.status,
+        details: result.details ?? null,
+        cause,
+      }),
       inputs,
-      error: result.error === undefined ? null : evaluatorErrorTextOf(result.error),
+      error: result.error === undefined ? null : evaluatorErrorTextOf(result.error, { cause }),
       errorDetails: result.errorDetails ? scrubbedErrorText(result.errorDetails) : null,
       costId: result.costId ?? null,
       evaluatorVersion: result.evaluatorVersion ?? null,
@@ -103,8 +120,7 @@ export class EvaluationReportedEventService {
       type: EVALUATION_REPORTED_EVENT_TYPE,
       version: EVALUATION_REPORTED_EVENT_VERSION_LATEST,
       data: eventData,
-      // Business time is the evaluated span's (spec: monitor-evaluation-business-time.feature)
-      occurredAt: data.spanEndedAt ?? data.occurredAt,
+      occurredAt: businessTimeOf(data),
       idempotencyKey: `${data.tenantId}:${data.evaluationId}:reported`,
     });
 

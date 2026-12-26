@@ -888,7 +888,7 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
           tenantId: span.tenantId,
           spanId: span.spanId,
           traceId: span.traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to insert span into ClickHouse",
       );
@@ -935,7 +935,7 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
       logger.warn(
         {
           count: spans.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to bulk insert spans into ClickHouse",
       );
@@ -994,7 +994,7 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
         {
           scope: scopeOf(authorization),
           traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to get spans by trace ID from ClickHouse",
       );
@@ -1055,7 +1055,7 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
         {
           scope: scopeOf(authorization),
           traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to get normalized spans by trace ID from ClickHouse",
       );
@@ -1121,7 +1121,7 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
         {
           scope: scopeOf(authorization),
           traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to find stored spans by trace ID from ClickHouse",
       );
@@ -1158,7 +1158,7 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
           scope: scopeOf(authorization),
           traceId,
           spanId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to get span by ids from ClickHouse",
       );
@@ -1207,7 +1207,7 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
           scope: scopeOf(authorization),
           traceId,
           spanId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to get normalized span by id from ClickHouse",
       );
@@ -1480,7 +1480,7 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
         {
           scope: scopeOf(authorization),
           traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to get trace events by trace ID from ClickHouse",
       );
@@ -1517,7 +1517,7 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
         {
           scope: scopeOf(authorization),
           traceCount: traceIds.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to get trace event rollups from ClickHouse",
       );
@@ -1583,7 +1583,7 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
         {
           scope: scopeOf(authorization),
           traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to get events by trace ID from ClickHouse",
       );
@@ -1667,7 +1667,7 @@ export class SpanStorageClickHouseRepository implements SpanStorageRepository {
           scope: scopeOf(authorization),
           traceId,
           spanId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to get events by span ID from ClickHouse",
       );

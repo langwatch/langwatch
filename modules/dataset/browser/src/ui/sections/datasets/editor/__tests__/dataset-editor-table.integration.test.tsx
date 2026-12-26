@@ -409,11 +409,26 @@ describe("given an in-memory dataset", () => {
       const user = userEvent.setup();
       renderInMemory();
 
-      await user.click(screen.getByLabelText("Select row 1"));
+      await user.click(screen.getByRole("checkbox", { name: "Select row 1" }));
       await user.click(await screen.findByRole("button", { name: "Clear selection" }));
 
       expect(screen.queryByTestId("dataset-selection-bar")).not.toBeInTheDocument();
       await waitFor(() => expect(document.querySelector("[data-select-all]")).toHaveFocus());
+    });
+  });
+
+  describe("when a row is ticked with the keyboard", () => {
+    /** @scenario Ticking a row keeps the keyboard on its checkbox */
+    it("keeps focus on that row's checkbox", async () => {
+      const user = userEvent.setup();
+      renderInMemory();
+      act(() => screen.getByRole("checkbox", { name: "Select row 1" }).focus());
+
+      await user.keyboard(" ");
+
+      const box = screen.getByRole("checkbox", { name: "Select row 1" });
+      expect(box).toBeChecked();
+      expect(box).toHaveFocus();
     });
   });
 
@@ -423,8 +438,8 @@ describe("given an in-memory dataset", () => {
       const user = userEvent.setup();
       const { onUpdateDataset } = renderInMemory();
 
-      await user.click(screen.getByLabelText("Select row 1"));
-      await user.click(screen.getByLabelText("Select row 2"));
+      await user.click(screen.getByRole("checkbox", { name: "Select row 1" }));
+      await user.click(screen.getByRole("checkbox", { name: "Select row 2" }));
 
       const bar = await screen.findByTestId("dataset-selection-bar");
       expect(bar).toHaveAttribute("data-placement", "inline");
@@ -535,7 +550,7 @@ describe("given a saved dataset", () => {
       renderWithDesignSystem(<DatasetEditorTable datasetId="ds-1" />);
 
       await screen.findByText("hello");
-      await user.click(screen.getByLabelText("Select row 1"));
+      await user.click(screen.getByRole("checkbox", { name: "Select row 1" }));
       await user.click(await screen.findByTestId("delete-selected-rows"));
 
       await waitFor(
@@ -592,7 +607,7 @@ describe("given a saved dataset with two rows and a third typed into the trailin
       const [createdUpdate] = updateMutate.mock.calls.at(-1) ?? [];
       const createdId = (createdUpdate as { recordId: string }).recordId;
 
-      await user.click(screen.getByLabelText("Select row 3"));
+      await user.click(screen.getByRole("checkbox", { name: "Select row 3" }));
       await user.click(await screen.findByTestId("delete-selected-rows"));
 
       await waitFor(() => expect(deleteManyMutate).toHaveBeenCalled(), { timeout: 2000 });
@@ -986,7 +1001,7 @@ describe("given rows are deleted from a paginated dataset", () => {
       renderWithDesignSystem(<DatasetEditorTable datasetId="dp" />);
       await screen.findByText("a");
 
-      await user.click(screen.getByLabelText("Select row 1"));
+      await user.click(screen.getByRole("checkbox", { name: "Select row 1" }));
       await user.click(await screen.findByTestId("delete-selected-rows"));
 
       // The editor re-reads the page (and thus the whole-dataset count) once the
@@ -1038,7 +1053,7 @@ describe("given rows are deleted from a paginated dataset", () => {
 
       // Queue a delete (row 1) and an edit (row 2, now at index 0). The debounce
       // normally carries them in one batch.
-      await user.click(screen.getByLabelText("Select row 1"));
+      await user.click(screen.getByRole("checkbox", { name: "Select row 1" }));
       await user.click(await screen.findByTestId("delete-selected-rows"));
       await user.dblClick(screen.getByTestId("cell-0-input_0"));
       const textarea = await screen.findByRole("textbox");

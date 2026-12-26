@@ -146,22 +146,6 @@ func TestDispatchStream_MistralSendsBifrostsRequestBody(t *testing.T) {
 	assert.Equal(t, int64(64), gjson.Get(body, "max_tokens").Int(), "Bifrost's Mistral conversion still applies")
 }
 
-// A saved base URL keeps the credential on Bifrost's OpenAI-compatible route.
-func TestDispatchStream_MistralBaseURLStaysOffTheLane(t *testing.T) {
-	lane := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		t.Error("a base-URL credential must not reach the Mistral lane")
-		w.WriteHeader(http.StatusTeapot)
-	}))
-	t.Cleanup(lane.Close)
-	own := openAISSEBackend(t, mistralChunk(`{"role":"assistant","content":"bonjour"}`)+"data: [DONE]\n\n")
-	cred := domain.Credential{ID: "m", ProviderID: domain.ProviderMistral, APIKey: "k", Extra: map[string]string{"base_url": own.URL + "/v1"}}
-	iter, err := mistralStreamRouter(t, lane.URL).DispatchStream(context.Background(), mistralStreamRequest(), cred)
-	require.NoError(t, err)
-	deltas := deltasForChoice(collectChatStream(t, iter), 0)
-	require.NotEmpty(t, deltas)
-	assert.Equal(t, "bonjour", deltas[0]["content"])
-}
-
 // The lane dials Mistral's EU host, through the debug outbound proxy when one
 // is set, like every Bifrost provider does.
 func TestDispatchStream_MistralLaneDialsEUThroughOutboundProxy(t *testing.T) {

@@ -109,6 +109,20 @@ describe("Feature: Code typed into a form reads like code", () => {
     expect(screen.getByLabelText("Query")).toHaveAttribute("aria-invalid", "true");
   });
 
+  /** @scenario "Selected text stays readable" */
+  it("Scenario: Selected text stays readable", () => {
+    renderWithDesignSystem(
+      <CodeTextarea value="SELECT 1" onChange={() => undefined} aria-label="Query" />,
+    );
+    const selection = Array.from(document.styleSheets)
+      .flatMap((sheet) => Array.from(sheet.cssRules))
+      .map((rule) => rule.cssText)
+      .find((text) => text.includes("::selection"));
+
+    expect(selection).toBeDefined();
+    expect(selection).toMatch(/--mix-background:\s*color-mix\([^;]*\d+%,\s*transparent\)/);
+  });
+
   it("passes textarea attributes and the ref through", () => {
     const ref = { current: null as HTMLTextAreaElement | null };
     renderWithDesignSystem(

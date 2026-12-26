@@ -73,6 +73,7 @@ export const dataPrivacyTrpcTransport: TrpcRouterDeclaration<
       scope: input.scope,
       personalOnly: input.personalOnly,
       config: input.config,
+      acceptPaidPii: input.acceptPaidPii,
       userId: actor.id,
     }),
   )
@@ -84,6 +85,7 @@ export const dataPrivacyTrpcTransport: TrpcRouterDeclaration<
       projectId: input.projectId,
       scope: input.scope,
       personalOnly: input.personalOnly,
+      acceptPaidPii: input.acceptPaidPii,
       userId: actor.id,
     });
   })
@@ -103,17 +105,20 @@ export const dataPrivacyTrpcTransport: TrpcRouterDeclaration<
       scope: input.scope,
       personalOnly: input.personalOnly,
       config: input.config,
+      acceptPaidPii: input.acceptPaidPii,
       userId: actor.id,
     }),
   )
 
   .procedure("removeForOrganizationScope")
   .withPermission(WRITE_ON_ORGANIZATION_SCOPE)
-  .handle(async ({ app, input }) => {
+  .handle(async ({ app, input, actor }) => {
     await app.removeOrganizationScopeRule({
       organizationId: input.organizationId,
       scope: input.scope,
       personalOnly: input.personalOnly,
+      acceptPaidPii: input.acceptPaidPii,
+      userId: actor.id,
     });
   })
 

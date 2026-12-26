@@ -1,5 +1,5 @@
 /**
- * What a returning session tells Customer.io, and how rarely.
+ * What a started or renewed session tells Customer.io, and how rarely: once a day per person.
  * @see specs/features/customer-io-nurturing-integration.feature
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import {
 } from "../nurturing-activity-tracking-service.rules.ts";
 
 const ONE_HOUR_MS = 60 * 60 * 1000;
+const ONE_DAY_MS = 24 * ONE_HOUR_MS;
 
 beforeEach(() => resetCache());
 afterEach(() => vi.useRealTimers());
@@ -43,7 +44,7 @@ describe("fire", () => {
     });
   });
 
-  describe("given a person refreshing their session repeatedly within the hour", () => {
+  describe("given a person refreshing their session repeatedly within the day", () => {
     describe("when the session callback fires each time", () => {
       /** @scenario "Activity tracking is debounced to avoid excessive API calls" */
       it("decides to identify them once, not once per refresh", () => {
@@ -64,20 +65,34 @@ describe("fire", () => {
       });
     });
 
-    describe("when an hour has passed since the last session", () => {
-      it("decides the identify and app_active again", () => {
+    describe("when an hour has passed since the last activity", () => {
+      /** @scenario "last_active_at is sent at most once a day per person" */
+      it("decides nothing yet, so the person is identified at most once a day", () => {
         vi.useFakeTimers();
         vi.setSystemTime(new Date("2026-03-15T12:00:00.000Z"));
         fire({ userId: "user-1" });
 
         vi.advanceTimersByTime(ONE_HOUR_MS + 1);
 
+        expect(fire({ userId: "user-1" })).toEqual([]);
+      });
+    });
+
+    describe("when a day has passed since the last activity", () => {
+      /** @scenario "last_active_at is sent at most once a day per person" */
+      it("decides the identify and app_active again", () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date("2026-03-15T12:00:00.000Z"));
+        fire({ userId: "user-1" });
+
+        vi.advanceTimersByTime(ONE_DAY_MS + 1);
+
         expect(fire({ userId: "user-1" }).map((call) => call.type)).toEqual(["identify", "track"]);
       });
     });
   });
 
-  describe("given people whose last session is more than an hour old", () => {
+  describe("given people identified earlier", () => {
     describe("when another person's session fires", () => {
       beforeEach(() => {
         vi.useFakeTimers();
@@ -86,19 +101,26 @@ describe("fire", () => {
         fire({ userId: "user-2" });
       });
 
-      it("evicts the identify entries older than one hour", () => {
+      it("evicts the identify entries older than one day", () => {
         expect(cacheSize()).toBe(2);
 
-        vi.advanceTimersByTime(ONE_HOUR_MS + 1);
+        vi.advanceTimersByTime(ONE_DAY_MS + 1);
         fire({ userId: "user-3" });
 
         expect(cacheSize()).toBe(1);
       });
 
-      it("evicts the app_active entries older than one hour as well", () => {
+      it("keeps the entries younger than one day, so their window holds", () => {
+        vi.advanceTimersByTime(ONE_HOUR_MS + 1);
+        fire({ userId: "user-3" });
+
+        expect(cacheSize()).toBe(3);
+      });
+
+      it("evicts the app_active entries older than one day as well", () => {
         expect(appActiveCacheSize()).toBe(2);
 
-        vi.advanceTimersByTime(ONE_HOUR_MS + 1);
+        vi.advanceTimersByTime(ONE_DAY_MS + 1);
         fire({ userId: "user-3" });
 
         expect(appActiveCacheSize()).toBe(1);

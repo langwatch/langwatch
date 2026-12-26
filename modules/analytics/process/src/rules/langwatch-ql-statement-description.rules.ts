@@ -73,7 +73,7 @@ function sourcesOf(select: SqlAstNode): (string | null)[] {
 }
 
 /** The one table a SELECT reads, as a list of none (a join, a subquery) or one name. */
-function viewsOf(select: SqlAstNode): string[] {
+export function viewsOf(select: SqlAstNode): string[] {
   const sources = sourcesOf(select);
   const [view] = sources;
   return sources.length === 1 && typeof view === "string" ? [view] : [];

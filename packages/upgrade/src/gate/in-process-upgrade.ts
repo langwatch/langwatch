@@ -10,12 +10,14 @@ import { RedisConnectionService, RedisShutdownService } from "@langwatch/redis-c
 import pg from "pg";
 
 import {
+  currentManagedServers,
   type ImageUpgradeInputs,
   runImageUpgrade,
   upcastStepsOf,
   upgradeRunnerLog,
 } from "../runner/image-upgrade.ts";
 import type { UpgradeReconciler } from "../runner/schema-applier.ts";
+import { withServedStagedRoutes } from "../runner/served-staged-routes.ts";
 import { isDeclaredMigrationStep } from "../step/migration-step.ts";
 import {
   type FirstInstallUpgrade,
@@ -228,7 +230,7 @@ function sayReconcileOutcome(result: UpgradeRunResult): void {
 async function runWhole({
   boot,
   databaseUrl,
-  environment,
+  environment: configured,
   development,
   openPublisher = () => null,
   signal = new AbortController().signal,
@@ -239,19 +241,25 @@ async function runWhole({
   const pool = new pg.Pool(runnerPoolConfig({ databaseUrl }));
   const publisher = openPublisher();
   try {
+    const environment = await withServedStagedRoutes({ environment: configured, postgres: pool });
+    // A run of its own names the missing administrator; a worker goes on for the other servers.
+    const { readOnlyTargets, environment: changeable } = admitAtBlockingDone
+      ? await currentManagedServers({ environment })
+      : { readOnlyTargets: undefined, environment };
     const outcome = await boot((modules) =>
       run({
         inputs: {
           postgres: pool,
           databaseUrl,
           environment,
+          ...(readOnlyTargets ? { readOnlyTargets } : {}),
           development,
           steps: modules.migrationSteps(isDeclaredMigrationStep),
           upcasts: upcastStepsOf({ app: modules }),
           // A run-once upgrade has no worker beside it to take the pass request; the next
           // serving worker's own run sends it, and the hourly re-drive backs that up.
           reconcilers: [
-            langWatchQlReconciler({ environment }),
+            langWatchQlReconciler({ environment: changeable }),
             ...(admitAtBlockingDone ? [passRequestReconciler({ modules })] : []),
           ],
           onBlockingDone,

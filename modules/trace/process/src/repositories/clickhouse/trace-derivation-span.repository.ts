@@ -106,7 +106,7 @@ export class TraceDerivationSpanClickHouseRepository {
         {
           tenantId: input.tenantId,
           traceId: input.traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to read a trace's stored spans from ClickHouse",
       );
@@ -139,7 +139,7 @@ export class TraceDerivationSpanClickHouseRepository {
         {
           tenantId: input.tenantId,
           traceId: input.traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to read a trace's span events from ClickHouse",
       );

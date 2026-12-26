@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
+import { budgetOf } from "./support/staff-access-provider-peers.ts";
 import {
   ACME,
   GLOBEX,
@@ -326,6 +327,72 @@ describe("given virtual keys of ACME and Globex", () => {
       await expect(
         codeOf(call("gateway.virtual_keys_by_id", { ids: ["vk_acme_one"] })),
       ).resolves.toBe("staff_function_not_approved");
+    });
+  });
+});
+
+describe("given ACME and Globex have budgets", () => {
+  const NAME = "orgs.over_blocking_budget";
+
+  async function opsReadSession() {
+    const w = staffAccessWorld({ repositories: MemoryStaffAccessRepositories.create() });
+    const session = await redeemedSession({ world: w, scopes: ["ops:read"], functions: [NAME] });
+    return {
+      w,
+      providers: w.state.providers,
+      call: () => w.app.callFunction({ session, name: NAME, input: {} }),
+    };
+  }
+
+  describe("when an ops session asks which organizations are over a blocking budget", () => {
+    /** @scenario "orgs.over_blocking_budget answers only the ids of organizations a spent budget blocks" */
+    it("answers ACME's id alone, not a budget that warns, has room or belongs to one key", async () => {
+      const { call, providers } = await opsReadSession();
+      const organizationId = ACME.id;
+      providers.budgets.set(organizationId, [
+        budgetOf({ organizationId, spentUsd: 12 }),
+        budgetOf({ organizationId, spentUsd: 100, scopeType: "TEAM", scopeId: "team_acme" }),
+      ]);
+      providers.budgets.set(GLOBEX.id, [
+        budgetOf({ organizationId: GLOBEX.id, spentUsd: 500, onBreach: "WARN" }),
+        budgetOf({ organizationId: GLOBEX.id, spentUsd: 99.9 }),
+        budgetOf({ organizationId: GLOBEX.id, spentUsd: 500, scopeType: "VIRTUAL_KEY" }),
+      ]);
+
+      const { output } = await call();
+
+      expect(output).toEqual({
+        items: [{ organizationId }],
+        total: 1,
+        truncated: false,
+        nextCursor: null,
+      });
+    });
+
+    /** @scenario "orgs.over_blocking_budget answers nothing when a budget's spend cannot be read" */
+    it("fails rather than leave out an organization it could not total", async () => {
+      const { call, providers } = await opsReadSession();
+      providers.budgets.set(ACME.id, [budgetOf({ organizationId: ACME.id, spentUsd: 0 })]);
+      providers.spendUnavailable = true;
+
+      await expect(call()).rejects.toThrow("could not be read");
+    });
+  });
+
+  describe("when an organization session names it", () => {
+    /** @scenario "orgs.over_blocking_budget is not reachable from an organization session" */
+    it("refuses it as a scope mismatch", async () => {
+      const { w } = await opsReadSession();
+      const agent = await w.enrol();
+
+      await expect(
+        codeOf(
+          w.app.createRequest({
+            session: agent.session,
+            body: requestBody({ scopes: ["org:metadata"], functions: [NAME] }),
+          }),
+        ),
+      ).resolves.toBe("staff_function_scope_mismatch");
     });
   });
 });

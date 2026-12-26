@@ -1,7 +1,6 @@
 import {
   cacheUsageAttributesOf,
   customRateAttributesOf,
-  getStaticModelCostRates,
   modelCostRatesOf,
   type ModelCostRate,
   type ModelProviderApi,
@@ -75,12 +74,9 @@ export class ExperimentRunModelCostService extends ExperimentModelCost {
     return priced > 0 ? priced : undefined;
   }
 
-  /** The project's custom cost rules ahead of the static catalogue, as main's getLLMModelCosts. */
+  /** The project's own cost rules; a caller prices what none matches from the catalogue. */
   async listFor({ projectId }: { projectId: string }): Promise<readonly ModelCostRate[]> {
-    return [
-      ...modelCostRatesOf(await this.modelProviders.listCosts({ projectId })),
-      ...getStaticModelCostRates(),
-    ];
+    return modelCostRatesOf(await this.modelProviders.listCosts({ projectId }));
   }
 
   /** An unreadable rule set prices from the catalogue alone: a cell never fails on it. */

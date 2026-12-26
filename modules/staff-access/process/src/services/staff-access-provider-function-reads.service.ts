@@ -1,5 +1,7 @@
 import type {
   GatewayApi,
+  GatewayBudgetScopeType,
+  GatewayBudgetWithSeats,
   GatewayDispatchChainEntry,
   GatewayProjectKeyRef,
   GatewayVirtualKeyOpsFacts,
@@ -22,6 +24,7 @@ import {
   isoOfMs,
   pageInputOf,
   pageOf,
+  scanPageOf,
   type StaffAccessFunctionRuns,
   type StaffAccessPage,
 } from "../rules/staff-access-function.rules.ts";
@@ -31,10 +34,13 @@ type ProviderReadsDeps = Readonly<{
   modelProviders: Pick<ModelProviderApi, "findOpsFactsForOrganization">;
   gateway: Pick<
     GatewayApi,
-    "findKeyDispatchChains" | "findVirtualKeysForProject" | "findVirtualKeyOpsFacts"
+    | "findKeyDispatchChains"
+    | "findVirtualKeysForProject"
+    | "findVirtualKeyOpsFacts"
+    | "listBudgetsWithHealth"
   >;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
-  organizations: Pick<OrganizationApi, "findProvisioningSummary">;
+  organizations: Pick<OrganizationApi, "findProvisioningSummary" | "listAllIds">;
 }>;
 
 type Name = keyof typeof STAFF_ACCESS_PROVIDER_FUNCTIONS;
@@ -49,6 +55,7 @@ export class StaffAccessProviderFunctionReadsService {
       "org.model_providers": (call) => this.modelProviders(call),
       "org.gateway_key_chain": (call) => this.keyChains(call),
       "gateway.virtual_keys_by_id": (call) => this.keysById(call),
+      "orgs.over_blocking_budget": (call) => this.overBlockingBudget(call),
     };
   }
 
@@ -153,6 +160,28 @@ export class StaffAccessProviderFunctionReadsService {
     return { items, total: items.length, truncated: false, nextCursor: null };
   }
 
+  private overBlockingBudget({
+    input,
+  }: {
+    input: StaffAccessFunctionInput<"orgs.over_blocking_budget">;
+  }): Promise<StaffAccessFunctionOutput<"orgs.over_blocking_budget">> {
+    return scanPageOf({
+      listIds: (page) => this.deps.organizations.listAllIds(page),
+      check: async (organizationId) => {
+        const { budgets, spendAvailable } =
+          await this.deps.gateway.listBudgetsWithHealth(organizationId);
+        const blocking = budgets.filter(blocksWholeScope);
+        // A page that left out an organization it could not total would read as "not over".
+        if (blocking.length > 0 && !spendAvailable) {
+          throw new Error(`the budget spend of organization ${organizationId} could not be read`);
+        }
+        return blocking.some(isSpent) ? { organizationId } : null;
+      },
+      name: "orgs.over_blocking_budget",
+      ...pageInputOf(input),
+    });
+  }
+
   /** The keys the input names, refusing a project of another organization. */
   private async keyRefsOf({
     input,
@@ -164,6 +193,17 @@ export class StaffAccessProviderFunctionReadsService {
     if (!projectIds.includes(projectId)) throw new StaffFunctionNotFoundError();
     return this.deps.gateway.findVirtualKeysForProject({ organizationId, projectId });
   }
+}
+
+/** The scopes an online evaluation's judge calls are charged to (ADR-275). */
+const WHOLE_SCOPES: readonly GatewayBudgetScopeType[] = ["ORGANIZATION", "TEAM", "PROJECT"];
+
+function blocksWholeScope({ onBreach, scopeType }: GatewayBudgetWithSeats): boolean {
+  return onBreach === "BLOCK" && WHOLE_SCOPES.includes(scopeType);
+}
+
+function isSpent({ spentUsd, limitUsd }: GatewayBudgetWithSeats): boolean {
+  return Number(spentUsd.toString()) >= Number(limitUsd.toString());
 }
 
 type KeyRow = StaffAccessFunctionOutput<"gateway.virtual_keys_by_id">["items"][number];

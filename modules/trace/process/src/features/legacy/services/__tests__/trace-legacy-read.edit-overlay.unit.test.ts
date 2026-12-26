@@ -172,6 +172,49 @@ describe("TraceService withEditOverlay", () => {
     });
   });
 
+  describe("given a correction to custom metadata", () => {
+    const metadata = { acct_4471: "overdue", labels: ["billing"] };
+    const readCorrected = async (viewer: Protections) => {
+      mockGetTracesWithSpans.mockResolvedValue([trace("trace-1")]);
+      mockGetPatchesByTraceIds.mockResolvedValue(
+        new Map([["trace-1", { version: 1, trace: { metadata }, spans: [], deletedSpanIds: [] }]]),
+      );
+      const [corrected] = await makeService().getTracesWithSpans({
+        authorization: OWN_READ,
+        projectId: PROJECT_ID,
+        traceIds: ["trace-1"],
+        protections: viewer,
+        opts: { withEditOverlay: true },
+      });
+      return corrected?.metadata;
+    };
+
+    /** @scenario "A corrected custom field's name is hidden where the correction is applied" */
+    it("reads as one hidden entry for a viewer who cannot see tool calls", async () => {
+      const visible = { canSee: true, restrictVisibleTo: null };
+
+      const read = await readCorrected({
+        ...protections,
+        contentCategories: {
+          input: visible,
+          output: visible,
+          system: visible,
+          tools: { canSee: false, restrictVisibleTo: "Admins" },
+        },
+      });
+
+      expect(read).toEqual({
+        labels: ["billing"],
+        "[REDACTED]": "[REDACTED] (visible to Admins)",
+      });
+    });
+
+    /** @scenario "A corrected custom field's name is hidden where the correction is applied" */
+    it("reads as saved for a viewer who can see tool calls", async () => {
+      expect(await readCorrected(protections)).toEqual(metadata);
+    });
+  });
+
   describe("given a trace whose captured content was already resolved by the read", () => {
     /** @scenario "Corrections are applied after the trace content is fully resolved" */
     it("lets the correction win over the resolved content", async () => {

@@ -87,6 +87,43 @@ describe("the stored-objects REST family", () => {
       expect(app.delete).not.toHaveBeenCalled();
     });
 
+    /** @scenario "PP56 Running a closed personal project never touches what is inside" */
+    it("touches no file for a key that may not see inside the project", async () => {
+      const refusal = new Error("closed");
+      const app = {
+        authorizeContentWrite: vi.fn().mockRejectedValue(refusal),
+        createUpload: vi.fn(),
+        confirmUpload: vi.fn(),
+        delete: vi.fn(),
+      };
+      const scope: AuthzDeclaredScopeId = { tier: "project", id: "project-own" };
+      const input = { projectId: "project-own", storedObjectId: "obj-1" };
+      const key = { kind: "api_key", apiKeyId: "key-1", ownerUserId: "adam" };
+      for (const operation of [
+        "createStoredObjectUpload",
+        "confirmStoredObjectUpload",
+        "deleteStoredObject",
+      ]) {
+        const route = declaration.routes.find((candidate) => candidate.operation === operation);
+        if (!route) throw new Error(`no route declares "${operation}"`);
+        await expect(
+          Promise.resolve(
+            route.handler(
+              { app, input, scope, key, actor: null, signal: undefined } as never,
+              {} as never,
+            ),
+          ),
+        ).rejects.toBe(refusal);
+        expect(app.authorizeContentWrite).toHaveBeenLastCalledWith({
+          projectId: "project-own",
+          requester: key,
+        });
+      }
+      expect(app.createUpload).not.toHaveBeenCalled();
+      expect(app.confirmUpload).not.toHaveBeenCalled();
+      expect(app.delete).not.toHaveBeenCalled();
+    });
+
     it("declares an input and an answer for every route", () => {
       for (const route of declaration.routes) {
         expect([

@@ -63,10 +63,12 @@ describe("given eventing's event-table declarations", () => {
   describe("when the composed views are published", () => {
     /** @scenario "The event-table views publish the same definitions as before the move" */
     it("publishes each event-table view as it was before the move", () => {
-      // The history exemption is analytics' own, added after the move; it is checked below.
+      // Analytics' own marks, added after the move: the history exemption, checked below, and
+      // isWide, which only chooses the advice for a slow or refused read.
       const published = LWQL_VIEW_CATALOG.filter(({ name }) => name in before).map((view) => {
         const { historyExemption: _exemption, ...dedup } = view.dedup;
-        return { ...view, dedup };
+        const columns = view.columns.map(({ isWide: _isWide, ...column }) => column);
+        return { ...view, columns, dedup };
       });
       expect(
         JSON.parse(JSON.stringify(Object.fromEntries(published.map((v) => [v.name, v])))),

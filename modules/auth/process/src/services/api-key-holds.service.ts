@@ -13,17 +13,18 @@ type HoldsAuthz = Pick<
 export class ApiKeyHoldsService {
   static create(peers: {
     authz: HoldsAuthz;
-    legacyKeys: Pick<LegacyProjectKeyScopeService, "holds">;
+    legacyKeys: Pick<LegacyProjectKeyScopeService, "assertHolds">;
   }): ApiKeyHoldsService {
     return new ApiKeyHoldsService(peers.authz, peers.legacyKeys);
   }
 
   private constructor(
     private readonly authz: HoldsAuthz,
-    private readonly legacyKeys: Pick<LegacyProjectKeyScopeService, "holds">,
+    private readonly legacyKeys: Pick<LegacyProjectKeyScopeService, "assertHolds">,
   ) {}
 
-  /** A legacy project key holds what it holds on the project door, whatever the reach. */
+  /** A legacy project key holds what it holds on the project door, whatever the reach, and is
+   *  refused here in that door's words. */
   async holds(input: {
     principal: RestKeyDoorPrincipal;
     /** The organization the credential resolved in. */
@@ -35,11 +36,12 @@ export class ApiKeyHoldsService {
   }): Promise<boolean> {
     const { principal, permission, reach } = input;
     if (principal.kind === "project") {
-      return this.legacyKeys.holds({
+      await this.legacyKeys.assertHolds({
         project: { id: principal.projectId, organizationId: input.organizationId },
         permission,
         route: input.route,
       });
+      return true;
     }
     if (principal.kind === "cliAccessToken") {
       // The token is its person inside one project, so it holds nothing organization-wide.

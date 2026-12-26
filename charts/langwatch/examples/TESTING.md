@@ -25,7 +25,7 @@ helm install lw . \
 
 | Category   | File                         | Description                    |
 | ---------- | ---------------------------- | ------------------------------ |
-| **Size**   | `size-minimal.yaml`          | CI smoke test (50m CPU, 256Mi) |
+| **Size**   | `size-minimal.yaml`          | CI smoke test, smallest boot   |
 |            | `size-dev.yaml`              | Local dev / small team         |
 |            | `size-prod.yaml`             | Production, single-node CH     |
 |            | `size-ha.yaml`               | HA, 3-node replicated CH       |

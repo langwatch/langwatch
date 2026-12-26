@@ -44,6 +44,26 @@ describe("given a code evaluator run", () => {
     });
   });
 
+  describe("when the run carries the code a member is editing", () => {
+    it("hands the evaluator module that code to run", async () => {
+      const { service, asked } = serviceRecordingCode();
+      const unsavedCode = {
+        code: "class Code: ...",
+        inputs: [{ identifier: "output", type: "str" }],
+        outputs: [{ identifier: "passed", type: "bool" }],
+      };
+
+      await service.run({
+        projectId: "project-1",
+        evaluatorType: "code/evaluator-1",
+        data: { output: "hi" },
+        unsavedCode,
+      });
+
+      expect(asked[0]).toMatchObject({ unsaved: unsavedCode, data: { output: "hi" } });
+    });
+  });
+
   describe("when the run names no version", () => {
     it("asks for the latest code", async () => {
       const { service, asked } = serviceRecordingCode();

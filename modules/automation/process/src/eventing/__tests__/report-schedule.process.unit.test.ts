@@ -7,6 +7,7 @@ import { automationProcessDefinition } from "../../__tests__/fixtures/pipeline-t
 import {
   REPORT_DISPATCH_MAX_ATTEMPTS,
   reportDispatchIntentSchema,
+  type ReportDispatcher,
   type ReportRunSettlement,
 } from "../report-schedule.intent.ts";
 import {
@@ -86,7 +87,12 @@ describe("report schedule process", () => {
         const dispatched: unknown[] = [];
         const definition = automationProcessDefinition({
           name: "reportSchedule",
-          reports: { dispatch: async (fire) => void dispatched.push(fire) },
+          reports: {
+            dispatch: async (fire) => {
+              dispatched.push(fire);
+              return "sent";
+            },
+          },
         });
         const wake = reportScheduleWake(configuredAt(MONDAY_0800).state, context(MONDAY_0900));
 
@@ -276,7 +282,7 @@ describe("report schedule process", () => {
       attempt,
     }: {
       runs: RecordingRuns;
-      dispatch: () => Promise<void>;
+      dispatch: ReportDispatcher["dispatch"];
       attempt: number;
     }) =>
       automationProcessDefinition({
@@ -292,9 +298,18 @@ describe("report schedule process", () => {
     it("settles as sent once the report is sent", async () => {
       const runs = new RecordingRuns();
 
-      await run({ runs, dispatch: async () => {}, attempt: 1 });
+      await run({ runs, dispatch: async () => "sent", attempt: 1 });
 
       expect(runs.settled).toEqual(["request-1:sent"]);
+    });
+
+    /** @scenario "OH12 Running a held report says it is held" */
+    it("settles as cleared, not as sent or failed, when the report waits for its owner", async () => {
+      const runs = new RecordingRuns();
+
+      await run({ runs, dispatch: async () => "held", attempt: 1 });
+
+      expect(runs.settled).toEqual(["request-1:cleared"]);
     });
 
     /** @scenario "A run-now settles when its report is sent or finally fails" */

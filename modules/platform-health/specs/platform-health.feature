@@ -254,3 +254,44 @@ Feature: One platform health answer for an external monitor
       Given a Langy check timed out
       When the same caller checks again inside one budget
       Then it is busy, and once the budget has passed a check runs again
+
+  Rule: The Langy canary, and the scenario canary's simulator and judge, run on one model the deployment configures
+
+    A canary that runs on a model stored in data breaks the day the provider
+    retires that model, though nothing on the platform broke. Both canaries
+    therefore name their model themselves, from PLATFORM_HEALTH_PROBE_MODEL.
+    A scenario canary's prompt target keeps its own stored model, since its
+    settings are tuned for it, so the canary plan's prompt must use a current model.
+
+    @unit
+    Scenario: With no health probe model configured the canaries run on openai/gpt-6-luna
+      Given a deployment that sets PLATFORM_HEALTH_PROBE_MODEL to nothing or leaves it blank
+      When platform health reads its settings
+      Then the health probe model is "openai/gpt-6-luna"
+
+    @unit
+    Scenario: A configured health probe model is the one the canaries run on
+      Given a deployment that sets PLATFORM_HEALTH_PROBE_MODEL to "anthropic/claude-haiku-4-5"
+      When platform health reads its settings
+      Then the health probe model is "anthropic/claude-haiku-4-5"
+
+    @unit
+    Scenario: A health probe model that is not provider/model is refused when the settings load
+      Given a deployment that sets PLATFORM_HEALTH_PROBE_MODEL to "gpt-6-luna", "openai/", "/gpt-6-luna", "openai//gpt-6-luna", "openai/gpt@6" or a model of 201 characters
+      When platform health reads its settings
+      Then the settings are refused, naming PLATFORM_HEALTH_PROBE_MODEL
+      And a model of exactly 200 characters, the limit, is still read unchanged
+      And the deployment does not start with canaries that could only fail
+
+    @unit
+    Scenario: The Langy canary runs its turn on the health probe model
+      Given the deployment's health probe model
+      When the Langy canary sends its greeting
+      Then the turn runs on that model, whatever model the project has stored for Langy
+
+    @unit
+    Scenario: The scenario canary runs on the health probe model
+      Given the deployment's health probe model
+      When the scenario canary launches its run
+      Then the run's simulator and its judge run on that model
+      And no simulator or judge model the scenario or the project stores is used

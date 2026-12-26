@@ -14,6 +14,7 @@ import {
   AuthorizationService,
   INTERNAL_SCOPE_CACHE_MAX_ENTRIES,
 } from "../authorization.service.ts";
+import { NO_PERSONAL_PROJECTS } from "../authz-personal-projects.service.ts";
 
 /**
  * ADR-177 block B: the proof minted at the door.
@@ -60,6 +61,8 @@ function door({
     },
     collector: { findScopeRef: vi.fn().mockResolvedValue(scope) },
     sharedReads: { findLiveSharedReads: vi.fn().mockResolvedValue(rows) },
+    personalProjects: { judgeEach: async () => NO_PERSONAL_PROJECTS },
+    looks: { record: async () => undefined },
     now: () => NOW,
   };
   return {

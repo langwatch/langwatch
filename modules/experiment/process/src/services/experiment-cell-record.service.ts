@@ -1,3 +1,4 @@
+import { deriveEvaluatorResultCause } from "@langwatch/evaluation-contract";
 import type { Evaluator } from "@langwatch/evaluator-contract";
 import type { EvaluationV3Event } from "@langwatch/experiment-contract";
 import { generate } from "@langwatch/ksuid";
@@ -127,6 +128,7 @@ export class ExperimentCellRecordService {
         label: processed?.label ?? undefined,
         details: processed?.details ?? undefined,
         error: result.status === "error" ? result.details : undefined,
+        reason: result.status === "error" ? deriveEvaluatorResultCause(result) : undefined,
         evaluatorVersion,
         occurredAt: nowInstant().epochMilliseconds,
       });

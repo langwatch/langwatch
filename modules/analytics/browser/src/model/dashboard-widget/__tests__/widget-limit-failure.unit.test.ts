@@ -12,6 +12,7 @@ import {
   type WidgetLimitAudience,
   editorLimitError,
   isWidgetLimitFailure,
+  refusalIgnoresTimeRange,
   widgetLimitWords,
   widgetServerHint,
 } from "../widget-limit-failure.ts";
@@ -44,7 +45,7 @@ describe("editorLimitError", () => {
       code: "query_timeout",
       title: "Couldn't load",
       message:
-        "This widget took longer than the 60 s LangWatch allows. " +
+        "This widget took longer than LangWatch allows. " +
         "Pick a shorter time range or add a filter.",
     });
   });
@@ -127,18 +128,18 @@ describe("widgetLimitWords", () => {
     widgetLimitWords({ code, audience });
 
   describe("when the query runs out of time", () => {
-    const OVER_TIME = "Nothing is broken. This widget took longer than the 60 s LangWatch allows.";
+    const OVER_TIME = "Nothing is broken. This widget took longer than LangWatch allows.";
 
-    /** @scenario "A widget whose query runs out of time says it took longer than 60 seconds" */
-    it("says nothing is broken, names the 60 s limit and the step for each reader", () => {
+    /** @scenario "A widget whose query runs out of time says it took longer than LangWatch allows" */
+    it("says nothing is broken, names the time limit and the step for each reader", () => {
       expect(words("query_timeout", CAN_EDIT)).toEqual({
         message: `${OVER_TIME} ${EDITOR_STEP}`,
-        shortMessage: "Took longer than 60 s.",
+        shortMessage: "Took too long.",
       });
       expect(words("query_timeout", CANNOT_EDIT)).toEqual({
         message: `${OVER_TIME} ${READER_STEP}`,
         note: ASK,
-        shortMessage: "Took longer than 60 s.",
+        shortMessage: "Took too long.",
         shortNote: "Ask someone to edit it.",
       });
       expect(words("query_timeout", BUILT_IN)).toEqual({ message: `${OVER_TIME} ${READER_STEP}` });
@@ -203,6 +204,45 @@ describe("widgetLimitWords", () => {
     });
   });
 
+  describe("when no time range makes the refused reads shorter", () => {
+    const REASONS = [
+      ["query_timeout", "This widget took longer than LangWatch allows."],
+      ["query_memory_exceeded", "This widget needed more memory than LangWatch allows."],
+      ["query_scan_limit_exceeded", "This widget had to read more data than LangWatch allows."],
+    ] as const;
+
+    /** @scenario "A card proposes no time range when the server says none helps" */
+    it.each(REASONS)("gives a reader no time range step on %s", (code, reason) => {
+      const message = `Nothing is broken. ${reason}`;
+      const refused = { code, ignoresTimeRange: true };
+
+      expect(widgetLimitWords({ ...refused, audience: CANNOT_EDIT })).toMatchObject({
+        message,
+        note: ASK,
+      });
+      expect(widgetLimitWords({ ...refused, audience: BUILT_IN })).toEqual({ message });
+    });
+
+    /** @scenario "The widget editor sees the server's hint; a reader keeps the reader text" */
+    it("leaves an editor's words as they are", () => {
+      const refused = { code: "query_timeout", audience: CAN_EDIT, hint: "Read fewer columns." };
+
+      expect(widgetLimitWords({ ...refused, ignoresTimeRange: true })).toEqual(
+        widgetLimitWords(refused),
+      );
+    });
+
+    /** @scenario "A card proposes no time range when the server says none helps" */
+    it.each(REASONS)("gives an editor with no hint no time range step on %s", (code, reason) => {
+      const refused = { code, title: "Refused", message: "No.", ignoresTimeRange: true };
+
+      expect(widgetLimitWords({ ...refused, audience: CAN_EDIT })?.message).toBe(
+        `Nothing is broken. ${reason}`,
+      );
+      expect(editorLimitError(refused).message).toBe(reason);
+    });
+  });
+
   describe("when the failure is not a limit", () => {
     const AUDIENCES = [BUILT_IN, CAN_EDIT, CANNOT_EDIT, undefined];
 
@@ -210,6 +250,26 @@ describe("widgetLimitWords", () => {
     it.each(AUDIENCES)("keeps the registry's words for %o", (audience) => {
       expect(words("lwql_unknown_identifier", audience)).toBeNull();
     });
+  });
+});
+
+describe("refusalIgnoresTimeRange", () => {
+  const NO_EFFECT = { view: "prompt_versions", window: "no-effect", wideColumns: ["ConfigData"] };
+  const BOUNDED = { view: "trace_metrics", window: "reaches-scan", wideColumns: [] };
+
+  /** @scenario "A card proposes no time range when the server says none helps" */
+  it.each([
+    ["the server says so", { ignoresTimeRange: true }, true],
+    [
+      "it says so beside a read a time range shortens",
+      { reads: [NO_EFFECT, BOUNDED], ignoresTimeRange: true },
+      true,
+    ],
+    ["it does not say so", { reads: [NO_EFFECT, BOUNDED] }, false],
+    ["the flag is malformed", { ignoresTimeRange: "yes" }, false],
+    ["it carries nothing", {}, false],
+  ])("follows the server's flag when %s", (_case, meta, expected) => {
+    expect(refusalIgnoresTimeRange({ meta })).toBe(expected);
   });
 });
 

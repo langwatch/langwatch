@@ -7,10 +7,18 @@ import {
   EVALUATION_STARTED_EVENT_TYPE,
   EVALUATION_STARTED_EVENT_VERSION_LATEST,
   completeEvaluationCommandDataSchema,
+  isAuditEvaluationOrigin,
+  type ReportEvaluationCommandData,
   reportEvaluationCommandDataSchema,
   startEvaluationCommandDataSchema,
 } from "@langwatch/evaluation-contract";
 import { defineCommand } from "@langwatch/eventing";
+
+/** An audit has a key of its own, so it replaces no other result in the event log (ADR-245). */
+function reportKeyOf(data: ReportEvaluationCommandData): string {
+  const key = `${data.tenantId}:${data.evaluationId}`;
+  return isAuditEvaluationOrigin(data.origin) ? `${key}:audit` : key;
+}
 
 export class EvaluationCommandService {
   static create(): EvaluationCommandService {
@@ -58,13 +66,13 @@ export class EvaluationCommandService {
     aggregateType: "evaluation",
     schema: reportEvaluationCommandDataSchema,
     aggregateId: (data) => data.evaluationId,
-    idempotencyKey: (data) => `${data.tenantId}:${data.evaluationId}:reported`,
+    idempotencyKey: (data) => `${reportKeyOf(data)}:reported`,
     spanAttributes: (data) => ({
       "payload.evaluation.id": data.evaluationId,
       "payload.evaluator.id": data.evaluatorId,
       "payload.evaluator.type": data.evaluatorType,
       "payload.status": data.status,
     }),
-    makeJobId: (data) => `${data.tenantId}:${data.evaluationId}:report`,
+    makeJobId: (data) => `${reportKeyOf(data)}:report`,
   });
 }

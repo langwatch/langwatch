@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`RoleApi`)
 
-Peers call these through the token, declared at `../contract/src/role.api.ts:27`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/role.api.ts:32`; nothing else in this package is public.
 
 #### `listRoles`
 
@@ -47,7 +47,7 @@ createRole(input: { role: RoleCreate }, by: RoleCaller): Promise<Role>;
 #### `updateRole`
 
 ```typescript
-updateRole(input: { roleId: string; changes: RoleUpdate }, by: RoleUserCaller): Promise<Role>;
+updateRole(input: { roleId: string; changes: RoleUpdate }, by: RoleUserCaller & Pick<RoleCaller, "givenInPersonBy">): Promise<Role>;
 ```
 
 #### `updateRoleInOrganization`
@@ -246,7 +246,7 @@ interface Response {
 
 ### `role`
 
-Contract `../contract/src/role.trpc.ts:17`, router `src/transport/role.trpc.ts:12`.
+Contract `../contract/src/role.trpc.ts:17`, router `src/transport/role.trpc.ts:13`.
 
 | Procedure             | Kind     | Gate                                                                                                                               | Input                                  | Output                        |
 | --------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ----------------------------- |

@@ -239,6 +239,14 @@ Feature: AI Gateway — transparent upstream error forwarding
     Then the error code is "provider_config_invalid" with the problem "api_key_missing"
     And no request is signed or sent
 
+  # An Azure credential needs its own key, as a Bedrock one needs its key pair.
+  @bdd @error-transparency @unit
+  Scenario: An Azure provider with no API key is refused
+    Given an Azure provider slot with an endpoint and no API key, or a blank one
+    When the client calls the gateway, streaming or not
+    Then the error code is "provider_config_invalid" with the problem "api_key_missing"
+    And no request is sent
+
   @bdd @error-transparency @unit
   Scenario: A single-organization install may let a keyless Bedrock provider sign as the server
     Given the gateway runs with BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS set

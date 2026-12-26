@@ -84,19 +84,18 @@ export class LocalControlLifecycleService {
 
   /**
    * Says in the chat that the folder is gone (the connect is already a
-   * transcript line; Ctrl-C was not). Recorded with the `system` role: starts
-   * no turn, renders as a plain notice.
+   * transcript line; Ctrl-C was not). Recorded as a system notice: starts no
+   * turn, renders as a plain notice.
    */
   private async recordDisconnect(
     session: ControlSession,
     workspace: { name: string; root: string } | undefined,
   ): Promise<void> {
     try {
-      await this.deps.conversations().recordUserMessage({
+      await this.deps.conversations().recordSystemNotice({
         projectId: session.projectId,
         conversationId: session.conversationId,
         userId: session.userId,
-        role: "system",
         parts: [
           {
             type: "text",

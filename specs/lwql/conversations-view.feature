@@ -17,6 +17,13 @@ Feature: The conversations view holds one row per conversation, keyed by its lat
       And HasError says whether any trace errored
       And no cost column is offered, since a sum over versions would count a trace more than once
 
+    @integration
+    Scenario: A conversation has the origin of its latest trace
+      Given conversations whose traces have different origins, and one whose traces have none yet
+      When the conversations view is read
+      Then Origin is the latest trace's, by its newest version
+      And it is empty while the latest trace has no origin
+
     @unit @integration
     Scenario: A trace without a conversation id is left out
       Given a trace whose conversation id is NULL and another whose conversation id is empty

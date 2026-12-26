@@ -1,12 +1,21 @@
 /** @see modules/evaluation/specs/evaluator-error-taxonomy.feature */
+import {
+  CODE_ENGINE_ERROR_TYPES,
+  CODE_EVALUATOR_ERROR_TYPE,
+  WORKFLOW_ERROR_TYPE,
+} from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import {
   evaluatorErrorTextOf,
+  parseEvaluatorFailureHint,
   evaluatorFailureCauseSchema,
   evaluatorFailureHintOf,
   evaluatorFailureKindSchema,
   evaluatorFailureOf,
+  deriveEvaluatorResultCause,
+  evaluatorResultErrorTextOf,
+  evaluatorResultFailureOf,
   providerErrorTextOf,
   scrubbedErrorText,
 } from "../evaluator-failure.ts";
@@ -118,6 +127,29 @@ describe("evaluatorFailureOf", () => {
     );
   });
 
+  /** @scenario "A decision model's failure names its provider" */
+  it.each([
+    [
+      "classifier_rate_limited. The decision model is rate limited.",
+      "evaluator_rate_limited",
+      "or raise the provider's limits.",
+    ],
+    [
+      "classifier_failed. The classifier refused or could not read this text. Retry; if it keeps failing, pick another decision model in Settings > Model Providers.",
+      "evaluator_error",
+      "in Settings > Model Providers.",
+    ],
+  ])("keeps the provider of a decision model named before %s", (text, cause, nextStep) => {
+    const stored = evaluatorErrorTextOf(
+      `OpenAI: Instant Evals could not judge this trace: ${text}`,
+    );
+
+    expect(stored).toMatch(/^OpenAI: /);
+    expect(stored.endsWith(nextStep)).toBe(true);
+    expect(evaluatorFailureOf(stored).cause).toBe(cause);
+    expect(evaluatorErrorTextOf(stored)).toBe(stored);
+  });
+
   /** @scenario "An unnamed failure keeps one plain line of its own message" */
   it("keeps one plain line of an unnamed failure, with no address or host", () => {
     const raw =
@@ -144,6 +176,16 @@ describe("evaluatorFailureOf", () => {
 
     expect(stored).toBe(evaluatorFailureHintOf("evaluator_rate_limited"));
     expect(evaluatorErrorTextOf(stored)).toBe(stored);
+    expect(evaluatorFailureOf('{"message":"rate\\nlimit"}').cause).toBe("evaluator_rate_limited");
+  });
+
+  /** @scenario "An experiment files an evaluator's failure under the cause its answer names" */
+  it("reads every cause back from the hint it is published with, and none from other text", () => {
+    for (const cause of evaluatorFailureCauseSchema.options) {
+      expect(parseEvaluatorFailureHint(evaluatorFailureHintOf(cause))).toBe(cause);
+    }
+    expect(parseEvaluatorFailureHint("order 401 has no items")).toBeUndefined();
+    expect(parseEvaluatorFailureHint(undefined)).toBeUndefined();
   });
 
   it("scrubs a long dotted message in linear time", () => {
@@ -161,5 +203,77 @@ describe("evaluatorFailureOf", () => {
       const { kind } = evaluatorFailureOf(evaluatorFailureHintOf(cause));
       expect(evaluatorFailureKindSchema.options).toContain(kind);
     }
+  });
+});
+
+const CUSTOMER_MESSAGES = [
+  "ValueError: order 401 has no items",
+  "field 'plan' is deprecated",
+  "KeyError: 'quota'",
+];
+const CUSTOMER_ERROR_TYPES = [
+  CODE_ENGINE_ERROR_TYPES.raised,
+  CODE_EVALUATOR_ERROR_TYPE,
+  WORKFLOW_ERROR_TYPE,
+];
+
+/** The error types our own query, native, test and PII engines set, with no cause beside them. */
+const OWN_ERROR_TYPES = [
+  "query_cost_ceiling",
+  "QueryResultUnreadable",
+  "QueryResultColumnMissing",
+  "QueryVariableMissing",
+  "NATIVE_EVALUATOR_NOT_FOUND",
+  "NATIVE_EVALUATOR_ERROR",
+  "EvaluationTestError",
+  "EvaluationTestTimedOut",
+  "EvaluationTestTraceTooLarge",
+  "pii_model_not_configured",
+  "pii_model_busy",
+  "pii_model_breaker_open",
+  "pii_model_timeout",
+  "pii_model_throttled",
+  "pii_model_error",
+  "pii_model_routing_error",
+];
+
+describe("evaluatorResultFailureOf", () => {
+  /** @scenario "A customer's own error message never decides its cause" */
+  it.each(
+    CUSTOMER_MESSAGES.flatMap((details) => CUSTOMER_ERROR_TYPES.map((type) => [details, type])),
+  )("keeps %j from a %s as its own message", (details, error_type) => {
+    const result = { details, error_type };
+
+    expect(evaluatorResultErrorTextOf(result)).toBe(details);
+    expect(evaluatorResultFailureOf(result)).toMatchObject({
+      cause: "evaluator_error",
+      kind: "evaluator_error",
+    });
+  });
+
+  /** @scenario "Every error type our own code sets names its cause without its text" */
+  it.each(OWN_ERROR_TYPES)("never reads the cause of a %s from its text", (error_type) => {
+    const details = "column order_401 over quota";
+
+    expect(evaluatorResultFailureOf({ details, error_type }).cause).toBe("evaluator_error");
+    expect(evaluatorResultErrorTextOf({ details, error_type })).toBe(details);
+  });
+
+  it("still redacts a key a customer's own message quotes", () => {
+    const text = evaluatorResultErrorTextOf({
+      details: "ValueError: sk-proj-abcd1234wxyz refused",
+      error_type: CODE_ENGINE_ERROR_TYPES.raised,
+    });
+
+    expect(text).toBe("ValueError: [redacted] refused");
+  });
+
+  it("reads code stopped at its limit as a timeout, and an unknown type by its text", () => {
+    expect(deriveEvaluatorResultCause({ error_type: CODE_ENGINE_ERROR_TYPES.timeout })).toBe(
+      "evaluator_timeout",
+    );
+    const provider = { details: "Error code: 401", error_type: "AuthenticationError" };
+    expect(deriveEvaluatorResultCause(provider)).toBeUndefined();
+    expect(evaluatorResultFailureOf(provider).cause).toBe("evaluator_credential_invalid");
   });
 });

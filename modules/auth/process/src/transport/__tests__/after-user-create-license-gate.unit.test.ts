@@ -52,6 +52,9 @@ class StubAnnouncements implements BetterAuthAnnouncements {
   sessionNurturing(): never {
     throw new Error("unused");
   }
+  sessionRenewalNurturing(): never {
+    throw new Error("unused");
+  }
 }
 
 function hooksRepo(members: Partial<BetterAuthHooksRepository>): BetterAuthHooksRepository {

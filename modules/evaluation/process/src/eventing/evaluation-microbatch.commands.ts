@@ -48,7 +48,8 @@ export class RunOnlineEvaluationMicrobatchCommand implements CommandHandler<
   }
 
   async handle(command: Command<RunOnlineEvaluationMicrobatchCommandData>): Promise<never[]> {
-    await this.runner.runProject({ projectId: command.data.tenantId });
+    const { tenantId, occurredAt } = command.data;
+    await this.runner.runProject({ projectId: tenantId, tickAt: occurredAt });
     return [];
   }
 }

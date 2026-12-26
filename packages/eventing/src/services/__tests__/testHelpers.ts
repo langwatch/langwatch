@@ -1,3 +1,4 @@
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { type Mock, vi } from "vitest";
 import { z } from "zod";
 
@@ -5,6 +6,7 @@ import type { AggregateType } from "../../domain/aggregateType.ts";
 import type { TenantId } from "../../domain/tenantId.ts";
 import { createTenantId } from "../../domain/tenantId.ts";
 import { type Event, EventSchema, type EventType, type Projection } from "../../domain/types.ts";
+import type { GlobalProjection } from "../../pipeline/staticBuilder.types.ts";
 import { ensureJsonSafe, type JsonValue } from "../../process-manager/json.ts";
 import type { ProcessIntent } from "../../process-manager/processManager.types.ts";
 import type {
@@ -16,6 +18,7 @@ import type {
   MapProjectionDefinition,
 } from "../../projections/mapProjection.types.ts";
 import type { EventStore, EventStoreReadContext } from "../../stores/eventStore.types.ts";
+import type { EventSubscriberDefinition } from "../../subscribers/eventSubscriber.types.ts";
 import { QueueManager } from "../queues/queueManager.ts";
 
 export const TEST_EVENT_TYPES = ["test.event.one", "test.event.two"] as const;
@@ -192,6 +195,25 @@ export function intentAccessorOf(
     if (!factory) throw new Error(`The test declares no intent "${name}"`);
     return factory(key, ensureJsonSafe(payload));
   };
+}
+
+/** A built pipeline's subscriber on a peer pipeline's event, as it registers it. */
+export function peerSubscriberOf({
+  pipeline,
+  name,
+}: {
+  pipeline: { metadata: { name: string }; globalProjections?: readonly GlobalProjection[] };
+  name: string;
+}): EventSubscriberDefinition {
+  const lane = `${pipeline.metadata.name}.${name}`;
+  const found: EventSubscriberDefinition[] = [];
+  const registry = createApiFixture<Parameters<GlobalProjection["register"]>[0]>({
+    registerEventSubscriber: (subscriber) => void found.push(subscriber),
+  });
+  pipeline.globalProjections?.find((declared) => declared.name === lane)?.register(registry);
+  const [subscriber] = found;
+  if (!subscriber) throw new Error(`The pipeline declares no peer subscriber "${lane}"`);
+  return subscriber;
 }
 
 /** A standalone test job's payload read as a plain record. */

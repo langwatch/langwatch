@@ -118,3 +118,23 @@ Feature: Model provider and gateway key chain ops functions
     Then each key answers its organization, state, times, principal, trace project and scopes, oldest first
     And the id no key has is left out
     And no key secret, hashed secret, display prefix or config is read
+
+  @integration
+  Scenario: orgs.over_blocking_budget answers only the ids of organizations a spent budget blocks
+    Given ACME has a team budget that blocks and is spent
+    And Globex has a spent budget that only warns, one that blocks and has room, and a spent one on a single key
+    And a redeemed "ops:read" session naming "orgs.over_blocking_budget"
+    When the agent calls "orgs.over_blocking_budget"
+    Then it answers ACME's id and a total of 1
+    And no name, budget, limit or amount
+
+  @integration
+  Scenario: orgs.over_blocking_budget answers nothing when a budget's spend cannot be read
+    Given ACME has a budget that blocks and the budget ledger does not answer
+    When the agent calls "orgs.over_blocking_budget"
+    Then the call fails, since leaving ACME out would read as not over
+
+  @integration
+  Scenario: orgs.over_blocking_budget is not reachable from an organization session
+    When the agent asks for "org:metadata" on ACME naming "orgs.over_blocking_budget"
+    Then it is refused 422 with "staff_function_scope_mismatch"

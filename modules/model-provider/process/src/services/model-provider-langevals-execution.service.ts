@@ -8,7 +8,11 @@ import {
 import { nlpInternalSecretHeaders } from "@langwatch/process/nlp-internal-secret";
 
 import type { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
-import { engineProxyParameters, isBoundCall } from "../rules/langevals-engine-route.rules.ts";
+import {
+  engineProxyParameters,
+  isBoundCall,
+  withLangevalsDefaultBaseUrl,
+} from "../rules/langevals-engine-route.rules.ts";
 
 /**
  * The model calls langevals makes for the app (evaluators, topic clustering). langevals runs
@@ -44,7 +48,9 @@ export class ModelProviderLangevalsExecutionService {
   }
 
   async prepare(input: ModelProviderExecutionPrepareInput): Promise<LangevalsModelCall> {
-    const parameters = await this.#modelProviders.prepareExecution(input);
+    const parameters = withLangevalsDefaultBaseUrl({
+      parameters: await this.#modelProviders.prepareExecution(input),
+    });
     const unchanged = { parameters, headers: {} };
     if (!parameters.api_base) return unchanged;
 

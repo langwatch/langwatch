@@ -17,12 +17,15 @@
     "./evaluation-types": {
       "types": "./dist/evaluation-types.d.ts",
       "default": "./src/evaluation-types.ts"
+    },
+    "./exact-checks": {
+      "types": "./dist/exact-checks.d.ts",
+      "default": "./src/exact-checks.ts"
     }
   },
   "scripts": {
     "typecheck": "GOMAXPROCS=2 GOMEMLIMIT=2GiB tsc -b",
-    "test": "vitest run --fsModuleCache",
-    "generate:evaluators": "cp ../../../services/langevals/ts-integration/evaluators.generated.ts src/evaluators.generated.ts"
+    "test": "vitest run --fsModuleCache"
   },
   "dependencies": {
     "@langwatch/analytics-contract": "workspace:*",

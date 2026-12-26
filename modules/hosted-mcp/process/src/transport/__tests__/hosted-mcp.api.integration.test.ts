@@ -1277,6 +1277,34 @@ describe("Feature: MCP HTTP Server In-App Integration", () => {
     });
   });
 
+  describe("when a person who signed in lists the session's tools", () => {
+    /** @scenario "A person's MCP session is not offered tools that act on the whole organization" */
+    it("offers the models list and no organization-wide tool", async () => {
+      const token = stringField(await exchangeCode(), "access_token");
+      const opened = await sendRequest({
+        server,
+        body: mcpInitializeBody(),
+        headers: { authorization: `Bearer ${token}` },
+      });
+      const listed = await sendRequest({
+        server,
+        body: { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} },
+        headers: {
+          authorization: `Bearer ${token}`,
+          "mcp-session-id": opened.headers["mcp-session-id"]!,
+        },
+      });
+
+      const result = (listed.json() as Record<string, unknown>).result as Record<string, unknown>;
+      const names = (result.tools as { name: string }[]).map(({ name }) => name);
+      expect(names).toContain("platform_list_models");
+      expect(names).toContain("search_traces");
+      expect(names).not.toContain("platform_get_credits");
+      expect(names).not.toContain("platform_list_projects");
+      expect(names).not.toContain("platform_list_api_keys");
+    });
+  });
+
   describe("when a bearer issued before the person-bound tokens is presented", () => {
     /** @scenario "An MCP bearer issued before this change is refused and re-authorises" */
     it("refuses it with a WWW-Authenticate challenge instead of resolving it", async () => {
@@ -1636,6 +1664,11 @@ describe("Feature: MCP HTTP Server In-App Integration", () => {
       // Documentation tools
       expect(toolNames).toContain("fetch_langwatch_docs");
       expect(toolNames).toContain("fetch_scenario_docs");
+      // A project key keeps the credits, never the tools that need another credential
+      expect(toolNames).toContain("platform_get_credits");
+      expect(toolNames).not.toContain("platform_list_projects");
+      expect(toolNames).not.toContain("platform_list_models");
+      expect(toolNames).not.toContain("platform_list_insights");
     });
   });
 

@@ -16,8 +16,11 @@ const baseConfig: StoresConfig = {
   queueTenantCap: undefined,
   queueGlobalBudget: undefined,
   queueTenantBacklogBound: undefined,
+  outboxDatabasePressure: { mode: "off", floorMs: 2 },
   clickhouseStatementLaneReserveShare: undefined,
   clickhousePasswordFile: undefined,
+  clickhouseShadowSampleRate: 0,
+  clickhouseFastStatementTraceShare: 0.01,
   clickhousePool: {
     override: undefined,
     replicas: undefined,

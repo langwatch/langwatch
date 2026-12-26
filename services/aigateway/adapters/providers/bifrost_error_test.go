@@ -35,8 +35,7 @@ func TestClassifyBifrostError_ProductionFailuresAreNotTimeouts(t *testing.T) {
 			berr: &bfschemas.BifrostError{
 				Error: &bfschemas.ErrorField{Message: "no keys found that support model: gemini-3.1-pro-preview"},
 				ExtraFields: bfschemas.BifrostErrorExtraFields{
-					Provider:               bfschemas.Vertex,
-					OriginalModelRequested: "gemini-3.1-pro-preview",
+					RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Vertex, Model: "gemini-3.1-pro-preview"},
 				},
 			},
 			want: domain.ErrProviderConfigInvalid,
@@ -46,7 +45,7 @@ func TestClassifyBifrostError_ProductionFailuresAreNotTimeouts(t *testing.T) {
 			berr: &bfschemas.BifrostError{
 				IsBifrostError: false,
 				Error:          &bfschemas.ErrorField{Message: "deployments not set"},
-				ExtraFields:    bfschemas.BifrostErrorExtraFields{Provider: bfschemas.Azure},
+				ExtraFields:    bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Azure}},
 			},
 			want: domain.ErrProviderConfigInvalid,
 		},
@@ -68,7 +67,7 @@ func TestClassifyBifrostError_ProductionFailuresAreNotTimeouts(t *testing.T) {
 					Message: "failed to retrieve aws credentials",
 					Error:   errors.New("operation error STS: AssumeRole, https response error StatusCode: 403"),
 				},
-				ExtraFields: bfschemas.BifrostErrorExtraFields{Provider: bfschemas.Bedrock},
+				ExtraFields: bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Bedrock}},
 			},
 			want: domain.ErrProviderCredentialInvalid,
 		},
@@ -82,7 +81,7 @@ func TestClassifyBifrostError_ProductionFailuresAreNotTimeouts(t *testing.T) {
 					Message: "error creating auth token source",
 					Error:   errors.New("invalid google auth credentials: missing 'type'"),
 				},
-				ExtraFields: bfschemas.BifrostErrorExtraFields{Provider: bfschemas.Vertex},
+				ExtraFields: bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Vertex}},
 			},
 			want: domain.ErrProviderCredentialInvalid,
 		},
@@ -193,7 +192,7 @@ func TestClassifyBifrostError_CarriesTheWrappedCause(t *testing.T) {
 			Message: "error creating auth token source",
 			Error:   cause,
 		},
-		ExtraFields: bfschemas.BifrostErrorExtraFields{Provider: bfschemas.Vertex},
+		ExtraFields: bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Vertex}},
 	}
 
 	err := classifyBifrostError(context.Background(), berr)
@@ -227,7 +226,7 @@ func TestClassifyBifrostError_NeverQuotesACauseThatEmbedsItsInput(t *testing.T) 
 				`Syntax error at index 412: invalid char..."private_key": "-----BEGIN PRIVATE KEY-----\n`+
 					privateKeyFragment+`"...`),
 		},
-		ExtraFields: bfschemas.BifrostErrorExtraFields{Provider: bfschemas.Vertex},
+		ExtraFields: bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Vertex}},
 	}
 
 	var e herr.E
@@ -302,8 +301,7 @@ func TestClassifyBifrostError_StampsProviderAndModel(t *testing.T) {
 	berr := &bfschemas.BifrostError{
 		Error: &bfschemas.ErrorField{Message: "no keys found that support model: gpt-5.6-sol"},
 		ExtraFields: bfschemas.BifrostErrorExtraFields{
-			Provider:               bfschemas.OpenAI,
-			OriginalModelRequested: "gpt-5.6-sol",
+			RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.OpenAI, Model: "gpt-5.6-sol"},
 		},
 	}
 
@@ -324,7 +322,7 @@ func TestClassifyBifrostError_MetaCarriesOnlyWhatTheClientRenders(t *testing.T) 
 		StatusCode: bfPtr(503),
 		Error:      &bfschemas.ErrorField{Message: bfNetworkErrorMessage},
 		ExtraFields: bfschemas.BifrostErrorExtraFields{
-			Provider: bfschemas.OpenAI,
+			RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.OpenAI},
 		},
 	}
 
@@ -344,7 +342,7 @@ func TestClassifyBifrostError_ClampsTheModelTheCallerSupplied(t *testing.T) {
 	long := strings.Repeat("m", 4000)
 	berr := &bfschemas.BifrostError{
 		Error:       &bfschemas.ErrorField{Message: bfNetworkErrorMessage},
-		ExtraFields: bfschemas.BifrostErrorExtraFields{OriginalModelRequested: long},
+		ExtraFields: bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Model: long}},
 	}
 
 	var e herr.E
@@ -373,7 +371,7 @@ func TestClassifyBifrostError_ClampedModelStaysValidUTF8(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			berr := &bfschemas.BifrostError{
 				Error:       &bfschemas.ErrorField{Message: bfNetworkErrorMessage},
-				ExtraFields: bfschemas.BifrostErrorExtraFields{OriginalModelRequested: long},
+				ExtraFields: bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Model: long}},
 			}
 
 			var e herr.E
@@ -424,7 +422,7 @@ func TestErrFromBifrost_OnlyProviderAnswersBecomeUpstreamErrors(t *testing.T) {
 			IsBifrostError: false,
 			StatusCode:     bfPtr(429),
 			Error:          &bfschemas.ErrorField{Message: "rate limit", Type: bfPtr("insufficient_quota")},
-			ExtraFields:    bfschemas.BifrostErrorExtraFields{Provider: bfschemas.OpenAI},
+			ExtraFields:    bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.OpenAI}},
 		}
 
 		var ue *domain.UpstreamError
@@ -448,7 +446,7 @@ func TestErrFromBifrost_OnlyProviderAnswersBecomeUpstreamErrors(t *testing.T) {
 				Error:   errors.New("unexpected end of JSON input"),
 			},
 			ExtraFields: bfschemas.BifrostErrorExtraFields{
-				Provider:    bfschemas.Bedrock,
+				RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Bedrock},
 				RawResponse: `{"__type":"AccessDeniedException"}`,
 			},
 		}

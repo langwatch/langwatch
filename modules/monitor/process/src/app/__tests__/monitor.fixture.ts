@@ -14,6 +14,7 @@ import {
   type EvaluatorWithFields,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -192,6 +193,7 @@ export function createMonitorTestApp(
     notifications?: NotificationService;
     /** Describes a statement; absent, every describe refuses by name. */
     analytics?: AnalyticsApi;
+    modelProviders?: ModelProviderApi;
   }> = {},
 ): MonitorModule {
   const evaluators = input.evaluators ?? new FakeMonitorEvaluators();
@@ -235,6 +237,7 @@ export function createMonitorTestApp(
       users: input.users ?? createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: input.notifications ?? createApiFixture<NotificationService>(),
       analytics: input.analytics ?? createApiFixture<AnalyticsApi>(),
+      modelProviders: input.modelProviders ?? createApiFixture<ModelProviderApi>(),
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorTestSetup["secrets"]>(),

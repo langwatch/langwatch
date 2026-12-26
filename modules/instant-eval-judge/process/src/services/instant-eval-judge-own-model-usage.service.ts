@@ -46,12 +46,14 @@ export class InstantEvalJudgeOwnModelUsageService {
     providerUsage,
     startedAt,
     requestKey,
+    onlineEvaluation,
   }: {
     projectId: string;
     model: string;
     providerUsage: InstantEvalDecisionModelAnswer["providerUsage"];
     startedAt: number;
     requestKey: string | undefined;
+    onlineEvaluation?: GatewayProviderUsage["onlineEvaluation"];
   }): Promise<void> {
     const { spend, logger, now, mintRequestId } = this.deps;
     if (!providerUsage || !spend) return;
@@ -65,6 +67,7 @@ export class InstantEvalJudgeOwnModelUsageService {
       usage: { input_tokens: providerUsage.inputTokens, output_tokens: providerUsage.outputTokens },
       durationMs: occurredAt - startedAt,
       occurredAt,
+      ...(onlineEvaluation ? { onlineEvaluation } : {}),
     };
     try {
       const { status } = await spend.recordProviderUsage(entry);

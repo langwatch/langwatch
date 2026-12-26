@@ -587,3 +587,39 @@ export const gatewayAuthorizedVirtualKeyCallerSchema: GatewayAuthorizedVirtualKe
 export type GatewayAuthorizedVirtualKeyCaller = z.infer<
   typeof gatewayAuthorizedVirtualKeyCallerSchema
 >;
+
+const langwatchModelPriceTierSchema = z.object({
+  below_input_tokens: z.number().optional(),
+  input_per_1m_tokens_usd: z.number(),
+  pricing_version: z.string().optional(),
+  charged_from: z.string().optional(),
+});
+
+/** One LangWatch model exactly as the gateway's `/v1/models` lists it (ADR-280). */
+const langwatchModelListSchemaDefinition = z.object({
+  object: z.literal("list"),
+  data: z.array(
+    z.object({
+      id: z.string(),
+      object: z.literal("model"),
+      created: z.literal(0),
+      owned_by: z.literal("langwatch"),
+      pricing: z.union([
+        z.object({
+          is_average: z.boolean(),
+          pricing_version: z.string().optional(),
+          input_per_1m_tokens_usd: z.number(),
+          output_per_1m_tokens_usd: z.number(),
+          tiers: z.array(langwatchModelPriceTierSchema).optional(),
+        }),
+        z.object({ is_average: z.literal(false), per_1m_characters_usd: z.number() }),
+      ]),
+    }),
+  ),
+});
+export interface LangwatchModelListSchema extends Named<
+  typeof langwatchModelListSchemaDefinition
+> {}
+export const langwatchModelListSchema: LangwatchModelListSchema =
+  langwatchModelListSchemaDefinition;
+export type LangwatchModelList = z.infer<typeof langwatchModelListSchema>;

@@ -21,7 +21,7 @@ import { Tooltip } from "@langwatch/design-system/tooltip";
 import { nowEpochMs } from "@langwatch/time";
 import { LuCopy, LuEllipsis, LuPencil, LuTrash } from "react-icons/lu";
 
-import { autoPausedWordsOf } from "../../model/auto-paused-words.ts";
+import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import {
   idleWordsOf,
   judgedWordsOf,
@@ -33,6 +33,7 @@ import {
   createdOnOf,
   createdWordsOf,
   lastRunAgoOf,
+  quietSinceWordsOf,
 } from "../../model/online-evaluation-provenance.ts";
 import {
   cappedWordsOf,
@@ -40,11 +41,13 @@ import {
   evaluationModelsOf,
   failedRunsWarningOf,
   matchReadingOf,
+  lateTracesWordsOf,
   resultsLevelOf,
   type OnlineEvaluationSummaryRow,
   type WeekResult,
 } from "../../model/online-evaluation-results-words.ts";
 import { isTopicClusteringEvaluator } from "../../model/online-evaluation-topics.ts";
+import { ModelNotice } from "../elements/model-notice.tsx";
 import {
   LabelDistribution,
   Sparkline,
@@ -73,6 +76,8 @@ export type OnlineEvaluationSummariesTableProps = {
   canManage: boolean;
   canViewCost: boolean;
   timeZone: string;
+  /** The organization's plan, which words a pause stored with the free words. */
+  plan: AutoPausedPlan;
   /** Opens an evaluation's details page, from its name or anywhere on its row. */
   onOpen: (href: string) => void;
   onEdit: (monitorId: string) => void;
@@ -92,9 +97,9 @@ function ranThisWeek({ summary }: OnlineEvaluationSummaryRow): boolean {
 }
 
 /** The week as the row reads it: topics for topic clustering, each label's share for labels. */
-function weekResultOf(row: OnlineEvaluationSummaryRow): WeekResult {
+function weekResultOf({ row, now }: { row: OnlineEvaluationSummaryRow; now: number }): WeekResult {
   const summary = row.summary;
-  const idle = { ...idleWordsOf(row), bar: [], waiting: true };
+  const idle = { ...idleWordsOf({ ...row, now }), bar: [], waiting: true };
   if (!summary) return idle;
   const result = rowResultOf({
     metric: summary.metric,
@@ -102,6 +107,7 @@ function weekResultOf(row: OnlineEvaluationSummaryRow): WeekResult {
     matches: matchReadingOf(row.evaluator),
     level: resultsLevelOf({ level: row.level, query: row.query }),
     skipReason: summary.topSkipReason,
+    skipCode: summary.topSkipCode,
     isTopics: isTopicClusteringEvaluator(row.evaluator),
   });
   return result.waiting ? idle : result;
@@ -160,39 +166,64 @@ function WeekCell({
         timeZone,
       })
     : null;
-  const result = weekResultOf(row);
+  const result = weekResultOf({ row, now });
+  const late = result.waiting ? lateTracesWordsOf(summary?.lateTraces) : null;
   const runs = summary?.totals.runs ?? 0;
-  const failed = summary
-    ? failedRunsWarningOf({
-        totals: summary.totals,
-        level: resultsLevelOf({ level: row.level, query: row.query }),
-      })
-    : null;
+  const quiet = capped
+    ? null
+    : quietSinceWordsOf({ ...row, lastRunAt: summary?.lastRunAt, now, timeZone });
   return (
     <VStack align="start" gap={1} minWidth={0}>
-      <WeekTrend
-        graph={result.waiting ? null : <WeekGraph row={row} result={result} />}
-        headline={result.headline}
-        detail={result.detail ?? judgedWordsOf(runs)}
-        waiting={result.waiting}
-        title={`${result.text}. ${judgedWordsOf(runs)} in the last 7 days.`}
-        testId={`monitor-result-${row.id}`}
-      />
-      {failed && (
-        <Badge
-          colorPalette={failed.judgesNothing ? "red" : "orange"}
-          variant="subtle"
-          data-testid={`monitor-failed-${row.id}`}
+      {late ? (
+        <Text
+          textStyle="xs"
+          color="fg.subtle"
+          whiteSpace="normal"
+          data-testid={`monitor-result-${row.id}`}
         >
-          {failed.text}
-        </Badge>
+          {late}
+        </Text>
+      ) : (
+        <WeekTrend
+          graph={result.waiting ? null : <WeekGraph row={row} result={result} />}
+          headline={result.headline}
+          detail={result.detail ?? judgedWordsOf(runs)}
+          waiting={result.waiting}
+          title={`${result.text}. ${judgedWordsOf(runs)} in the last 7 days.`}
+          testId={`monitor-result-${row.id}`}
+        />
       )}
+      {quiet && (
+        <Text textStyle="xs" color="orange.fg" data-testid={`monitor-quiet-${row.id}`}>
+          {quiet}
+        </Text>
+      )}
+      <FailedRunsBadge row={row} />
       {capped && (
         <Badge colorPalette="orange" variant="subtle" data-testid={`monitor-capped-${row.id}`}>
           {capped}
         </Badge>
       )}
     </VStack>
+  );
+}
+
+/** How many of the week's runs failed, or that every one did and nothing was judged. */
+function FailedRunsBadge({ row }: { row: OnlineEvaluationSummaryRow }) {
+  if (!row.summary) return null;
+  const failed = failedRunsWarningOf({
+    totals: row.summary.totals,
+    level: resultsLevelOf({ level: row.level, query: row.query }),
+  });
+  if (!failed) return null;
+  return (
+    <Badge
+      colorPalette={failed.judgesNothing ? "red" : "orange"}
+      variant="subtle"
+      data-testid={`monitor-failed-${row.id}`}
+    >
+      {failed.text}
+    </Badge>
   );
 }
 
@@ -248,10 +279,12 @@ function LastRunCell({
 function StatusCell({
   row,
   canManage,
+  plan,
   onToggle,
 }: {
   row: OnlineEvaluationSummaryRow;
   canManage: boolean;
+  plan: AutoPausedPlan;
   onToggle: (monitorId: string) => void;
 }) {
   const toggle = (
@@ -265,13 +298,15 @@ function StatusCell({
     />
   );
   if (!row.autoPausedReason) return toggle;
+  const words = autoPausedWordsOf({
+    reason: row.autoPausedReason,
+    cause: row.autoPausedCause,
+    plan,
+  });
   return (
     <VStack align="start" gap={1}>
       {toggle}
-      <Tooltip
-        content={`${autoPausedWordsOf(row.autoPausedReason).badge}: ${row.autoPausedReason}`}
-        showArrow
-      >
+      <Tooltip content={`${words.badge}: ${words.reason}`} showArrow>
         <Badge
           colorPalette="orange"
           variant="subtle"
@@ -334,6 +369,7 @@ function SummaryRow({
   canManage,
   canViewCost,
   timeZone,
+  plan,
   now,
   onOpen,
   onEdit,
@@ -370,6 +406,7 @@ function SummaryRow({
             models={evaluationModelsOf(row.evaluator)}
             testId={`monitor-model-${row.id}`}
           />
+          <ModelNotice notice={row.modelNotice} />
         </VStack>
       </ListTable.Cell>
       <ListTable.Cell>
@@ -400,7 +437,7 @@ function SummaryRow({
         <LastRunCell row={row} now={now} summariesState={summariesState} />
       </ListTable.Cell>
       <ListTable.Cell>
-        <StatusCell row={row} canManage={canManage} onToggle={onToggle} />
+        <StatusCell row={row} canManage={canManage} plan={plan} onToggle={onToggle} />
       </ListTable.Cell>
       <ListTable.Cell>
         {canManage && (

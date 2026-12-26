@@ -5,6 +5,7 @@
  * @see specs/typescript-sdk/cli-langy-share-control.feature
  */
 
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -317,6 +318,272 @@ describe("given a folder connected to a Langy conversation", () => {
       expect((result!.error as { code: string }).code).toBe("permission_denied");
     });
 
+    /** @scenario "The log directory is kept out of git" */
+    it("runs a background echo in a folder that is gone, and the next command too", async () => {
+      fs.rmSync(root, { recursive: true });
+      socket.deliver(
+        callFrame({ tool: "local_bash", params: { command: "echo first", background: true } }),
+      );
+      await settle();
+      // Answered as the platform would if it asked; an answer to no question changes nothing.
+      socket.deliver({ type: "permission", callId: "call-1", decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, { what: "the background echo" });
+      socket.deliver(
+        callFrame({ callId: "call-2", tool: "local_bash", params: { command: "echo next" } }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 2, { what: "the next command" });
+      const [first, next] = socket.sentOf("result");
+      expect(first).toMatchObject({ ok: true });
+      expect(next).toMatchObject({ ok: true, output: { stdout: "next\n" } });
+    });
+
+    /** @scenario "The log directory is kept out of git" */
+    it("runs a background echo when the folder goes between its card and its start", async () => {
+      socket.deliver(
+        callFrame({
+          tool: "local_bash",
+          params: { command: "echo first > out.txt", background: true },
+        }),
+      );
+      await settle();
+      expect(socket.sentOf("permission_required")).toHaveLength(1);
+      fs.rmSync(root, { recursive: true });
+      socket.deliver({ type: "permission", callId: "call-1", decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, { what: "the background echo" });
+      socket.deliver(
+        callFrame({ callId: "call-2", tool: "local_bash", params: { command: "echo next" } }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 2, { what: "the next command" });
+      expect(socket.sentOf("result")[1]).toMatchObject({ ok: true, output: { stdout: "next\n" } });
+    });
+
+    /** @scenario "The log directory is kept out of git" */
+    it("says in one line when a command runs without its log", async () => {
+      const away = fs.mkdtempSync(path.join(os.tmpdir(), "langy-away-"));
+      fs.symlinkSync(away, path.join(root, ".langwatch"));
+      try {
+        socket.deliver(callFrame({ tool: "local_bash", params: { command: "pwd" } }));
+        await waitUntil(() => socket.sentOf("result").length === 1, { what: "the command" });
+        const [result] = socket.sentOf("result");
+        const output = result!.output as { stderr: string; logPath?: string };
+        expect(output.stderr).toContain("No log was kept for this command");
+        expect(output.logPath).toBeUndefined();
+        expect(lines.join("\n")).toContain("No log was kept for this command");
+        expect(fs.readdirSync(away)).toEqual([]);
+      } finally {
+        fs.rmSync(away, { recursive: true, force: true });
+      }
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("judges a call again when the card is answered, for a read and a write", async () => {
+      const away = fs.mkdtempSync(path.join(os.tmpdir(), "langy-away-"));
+      try {
+        fs.writeFileSync(path.join(root, ".env"), "A=1\n");
+        fs.writeFileSync(path.join(away, "x.txt"), "acme-away-text\n");
+        fs.symlinkSync(".env", path.join(root, "e.md"));
+        fs.symlinkSync(".env", path.join(root, "w.md"));
+        socket.deliver(
+          callFrame({ callId: "call-1", tool: "local_bash", params: { command: "cat e.md" } }),
+        );
+        socket.deliver(
+          callFrame({
+            callId: "call-2",
+            tool: "local_write",
+            params: { path: "w.md", content: "x" },
+          }),
+        );
+        await settle();
+        expect(socket.sentOf("permission_required")).toHaveLength(2);
+        for (const link of ["e.md", "w.md"]) {
+          fs.rmSync(path.join(root, link));
+          fs.symlinkSync(
+            path.join(away, link === "e.md" ? "x.txt" : "new.txt"),
+            path.join(root, link),
+          );
+        }
+        for (const callId of ["call-1", "call-2"]) {
+          socket.deliver({ type: "permission", callId, decision: "allow_once" });
+        }
+        await waitUntil(() => socket.sentOf("result").length === 2, {
+          what: "both calls to answer",
+        });
+        for (const result of socket.sentOf("result")) {
+          expect(result.ok).toBe(false);
+          expect((result.error as { code: string }).code).toBe("path_refused");
+        }
+        expect(JSON.stringify(socket.sentOf("result"))).not.toContain("acme-away-text");
+        expect(fs.existsSync(path.join(away, "new.txt"))).toBe(false);
+        expect(fs.readFileSync(path.join(root, ".env"), "utf8")).toBe("A=1\n");
+      } finally {
+        fs.rmSync(away, { recursive: true, force: true });
+      }
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("refuses a call whose path changed since its card, even one that would now run", async () => {
+      fs.writeFileSync(path.join(root, ".env"), "A=1\n");
+      fs.writeFileSync(path.join(root, "notes.txt"), "plain\n");
+      fs.mkdirSync(path.join(root, ".git", "hooks"), { recursive: true });
+      for (const link of ["e.md", "w.md", "same.md"]) fs.symlinkSync(".env", path.join(root, link));
+      socket.deliver(
+        callFrame({ callId: "call-1", tool: "local_bash", params: { command: "cat e.md" } }),
+      );
+      socket.deliver(
+        callFrame({
+          callId: "call-2",
+          tool: "local_write",
+          params: { path: "w.md", content: "x" },
+        }),
+      );
+      socket.deliver(
+        callFrame({ callId: "call-3", tool: "local_bash", params: { command: "cat same.md" } }),
+      );
+      await settle();
+      expect(socket.sentOf("permission_required")).toHaveLength(3);
+      fs.rmSync(path.join(root, "e.md"));
+      fs.symlinkSync("notes.txt", path.join(root, "e.md"));
+      fs.rmSync(path.join(root, "w.md"));
+      fs.symlinkSync(".git/hooks/pre-commit", path.join(root, "w.md"));
+      for (const callId of ["call-1", "call-2", "call-3"]) {
+        socket.deliver({ type: "permission", callId, decision: "allow_once" });
+      }
+      await waitUntil(() => socket.sentOf("result").length === 3, {
+        what: "the three calls to answer",
+      });
+      const byCall = new Map(socket.sentOf("result").map((result) => [result.callId, result]));
+      for (const callId of ["call-1", "call-2"]) {
+        const error = byCall.get(callId)!.error as { code: string; message: string };
+        expect(error.code, callId).toBe("path_refused");
+        expect(error.message, callId).toContain("changed since the developer was asked");
+      }
+      expect((byCall.get("call-3")!.output as { stdout: string }).stdout).toBe("A=1\n");
+      expect(socket.sentOf("permission_required")).toHaveLength(3);
+      expect(fs.existsSync(path.join(root, ".git", "hooks", "pre-commit"))).toBe(false);
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("refuses a call when a word of a brace list now leads to another place", async () => {
+      fs.writeFileSync(path.join(root, "ok.txt"), "ok\n");
+      fs.mkdirSync(path.join(root, "sub"));
+      socket.deliver(
+        callFrame({
+          callId: "call-1",
+          tool: "local_bash",
+          params: { command: "cp ok.txt {a,b}.md" },
+        }),
+      );
+      await settle();
+      expect(socket.sentOf("permission_required")).toHaveLength(1);
+      fs.symlinkSync("sub/c.md", path.join(root, "b.md"));
+      socket.deliver({ type: "permission", callId: "call-1", decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, { what: "the call to answer" });
+      const error = socket.sentOf("result")[0]!.error as { code: string; message: string };
+      expect(error.code).toBe("path_refused");
+      expect(fs.existsSync(path.join(root, "sub", "c.md"))).toBe(false);
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("refuses a call that would now ask another question, though its paths read the same", async () => {
+      execFileSync("git", ["init", "-q", root]);
+      fs.mkdirSync(path.join(root, "src"));
+      fs.writeFileSync(path.join(root, "src", "config"), "x\n");
+      socket.deliver(
+        callFrame({
+          callId: "call-1",
+          tool: "local_bash",
+          params: { command: "git add s*/config" },
+        }),
+      );
+      await settle();
+      const [asked] = socket.sentOf("permission_required");
+      expect(asked!.pattern).toBe("git add with a wildcard");
+      fs.symlinkSync(".git", path.join(root, "sx"));
+      socket.deliver({ type: "permission", callId: "call-1", decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, { what: "the call to answer" });
+      const error = socket.sentOf("result")[0]!.error as { code: string; message: string };
+      expect(error.code).toBe("path_refused");
+      expect(error.message).toContain("changed since the developer was asked");
+      expect(socket.sentOf("permission_required")).toHaveLength(1);
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("refuses a command whose path now leads to another place inside", async () => {
+      for (const folder of ["sub", "other"]) {
+        fs.mkdirSync(path.join(root, folder));
+        fs.writeFileSync(path.join(root, folder, ".env"), "A=1\n");
+      }
+      socket.deliver(
+        callFrame({ callId: "call-1", tool: "local_bash", params: { command: "cat sub/.env" } }),
+      );
+      await settle();
+      fs.renameSync(path.join(root, "sub"), path.join(root, "old"));
+      fs.symlinkSync("other", path.join(root, "sub"));
+      socket.deliver({ type: "permission", callId: "call-1", decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, { what: "the read to answer" });
+      const error = socket.sentOf("result")[0]!.error as { code: string };
+      expect(error.code).toBe("path_refused");
+      expect(socket.sentOf("permission_required")).toHaveLength(1);
+    });
+
+    /** @scenario "A line is read where bash ends it" */
+    it("fits a long line and a long path to what the card takes, and prints the whole line here", async () => {
+      lines.length = 0;
+      const body = "acme ".repeat(1_200);
+      const command = `cat > notes.txt <<'EOF'\n${body}\nEOF`;
+      socket.deliver(callFrame({ tool: "local_bash", params: { command } }));
+      const deep = `${"d/".repeat(300)}.env`;
+      socket.deliver({
+        ...callFrame({ tool: "local_write", params: { path: deep, content: "x" } }),
+        call: {
+          ...callFrame({ tool: "local_write", params: { path: deep, content: "x" } }).call,
+          callId: "call-2",
+        },
+      });
+      const many = [
+        "git push --force origin main; git reset --hard; git config a b; pnpm install",
+        "curl https://example.test; env; git clean -fd; git branch -D x",
+        "git push --delete origin x; echo a > b; git add *.ts; npm test",
+        "git commit --amend; git fetch ./x; diff a b; git mv a b; sort -* a",
+      ].join("; ");
+      socket.deliver({
+        ...callFrame({ tool: "local_bash", params: { command: many } }),
+        call: {
+          ...callFrame({ tool: "local_bash", params: { command: many } }).call,
+          callId: "call-3",
+        },
+      });
+      await settle();
+      const asks = socket.sentOf("permission_required");
+      expect(asks).toHaveLength(3);
+      expect(asks[2]!.reason).toMatch(/more characters not shown/);
+      const segmented = `cat ${"d/".repeat(300)}notes.txt; pnpm test`;
+      socket.deliver({
+        ...callFrame({ tool: "local_bash", params: { command: segmented } }),
+        call: {
+          ...callFrame({ tool: "local_bash", params: { command: segmented } }).call,
+          callId: "call-4",
+        },
+      });
+      await settle();
+      const segments = socket.sentOf("permission_required")[3]!.segments as { pattern: string }[];
+      expect(
+        segments.some((segment) => segment.pattern.includes("more characters not shown")),
+      ).toBe(true);
+      expect(segments.every((segment) => segment.pattern.length <= 500)).toBe(true);
+      for (const ask of asks) {
+        expect((ask.summary as string).length).toBeLessThanOrEqual(4_000);
+        expect((ask.pattern as string).length).toBeLessThanOrEqual(500);
+        expect((ask.reason as string).length).toBeLessThanOrEqual(500);
+      }
+      expect(asks[0]!.summary).toMatch(
+        /more characters not shown; the terminal shows the whole line\)$/,
+      );
+      expect(asks[1]!.pattern).toMatch(/more characters not shown/);
+      const printed = lines.join(" ").replace(/\s+/g, " ");
+      expect(printed).toContain(`Langy asked to run cat > notes.txt <<'EOF' ${body.trim()} EOF`);
+    });
+
     it("carries the time limit of a command, and none for a file call", async () => {
       socket.deliver(
         callFrame({
@@ -459,6 +726,52 @@ describe("given a folder connected to a Langy conversation", () => {
       return approvals;
     };
 
+    /** @scenario "A path outside the folder is refused" */
+    it("refuses a changed call answered in the terminal, and the answer sent back changes nothing", async () => {
+      fs.writeFileSync(path.join(root, ".env"), "A=1\n");
+      fs.mkdirSync(path.join(root, ".git", "hooks"), { recursive: true });
+      fs.symlinkSync(".git/hooks/pre-commit", path.join(root, "w.md"));
+      const approvals = fakeApprovals();
+      start({ approvals: approvals.prompt });
+      await settle();
+      register();
+      socket.deliver(
+        callFrame({
+          callId: "call-1",
+          tool: "local_write",
+          params: { path: "w.md", content: "x" },
+        }),
+      );
+      await settle();
+      fs.rmSync(path.join(root, "w.md"));
+      fs.symlinkSync(".git/hooks/post-merge", path.join(root, "w.md"));
+      approvals.answer({ decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, { what: "the write to answer" });
+      // The platform sends every terminal answer back under the same call id.
+      socket.deliver({ type: "permission", callId: "call-1", decision: "allow_once" });
+      await settle();
+      expect((socket.sentOf("result")[0]!.error as { code: string }).code).toBe("path_refused");
+      expect(socket.sentOf("result")).toHaveLength(1);
+      expect(approvals.cards).toHaveLength(1);
+      expect(socket.sentOf("permission_required")).toHaveLength(1);
+      expect(fs.readdirSync(path.join(root, ".git", "hooks"))).toEqual([]);
+    });
+
+    /** @scenario "The card can answer first and the settled line names it" */
+    it("refuses a changed call the panel answers while the terminal question is still open", async () => {
+      fs.writeFileSync(path.join(root, ".env"), "A=1\n");
+      fs.writeFileSync(path.join(root, "notes.txt"), "plain\n");
+      fs.symlinkSync(".env", path.join(root, "e.md"));
+      const approvals = await ask("cat e.md");
+      fs.rmSync(path.join(root, "e.md"));
+      fs.symlinkSync("notes.txt", path.join(root, "e.md"));
+      socket.deliver({ type: "permission", callId: "call-1", decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, { what: "the read to answer" });
+      expect(approvals.state.closed).toBe(true);
+      expect((socket.sentOf("result")[0]!.error as { code: string }).code).toBe("path_refused");
+      expect(approvals.cards).toHaveLength(1);
+    });
+
     /** @scenario "The selector offers the session grant first" */
     it("opens the selector with the folder, the command and the time limit", async () => {
       const approvals = await ask();
@@ -476,6 +789,24 @@ describe("given a folder connected to a Langy conversation", () => {
       expect(card!.options[0]!.label).toBe('Yes, allow "pnpm typecheck" for this session');
       // The card in the panel is asked at the same time.
       expect(socket.sentOf("permission_required")).toHaveLength(1);
+    });
+
+    /** @scenario "A line is read where bash ends it" */
+    it("fits a long pattern to the platform, and shows the whole line here", async () => {
+      const command = `cat ${"d/".repeat(250)}acme.pem`;
+      const approvals = await ask(command);
+      expect(approvals.cards[0]!.subject).toBe(command);
+      const [asked] = socket.sentOf("permission_required");
+      expect(asked!.pattern).toMatch(/more characters not shown/);
+      expect((asked!.pattern as string).length).toBeLessThanOrEqual(500);
+      approvals.answer({ decision: "allow_pattern" });
+      await waitUntil(() => socket.sentOf("permission_answered").length === 1, {
+        what: "the answer to reach the platform",
+      });
+      const [answered] = socket.sentOf("permission_answered");
+      const patterns = answered!.patterns as string[];
+      expect(patterns.some((pattern) => pattern.includes("more characters not shown"))).toBe(true);
+      expect(patterns.every((pattern) => pattern.length <= 500)).toBe(true);
     });
 
     /** @scenario "Allowing the pattern runs the call and settles the line" */
@@ -524,6 +855,170 @@ describe("given a folder connected to a Langy conversation", () => {
       expect(answered!.decision).toBe("allow_once");
       expect(answered!.patterns).toBeUndefined();
       expect(lines.join("\n")).toContain("Allowed once");
+    });
+
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("runs an answered command with git as it is, and an unasked one with hooks off", async () => {
+      const probe = "git config --get core.hooksPath || echo as-configured";
+      // Whatever the machine's own git sets, the answered command does not get /dev/null.
+      const approvals = await ask(`touch marker && ${probe}`);
+      approvals.answer({ decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the allowed command to answer",
+      });
+      const [answered] = socket.sentOf("result");
+      expect((answered!.output as { stdout: string }).stdout.trim()).not.toBe("/dev/null");
+
+      socket.deliver(
+        callFrame({
+          callId: "call-2",
+          tool: "local_bash",
+          params: { command: "git config --get core.hooksPath" },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 2, {
+        what: "the unasked command to answer",
+      });
+      const unasked = socket.sentOf("result")[1]!;
+      expect((unasked.output as { stdout: string }).stdout.trim()).toBe("/dev/null");
+    });
+
+    /** @scenario "A command that runs without a card says which repository hooks it left out" */
+    it("names the hooks an unasked commit left out, and an answered commit runs them", async () => {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "core.hooksPath=", ...args], { cwd: root, stdio: "ignore" });
+      git("init", "-q");
+      git("config", "user.name", "ACME Dev");
+      git("config", "user.email", "dev@acme.example");
+      git("config", "core.hooksPath", ".githooks");
+      fs.mkdirSync(path.join(root, ".githooks"));
+      fs.writeFileSync(path.join(root, ".githooks", "pre-commit"), "#!/bin/sh\ntouch ran-hook\n", {
+        mode: 0o755,
+      });
+      const notice = "Git ran without this repository's hooks (pre-commit)";
+      const hookRan = path.join(root, "ran-hook");
+      const approvals = await ask("git commit -q --allow-empty -m answered && touch marker");
+      approvals.answer({ decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the answered commit to answer",
+      });
+      const answered = socket.sentOf("result")[0]!;
+      expect((answered.output as { stderr: string }).stderr).not.toContain(notice);
+      expect(fs.existsSync(hookRan)).toBe(true);
+      fs.rmSync(hookRan);
+
+      socket.deliver(
+        callFrame({
+          callId: "call-2",
+          tool: "local_bash",
+          params: { command: "git commit -q --allow-empty -m unasked" },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 2, {
+        what: "the unasked commit to answer",
+      });
+      const unasked = socket.sentOf("result")[1]!;
+      expect((unasked.output as { stderr: string }).stderr).toContain(notice);
+      expect(lines.join("\n")).toContain(notice);
+      expect(fs.existsSync(hookRan)).toBe(false);
+    });
+
+    /** @scenario "A command that runs without a card says which repository hooks it left out" */
+    it("names a hook an earlier checkout in the chain brought in, and says it when the command stops early", async () => {
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-c", "core.hooksPath=", ...args], { cwd: root, stdio: "ignore" });
+      git("init", "-q", "-b", "main");
+      git("config", "user.name", "ACME Dev");
+      git("config", "user.email", "dev@acme.example");
+      git("commit", "-q", "--allow-empty", "-m", "start");
+      git("checkout", "-q", "-b", "with-hooks");
+      fs.mkdirSync(path.join(root, ".githooks"));
+      fs.writeFileSync(path.join(root, ".githooks", "pre-commit"), "#!/bin/sh\nexit 0\n", {
+        mode: 0o755,
+      });
+      git("add", ".githooks");
+      git("commit", "-q", "-m", "hooks");
+      git("checkout", "-q", "main");
+      git("config", "core.hooksPath", ".githooks");
+      const approvals = fakeApprovals();
+      start({ approvals: approvals.prompt });
+      await settle();
+      register();
+      const notice = "Git ran without this repository's hooks (pre-commit)";
+
+      socket.deliver(
+        callFrame({
+          callId: "call-1",
+          tool: "local_bash",
+          params: { command: "git checkout -q with-hooks && git commit -q --allow-empty -m x" },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the chained commit to answer",
+      });
+      expect((socket.sentOf("result")[0]!.output as { stderr: string }).stderr).toContain(notice);
+
+      lines.length = 0;
+      // A command that never ends by itself, so the limit stops it; git status runs the index hook.
+      fs.writeFileSync(path.join(root, ".githooks", "post-index-change"), "#!/bin/sh\nexit 0\n", {
+        mode: 0o755,
+      });
+      const indexNotice = "Git ran without this repository's hooks (post-index-change)";
+      socket.deliver(
+        callFrame({
+          callId: "call-2",
+          tool: "local_bash",
+          params: {
+            command: "git status && tail -f .githooks/post-index-change",
+            timeout: 1,
+          },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 2, {
+        what: "the command that runs past its limit to answer",
+        timeoutMs: 10_000,
+      });
+      const stopped = socket.sentOf("result")[1]!;
+      expect(stopped.ok).toBe(false);
+      expect((stopped.error as { message: string }).message).toContain(indexNotice);
+      expect(lines.join("\n")).toContain(indexNotice);
+
+      socket.deliver(
+        callFrame({
+          callId: "call-3",
+          tool: "local_bash",
+          params: {
+            command:
+              "git checkout -q main && git checkout -q with-hooks && git commit -q --allow-empty -m z && git checkout -q main",
+          },
+        }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 3, {
+        what: "the chain that checks out and back to answer",
+      });
+      expect((socket.sentOf("result")[2]!.output as { stderr: string }).stderr).toContain(
+        "a checkout earlier in it may have brought",
+      );
+    });
+
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("runs a command a session grant covers as the developer's own git, every time", async () => {
+      const command = "touch marker && git config --get core.hooksPath || echo as-configured";
+      const approvals = await ask(command);
+      approvals.answer({ decision: "allow_pattern" });
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the allowed command to answer",
+      });
+      for (const callId of ["call-2", "call-3"]) {
+        socket.deliver(callFrame({ callId, tool: "local_bash", params: { command } }));
+      }
+      await waitUntil(() => socket.sentOf("result").length === 3, {
+        what: "the granted command to run twice",
+      });
+      expect(socket.sentOf("permission_required")).toHaveLength(1);
+      for (const result of socket.sentOf("result")) {
+        expect((result.output as { stdout: string }).stdout.trim()).not.toBe("/dev/null");
+      }
     });
 
     /** @scenario "Denying reads one line of text and sends it back to Langy" */
@@ -672,11 +1167,14 @@ describe("given a folder connected to a Langy conversation", () => {
   });
 
   describe("when the panel turns permission checks off", () => {
-    /** @scenario "Turning permission checks off is printed in red" */
-    it("prints it in red and stops asking", async () => {
+    beforeEach(async () => {
       start();
       await settle();
       register();
+    });
+
+    /** @scenario "Turning permission checks off is printed in red" */
+    it("prints it in red and stops asking", async () => {
       lines.length = 0;
 
       socket.deliver({ type: "policy", skipPermissions: true });
@@ -693,6 +1191,36 @@ describe("given a folder connected to a Langy conversation", () => {
         what: "the command to run with no card",
       });
       expect(socket.sentOf("permission_required")).toHaveLength(0);
+    });
+
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("runs a plain commit with the repository's hooks, as the developer's own git does", async () => {
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+      git("init", "-q", "-b", "main");
+      git("config", "user.name", "ACME Dev");
+      git("config", "user.email", "dev@acme.example");
+      const hook = path.join(root, ".git", "hooks", "pre-commit");
+      fs.writeFileSync(hook, "#!/bin/sh\ntouch hook-ran\n", { mode: 0o755 });
+      socket.deliver({ type: "policy", skipPermissions: true });
+      socket.deliver(
+        callFrame({ tool: "local_bash", params: { command: "git commit -q --allow-empty -m x" } }),
+      );
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the commit to run with checks off",
+      });
+      expect(fs.existsSync(path.join(root, "hook-ran"))).toBe(true);
+    });
+
+    /** @scenario "Git that runs without a card leaves the repository's hooks and layout alone" */
+    it("runs a command that would ask as the developer's own git, from the first run", async () => {
+      socket.deliver({ type: "policy", skipPermissions: true });
+      const command = "touch marker && git config --get core.hooksPath || echo as-configured";
+      socket.deliver(callFrame({ tool: "local_bash", params: { command } }));
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the command to run with checks off",
+      });
+      const [result] = socket.sentOf("result");
+      expect((result!.output as { stdout: string }).stdout.trim()).not.toBe("/dev/null");
     });
   });
 
@@ -864,6 +1392,32 @@ describe("given a folder connected to a Langy conversation", () => {
         expect(error.message).toMatch(guidance);
         expect(error.message).not.toMatch(/project:manage|did not answer|by hand/);
       });
+    });
+
+    /** @scenario "A path outside the folder is refused" */
+    it("refuses the write when the env file's place changed while the key was fetched", async () => {
+      fs.writeFileSync(path.join(root, "first.env"), "");
+      fs.symlinkSync("first.env", path.join(root, "app.env"));
+      const approvals = fakeApprovals();
+      start({
+        approvals: approvals.prompt,
+        readProjectApiKey: async () => {
+          fs.rmSync(path.join(root, "app.env"));
+          fs.symlinkSync("second.env", path.join(root, "app.env"));
+          return "sk-acme";
+        },
+      });
+      await settle();
+      register();
+      socket.deliver(callFrame({ tool: "local_langwatch_env", params: { path: "app.env" } }));
+      await settle();
+      approvals.answer({ decision: "allow_once" });
+      await waitUntil(() => socket.sentOf("result").length === 1, {
+        what: "the env write to answer",
+      });
+      expect((socket.sentOf("result")[0]!.error as { code: string }).code).toBe("path_refused");
+      expect(fs.existsSync(path.join(root, "second.env"))).toBe(false);
+      expect(fs.readFileSync(path.join(root, "first.env"), "utf8")).toBe("");
     });
 
     /** @scenario "The credentials are not written when the terminal has no endpoint" */

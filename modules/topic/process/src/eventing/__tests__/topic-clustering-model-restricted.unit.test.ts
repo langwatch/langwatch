@@ -51,6 +51,7 @@ function runWith(error: Error) {
     classifyError: classifyClusteringError,
     metrics: { incrementPageTotal: vi.fn(), observePageDuration: vi.fn() },
     clock: () => 999,
+    mayRunScheduledWork: async () => true,
   });
 
   return {

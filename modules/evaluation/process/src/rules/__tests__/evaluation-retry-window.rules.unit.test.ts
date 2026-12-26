@@ -5,30 +5,30 @@ import {
   isWithinEvaluationRetryWindow,
 } from "../evaluation-retry-window.rules.ts";
 
-const ISSUED = 1_700_000_000_000;
+const FIRST_TRIED = 1_700_000_000_000;
 const TWO_HOURS_MS = 120 * 60_000;
 
 describe("isWithinEvaluationRetryWindow", () => {
-  describe("when the evaluation was issued inside the window", () => {
+  describe("when the evaluation was first tried inside the window", () => {
     /** @scenario "An evaluator called before the evaluator service is up is retried, not recorded as a failure" */
     it("retries", () => {
       expect(
         isWithinEvaluationRetryWindow({
-          occurredAt: ISSUED,
-          now: ISSUED + 30_000,
+          firstAttemptAt: FIRST_TRIED,
+          now: FIRST_TRIED + 30_000,
           windowMs: TWO_HOURS_MS,
         }),
       ).toBe(true);
     });
   });
 
-  describe("when the window has passed since it was issued", () => {
+  describe("when the window has passed since it was first tried", () => {
     /** @scenario "An evaluator service that stays down is recorded as an error once the retry window ends" */
     it("stops retrying", () => {
       expect(
         isWithinEvaluationRetryWindow({
-          occurredAt: ISSUED,
-          now: ISSUED + TWO_HOURS_MS,
+          firstAttemptAt: FIRST_TRIED,
+          now: FIRST_TRIED + TWO_HOURS_MS,
           windowMs: TWO_HOURS_MS,
         }),
       ).toBe(false);

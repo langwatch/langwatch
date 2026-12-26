@@ -9,6 +9,7 @@ import {
   EVALUATOR_FIELD,
   EVALUATOR_LABEL_FIELD,
   EVALUATOR_SCORE_FIELD,
+  EVALUATOR_RUN_AT_FIELD,
   EVALUATOR_VERDICT_FIELD,
   type FieldHandler,
   FilterFieldUnknownError,
@@ -315,7 +316,18 @@ export function inlineLangWatchQLParameters(input: {
   });
 }
 
-type ScopedColumn = "Passed" | "Score" | "Label" | "Status";
+type ScopedColumn = "Passed" | "Score" | "Label" | "Status" | "ScheduledAt";
+type RangeColumn = Extract<ScopedColumn, "Score" | "ScheduledAt">;
+
+/** The numeric expression a range column is compared through over the evaluations view. */
+const RANGE_EXPRESSIONS: Readonly<Record<RangeColumn, string>> = {
+  Score: "Score",
+  ScheduledAt: "toUnixTimestamp64Milli(ScheduledAt)",
+};
+
+function isRangeColumn(column: ScopedColumn): column is RangeColumn {
+  return column === "Score" || column === "ScheduledAt";
+}
 
 const VERDICT_PASSED: Readonly<Record<string, number>> = { pass: 1, fail: 0 };
 
@@ -326,6 +338,7 @@ const SCOPED_COLUMNS: ReadonlyMap<string, ScopedColumn> = new Map([
   [EVALUATOR_SCORE_FIELD, "Score"],
   [EVALUATOR_LABEL_FIELD, "Label"],
   ["evaluatorStatus", "Status"],
+  [EVALUATOR_RUN_AT_FIELD, "ScheduledAt"],
 ]);
 
 function refuseScope(reason: string): never {
@@ -334,7 +347,7 @@ function refuseScope(reason: string): never {
 
 /** One categorical column's values as `=` or `IN`: alternatives, as the group reads them. */
 function scopedMembership(input: {
-  column: Exclude<ScopedColumn, "Score">;
+  column: Exclude<ScopedColumn, RangeColumn>;
   values: readonly string[];
   ctx: TranslationContext;
 }): string {
@@ -371,14 +384,15 @@ function evaluationScope(
   if (scope.conditions.some((condition) => condition.negated)) {
     refuseScope("An excluded evaluator result has no condition on the evaluations view.");
   }
-  const categorical = new Map<Exclude<ScopedColumn, "Score">, string[]>();
+  const categorical = new Map<Exclude<ScopedColumn, RangeColumn>, string[]>();
   const conditions = [`EvaluatorId = {${evaluatorParam}:String}`];
   for (const condition of scope.conditions) {
     const column = SCOPED_COLUMNS.get(condition.field);
     if (column === undefined) refuseScope(`${condition.field} is no evaluator result.`);
-    if (column === "Score") {
+    if (isRangeColumn(column)) {
+      const columnExpr = RANGE_EXPRESSIONS[column];
       conditions.push(
-        translateNumericField({ columnExpr: "Score", tag: condition.tag, negated: false, ctx }),
+        translateNumericField({ columnExpr, tag: condition.tag, negated: false, ctx }),
       );
       continue;
     }

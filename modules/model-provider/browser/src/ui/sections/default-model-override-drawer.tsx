@@ -453,6 +453,8 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
     },
   );
   const inherited = inheritedQuery.data?.inherited ?? {};
+  const referenceScope = inheritedQuery.data?.referenceScope;
+  const pickedTier = referenceScope ? TIER_OF_SCOPE[referenceScope.scopeType] : undefined;
 
   const featuresByRole = groupFeaturesByRole(features);
 
@@ -562,7 +564,7 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
     <Drawer
       open={open}
       onClose={onClose}
-      size="sm"
+      size="lg"
       title={editing ? "Edit default models" : "Add default models"}
       data-testid="default-model-override-drawer"
       footer={{
@@ -605,6 +607,7 @@ export function DefaultModelOverrideDrawer({ editingId }: Props) {
               features={featuresByRole[role]}
               roleInherit={roleInheritOption({ role, inherited, config, isHostedOffered })}
               inheritedForFeature={inherited}
+              pickedTier={pickedTier}
               expanded={expanded[role]}
               onToggleExpand={() => setExpanded((prev) => ({ ...prev, [role]: !prev[role] }))}
               modelOptions={modelOptionsByRole[role]}
@@ -634,6 +637,7 @@ function RoleRow({
   features,
   roleInherit,
   inheritedForFeature,
+  pickedTier,
   expanded,
   onToggleExpand,
   modelOptions,
@@ -650,6 +654,8 @@ function RoleRow({
   roleInherit: InheritOptionShape;
   /** Server's per-key cascade answers; used by feature rows below. */
   inheritedForFeature: Record<string, InheritedEntry>;
+  /** The picked scope's tier: an inherit entry there is one saving keeps. */
+  pickedTier?: InheritedTier;
   expanded: boolean;
   onToggleExpand: () => void;
   modelOptions: string[];
@@ -704,7 +710,15 @@ function RoleRow({
           </Box>
         </Tooltip>
         <Box flex={1} />
-        <Box width="240px" flexShrink={0}>
+        {/* 340px, wide enough for "LangWatch Instant (preview)" whole (about 190px of text in
+            Inter, more in a fallback font, plus icon, padding and chevron). On a phone the drawer
+            is narrower than that, so the box may shrink to fit and the long name truncates. */}
+        <Box
+          width="340px"
+          minWidth={0}
+          flexShrink={1}
+          data-testid={`role-row-${role.toLowerCase()}-picker`}
+        >
           <ProviderModelSelector
             model={current || unsetDefault || ""}
             query={{ data: pickerOptions, isLoading: false }}
@@ -775,6 +789,7 @@ function RoleRow({
               roleLevelOverride={config[role] ?? ""}
               inheritedForFeature={inheritedForFeature[f.key] ?? null}
               roleInherit={roleInherit}
+              pickedTier={pickedTier}
               modelOptions={modelOptions}
               onSetOverride={onSetOverride}
               displayNames={displayNames}
@@ -793,6 +808,7 @@ function FeatureRow({
   roleLevelOverride,
   inheritedForFeature,
   roleInherit,
+  pickedTier,
   modelOptions,
   onSetOverride,
   displayNames,
@@ -805,25 +821,19 @@ function FeatureRow({
   inheritedForFeature: InheritedEntry;
   /** The feature's role's inherit entry (fallback chain). */
   roleInherit: InheritOptionShape;
+  pickedTier?: InheritedTier;
   modelOptions: string[];
   onSetOverride: (key: string, model: string | null) => void;
   /** Configured custom-model display names, keyed by `<provider>/<modelId>`. */
   displayNames: Record<string, string>;
   pickerOptionFor: (modelValue: string) => ModelPickerOption;
 }) {
-  // The feature's inherit entry follows the resolver's cascade: a role-level
-  // pick in THIS config wins over the server's per-feature cascade, which
-  // beats the role cascade — otherwise it would lag behind what the user
-  // just typed in the role row above.
-  let inheritOption: InheritOptionShape;
-  if (roleLevelOverride) {
-    inheritOption = {
-      model: roleLevelOverride,
-      label: "Inherit (role default in this config)",
-    };
-  } else {
-    inheritOption = inheritHitOption(inheritedForFeature) ?? roleInherit;
-  }
+  const inheritOption = featureInheritOption({
+    roleLevelOverride,
+    inheritedForFeature,
+    roleInherit,
+    pickedTier,
+  });
   // As on the role row: an unset key already runs on this listed model, so it shows checked and
   // the inherit entry returns only to clear a stored value.
   const unsetDefault = inheritOption.isUnsetDefault ? inheritOption.model : undefined;
@@ -904,6 +914,33 @@ export function inheritHitOption(entry: InheritedEntry): InheritOptionShape | un
     model: entry.model,
     label: entry.scope ? `Inherit (from ${entry.scope})` : "Inherit",
   };
+}
+
+type InheritedTier = NonNullable<InheritedEntry>["scope"];
+const TIER_OF_SCOPE = { PROJECT: "project", TEAM: "team", ORGANIZATION: "organization" } as const;
+
+/**
+ * A feature row's inherit entry, as the resolver walks it: a role picked in this config wins,
+ * except over a feature model kept at the picked scope (only kept values carry that tier, see
+ * `getInheritedValues`), which runs at the same scope and beats its role.
+ */
+export function featureInheritOption({
+  roleLevelOverride,
+  inheritedForFeature,
+  roleInherit,
+  pickedTier,
+}: {
+  roleLevelOverride: string;
+  inheritedForFeature: InheritedEntry;
+  roleInherit: InheritOptionShape;
+  pickedTier?: InheritedTier;
+}): InheritOptionShape {
+  const keptHere =
+    inheritedForFeature?.source === "feature_override" && inheritedForFeature.scope === pickedTier;
+  if (roleLevelOverride && !keptHere) {
+    return { model: roleLevelOverride, label: "Inherit (role default in this config)" };
+  }
+  return inheritHitOption(inheritedForFeature) ?? roleInherit;
 }
 
 /**
@@ -1004,9 +1041,15 @@ function ReplacedConfigsNote({
   const replacedNames = replacedScopeNames({ scopes, configs, editingId });
   if (replacedNames.length === 0) return null;
   const isSingle = replacedNames.length === 1;
+  const taken = new Set(
+    configs
+      .filter((c) => c.id !== editingId)
+      .flatMap((c) => c.scopes.map((s) => `${s.type}::${s.id}`)),
+  );
+  const everyScopeHasOne = scopes.every((s) => taken.has(`${s.scopeType}::${s.scopeId}`));
   return (
     // The note appears only after a scope is picked, and it is the one
-    // warning that saving overwrites another config. `<output>`
+    // warning that saving takes another config over. `<output>`
     // makes the insertion announced, so it reaches a screen reader user
     // before they save rather than not at all.
     <Text
@@ -1016,10 +1059,32 @@ function ReplacedConfigsNote({
       display="block"
       data-testid="replaced-configs-note"
     >
-      {replacedNames.join(", ")} already {isSingle ? "has" : "have"} default models. Saving replaces{" "}
-      {isSingle ? "that config" : "those configs"}.
+      {replacedNames.join(", ")} already {isSingle ? "has" : "have"} default models.{" "}
+      {replacedConfigsCopy({
+        keepsRoles: !editingId && everyScopeHasOne,
+        pickedOne: scopes.length === 1,
+        isSingle,
+      })}
     </Text>
   );
+}
+
+/** What saving keeps (keptOnTakeover): nothing on an edit, or once a picked scope has no config. */
+function replacedConfigsCopy({
+  keepsRoles,
+  pickedOne,
+  isSingle,
+}: {
+  keepsRoles: boolean;
+  pickedOne: boolean;
+  isSingle: boolean;
+}): string {
+  const that = isSingle ? "that config" : "those configs";
+  if (!keepsRoles)
+    return `Saving replaces ${that}; roles left on Inherit come from the wider scopes, as shown below.`;
+  if (pickedOne)
+    return "Roles you pick here replace that config's models; roles left on Inherit keep them, as shown below.";
+  return `Roles you pick here replace ${that}' models; a role left on Inherit keeps its model only where every picked scope sets the same one, as shown below.`;
 }
 
 /**

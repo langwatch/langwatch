@@ -149,11 +149,7 @@ export class GatewayBudgetScopeReadService {
     if (!principalUserId) {
       return [];
     }
-    const groups = await this.organizations.listGroupsForMember({
-      organizationId,
-      userId: principalUserId,
-    });
 
-    return groups.map((group) => group.id);
+    return this.organizations.listGroupIdsForMember({ organizationId, userId: principalUserId });
   }
 }

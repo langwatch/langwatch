@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./config": {
+      "types": "./dist/insight.config.d.ts",
+      "default": "./src/insight.config.ts"
     }
   },
   "scripts": {
@@ -20,6 +24,7 @@
     "test": "vitest run --fsModuleCache"
   },
   "dependencies": {
+    "@langwatch/config": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/ksuid": "workspace:*",
     "@langwatch/module": "workspace:*",

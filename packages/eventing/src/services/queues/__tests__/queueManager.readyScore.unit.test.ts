@@ -10,6 +10,8 @@ import type { Event } from "../../../domain/types.ts";
 import type { EventSourcedQueueProcessor } from "../../../queues/index.ts";
 import {
   createTestAggregateType,
+  createTestEvent,
+  createTestTenantId,
   parseTestEvent,
   parseTestJobPayload,
 } from "../../__tests__/testHelpers.ts";
@@ -158,6 +160,39 @@ describe("QueueManager ready scores", () => {
           occurredAt: NOW - 42,
         }).score,
       ).toBe(NOW - 42);
+    });
+  });
+
+  describe("given a subscriber on an event dated five minutes before it is written", () => {
+    const lateEvent = {
+      ...createTestEvent("trace-1", createTestAggregateType(), createTestTenantId()),
+      occurredAt: NOW - 5 * 60_000,
+      createdAt: NOW,
+    };
+
+    /** @scenario "A subscriber's delay can count from when the event was written" */
+    it("scores it by the instant its lane names, else by the event's own time", () => {
+      const registry = new Map<string, JobRegistryEntry>();
+      createManager(registry).initializeSubscriberQueues(
+        {
+          fromWrite: {
+            name: "fromWrite",
+            handler: { handle: vi.fn() },
+            options: { delay: 30_000, scoreFn: (event) => event.createdAt },
+          },
+          fromOccurrence: {
+            name: "fromOccurrence",
+            handler: { handle: vi.fn() },
+            options: { delay: 30_000 },
+          },
+        },
+        vi.fn(),
+      );
+
+      const scoreOn = (lane: string) =>
+        registry.get(`test-pipeline:subscriber:${lane}`)?.route(lateEvent).score;
+      expect(scoreOn("fromWrite")).toBe(NOW);
+      expect(scoreOn("fromOccurrence")).toBe(NOW - 5 * 60_000);
     });
   });
 });

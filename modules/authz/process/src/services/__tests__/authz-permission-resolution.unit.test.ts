@@ -40,6 +40,7 @@ function authzFor({
   projectKnown = true,
   demoProjectId,
 }: World = {}): AuthzService {
+  const sharedProject = { teamId: TEAM, organizationId: ORG, isPersonal: false };
   const overrides: Partial<AuthzReadRepository> = {
     findOrganizationMembership: vi
       .fn()
@@ -47,10 +48,8 @@ function authzFor({
     findUserBindings: vi.fn().mockResolvedValue(bindings),
     findGroupBindings: vi.fn().mockResolvedValue(groupBindings),
     findCustomRolePermissions: vi.fn().mockResolvedValue(customRoles),
-    findProjectLineage: vi
-      .fn()
-      .mockResolvedValue(projectKnown ? { teamId: TEAM, organizationId: ORG } : null),
-    findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG }),
+    findProjectLineage: vi.fn().mockResolvedValue(projectKnown ? sharedProject : null),
+    findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG, isPersonal: false }),
   };
   return AuthzService.create({
     policies: MemoryAuthzOrganizationPolicyRepository.create(),

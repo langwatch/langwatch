@@ -29,8 +29,10 @@ import type {
 import {
   assertInstantEvalPageBudget,
   instantEvalJudgedRows,
+  instantEvalJudgedSizeOf,
   instantEvalJudgementUnits,
   instantEvalPageTokenBudget,
+  type InstantEvalJudgedSize,
   type InstantEvalJudgementUnit,
 } from "../rules/instant-eval-judge-page.rules.ts";
 import type { InstantEvalRunQuestion } from "../rules/instant-eval-run-questions.rules.ts";
@@ -94,6 +96,21 @@ export class InstantEvalJudgeRowsService {
     results?: InstantEvalKeptResults;
   }): InstantEvalJudgeRowsService {
     return new InstantEvalJudgeRowsService(judge, concurrency, results);
+  }
+
+  /** What judging the rows would send, before anything is recalled. */
+  sizeOf({
+    rows,
+    questions,
+  }: {
+    rows: readonly Record<string, unknown>[];
+    questions: readonly InstantEvalRunQuestion[];
+  }): InstantEvalJudgedSize {
+    const { limits } = this.judge;
+    return instantEvalJudgedSizeOf({
+      units: instantEvalJudgementUnits({ rows, questions, limits }),
+      limits,
+    });
   }
 
   /**

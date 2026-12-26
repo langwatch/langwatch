@@ -1,10 +1,16 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { AutomationLimitNextStep } from "@langwatch/automation-contract";
-import { type MailSender, sendAutomationLimitEmail } from "@langwatch/mail";
+import {
+  type MailSender,
+  sendAutomationLimitEmail,
+  sendAutomationQueryRefusedEmail,
+} from "@langwatch/mail";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 
+import type { AutomationQueryRefusalNotice } from "../../../channels/automation-query-refusal-notice.channel.ts";
 import type { AutomationContainmentClaimRepository } from "../../../repositories/automation-containment-claim.repository.ts";
 import {
   AutomationRunawayRepository,
@@ -12,13 +18,13 @@ import {
 } from "../../../repositories/automation-runaway.repository.ts";
 
 /**
- * Who a limit notice goes to, resolved through this process's own
- * directories. Two collaborators: a project breaches the ceiling, but its
- * admins are named on the ORGANIZATION, so the project directory bridges them.
+ * Who a limit notice goes to: a personal project's owner, or a shared one's admins. Those
+ * are named on the ORGANIZATION: the project directory bridges them and users give the addresses.
  */
 type AutomationRunawayDirectories = Readonly<{
-  projects: Pick<ProjectApi, "getOrganizationId" | "findById">;
-  authorization: Pick<AuthzApi, "listOrganizationBindings">;
+  projects: Pick<ProjectApi, "getOrganizationId" | "findById" | "findPersonalWorkspaceOwner">;
+  authorization: Pick<AuthzApi, "findActiveOrganizationAdministrators" | "listUserBindings">;
+  users: Pick<UserApi, "getProfiles">;
 }>;
 
 /** Which addresses this project has already asked not to hear from again. */
@@ -90,31 +96,61 @@ export class AutomationRunawayService extends AutomationRunawayRepository {
   async notificationRecipients(input: { projectId: string; triggerId: string }): Promise<string[]> {
     const { projectId, triggerId } = input;
     const organizationId = await this.input.directories.projects.getOrganizationId(projectId);
-    const bindings = await this.input.directories.authorization.listOrganizationBindings({
+    const workspace = await this.input.directories.projects.findPersonalWorkspaceOwner({
       organizationId,
+      scopeId: projectId,
     });
-    const emails = [
-      ...new Set(
-        bindings.flatMap((binding) =>
-          binding.role === "ADMIN" && binding.user?.email ? [binding.user.email] : [],
-        ),
-      ),
-    ];
+    // A personal project is its owner's alone, with overseer access on too (ADR-272).
+    const userIds = workspace
+      ? await this.ownerInOrganization({ organizationId, ownerUserId: workspace.ownerUserId })
+      : await this.input.directories.authorization.findActiveOrganizationAdministrators({
+          organizationId,
+        });
+    const emails = await this.emailsOf(userIds);
     if (emails.length === 0) return emails;
 
     try {
       return await this.input.suppression.filterSuppressed({ projectId, triggerId, emails });
     } catch (error) {
       // Fall OPEN. A suppression list this process cannot read is a reason to
-      // mail an administrator one message they might have muted, not a reason
+      // mail a recipient one message they might have muted, not a reason
       // to leave a runaway automation uncontained and nobody told.
       this.logger.warn(
-        { projectId, triggerId, error: error instanceof Error ? error.message : String(error) },
-        "Could not read the automation suppression list; notifying every administrator",
+        { projectId, triggerId, error },
+        "Could not read the automation suppression list; notifying every recipient",
       );
 
       return emails;
     }
+  }
+
+  /** The owner, unless no owner is on record or they hold nothing in the organization any more. */
+  private async ownerInOrganization({
+    organizationId,
+    ownerUserId,
+  }: {
+    organizationId: string;
+    ownerUserId: string | null;
+  }): Promise<string[]> {
+    if (!ownerUserId) return [];
+    const held = await this.input.directories.authorization.listUserBindings({
+      organizationId,
+      userId: ownerUserId,
+    });
+    return held.length > 0 ? [ownerUserId] : [];
+  }
+
+  private async emailsOf(userIds: string[]): Promise<string[]> {
+    if (userIds.length === 0) return [];
+    const profiles = await this.input.directories.users.getProfiles({ userIds });
+
+    return [
+      ...new Set(
+        profiles.flatMap((profile) =>
+          profile.email && !profile.deactivatedAt ? [profile.email] : [],
+        ),
+      ),
+    ];
   }
 
   sendLimitEmail(params: {
@@ -128,6 +164,12 @@ export class AutomationRunawayService extends AutomationRunawayRepository {
     nextStep?: AutomationLimitNextStep;
   }): Promise<void> {
     return sendAutomationLimitEmail({ mailer: this.input.mailer, ...params });
+  }
+
+  sendQueryRefusedEmail(
+    params: Parameters<AutomationQueryRefusalNotice["sendQueryRefusedEmail"]>[0],
+  ): Promise<void> {
+    return sendAutomationQueryRefusedEmail({ mailer: this.input.mailer, ...params });
   }
 
   async findNextStep(projectId: string): Promise<AutomationLimitNextStep | undefined> {

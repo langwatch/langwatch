@@ -11,6 +11,8 @@ export interface TraceQueryEvaluationRun {
   passed: boolean | null;
   score: number | null;
   label: string | null;
+  /** When the run was scheduled, epoch ms; absent matches no run-time bound. */
+  scheduledAt?: number | null;
 }
 
 export interface TranslationContext {

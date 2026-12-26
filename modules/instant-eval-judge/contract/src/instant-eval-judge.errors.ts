@@ -46,7 +46,7 @@ export class InstantEvalFreeBudgetExhaustedError extends HandledError {
 }
 
 /**
- * A judge call was paid but its priced fact could not be recorded after retries under its one
+ * A judge call was paid but neither the queue nor the outbox took its priced fact under its one
  * request id, so it fails rather than report a cost the ledger never holds (ADR-174 decision 8).
  */
 export class InstantEvalJudgeSpendNotRecordedError extends HandledError {

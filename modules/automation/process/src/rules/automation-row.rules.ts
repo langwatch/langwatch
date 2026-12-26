@@ -20,7 +20,13 @@ export const TRIGGER_KSUID_RESOURCE = "trigger";
 /** The columns a save writes, whichever of the three kinds the automation is. */
 export type AutomationRowDraft = Omit<
   CreateTriggerCommand,
-  "id" | "projectId" | "lastRunAt" | "notificationCadence" | "traceDebounceMs"
+  | "id"
+  | "projectId"
+  | "lastRunAt"
+  | "notificationCadence"
+  | "traceDebounceMs"
+  | "actorId"
+  | "savedById"
 >;
 
 /** The row one save writes, in the shape its kind is dispatched from. */

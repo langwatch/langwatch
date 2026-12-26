@@ -70,7 +70,11 @@ export class InstantEvalJudgeDecisionLegService {
       if (!isInstantEvalJudgeLegStop(error))
         return { outcome: "failed", reason: "classifier_failed", error };
       this.input.flag(`${backend}_timed_out`);
-      return { outcome: "failed", reason: "classifier_provider_unavailable" };
+      return {
+        outcome: "failed",
+        reason: "classifier_provider_unavailable",
+        ...(deadline.isTimedOut ? { isTimedOut: true } : {}),
+      };
     } finally {
       deadline.stop();
     }

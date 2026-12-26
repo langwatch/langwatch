@@ -175,3 +175,26 @@ describe("given a member's board that is on, with a maximum of 3 insights", () =
     });
   });
 });
+
+describe("given a member's board that is on, with writing notes", () => {
+  describe("when they choose Run now, and change their notes before the run is carried out", () => {
+    /** @scenario "A run takes its notes from what started it" */
+    it("records the request, and the run it starts, with the notes it was asked with", async () => {
+      // A setting is keyed by its instant: each change gets its own.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(Date.now() + 1_000);
+      await daily.app.configureDailyRun({ ...ON, instructions: "Shorter." });
+
+      await daily.app.runDailyRunNow(RUN_NOW);
+      vi.setSystemTime(Date.now() + 1_000);
+      await daily.app.configureDailyRun({ ...ON, instructions: "Longer." });
+
+      expect((await requestsOf()).map(({ instructions }) => instructions)).toEqual(["Shorter."]);
+      expect(
+        (await daily.intentsOf()).map(
+          ({ payload }) => (payload as { instructions?: string }).instructions,
+        ),
+      ).toEqual(["Shorter."]);
+    });
+  });
+});

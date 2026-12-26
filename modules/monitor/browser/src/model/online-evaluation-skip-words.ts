@@ -1,6 +1,6 @@
 /**
- * Plain words for a skip the judge stored by its code ("Instant Evals skipped this evaluation:
- * nothing_to_judge"), so no page shows the code itself.
+ * Plain words for a skip by the code it was stored with. A run older than the stored code names
+ * it in its text only: "Instant Evals skipped this evaluation: nothing_to_judge".
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
@@ -10,29 +10,40 @@ const SKIP_REASON_WORDS: ReadonlyMap<string, string> = new Map([
   ["guardrail_stream_chunk", "only part of a streamed reply"],
 ]);
 
-/** A stored skip text in plain words, when it names a skip we know; null otherwise. */
-export function skipReasonWordsOf(message: string | null | undefined): string | null {
-  const code = message?.match(/skipped this evaluation: ([a-z_]+)\s*$/)?.[1];
+/** The code stored beside a skip's text; absent on an older run, whose text is read instead. */
+type StoredCode = Readonly<{ skipCode?: string | null | undefined }>;
+
+/** A stored skip in plain words, when its code is one we know; null otherwise. */
+export function skipReasonWordsOf(
+  message: string | null | undefined,
+  { skipCode }: StoredCode = {},
+): string | null {
+  const code = skipCode ?? message?.match(/skipped this evaluation: ([a-z_]+)\s*$/)?.[1];
   return code ? (SKIP_REASON_WORDS.get(code) ?? null) : null;
 }
 
 /** A reason row's text: the plain words, capitalised, or the stored text as it was written. */
-export function reasonTextOf(message: string): string {
-  const words = skipReasonWordsOf(message);
+export function reasonTextOf(message: string, stored: StoredCode = {}): string {
+  const words = skipReasonWordsOf(message, stored);
   if (!words) return message;
   return `${words.charAt(0).toUpperCase()}${words.slice(1)}`;
 }
 
 /** A skip the judge stored by a code; one with no words here is never shown as is. */
 const CODED_SKIP = /skipped this evaluation: [a-z_]+\s*$/;
+/** A run its daily cap or a budget stopped: the cause without when it evaluates again. */
+const SPEND_SKIP = /^Skipped: (.+)\. It evaluates again .*$/;
 const MISSING_FIELD_SKIP = /^This trace has no (.+), so the evaluator skipped it$/;
 
 /** Why every run was skipped: the code's words, "no input" for a missing field, else its text. */
-export function skipDetailOf(message: string | null | undefined): string | null {
-  const words = skipReasonWordsOf(message);
+export function skipDetailOf(
+  message: string | null | undefined,
+  stored: StoredCode = {},
+): string | null {
+  const words = skipReasonWordsOf(message, stored);
   if (words) return words;
   const text = message?.trim().replace(/\.$/, "");
   if (!text || CODED_SKIP.test(text)) return null;
   const field = text.match(MISSING_FIELD_SKIP)?.[1];
-  return field ? `no ${field}` : text;
+  return field ? `no ${field}` : text.replace(SPEND_SKIP, "$1");
 }

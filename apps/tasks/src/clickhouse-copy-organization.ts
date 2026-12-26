@@ -1,14 +1,17 @@
 import process from "node:process";
 
-import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
 import {
   assertDistinctCopyServers,
   ClickHouseOrganizationCopy,
+  findManagedCopyTarget,
+  type MemoryGateServer,
   migrateClickHouseEndpoint,
   OrganizationCopyRefusedError,
   OrganizationCopyShortfallError,
   resolveOrganizationCopyBackEndpoints,
   resolveOrganizationCopyEndpoints,
+  ServerMemoryGate,
   type OrganizationCopyReport,
 } from "@langwatch/clickhouse-migrations";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
@@ -16,6 +19,8 @@ import { ClickHousePasswordFile } from "@langwatch/process-stores/clickhouse-pas
 
 import {
   parseCopyOrganizationArguments,
+  type ReadLimits,
+  readLimitSettingsOf,
   type CopyDirection,
   type CopyOrganizationArguments,
 } from "./clickhouse-copy-organization.arguments.ts";
@@ -71,7 +76,7 @@ function formatCopyReport(report: OrganizationCopyReport): string[] {
   ];
 }
 
-function databaseOf(input: CopyOrganizationInput): Database {
+export function databaseOf(input: CopyOrganizationInput): Database {
   const database = input.connections.database;
   if (!database)
     throw new Error("This task needs DATABASE_URL to list the organization's projects");
@@ -79,7 +84,7 @@ function databaseOf(input: CopyOrganizationInput): Database {
 }
 
 /** The organization's id and the id of every project in its teams, archived ones included. */
-async function tenantIdsOf({
+export async function tenantIdsOf({
   database,
   organizationId,
 }: {
@@ -98,19 +103,55 @@ async function tenantIdsOf({
   return [organizationId, ...projects.map((project) => project.id)];
 }
 
+/**
+ * The tenants whose queued jobs an operator holds while the route changes. An old and a new process
+ * that fold one trace on different servers each store a part of it, and no copy joins the parts.
+ */
+function pauseNoteOf({ tenantIds }: { tenantIds: readonly string[] }): string {
+  return `tenants to pause in the Ops console while the route changes: ${tenantIds.join(", ")}`;
+}
+
 /** The shared password from CLICKHOUSE_PASSWORD_FILE; an empty or unreadable file is refused. */
-async function sharedPasswordOf({ environment }: { environment: TaskInput["environment"] }) {
+export async function sharedPasswordOf({ environment }: { environment: TaskInput["environment"] }) {
   const path = environment.CLICKHOUSE_PASSWORD_FILE;
   return path ? ClickHousePasswordFile.open({ path }).current() : undefined;
 }
 
-/** A client for one server; the password file's password only where the URL carries none. */
-function clientOf({ url, password }: { url: string; password?: string | undefined }) {
+/**
+ * A client for one server, whose statements all keep to the limits. The password file's
+ * password is used only where the URL carries none.
+ */
+export function clientOf({
+  url,
+  password,
+  limits,
+}: {
+  url: string;
+  password?: string | undefined;
+  limits: ReadLimits;
+}) {
   return createClient({
     url,
     ...(password && !new URL(url).password ? { password } : {}),
     ...COPY_CLIENT_OPTIONS,
+    // A failure is thrown and reported by the task, and a move expects some of them.
+    log: { level: ClickHouseLogLevel.OFF },
+    clickhouse_settings: {
+      ...COPY_CLIENT_OPTIONS.clickhouse_settings,
+      ...readLimitSettingsOf(limits),
+    },
   });
+}
+
+/**
+ * The server's URL without its database, which every statement names itself: a dry
+ * run then plans against a server whose database only a real copy creates.
+ */
+export function serverUrlOf({ url }: { url: string }): string {
+  const server = new URL(url);
+  server.pathname = "/";
+  server.searchParams.delete("database");
+  return server.toString();
 }
 
 /** The organization is recorded on another label than the one being copied back. */
@@ -173,6 +214,17 @@ async function releaseRecordedLabel({
   });
 }
 
+function memoryGateOf({
+  parsed: { maxServerMemoryPercent: maxPercent },
+  servers,
+}: {
+  parsed: CopyOrganizationArguments;
+  servers: readonly MemoryGateServer[];
+}): ServerMemoryGate {
+  const say = (line: string) => void process.stdout.write(`${line}\n`);
+  return ServerMemoryGate.create({ servers, maxPercent, say });
+}
+
 /** One copy between two servers, with what the task does around it. */
 interface CopyRun {
   source: ClickHouseClient;
@@ -208,15 +260,27 @@ async function copyOut({
     database: databaseOf(input),
     organizationId: parsed.organizationId,
   });
-  const source = clientOf({ url: endpoints.sourceUrl, password: sharedPassword });
-  const target = clientOf({ url: endpoints.targetUrl });
+  const source = clientOf({ url: endpoints.sourceUrl, password: sharedPassword, limits: parsed });
+  const target = clientOf({ url: serverUrlOf({ url: endpoints.targetUrl }), limits: parsed });
+  const isManaged = endpoints.targetKind === "managed";
+  const managedTarget = isManaged
+    ? await findManagedCopyTarget({ client: target }).catch(async (error: unknown) => {
+        await Promise.allSettled([source.close(), target.close()]);
+        throw error;
+      })
+    : undefined;
   return {
     source,
     target,
     sourceDatabase: endpoints.sourceDatabase,
     targetDatabase: endpoints.targetDatabase,
     prepare: () =>
-      migrateClickHouseEndpoint({ url: endpoints.targetUrl, source: { ...input.environment } }),
+      migrateClickHouseEndpoint({
+        url: endpoints.targetUrl,
+        appUrl: endpoints.targetAppUrl,
+        source: { ...input.environment },
+        serverKind: endpoints.targetKind,
+      }),
     copy: ClickHouseOrganizationCopy.create({
       source,
       target,
@@ -227,9 +291,21 @@ async function copyOut({
       window: { since: parsed.since, until: parsed.until },
       excluded: parsed.excluded,
       targetTakesWrites: !endpoints.targetStaged,
+      ...(managedTarget ? { push: true, ...managedTarget } : {}),
+      minFreeDiskPercent: parsed.minFreeDiskPercent,
+      memory: memoryGateOf({
+        parsed,
+        servers: [
+          { client: source, cluster: input.environment.CLICKHOUSE_CLUSTER },
+          { client: target, cluster: managedTarget?.targetCluster },
+        ],
+      }),
     }),
     beforeWrite: undefined,
-    notes: [],
+    notes: [
+      ...(isManaged ? ["the target is managed: shared writes the rows to it"] : []),
+      pauseNoteOf({ tenantIds }),
+    ],
   };
 }
 
@@ -258,8 +334,8 @@ async function copyBack({
   const recorded = endpoints.sourceRetired
     ? await recordedLabelOf({ database, organizationId, label })
     : null;
-  const source = clientOf({ url: endpoints.sourceUrl });
-  const target = clientOf({ url: endpoints.targetUrl, password: sharedPassword });
+  const source = clientOf({ url: endpoints.sourceUrl, limits: parsed });
+  const target = clientOf({ url: endpoints.targetUrl, password: sharedPassword, limits: parsed });
   const phase = endpoints.sourceRetired
     ? `after the flip back: ${endpoints.sourceVariable} is retired and shared takes the organization's writes`
     : `before the flip back: ${endpoints.sourceVariable} still routes the organization`;
@@ -292,12 +368,20 @@ async function copyBack({
       targetMigrated: true,
       // Shared's own cluster: the catch-up reads the query log of each of its replicas.
       targetCluster: input.environment.CLICKHOUSE_CLUSTER,
+      minFreeDiskPercent: parsed.minFreeDiskPercent,
+      memory: memoryGateOf({
+        parsed,
+        servers: [
+          { client: source, cluster: undefined },
+          { client: target, cluster: input.environment.CLICKHOUSE_CLUSTER },
+        ],
+      }),
     }),
     beforeWrite:
       recorded === null
         ? undefined
         : () => releaseRecordedLabel({ database, organizationId, label }),
-    notes: [`copy back to shared, ${phase}`, ...release],
+    notes: [`copy back to shared, ${phase}`, ...release, pauseNoteOf({ tenantIds })],
   };
 }
 

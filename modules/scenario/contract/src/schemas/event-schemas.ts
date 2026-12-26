@@ -11,6 +11,7 @@ import { runActorLabelSchema } from "../features/run/run-actor.ts";
 import { ScenarioEventType, ScenarioRunStatus, Verdict } from "../features/run/scenario-run.ts";
 import { scenarioCriterionResultSchema } from "../scenario-criterion-result.ts";
 import {
+  type RecordedScenarioEvaluation,
   SCENARIO_EVALUATION_STATUSES,
   scenarioEvaluationResultSchema,
   type ScenarioEvaluationStatus,
@@ -187,6 +188,7 @@ export {
   scenarioEvaluationResultSchema,
   type ScenarioEvaluationStatus,
   type ScenarioEvaluationResult,
+  type RecordedScenarioEvaluation,
 };
 
 /**

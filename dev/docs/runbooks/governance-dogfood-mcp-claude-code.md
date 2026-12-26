@@ -23,143 +23,65 @@
   `feedback_test_seed_rolebinding_for_admin_perms.md`). For local dev,
   the seed populates rogerio@langwatch.ai with the right combo.
 
-## Step 1 — Add the LangWatch MCP server to Claude Code
+## Step 1: Add the LangWatch MCP server to Claude Code
+
+Each governance tool is offered only to the session kind that can use it
+(ADR-280, `docs/ai-governance/mcp.mdx`): a project API key session gets the
+ingestion template `list` and `get` reads, a signed-in session gets the
+person's own ingestion key tools, and no session gets the template writes.
 
 ```bash
-claude mcp add langwatch http://localhost:5560/mcp
+# Template reads: a project API key as the bearer.
+claude mcp add langwatch http://localhost:5560/mcp --header "Authorization: Bearer <projectApiKey>"
+# Your own ingestion keys: add it without a header and sign in when the client asks.
+claude mcp add langwatch-me http://localhost:5560/mcp
 ```
 
-For OAuth-PKCE flows that mint a session with `ctx.callerUserId` (so
-governance write tools work, not just read tools), use the OAuth flow
-explicitly when prompted by the MCP client. The PKCE entrypoint is
-`/api/mcp/authorize` — `claude mcp add` can be configured to start at
-that URL; it will redirect through `/auth/signin` if the browser
-session isn't already established. The `userId` lands in the OAuth
-token cache and propagates through `resolveSessionContext` →
-`registerGovernanceMcpTools` → `ctx.callerUserId`.
+`claude mcp list` confirms both servers are connected; it lists servers, not
+their tools. Count the tools in each server's tool view (`/mcp` in Claude Code,
+then pick the server) or with a `tools/list` request: two
+`governance_ingestion_templates_*` tools on the key server and three
+`governance_ingestion_keys_*` tools on the signed-in one.
 
-After `claude mcp add`, `claude mcp list` should show `langwatch`
-and 11 tools prefixed `mcp__langwatch__governance_*` should appear in
-the next conversation.
-
-## Step 2 — Read-tool walkthrough (project-apiKey-only sessions work)
-
-In a fresh `claude` session:
+## Step 2: Template reads (project API key session)
 
 > "Use the LangWatch governance MCP tools to list the ingestion templates
 > on my org, then show me one of them."
 
-Claude Code should call:
+Claude Code should call `governance_ingestion_templates_list`, then
+`governance_ingestion_templates_get` with `id: <template-id>`. Neither
+returns the OTTL source: a template's OTTL rules are organization
+configuration, read by `aiTools:manage` through the console's admin
+catalogue or `GET /api/v1/governance/ingestion-templates/:id`. Read tools
+emit no audit rows.
 
-1. `mcp__langwatch__governance_ingestion_templates_list` (returns the org's
-   templates with `ottlRules` empty)
-2. `mcp__langwatch__governance_ingestion_templates_get` with `id: <template-id>`
-   (returns a single row, `ottlRules` empty as well)
+## Step 3: Template writes are not offered over MCP
 
-A template's OTTL rules are organization configuration: only `aiTools:manage`
-reads them, through the console's admin catalogue or
-`GET /api/v1/governance/ingestion-templates/:id`. A project-apiKey session asking
-`mcp__langwatch__governance_ingestion_templates_admin_list` is refused with
-`AUTH_REQUIRED`.
+Neither session lists `governance_ingestion_templates_admin_list`, `_create`,
+`_update_ottl_rules`, `_clone_from_platform` or `_archive`. A signed-in MCP
+session is capped at the one project it was approved for and cannot reach the
+organization's templates; a key session has no person to author them. Clone,
+edit and archive templates in the console or over the REST API.
 
-**Verify** — query Postgres:
+## Step 4: Mint, list and revoke your own ingestion key (signed-in session)
 
-```sql
-SET search_path TO mydb;
-SELECT action, "createdAt"::timestamp(0), metadata
-FROM "AuditLog"
-WHERE action LIKE 'gateway.ingestion_template.%'
-ORDER BY "createdAt" DESC LIMIT 5;
-```
+> "Mint an ingestion key for me for the cursor template and print the ik-lw- token."
 
-Read tools don't emit audit rows by design (no state change). Skip to
-Step 3 for the audit assertions.
+Claude Code calls `governance_ingestion_keys_mint` with `source_type` and
+`template_id`. The `ik-lw-` token is shown once. Then
+`governance_ingestion_keys_list` shows it and `governance_ingestion_keys_revoke`
+with its `api_key_id` retires it.
 
-## Step 3 — Write-tool walkthrough (OAuth-authenticated session required)
+**Verify**: an `ingestionKey.mint` and an `ingestionKey.revoke` audit row with
+`metadata.surface = 'mcp'`.
 
-Same `claude` session:
+## Step 5: Report back
 
-> "Clone the platform claude_code template into an editable org row,
-> then update its OTTL rules to add a single statement that strips
-> claude.code.session_id from spans, then archive it."
+- The two tools the key server lists and the three the signed-in server lists, from each server's tool view.
+- The mint and revoke audit rows with `surface=mcp` from Step 4.
 
-Claude Code should call:
-
-1. `mcp__langwatch__governance_ingestion_templates_clone_from_platform`
-   with `source_template_id: <claude_code-id>` → returns new org-authored
-   row with id `<custom-id>`
-2. `mcp__langwatch__governance_ingestion_templates_update_ottl_rules`
-   with `id: <custom-id>` and `ottl_rules: 'delete_key(attributes,
-"claude.code.session_id")'`
-3. `mcp__langwatch__governance_ingestion_templates_archive` with
-   `id: <custom-id>`
-
-**Verify the audit trail** — three rows MUST land with
-`metadata.surface = 'mcp'`:
-
-```sql
-SET search_path TO mydb;
-SELECT action, "createdAt"::timestamp(0), metadata->>'surface' AS surface, metadata
-FROM "AuditLog"
-WHERE action IN (
-  'gateway.ingestion_template.cloned_from_platform',
-  'gateway.ingestion_template.ottl_updated',
-  'gateway.ingestion_template.archived'
-)
-ORDER BY "createdAt" DESC LIMIT 3;
-```
-
-Expected: three rows, all with `surface=mcp`. Same shape as the tRPC
-flow at `1d5ddb1fe` (Ask A dogfood) and the Hono flow at sergey's
-`60f769498` (B-6) — only `metadata.surface` differs. Locks the
-@audit-uniform contract for the agent end-to-end path.
-
-## Step 4 — Bind a binding via MCP
-
-Same `claude` session:
-
-> "Install a UserIngestionBinding for me on the claude_code template
-> and print the ik-lw- token."
-
-Claude Code calls:
-
-1. `mcp__langwatch__governance_user_ingestion_bindings_install`
-   with `template_id: <claude_code-id>` → returns
-   `{ binding: {...}, token: "ik-lw-..." }`
-
-The ik-lw- token is shown ONCE — `claude` will print it inline. Copy it
-into your Anthropic / Claude Code OTel telemetry config (e.g. via
-`OTEL_EXPORTER_OTLP_HEADERS=Authorization=Bearer ik-lw-...`) and start
-emitting traces.
-
-**Verify**: `gateway.user_ingestion_binding.installed` audit row with
-`metadata.surface=mcp`.
-
-## Step 5 — Negative case (fail-closed without OAuth)
-
-Run `claude mcp remove langwatch` then re-add via the project-apiKey
-path (no OAuth). In a fresh session:
-
-> "Try to clone the claude_code template via MCP."
-
-Expected: the tool returns `AUTH_REQUIRED: This governance MCP tool
-requires an OAuth-authenticated session...`. NO audit row appears for
-the would-be clone. This is the fail-closed contract from
-`src/mcp/governance-tools.ts:requirePermission`.
-
-## Step 6 — Report back
-
-Paste in the channel:
-
-- All 11 governance tools shown in `claude mcp list` (or whatever the
-  CLI reports for tool inventory).
-- The 3 audit rows with `surface=mcp` from Step 3.
-- The 1 binding-install audit row with `surface=mcp` from Step 4.
-- The AUTH_REQUIRED string from Step 5.
-
-If anything diverges from the expected behavior, ping with the actual
-output + the diff vs `mcp.mdx` + this runbook. mcp.mdx is the contract
-of record (andre 199226d77 + 5fcadd586 + 391cfd989).
+If anything diverges, compare it with `docs/ai-governance/mcp.mdx`, the
+contract of record.
 
 ---
 

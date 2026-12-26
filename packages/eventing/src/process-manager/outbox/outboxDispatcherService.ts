@@ -90,6 +90,8 @@ export interface OutboxDispatcherServiceOptions {
   processNames?: readonly string[];
   /** Max in-flight leased messages; default 1 (sequential), else serialize by key. */
   concurrency?: number;
+  /** The process's database pressure gate: a refused message goes back un-attempted (ADR-279). */
+  admission?: { tryAcquire(): boolean; release(): void };
   /**
    * Wall clock for measuring elapsed time inside one drain (the lease budget
    * check) — distinct from runOnce's `now`, the batch's logical time for lease
@@ -106,8 +108,10 @@ export interface DispatchReport {
   dispatched: string[];
   retried: string[];
   dead: string[];
-  /** Returned to the pool un-attempted: the batch ran out of lease budget. */
+  /** Returned to the pool un-attempted: out of lease budget, or refused by the gate. */
   released: string[];
+  /** Those of `released` the database pressure gate refused. */
+  refused: string[];
   /** Acknowledgements that matched no row — the lease lapsed mid-delivery. */
   fenced: string[];
 }
@@ -224,6 +228,7 @@ export class OutboxDispatcherService {
   private readonly maxSilenceMs: number;
   private readonly processNames: readonly string[] | undefined;
   private readonly concurrency: number;
+  private readonly admission: OutboxDispatcherServiceOptions["admission"];
   private readonly clock: () => number;
   private readonly leaseSafetyMarginMs: number;
   private readonly tracer: Tracer;
@@ -245,6 +250,7 @@ export class OutboxDispatcherService {
     this.maxSilenceMs = options.maxSilenceMs ?? DEFAULT_MAX_SILENCE_MS;
     this.processNames = options.processNames;
     this.concurrency = Math.max(1, options.concurrency ?? 1);
+    this.admission = options.admission;
     this.clock = options.clock ?? Date.now;
     this.leaseSafetyMarginMs = this.leaseDurationMs * LEASE_SAFETY_MARGIN_FRACTION;
     this.tracer = options.tracer ?? trace.getTracer("langwatch.process-manager");
@@ -275,6 +281,7 @@ export class OutboxDispatcherService {
       retried: [],
       dead: [],
       released: [],
+      refused: [],
       fenced: [],
     };
     if (this.concurrency <= 1) {
@@ -326,11 +333,19 @@ export class OutboxDispatcherService {
 
     const elapsedMs = this.clock() - leaseStartedAt;
     if (this.leaseDurationMs - elapsedMs < this.leaseSafetyMarginMs) {
-      await this.releaseForLeaseBudget({ message, now, elapsedMs, report });
+      await this.releaseUnattempted({ message, now, elapsedMs, report, why: "lease budget" });
       return;
     }
 
-    await this.dispatchOne({ message, now, leaseStartedAt, report });
+    if (this.admission && !this.admission.tryAcquire()) {
+      await this.releaseUnattempted({ message, now, elapsedMs, report, why: "database pressure" });
+      return;
+    }
+    try {
+      await this.dispatchOne({ message, now, leaseStartedAt, report });
+    } finally {
+      this.admission?.release();
+    }
   }
 
   /** Retire a message whose leases kept lapsing, without running its handler. */
@@ -419,12 +434,13 @@ export class OutboxDispatcherService {
     }
   }
 
-  /** Hand a batch tail back to the pool because the lease budget ran out. */
-  private async releaseForLeaseBudget(params: {
+  /** Back to the pool, un-attempted: the batch ran out of lease budget, or the gate had no room. */
+  private async releaseUnattempted(params: {
     message: LeasedOutboxMessageRecord;
     now: number;
     elapsedMs: number;
     report: DispatchReport;
+    why: "lease budget" | "database pressure";
   }): Promise<void> {
     const { message, now, elapsedMs, report } = params;
     const { applied } = await this.store.releaseLease({
@@ -451,14 +467,15 @@ export class OutboxDispatcherService {
       return;
     }
     report.released.push(message.messageKey);
+    if (params.why === "database pressure") report.refused.push(message.messageKey);
     incrementEsProcessOutboxTotal({
       processName: message.processName,
       intentType: message.intentType,
       status: "released",
     });
     this.logger.debug(
-      fields,
-      "Released a leased outbox message un-attempted; the batch ran out of " + "lease budget",
+      { ...fields, why: params.why },
+      "Released a leased outbox message un-attempted",
     );
   }
 
@@ -810,6 +827,24 @@ export class OutboxDispatcherService {
     };
   }
 
+  /** How long a failed message waits before it is offered again. */
+  private waitAfter({
+    attempt,
+    error,
+    ageMs,
+  }: {
+    attempt: number;
+    error: unknown;
+    ageMs: number;
+  }): number {
+    const refusal = capacityRefusalOf(error);
+    const asked = retryAfterMsOf(error) ?? 0;
+    if (refusal === undefined) return Math.max(this.retryDelayMs({ attempt }), asked);
+    const waitMs = Math.max(asked, capacityWaitMs({ refusal, ageMs, random: this.random }));
+    // The backoff of earlier failures would outlast the switch a held write waits for.
+    return refusal === "writes_held" ? waitMs : Math.max(this.retryDelayMs({ attempt }), waitMs);
+  }
+
   private async handleDispatchFailure({
     message,
     now,
@@ -833,24 +868,18 @@ export class OutboxDispatcherService {
     error: unknown;
   }): Promise<void> {
     const { errorType, errorMessage } = toSafeFailureDiagnostic(error);
-    span.recordException({
-      name: errorType,
-      message: errorMessage,
-    });
-    span.setStatus({ code: SpanStatusCode.ERROR });
     // A refusal for want of capacity (a full tenant backlog, ClickHouse out of statement slots or
-    // memory, a receiver's rate limit) is a wait, not a failed delivery: it spends no attempt and
-    // comes back after a jittered wait (specs/outbox-capacity-waits.feature).
+    // memory, a rate limit, an unread check) is a wait, not a failed delivery: it spends no
+    // attempt and comes back after a jittered wait (specs/outbox-capacity-waits.feature).
     const refusal = capacityRefusalOf(error);
     const capacityWait = refusal !== undefined;
+    // Writes held while an organization moves are planned, so the span is no failure either.
+    if (refusal !== "writes_held") {
+      span.recordException({ name: errorType, message: errorMessage });
+      span.setStatus({ code: SpanStatusCode.ERROR });
+    }
     const dead = !capacityWait && (attempt >= this.maxAttempts || isOutboxRetryRefused(error));
-    const retryDelayMs = Math.max(
-      this.retryDelayMs({ attempt }),
-      retryAfterMsOf(error) ?? 0,
-      refusal === undefined
-        ? 0
-        : capacityWaitMs({ refusal, ageMs: failedAt - message.createdAt, random: this.random }),
-    );
+    const retryDelayMs = this.waitAfter({ attempt, error, ageMs: failedAt - message.createdAt });
     const { applied } = await this.store.markFailed({
       identity,
       leaseToken: message.leaseToken,

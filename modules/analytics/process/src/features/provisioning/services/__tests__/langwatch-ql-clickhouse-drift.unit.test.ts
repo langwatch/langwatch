@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 
 import { flooredViewName } from "../../../../rules/lwql-dedup-floor.rules.ts";
+import { unjoinedViewName } from "../../../../rules/lwql-unused-join.rules.ts";
 import {
   LWQL_VIEW_CATALOG,
   pickLwqlViewByName,
@@ -42,6 +43,45 @@ describe("given a floored twin beside its view", () => {
   it("leaves a twin alone when its view holds every catalog column", () => {
     expect(COLUMNS.length).toBeGreaterThan(1);
     expect(rebuilt({ [VIEW]: COLUMNS })).toEqual([]);
+  });
+});
+
+describe("given an unjoined twin beside its view", () => {
+  const JOINED = "coding_session_events";
+  const UNJOINED = unjoinedViewName(JOINED);
+  const viewColumns = (pickLwqlViewByName(JOINED)?.columns ?? []).map((column) => column.name);
+  const unjoinedColumns = viewColumns.filter((name) => name !== "Attributes");
+  const drifted = ({
+    present = [JOINED, UNJOINED],
+    twin = unjoinedColumns,
+  }: {
+    present?: readonly string[];
+    twin?: readonly string[];
+  }) =>
+    drift.relationsToRebuild({
+      relations: [JOINED, UNJOINED],
+      found: {
+        relations: present,
+        comments: {},
+        columns: { [JOINED]: viewColumns, [UNJOINED]: twin },
+      },
+      engineTables: [],
+      currentComment: "current",
+    });
+
+  /** @scenario "An unjoined twin is judged by its own columns" */
+  it("leaves the twin alone without the joined columns", () => {
+    expect(viewColumns).toContain("Attributes");
+    expect(drifted({})).toEqual([]);
+  });
+
+  /** @scenario "An unjoined twin is judged by its own columns" */
+  it("names the twin when it is missing or lacks another column, and rebuilds its view with it", () => {
+    expect(drifted({ present: [JOINED] })).toEqual([UNJOINED]);
+    expect(drifted({ twin: unjoinedColumns.slice(1) })).toEqual([UNJOINED]);
+    expect(drift.driftedViews({ only: [UNJOINED] }).views.map(({ name }) => name)).toEqual([
+      JOINED,
+    ]);
   });
 });
 

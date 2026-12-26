@@ -27,13 +27,22 @@ const router = createTrpcRuntime<BillingTrpcTestContext>({
   root: trpc,
   procedure: trpc.procedure,
   members: trpcTestMembers<BillingTrpcTestContext>(),
-}).mount(currencyTrpcTransport, () => ({ detectCurrency: (request) => currency.detect(request) }), {
-  // The headers are the PROCESS's to read, off the transport it authenticated.
-  middlewareContext: [
-    bindTrpcMiddlewareContext(currencyRequestHeadersContext, (ctx) => ctx.headers ?? null),
-    bindTrpcMiddlewareContext(callerAddressContext, (ctx) => ctx.callerAddress ?? null),
-  ],
-});
+}).mount(
+  currencyTrpcTransport,
+  () => ({
+    detectCurrency: (request) => currency.detect(request),
+    billedCurrency: async ({ organizationId }) => ({
+      currency: organizationId === "org_euro" ? Currency.EUR : null,
+    }),
+  }),
+  {
+    // The headers are the PROCESS's to read, off the transport it authenticated.
+    middlewareContext: [
+      bindTrpcMiddlewareContext(currencyRequestHeadersContext, (ctx) => ctx.headers ?? null),
+      bindTrpcMiddlewareContext(callerAddressContext, (ctx) => ctx.callerAddress ?? null),
+    ],
+  },
+);
 
 function callerFor(
   headers: BillingTrpcTestContext["headers"],
@@ -44,8 +53,8 @@ function callerFor(
 
 describe("given the mounted currency router", () => {
   describe("when its procedures are read", () => {
-    it("exposes exactly the one name the pricing pages call, as a query", () => {
-      expect(Object.keys(router._def.procedures)).toEqual(["detectCurrency"]);
+    it("exposes the names the pages call, as queries", () => {
+      expect(Object.keys(router._def.procedures)).toEqual(["detectCurrency", "billedCurrency"]);
       expect((router._def.procedures.detectCurrency as { _def: { type: string } })._def.type).toBe(
         "query",
       );
@@ -75,6 +84,40 @@ describe("given a request the CDN stamped with a country", () => {
   });
 });
 
+describe("given an organization's billed currency is asked for", () => {
+  /** @scenario "The billed currency is the one Stripe holds the customer to" */
+  it("answers it for a member who may view the organization, and refuses anyone else", async () => {
+    await expect(callerFor(null).billedCurrency({ organizationId: "org_euro" })).resolves.toEqual({
+      currency: Currency.EUR,
+    });
+
+    const refused = createTrpcRuntime<BillingTrpcTestContext>({
+      root: trpc,
+      procedure: trpc.procedure,
+      members: trpcTestMembers<BillingTrpcTestContext>({ permits: () => false }),
+    }).mount(
+      currencyTrpcTransport,
+      () => ({
+        detectCurrency: (request) => currency.detect(request),
+        billedCurrency: async () => {
+          throw new Error("reached past the door");
+        },
+      }),
+      {
+        middlewareContext: [
+          bindTrpcMiddlewareContext(currencyRequestHeadersContext, () => null),
+          bindTrpcMiddlewareContext(callerAddressContext, () => null),
+        ],
+      },
+    );
+    await expect(
+      refused
+        .createCaller({ actor: { id: "outsider" } })
+        .billedCurrency({ organizationId: "org_euro" }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+});
+
 describe("given a request with no country and a forged address header", () => {
   describe("when the currency is detected", () => {
     it("hands the detection the resolved address rather than the header", async () => {
@@ -90,6 +133,7 @@ describe("given a request with no country and a forged address header", () => {
             seen.push(request.callerAddress);
             return { currency: Currency.EUR, country: null };
           },
+          billedCurrency: async () => ({ currency: null }),
         }),
         {
           middlewareContext: [
@@ -167,6 +211,7 @@ describe("given a deployment that serves no currency detection", () => {
           id: "this deployment",
         });
       },
+      billedCurrency: async () => ({ currency: null }),
     }),
     {
       middlewareContext: [

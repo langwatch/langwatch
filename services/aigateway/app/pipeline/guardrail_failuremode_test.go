@@ -3,11 +3,16 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -49,6 +54,10 @@ func TestGuardrailOutcome(t *testing.T) {
 			if !herr.IsCode(err, domain.ErrGuardrailUpstreamUnavailable) {
 				t.Fatalf("err = %v, want %v", err, domain.ErrGuardrailUpstreamUnavailable)
 			}
+			var refusal herr.E
+			if !errors.As(err, &refusal) || !refusal.Retryable {
+				t.Fatalf("err = %v, want one the client may retry", err)
+			}
 		})
 
 		t.Run("when the key opted into fail-open, the request proceeds", func(t *testing.T) {
@@ -76,6 +85,40 @@ func TestGuardrailOutcome(t *testing.T) {
 			}
 			if !herr.IsCode(err, domain.ErrGuardrailBlocked) {
 				t.Fatalf("err = %v, want %v", err, domain.ErrGuardrailBlocked)
+			}
+		})
+
+		/** @scenario "a guardrail that failed open is recorded on the span" */
+		t.Run("when a guardrail failed open, the request proceeds and the span says so", func(t *testing.T) {
+			exporter := tracetest.NewInMemoryExporter()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+			t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+			spanCtx, span := provider.Tracer("test").Start(ctx, "gateway.request")
+			core, logged := observer.New(zap.WarnLevel)
+
+			err := guardrailOutcome(spanCtx, guardrailOutcomeInput{
+				direction: "request",
+				verdict: domain.GuardrailVerdict{
+					Action: domain.GuardrailAllow, FailedOpen: true, FailOpenReason: "gr-1: no verdict in time",
+				},
+				logger: zap.New(core),
+			})
+			span.End()
+
+			if err != nil {
+				t.Fatalf("expected the request to proceed, got %v", err)
+			}
+			recorded := exporter.GetSpans()[0]
+			if !slices.Contains(recorded.Attributes, attribute.Bool("langwatch.guardrail.fail_open", true)) {
+				t.Errorf("the pass was not recorded on the span: %+v", recorded.Attributes)
+			}
+			cause := attribute.String("langwatch.guardrail.cause", "gr-1: no verdict in time")
+			if len(recorded.Events) != 1 || !slices.Contains(recorded.Events[0].Attributes, cause) {
+				t.Errorf("expected one event with the cause, got %+v", recorded.Events)
+			}
+			line := fmt.Sprint(logged.FilterMessage("guardrail_fail_open").All()[0].ContextMap())
+			if !strings.Contains(line, "cause:") || strings.Contains(line, "no verdict in time") {
+				t.Errorf("expected the log line to state the cause without its text, got %s", line)
 			}
 		})
 
@@ -235,5 +278,92 @@ func TestGuardrailInterceptorFailsOpenWhenTheKeyOptedIn(t *testing.T) {
 	}
 	if !recorded {
 		t.Errorf("expected a guardrail_fail_open event on the span, got %+v", spans[0].Events)
+	}
+}
+
+func TestGuardrailOutcomeMarksAnAllowWithNoVerdict(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		verdict  domain.GuardrailVerdict
+		failOpen bool
+	}{
+		{"a pass", domain.GuardrailVerdict{Action: domain.GuardrailAllow}, false},
+		{"a fail open", domain.GuardrailVerdict{
+			Action: domain.GuardrailAllow, FailedOpen: true, FailOpenReason: "guardrail did not answer in time",
+		}, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			exporter := tracetest.NewInMemoryExporter()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+			ctx, span := provider.Tracer("test").Start(context.Background(), "request")
+
+			err := guardrailOutcome(ctx, guardrailOutcomeInput{
+				direction: "request", verdict: test.verdict, logger: zap.NewNop(),
+			})
+			span.End()
+
+			if err != nil {
+				t.Fatalf("expected the request to proceed, got %v", err)
+			}
+			marked := false
+			for _, attr := range exporter.GetSpans()[0].Attributes {
+				marked = marked || (attr.Key == "langwatch.guardrail.fail_open" && attr.Value.AsBool())
+			}
+			if marked != test.failOpen {
+				t.Errorf("fail_open on the span = %v, want %v", marked, test.failOpen)
+			}
+		})
+	}
+}
+
+type threeChunks struct{ read int }
+
+func (s *threeChunks) Next(context.Context) bool { s.read++; return s.read <= 3 }
+func (s *threeChunks) Chunk() []byte             { return []byte("chunk") }
+func (s *threeChunks) Usage() domain.Usage       { return domain.Usage{} }
+func (s *threeChunks) Err() error                { return nil }
+func (s *threeChunks) Close() error              { return nil }
+
+/** @scenario "a stream chunk let through without a verdict marks the span and the log" */
+func TestStreamChunkThatFailsOpenIsReportedOncePerStream(t *testing.T) {
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	ctx, span := provider.Tracer("test").Start(context.Background(), "gateway.request")
+	core, logs := observer.New(zap.WarnLevel)
+
+	unjudged := func(context.Context, *domain.Bundle, *domain.Request, []byte) (domain.GuardrailVerdict, error) {
+		return domain.GuardrailVerdict{
+			Action: domain.GuardrailAllow, FailedOpen: true, FailOpenReason: "no verdict in 50ms",
+		}, nil
+	}
+	stream := Guardrail(allowingPre, allowingPost, unjudged, zap.New(core)).
+		Stream(func(context.Context, *Call) (domain.StreamIterator, error) { return &threeChunks{}, nil })
+	iter, err := stream(ctx, callWithGuardrail(false, false))
+	if err != nil {
+		t.Fatalf("expected the stream to open, got %v", err)
+	}
+	chunks := 0
+	for iter.Next(ctx) {
+		chunks++
+	}
+	span.End()
+
+	if chunks != 3 {
+		t.Errorf("chunks = %d, want every chunk let through", chunks)
+	}
+	if got := logs.FilterMessage("guardrail_fail_open").Len(); got != 1 {
+		t.Errorf("warnings = %d, want one per stream", got)
+	}
+	spans := exporter.GetSpans()
+	if len(spans) != 1 || len(spans[0].Events) != 1 || spans[0].Events[0].Name != "guardrail_fail_open" {
+		t.Fatalf("expected one guardrail_fail_open event, got %+v", spans)
+	}
+	attributes := map[string]string{}
+	for _, attr := range spans[0].Attributes {
+		attributes[string(attr.Key)] = attr.Value.String()
+	}
+	if attributes["langwatch.guardrail.fail_open"] != "true" ||
+		attributes["langwatch.guardrail.direction"] != "stream_chunk" {
+		t.Errorf("the bypass was not marked on the span: %v", attributes)
 	}
 }

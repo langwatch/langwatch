@@ -50,14 +50,26 @@ interface WholeListSupply {
   withStores(stores: ReturnType<typeof memoryStores>): WholeListSupply;
   withMembers(members: Readonly<Record<string, unknown>>): WholeListSupply;
   withEventing(eventing: EventSourcing): WholeListSupply;
+  provide(peers: Readonly<Record<string, object>>): WholeListSupply;
   boot(): Promise<Pick<BootedRuntime<object>, "start" | "stop" | "service">>;
 }
 
-/** Boots every installed module in the worker role; its eventing is returned to inspect. */
+interface MemoryWorkerOptions {
+  environment?: Readonly<Record<string, string>>;
+  modules?: readonly (typeof processModules)[number][];
+  peers?: Readonly<Record<string, object>>;
+}
+
+/**
+ * Boots every installed module in the worker role; its eventing is returned to inspect. A test
+ * may name fewer `modules`, with a stand-in in `peers`, by module name, for each one left out.
+ */
 export async function bootMemoryWorker({
   environment = SYNTHETIC_ENVIRONMENT,
-}: { environment?: Readonly<Record<string, string>> } = {}) {
-  const owners = processConfig(processModules, ROLE);
+  modules = processModules,
+  peers = {},
+}: MemoryWorkerOptions = {}) {
+  const owners = processConfig(modules, ROLE);
   const config = parseProcessConfig({ owners, environment });
   const resolver = SecretsResolver.over(SecretsChain.start({ environment }).withEnv());
   refuseDoubleClaims(owners);
@@ -83,7 +95,7 @@ export async function bootMemoryWorker({
     secrets: (owner, handles) => resolver.scopeTo(owner, handles),
   });
   const runtime = await supply
-    .withModules(processModules)
+    .withModules(modules)
     .withConfig(config)
     .withStores(stores)
     .withMembers({
@@ -126,6 +138,7 @@ export async function bootMemoryWorker({
       },
     })
     .withEventing(eventing)
+    .provide(peers)
     .boot();
   return { runtime, eventing, stores };
 }

@@ -203,7 +203,7 @@ export class BlobSweeper {
         {
           queueName,
           blobHash: hash,
-          err: err instanceof Error ? err.message : String(err),
+          err,
         },
         "Blob sweep failed for one blob; continuing",
       );

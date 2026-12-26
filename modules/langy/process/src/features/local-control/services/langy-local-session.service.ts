@@ -111,7 +111,7 @@ export class LocalControlSessionCoreService {
     turns: LangyLocalConversationTurns;
   }): ControlTurnStarter {
     return {
-      async start({ projectId, conversationId, userId, text, idempotencyKey }) {
+      async start({ projectId, conversationId, userId, text, idempotencyKey, startedByApiKeyId }) {
         const actor = await LangyActorSessionService.create({
           users: options.actors,
         }).resolve({ userId });
@@ -133,6 +133,7 @@ export class LocalControlSessionCoreService {
           messages: [{ role: "user", parts: [{ type: "text", text }] }],
           isRetry: false,
           turnContext: {},
+          ...(startedByApiKeyId ? { startedByApiKeyId } : {}),
         });
       },
     };
@@ -390,6 +391,7 @@ export class LocalControlSessionCoreService {
         userId: session.userId,
         text: connectMessage(),
         idempotencyKey: connectTurnIdempotencyKey(session.requestId),
+        startedByApiKeyId: session.apiKeyId,
       });
     } catch (error) {
       if (LangyTurnInProgressError.is(error)) {
@@ -398,6 +400,7 @@ export class LocalControlSessionCoreService {
           projectId: session.projectId,
           userId: session.userId,
           requestId: session.requestId,
+          startedByApiKeyId: session.apiKeyId,
         });
         logger.info(
           { conversationId: session.conversationId },

@@ -49,9 +49,20 @@ export {
   ConsumerPipelines,
 } from "./pipeline-selection.ts";
 export { openStores } from "./open-stores.ts";
-export { clickhouseRoutesOf } from "./clickhouse-routes.ts";
+export {
+  clickhouseRouteFamilyOf,
+  clickhouseRoutesOf,
+  READER_ROUTE_ENV_PREFIX,
+  WRITER_ROUTE_ENV_PREFIX,
+} from "./clickhouse-routes.ts";
 /** The private families' one name split, for a module family named as the routes are. */
 export { privateRouteNameOf } from "@langwatch/clickhouse-client";
+/** Which organizations' own ClickHouse servers are managed, for a module that addresses them. */
+export {
+  MANAGED_SERVER_QUERY_SETTINGS,
+  parseServerKinds,
+  serverKindOf,
+} from "@langwatch/clickhouse-client";
 export { OverloadedRefusal, StatementBoundTelemetry } from "./clickhouse-member.ts";
 export { PrivateDataplaneUnavailableError } from "./private-dataplane-refusal.ts";
 export { memoryObjectStorage } from "./object-storage-memory.ts";

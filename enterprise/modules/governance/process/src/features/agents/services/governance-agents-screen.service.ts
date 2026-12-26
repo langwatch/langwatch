@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import type { AgentApi } from "@langwatch/agent-contract";
-import type { GovernanceAgentRow } from "@langwatch/enterprise-governance-contract";
+import type {
+  GovernanceAgentRow,
+  GovernanceReader,
+} from "@langwatch/enterprise-governance-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -8,6 +11,7 @@ import { type Instant, nowInstant } from "@langwatch/time";
 
 import type { AgentRegistryRepository } from "../../../repositories/agent-registry.repository.ts";
 import type { DiscoveredAgentRepository } from "../../../repositories/discovered-agent.repository.ts";
+import type { GovernancePersonalProjectsService } from "../../../services/governance-personal-projects.service.ts";
 import { memberNames } from "../../identity/rules/member-names.rules.ts";
 import { buildAgentInventory } from "../rules/agent-inventory.rules.ts";
 
@@ -17,6 +21,7 @@ type GovernanceAgentsScreenDependencies = {
   organizations: Pick<OrganizationApi, "findMembersWithDepartments">;
   discoveredAgents: DiscoveredAgentRepository;
   registry: Pick<AgentRegistryRepository, "findActiveWithSourceKeys">;
+  personalProjects: Pick<GovernancePersonalProjectsService, "findClosedTo" | "recordLooks">;
   logger: Logger;
   registryPageSize: number;
 };
@@ -41,9 +46,11 @@ export class GovernanceAgentsScreenService {
 
   async listAgents({
     organizationId,
+    reader,
     now = nowInstant(),
   }: {
     organizationId: string;
+    reader: GovernanceReader;
     now?: Instant;
   }): Promise<GovernanceAgentRow[]> {
     const [registered, discovered, members, registry] = await Promise.all([
@@ -53,7 +60,25 @@ export class GovernanceAgentsScreenService {
       this.findActiveRegistry({ organizationId }),
     ]);
 
+    const { personalProjects } = this.deps;
+    const projectIds = [
+      ...registered.map((agent) => agent.projectId),
+      ...registry.flatMap(({ entry }) => entry.project_id ?? []),
+    ];
+    const closedProjectIds = await personalProjects.findClosedTo({
+      organizationId,
+      projectIds,
+      reader,
+    });
+    await personalProjects.recordLooks({
+      organizationId,
+      projectIds: projectIds.filter((id) => !closedProjectIds.has(id)),
+      reader,
+      permission: "project:view",
+    });
+
     const inventory = buildAgentInventory({
+      closedProjectIds,
       registered,
       discovered,
       registry,

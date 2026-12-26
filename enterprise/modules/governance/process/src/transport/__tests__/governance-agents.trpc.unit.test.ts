@@ -75,7 +75,9 @@ describe("the governanceAgents tRPC namespace", () => {
 
     await expect(caller.list({ organizationId: "org_1" })).resolves.toEqual([ROW]);
     expect(asked).toEqual(["governance:view"]);
-    expect(calls).toEqual([{ organizationId: "org_1" }]);
+    expect(calls).toEqual([
+      { organizationId: "org_1", reader: { type: "user", id: "user_1", impersonatorId: null } },
+    ]);
   });
 
   it("reads the listable sources and their last listing under governance:view", async () => {

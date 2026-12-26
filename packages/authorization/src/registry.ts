@@ -270,6 +270,12 @@ export const AUTHZ_RESOURCES = {
     actions: ["call"],
     scopes: ["project", "team", "organization"],
   },
+  // ADR-272. Looking inside other people's personal projects where the operators opened the
+  // organization. Given to a person by name, in a custom role; no built-in role or key holds it.
+  personalProjects: {
+    actions: READ_ONLY,
+    scopes: ["organization"],
+  },
 } as const satisfies Record<
   string,
   {
@@ -345,6 +351,13 @@ export function isRegistryPermission(value: string): value is AuthzPermission {
 /** The permission a braid grant carries in a proof, and the only one (ADR-201 §3). */
 export const SPAN_BRAID_PERMISSION = "spans:braided" as const satisfies RegistryPermission;
 
+/** The right to look inside other people's personal projects (ADR-272). */
+export const PERSONAL_PROJECTS_VIEW_PERMISSION =
+  "personalProjects:view" as const satisfies RegistryPermission;
+
+/** What people read for that right. Import it, never write the word: the name may change. */
+export const PERSONAL_PROJECTS_VIEWER_LABEL = "Overseer";
+
 /**
  * Whether any grant may confer `permission`: false for a permission declared at no scope, which
  * is minted onto a proof and never granted. A string outside the registry is not refused here.
@@ -386,11 +399,13 @@ const MANAGE_IMPLIED_ACTIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Never implied by `manage`: only a direct grant satisfies these. Deleting
- * the organization is irreversible, so holding `organization:manage` (a CLI
- * `--management` key, a key minted by one) must not reach it.
+ * Never implied by `manage`: only a direct grant satisfies these. Deleting the organization is
+ * irreversible, and looking inside personal projects is given to a person by name (ADR-272).
  */
-const NEVER_IMPLIED_BY_MANAGE: ReadonlySet<string> = new Set(["organization:delete"]);
+const NEVER_IMPLIED_BY_MANAGE: ReadonlySet<string> = new Set([
+  "organization:delete",
+  PERSONAL_PROJECTS_VIEW_PERMISSION,
+]);
 
 /**
  * True when `requested` is satisfied by the `granted` set, applying the

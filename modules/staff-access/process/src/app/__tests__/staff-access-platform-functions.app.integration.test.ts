@@ -4,7 +4,7 @@
  * @see modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import { MemoryStaffAccessRepositories } from "../../repositories/memory/memory.staff-access.repositories.ts";
 import {
@@ -114,7 +114,7 @@ describe("the platform ops functions", () => {
       });
       const text = JSON.stringify(answered.output);
       expect(text).not.toContain("ACME");
-      expect(text).not.toContain("clickhouse_timeout");
+      expect(text).not.toContain("query_timeout");
     });
 
     /** @scenario "releases.state answers only allowlisted settings" */
@@ -161,7 +161,7 @@ describe("the platform ops functions", () => {
             mode: "blocking",
             state: "failed",
             attempt: 2,
-            errorCode: "clickhouse_timeout",
+            errorCode: "query_timeout",
             failedTenants: 0,
             tenantIds: [],
             lastAttemptAt: "2026-11-02T09:10:00.000Z",
@@ -289,6 +289,60 @@ describe("the platform ops functions", () => {
         codeOf(call("evaluators.platform_usage", { since: "2026-09-23T10:00:00Z" })),
       ).resolves.toBe("staff_function_bad_input");
       expect(w.state.platform.usageAsks).toEqual([]);
+    });
+  });
+
+  describe("given a redeemed ops:read session naming models.shutdown_usage", () => {
+    let call: Awaited<ReturnType<typeof opsRead>>;
+
+    beforeEach(async () => {
+      const w = world();
+      w.state.at = Temporal.Instant.from("2027-03-10T10:00:00Z");
+      call = await opsRead(w, ["models.shutdown_usage"]);
+    });
+
+    /** @scenario "models.shutdown_usage counts what is saved on a model that shuts down" */
+    it("answers each model's date, saved counts, projects and organizations", async () => {
+      const answered = await call("models.shutdown_usage", {});
+
+      expect(answered.output).toEqual({
+        items: [
+          {
+            model: "openai/gpt-5",
+            shutdownDate: "2026-12-11",
+            isShutDown: true,
+            evaluators: 2,
+            monitorsOnOwnSettings: 0,
+            llmConfigs: 0,
+            workflows: 1,
+            defaultConfigs: 0,
+            projects: 2,
+            organizations: 2,
+          },
+          {
+            model: "openai/gpt-5.4-nano",
+            shutdownDate: "2027-04-01",
+            isShutDown: false,
+            evaluators: 4,
+            monitorsOnOwnSettings: 1,
+            llmConfigs: 4,
+            workflows: 0,
+            defaultConfigs: 1,
+            projects: 2,
+            organizations: 3,
+          },
+        ],
+        nextCursor: null,
+        truncated: false,
+        total: 2,
+      });
+    });
+
+    /** @scenario "models.shutdown_usage answers only the days it is asked for" */
+    it("leaves out a model that shuts down after the days asked for", async () => {
+      const answered = await call("models.shutdown_usage", { withinDays: 0 });
+
+      expect(answered.output).toMatchObject({ items: [{ model: "openai/gpt-5" }], total: 1 });
     });
   });
 
@@ -500,6 +554,20 @@ describe("the platform ops functions", () => {
       batchesByOutcome: { ok: 1 },
     });
 
+    const acmeGuardrail = tallied({
+      batches: 4,
+      strings: 4,
+      characters: 320,
+      calls: 4,
+      batchesByOutcome: { ok: 4 },
+    });
+    const acmeApi = tallied({
+      batches: 2,
+      strings: 2,
+      characters: 90,
+      batchesByOutcome: { price_not_accepted: 2 },
+    });
+
     /** @scenario "pii.usage_by_org answers the PII model's use and spend per organization and day" */
     it("answers each organization's ledger and tallied use, most estimated cost first", async () => {
       const w = world();
@@ -553,6 +621,8 @@ describe("the platform ops functions", () => {
         }),
         traceMasking: acmeStrict,
         evaluator: acmeEvaluator,
+        guardrail: acmeGuardrail,
+        api: acmeApi,
         days: {
           total: 2,
           truncated: false,
@@ -569,6 +639,8 @@ describe("the platform ops functions", () => {
               }),
               traceMasking: acmeStrict,
               evaluator: acmeEvaluator,
+              guardrail: acmeGuardrail,
+              api: acmeApi,
             },
             {
               day: "2026-10-31T00:00:00.000Z",
@@ -581,6 +653,8 @@ describe("the platform ops functions", () => {
               }),
               traceMasking: tallied({}),
               evaluator: tallied({}),
+              guardrail: tallied({}),
+              api: tallied({}),
             },
           ],
         },

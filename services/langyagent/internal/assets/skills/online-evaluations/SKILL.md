@@ -50,7 +50,7 @@ Read the relevant documentation before changing configuration or code:
 
 ```bash
 langwatch docs evaluations/online-evaluation/overview
-langwatch docs evaluations/online-evaluation/setup-monitors
+langwatch docs evaluations/online-evaluation/cli-and-mcp
 langwatch docs evaluations/guardrails/overview
 langwatch docs evaluations/evaluators/list
 ```
@@ -64,7 +64,7 @@ langwatch monitor list --format json
 langwatch evaluator list --format json
 ```
 
-Read recent traces only when they are needed to determine mappings, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
+Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
 ## Create an Online Evaluation
 
@@ -74,18 +74,47 @@ Discover the installed CLI contract first:
 langwatch monitor create --help
 ```
 
-Then create the monitor with a descriptive name, a valid evaluator type or saved evaluator, and the correct level:
+An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
-- Use `trace` for per-interaction quality.
-- Use `thread` for multi-message outcomes and configure an appropriate idle timeout in the platform when needed.
-- Start with a conservative sample rate for expensive evaluators on high-volume traffic.
-- Use `ON_MESSAGE` for asynchronous online evaluation.
+1. **Level.** Use `trace` for per-interaction quality, `conversation` for multi-message outcomes such as whether the request was solved, and `batch` with `--schedule` for a periodic review.
 
-Take the evaluator type from the catalog, never from memory:
+2. **Evaluator.** Reuse a saved one, or create it. The judge's prompt reads the names the query selects as `{{name}}`: `{{input}}` and `{{output}}` at trace level, `{{conversation}}` at conversation level. Take the type from the catalog, never from memory:
 
-```bash
-langwatch evaluator types --format json
-```
+   ```bash
+   langwatch evaluator types --format json
+   langwatch evaluator create "Request solved" --type langevals/llm_boolean \
+     --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
+   ```
+
+3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition. At `trace` and `conversation` level the online evaluation sets the period itself, so add no time condition:
+
+   ```sql online-evaluation
+   SELECT TraceId, ConversationId, conversation(ConversationId) AS conversation
+   FROM conversations
+   WHERE Origin IN ('', 'application') AND TraceCount > 3
+   ```
+
+   Check it before saving. The answer names each issue and what to change, and about how much matched. Nothing matched means the condition is wrong or there is no such traffic: say which.
+
+   ```bash
+   langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
+   ```
+
+4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+
+   ```bash
+   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
+   ```
+
+   Tell the user what `scope` in the answer says it judges.
+
+5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+
+   ```bash
+   langwatch trigger create "Request not solved" --monitor-id <monitorId> \
+     --query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitorId>' AND Passed = 0" \
+     --action SEND_EMAIL --action-params '{"members":["me@example.com"]}'
+   ```
 
 If a create still fails with a `validation_error` whose reason names the field and an `expected` list, correct that exact field from the list and retry once. That failure is yours to fix. Do not ask the user to pick a type slug.
 
@@ -98,7 +127,7 @@ langwatch monitor list --format json
 langwatch monitor get <idOrSlugOrName> --format json
 ```
 
-The task is complete only when the created monitor appears with the intended evaluator, execution mode, level, sample rate, and enabled state.
+The task is complete only when the created monitor appears with the intended evaluator, query, execution mode, level, sample rate, and enabled state. The API answers level `thread` for a conversation.
 
 ## Add a Guardrail
 
@@ -145,5 +174,6 @@ For a guardrail:
 - Do not create a batch experiment from this skill.
 - Do not describe a synchronous guardrail as asynchronous monitoring.
 - Do not enable an expensive evaluator on all traffic without considering sampling and cost.
+- Do not save a query you have not checked with `langwatch monitor check-query`.
 - Do not create duplicate monitors without inspecting the project first.
 - Do not claim success after saving configuration. Verify a real monitor or guardrail behavior.

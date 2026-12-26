@@ -25,7 +25,7 @@ export class EvaluationMicrobatchFlagService {
       return await this.isOnStrictly(projectId);
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read whether the project runs the online evaluation micro-batch; reading off",
       );
       return false;
@@ -33,8 +33,13 @@ export class EvaluationMicrobatchFlagService {
   }
 
   /** The flag as stored; a failed read throws, so a caller can tell it apart from off. */
-  async isOnStrictly(projectId: string): Promise<boolean> {
-    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+  async isOnStrictly(
+    projectId: string,
+    organizationOf?: () => Promise<string | undefined>,
+  ): Promise<boolean> {
+    const organizationId = organizationOf
+      ? await organizationOf()
+      : await this.deps.projects.findOrganizationId(projectId);
     if (!organizationId) return false;
     const target = { kind: "project" as const, projectId, organizationId };
     return this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, target);

@@ -139,6 +139,19 @@ type WaiterState struct {
 	OverrideHonored bool
 	// Blocked marks a run that is part of a boot someone is waiting on.
 	Blocked bool
+	// Budget is the units this run is admitted against; zero is unknown.
+	Budget int
+	// MachineBudget marks a Budget haven read off the machine, which every queued
+	// run shares, as opposed to one this run alone was given (CHECK_SLOTS,
+	// CHECK_PRESSURE).
+	MachineBudget bool
+}
+
+// leavesRoomFor reports that self may start ahead of w without taking anything w
+// could use. Never for a machine budget: that run waits for the whole machine
+// to have room, so anything started ahead of it keeps it waiting.
+func (w WaiterState) leavesRoomFor(self WaiterState) bool {
+	return w.Budget > 0 && w.Budget < self.Budget && !w.MachineBudget
 }
 
 // BlockedPriorityBonus lifts a run someone is blocked on above anything that
@@ -152,21 +165,4 @@ func (w WaiterState) Priority() int {
 		p += BlockedPriorityBonus
 	}
 	return p
-}
-
-// ShouldYield reports that some other currently-queued waiter has a
-// strictly higher effective priority than self does right now, so self
-// should let this poll tick pass rather than race for a slot that just
-// freed. A tie decides nothing here - whoever wins the flock wins - but a
-// tie cannot last: the one waiting the same or longer only grows its own
-// lead the next tick, which is what keeps this from being a coin flip
-// forever between two same-rank waiters.
-func ShouldYield(self WaiterState, others []WaiterState) bool {
-	mine := self.Priority()
-	for _, other := range others {
-		if other.Priority() > mine {
-			return true
-		}
-	}
-	return false
 }

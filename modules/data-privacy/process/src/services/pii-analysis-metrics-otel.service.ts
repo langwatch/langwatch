@@ -1,4 +1,4 @@
-import type { PiiEvaluationFailure } from "@langwatch/data-privacy-contract";
+import type { PiiEvaluationFailure, PiiRedactionUse } from "@langwatch/data-privacy-contract";
 import {
   counter,
   histogram,
@@ -62,6 +62,7 @@ type ClearedBatch = Readonly<{
 /** One evaluator check the model answered or did not, for the per-day usage tally. */
 type EvaluationTallied = Readonly<{
   organizationId: string;
+  use: Extract<PiiRedactionUse, "evaluator" | "guardrail">;
   outcome: string;
   sizes: PiiRedactionTallySizes;
 }>;
@@ -90,7 +91,7 @@ export type PiiSlotWait = Readonly<{
  */
 export type PiiPieceAnswerOutcome = "hit" | "miss" | "kept" | "unkept" | "unavailable";
 
-/** Why a batch routed to the PII redaction model went to Presidio instead. */
+/** Why a batch routed to the model went to Presidio, or around patterns to the local masks. */
 export type PiiRedactionModelFallbackReason =
   | "too_long"
   | "timeout"
@@ -105,6 +106,11 @@ export type PiiRedactionModelFallbackReason =
   | "not_accepted"
   /** Cloud, priced, credits released, and neither credits nor the monthly bill pays (ADR-250). */
   | "no_credits"
+  /** Cloud, paid by LangWatch, and this month's cost passed the cap (pii-model-financing). */
+  | "financing_capped"
+  /** Around patterns: the organization's 0.90 USD of the day is used, or could not be read. */
+  | "daily_limit"
+  | "daily_spend_unread"
   /** A routed project whose policy could not be resolved, so its level was not known. */
   | "level_unresolved";
 
@@ -145,7 +151,7 @@ export class PiiAnalysisMetricsOtelService {
       }),
       modelFallbacks: counter({
         name: PII_REDACTION_MODEL_FALLBACKS_METRIC_NAME,
-        description: "Batches routed to the PII redaction model that went to Presidio, by reason",
+        description: "Batches routed to the PII redaction model that it did not answer, by reason",
       }),
       modelRepeatsHeld: counter({
         name: PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME,
@@ -267,8 +273,8 @@ export class PiiAnalysisMetricsOtelService {
   }
 
   /** An evaluator check's outcome and sizes, tallied apart from trace masking. */
-  evaluationTallied({ organizationId, outcome, sizes }: EvaluationTallied): void {
-    this.outcomes?.record({ organizationId, outcome, use: "evaluator", sizes });
+  evaluationTallied({ organizationId, use, outcome, sizes }: EvaluationTallied): void {
+    this.outcomes?.record({ organizationId, outcome, use, sizes });
   }
 }
 

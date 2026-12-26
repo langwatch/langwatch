@@ -59,6 +59,65 @@ describe("AuditLogService.record", () => {
     });
   });
 
+  describe("given text the store cannot hold", () => {
+    /** @scenario "An entry holding text the store cannot hold is still recorded" */
+    it("stores the entry with each such character replaced", async () => {
+      const { create, service } = serviceWith();
+
+      await service.record({
+        action: "invite.acceptInvite",
+        userId: "user-1",
+        organizationId: "organization\0",
+        args: { inviteCode: "code\0", nested: [{ "key\0": "half \ud800" }] },
+      });
+
+      expect(create.mock.calls[0]?.[0]).toMatchObject({
+        organizationId: "organization\uFFFD",
+        args: { inviteCode: "code\uFFFD", nested: [{ "key\uFFFD": "half \uFFFD" }] },
+      });
+    });
+
+    it("keeps both arguments whose names read the same once replaced", async () => {
+      await expect(storedArgs({ "key\0": "first", "key\uFFFD": "second" })).resolves.toEqual({
+        "key\uFFFD": "first",
+        "key\uFFFD2": "second",
+      });
+      await expect(
+        storedArgs({ "key\uFFFD2": "first", "key\0": "second", "key\uFFFD": "third" }),
+      ).resolves.toEqual({
+        "key\uFFFD2": "first",
+        "key\uFFFD": "second",
+        "key\uFFFD3": "third",
+      });
+    });
+
+    it("keeps thousands of names that read the same without holding the process", async () => {
+      const half = (offset: number) => String.fromCharCode(0xd800 + offset);
+      const args = Object.fromEntries(
+        Array.from({ length: 4000 }, (_, at) => [
+          half(at % 1024) + half(Math.floor(at / 1024)),
+          at,
+        ]),
+      );
+      const startedAt = performance.now();
+      const stored = await storedArgs(args, 1_000_000);
+
+      expect(performance.now() - startedAt).toBeLessThan(5000);
+      expect(Object.values(stored as object)).toEqual(Object.values(args));
+    });
+
+    it("leaves no half of a surrogate pair where a long text is cut", async () => {
+      const stored = (await storedArgs(
+        { note: `${"x".repeat(1023)}😀${"x".repeat(5000)}` },
+        1100,
+      )) as {
+        note: string;
+      };
+
+      expect(stored.note).toBe(`${"x".repeat(1023)}\uFFFD...`);
+    });
+  });
+
   describe("given args over the cap", () => {
     it("stores a smaller version of them", async () => {
       const stored = await storedArgs({ note: "x".repeat(5000) }, 1024);

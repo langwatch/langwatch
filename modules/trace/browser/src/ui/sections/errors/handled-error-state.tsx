@@ -1,4 +1,5 @@
 import { Box, Heading, List, Stack, Text, VStack } from "@langwatch/design-system/primitives";
+import { SupportEmailText } from "@langwatch/design-system/support-email-text";
 import { ErrorActions, resolveErrorCopy } from "@langwatch/error-views";
 import { AlertCircle } from "lucide-react";
 import type { ReactNode } from "react";
@@ -57,7 +58,7 @@ export function HandledErrorState({
           </Heading>
           {copy.description && (
             <Text color="fg.muted" textStyle="body">
-              {copy.description}
+              <SupportEmailText>{copy.description}</SupportEmailText>
             </Text>
           )}
         </Stack>

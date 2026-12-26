@@ -243,10 +243,7 @@ export class GovernanceIngestReceiverService implements GovernanceIngestReceiver
       }
     } catch (err) {
       parseHint = String(err);
-      logger.warn(
-        { sourceId: source.id, err: String(err) },
-        "otel ingest receive failed (still ack'ing)",
-      );
+      logger.warn({ sourceId: source.id, err }, "otel ingest receive failed (still ack'ing)");
     }
 
     // A failed handoff is retryable: the resend dedupes the taken spans, as the trace door.
@@ -307,10 +304,7 @@ export class GovernanceIngestReceiverService implements GovernanceIngestReceiver
         handoffOk = true;
       }
     } catch (err) {
-      logger.warn(
-        { sourceId: source.id, err: String(err) },
-        "webhook ingest receive failed (still ack'ing)",
-      );
+      logger.warn({ sourceId: source.id, err }, "webhook ingest receive failed (still ack'ing)");
     }
 
     await this.landing.recordEvent(source);
@@ -362,10 +356,7 @@ export class GovernanceIngestReceiverService implements GovernanceIngestReceiver
       }
     } catch (err) {
       parseHint = String(err);
-      logger.warn(
-        { sourceId: source.id, err: String(err) },
-        "otel logs ingest receive failed (still ack'ing)",
-      );
+      logger.warn({ sourceId: source.id, err }, "otel logs ingest receive failed (still ack'ing)");
     }
 
     await this.landing.recordEvent(source);
@@ -426,7 +417,7 @@ export class GovernanceIngestReceiverService implements GovernanceIngestReceiver
       });
     } catch (handoffErr) {
       logger.warn(
-        { sourceId: source.id, err: String(handoffErr) },
+        { sourceId: source.id, err: handoffErr },
         "log pipeline handoff failed (cost extraction continues)",
       );
     }

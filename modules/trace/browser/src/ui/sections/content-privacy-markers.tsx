@@ -40,6 +40,14 @@ function markerFor(
   const name = CATEGORY_LABELS[category];
 
   if (status.state === "dropped") {
+    // Tool calls stored before the rule are only hidden, so never claim they were removed.
+    if (category === "tools") {
+      return {
+        icon: Slash,
+        label: "Tool calls hidden",
+        tooltip: "A privacy rule drops tool calls, so they are not shown here.",
+      };
+    }
     return {
       icon: Slash,
       label: `${name} not stored`,

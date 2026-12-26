@@ -12,7 +12,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { SpanAnalyticsRow } from "../../../eventing/span-analytics.projection.ts";
 import { SpanAnalyticsStore } from "../../../eventing/span-analytics.store.ts";
-import { SpanAnalyticsClickHouseRepository } from "../span-analytics.repository.ts";
+import {
+  EXISTING_SPAN_KEYS_SQL,
+  SpanAnalyticsClickHouseRepository,
+} from "../span-analytics.repository.ts";
 import { traceResolverFor } from "./support/authorized-clickhouse.support.ts";
 import {
   startMigratedTraceClickHouse,
@@ -137,5 +140,26 @@ describe.skipIf(!clickHouseConfigured)("span_analytics first-write-wins lookup",
 
     expect(await countRows({ tenantId: tenantA, spanId: "c" })).toBe(1);
     expect(await countRows({ tenantId: tenantB, spanId: "c" })).toBe(1);
+  });
+
+  /** @scenario "The lookup of a span not stored reads through the span id bloom filter" */
+  it("lets the span id bloom filter judge the lookup", async () => {
+    const tenantId = `${tag}-bloom`;
+    await append([spanRow({ tenantId, spanId: "d" })]);
+
+    const result = await ch.query({
+      query: `EXPLAIN indexes = 1 ${EXISTING_SPAN_KEYS_SQL}`,
+      query_params: {
+        tenantId,
+        traceIds: [`${tag}-trace`],
+        spanIds: ["not-stored"],
+        fromMs: baseMs - 7 * DAY_MS,
+        toMs: baseMs + 7 * DAY_MS,
+      },
+      format: "TabSeparatedRaw",
+    });
+    const plan = await result.text();
+
+    expect(plan).toMatch(/Skip[\s\S]*Name: idx_span_id/);
   });
 });

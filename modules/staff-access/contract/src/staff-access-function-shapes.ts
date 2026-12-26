@@ -75,6 +75,8 @@ export type StaffAccessFunctionEntry = Readonly<{
   lease?: true;
   /** Answers each new account's email and organization names, for a lease to judge (ADR-219). */
   signupIdentity?: true;
+  /** Answers an error's wording, rebuilt from a closed list (ADR-202, amendment 2026-12-23). */
+  cleanedErrors?: true;
   /**
    * Sends or changes something in the approved organization (ADR-202, amendment 2026-12-10): only
    * an `org:support` approval reaches it, and each call writes the organization's audit row first.

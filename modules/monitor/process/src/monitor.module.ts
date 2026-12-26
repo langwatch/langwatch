@@ -23,8 +23,8 @@ export const monitorProcessModule: PublishedProcessModule<
   .withEventing(monitorEvaluatorCleanupEventing)
   .withEventing(monitorAutoPauseEventing)
   .withEventing(monitorLifecycleEventing)
-  // Every organization moves by itself; on Cloud a project waits while its editor flag is off.
   .withMigrations(({ app }) => [
+    // Every organization moves by itself; on Cloud a project waits while its editor flag is off.
     defineMigrationStep({
       id: "monitor:move-to-queries",
       kind: "tenant",
@@ -41,5 +41,22 @@ export const monitorProcessModule: PublishedProcessModule<
       // An evaluator waiting on a licence, model or release settles its organization (ADR-274).
       migratedIsSteady: true,
       migrateTenant: (args) => app.moveTenantToQueries(args),
+    }),
+    // Its own id, so an organization that finished the engine move before still gets it (ADR-286).
+    defineMigrationStep({
+      id: "monitor:move-retired-evaluators",
+      kind: "tenant",
+      mode: "background",
+      tenants: "organization",
+      title: "Language detection checks move to a judge you can edit",
+      description:
+        "Gives each saved evaluator of a retired id, language detection first, one new version that asks a decision model the same question, with the language its own settings or its online evaluations name.",
+      // An older image can save the retired id again after the pass.
+      needsOldWritersGone: true,
+      requiresOperatorConfirmation: false,
+      runsAutomaticallyOnSelfHosted: true,
+      enrolledAutomatically: false,
+      migratedIsSteady: true,
+      migrateTenant: (args) => app.moveTenantRetiredEvaluators(args),
     }),
   ]);

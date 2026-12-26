@@ -37,6 +37,7 @@ Feature: A conversation-level online evaluation is judged once per end
     Then nothing is queued, and the command judges the end itself on its stored preconditions
     And it claims the end, so no other command judges it again
     And a per-trace end check the full queue refuses is dropped, as before
+    And an evaluation whose own query the thread path cannot judge drops the end without claiming it, so a later end check can still judge it
 
   @unit
   Scenario: A trace with no conversation is never judged at conversation level

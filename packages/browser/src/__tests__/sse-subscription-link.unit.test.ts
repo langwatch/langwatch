@@ -223,6 +223,26 @@ describe("given the link that carries a live procedure", () => {
     });
   });
 
+  describe("when the server ends the stream because the reader lost access", () => {
+    /** @scenario "PP61d A page whose stream was ended does not open it again by itself" */
+    it("opens no other channel, though the ended one then drops", () => {
+      const live = watch();
+      live.opened[0]!.accept();
+
+      live.opened[0]!.send({
+        type: "error",
+        message: "permission_denied",
+        error: { code: "permission_denied", httpStatus: 403 },
+      });
+      live.opened[0]!.drop();
+      vi.advanceTimersByTime(10 * 60_000);
+
+      expect(live.errors).toEqual(["permission_denied"]);
+      expect(live.opened).toHaveLength(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   describe("when the work being watched reports its own failure", () => {
     /**
      * The Langy turn stream's terminal entry is `{type:"error", error}`, which

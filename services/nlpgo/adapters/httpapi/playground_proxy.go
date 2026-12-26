@@ -19,6 +19,7 @@ import (
 
 	"github.com/langwatch/langwatch/pkg/clog"
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/gatewayproxy"
 	"github.com/langwatch/langwatch/services/nlpgo/adapters/litellm"
@@ -413,10 +414,8 @@ func wroteProviderRefusal(ctx context.Context, w http.ResponseWriter, err error)
 	if !errors.As(err, &upstream) || upstream.StatusCode < http.StatusBadRequest {
 		return false
 	}
-	clog.Get(ctx).Info("provider_refused",
-		zap.String("fault", "provider"),
-		zap.Int("status", upstream.StatusCode),
-		zap.String("provider", upstream.Provider))
+	clog.Get(ctx).Info("provider_refused", append(upstream.LogRefusal().LogFields(),
+		zap.String("fault", "provider"), zap.Int("status", upstream.StatusCode))...)
 	for name, value := range upstream.Headers {
 		w.Header().Set(name, value)
 	}
@@ -529,7 +528,7 @@ func handleStream(ctx context.Context, w http.ResponseWriter, proxy PlaygroundPr
 		// parser will surface as a banner. We don't set an HTTP status
 		// because headers are already on the wire.
 		clog.Get(ctx).Warn("playground_stream_failed",
-			zap.String("fault", "provider"), zap.String("message", err.Error()))
+			zap.String("fault", "provider"), zap.String("cause", logsafe.Cause(err)))
 		errFrame := fmt.Sprintf("event: error\ndata: %s\n\n", jsonEscape(err.Error()))
 		_, _ = w.Write([]byte(errFrame))
 		if flusher != nil {

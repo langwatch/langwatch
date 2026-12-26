@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-code-engine.feature
+ * @see modules/evaluation/specs/evaluator-test-on-rows.feature
  */
 import type { Evaluator, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -143,6 +144,49 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
         expect(result.status).toBe("processed");
         expect(payloadOf(started[0]).inputs).toEqual([{ answer: "Paris", expected: text }]);
       });
+    });
+  });
+
+  describe("given code no evaluator holds yet", () => {
+    const unsaved = {
+      code: "class Code:\n    def __call__(self, answer: str, expected: str):\n        return True\n",
+      inputs: [
+        { identifier: "answer", type: "str" },
+        { identifier: "expected", type: "str" },
+      ],
+      outputs: [{ identifier: "passed", type: "bool" }],
+    };
+    const runUnsaved = async (data: Record<string, unknown>) => {
+      const { service, started } = buildService();
+      const result = await service.execute({
+        projectId: PROJECT_ID,
+        evaluatorId: "",
+        unsaved,
+        data,
+        engineRun: ENGINE_RUN,
+      });
+      return { result, started };
+    };
+
+    /** @scenario "Code runs before it is saved" */
+    it("runs it in the sandbox with the engine's time limit", async () => {
+      const { result, started } = await runUnsaved(BOTH);
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      const code = payloadOf(started[0]).workflow.nodes.find((node) => node.type === "code");
+      expect(code?.data.parameters).toEqual([
+        { identifier: "code", type: "code", value: unsaved.code },
+        { identifier: "timeout_ms", type: "int", value: 30_000 },
+      ]);
+    });
+
+    /** @scenario "Unsaved code missing a variable fails the row before the code starts" */
+    it("starts no code when a variable is missing", async () => {
+      const { result, started } = await runUnsaved({ answer: "Paris" });
+
+      expect(started).toHaveLength(0);
+      expect(errorTypeOf(result)).toBe("CodeVariableMissing");
+      expect(result.details).toContain('"expected"');
     });
   });
 

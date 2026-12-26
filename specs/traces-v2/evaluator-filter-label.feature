@@ -126,6 +126,26 @@ Rule: Emitted label values are clickable filters
     When the explorer filters by the second evaluation and the topic "Billing and refunds"
     Then only trace A matches
 
+Rule: An evaluator's results can be bounded by when they ran
+  A batch evaluation judges traces from well before its run, so a link to one
+  result bucket widens the trace time. `evaluatorRunAt` (epoch milliseconds)
+  keeps the evaluator's runs inside the bucket while the trace time reaches back.
+
+  @unit
+  Scenario: An evaluator's results can be bounded by when they ran
+    Given evaluator X labelled trace A "Billing" in an older run and trace B "Billing" in this bucket's run
+    When the filter is "evaluator:X AND evaluatorLabel:Billing" with evaluatorRunAt bounded to the bucket
+    Then only trace B matches, in memory and in the compiled SQL alike
+    And toggling a verdict or clearing the score keeps the run-time bounds in the group
+    And bounds joined by OR stay one condition, also with another field in it
+
+  @integration
+  Scenario: A run-time bound leaves out traces an earlier run labelled
+    Given trace A was labelled "Billing" by evaluator X a week before trace B was
+    When the explorer's time window covers both runs
+    And the filter bounds evaluator X's runs to the later week
+    Then only trace B matches
+
 Rule: The Evaluator Verdict facet reads like the drilldown
   The standalone Evaluator Verdict section sits directly above the evaluator
   drilldown, showing the same words — Pass, Fail, Error. It had no colour or

@@ -129,6 +129,34 @@ describe("canonical log preparation", () => {
     },
   );
 
+  /** @scenario "A result reported again in its request says so" */
+  it("marks a result only when a later one names the same evaluation", async () => {
+    const result = (attributes: Record<string, string>) => ({
+      traceId: "a".repeat(32),
+      eventName: "gen_ai.evaluation.result",
+      attributes: Object.entries({ "gen_ai.evaluation.name": "tone", ...attributes }).map(
+        ([key, stringValue]) => ({ key, value: { stringValue } }),
+      ),
+    });
+    const first = result({ "langwatch.evaluation.id": "eval-1" });
+
+    const { accepted } = await prepare([
+      first,
+      result({ "langwatch.evaluation.id": "eval-2" }),
+      result({}),
+      { ...first, eventName: "another.event" },
+      first,
+      result({}),
+      { ...first, traceId: "" },
+      result({ "langwatch.evaluation.id": "eval-1", "gen_ai.evaluation.name": "" }),
+    ]);
+
+    expect(accepted.map(({ record }) => record.isReportedAgainInRequest ?? false)).toEqual([
+      true,
+      ...Array.from({ length: 7 }, () => false),
+    ]);
+  });
+
   /** @scenario "A protobuf log export is canonicalised like its JSON twin" */
   it("accepts a protobuf-decoded export, whose messages are class instances", async () => {
     const wire = request([

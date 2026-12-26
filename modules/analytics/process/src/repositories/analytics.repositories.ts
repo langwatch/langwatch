@@ -1,3 +1,4 @@
+import type { AnalyticsAttributeKeysRepository } from "../features/unseen-attributes/repositories/analytics-attribute-keys.repository.ts";
 import type { AnalyticsEvaluationRepository } from "./analytics-persistence.repository.ts";
 import type { AnalyticsRateLimitRepository } from "./analytics-rate-limit.repository.ts";
 import type { AnalyticsRecencyRepository } from "./analytics-recency.repository.ts";
@@ -26,6 +27,12 @@ export type LangWatchQlSupply = Readonly<{
         configured: true;
         target: Readonly<{ url: string; database: string }>;
         statements: ClickHouseAdminStatements;
+      }
+    // A reader-only process (ADR-272 Decided 3): the target to connect to, no statements to send.
+    | {
+        configured: true;
+        target: Readonly<{ url: string; database: string }>;
+        statements: null;
       }
   >;
   /** The PostgreSQL endpoint the named collection dials, without credentials. */
@@ -63,6 +70,8 @@ export interface AnalyticsRepositories {
   readonly appFunctionStore: LangWatchQLAppFunctionStoreRepository;
   /** The newest slim-table row per source, which the graph-alert heartbeat reads. */
   readonly recency: AnalyticsRecencyRepository;
+  /** Which attribute keys a project's recent rows carry. */
+  readonly attributeKeys: AnalyticsAttributeKeysRepository;
   /** The per-project window every LangWatchQL execution is counted against. */
   readonly rateLimits: AnalyticsRateLimitRepository;
   /** Projects a trace removal just voided the cached answers of, on every replica. */

@@ -11,7 +11,7 @@ import {
 } from "@langwatch/insight-contract";
 
 import { isOlderRun, type RunOrder } from "../rules/insight-daily-run-order.rules.ts";
-import { isOwnScheduleId } from "../rules/insight-daily-run.rules.ts";
+import { isOwnScheduleId, toKnownFiledCount } from "../rules/insight-daily-run.rules.ts";
 import {
   NO_RUN_STARTED,
   type InsightRunInFlightState,
@@ -121,7 +121,7 @@ function changeOf(
         lastRunAt: event.occurredAt,
         lastRunOutcome: data.outcome,
         lastRunReason: data.reason,
-        lastRunFiled: data.filedCount,
+        lastRunFiled: toKnownFiledCount(data),
         lastRunRenewed: data.renewedCount,
         lastRunConversationId: data.conversationId,
         ...(isOlderThanNewest(state, run) ? {} : newestFrom(run)),

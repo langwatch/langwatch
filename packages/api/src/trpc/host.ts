@@ -396,7 +396,10 @@ export class TrpcHost implements FeatureTrpcHost<TrpcNamespace> {
           };
         },
       },
-      authorization: { forRequest: (ctx) => this.#decisionsFor(ctx) },
+      authorization: {
+        forRequest: (ctx, options) =>
+          options?.recheck ? decidingAgain(this.#options.authz) : this.#decisionsFor(ctx),
+      },
       denials: DENIALS,
       ...(options.entitlements ? { entitlements: options.entitlements } : {}),
       ...(options.throttle ? { throttle: throttleOf(options.throttle) } : {}),
@@ -523,6 +526,15 @@ function decidingOnce(authz: Authorize): Required<Authorize> {
       ),
     // Each proof names its route, so one is minted per procedure, never shared.
     authorization: (input) => authz.authorization(input),
+  };
+}
+
+/** An open stream's turn: asked afresh, and marked so that staying on a page is no new look. */
+function decidingAgain(authz: Authorize): Authorize {
+  return {
+    ...decidingOnce(authz),
+    getDecision: (input) => authz.getDecision({ ...input, recheck: true }),
+    getProjectAnyDecision: (input) => authz.getProjectAnyDecision({ ...input, recheck: true }),
   };
 }
 

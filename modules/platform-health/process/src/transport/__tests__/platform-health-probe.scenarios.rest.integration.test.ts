@@ -74,6 +74,7 @@ function probe() {
       }),
       suites: createApiFixture<SuiteApi>({ listByIds: lookups, list: lookups }),
     },
+    model: "openai/gpt-6-luna",
     clock: {
       now: () => 0,
       sleep: async () => undefined,

@@ -118,7 +118,7 @@ export class EvaluationInputsOffloadService {
         {
           tenantId: input.tenantId,
           evaluationId: input.evaluationId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Evaluation inputs offload failed",
       );
@@ -171,7 +171,7 @@ export class EvaluationInputsOffloadService {
         {
           tenantId: input.tenantId,
           objectKey: key,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to resolve offloaded evaluation inputs; returning marker with preview",
       );

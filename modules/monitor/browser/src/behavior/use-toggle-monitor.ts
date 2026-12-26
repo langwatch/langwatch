@@ -14,7 +14,7 @@ export function useToggleMonitor({
     onSuccess: (_result, { projectId: project, id, enabled }) => {
       // A resume clears the automatic pause on the server, so the cache drops it too.
       const confirmed = enabled
-        ? { enabled, autoPausedAt: null, autoPausedReason: null }
+        ? { enabled, autoPausedAt: null, autoPausedReason: null, autoPausedCause: null }
         : { enabled };
       utils.monitors.getAllForProject.setData({ projectId: project }, (monitors) =>
         monitors?.map((monitor) => (monitor.id === id ? { ...monitor, ...confirmed } : monitor)),
@@ -22,6 +22,11 @@ export function useToggleMonitor({
       utils.monitors.getById.setData({ projectId: project, id }, (monitor) =>
         monitor ? { ...monitor, ...confirmed } : monitor,
       );
+      // Whether it can be backfilled depends on its status.
+      void utils.evaluations.getOnlineEvaluationBackfill.invalidate({
+        projectId: project,
+        monitorId: id,
+      });
     },
     onError,
   });

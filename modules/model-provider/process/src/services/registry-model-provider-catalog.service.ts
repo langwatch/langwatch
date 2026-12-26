@@ -140,6 +140,14 @@ export abstract class ModelProviderCatalog {
   staticCostRates(): readonly ModelCostRate[] {
     return getStaticModelCostRates();
   }
+  /** Whether a default key may hold this model now: the role or feature still runs it. */
+  isAllowedDefault({ key, model }: { key: string; model: string }): boolean {
+    return isModelRole(key)
+      ? isModelAllowedAsRoleDefault(model, key)
+      : Boolean(
+          findFeatureByKey(key)[0] && isModelAllowedForFeature({ modelId: model, featureKey: key }),
+        );
+  }
   /**
    * Drops unknown and empty keys, refuses a newly picked restricted model. A
    * restricted model already stored is dropped (and `droppedRestricted` set):
@@ -160,12 +168,7 @@ export abstract class ModelProviderCatalog {
         continue;
       }
 
-      const allowed = isModelRole(key)
-        ? isModelAllowedAsRoleDefault(value, key)
-        : Boolean(
-            findFeatureByKey(key)[0] &&
-            isModelAllowedForFeature({ modelId: value, featureKey: key }),
-          );
+      const allowed = this.isAllowedDefault({ key, model: value });
       if (!allowed && stored[key] === value) {
         droppedRestricted = true;
         continue;

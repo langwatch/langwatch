@@ -56,19 +56,24 @@ type TalliedSums = {
   presidioCharacters: number;
 };
 
-/** The three groups of figures one day, one organization or the whole range carries. */
-type PiiSums = { ledger: LedgerSums; traceMasking: TalliedSums; evaluator: TalliedSums };
+/** Which figures each tallied use adds to. */
+const FIGURES_OF_USE = {
+  trace_masking: "traceMasking",
+  evaluator: "evaluator",
+  guardrail: "guardrail",
+  gateway: "api",
+} as const;
+type KnownUse = keyof typeof FIGURES_OF_USE;
+type UseSums = Record<(typeof FIGURES_OF_USE)[KnownUse], TalliedSums>;
+
+/** The groups of figures one day, one organization or the whole range carries. */
+type PiiSums = { ledger: LedgerSums } & UseSums;
 
 export type PiiLedgerFigures = Omit<LedgerSums, "priceNanoUsd" | "costNanoUsd"> & {
   priceUsd: number;
   estimatedCostUsd: number;
 };
-export type PiiTalliedFigures = TalliedSums;
-export type PiiFigures = {
-  ledger: PiiLedgerFigures;
-  traceMasking: PiiTalliedFigures;
-  evaluator: PiiTalliedFigures;
-};
+export type PiiFigures = { ledger: PiiLedgerFigures } & UseSums;
 
 export type PiiUsageFold = PiiFigures & {
   days: (PiiFigures & { day: number; organizations: number })[];
@@ -107,6 +112,8 @@ function emptySums(): PiiSums {
     },
     traceMasking: emptyTallied(),
     evaluator: emptyTallied(),
+    guardrail: emptyTallied(),
+    api: emptyTallied(),
   };
 }
 
@@ -120,18 +127,22 @@ function addLedger({ sums, row }: { sums: PiiSums; row: PiiLedgerDay }): void {
   ledger.costNanoUsd += row.costNanoUsd;
 }
 
+function isKnownUse(use: string): use is KnownUse {
+  return Object.hasOwn(FIGURES_OF_USE, use);
+}
+
 /** Adds a usage row to its use's sums; a use this read does not know is left out. */
 function addUsage({
   sums,
   row,
-  answered,
+  notPresidio,
 }: {
   sums: PiiSums;
   row: PiiUsageRow;
-  answered: readonly string[];
+  notPresidio: readonly string[];
 }): void {
-  if (row.use !== "trace_masking" && row.use !== "evaluator") return;
-  const tallied = row.use === "trace_masking" ? sums.traceMasking : sums.evaluator;
+  if (!isKnownUse(row.use)) return;
+  const tallied = sums[FIGURES_OF_USE[row.use]];
   tallied.batches += row.batches;
   tallied.strings += row.texts;
   tallied.characters += row.characters;
@@ -141,22 +152,22 @@ function addUsage({
   tallied.oversizedBatches += row.oversizedBatches;
   const outcome = plainWordOf(row.outcome);
   tallied.batchesByOutcome[outcome] = (tallied.batchesByOutcome[outcome] ?? 0) + row.batches;
-  if (row.use === "trace_masking" && !answered.includes(row.outcome)) {
+  if (row.use === "trace_masking" && !notPresidio.includes(row.outcome)) {
     tallied.presidioBatches += row.batches;
     tallied.presidioCharacters += row.characters;
   }
 }
 
 function figuresOf(sums: PiiSums): PiiFigures {
-  const { priceNanoUsd, costNanoUsd, ...ledger } = sums.ledger;
+  const { ledger: ledgerSums, ...uses } = sums;
+  const { priceNanoUsd, costNanoUsd, ...ledger } = ledgerSums;
   return {
     ledger: {
       ...ledger,
       priceUsd: priceNanoUsd / NANO_USD_PER_USD,
       estimatedCostUsd: costNanoUsd / NANO_USD_PER_USD,
     },
-    traceMasking: sums.traceMasking,
-    evaluator: sums.evaluator,
+    ...uses,
   };
 }
 
@@ -167,11 +178,12 @@ function figuresOf(sums: PiiSums): PiiFigures {
 export function foldPiiUsage({
   ledgerDays,
   usage,
-  answered,
+  notPresidio,
 }: {
   ledgerDays: readonly PiiLedgerDay[];
   usage: readonly PiiUsageRow[];
-  answered: readonly string[];
+  /** The outcomes of a Strict batch that never went to Presidio. */
+  notPresidio: readonly string[];
 }): PiiUsageFold {
   const total = emptySums();
   const days = new Map<number, { sums: PiiSums; organizations: Set<string> }>();
@@ -190,7 +202,7 @@ export function foldPiiUsage({
     for (const sums of touch(row)) addLedger({ sums, row });
   }
   for (const row of usage) {
-    for (const sums of touch(row)) addUsage({ sums, row, answered });
+    for (const sums of touch(row)) addUsage({ sums, row, notPresidio });
   }
   return {
     ...figuresOf(total),

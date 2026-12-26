@@ -5,9 +5,10 @@
  */
 import { OTHER_TOPIC_LABEL, type OnlineEvaluationTopics } from "@langwatch/evaluation-contract";
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
-import { monitorBatchPeriodOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
+import { monitorScheduleSchema } from "@langwatch/monitor-contract";
 import { escapeValue } from "@langwatch/trace-contract";
 
+import { batchPeriodOf } from "./online-evaluation-batch.ts";
 import { resultTracesHrefOf } from "./online-evaluation-drilldown.ts";
 import { formatPercent, judgedCountOf } from "./online-evaluation-results-words.ts";
 
@@ -30,22 +31,27 @@ const PERIOD_MS = { hourly: HOUR_MS, daily: DAY_MS, weekly: 7 * DAY_MS } as cons
 /** The longest window a schedule may name, for a custom cron whose period is not known here. */
 const LONGEST_WINDOW_MS = 90 * DAY_MS;
 
+/** The closed windows a batch catches up on after a gap (ADR-261), each run late. */
+const CATCH_UP_WINDOWS = 7;
+
 /**
- * How far back from its run a batch reads traces: its window days, else one period plus the hour
- * a clock change can add to a period read off the cron. The link filters by evaluator and label,
- * so the extra hour shows no stray trace.
+ * How far back from a result a batch may have read traces: its window (window days, else one
+ * period plus a clock-change hour) and the periods a late catch-up run follows it by. The link
+ * reaches back only in trace time; the evaluator's runs stay bounded to the window.
  */
 export function batchSourceSpanMsOf(schedule: unknown): number {
   const parsed = monitorScheduleSchema.safeParse(schedule);
   if (!parsed.success) return LONGEST_WINDOW_MS;
-  if (parsed.data.windowDays) return parsed.data.windowDays * DAY_MS;
-  const period = monitorBatchPeriodOf(parsed.data.cron);
-  return period === "custom" ? LONGEST_WINDOW_MS : PERIOD_MS[period] + HOUR_MS;
+  const period = batchPeriodOf(parsed.data.cron);
+  const windowDaysMs = (parsed.data.windowDays ?? 0) * DAY_MS;
+  if (period === "custom") return Math.max(LONGEST_WINDOW_MS, windowDaysMs);
+  const window = windowDaysMs || PERIOD_MS[period];
+  return window + HOUR_MS + CATCH_UP_WINDOWS * PERIOD_MS[period];
 }
 
 /**
- * The trace explorer filtered to this evaluation's results with the topic. The evaluator filter
- * keeps the results run in the window; the trace time reaches back over the traces they read.
+ * The trace explorer filtered to this evaluation's results with the topic, run in the window;
+ * the trace time reaches back over the traces they read.
  */
 export function topicTracesHrefOf({
   projectSlug,

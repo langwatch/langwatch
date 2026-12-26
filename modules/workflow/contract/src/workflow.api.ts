@@ -54,6 +54,15 @@ export type WorkflowRunOptions = Readonly<{
   signal?: AbortSignal;
   /** False where the caller retries a pending run key itself, so the waits never stack. */
   waitForPendingGrant?: boolean;
+  /** The online evaluation the run is for, which its spend rows name (ADR-275). */
+  onlineEvaluation?: WorkflowRunOnlineEvaluation | undefined;
+}>;
+
+/** The online evaluation a run is for, as its spend rows name it (ADR-275). */
+export type WorkflowRunOnlineEvaluation = Readonly<{
+  id: string;
+  name: string;
+  backfillId?: string | undefined;
 }>;
 
 /** The workflow being copied, as the row its caller already read carries it. */
@@ -165,6 +174,13 @@ export type WorkflowEvaluationRequest = Readonly<{
   datasetVersion?: number | undefined;
   parameters?: Record<string, string | number | boolean> | undefined;
   rowIndices?: number[] | undefined;
+}>;
+
+/** How many workflows of one project have a node on one model. */
+export type WorkflowModelCount = Readonly<{
+  model: string;
+  projectId: string;
+  workflows: number;
 }>;
 
 /**
@@ -427,6 +443,14 @@ export interface WorkflowApi {
   platformUrl(input: { projectSlug: string; path: string }): string;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<WorkflowUsageCount>;
+  /**
+   * Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a
+   * node on one of the models.
+   */
+  countByModel(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+  }): Promise<WorkflowModelCount[]>;
 
   // -- suspension (ADR-209) ---------------------------------------------------
 

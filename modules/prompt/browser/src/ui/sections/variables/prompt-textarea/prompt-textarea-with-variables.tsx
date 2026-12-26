@@ -377,6 +377,8 @@ export const PromptTextAreaWithVariables = ({
   fillHeight = false,
   role,
   renderSourceIcon,
+  "aria-label": ariaLabel,
+  "aria-describedby": ariaDescribedBy,
   ...boxProps
 }: PromptTextAreaWithVariablesProps) => {
   // In horizontal layout mode, allow unlimited height
@@ -530,6 +532,9 @@ export const PromptTextAreaWithVariables = ({
           disabled={disabled}
           autoHeight={useAutoHeight}
           data-role={role}
+          aria-label={ariaLabel}
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={hasError || undefined}
           className="rich-textarea-position-relative"
           style={textareaStyle({
             borderless,

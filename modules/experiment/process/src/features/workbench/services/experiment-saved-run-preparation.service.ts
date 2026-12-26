@@ -13,6 +13,8 @@ import {
   type EvaluationsV3State,
   type ExecutionScope,
   type SavedRunRequest,
+  type SeedTargetOutputs,
+  targetsInScope,
   type runInputsBodySchema,
 } from "@langwatch/experiment-contract";
 import { createLogger } from "@langwatch/observability";
@@ -26,7 +28,10 @@ import {
 import { datasetVersionAuthorFrom } from "../../../rules/experiment-workbench-actor.rules.ts";
 import { ExperimentBoardRowsService } from "../../../services/experiment-board-rows.service.ts";
 import type { LoadedExecutionData } from "../../../services/experiment-execution-data.service.ts";
-import { ExperimentSavedStateExecutionService } from "../../../services/experiment-saved-state-execution.service.ts";
+import {
+  ExperimentSavedStateExecutionService,
+  type SavedStateExecution,
+} from "../../../services/experiment-saved-state-execution.service.ts";
 import type { ExperimentService } from "../../../services/experiment.service.ts";
 import type { WorkbenchRunPipeline } from "./experiment-workbench-pipeline-run.service.ts";
 
@@ -40,8 +45,37 @@ export interface SavedRunPreparation {
   runInputs: z.infer<typeof runInputsBodySchema>;
   boardRowIndices?: (number | null)[];
   carriedOverCells: CarriedOverCell[];
+  /** The board's outputs a comparison in the run reads instead of running their columns again. */
+  seedTargetOutputs?: SeedTargetOutputs;
   /** How many times every dataset row runs; absent runs each once. */
   repeat?: number;
+}
+
+/** Refuses a column or row the workbench lacks, so a wrong name never starts an empty run. */
+function refuseUnknownScope({
+  scope,
+  targetIds,
+  rowCount,
+}: {
+  scope: ExecutionScope;
+  targetIds: string[];
+  rowCount: number;
+}): void {
+  const columns = targetsInScope(scope).filter((id) => !targetIds.includes(id));
+  if (columns.length > 0) {
+    throw new ExperimentEvaluationInputError({
+      status: 400,
+      reason: `This workbench has no column ${columns.join(", ")}. Its columns are: ${targetIds.join(", ") || "none"}`,
+    });
+  }
+  const rowIndices = "rowIndices" in scope ? (scope.rowIndices ?? []) : [];
+  const rows = rowIndices.filter((rowIndex) => rowIndex >= rowCount);
+  if (rows.length > 0) {
+    throw new ExperimentEvaluationInputError({
+      status: 400,
+      reason: `The dataset has no row ${rows.join(", ")}. It has ${rowCount} rows, counted from 0`,
+    });
+  }
 }
 
 /** A dataset_version needs a saved dataset to read: the body's dataset_id or a saved active one. */
@@ -60,6 +94,29 @@ function refuseVersionWithoutSavedDataset({
     reason:
       "A dataset_version names a saved dataset's version, and this run reads no saved dataset",
   });
+}
+
+/** The scope the caller names, refused where the board lacks it, or else the one in the body. */
+function runScopeOf({
+  scope,
+  runInputs,
+  prepared,
+}: {
+  scope: ExecutionScope | undefined;
+  runInputs: z.infer<typeof runInputsBodySchema>;
+  prepared: SavedStateExecution;
+}): ExecutionScope {
+  if (scope) {
+    refuseUnknownScope({
+      scope,
+      targetIds: prepared.state.targets.map(({ id }) => id),
+      rowCount: prepared.datasetRows.length,
+    });
+    return scope;
+  }
+  return runInputs.row_indices
+    ? { type: "rows", rowIndices: runInputs.row_indices }
+    : { type: "full" };
 }
 
 export class ExperimentSavedRunPreparationService {
@@ -114,9 +171,7 @@ export class ExperimentSavedRunPreparationService {
         parameters: runInputs.parameters,
       },
     });
-    const scope: ExecutionScope = runInputs.row_indices
-      ? { type: "rows", rowIndices: runInputs.row_indices }
-      : { type: "full" };
+    const scope = runScopeOf({ scope: input.scope, runInputs, prepared });
     const data: LoadedExecutionData = {
       datasetRows: prepared.datasetRows,
       datasetColumns: prepared.datasetColumns,
@@ -147,14 +202,14 @@ export class ExperimentSavedRunPreparationService {
       scope,
       runInputs,
       ...(boardRowIndices ? { boardRowIndices } : {}),
-      // The board's cells belong to the saved dataset's rows; other rows carry none of them.
-      carriedOverCells: runsSavedDataset(runInputs)
-        ? savedState.planSavedRunCarryOver({
+      // The board's cells belong to the saved dataset's rows; a run of other rows reads none.
+      ...(runsSavedDataset(runInputs)
+        ? savedState.planSavedRunReuse({
             prepared,
             scope,
             ...(boardRowIndices ? { boardRowIndices } : {}),
           })
-        : [],
+        : { carriedOverCells: [] }),
     };
   }
 
@@ -165,9 +220,7 @@ export class ExperimentSavedRunPreparationService {
     runs,
     projectId,
   }: {
-    prepared: Awaited<
-      ReturnType<ExperimentSavedStateExecutionService["prepareSavedStateExecution"]>
-    >;
+    prepared: SavedStateExecution;
     runInputs: z.infer<typeof runInputsBodySchema>;
     runs: WorkbenchRunPipeline;
     projectId: string;

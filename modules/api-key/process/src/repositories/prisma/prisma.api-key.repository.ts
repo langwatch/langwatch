@@ -202,11 +202,13 @@ export class PrismaApiKeyRepository implements ApiKeyRepository {
     organizationId: string;
     lookupId: string;
     hashedSecret: string;
+    createdByUserId?: string;
   }): Promise<ApiKeyRow> {
     const rotated = await this.database.$executeRaw`
       UPDATE "ApiKey"
          SET "lookupId" = ${input.lookupId},
              "hashedSecret" = ${input.hashedSecret},
+             "createdByUserId" = COALESCE(${input.createdByUserId ?? null}, "createdByUserId"),
              "updatedAt" = now()
        WHERE "id" = ${input.id}
          AND "organizationId" = ${input.organizationId}

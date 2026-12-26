@@ -1,24 +1,33 @@
 import {
   type ArchiveGatewayGuardrailInput,
-  type CreateGatewayGuardrailInput,
+  GatewayGuardrailChangedError,
   type GatewayGuardrailResource,
   type GatewayGuardrailBundleEntry,
   type GatewayGuardrailDirection,
-  type UpdateGatewayGuardrailInput,
+  type GatewayGuardrailVariables,
+  gatewayGuardrailVariablesSchema,
 } from "@langwatch/gateway-contract";
-import { type GatewayGuardrail, type PrismaClient } from "@langwatch/prisma-client/generated";
+import type { GatewayGuardrail, Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
 import { nowInstant, toDate } from "@langwatch/time";
 
+import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.rules.ts";
+import { editedAt } from "../../rules/gateway-guardrails-version.rules.ts";
 import {
   GatewayGuardrailRepository,
   type GatewayGuardrailCheckRow,
+  type GatewayGuardrailCreateRow,
+  type GatewayGuardrailUpdateRow,
 } from "../gateway-guardrail.repository.ts";
+import type { GatewayPersistenceTransaction } from "../gateway-transaction.repository.ts";
 
 /**
  * The client slice the guardrail catalogue binds to, named here so the
  * composition adapter can state what it needs without importing it directly.
  */
-export type GatewayGuardrailDatabase = Pick<PrismaClient, "gatewayGuardrail">;
+export type GatewayGuardrailDatabase = Pick<PrismaClient, "gatewayGuardrail"> & {
+  $transaction<Result>(work: (client: GuardrailTransaction) => Promise<Result>): Promise<Result>;
+};
+type GuardrailTransaction = Pick<Prisma.TransactionClient, "gatewayGuardrail" | "$queryRaw">;
 
 /** Private Prisma mapping for Gateway's project-scoped guardrail catalogue. */
 export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository {
@@ -39,10 +48,19 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
     ids: string[];
     direction: GatewayGuardrailDirection;
   }): Promise<GatewayGuardrailCheckRow[]> {
-    return this.database.gatewayGuardrail.findMany({
+    const rows = await this.database.gatewayGuardrail.findMany({
       where: { id: { in: ids }, projectId, archivedAt: null, direction },
-      select: { id: true, name: true, evaluatorId: true, failureMode: true },
+      select: {
+        id: true,
+        name: true,
+        evaluatorId: true,
+        evaluatorLabel: true,
+        variables: true,
+        usesMonitor: true,
+        failureMode: true,
+      },
     });
+    return rows.map((row) => ({ ...row, ...storedVariables(row) }));
   }
 
   async findAll(projectId: string): Promise<GatewayGuardrailResource[]> {
@@ -66,6 +84,7 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
       evaluatorSlug: row.evaluator?.slug ?? null,
       direction: guardrailDirectionOf(row.direction),
       failureMode: row.failureMode === "FAIL_OPEN" ? "fail_open" : "fail_closed",
+      readsRequest: guardrailReadsRequest({ ...row, ...storedVariables(row) }),
     }));
   }
 
@@ -82,13 +101,16 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
     return row ? toResource(row) : null;
   }
 
-  async create(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
+  async create(input: GatewayGuardrailCreateRow): Promise<GatewayGuardrailResource> {
     const row = await this.database.gatewayGuardrail.create({
       data: {
         projectId: input.projectId,
         name: input.name,
         description: input.description ?? null,
         evaluatorId: input.evaluatorId,
+        evaluatorLabel: input.evaluatorLabel,
+        ...(input.variables ? { variables: input.variables } : {}),
+        usesMonitor: input.usesMonitor,
         direction: input.direction,
         failureMode: input.failureMode ?? "FAIL_CLOSED",
         createdById: input.actorUserId,
@@ -98,23 +120,48 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
     return toResource(row);
   }
 
-  async update(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
-    const row = await this.database.gatewayGuardrail.update({
-      where: { id: input.id, projectId: input.projectId },
+  async update(
+    input: GatewayGuardrailUpdateRow,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<GatewayGuardrailResource> {
+    if (!transaction) return this.database.$transaction((opened) => this.update(input, opened));
+
+    const { id, projectId, readAt } = input;
+    const client = transaction as Prisma.TransactionClient;
+    // Locked first, so of two edits that read the same row the second sees the first one's write.
+    await client.$queryRaw`
+      SELECT "id" FROM "GatewayGuardrail"
+       WHERE "projectId" = ${projectId} AND "id" = ${id} FOR UPDATE
+    `;
+    const unchanged = await client.gatewayGuardrail.findFirst({
+      where: { id, projectId, archivedAt: null, updatedAt: toDate(readAt) },
+      select: { id: true },
+    });
+    if (!unchanged) throw new GatewayGuardrailChangedError();
+
+    const row = await client.gatewayGuardrail.update({
+      where: { id, projectId },
       data: {
         name: input.name,
         description: input.description,
         evaluatorId: input.evaluatorId,
+        evaluatorLabel: input.evaluatorLabel,
+        variables: input.variables,
         direction: input.direction,
         failureMode: input.failureMode,
         updatedById: input.actorUserId,
+        updatedAt: toDate(editedAt({ readAt })),
       },
     });
     return toResource(row);
   }
 
-  async archive(input: ArchiveGatewayGuardrailInput): Promise<void> {
-    await this.database.gatewayGuardrail.update({
+  async archive(
+    input: ArchiveGatewayGuardrailInput,
+    transaction?: GatewayPersistenceTransaction,
+  ): Promise<void> {
+    const client = (transaction as Prisma.TransactionClient | undefined) ?? this.database;
+    await client.gatewayGuardrail.update({
       where: { id: input.id, projectId: input.projectId },
       data: { archivedAt: toDate(nowInstant()), updatedById: input.actorUserId },
     });
@@ -128,6 +175,9 @@ function toResource(row: GatewayGuardrail): GatewayGuardrailResource {
     name: row.name,
     description: row.description,
     evaluatorId: row.evaluatorId,
+    evaluatorLabel: row.evaluatorLabel,
+    ...storedVariables(row),
+    usesMonitor: row.usesMonitor,
     direction: row.direction,
     failureMode: row.failureMode,
     createdById: row.createdById,
@@ -136,6 +186,13 @@ function toResource(row: GatewayGuardrail): GatewayGuardrailResource {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
+}
+
+function storedVariables(row: Pick<GatewayGuardrail, "variables">): {
+  variables: GatewayGuardrailVariables | null;
+} {
+  const parsed = gatewayGuardrailVariablesSchema.safeParse(row.variables);
+  return { variables: parsed.success ? parsed.data : null };
 }
 
 function guardrailDirectionOf(direction: string) {

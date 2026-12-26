@@ -1,6 +1,8 @@
 import { markInsertFailure } from "@langwatch/clickhouse-client";
 import { HandledError } from "@langwatch/handled-error";
+import { NODE_LOG_SERIALIZERS } from "@langwatch/observability";
 import { describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   CLICKHOUSE_STATEMENT_RETRY_MESSAGE_FRAGMENTS,
@@ -107,6 +109,26 @@ describe("Error classes", () => {
         value: "x",
         reason: "bad input",
       });
+    });
+
+    /** @scenario "A refused payload is logged by the rule and the path that refused it" */
+    it("logs its own sentence and the facts of its cause, never the payload", () => {
+      const cause = z.object({ kind: z.literal("a") }).safeParse({ kind: "zq7marka" }).error;
+      const err = new ValidationError({
+        reason: "The payload was refused",
+        field: "payload",
+        value: "zq7marka",
+        cause: new Error("cannot read zq7marka", { cause }),
+      });
+
+      const logged = NODE_LOG_SERIALIZERS.err(err);
+
+      expect(logged).toMatchObject({
+        message: "[VALIDATION] The payload was refused (field: payload)",
+        field: "payload",
+        cause: { cause: { issues: [{ path: "kind", code: "invalid_value" }] } },
+      });
+      expect(JSON.stringify(logged)).not.toContain("zq7marka");
     });
 
     it("message omits field when not provided", () => {
@@ -342,7 +364,7 @@ describe("handleError", () => {
       ).not.toThrow();
       expect(logger.error).toHaveBeenCalledOnce();
       expect(logger.error).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "oops", err }),
+        { err },
         "Non-critical error occurred, continuing operation",
       );
     });
@@ -354,10 +376,7 @@ describe("handleError", () => {
         handleError({ error: err, category: ErrorCategory.RECOVERABLE, logger: logger as any }),
       ).not.toThrow();
       expect(logger.warn).toHaveBeenCalledOnce();
-      expect(logger.warn).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "transient", err }),
-        "Recoverable error occurred, should retry",
-      );
+      expect(logger.warn).toHaveBeenCalledWith({ err }, "Recoverable error occurred, should retry");
     });
   });
 
@@ -372,7 +391,7 @@ describe("handleError", () => {
         }),
       ).not.toThrow();
       expect(logger.error).toHaveBeenCalledWith(
-        expect.objectContaining({ error: "string error" }),
+        { err: "string error" },
         "Non-critical error occurred, continuing operation",
       );
     });

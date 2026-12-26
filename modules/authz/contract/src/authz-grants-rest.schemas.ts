@@ -7,6 +7,7 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
+import type { GivenInPerson } from "./authz.grant-management.ts";
 import { authzPrincipalRefSchema } from "./authz.ts";
 
 const MAX_ID_LENGTH = 128;
@@ -161,7 +162,7 @@ export interface AuthzCreateGrantInputSchema extends Named<
 > {}
 export const authzCreateGrantInputSchema: AuthzCreateGrantInputSchema =
   authzCreateGrantInputSchemaDefinition;
-export type AuthzCreateGrantInput = z.infer<typeof authzCreateGrantInputSchema>;
+export type AuthzCreateGrantInput = z.infer<typeof authzCreateGrantInputSchema> & GivenInPerson;
 
 const authzChangeGrantRoleInputSchemaDefinition = z
   .object({
@@ -177,7 +178,8 @@ export interface AuthzChangeGrantRoleInputSchema extends Named<
 > {}
 export const authzChangeGrantRoleInputSchema: AuthzChangeGrantRoleInputSchema =
   authzChangeGrantRoleInputSchemaDefinition;
-export type AuthzChangeGrantRoleInput = z.infer<typeof authzChangeGrantRoleInputSchema>;
+export type AuthzChangeGrantRoleInput = z.infer<typeof authzChangeGrantRoleInputSchema> &
+  GivenInPerson;
 
 const authzRevokeGrantByIdInputSchemaDefinition = z
   .object({
@@ -210,3 +212,5 @@ export const authzFindPermissionsBeyondCallerInputSchema: AuthzFindPermissionsBe
 export type AuthzFindPermissionsBeyondCallerInput = z.infer<
   typeof authzFindPermissionsBeyondCallerInputSchema
 >;
+export type AuthzFindPermissionsBeyondGiverInput = AuthzFindPermissionsBeyondCallerInput &
+  GivenInPerson;

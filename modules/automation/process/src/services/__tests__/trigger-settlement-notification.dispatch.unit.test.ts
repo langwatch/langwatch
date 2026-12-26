@@ -52,6 +52,7 @@ function harness(
     observability: { recordDispatch: () => undefined, recordFailure: () => undefined },
     clock: { now: () => Temporal.Instant.fromEpochMilliseconds(0) },
     emailCaps: {},
+    holds: { isHeld: async () => false },
     slack: {},
     webhooks: {},
     baseHost: "https://app.test",

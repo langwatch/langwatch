@@ -94,6 +94,7 @@ function resolvePii(configs: DataPrivacyConfig[]): ResolvedDataPrivacy["pii"] {
     ...(nearest.skipCategories?.length
       ? { skipCategories: [...new Set(nearest.skipCategories)] }
       : {}),
+    ...(nearest.readAround ? { readAround: nearest.readAround } : {}),
   };
 }
 

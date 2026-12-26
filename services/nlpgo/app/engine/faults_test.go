@@ -3,6 +3,9 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,7 +15,11 @@ import (
 	"go.uber.org/zap/zaptest/observer"
 
 	"github.com/langwatch/langwatch/pkg/clog"
+	"github.com/langwatch/langwatch/services/nlpgo/adapters/llmexecutor"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
+	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/codeblock"
+	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/dataset"
+	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/evaluatorblock"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/dsl"
 )
 
@@ -86,7 +93,99 @@ func TestFailedNodeIsLoggedWithIdentity(t *testing.T) {
 	assert.Equal(t, "sig", fields["node_id"])
 	assert.Equal(t, string(dsl.ComponentSignature), fields["node_type"])
 	assert.Equal(t, "llm_error", fields["error_type"])
-	assert.Contains(t, fields["message"], "boom upstream")
+	assert.Equal(t, "openai", fields["provider"])
+	assert.Equal(t, "gpt-5-mini", fields["model"])
+	assert.Equal(t, int64(503), fields["upstream_status"])
+	assert.Contains(t, res.Error.Message, "boom upstream", "the author still reads the provider's sentence")
+}
+
+// promptMarker is short on purpose: no length of private text is safe to log.
+const promptMarker = "zq7marka"
+
+// @scenario "A failed node's log line never holds what the node was given"
+func TestFailedNodeLineNeverHoldsThePrompt(t *testing.T) {
+	refusal := &llmexecutor.GatewayHTTPError{
+		StatusCode: 400, Provider: "openai",
+		Body: []byte(`{"error":{"message":"temperature is wrong for ` + promptMarker +
+			`","type":"invalid_request_error","code":"bad_value"}}`),
+	}
+	core, logs := observer.New(zapcore.DebugLevel)
+	eng := New(Options{LLM: &statusFailingLLM{err: fmt.Errorf("gateway: %w", refusal)}})
+	res, err := eng.Execute(clog.Set(context.Background(), zap.New(core)), ExecuteRequest{
+		Workflow: signatureWorkflow(), Inputs: map[string]any{"q": promptMarker},
+	})
+	require.NoError(t, err)
+
+	fields := singleNodeFailureLog(t, logs).ContextMap()
+	assert.NotContains(t, fmt.Sprint(fields), promptMarker)
+	assert.Equal(t, int64(400), fields["upstream_status"])
+	assert.Equal(t, "openai", fields["provider"])
+	assert.Equal(t, "gpt-5-mini", fields["model"])
+	assert.Equal(t, "bad_value", fields["provider_error_code"])
+	assert.Equal(t, "invalid_request_error", fields["provider_error_type"])
+	assert.Equal(t, []any{"temperature"}, fields["provider_named_params"])
+
+	answer, err := json.Marshal(res.Error)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"node_id":"sig","type":"llm_error","upstream_status":400,"message":"gateway: openai: temperature is wrong for `+
+		promptMarker+`"}`, string(answer), "the author's error is unchanged")
+}
+
+// @scenario "A failed node's log line never holds what the node was given"
+func TestFailedNodeLineKeepsTheFactsOfEveryKind(t *testing.T) {
+	_, badCell := dataset.Materialize(&dsl.DatasetInline{
+		Records:     map[string][]any{"age": {promptMarker}},
+		ColumnTypes: []dsl.DatasetColumn{{Name: "age", Type: dsl.FieldTypeInt}},
+	})
+	require.ErrorContains(t, badCell, promptMarker)
+	exited := &codeblock.Error{
+		Type: codeblock.RunnerErrorType, Message: "exit status 1: " + promptMarker, Exit: "exit status 1",
+	}
+	failed := func(kind string, err error) *NodeError {
+		return causedBy(err, &NodeError{Type: kind, Message: err.Error()})
+	}
+	cases := map[string]struct {
+		err   *NodeError
+		cause string
+	}{
+		"a code block that raises": {
+			nodeErrorFromCodeBlock(&codeblock.Error{Type: "ValueError", Message: promptMarker}), "ValueError",
+		},
+		"a code block that names its exception": {
+			nodeErrorFromCodeBlock(&codeblock.Error{Type: promptMarker, Message: "boom"}), "another exception class",
+		},
+		"a code block that exits with no result": {nodeErrorFromCodeBlock(exited), "exit status 1"},
+		"a dataset cell that does not fit its type": {
+			failed("invalid_dataset", badCell), fmt.Sprintf("%d characters", len(badCell.Error())),
+		},
+		"an evaluator's answer": {
+			failed("evaluator_error", &evaluatorblock.HTTPError{
+				StatusCode: 422, URL: "http://app/evaluate", Body: `{"error":"bad_input","message":"` + promptMarker + `"}`,
+			}),
+			"answered 422",
+		},
+		"a workflow's answer that is not JSON": {
+			failed("agent_workflow_error", fmt.Errorf("agentblock: parse response: %w (body=%q)", io.ErrUnexpectedEOF, promptMarker)),
+			"unexpected EOF",
+		},
+		"a connection": {
+			failed("evaluator_error", fmt.Errorf("dial %s: %w", promptMarker, syscall.ECONNREFUSED)), "connection refused",
+		},
+		"a message of its own": {&NodeError{Type: "http_error", Message: "no answer from https://acme.test/?q=" + promptMarker}, ""},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			core, logs := observer.New(zapcore.DebugLevel)
+			logNodeFailure(clog.Set(context.Background(), zap.New(core)), &dsl.Node{ID: "n", Type: dsl.ComponentCode}, tc.err)
+			fields := singleNodeFailureLog(t, logs).ContextMap()
+			assert.NotContains(t, fmt.Sprint(fields), promptMarker)
+			assert.Equal(t, tc.err.Type, fields["error_type"])
+			assert.Equal(t, int64(len(tc.err.Message)), fields["message_length"])
+			if tc.cause != "" {
+				assert.Contains(t, fields["cause"], tc.cause)
+			}
+		})
+	}
 }
 
 // @scenario "An LLM call rejected by the provider carries the upstream status"

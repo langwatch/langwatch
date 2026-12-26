@@ -114,7 +114,7 @@ export class SeatSharingCheckService {
       this.deps.logger.warn(
         {
           organizationId: input.organizationId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "seat sharing check skipped an organization it could not read",
       );

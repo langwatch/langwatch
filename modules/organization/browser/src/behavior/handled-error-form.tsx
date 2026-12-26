@@ -2,6 +2,7 @@
 
 import { Banner } from "@langwatch/design-system/banner";
 import { Alert, List } from "@langwatch/design-system/primitives";
+import { SupportEmailText } from "@langwatch/design-system/support-email-text";
 import { ErrorActions } from "@langwatch/error-views";
 import { explainAnyError, supplementalTips } from "@langwatch/handled-error/presentation";
 import {
@@ -139,7 +140,9 @@ export function HandledErrorAlert({ error, title, fallbackTitle }: HandledErrorA
       <Alert.Content>
         <Alert.Title>{headline}</Alert.Title>
         {explanation.description && (
-          <Alert.Description>{explanation.description}</Alert.Description>
+          <Alert.Description>
+            <SupportEmailText>{explanation.description}</SupportEmailText>
+          </Alert.Description>
         )}
         {tips.length > 0 && (
           <List.Root gap={0.5} marginTop={1.5} paddingLeft={4}>

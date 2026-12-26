@@ -48,6 +48,19 @@ export class GrantValidationError extends HandledError {
   }
 }
 
+/** An edit would add or remove the right to look inside personal projects (ADR-272). */
+export class RoleViewerRightFixedError extends GrantValidationError {
+  constructor({ roleId }: { roleId: string }) {
+    super(
+      "The right to look inside personal projects is set when a role is created. " +
+        "To change it, create a new role. " +
+        "To take the right from somebody, remove this role from them.",
+      { roleId, reason: "viewer-right-fixed" },
+    );
+    this.name = "RoleViewerRightFixedError";
+  }
+}
+
 export class DuplicateGrantError extends HandledError {
   declare readonly code: "role_binding_already_exists";
 
@@ -262,6 +275,90 @@ export class AuthzDeveloperSeatNoSharedAccessError extends HandledError {
       { meta: scopeName ? { scopeName } : {}, httpStatus: 409, fault: "customer" },
     );
     this.name = "AuthzDeveloperSeatNoSharedAccessError";
+  }
+}
+
+/** The right to look inside personal projects, given by a key or on somebody's behalf (ADR-272). */
+export class PersonalProjectRightInPersonOnlyError extends HandledError {
+  declare readonly code: "personal_project_right_in_person_only";
+
+  constructor() {
+    super(
+      "personal_project_right_in_person_only",
+      "Only an organization admin signed in as themselves can give this permission.",
+      { httpStatus: 403, fault: "customer" },
+    );
+    this.name = "PersonalProjectRightInPersonOnlyError";
+  }
+}
+
+/** A role with that right offered to a group, a key, a team or a project (ADR-272). */
+export class PersonalProjectRightPeopleOnlyError extends HandledError {
+  declare readonly code: "personal_project_right_people_only";
+
+  constructor() {
+    super(
+      "personal_project_right_people_only",
+      "A role that looks inside personal projects goes to a person, on the whole organization.",
+      { httpStatus: 422, fault: "customer" },
+    );
+    this.name = "PersonalProjectRightPeopleOnlyError";
+  }
+}
+
+/** An allowed look whose audit row could not be written, so it is refused (ADR-272, decision 7). */
+export class PersonalProjectLookNotRecordedError extends HandledError {
+  declare readonly code: "personal_project_look_not_recorded";
+
+  constructor() {
+    super(
+      "personal_project_look_not_recorded",
+      "This look inside a personal project could not be recorded. Try again in a moment.",
+      { httpStatus: 503, fault: "platform" },
+    );
+    this.name = "PersonalProjectLookNotRecordedError";
+  }
+}
+
+/** Somebody else rotating the key of a person whose personal project is closed to them. */
+export class PersonalProjectKeyOwnerOnlyError extends HandledError {
+  declare readonly code: "personal_project_key_owner_only";
+
+  constructor() {
+    super(
+      "personal_project_key_owner_only",
+      "Only its owner can rotate this key. You can revoke it.",
+      { httpStatus: 403, fault: "customer" },
+    );
+    this.name = "PersonalProjectKeyOwnerOnlyError";
+  }
+}
+
+/** Somebody else pointing a person's gateway key away from their personal project. */
+export class PersonalProjectGatewayKeyOwnerOnlyError extends HandledError {
+  declare readonly code: "personal_project_gateway_key_owner_only";
+
+  constructor() {
+    super(
+      "personal_project_gateway_key_owner_only",
+      "Only its owner can change where this gateway key sends its traffic.",
+      { httpStatus: 403, fault: "customer" },
+    );
+    this.name = "PersonalProjectGatewayKeyOwnerOnlyError";
+  }
+}
+
+/** Somebody else changing the model providers or default models of a personal project. */
+export class PersonalProjectModelSettingsOwnerOnlyError extends HandledError {
+  declare readonly code: "personal_project_model_settings_owner_only";
+
+  constructor() {
+    super(
+      "personal_project_model_settings_owner_only",
+      "Only its owner can change the model settings of a personal project.",
+      { httpStatus: 403, fault: "customer" },
+    );
+    this.name = "PersonalProjectModelSettingsOwnerOnlyError";
   }
 }
 

@@ -25,7 +25,9 @@ const UNKNOWN_FAILURE = "Stopped before it finished";
 
 /** A window's status in one line: how many of its matches were judged, or why it stopped. */
 export function batchStatusOf({ batch }: { batch: OnlineEvaluationBatch }): BatchStatusWords {
-  const nOfM = `${count(batch.judged)} of ${count(batch.matched)} judged`;
+  const nOfM = batch.resultsGone
+    ? `${count(batch.sent)} of ${count(batch.matched)} sent, results no longer kept`
+    : `${count(batch.judged)} of ${count(batch.matched)} judged`;
   const skipped = batch.skipped > 0 ? `, ${count(batch.skipped)} skipped` : "";
   const failed = batch.failed > 0 ? `, ${count(batch.failed)} failed with an error` : "";
   const errors = `${skipped}${failed}`;
@@ -76,20 +78,19 @@ export function batchWindowOf({
   return `${start} to ${end}`;
 }
 
-/** What Test it reads: at batch level the latest closed window, otherwise the last 7 days. */
-export function testWindowLineOf({
+/** The dates of the latest batch Test it reads, such as "18 Dec, 13:00 to 14:00". */
+export function testBatchLineOf({
   window,
   timeZone,
 }: {
-  window: Readonly<{ from: string; to: string }> | undefined;
+  window: Readonly<{ from: string; to: string }>;
   timeZone: string;
 }): string {
-  if (!window) return "Last 7 days, matching the filters";
   const period = {
     periodStart: Temporal.Instant.from(window.from).epochMilliseconds,
     periodEnd: Temporal.Instant.from(window.to).epochMilliseconds,
   };
-  return `Latest batch, ${batchWindowOf({ batch: period, timeZone })}, matching the filters`;
+  return batchWindowOf({ batch: period, timeZone });
 }
 
 /** What the section says before the first window: the last full period, within a minute. */

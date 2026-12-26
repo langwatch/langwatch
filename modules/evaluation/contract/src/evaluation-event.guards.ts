@@ -1,7 +1,7 @@
 import {
   EVALUATION_ATTEMPT_FAILED_EVENT_TYPE,
   EVALUATION_COMPLETED_EVENT_TYPE,
-  EVALUATION_DAILY_CAP_SKIP_REASON,
+  EVALUATION_SPEND_SKIP_REASONS,
   EVALUATION_REPORTED_EVENT_TYPE,
   EVALUATION_SCHEDULED_EVENT_TYPE,
   EVALUATION_STARTED_EVENT_TYPE,
@@ -14,6 +14,10 @@ import type {
   EvaluationScheduledEvent,
   EvaluationStartedEvent,
 } from "./evaluation.events.ts";
+import type { EvaluationOrigin } from "./evaluation.ts";
+
+/** A backfill judges history and an audit judges again what was judged: neither is news. */
+const UNREACTED_ORIGINS: ReadonlySet<string> = new Set<EvaluationOrigin>(["backfill", "audit"]);
 
 /**
  * Type guard for EvaluationScheduledEvent.
@@ -61,12 +65,29 @@ export function isEvaluationAttemptFailedEvent(
 }
 
 /**
- * A result written for history (origin `backfill`): it is stored and read like any result, due
- * at its trace's time, but nothing reacts to it, so no alert, automation, dependent run, bill or
- * usage signal follows.
+ * Whether nothing reacts to a result of this origin: no alert, automation, dependent run, topic,
+ * bill or usage signal follows it (specs/audit-results.feature).
  */
-export function isBackfillEvaluationReport(event: { type: string; data?: unknown }): boolean {
-  return reportedDataHas({ event, key: "origin", value: "backfill" });
+export function isUnreactedEvaluationOrigin(origin: string | null | undefined): boolean {
+  return typeof origin === "string" && UNREACTED_ORIGINS.has(origin);
+}
+
+/** A reported result nothing reacts to. */
+export function isUnreactedEvaluationReport(event: { type: string; data?: unknown }): boolean {
+  return [...UNREACTED_ORIGINS].some((value) => reportedDataHas({ event, key: "origin", value }));
+}
+
+/**
+ * Whether the result judges again what an online evaluation judged. A backfill is stored as the
+ * trace's first result; an audit is stored nowhere results are read (ADR-245).
+ */
+export function isAuditEvaluationOrigin(origin: string | null | undefined): boolean {
+  return origin === ("audit" satisfies EvaluationOrigin);
+}
+
+/** A reported audit result, which every projection of results leaves out. */
+export function isAuditEvaluationReport(event: { type: string; data?: unknown }): boolean {
+  return reportedDataHas({ event, key: "origin", value: "audit" satisfies EvaluationOrigin });
 }
 
 /**
@@ -78,16 +99,16 @@ export function isSystemCreatedEvaluationReport(event: { type: string; data?: un
 }
 
 /**
- * A skip written because the monitor reached its daily cap (ADR-241): nothing was judged, so it
- * is not billed. Read from the reason every capped skip has carried, so earlier ones match too.
+ * A skip written because the monitor's daily cap or a budget over it is spent (ADR-275): nothing
+ * was judged, so it is not billed. Read from the reason every such skip has carried.
  */
-export function isDailyCapSkippedEvaluationReport(event: {
+export function isSpendLimitSkippedEvaluationReport(event: {
   type: string;
   data?: unknown;
 }): boolean {
   return (
     reportedDataHas({ event, key: "status", value: "skipped" }) &&
-    reportedDataHas({ event, key: "reason", value: EVALUATION_DAILY_CAP_SKIP_REASON })
+    EVALUATION_SPEND_SKIP_REASONS.some((value) => reportedDataHas({ event, key: "reason", value }))
   );
 }
 

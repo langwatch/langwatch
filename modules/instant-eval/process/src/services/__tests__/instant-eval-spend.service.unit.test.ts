@@ -91,6 +91,23 @@ describe("InstantEvalSpendService", () => {
     expect(requestIds).toEqual(["instanteval_run-1", "instanteval_run-1"]);
   });
 
+  /** @scenario "Spend that could not be written is kept and written later" */
+  it("gives a hosted batch written twice the same request id", async () => {
+    const requestIds: string[] = [];
+    const service = InstantEvalSpendService.create({
+      peers: peers({
+        recordPricedSpend: async (input) => {
+          requestIds.push(input.requestId);
+        },
+      }),
+    });
+
+    await service.recordSpend({ ...RECORD, batchId: "batch-1" });
+    await service.recordSpend({ ...RECORD, batchId: "batch-1" });
+
+    expect(requestIds).toEqual(["instantevalquery_batch-1", "instantevalquery_batch-1"]);
+  });
+
   it("records nothing for a project with no organization, since the spine would refuse it", async () => {
     const recordPricedSpend = vi.fn(async () => undefined);
     const service = InstantEvalSpendService.create({

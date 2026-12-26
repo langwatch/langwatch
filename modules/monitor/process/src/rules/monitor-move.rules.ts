@@ -5,6 +5,7 @@
  */
 import { isDeepStrictEqual } from "node:util";
 
+import type { Evaluator } from "@langwatch/evaluator-contract";
 import {
   MONITOR_MATCH_PLAN_VERSION,
   movedQueryOf,
@@ -16,7 +17,9 @@ import {
   type MonitorEndRule,
   type MonitorLevelInput,
   type MonitorMatchPlan,
+  type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
+import { fromDate, type Instant } from "@langwatch/time";
 
 type MovedQueryFields = Pick<Monitor, "level" | "executionMode" | "preconditions"> &
   Partial<Pick<Monitor, "query" | "dailyCapUsd" | "endRule" | "schedule" | "threadIdleTimeout">>;
@@ -92,6 +95,14 @@ export function storedPreconditionsOf<P extends Monitor["preconditions"]>(input:
   }) as P;
 }
 
+/** The row a write holds to: its query, which the upgrade's move sets, and its revision. */
+export function monitorReadOf(monitor: Pick<Monitor, "query" | "updatedAt">): {
+  query: string | null;
+  revision: Instant;
+} {
+  return { query: monitor.query ?? null, revision: fromDate(monitor.updatedAt) };
+}
+
 /** Whether a write leaves a setting the query-only mark is derived from as the row holds it. */
 export function keepsMarkedSettings({
   input,
@@ -145,4 +156,23 @@ export function isMovedPlan(input: {
     plan.end.quietMinutes === endRule.quietMinutes &&
     plan.end.conditions.length === 0
   );
+}
+
+/** By evaluator id, the parameters of the monitors that run it, for its engine move. */
+export function monitorParametersOf(
+  monitors: readonly MonitorWithEvaluator[],
+): Record<string, unknown[]> {
+  const parameters: Record<string, unknown[]> = {};
+  for (const monitor of monitors) {
+    if (monitor.evaluatorId) (parameters[monitor.evaluatorId] ??= []).push(monitor.parameters);
+  }
+  return parameters;
+}
+
+/** The evaluator type a version's config names, else the check type the monitor has. */
+export function evaluatorTypeOr(input: { version: Evaluator; fallback: string }): string {
+  const { config } = input.version;
+  if (config === null || typeof config !== "object" || Array.isArray(config)) return input.fallback;
+  const type = (config as Record<string, unknown>)["evaluatorType"];
+  return typeof type === "string" && type.length > 0 ? type : input.fallback;
 }

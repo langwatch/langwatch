@@ -128,7 +128,7 @@ function processOverModel({
   return { span, sentOf, sentAt, sentTimesOf, peak, slots };
 }
 
-const shed = { kind: "failed", reason: "busy", retried: false, shed: "backlog" };
+const shed = { kind: "failed", reason: "busy", retried: false, shed: "backlog", unsent: true };
 
 beforeEach(() => {
   vi.useFakeTimers();

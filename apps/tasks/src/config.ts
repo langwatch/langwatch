@@ -12,6 +12,8 @@ import type { SecretsChain } from "@langwatch/secrets";
 import type { UpgradePostgres } from "@langwatch/upgrade";
 import { z } from "zod";
 
+import type { LeasedRun } from "./migration-lock.ts";
+
 /** The migration runner's own controls. Connection strings are not among them. */
 export const tasksConfig = Config.define((c) => ({
   isSaaS: c.env("IS_SAAS", environmentOneOrTrueSchema),
@@ -57,7 +59,7 @@ export interface TasksDatabase {
   /** The same database as plain SQL, for the runner-owned upgrade ledger (packages/upgrade). */
   readonly sql: UpgradePostgres;
   /** Runs the sequence under the upgrade lease, so it never overlaps an upgrade. */
-  hold(run: () => Promise<void>): Promise<void>;
+  hold(run: LeasedRun): Promise<void>;
   close(): Promise<void>;
 }
 

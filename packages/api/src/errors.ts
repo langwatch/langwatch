@@ -708,12 +708,26 @@ function isFromTargetCatchingUp(error: unknown): boolean {
 }
 
 /**
- * The one mapping of a store failure every boundary answers: busy pool, schema behind. Schema
- * behind is `upgrade_in_progress` before the gate admits, or from a private ClickHouse target still
- * catching up; otherwise the ledger and the schema disagree, a 500 naming the table (STUCK-STATES).
+ * A Postgres data exception (SQLSTATE class 22: a NUL byte, a bad JSON escape, an out-of-range
+ * value) surfaces through Prisma as one code with the SQLSTATE in its message. The caller sent
+ * a value the store cannot hold, so it is theirs to fix.
+ */
+const DATA_EXCEPTION = /Database error\. Code: `22[0-9A-Z]{3}`/;
+
+function isDataException(error: unknown): boolean {
+  return error instanceof Error && DATA_EXCEPTION.test(error.message);
+}
+
+/**
+ * The one mapping of a store failure every boundary answers: busy, unstorable value, schema behind.
+ * The last is `upgrade_in_progress` before the gate admits, or from a private ClickHouse target
+ * still catching up; otherwise ledger and schema disagree, a 500 naming the table (STUCK-STATES).
  */
 export function promoteStoreFailure<T>(raised: T): T | Error {
   if (isDatabaseBusy(raised)) return new DatabaseBusyError();
+  if (isDataException(raised)) {
+    return new ValidationError("The request holds a value that cannot be stored");
+  }
   if (!isSchemaBehind(raised)) return raised;
   if (!ledgerCurrent || isFromTargetCatchingUp(raised)) return new UpgradeInProgressError();
   const detail = raised instanceof Error ? raised.message : String(raised);
@@ -1020,4 +1034,9 @@ export class LiveStreamCrossSiteBlockedError extends HandledError {
 
     this.name = "LiveStreamCrossSiteBlockedError";
   }
+}
+
+/** A caller the door turned away, as opposed to a door that could not answer. */
+export function isHandledRefusal(failure: unknown): failure is HandledError {
+  return failure instanceof HandledError && (failure.httpStatus ?? 500) < 500;
 }

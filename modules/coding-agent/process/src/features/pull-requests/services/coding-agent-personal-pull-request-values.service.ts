@@ -21,6 +21,8 @@ type CodingAgentPersonalSession = {
   costUsd: number;
   isCostKnown: boolean;
   models: string[];
+  /** False in the group of a repository only a subagent or an earlier move declared. */
+  isOwnRepository: boolean;
 };
 
 export type CodingAgentPersonalRepositoryGroup = {
@@ -50,46 +52,83 @@ export class CodingAgentPersonalPullRequestValuesService {
     configuredGithubHost: string;
   }): CodingAgentPersonalRepositoryGroup[] {
     const groups = new Map<string, CodingAgentPersonalRepositoryGroup>();
+    const keyOf = (repository: { repositoryHost: string; repositoryFullName: string }) =>
+      `${repository.repositoryHost} ${repository.repositoryFullName}`;
     for (const session of input.sessions) {
-      if (!session.repositoryOwner || !session.repositoryName || !session.gitBranch) {
-        continue;
-      }
-
-      const repositoryHost = normalizeGithubHost(
-        session.repositoryHost,
-        input.configuredGithubHost,
-      );
-      const repositoryFullName =
-        `${session.repositoryOwner}/${session.repositoryName}`.toLowerCase();
-      const key = `${repositoryHost} ${repositoryFullName}`;
-      const group = groups.get(key) ?? {
-        repositoryHost,
-        repositoryFullName,
-        sessions: [],
+      const own = {
+        repositoryHost: normalizeGithubHost(session.repositoryHost, input.configuredGithubHost),
+        repositoryFullName: `${session.repositoryOwner}/${session.repositoryName}`.toLowerCase(),
       };
-      group.sessions.push({
-        sessionId: session.sessionId,
-        startedAtMs: session.startedAtMs,
-        lastEventOccurredAtMs: session.lastEventOccurredAt,
-        agent: session.agent,
-        headBranch: session.gitBranch,
-        headBranches: this.dependencies.assignments.branchesOf(session),
-        inputTokens: session.inputTokens,
-        outputTokens: session.outputTokens,
-        cacheReadTokens: session.cacheReadTokens,
-        cacheCreationTokens: session.cacheCreationTokens,
-        costUsd: session.costUsd,
-        isCostKnown: !isCostUnknown(
-          session.models.map((model) => ({
-            priced: this.dependencies.usage.isPricedAs({ agent: session.agent, model }),
-          })),
-        ),
-        models: session.models,
-      });
-      groups.set(key, group);
+      const isOwnUsable = Boolean(
+        session.repositoryOwner && session.repositoryName && session.gitBranch,
+      );
+      // Each branch in the repository it was declared in, as the Sessions list reads it.
+      const branchesByRepository = new Map<
+        string,
+        { repositoryHost: string; repositoryFullName: string; branches: string[] }
+      >();
+      for (const pair of this.dependencies.assignments.branchRepositoriesOf(session)) {
+        const repository = {
+          repositoryHost: normalizeGithubHost(pair.repositoryHost, input.configuredGithubHost),
+          repositoryFullName: `${pair.repositoryOwner}/${pair.repositoryName}`.toLowerCase(),
+        };
+        const entry = branchesByRepository.get(keyOf(repository)) ?? {
+          ...repository,
+          branches: [],
+        };
+        entry.branches.push(pair.branch);
+        branchesByRepository.set(keyOf(repository), entry);
+      }
+      if (isOwnUsable && !branchesByRepository.has(keyOf(own))) {
+        branchesByRepository.set(keyOf(own), { ...own, branches: [] });
+      }
+      for (const [key, repository] of branchesByRepository) {
+        const isOwnRepository = isOwnUsable && key === keyOf(own);
+        if (!isOwnRepository && repository.branches.length === 0) continue;
+        const group = groups.get(key) ?? {
+          repositoryHost: repository.repositoryHost,
+          repositoryFullName: repository.repositoryFullName,
+          sessions: [],
+        };
+        group.sessions.push(
+          this.groupSession({ session, isOwnRepository, headBranches: repository.branches }),
+        );
+        groups.set(key, group);
+      }
     }
 
     return [...groups.values()];
+  }
+
+  private groupSession({
+    session,
+    isOwnRepository,
+    headBranches,
+  }: {
+    session: CodingAgentSession;
+    isOwnRepository: boolean;
+    headBranches: string[];
+  }): CodingAgentPersonalSession {
+    return {
+      sessionId: session.sessionId,
+      startedAtMs: session.startedAtMs,
+      lastEventOccurredAtMs: session.lastEventOccurredAt,
+      agent: session.agent,
+      headBranch: session.gitBranch,
+      headBranches,
+      isOwnRepository,
+      inputTokens: session.inputTokens,
+      outputTokens: session.outputTokens,
+      cacheReadTokens: session.cacheReadTokens,
+      cacheCreationTokens: session.cacheCreationTokens,
+      costUsd: session.costUsd,
+      isCostKnown: !isCostUnknown(
+        session.models.map((model) => ({
+          priced: this.dependencies.usage.isPricedAs({ agent: session.agent, model }),
+        })),
+      ),
+      models: session.models,
+    };
   }
 
   unlinkedRows(input: {

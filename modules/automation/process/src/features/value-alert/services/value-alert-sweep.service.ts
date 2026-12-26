@@ -39,7 +39,7 @@ export class ValueAlertSweepService {
         candidates.push(...(await this.dueInProject({ projectId, now })));
       } catch (error) {
         this.deps.logger.error(
-          { projectId, error: error instanceof Error ? error.message : String(error) },
+          { projectId, error },
           "value alert sweep: project failed, continuing with the other projects",
         );
       }

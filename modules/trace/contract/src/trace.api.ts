@@ -113,6 +113,12 @@ import type {
   ModelUsageStatsRow,
   ModelSpanSampleRow,
 } from "./features/span/trace-span-read-model.ts";
+import type {
+  TraceCandidate,
+  TraceCandidatePageInput,
+  TraceCandidateRange,
+  TraceCandidateSampleInput,
+} from "./trace-candidates.contract.ts";
 import type { Trace, Span, ElasticSearchEvent } from "./trace-format.schemas.ts";
 import type {
   TraceFullReadInput,
@@ -123,6 +129,9 @@ import type { TraceDateField } from "./trace-legacy-read.types.ts";
 import type { CheckPreconditions } from "./trace-precondition.schemas.ts";
 import type {
   AgentCallGraph,
+  LateArrival,
+  LateArrivalsInput,
+  LateTraceCountInput,
   TraceCost,
   TraceHeadline,
   TraceHeadlinesInput,
@@ -145,7 +154,12 @@ import type {
   TraceHeader,
   TraceResourceInfoDto,
 } from "./trace-view.contract.ts";
-import type { Protections, TraceWithholding } from "./trace-viewer-protections.contract.ts";
+import type {
+  Protections,
+  TraceOutgoingContent,
+  TraceOutgoingMarker,
+  TraceWithholding,
+} from "./trace-viewer-protections.contract.ts";
 import type { TracePageSizeBound } from "./trace.errors.ts";
 import type {
   SpanTreeDeltaInput,
@@ -162,7 +176,13 @@ import type {
   TracesSessionsPage,
 } from "./trace.responses.ts";
 import type { NormalizedSpan, OwnedSpan } from "./trace.spans.ts";
-import type { SpanTreeNode, SpanTreePage, TraceRemovalApi, TraceRemovalReadsApi } from "./trace.ts";
+import type {
+  SpanTreeNode,
+  SpanTreePage,
+  TraceErasureRepeatApi,
+  TraceRemovalApi,
+  TraceRemovalReadsApi,
+} from "./trace.ts";
 import type { TraceSessionGroupsInput } from "./traces.trpc.ts";
 
 /** A reviewer correction target owned by Trace, shared structurally with Annotation. */
@@ -223,7 +243,8 @@ export type TraceDrawerReadInput = {
   viewerUserId: string;
 };
 
-export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemovalReadsApi {
+export interface TraceApi
+  extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemovalReadsApi, TraceErasureRepeatApi {
   extractInlineMediaFromEvent(input: {
     event: unknown;
     projectId: string;
@@ -559,6 +580,16 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
    * reading its own run's trace (ADR-229). Content restricted to no one stays hidden.
    */
   resolveAdminProtections(input: { projectId: string }): Promise<Protections>;
+  /**
+   * Trace text for a message whose reader is unknown (an alert, a scheduled report): what the
+   * project's privacy rules hide from an anonymous viewer reads as `marker`, the rest unchanged.
+   * A limit on any content category hides input, output, custom metadata and event details whole.
+   */
+  hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
+    projectId: string;
+    contents: readonly Content[];
+    marker: TraceOutgoingMarker;
+  }): Promise<Content[]>;
   /** Adds and removes platform labels on one trace for one source; idempotent. */
   setTraceLabels(input: SetTraceLabelsInput): Promise<void>;
   /** The platform labels one trace holds now, with who wrote each. */
@@ -567,6 +598,23 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     projectId: string;
     traceIds: readonly string[];
   }): Promise<string[]>;
+  /** One page of the project's stored traces in the range, newest first. */
+  listTraceCandidates(input: TraceCandidatePageInput): Promise<TraceCandidate[]>;
+  /** The range's distinct stored traces. */
+  countTraceCandidates(input: TraceCandidateRange): Promise<number>;
+  /** A spread of the range's stored traces by the hash of their ids, for an estimate. */
+  findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
+  /**
+   * Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after
+   * they started, counted from each moment of `since` (epoch ms), in the order asked.
+   */
+  countLateTraces(input: LateTraceCountInput): Promise<number[]>;
+  /**
+   * Traces stored after a window holding their start was read, once per such window. Only those
+   * that arrived within {@link LATE_TRACE_LIMIT_MS} of their start. A summary rebuilt after the
+   * read is none when its trace arrived over a day before it.
+   */
+  findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]>;
   /** Each named trace's latest summary cost inside `occurredAt` (epoch ms); unknown ids absent. */
   findTraceCosts(input: {
     projectId: string;
@@ -969,6 +1017,7 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     authorization: Authorization;
     timeRange: { from: number; to: number; live?: boolean };
   }): Promise<DiscoverResult>;
+  /** With `protections`, a facet the viewer may not list answers no values. */
   readFacetValues(params: {
     authorization: Authorization;
     timeRange: { from: number; to: number };
@@ -976,11 +1025,13 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     prefix?: string;
     limit: number;
     offset: number;
+    protections?: Protections;
   }): Promise<FacetValuesResult>;
   /** A sentence to a trace query, on the project's `traces.ai_search` model. */
   aiQuery(input: {
     projectId: string;
     authorization: Authorization;
+    protections: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiQueryResult>;
@@ -988,12 +1039,13 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   aiAction(input: {
     projectId: string;
     authorization: Authorization;
+    protections: Protections;
     prompt: string;
     timeRange: { from: number; to: number };
   }): Promise<AiActionResult>;
   /** Enter on a sentence: a filter, a judgement, a phrase or the assistant. */
   routeSearch(
-    input: RouteSearchInput & { authorization: Authorization },
+    input: RouteSearchInput & { authorization: Authorization; protections: Protections },
   ): Promise<RouteSearchResult>;
   /** The proof narrowed to the member holding the trace; an unreadable member is not found. */
   authorizationForTrace(input: {

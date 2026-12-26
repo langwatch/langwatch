@@ -1,16 +1,21 @@
 import { moduleApi } from "@langwatch/module";
 
+import type { MonitorQueryDefaults } from "./monitor-default-query.ts";
 import type { MonitorMoveInput, MonitorMoveReport } from "./monitor-move.ts";
 import type {
   MonitorBatchSchedule,
   MonitorDescribeQueryInput,
+  MonitorLevelInput,
   MonitorQueryDescription,
+  MonitorQueryRewrite,
+  MonitorRewriteQueryInput,
   MonitorStoredQuerySetting,
 } from "./monitor-query.ts";
 import type {
   MonitorAppliedTemplates,
   MonitorApplyTemplatesInput,
   MonitorTemplateSpanNames,
+  MonitorTemplatesPreview,
 } from "./monitor-template.ts";
 import type {
   EnabledGuardrailMonitor,
@@ -22,6 +27,8 @@ import type {
   MonitorIdInput,
   MonitorNameAvailabilityInput,
   MonitorPatchInput,
+  MonitorPreviewEnableInput,
+  MonitorSpendingPreview,
   MonitorReplicationInput,
   MonitorRunnableCheckInput,
   MonitorSummary,
@@ -29,6 +36,13 @@ import type {
   MonitorUpdateInput,
   MonitorWithEvaluator,
 } from "./monitor.ts";
+
+/** How many monitors of one project name one model in their own settings. */
+export type MonitorModelCount = Readonly<{
+  model: string;
+  projectId: string;
+  monitors: number;
+}>;
 
 /**
  * What the install-wide usage report counts here (ADR-156, section 10): how
@@ -61,8 +75,21 @@ export interface MonitorApi {
   getForReaders(input: MonitorIdInput): Promise<MonitorWithEvaluator>;
   /** Stored query settings this release cannot read, which {@link list} shows as unset. */
   findUnreadableQuerySettings(input: MonitorIdInput): Promise<MonitorStoredQuerySetting[]>;
+  /**
+   * A draft query changed as asked in plain words, on the project's own model. A query the check
+   * refuses is answered as its issues, never as a query.
+   * @throws AiCallFailedError, ModelNotConfiguredError when the project's model cannot answer.
+   */
+  rewriteQuery(input: MonitorRewriteQueryInput): Promise<MonitorQueryRewrite>;
   /** A draft query's match plan, or the issues that keep it from being saved (ADR-235). */
   describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription>;
+  /** The query and end rule a new online evaluation starts with, and whether it can carry them. */
+  getQueryDefaults(input: {
+    projectId: string;
+    level: MonitorLevelInput;
+    /** Also answers what this evaluator reads; throws `EvaluatorNotFoundError` when none has it. */
+    evaluatorId?: string | undefined;
+  }): Promise<MonitorQueryDefaults>;
   /**
    * Turns evaluator templates on, an evaluator and an online evaluation each, after checking
    * every one can be made (ADR-265).
@@ -70,6 +97,8 @@ export interface MonitorApi {
    * @throws MonitorTemplateNeedsSpanError when a template naming a span is sent without one.
    */
   applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates>;
+  /** What {@link applyTemplates} would turn on, after the same checks and the same refusals. */
+  previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview>;
   /** The tool span names the project sent in the last 7 days, most sent first. */
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames>;
   /** One monitor, or `undefined` when the project has none. */
@@ -85,9 +114,17 @@ export interface MonitorApi {
   /** Refuses by name when this check cannot run; answers nothing when it can. */
   assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void>;
   create(input: MonitorCreateInput): Promise<Monitor>;
+  /** What {@link create} would switch on, after the same checks and the same refusals. */
+  previewCreate(input: MonitorCreateInput): Promise<MonitorSpendingPreview>;
   update(input: MonitorUpdateInput): Promise<Monitor>;
-  /** Applies a partial change, keeping every field the caller did not mention. */
+  /**
+   * Applies a partial change, keeping every field the caller did not mention. A query sent with
+   * a `revision` resumes a monitor that paused itself, as saving its settings does.
+   * @throws MonitorChangedError when `revision` is sent and the monitor was written since.
+   */
   patch(input: MonitorPatchInput): Promise<Monitor>;
+  /** What enabling would switch on; changes sent with it are refused as {@link patch} does. */
+  previewEnable(input: MonitorPreviewEnableInput): Promise<MonitorSpendingPreview>;
   upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor>;
   toggle(input: MonitorToggleInput): Promise<{ success: true }>;
   delete(input: MonitorIdInput): Promise<{ success: true }>;
@@ -117,6 +154,8 @@ export interface MonitorApi {
    * only, no route. A dry run writes nothing and reports what it would do.
    */
   moveToQueries(input: MonitorMoveInput): Promise<MonitorMoveReport>;
+  /** Monitors with no saved evaluator whose own settings name a model, in every project. */
+  countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
 }
 
 export const MonitorApi = moduleApi<MonitorApi>()("monitor");

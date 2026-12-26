@@ -271,7 +271,7 @@ export function createProjectMetadataHandler(
       logger.error(
         {
           tenantId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to update project metadata — non-fatal",
       );

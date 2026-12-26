@@ -18,6 +18,7 @@ import {
 } from "../../../model/directory-tabs.ts";
 import { useOrganizationHost, type OrganizationHostApi } from "../../../model/organization-host.ts";
 import { PermissionAlert } from "../../elements/permission-alert.tsx";
+import { OverseerAccessCard } from "../overseer-access-card.tsx";
 import { SeatRequestsCard } from "../seat-requests-card.tsx";
 import DepartmentsScreen from "./departments.screen.tsx";
 import GroupsScreen from "./groups.screen.tsx";
@@ -112,6 +113,7 @@ function DirectoryTabs({
       <VStack paddingTop={3} gap={3} align="stretch">
         <SeatRequestsCard />
         <MembersScreen />
+        <OverseerAccessCard />
       </VStack>
     ),
   };

@@ -5,7 +5,11 @@
  * @see modules/evaluation/specs/online-evaluation-conversation-level.feature
  */
 import type { EvaluationRunData } from "@langwatch/evaluation-contract";
-import { deriveMonitorMatchPlan, type MonitorEndRule } from "@langwatch/monitor-contract";
+import {
+  deriveMonitorMatchPlan,
+  QUERY_ONLY_PRECONDITION,
+  type MonitorEndRule,
+} from "@langwatch/monitor-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
@@ -218,6 +222,40 @@ describe("a conversation-level online evaluation", () => {
       expect(first.deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
       expect(await queued(harness)).toEqual([]);
       expect(refused.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A quiet end the full queue refuses is judged by its thread command" */
+    it("leaves the end of a query-only evaluation unclaimed, so a later end is judged", async () => {
+      const monitor = conversationMonitor({
+        endRule: QUIET_ONLY,
+        preconditions: [QUERY_ONLY_PRECONDITION],
+      });
+
+      const refused = await prepare({
+        monitor,
+        harness,
+        attempt: 1,
+        overrides: {
+          evaluationId: "evaluation-thread",
+          threadId: CONVERSATION,
+          threadIdleTimeout: QUIET_SECONDS,
+        },
+      });
+      const matched = await prepare({
+        monitor,
+        harness,
+        attempt: 1,
+        overrides: {
+          evaluationId: "evaluation-quiet",
+          threadId: CONVERSATION,
+          threadIdleTimeout: QUIET_SECONDS,
+          conversation: ENDED,
+          microbatch: MATCHED,
+        },
+      });
+
+      expect(refused.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+      expect(matched.deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
     });
 
     /** @scenario "A quiet end the full queue refuses is judged by its thread command" */

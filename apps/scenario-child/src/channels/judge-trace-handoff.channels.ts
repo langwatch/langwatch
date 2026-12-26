@@ -18,6 +18,9 @@ export interface JudgeTraceIpcProcess {
   off(event: "message", listener: (message: unknown) => void): unknown;
 }
 
+/** A refused pin; `cause` is the error of a message that could not be sent. */
+export type JudgeTracePinAnswer = JudgeTracePinOutcome & { cause?: unknown };
+
 /** A healthy worker answers in milliseconds; the judge's own fetch deadline is longer. */
 const JUDGE_TRACE_IPC_TIMEOUT_MS = 30_000;
 
@@ -38,14 +41,14 @@ export class JudgeTraceHandoffChannel {
   ) {}
 
   /** Asks the worker to pin the run's trace id; refused if the worker says no or never answers. */
-  async pin(traceId: string): Promise<JudgeTracePinOutcome> {
+  async pin(traceId: string): Promise<JudgeTracePinAnswer> {
     const requestId = generate("scenario").toString();
     const answered = await this.request({
       message: { type: JUDGE_TRACE_PIN_MESSAGE, requestId, traceId },
       isReply: (reply) => isJudgeTracePinAckMessage(reply) && reply.requestId === requestId,
       signal: undefined,
     });
-    if ("error" in answered) return { ok: false, error: answered.error };
+    if ("error" in answered) return { ok: false, ...answered };
     const ack = answered.reply;
     if (!isJudgeTracePinAckMessage(ack)) return { ok: false, error: "unexpected reply" };
     return ack.ok ? { ok: true } : { ok: false, error: ack.error };
@@ -76,7 +79,7 @@ export class JudgeTraceHandoffChannel {
     message: unknown;
     isReply: (reply: unknown) => boolean;
     signal: AbortSignal | undefined;
-  }): Promise<{ reply: unknown } | { error: string }> {
+  }): Promise<{ reply: unknown } | { error: string; cause?: unknown }> {
     const { proc, timeoutMs } = this;
     if (typeof proc.send !== "function") {
       return Promise.resolve({ error: "no IPC channel to the worker" });
@@ -104,7 +107,10 @@ export class JudgeTraceHandoffChannel {
       signal?.addEventListener("abort", onAbort, { once: true });
       proc.on("message", listener);
       proc.send?.(message, (error) => {
-        if (error) finish(() => resolve({ error: error.message }));
+        if (!error) return;
+        finish(() =>
+          resolve({ error: "the message could not be sent to the worker", cause: error }),
+        );
       });
     });
   }

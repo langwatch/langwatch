@@ -169,6 +169,7 @@ describe("the analytics memory tier", () => {
           projectId: "project-1",
           source: "trace",
           since: Temporal.Instant.fromEpochMilliseconds(0),
+          excludeConversationIds: ["conversation-1"],
         }),
       ).resolves.toEqual([]);
     });

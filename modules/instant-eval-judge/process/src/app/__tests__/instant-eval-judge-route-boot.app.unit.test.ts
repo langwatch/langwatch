@@ -118,6 +118,24 @@ describe("InstantEvalJudgeModule.create with a configured route table", () => {
     await expect(boot({})).resolves.toBeInstanceOf(InstantEvalJudgeModule);
   });
 
+  /** @scenario "A route table takes an LLM primary with an escalation and a threshold" */
+  it("starts on an LLM primary that escalates under a threshold, and refuses an LLM pair", async () => {
+    const withEntry = (entry: Record<string, unknown>) => {
+      const base = syntheticRouteTable();
+      return {
+        ...base,
+        routes: { ...base.routes, search: { ...base.routes.search, short: { instant: entry } } },
+      };
+    };
+    const entry = { primary: "llm-a", escalateTo: "llm-b", threshold: 0.6 };
+    const table = instantEvalJudgeRouteTableSchema.parse(withEntry(entry));
+    expect(table.routes.search.short?.instant).toMatchObject(entry);
+    await expect(boot({ table })).resolves.toBeInstanceOf(InstantEvalJudgeModule);
+    expect(logged.error).not.toHaveBeenCalled();
+    const pair = withEntry({ primary: "decision-a", pairWith: "llm-a" });
+    expect(instantEvalJudgeRouteTableSchema.validate(pair)).toBe(false);
+  });
+
   /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
   it("starts on a table set without its prices, switching the unpriced backends off", async () => {
     await expect(boot({ pricing: null })).resolves.toBeInstanceOf(InstantEvalJudgeModule);

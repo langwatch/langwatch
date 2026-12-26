@@ -136,6 +136,11 @@ const traceSummaryDataSchemaDefinition = z.object({
    * "v1-legacy" so a row written before the column keeps its id (#9575).
    */
   idLayout: z.enum(KSUID_LAYOUTS).optional(),
+  /**
+   * When the trace's first span reached LangWatch. Absent before a span folds, and on a summary
+   * an older release stored with spans.
+   */
+  firstSpanArrivedAt: z.number().optional(),
   occurredAt: z.number(),
   createdAt: z.number(),
   updatedAt: z.number(),

@@ -151,6 +151,16 @@ func DispatchMetaMiddleware() func(http.Handler) http.Handler {
 	}
 }
 
+// IdempotencyKeyMiddleware hands the call's Idempotency-Key to the app, so
+// the decision it depends on is made on the resolved model, once.
+func IdempotencyKeyMiddleware() func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			next.ServeHTTP(w, r.WithContext(app.WithIdempotencyKey(r.Context(), idempotencyKey(r))))
+		})
+	}
+}
+
 // BundleFromContext returns the resolved bundle from the request context.
 func BundleFromContext(ctx context.Context) *domain.Bundle {
 	if v, ok := ctx.Value(bundleCtxKey{}).(*domain.Bundle); ok {

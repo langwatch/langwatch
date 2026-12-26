@@ -49,7 +49,16 @@ const GROUP_RULES: readonly GroupRule[] = [
       "automation-limit",
     ],
   },
-  { heading: "Alerts", ids: ["upgrade-alert", "monitor-auto-paused", "trigger-digest"] },
+  {
+    heading: "Alerts",
+    ids: [
+      "upgrade-alert",
+      "monitor-auto-paused",
+      "automation-query-refused",
+      "monitor-query-refused",
+      "trigger-digest",
+    ],
+  },
 ];
 
 export const OTHER_HEADING = "Other";

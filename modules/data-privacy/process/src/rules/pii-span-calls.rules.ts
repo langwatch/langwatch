@@ -30,6 +30,19 @@ export function spanCallsOf<Sent extends { item: { text: string } }>(
   return calls;
 }
 
+/** The batch's analysis calls; `together` makes one, so a name found in one span hides in all. */
+export function analysisCallsOf<Sent extends { item: { text: string } }>({
+  spans,
+  together,
+}: {
+  spans: readonly (readonly Sent[])[];
+  together: boolean;
+}): Sent[][] {
+  if (!together) return spanCallsOf(spans);
+  const all = spans.flat();
+  return all.length === 0 ? [] : [all];
+}
+
 /**
  * What one answered call is priced as: the whole batch under its record key, or, when the call
  * held several records' texts, each record's texts alone under its own key, so a record is priced

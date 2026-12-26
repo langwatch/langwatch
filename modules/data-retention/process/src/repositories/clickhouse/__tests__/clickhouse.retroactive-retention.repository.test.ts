@@ -154,7 +154,7 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
       scenarios.commands.find((command) => command.sql.includes("ALTER TABLE event_log")),
     );
     expect(scenariosEventLog.sql).toContain(
-      "AggregateType IN ('simulation_run', 'simulation_set', 'suite_run')",
+      "AggregateType IN ('scenario_trace_erasure', 'simulation_run', 'simulation_set', 'suite_run')",
     );
     expect(scenariosEventLog.sql).toContain("langwatch:event-log-retention-category:scenarios");
 

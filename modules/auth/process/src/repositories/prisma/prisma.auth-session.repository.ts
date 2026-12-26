@@ -168,8 +168,15 @@ export class PrismaAuthSessionRepository
     return sessions.map(({ sessionToken }) => sessionToken);
   }
 
-  async deleteAllForUser({ userId }: { userId: string }): Promise<number> {
-    const deleted = await this.prisma.session.deleteMany({ where: { userId } });
+  async deleteAllForUser({
+    userId,
+    createdUntil,
+  }: {
+    userId: string;
+    createdUntil?: Instant | undefined;
+  }): Promise<number> {
+    const created = createdUntil ? { createdAt: { lte: toDate(createdUntil) } } : {};
+    const deleted = await this.prisma.session.deleteMany({ where: { userId, ...created } });
 
     return deleted.count;
   }

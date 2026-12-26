@@ -14,6 +14,7 @@ export abstract class GroupRepository {
     organizationId: string;
     userId: string;
   }): Promise<OrganizationGroupWithMemberCount[]>;
+  abstract findIdsForMember(input: { organizationId: string; userId: string }): Promise<string[]>;
   abstract findMembers(input: {
     groupId: string;
     organizationId: string;

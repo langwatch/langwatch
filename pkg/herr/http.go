@@ -75,8 +75,14 @@ type ErrorRecorder interface {
 // tips, docs_url, fault.
 // Not exposed: stack traces, non-herr reasons (replaced with "unknown").
 func WriteHTTP(w http.ResponseWriter, err error) {
+	WriteHTTPRecorded(w, err, err)
+}
+
+// WriteHTTPRecorded is WriteHTTP for an error whose text can quote the request:
+// the caller is answered from err, and the request log records recorded.
+func WriteHTTPRecorded(w http.ResponseWriter, err, recorded error) {
 	if rec := findErrorRecorder(w); rec != nil {
-		rec.RecordError(err)
+		rec.RecordError(recorded)
 	}
 
 	var e E

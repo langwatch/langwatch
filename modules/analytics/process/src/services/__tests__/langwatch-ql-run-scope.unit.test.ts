@@ -7,6 +7,7 @@ import { LWQL_PROJECTS_SEND_ALL_OR_LIST } from "@langwatch/analytics-contract";
 import { describe, expect, it } from "vitest";
 
 import { analyticsProof } from "../../repositories/__tests__/analytics-proof.fixture.ts";
+import { LangWatchQLBoundsService } from "../langwatch-ql-bounds.service.ts";
 import { LangWatchQLRunScopeService } from "../langwatch-ql-run-scope.service.ts";
 
 const service = LangWatchQLRunScopeService.create({
@@ -122,6 +123,53 @@ describe("resolve", () => {
     });
 
     expect(asked).toEqual([{ userId: "u", projectIds: ["A", "B"], anchorProjectId: "A" }]);
+  });
+
+  /** @scenario "The check takes nothing from the limit Langy and members share" */
+  it("counts a budgeted run in no project's members' window, the projects it names included", async () => {
+    const counted: string[] = [];
+    const budgeted = LangWatchQLRunScopeService.create({
+      queryScope: {
+        resolveMemberProjects: ({ projectIds }) =>
+          Promise.resolve({
+            projects: projectIds.map((id) => ({ id, lwqlKey: `key_${id}` })),
+            protections: {} as never,
+          }),
+      },
+      aggregateScope: { getMemberScope: () => Promise.reject(new Error("not asked")) },
+      readable: {
+        allIdsFor: () => Promise.reject(new Error("not asked")),
+        isAggregate: () => Promise.resolve(false),
+      },
+      bounds: LangWatchQLBoundsService.create({
+        entitlement: { requestBound: () => Promise.resolve(30) },
+        projects: { getOrganizationId: () => Promise.resolve("org") },
+        rateLimits: {
+          check: (key) => {
+            counted.push(key);
+            return Promise.resolve({ allowed: true });
+          },
+        },
+      }),
+    });
+    const run = (named: readonly string[] | undefined) =>
+      budgeted.resolve({
+        authorization: undefined,
+        project: { id: "A", lwqlKey: "ka" },
+        selection: { named, all: false },
+        userId: "u",
+        rateBudget: "insight_board_check",
+      });
+
+    await run(undefined);
+    await run(["A", "B"]);
+
+    expect(counted).toEqual([
+      "lwql-insight-board-check:A",
+      "lwql-insight-board-check:A",
+      "lwql-insight-board-check:A",
+      "lwql-insight-board-check:B",
+    ]);
   });
 });
 

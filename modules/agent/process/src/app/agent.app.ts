@@ -55,6 +55,7 @@ import {
   type AgentPage,
   type AgentOverview,
   type AgentCaller,
+  type AgentRequestKey,
   type AgentLabel,
   type AgentVersions,
   type AgentVersionSelector,
@@ -63,7 +64,7 @@ import {
 } from "@langwatch/agent-contract";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { type AuthzPermission } from "@langwatch/authorization";
-import { AuthzApi } from "@langwatch/authz-contract";
+import { AuthzApi, deriveKeyPrincipal } from "@langwatch/authz-contract";
 import type { EventingCommands } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
@@ -243,6 +244,20 @@ export class AgentModule implements AgentApi {
   ): Promise<AgentOverviewPage> {
     const page = await this.#agents.list(input);
     return { ...page, data: await this.#enrich(page.data, input) };
+  }
+
+  authorizeContentWrite({
+    projectId,
+    key,
+  }: {
+    projectId: string;
+    key: AgentRequestKey;
+  }): Promise<void> {
+    return this.#permissions.authorizeContentPermission({
+      principal: deriveKeyPrincipal(key),
+      projectId,
+      permission: "project:view",
+    });
   }
 
   async create(input: CreateAgentCommand & { caller?: AgentCaller }): Promise<AgentWithFields> {
@@ -578,6 +593,7 @@ export class AgentModule implements AgentApi {
       output: outcome.output,
       ...(outcome.session !== void 0 ? { session: outcome.session } : {}),
       ...(outcome.state != null ? { state: outcome.state } : {}),
+      ...(outcome.changes ? { changes: outcome.changes } : {}),
       instance: { hostname: outcome.instance.hostname, label: outcome.instance.label },
       durationMs: outcome.durationMs,
     };

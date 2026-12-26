@@ -518,7 +518,13 @@ export class EventingClickHouseEventRepository implements EventRepository {
           AND AggregateType = {aggregateType:String}
           ${occurredAtFilter}
           ${receivedAtFilter}
-          AND JSONExtractString(EventPayload, ${pathArgs}) IN ({traceIds:Array(String)})
+          AND (
+            JSONExtractString(EventPayload, ${pathArgs}) IN ({traceIds:Array(String)})
+            OR hasAny(
+              JSONExtract(EventPayload, ${pathArgs}, 'Array(String)'),
+              {traceIds:Array(String)}
+            )
+          )
         ORDER BY AggregateId ASC
       `,
       query_params: {

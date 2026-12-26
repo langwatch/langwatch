@@ -33,6 +33,9 @@ type ScanInput struct {
 	Bundle    *domain.Bundle
 	Direction Direction
 	Texts     []string
+	// RequestTexts is the text of the request a reply answers, set only when
+	// one of the key's response guardrails reads the request.
+	RequestTexts []string
 }
 
 // Scanner checks the text parts of A2A messages. A block verdict stops the hop.
@@ -83,15 +86,21 @@ func (s GuardrailScanner) Scan(ctx context.Context, in ScanInput) (domain.Guardr
 	text := strings.Join(texts, "\n")
 	switch dir {
 	case DirectionRequest:
-		body, _ := json.Marshal(map[string]any{"messages": []map[string]string{{"role": "user", "content": text}}})
-		return s.Evaluator.EvaluatePre(ctx, bundle, &domain.Request{Body: body})
+		return s.Evaluator.EvaluatePre(ctx, bundle, userMessage(text))
 	case DirectionResponse:
 		body, _ := json.Marshal(map[string]any{"choices": []map[string]any{{"message": map[string]string{"role": "assistant", "content": text}}}})
-		return s.Evaluator.EvaluatePost(ctx, bundle, &domain.Request{}, &domain.Response{Body: body})
+		request := userMessage(strings.Join(in.RequestTexts, "\n"))
+		return s.Evaluator.EvaluatePost(ctx, bundle, request, &domain.Response{Body: body})
 	case DirectionStreamChunk:
 		return s.Evaluator.EvaluateChunk(ctx, bundle, &domain.Request{}, []byte(text))
 	}
 	return allow, nil
+}
+
+// userMessage presents text as the chat request a guardrail reads.
+func userMessage(text string) *domain.Request {
+	body, _ := json.Marshal(map[string]any{"messages": []map[string]string{{"role": "user", "content": text}}})
+	return &domain.Request{Body: body}
 }
 
 // payload is what the scanner sees of one body: its text, and whether the

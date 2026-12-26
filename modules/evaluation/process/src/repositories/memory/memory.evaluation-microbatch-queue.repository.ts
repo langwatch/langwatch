@@ -1,14 +1,18 @@
-import type { MicrobatchQueuedTrace } from "../../rules/evaluation-microbatch.rules.ts";
+import {
+  MICROBATCH_QUEUE_TTL_MS,
+  type MicrobatchQueuedTrace,
+} from "../../rules/evaluation-microbatch.rules.ts";
 import type {
   EvaluationMicrobatchQueueRepository,
   MicrobatchEnqueueOutcome,
   MicrobatchMonitorKey,
   MicrobatchQueuedRead,
+  MicrobatchStatementKey,
 } from "../evaluation-microbatch-queue.repository.ts";
 
 type Queued = { dueAt: number; entry: MicrobatchQueuedTrace };
 
-/** The micro-batch queue in one process: the same semantics as Redis, without expiry. */
+/** The micro-batch queue in one process: the same semantics as Redis, whose queues also expire. */
 export class MemoryEvaluationMicrobatchQueueRepository implements EvaluationMicrobatchQueueRepository {
   /** project id, then monitor id, then slot. */
   private readonly queues = new Map<string, Map<string, Map<string, Queued>>>();
@@ -16,6 +20,9 @@ export class MemoryEvaluationMicrobatchQueueRepository implements EvaluationMicr
   private readonly projects = new Map<string, number>();
   /** Remembered slots, by project, monitor and slot, to when they are forgotten. */
   private readonly remembered = new Map<string, number>();
+
+  /** First refusals, by project, monitor, revision and statement. */
+  private readonly refusals = new Map<string, number>();
 
   private constructor() {}
 
@@ -105,6 +112,18 @@ export class MemoryEvaluationMicrobatchQueueRepository implements EvaluationMicr
     this.queues.get(input.projectId)?.delete(input.monitorId);
   }
 
+  async keepFirstRefusal(input: MicrobatchStatementKey & { at: number }): Promise<number> {
+    const key = refusalKeyOf(input);
+    const kept = this.refusals.get(key);
+    if (kept !== undefined && input.at - kept < MICROBATCH_QUEUE_TTL_MS) return kept;
+    this.refusals.set(key, input.at);
+    return input.at;
+  }
+
+  async clearRefusal(input: MicrobatchStatementKey): Promise<void> {
+    this.refusals.delete(refusalKeyOf(input));
+  }
+
   async settleMonitor(input: MicrobatchMonitorKey): Promise<void> {
     const monitors = this.queues.get(input.projectId);
     if (monitors?.get(input.monitorId)?.size === 0) monitors.delete(input.monitorId);
@@ -114,4 +133,8 @@ export class MemoryEvaluationMicrobatchQueueRepository implements EvaluationMicr
     if ((this.queues.get(projectId)?.size ?? 0) > 0) return;
     this.projects.delete(projectId);
   }
+}
+
+function refusalKeyOf({ projectId, monitorId, revision, statement }: MicrobatchStatementKey) {
+  return [projectId, monitorId, revision, statement].join("\0");
 }

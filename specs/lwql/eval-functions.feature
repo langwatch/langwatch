@@ -358,7 +358,7 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     Given the search router flag is on for the project's organization
     When a statement with an eval function is executed
     Then every classifier request carries the "search" route and the query's one cost ceiling
-    And the ceiling is the query token budget at the routed query ceiling rate in ADR-190
+    And the ceiling is the one its rows and the deployed prices give it, as in ADR-190 decision 13
     And the query is held at that ceiling times the markup, the most it can be charged
     And its spend is recorded once, priced from the summed cost of its calls at the markup
     And the flag is read for the project within its organization, so an organization rule applies
@@ -368,12 +368,42 @@ Feature: LangWatchQL eval functions — a judged column, computed by the classif
     And the module reads the real search router flag, so the flag alone turns routing on or off
 
   @unit
+  Scenario: A routed query's ceiling comes from its rows and the deployed prices
+    Given a routed query, its rows, and the worst case and rates the judge names for them
+    When its ceiling is set
+    Then it covers every row at those rates plus one worst case, so no row is skipped for the flat rate
+    And the worst case is that of the dearest request, which may ask many questions of a short text
+    And it leaves room for all the sends at once, up to the token budget at the flat rate
+    And a query the judge names no worst case for keeps the token budget at the flat rate
+
+  @unit
   Scenario: Either flag routes a judged query; the routed flag alone routes yes or no only
     Given the routed Instant flag is on for the project's organization and the search router flag is off
     When a statement with only yes or no eval functions is executed
     Then the query is routed as if the search router flag were on
     And a statement with a score or category eval function is not routed by the routed flag alone
     And the search router flag alone still routes the query whatever its questions, as before
+
+  @unit
+  Scenario: The every-call flag routes a judged query or a run whatever its questions
+    Given the every-call routed Instant flag is on for the project's organization
+    When a statement or a run asks a score or a category
+    Then it is routed, held and charged as a yes or no one is
+
+  @unit
+  Scenario: A judged query or run is routed where no hosted classifier can answer
+    Given every routed Instant flag is off and the route table names no hosted classifier
+    When a statement with an eval function is executed or a run is created
+    Then it is routed, so it is priced and bounded as the routed call it becomes
+    And it is when the flags cannot be read either
+    And a run on the project's own decision model is not
+
+  @unit @regression
+  Scenario: A failed read keeps a run bounded where no hosted classifier can answer
+    Given the project's organization or its decision model cannot be read
+    When a run is created and the route table names no hosted classifier
+    Then it is routed, so it carries a cost ceiling
+    And where a hosted classifier can answer it is created unrouted rather than refused
 
   @unit
   Scenario: A routed query or run needs a search table, or it keeps today's call

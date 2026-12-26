@@ -32,7 +32,7 @@ const boardStar = (dashboardId: string): DashboardStar => ({ kind: "board", dash
 function dataFromCases(backend: DashboardBackend): void {
   describe("when a board's Data from is set", () => {
     /** @scenario "The memory and Postgres dashboard repositories answer alike" */
-    it("stores each kind and every read answers it unchanged", async () => {
+    it("stores each kind, at creation or after, and every read answers it unchanged", async () => {
       const boards = backend.boards();
       const projectId = backend.projectId();
       const kinds: DashboardDataFrom[] = [
@@ -42,17 +42,16 @@ function dataFromCases(backend: DashboardBackend): void {
         { kind: "gateway" },
         { kind: "governance" },
       ];
+      const made: (DashboardDataFrom | null | undefined)[] = [];
       const set: [string, DashboardDataFrom | null | undefined][] = [];
       for (const dataFrom of kinds) {
-        const made = await boards.createBoard({
-          id: id("dash"),
-          projectId,
-          name: `Reads ${dataFrom.kind}`,
-          createdById: "author",
-        });
+        const name = `Reads ${dataFrom.kind}`;
+        const born = await boards.createBoard({ id: id("dash"), projectId, name, dataFrom });
+        made.push(born.dataFrom);
+        const later = await boards.createBoard({ id: id("dash"), projectId, name });
         const updated = await boards.updateBoard({
           projectId,
-          dashboardId: made.id,
+          dashboardId: later.id,
           data: { dataFrom },
         });
         set.push([updated.id, updated.dataFrom]);
@@ -62,11 +61,12 @@ function dataFromCases(backend: DashboardBackend): void {
         ids.map((dashboardId) => rows.find((row) => row.id === dashboardId)?.dataFrom);
 
       expect({
+        made,
         updated: set.map(([, dataFrom]) => dataFrom),
         byIds: dataFromOf(await boards.findBoardsByIds({ projectId, dashboardIds: ids })),
         listed: dataFromOf(await boards.findBoards({ projectId })),
         inProjects: dataFromOf(await boards.findBoardsInProjects({ projectIds: [projectId] })),
-      }).toEqual({ updated: kinds, byIds: kinds, listed: kinds, inProjects: kinds });
+      }).toEqual({ made: kinds, updated: kinds, byIds: kinds, listed: kinds, inProjects: kinds });
     });
   });
 }

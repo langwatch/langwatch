@@ -577,6 +577,110 @@ describe("pullRequestMapping subscriber", () => {
     });
   });
 
+  describe("when a declaration names a branch the session keeps in two repositories", () => {
+    async function mapBatch(
+      declarations: ReturnType<typeof declaration>[],
+      github = TestGithubService.create(),
+    ) {
+      const handler = createPullRequestMappingHandler(github);
+      const folded = foldDeclarations(declarations);
+      const finalState = folded.at(-1)!.state;
+      for (const { event: declared } of folded.slice(1)) {
+        await handler(declared, contextFor(finalState));
+      }
+      return github.mappingRequests.map(
+        (request) => `${request.repositoryOwner}/${request.repositoryName}:${request.headBranch}`,
+      );
+    }
+
+    /** @scenario A bare branch kept in two repositories is mapped in both */
+    it("maps the pair it was kept in as well as the session's", async () => {
+      const requests = await mapBatch([
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 1_000 }),
+        declaration({ repositoryName: null, branch: "feat/x", timeMs: 2_000 }),
+        declaration({ repositoryName: "gadgets", branch: "feat/x", timeMs: 3_000 }),
+      ]);
+
+      expect(requests).toEqual([
+        "acme/widgets:feat/x",
+        "acme/gadgets:feat/x",
+        "acme/gadgets:feat/x",
+      ]);
+    });
+
+    /** @scenario A bare branch kept in two repositories, neither the session's, is mapped in both */
+    it("maps both pairs instead of the session's own branch", async () => {
+      const requests = await mapBatch([
+        declaration({ repositoryName: "gadgets", branch: "feat/x", timeMs: 1_000 }),
+        declaration({ repositoryName: "tools", branch: "feat/x", timeMs: 2_000 }),
+        declaration({ repositoryName: null, branch: "feat/x", timeMs: 3_000 }),
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 4_000 }),
+      ]);
+
+      expect(requests).toEqual([
+        "acme/tools:feat/x",
+        "acme/gadgets:feat/x",
+        "acme/tools:feat/x",
+        "acme/widgets:main",
+      ]);
+    });
+
+    /** @scenario A bare branch kept in two repositories, neither the session's, is mapped in both */
+    it("still asks for the second pair when the first one's request fails", async () => {
+      const github = TestGithubService.create();
+      github.mappingError = new Error("GitHub is unavailable");
+      const requests = await mapBatch(
+        [
+          declaration({ repositoryName: "gadgets", branch: "feat/x", timeMs: 1_000 }),
+          declaration({ repositoryName: "tools", branch: "feat/x", timeMs: 2_000 }),
+          declaration({ repositoryName: null, branch: "feat/x", timeMs: 3_000 }),
+          declaration({ repositoryName: "widgets", branch: "main", timeMs: 4_000 }),
+        ],
+        github,
+      );
+
+      expect(requests.slice(1, 3)).toEqual(["acme/gadgets:feat/x", "acme/tools:feat/x"]);
+    });
+
+    /** @scenario A bare branch kept in two repositories is mapped in both */
+    it("keys the job on every pair it maps, so neither pair's own job absorbs it", () => {
+      const folded = foldDeclarations([
+        declaration({ repositoryName: "gadgets", branch: "feat/x", timeMs: 1_000 }),
+        declaration({ repositoryName: "tools", branch: "feat/x", timeMs: 2_000 }),
+        declaration({ repositoryName: null, branch: "feat/x", timeMs: 3_000 }),
+        declaration({ repositoryName: "widgets", branch: "main", timeMs: 4_000 }),
+      ]);
+      const bare = folded[2]!.event;
+      const state = folded.at(-1)!.state;
+      const options = registrationWith().options;
+
+      expect(options?.makeJobId?.({ event: bare, foldState: state })).toBe(
+        'subscriber:pullRequestMapping:prmap:project-1:["acme/gadgets:feat/x","acme/tools:feat/x"]',
+      );
+    });
+
+    /** @scenario A bare branch kept in two repositories is mapped in both */
+    it("never gives two different pair sets the same job id", () => {
+      const jobIdOf = (declarations: ReturnType<typeof declaration>[]) => {
+        const folded = foldDeclarations(declarations);
+        return registrationWith().options?.makeJobId?.({
+          event: folded.at(-1)!.event,
+          foldState: folded.at(-1)!.state,
+        });
+      };
+      const two = jobIdOf([
+        declaration({ repositoryName: "gadgets", branch: "a", timeMs: 1_000 }),
+        declaration({ repositoryName: "tools", branch: "a", timeMs: 2_000 }),
+        declaration({ repositoryName: null, branch: "a", timeMs: 3_000 }),
+      ]);
+      const spelled = jobIdOf([
+        declaration({ repositoryName: "gadgets", branch: "a|acme/tools:a", timeMs: 1_000 }),
+      ]);
+
+      expect(two).not.toBe(spelled);
+    });
+  });
+
   describe("when a session already keeps the most branch repositories it holds", () => {
     /** @scenario The newest declared branch is kept when the session holds the most pairs */
     it("maps the newly declared branch in its repository", async () => {

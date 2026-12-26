@@ -52,7 +52,7 @@ const DEFAULT_MAX_QUEUED = 1_000;
  * in-flight count and waiters — readable from a test via {@link stats}.
  */
 export class ConcurrencyLimiter {
-  private readonly maxConcurrent: number;
+  private maxConcurrent: number;
   private readonly maxQueued: number;
   private inFlight = 0;
   private readonly waiting: {
@@ -89,6 +89,16 @@ export class ConcurrencyLimiter {
       this.inFlight -= 1;
       this.pump();
     }
+  }
+
+  /** Lets more run at once from now on, starting the callers that waited for the room. */
+  raiseTo(maxConcurrent: number): void {
+    if (!Number.isInteger(maxConcurrent) || maxConcurrent < this.maxConcurrent) {
+      throw new RangeError("a limiter is only raised, to an integer");
+    }
+    const room = maxConcurrent - this.maxConcurrent;
+    this.maxConcurrent = maxConcurrent;
+    for (let slot = 0; slot < room; slot += 1) this.pump();
   }
 
   /** How many it lets run at once. */

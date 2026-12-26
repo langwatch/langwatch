@@ -9,6 +9,7 @@ import type { AuthzGrantProjectionRepository } from "./authz-grant-projection.re
 import type { AuthzLedgerReadRepository } from "./authz-ledger-read.repository.ts";
 import type { AuthzLineageEpochRepository } from "./authz-lineage-epoch.repository.ts";
 import type { AuthzListingRepository } from "./authz-listing.repository.ts";
+import type { AuthzLookRecordRepository } from "./authz-look-record.repository.ts";
 import type { AuthzManagedGrantRepository } from "./authz-managed-grant.repository.ts";
 import type { AuthzMembershipStampRepository } from "./authz-membership-stamp.repository.ts";
 import type { AuthzMigrationRepository } from "./authz-migration.repository.ts";
@@ -46,6 +47,8 @@ export interface AuthzRepositories {
   readonly braidLocks: AuthzBraidLockRepository;
   /** The braid writes sent into a reader, by command id (ADR-201 §1). */
   readonly braidWrites: AuthzBraidWriteRepository;
+  /** The audit rows of looks inside personal projects, one per window (ADR-272). */
+  readonly lookRecords: AuthzLookRecordRepository;
   /** An organisation's settings, read into its snapshot (ADR-201 §2). */
   readonly organizationPolicies: AuthzOrganizationPolicyRepository;
 }

@@ -60,6 +60,8 @@ import {
   type CreditsSummary,
   type BillingSubscriptionCount,
   type OrganizationBillingFacts,
+  type PiiChargeability,
+  type PiiFinancingCapNotice,
 } from "@langwatch/enterprise-billing-contract";
 import { LicensingApi, type PlanInfo } from "@langwatch/enterprise-licensing-contract";
 import type {
@@ -108,6 +110,7 @@ import type { BillingRepositories } from "../repositories/billing.repositories.t
 import { billingMonthOf } from "../rules/billing-month.rules.ts";
 import { priceLineOf } from "../rules/price-line.rules.ts";
 import { isStripeTestModeKey } from "../rules/stripe-mode.rules.ts";
+import { BilledCurrencyService } from "../services/billed-currency.service.ts";
 import {
   duplicateSubscriptionCooldown,
   planLimitCooldown,
@@ -129,7 +132,7 @@ import { CreditBalanceService } from "../services/credit-balance.service.ts";
 import { CreditCheckoutService } from "../services/credit-checkout.service.ts";
 import { CreditPaymentFailedNoticeService } from "../services/credit-payment-failed-notice.service.ts";
 import { CreditPurchaseWebhookService } from "../services/credit-purchase-webhook.service.ts";
-import { CreditReleaseService } from "../services/credit-release.service.ts";
+import { type CreditRelease, CreditReleaseService } from "../services/credit-release.service.ts";
 import { CreditsRanOutNoticeService } from "../services/credits-ran-out-notice.service.ts";
 import { CurrencyService } from "../services/currency.service.ts";
 import { CustomerService } from "../services/customer.service.ts";
@@ -242,6 +245,9 @@ type StripeWebhookComposition = Readonly<{
   stripeConsistencyDelayMs?: number;
 }>;
 
+/** What operators hear about an organization another module asks billing to tell them of. */
+type OperatorAlerts = Pick<BillingUsageNoticeService, "sendSlackPiiFinancingCap">;
+
 type PaymentRecoveryComposition = Readonly<{
   emails: PaymentRecoveryEmailChannel;
   publicBaseUrl: string;
@@ -264,9 +270,12 @@ type SubscriptionComposition = Readonly<{
  * Credits box share, bound through billing's channels; absent, nothing is released.
  */
 type CreditsReleased = (input: { organizationId: string }) => Promise<boolean>;
+type ReadCreditRelease = (input: { organizationId: string }) => Promise<CreditRelease>;
 type CreditsComposition = Readonly<{
   publicBaseUrl: string;
   released?: CreditsReleased;
+  /** Whether credits pay for PII: its own flag alone, an unread one told from one that is off. */
+  readStrictRelease?: ReadCreditRelease;
   /** The one email when credits run out; absent, nobody is told. */
   ranOut?: Readonly<{
     emails: CreditsRanOutEmailChannel;
@@ -281,9 +290,11 @@ type CreditsComposition = Readonly<{
   }>;
 }>;
 const NOT_RELEASED: CreditsReleased = async () => false;
+const READ_NOT_RELEASED: ReadCreditRelease = async () => "not_released";
 
 type SubscriptionDoor = Readonly<{
   customers: CustomerService;
+  billedCurrency: BilledCurrencyService;
   credits: CreditCheckoutService;
   subscriptions: BillingSubscriptionService;
   seatPurchases: SeatPurchaseService;
@@ -395,6 +406,7 @@ export class BillingModule
       usageWarnings: BillingModule.#composeUsageWarnings(setup, notices, stamps),
       resourceLimitAlerts,
       lifecycle,
+      operatorAlerts: notices,
       webhook: {
         host: SlackBillingWebhookHostChannel.create({ notices }),
         creditsAlerts: notices,
@@ -424,6 +436,7 @@ export class BillingModule
       credits: {
         publicBaseUrl: setup.config.publicBaseUrl ?? DEFAULT_PUBLIC_BASE_URL,
         released: (input) => creditRelease.isReleased(input),
+        readStrictRelease: (input) => creditRelease.readStrictRelease(input),
         ranOut: {
           emails: channels.creditsRanOutEmail,
           billingMembers: setup.dependencies.authorization,
@@ -559,6 +572,7 @@ export class BillingModule
     lifecycle,
     billingRoles,
     credits,
+    operatorAlerts,
   }: {
     repositories: Pick<
       BillingRepositories,
@@ -606,6 +620,8 @@ export class BillingModule
     billingRoles?: CheckoutBillingRoles;
     /** Prepaid credits' checkout; absent, it returns to the default public address, unreleased. */
     credits?: CreditsComposition;
+    /** Operators' Slack; absent, a notice asked by another module answers that it was not sent. */
+    operatorAlerts?: OperatorAlerts;
   }): BillingModule {
     const { isSaas, nodeEnvironment } = config;
     const repository = repositories.connectedBilling;
@@ -644,6 +660,7 @@ export class BillingModule
       nodeEnvironment,
     });
     const gate = {
+      operatorAlerts,
       authorization: peers.authorization,
       overview,
       subscriptionPlans,
@@ -653,6 +670,7 @@ export class BillingModule
       pricing,
       creditBalance,
       creditsReleased: credits?.released ?? NOT_RELEASED,
+      readStrictRelease: credits?.readStrictRelease ?? READ_NOT_RELEASED,
       opsFacts: composeOpsFacts({ isSaas, repositories, pricing, stripe }),
       livePlans: LivePlanSlotService.create({ subscriptions: repositories.subscriptions }),
       reporting: BillingModule.#composeReporting({
@@ -908,6 +926,11 @@ export class BillingModule
     const { released } = credits;
     return {
       customers: customerService,
+      billedCurrency: BilledCurrencyService.create({
+        customers,
+        organizations: repositories.organizations,
+        stripeErrors,
+      }),
       // Only a deployment with a subscription door is LangWatch Cloud with Stripe composed.
       credits: CreditCheckoutService.create({
         availability: {
@@ -1281,6 +1304,21 @@ export class BillingModule
     return CurrencyService.create().detect(request);
   }
 
+  /** What the organization is billed in; none where no subscription is sold. */
+  async billedCurrency({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<{ currency: Currency | null }> {
+    if (!this.#subscriptions) return { currency: null };
+    const { type: planType } = await this.#subscriptionPlans.getActivePlan(organizationId);
+    const billed = await this.#subscriptions.billedCurrency.getBilledCurrency({
+      organizationId,
+      planType,
+    });
+    return { currency: billed.kind === "fixed" ? billed.currency : null };
+  }
+
   receiveStripeWebhook(input: {
     rawBody: Uint8Array;
     signature: string | undefined;
@@ -1305,6 +1343,8 @@ export class BillingModule
   readonly #opsFacts: BillingOpsFactsService;
   readonly #creditBalance: CreditBalanceService;
   readonly #creditsReleased: CreditsReleased;
+  readonly #readStrictRelease: ReadCreditRelease;
+  readonly #operatorAlerts: OperatorAlerts | undefined;
   readonly #autoTopUp: CreditAutoTopUpService | undefined;
   #autoTopUpChecks: EventingCommandSender<CheckAutoTopUpCommandData> | undefined;
 
@@ -1313,6 +1353,8 @@ export class BillingModule
     opsFacts,
     creditBalance,
     creditsReleased,
+    readStrictRelease,
+    operatorAlerts,
     paymentRecovery,
     overPlan,
     stripeWebhook,
@@ -1334,6 +1376,8 @@ export class BillingModule
     creditBalance: CreditBalanceService;
     /** The release flag read buying shares; the box is available only where it answers true. */
     creditsReleased: CreditsReleased;
+    readStrictRelease: ReadCreditRelease;
+    operatorAlerts: OperatorAlerts | undefined;
     /** Auto top-up (ADR-253); absent off LangWatch Cloud, without Stripe or its flag binding. */
     autoTopUp: CreditAutoTopUpService | undefined;
     paymentRecovery: PaymentRecoveryService | undefined;
@@ -1369,6 +1413,8 @@ export class BillingModule
     this.#opsFacts = opsFacts;
     this.#creditBalance = creditBalance;
     this.#creditsReleased = creditsReleased;
+    this.#readStrictRelease = readStrictRelease;
+    this.#operatorAlerts = operatorAlerts;
     this.#autoTopUp = autoTopUp;
   }
 
@@ -1409,6 +1455,19 @@ export class BillingModule
   /** The one credits ran out email, when routing found nobody paying (ADR-250 decision 7). */
   noticeCreditsRanOut(input: { organizationId: string }): Promise<void> {
     return this.#creditBalance.noticeRanOut(input);
+  }
+
+  async noticePiiFinancingCapReached(input: PiiFinancingCapNotice): Promise<boolean> {
+    return (await this.#operatorAlerts?.sendSlackPiiFinancingCap(input)) ?? false;
+  }
+
+  async getPiiChargeability(input: { organizationId: string }): Promise<PiiChargeability> {
+    const creditRelease = await this.#readStrictRelease(input);
+    return this.#creditBalance.getPiiChargeability({ ...input, creditRelease });
+  }
+
+  noticePiiNotChargeable(input: { organizationId: string }): Promise<void> {
+    return this.#resourceLimitAlerts.notifyPiiNotChargeable(input);
   }
 
   /**

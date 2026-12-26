@@ -93,7 +93,7 @@ async function loadSpansFullWithProtections({
     ...(occurredAtMs !== undefined ? { occurredAtMs } : {}),
   });
 
-  return mapSpansToDetailDtos(spans, protections, ports.mappers);
+  return mapSpansToDetailDtos({ spans, protections, ports: ports.mappers });
 }
 
 /** Load one trace's log records, gated by the viewer's visibility exactly as `traceLogs` does. */

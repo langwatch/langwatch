@@ -128,12 +128,12 @@ describe("OnlineEvaluationResultsBody pass rate bars", () => {
     const chart = screen.getByTestId("results-chart");
     const bars = within(chart).getAllByTestId("daily-bar");
     expect(bars.map((bar) => bar.getAttribute("data-share"))).toEqual(["1", "0.8", "0.95"]);
-    expect(bars[0]).toHaveAttribute("title", expect.stringMatching(/: 100%$/));
-    expect(bars[1]).toHaveAttribute("title", expect.stringMatching(/: 80%$/));
+    expect(bars[0]).toHaveAttribute("aria-label", expect.stringMatching(/: 100%$/));
+    expect(bars[1]).toHaveAttribute("aria-label", expect.stringMatching(/: 80%$/));
     expect(bars[0]).toHaveStyle({ background: "var(--chakra-colors-green-solid)" });
     expect(bars[1]).toHaveStyle({ background: "var(--chakra-colors-orange-solid)" });
     expect(bars[2]).toHaveStyle({ background: "var(--chakra-colors-green-solid)" });
-    expect(screen.getByText("per hour, click a bar to open those traces")).toBeInTheDocument();
+    expect(screen.getByText("per hour")).toBeInTheDocument();
   });
 
   /** @scenario "A window where everything failed still draws a bar" */
@@ -151,7 +151,7 @@ describe("OnlineEvaluationResultsBody pass rate bars", () => {
 
     const bars = within(screen.getByTestId("results-chart")).getAllByTestId("daily-bar");
     expect(bars[0]).not.toHaveAttribute("data-empty");
-    expect(bars[0]).toHaveAttribute("title", expect.stringMatching(/: 0%$/));
+    expect(bars[0]).toHaveAttribute("aria-label", expect.stringMatching(/: 0%$/));
     expect(bars[0]).toHaveStyle({ background: "var(--chakra-colors-orange-solid)" });
     expect(bars[1]).toHaveAttribute("data-empty", "true");
   });
@@ -259,6 +259,36 @@ describe("OnlineEvaluationResultsBody traces behind the results", () => {
     expect(opened.get("q")).toBe("evaluator:mon_1");
     expect(opened.get("from")).toBe(String(DAY_ONE + HOUR_MS));
     expect(opened.get("to")).toBe(String(DAY_ONE + 2 * HOUR_MS));
+  });
+});
+
+describe("OnlineEvaluationResultsBody late traces", () => {
+  /** @scenario "The Results tab says how many traces arrived too late to be judged" */
+  it.each([
+    { judged: "something", overrides: {} },
+    { judged: "nothing", overrides: { runs: 0, passed: 0, passCount: 0, passRate: null } },
+  ])("says so when the evaluation judged $judged", ({ overrides }) => {
+    renderBody({ results: { ...resultsOf({ overrides }), lateTraces: 120 } });
+
+    expect(screen.getByTestId("results-late-traces")).toHaveTextContent(
+      "120 traces in this project arrived more than 3 days after they ran, so they weren't judged on arrival",
+    );
+  });
+
+  /** @scenario "The Results tab says how many traces arrived too late to be judged" */
+  it("speaks of a single late trace in the singular", () => {
+    renderBody({ results: { ...resultsOf({ overrides: {} }), lateTraces: 1 } });
+
+    expect(screen.getByTestId("results-late-traces")).toHaveTextContent(
+      "1 trace in this project arrived more than 3 days after it ran, so it wasn't judged",
+    );
+  });
+
+  /** @scenario "The Results tab says how many traces arrived too late to be judged" */
+  it.each([0, undefined])("says nothing for a count of %s", (lateTraces) => {
+    renderBody({ results: { ...resultsOf({ overrides: {} }), lateTraces } });
+
+    expect(screen.queryByTestId("results-late-traces")).toBeNull();
   });
 });
 

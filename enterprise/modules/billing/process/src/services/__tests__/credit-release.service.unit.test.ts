@@ -53,6 +53,19 @@ describe("CreditReleaseService", () => {
       ).resolves.toBe(true);
     });
 
+    /** @scenario "Credits released for the AI gateway alone never pay for PII" */
+    it.each([
+      { flag: MODEL_CREDITS_FLAG, answer: "not_released" },
+      { flag: STRICT_CREDITS_FLAG, answer: "released" },
+    ])("answers $answer for PII with only $flag on", async ({ flag, answer }) => {
+      const flags = MemoryReleaseFlagsChannel.create();
+      flags.release({ flag, organizationId: ORG });
+
+      await expect(
+        CreditReleaseService.create({ flags }).readStrictRelease({ organizationId: ORG }),
+      ).resolves.toBe(answer);
+    });
+
     /** @scenario "Credits are not sold with both release flags off" */
     it("sells nothing to an organisation with both flags off", async () => {
       const flags = MemoryReleaseFlagsChannel.create();
@@ -76,6 +89,7 @@ describe("CreditReleaseService", () => {
       });
 
       await expect(release.isReleased({ organizationId: ORG })).resolves.toBe(false);
+      await expect(release.readStrictRelease({ organizationId: ORG })).resolves.toBe("unknown");
     });
   });
 });

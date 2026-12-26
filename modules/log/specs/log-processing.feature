@@ -36,6 +36,13 @@ Feature: Canonical OTLP log processing
     And the retry can persist the record without creating a second logical record
 
   @unit
+  Scenario: A result reported again in its request says so
+    Given one log request with two results of one evaluation, and results of other evaluations
+    When log prepares the request
+    Then the first of the two says a later one replaces it
+    And every other record says nothing, also a result that names no evaluation id
+
+  @unit
   Scenario: A correlated log contributes to Trace without sharing ownership
     Given a durable canonical log has a valid wire or synthesized trace correlation
     When process composition dispatches its trace contribution

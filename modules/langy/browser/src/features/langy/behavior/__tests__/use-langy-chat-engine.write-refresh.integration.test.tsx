@@ -228,6 +228,7 @@ describe("useLangyChatEngine write refresh", () => {
     const storedWrite: LangyMessageDto = {
       ...toolMessage({ command: "langwatch scenario create --name Old", id: "old-call" }),
       createdAtMs: 0,
+      author: null,
     };
 
     /** @scenario "Loading a stored conversation does not refresh its old writes" */
@@ -257,6 +258,7 @@ describe("useLangyChatEngine write refresh", () => {
       const runningWrite: LangyMessageDto = {
         ...toolMessage({ command: "langwatch evaluator create b", state: "input-available" }),
         createdAtMs: 0,
+        author: null,
       };
       const { result, rerender } = renderHook(() => useLangyChatEngine({ transport }));
       act(() => result.current.loadStoredHistory([runningWrite]));
@@ -273,6 +275,7 @@ describe("useLangyChatEngine write refresh", () => {
     const recorded = (message: ReturnType<typeof toolMessage>): LangyMessageDto => ({
       ...message,
       createdAtMs: 0,
+      author: null,
     });
     const oldWrite = recorded(
       toolMessage({ command: "langwatch scenario create --name Old", id: "old-call" }),

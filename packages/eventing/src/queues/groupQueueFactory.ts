@@ -18,6 +18,7 @@ import {
   classifyClickHouseError,
   ErrorCategory,
   FoldStateNotVisibleError,
+  heldWriteIn,
   isOutOfStatementSlots,
   isPermanentClickHouseError,
   isProjectGone,
@@ -192,6 +193,9 @@ const SERVER_OUT_OF_MEMORY_RETRY: JitteredWait = { minMs: 30_000, spreadMs: 30_0
  */
 const FOLD_STATE_NOT_VISIBLE_RETRY: JitteredWait = { minMs: 2_000, spreadMs: 3_000 };
 
+/** Between two looks of a job at an organization whose writes wait for its other server. */
+const WRITES_HELD_RETRY: JitteredWait = { minMs: 1_000, spreadMs: 1_000 };
+
 function jitteredWaitMs({ minMs, spreadMs }: JitteredWait): number {
   return minMs + Math.floor(Math.random() * spreadMs);
 }
@@ -274,7 +278,10 @@ export async function backOffWhenOverloaded<T>({
   }
 }
 
-/** The failure to throw for a run: overload names a retry delay, a per-query limit does not. */
+/**
+ * The failure to throw for a run: a held write is a planned wait that spends no attempt, overload
+ * names a retry delay, a per-query limit does not.
+ */
 function overloadFailureOf({
   error,
   queueName,
@@ -284,11 +291,22 @@ function overloadFailureOf({
   queueName: string;
   unit: "batch" | "job";
 }): unknown {
+  const operation = unit === "batch" ? "processBatch" : "process";
+  const held = heldWriteIn(error);
+  if (held !== undefined) {
+    return new GroupQueueError({
+      queueName,
+      operation,
+      message: held.message,
+      cause: error,
+      retryAfterMs: jitteredWaitMs(WRITES_HELD_RETRY),
+      waiting: true,
+    });
+  }
   const overloaded = overloadedClickHouseError(error);
   if (overloaded === undefined) return error;
   const code = codeOf(overloaded);
   const detail = error instanceof Error ? error.message : String(error);
-  const operation = unit === "batch" ? "processBatch" : "process";
   if (isQueryMemoryLimitExceeded(error)) {
     const next = unit === "batch" ? "splitting the batch" : "retrying the job";
     return new GroupQueueError({

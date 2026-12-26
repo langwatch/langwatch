@@ -82,6 +82,12 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     When go-ci's upgradelab filter leaves out a step-declaring path
     Then the upgradelab-trigger guard names the path
 
+  # upgradelab's evaluator cases are held to the product's own list, which is TypeScript too.
+  @unit
+  Scenario: The evaluator list missing from go-ci's upgradelab filter is reported
+    When go-ci's upgradelab filter leaves out the file that lists the evaluators
+    Then the upgradelab-trigger guard names the path
+
   @unit
   Scenario: A changes job that does not output the upgradelab filter is reported
     When the changes job has no "upgradelab" output read from the filter step
@@ -177,6 +183,14 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     And it does not ask the files API
 
   @unit
+  Scenario: App CI narrows its suites and lint from the main the merge commit is built on
+    Given a pull request whose event base commit is older than the main its merge commit is built on
+    When app CI's affected job decides what the pull request reaches
+    Then it diffs from the first parent of the merge commit, not the event's base commit
+    And it runs everything when that parent cannot be read
+    And the lint scope diffs from the same parent, linting everything without one
+
+  @unit
   Scenario: Git lists every changed path in the gate's lean checkout
     Given a sparse, blobless, depth-one checkout of a pull request's merge commit
     And the pull request changes more than 3,000 files, one of them renamed
@@ -215,7 +229,7 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
   @unit
   Scenario: A push in diff mode is diffed with git and every other event runs everything
     When a push arrives at a workflow that asked for push-strategy "diff"
-    Then the change detector diffs the push against its before-commit with git
+    Then the change detector diffs the push with git against its before-commit, or against the push base the workflow names
     And a push without that strategy, a merge queue entry, a schedule or a manual run forces every filter true
 
   @unit

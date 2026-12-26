@@ -53,7 +53,7 @@ import {
   AUTHZ_GRANTS_WRITE_PROJECTION_NAME,
   AuthzGrantProjection,
 } from "./authz-grant.projection.ts";
-import { EventingAuthzAuditAdapter } from "./authz-grant.subscriber.ts";
+import { EventingAuthzAuditAdapter, type ViewerRightReads } from "./authz-grant.subscriber.ts";
 
 export const AUTHZ_GRANT_PIPELINE_NAME = "authz_grant" as const;
 
@@ -62,6 +62,8 @@ interface EventingAuthzAdapterOptions {
   authzAuditTrailStore: AuthzAuditTrailRepository;
   /** Lets a revoked braid's audit entry name both projects and the condition (ADR-201 §2). */
   authzBraidReads?: Pick<AuthzLedgerReadRepository, "findBraids">;
+  /** Lets the audit trail tell who gave and took the right to look inside (ADR-272). */
+  authzViewerRightReads?: ViewerRightReads;
   /** Absent on the consumer-only twin, which bumps no session version. */
   sessionVersions?: AuthzSessionVersionService;
   /** Absent on the consumer-only twin, which keeps no user standing. */
@@ -99,6 +101,7 @@ const buildAuthzGrantPipeline = (options: EventingAuthzAdapterOptions) => {
       EventingAuthzAuditAdapter.create({
         store: options.authzAuditTrailStore,
         ...(options.authzBraidReads ? { braids: options.authzBraidReads } : {}),
+        ...(options.authzViewerRightReads ? { viewerRights: options.authzViewerRightReads } : {}),
       }),
     )
     // One grant per lane via serializeByAggregate: prevents same-grant

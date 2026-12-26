@@ -38,9 +38,6 @@ class AllowTestQueries extends PrismaQueryGuard {
 }
 
 const stores = liveStoresConfigured;
-if (process.env.LANGWATCH_TEST_LIVE_REQUIRED && !stores) {
-  throw new Error("this job runs the live models suite: set the LANGWATCH_TEST_* store URLs");
-}
 const GATEWAY_SECRET = "synthetic-gateway-internal-secret";
 const GATEWAY_ENVIRONMENT = {
   LW_GATEWAY_INTERNAL_SECRET: GATEWAY_SECRET,

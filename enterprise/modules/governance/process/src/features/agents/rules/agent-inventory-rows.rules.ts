@@ -9,7 +9,7 @@ import { toEpochMs, type Instant, type TimeInput } from "@langwatch/time";
 
 export type RegisteredAgentRecord = Pick<
   Agent,
-  "id" | "name" | "environment" | "ownerUserId" | "createdAt" | "lastSeenAt"
+  "id" | "projectId" | "name" | "environment" | "ownerUserId" | "createdAt" | "lastSeenAt"
 >;
 
 export type DiscoveredAgentRecord = {
@@ -95,7 +95,7 @@ export type RegistryInventoryEntry = {
   sourceKey: string;
   entry: Pick<
     AgentRegistryEntry,
-    "id" | "source" | "name" | "posture" | "platform" | "model" | "last_seen_at"
+    "id" | "source" | "project_id" | "name" | "posture" | "platform" | "model" | "last_seen_at"
   >;
 };
 

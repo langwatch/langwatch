@@ -57,6 +57,31 @@ describe("given an experiment run whose judge provider rejects its key", () => {
     });
   });
 
+  describe("when a code evaluator's own error naming order 401 is stored", () => {
+    /** @scenario "An experiment files an evaluator's failure under the cause its answer names" */
+    it("keeps the code's own message", () => {
+      const details = "ValueError: order 401 has no items";
+      const event: EvaluatorResultEvent = {
+        ...envelope,
+        type: EXPERIMENT_RUN_EVENT_TYPES.EVALUATOR_RESULT,
+        version: EXPERIMENT_RUN_EVENT_VERSIONS.EVALUATOR_RESULT,
+        data: {
+          runId: "bold-jolly-bee",
+          experimentId: "experiment_1",
+          index: 0,
+          targetId: "target-A",
+          evaluatorId: "code",
+          status: "error",
+          errorType: "EvaluatorError",
+          details,
+          reason: "evaluator_error",
+        },
+      };
+
+      expect(projection.mapExperimentRunEvaluatorResult(event).EvaluationDetails).toBe(details);
+    });
+  });
+
   describe("when a processed verdict is stored", () => {
     /** @scenario "A batch evaluation error is stored with its hint and no key text" */
     it("keeps the judge's explanation as it was written", () => {

@@ -135,6 +135,29 @@ describe("given a day of traces whose ids sort by the hour they arrived", () => 
     });
   });
 
+  describe("when the newest traces are asked for", () => {
+    /** @scenario "The newest matches are listed first" */
+    it("answers the last hour's traces, newest first, each once", async () => {
+      const { tenantA } = harness;
+      const result = await service.executePass({
+        project: { id: tenantA.tenantId, lwqlKey: tenantA.rawSecret },
+        protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
+        sql:
+          "SELECT TraceId, arrayJoin([1, 2]) AS twice, OccurredAt AS lwql_row_time FROM traces " +
+          "WHERE TraceId != ''",
+        pass: { kind: "newest", limit: 3 },
+        window: { fromMs: DAY_START_MS },
+        isInstantEvalsEnabled: false,
+      });
+
+      expect(result.rows.map((row) => row.TraceId)).toEqual([
+        traceIdOf(23, 9),
+        traceIdOf(23, 8),
+        traceIdOf(23, 7),
+      ]);
+    });
+  });
+
   describe("when the same window pages its keys in id order", () => {
     /** @scenario "A capped window judges items from the whole window, not only its start" */
     it("picks only the first hours, which is what the spread order avoids", async () => {

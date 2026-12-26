@@ -59,8 +59,8 @@ describe("given a collector evaluation whose status is not processed, error or s
 
 describe("given the record command", () => {
   describe("when it is handled", () => {
-    /** @scenario "The fact lands on the trace's aggregate, once per evaluation and request" */
-    it("emits one evaluations-received event keyed by trace, evaluation and request instant", () => {
+    /** @scenario "The fact lands on the trace's aggregate, once per report" */
+    it("emits one evaluations-received event keyed by trace, evaluation and time of the report", () => {
       const events = new RecordCollectorEvaluationCommand().handle({
         tenantId: createTenantId(EVALUATION.tenantId),
         aggregateId: EVALUATION.traceId,

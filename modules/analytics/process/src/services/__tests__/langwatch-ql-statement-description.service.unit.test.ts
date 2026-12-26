@@ -32,11 +32,14 @@ const PROJECT: LangWatchQLProtections = {
 
 const descriptions = LangWatchQLStatementDescriptionService.create();
 
-function describeStatement(sql: string): LangWatchQLStatementDescription {
+function describeStatement(
+  sql: string,
+  protections: LangWatchQLProtections = PROJECT,
+): LangWatchQLStatementDescription {
   return descriptions.describe({
     sql,
     validate: ({ timeWindow }) =>
-      langWatchQL.validate({ projectId: "project-1", protections: PROJECT, sql, timeWindow }),
+      langWatchQL.validate({ projectId: "project-1", protections, sql, timeWindow }),
   });
 }
 
@@ -45,6 +48,24 @@ function issueCodes(description: LangWatchQLStatementDescription): string[] {
 }
 
 describe("describeLangWatchQLStatement", () => {
+  describe("when the project's data privacy rules restrict captured input", () => {
+    /** @scenario "A refusal for hidden content names what the project lacks" */
+    it("names input on the column and on the function that returns it", () => {
+      const restricted = { ...PROJECT, canSeeCapturedInput: false };
+      const refusals = [
+        "SELECT TraceId, CapturedInput FROM traces",
+        "SELECT TraceId, llm_readable_trace(TraceId, 8000) AS trace FROM traces",
+      ].map((sql) => describeStatement(sql, restricted));
+
+      for (const refusal of refusals) {
+        expect(refusal).toMatchObject({ valid: false, issues: [{ missingGates: ["input"] }] });
+      }
+      expect(describeStatement("SELECT TraceId, Nope FROM traces", restricted)).not.toHaveProperty(
+        "issues.0.missingGates",
+      );
+    });
+  });
+
   describe("when a statement over traces filters on metadata and a span", () => {
     /** @scenario "A statement over traces is described condition by condition" */
     it("splits the WHERE into its conditions and names the projection's app function", () => {

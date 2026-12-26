@@ -25,7 +25,12 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { bootInstalledProcess, processConfig } from "@langwatch/process";
-import { aesEncryption, memoryStores, type StoresMemberSource } from "@langwatch/process-stores";
+import {
+  aesEncryption,
+  memoryStores,
+  type RateLimiter,
+  type StoresMemberSource,
+} from "@langwatch/process-stores";
 import { testPeer, type TestPeer } from "@langwatch/process/testing";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createTestLogger } from "@langwatch/test-harness";
@@ -143,6 +148,7 @@ function liveStores(): StoresMemberSource {
     // Empty per boot, so a phase never reads the 5 s answer cache's earlier verdict (ADR-210).
     redis: memoryRedisDouble(),
     encryption: aesEncryption(ENCRYPTION_KEY),
+    rateLimiter: createApiFixture<RateLimiter>({}, "not asked: no Playground run"),
     clickhouse: createApiFixture<object>({}, "clickhouse (no ClickHouse in this suite)"),
     eventing: new EventSourcing({
       enabled: false,

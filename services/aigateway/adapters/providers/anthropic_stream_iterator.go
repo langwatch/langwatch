@@ -20,6 +20,8 @@ import (
 type anthropicTranslatedStreamIterator struct {
 	ch    chan *bfschemas.BifrostStreamChunk
 	bfCtx *bfschemas.BifrostContext
+	// cancel ends a stream the gateway reads itself (the Mistral lane).
+	cancel context.CancelFunc
 
 	framer  *anthropicStreamFramer
 	logger  *zap.Logger
@@ -51,6 +53,9 @@ func (it *anthropicTranslatedStreamIterator) Err() error { return it.err }
 // the background because Close is on the request path and must not wait on an
 // upstream that is still streaming.
 func (it *anthropicTranslatedStreamIterator) Close() error {
+	if it.cancel != nil {
+		it.cancel()
+	}
 	if it.ch == nil {
 		return nil
 	}

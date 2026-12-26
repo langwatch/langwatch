@@ -78,7 +78,10 @@ export interface OwnAggregatesErase {
   readonly eventIds?: readonly string[];
 }
 
-/** Traces on one tenant, and the JSON keys from the payload root where an event names its trace. */
+/**
+ * Traces on one tenant, and the JSON keys from the payload root where an event names its trace, or
+ * a list of its traces.
+ */
 export interface OwnAggregatesOfTraces {
   readonly tenantId: string;
   readonly traceIdPath: readonly string[];

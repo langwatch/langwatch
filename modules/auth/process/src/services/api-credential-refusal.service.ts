@@ -1,7 +1,6 @@
 import {
   ApiKeyPermissionDeniedError,
   ApiKeyPermissionNotDelegableError,
-  LegacyProjectKeyIngestionOnlyError,
 } from "@langwatch/api-key-contract";
 import {
   PermissionDeniedError,
@@ -21,7 +20,10 @@ import type {
 /** How long a refused key stays quiet after its ceiling-refusal line. */
 const CEILING_REFUSAL_LOG_WINDOW_MS = 5 * 60_000;
 
-/** The refusal a credential that lacks a permission gets, by credential kind (record §8). */
+/**
+ * The refusal a credential that lacks a permission gets, by credential kind (record §8). A legacy
+ * project key never reaches it: `LegacyProjectKeyScopeService` words that one where it decides.
+ */
 export class ApiCredentialRefusalService {
   static create(peers: {
     logger: Pick<Logger, "warn">;
@@ -38,12 +40,9 @@ export class ApiCredentialRefusalService {
     private readonly now: () => number,
   ) {}
 
-  /** A project door refusal: a legacy key is ingestion-only, an API key hit its ceiling. */
+  /** A project door refusal: an API key hit its ceiling, a person lacks the permission. */
   project(input: { credential: ApiProjectCredential; permission: AuthzPermission }): HandledError {
     const { credential, permission } = input;
-    if (!credential.actsAsPerson && credential.resolved.type === "legacyProjectKey") {
-      return new LegacyProjectKeyIngestionOnlyError({ permission });
-    }
     if (!credential.actsAsPerson && credential.resolved.type === "apiKey") {
       return this.ceiling({ resolved: credential.resolved, permission });
     }
@@ -58,9 +57,6 @@ export class ApiCredentialRefusalService {
     reach?: ApiKeyPermissionReach;
   }): HandledError {
     const { principal, organizationId } = input.credential;
-    if (principal.kind === "project") {
-      return new LegacyProjectKeyIngestionOnlyError({ permission: input.permission });
-    }
     const projectId =
       principal.kind === "apiKey" ? principal.resolvedProject?.id : principal.projectId;
 

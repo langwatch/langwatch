@@ -1,5 +1,6 @@
 import {
   findModelProviderDefinition,
+  type ModelDefaultScope,
   type ModelProvider,
   type ModelProviderWriteInput,
 } from "@langwatch/model-provider-contract";
@@ -73,4 +74,11 @@ export function deriveSkipPermissionsForWrite(
   return (parsed.langySkipPermissionsModels?.length ?? 0) > 0
     ? (parsed.langySkipPermissionsModels ?? null)
     : null;
+}
+
+/** Each scope once, however often a write names it. */
+export function uniqueScopesOf(scopes: readonly ModelDefaultScope[]): ModelDefaultScope[] {
+  return [
+    ...new Map(scopes.map((scope) => [`${scope.scopeType}:${scope.scopeId}`, scope])).values(),
+  ];
 }

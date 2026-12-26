@@ -8,11 +8,46 @@ import { listNativeSkills, listPublishedSkills, renderSkill } from "../_compiler
 import { splitFrontmatter } from "../_lib/frontmatter.ts";
 
 // Backs modules/langy/specs/langy-daily-insights-skill.feature: the method of a daily
-// insights run lives in this skill, which ships with Langy only, and the run's brief
-// carries the facts alone.
+// insights run lives in this skill, which ships with Langy only. The brief asks for axis
+// titles (modules/insight/specs/insight-daily-run.feature) and, behind their flag, for actions
+// and a draft (modules/insight/specs/insight-feed-card-actions.feature).
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const skillsRoot = path.resolve(__dirname, "..");
+
+// Fixed, and never extended with a new field: an app one release older reads the card too, and
+// refuses it whole for a field it does not know. A newer field is the brief's to ask for.
+const FIELDS_EVERY_APP_READS = [
+  "kind",
+  "blockId",
+  "board",
+  "window",
+  "granularitySeconds",
+  "findings",
+  "title",
+  "body",
+  "tone",
+  "topic",
+  "validDays",
+  "widgetId",
+  "widgetName",
+  "lwql",
+  "key",
+  "renews",
+];
+const TONES = ["bad", "watch", "good"];
+
+/** Each bullet of the skill's answer section, with every field it names. */
+function answerBullets(rendered: string): { bullet: string; fields: string[] }[] {
+  const section = rendered.split(/^## /m).find((part) => part.startsWith("The answer\n")) ?? "";
+  const bullets = section.match(/^- .*(?:\n {2,}\S.*)*/gm) ?? [];
+  return bullets.map((bullet) => ({
+    bullet,
+    fields: [...bullet.matchAll(/`(\w+)`/g)]
+      .map(([, name]) => name!)
+      .filter((name) => !TONES.includes(name)),
+  }));
+}
 
 const skill = () => listNativeSkills(skillsRoot).find((s) => s.slug === "daily-insights")!;
 
@@ -118,6 +153,54 @@ describe("the daily-insights skill", () => {
       );
     });
 
+    /** @scenario "The skill leaves a finding's actions and its draft to the run's brief" */
+    it("asks for actions or a draft only when the brief does, and teaches neither itself", () => {
+      expect(rendered).toContain(
+        "Propose `actions` or a `draft` only when the run's brief asks for them, and then as the brief says. When the brief does not ask, a finding holds neither.",
+      );
+      expect(rendered).not.toContain("A finding may propose up to three actions");
+      expect(rendered).not.toContain("An empty `prompt` marks the card done");
+      expect(rendered).not.toContain('"actions": [');
+    });
+
+    /** @scenario "The daily-insights skill leaves the actions and the draft to the brief" */
+    it("names the action, prompt and draft limits the run checks, and its example proposes no action", () => {
+      expect(rendered).toContain(
+        "`actions` (optional, at most three): each a `label` (at most 40 characters) and a `prompt` (at most 1,000 characters), the primary one first. Only when the brief asks for them",
+      );
+      expect(rendered).toContain(
+        "`draft` (optional, plain text, at most 4,000 characters) and `draftHeader` (optional, at most 200 characters): only when the brief asks for them.",
+      );
+      expect(rendered).not.toContain('"label"');
+    });
+
+    /** @scenario "The skill leaves every newer card field to the run's brief" */
+    it("asks on its own only for fields every app reads, and for any other when the brief does", () => {
+      const bullets = answerBullets(rendered);
+      const askedAlways = bullets
+        .filter(({ bullet }) => !/only when the brief asks/i.test(bullet))
+        .flatMap(({ fields }) => fields);
+
+      expect(bullets.flatMap(({ fields }) => fields)).toEqual(
+        expect.arrayContaining(["kind", "title", "lwql", "renews", "actions", "draft"]),
+      );
+      expect(askedAlways.filter((field) => !FIELDS_EVERY_APP_READS.includes(field))).toEqual([]);
+
+      const example = JSON.parse(rendered.match(/^```langy-card\n([\s\S]*?)^```$/m)?.[1] ?? "");
+      const exampleFields = [example, ...example.findings].flatMap(Object.keys);
+      expect(exampleFields).toEqual(expect.arrayContaining(["findings", "title"]));
+      expect(exampleFields.filter((field) => !FIELDS_EVERY_APP_READS.includes(field))).toEqual([]);
+    });
+
+    /** @scenario "The skill leaves every newer card field to the run's brief" */
+    it("names neither axis title, and allows another field only when the brief asks by name", () => {
+      expect(rendered).not.toContain("yLabel");
+      expect(rendered).not.toContain("xLabel");
+      expect(rendered).toContain(
+        "Use no other field unless the brief asks for it by name: a card that holds any other is discarded whole.",
+      );
+    });
+
     /** @scenario "The skill asks for no link in a finding" */
     it("tells Langy to write no link or web address in a finding", () => {
       expect(rendered).toContain(
@@ -135,7 +218,28 @@ describe("the daily-insights skill", () => {
       expect(fences).toHaveLength(1);
       expect(rendered).toContain('"kind": "insights"');
       expect(rendered).toContain('With nothing to report, the card holds `"findings": []`.');
-      expect(rendered).toContain("Use no other field: a card that holds one is discarded whole.");
+    });
+
+    /** @scenario "The skill ends with no card when it cannot read the data" */
+    it("asks for one line naming the failed command and no card when the data cannot be read", () => {
+      expect(rendered).toContain(
+        "When a `langwatch` command fails, read its error and fix the command.",
+      );
+      expect(rendered).toContain(
+        "End the answer with one line that names the command that failed and its error, and write no card",
+      );
+    });
+
+    /** @scenario "The daily-insights skill gives the writing rules for a card" */
+    it("holds the rules for writing a card, bans the em dash and asks for a widget's name", () => {
+      expect(rendered).toContain("## How to write a card");
+      expect(rendered).toContain("The person reads the card cold");
+      expect(rendered).toContain("Write no em dash: use a full stop or a colon.");
+      expect(rendered).not.toContain("\u2014");
+      expect(rendered).toContain(
+        "Name a widget by its name, never by its id, its query text or a field name",
+      );
+      expect(rendered).toContain("a field name such as `p95_seconds` or `bucket`.");
     });
   });
 });

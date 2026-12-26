@@ -107,9 +107,9 @@ describe("the monitor deleted fact", () => {
       [monitor({ id: "monitor_a", experimentId: "experiment_1" })],
       facts,
     );
-    const findAll = repository.findAll.bind(repository);
-    repository.findAll = async (input) => {
-      const read = await findAll(input);
+    const findByExperiment = repository.findByExperiment.bind(repository);
+    repository.findByExperiment = async (input) => {
+      const read = await findByExperiment(input);
       await repository.createReplica(monitor({ id: "monitor_late", experimentId: "experiment_1" }));
       return read;
     };
@@ -117,7 +117,7 @@ describe("the monitor deleted fact", () => {
     await service.deleteForExperiment({ projectId: PROJECT, experimentId: "experiment_1" });
 
     expect(recorded).toEqual([`${PROJECT}:monitor_a`]);
-    const left = await findAll({ projectId: PROJECT });
+    const left = await repository.findAll({ projectId: PROJECT });
     expect(left.map((row) => row.id)).toEqual(["monitor_late"]);
   });
 

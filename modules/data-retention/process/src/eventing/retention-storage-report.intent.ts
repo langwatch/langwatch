@@ -37,10 +37,7 @@ export function runRetentionStorageReportSweep(
           before: startedAt - DISPATCHED_ROW_RETENTION_MS,
         });
       } catch (error) {
-        logger.warn(
-          { processName, error: error instanceof Error ? error.message : String(error) },
-          "Retention storage report outbox retention failed",
-        );
+        logger.warn({ processName, error }, "Retention storage report outbox retention failed");
       }
     }
   };

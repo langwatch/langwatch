@@ -8,18 +8,14 @@ import (
 )
 
 // providerInternalFields are the extra_fields keys that hold the provider's
-// raw exchange. Its response headers name the provider account, so none of
-// them belongs on a response the gateway's caller reads.
+// raw exchange and its routing. The response headers name the provider account
+// and the routing names our credential, so none of them belongs on a response
+// the gateway's caller reads.
 var providerInternalFields = []string{
-	"extra_fields.raw_request",
-	"extra_fields.raw_response",
-	"extra_fields.provider_response_headers",
-}
-
-var providerInternalMarkers = [][]byte{
-	[]byte(`"raw_request"`),
-	[]byte(`"raw_response"`),
-	[]byte(`"provider_response_headers"`),
+	"raw_request",
+	"raw_response",
+	"provider_response_headers",
+	"routing_info",
 }
 
 // publicWireBody marshals a normalized response for the caller, without the
@@ -31,18 +27,11 @@ func publicWireBody(resp any) []byte {
 }
 
 func withoutProviderInternals(body []byte) []byte {
-	found := false
-	for _, marker := range providerInternalMarkers {
-		if bytes.Contains(body, marker) {
-			found = true
-			break
-		}
-	}
-	if !found {
-		return body
-	}
 	for _, field := range providerInternalFields {
-		if stripped, err := sjson.DeleteBytes(body, field); err == nil {
+		if !bytes.Contains(body, []byte(`"`+field+`"`)) {
+			continue
+		}
+		if stripped, err := sjson.DeleteBytes(body, "extra_fields."+field); err == nil {
 			body = stripped
 		}
 	}

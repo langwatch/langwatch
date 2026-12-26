@@ -1,3 +1,5 @@
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-conversation-level.feature
@@ -5,9 +7,9 @@
  * and the conversation page pass on ClickHouse against scratch `traces` and `spans` tables and a
  * `conversations` view grouped from them, read inside the page wrapper. ADR-260.
  */
-import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import type { AnalyticsApi, LangWatchQLProtections } from "@langwatch/analytics-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import type {
   MonitorApi,
@@ -15,6 +17,7 @@ import type {
   MonitorMatchPlan,
   MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { type RedisConnection, RedisConnectionService } from "@langwatch/redis-client";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
@@ -83,7 +86,9 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
   /** Trace ids are made unique per test, so each scratch read sees only its own rows. */
   const id = (name: string) => `${project}-${name}`;
 
-  async function insertTraces(rows: { trace: string; conversation: string; minute: number }[]) {
+  async function insertTraces(
+    rows: { trace: string; conversation: string; minute: number; origin?: string }[],
+  ) {
     await client.insert({
       table: `${DATABASE}.traces`,
       format: "JSONEachRow",
@@ -92,6 +97,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
         TraceId: id(row.trace),
         ConversationId: id(row.conversation),
         OccurredAt: OCCURRED_AT + row.minute * 60_000,
+        Origin: row.origin ?? "",
       })),
     });
   }
@@ -138,7 +144,7 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
   /** Analytics answering each page pass from ClickHouse, as the page wrapper reads it. */
   const analytics = createApiFixture<AnalyticsApi>({
     resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "microbatch-key" }),
-    resolveProjectProtections: async () => PROTECTIONS,
+    resolveSavedBackgroundQueryProtections: async () => PROTECTIONS,
     assertLangWatchQLWithinBounds: async () => undefined,
     validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }),
     hydrateLangWatchQLTextPage: async ({ sql, traceIds, conversationIds }) => {
@@ -179,8 +185,13 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
       queue,
       flag: { isOnStrictly: async () => true },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+      authz: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
       analytics,
       traces,
+      lifecycle: { monitorQueryRefused: async () => undefined },
       dispatch: async (data) => {
         sent.push(data);
       },
@@ -207,7 +218,8 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
     await client.command({
       query:
         `CREATE TABLE ${DATABASE}.traces ` +
-        "(TenantId String, TraceId String, ConversationId String, OccurredAt DateTime64(3)) " +
+        "(TenantId String, TraceId String, ConversationId String, OccurredAt DateTime64(3), " +
+        "Origin String) " +
         "ENGINE = MergeTree ORDER BY TraceId",
     });
     await client.command({
@@ -219,7 +231,8 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
     await client.command({
       query:
         `CREATE VIEW ${DATABASE}.conversations AS SELECT TenantId, ConversationId, ` +
-        "argMax(t.TraceId, t.OccurredAt) AS TraceId, uniqExact(t.TraceId) AS TraceCount " +
+        "argMax(t.TraceId, t.OccurredAt) AS TraceId, uniqExact(t.TraceId) AS TraceCount, " +
+        "argMax(t.Origin, t.OccurredAt) AS Origin " +
         `FROM ${DATABASE}.traces AS t GROUP BY TenantId, ConversationId`,
     });
     inDatabase = createClient({ url: clickHouseUrl, database: DATABASE });
@@ -341,6 +354,42 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("a conversation-level micro-batch r
           microbatch: expect.objectContaining({ variables: { turns: 2 } }),
         }),
       ]);
+      expect(await queued()).toEqual([]);
+    });
+  });
+
+  describe("when the query keeps the live application's traffic", () => {
+    /** @scenario "Ten of twenty conversations are judged at conversation level" */
+    it("judges the ten application conversations and none of the ten simulations", async () => {
+      const indexes = Array.from({ length: 20 }, (_, index) => index);
+      const originOf = (index: number) => {
+        if (index >= 10) return "simulation";
+        return index < 3 ? "" : "application";
+      };
+      await insertTraces(
+        indexes.map((index) => ({
+          trace: `t${index}`,
+          conversation: `c${index}`,
+          minute: index,
+          origin: originOf(index),
+        })),
+      );
+      for (const index of indexes) {
+        await enqueue({ trace: `t${index}`, conversation: `c${index}`, stage: "ended" });
+      }
+      const { tick, sent } = runnerOver(
+        conversationMonitor(
+          "SELECT TraceId, ConversationId, TraceCount AS turns FROM conversations " +
+            `WHERE ${applicationTrafficConditionOf("conversation")}`,
+        ),
+      );
+
+      for (let run = 0; run < MICROBATCH_MAX_TICKS; run++) await tick();
+
+      const judged = sent.map((item) => String(item.threadId));
+      expect(judged.toSorted((left, right) => left.localeCompare(right))).toEqual(
+        indexes.slice(0, 10).map((index) => id(`c${index}`)),
+      );
       expect(await queued()).toEqual([]);
     });
   });

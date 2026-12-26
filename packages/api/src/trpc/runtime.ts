@@ -91,7 +91,7 @@ import {
   type ExactInputPermission,
   type InputPermission,
 } from "../access/input-permission.ts";
-import { promoteStoreFailure } from "../errors.ts";
+import { isHandledRefusal, promoteStoreFailure } from "../errors.ts";
 import type { ApiHandlerArguments } from "../handler-arguments.ts";
 import { declaredPath } from "../output-issue-path.ts";
 import { withoutUndeclaredKeys } from "../output-salvage.ts";
@@ -108,6 +108,7 @@ import {
 } from "./audit.ts";
 import { refuseOutdatedClient } from "./client-outdated.ts";
 import { doorInputSchema } from "./infinite-input.ts";
+import { streamWhileAllowed } from "./open-stream-access.ts";
 import { trpcThrottle, type TrpcThrottle } from "./throttle.ts";
 
 const logger = createLogger("langwatch:trpc");
@@ -1448,8 +1449,13 @@ export type TrpcRuntimeAuditEntry = Readonly<{
 export type TrpcRuntimeMembers<TContext> = Readonly<{
   /** Who is calling, and the scope their credential resolved. */
   identity: Readonly<{ caller(ctx: TContext): Caller }>;
-  /** Resolves the authorization decisions for one request. */
-  authorization: Readonly<{ forRequest(ctx: TContext): Authorize }>;
+  /**
+   * Resolves the authorization decisions for one request. `recheck`: an open stream asks again, so
+   * no answer kept from its opening may be given, and none of the questions counts as a look.
+   */
+  authorization: Readonly<{
+    forRequest(ctx: TContext, options?: Readonly<{ recheck?: boolean }>): Authorize;
+  }>;
   /** The two refusals whose concrete error class is the process's to choose. */
   denials: AccessDenial;
   /** What the process reads a tenant's entitlements from, for a procedure that asks. */
@@ -1712,7 +1718,11 @@ type HandlerArguments = Readonly<{
  * process for anything.
  */
 type ResolvedAccess = Omit<HandlerArguments, "input" | "signal"> &
-  Readonly<{ contexts: readonly unknown[] }>;
+  Readonly<{
+    contexts: readonly unknown[];
+    /** On a subscription: the declared decision asked afresh, rejecting once it is refused. */
+    askAgain?: () => Promise<void>;
+  }>;
 
 /**
  * The resolver's own options. `handlerArguments` is written onto the context by
@@ -1910,6 +1920,13 @@ function check<TContext extends object>({
       ...admitted,
       ...(await targetProofs({ decision, first: admitted.authorization, authorize, procedure })),
       contexts: await resolveContexts({ contexts, ctx }),
+      ...(kind === "subscription"
+        ? {
+            askAgain: async () => {
+              await authorized({ members, declaration, further, ctx, input, recheck: true });
+            },
+          }
+        : {}),
     };
 
     return next({ ctx: { handlerArguments } });
@@ -2080,7 +2097,7 @@ async function resolveContexts<TContext extends object>({
 function isRefusal(failure: unknown): boolean {
   if (failure instanceof TRPCError) return failure.code === "UNAUTHORIZED";
 
-  return failure instanceof HandledError && (failure.httpStatus ?? 500) < 500;
+  return isHandledRefusal(failure);
 }
 
 /**
@@ -2093,18 +2110,20 @@ async function authorized<TContext extends object>({
   further,
   ctx,
   input,
+  recheck = false,
 }: {
   members: TrpcRuntimeMembers<TContext>;
   declaration: AccessDeclaration;
   further: readonly TrpcFurtherPermission[];
   ctx: TContext;
   input: unknown;
+  recheck?: boolean;
 }): Promise<TargetedDecision> {
   const { denials } = members;
 
   try {
     const caller = members.identity.caller(ctx);
-    const authorize = members.authorization.forRequest(ctx);
+    const authorize = members.authorization.forRequest(ctx, { recheck });
     const decision = await decide({ declaration, caller, input, authorize, denials });
     const targets: FurtherTarget[] = [];
 
@@ -2168,7 +2187,7 @@ function validateDeclaredOutput({
 
 /**
  * The handler, with its answer checked against the declaration. A stream is checked one value at
- * a time, because a single wrong yield is what a client crashes on.
+ * a time, because a single wrong yield is what a client crashes on, and ends with its access.
  */
 function guardOutput({
   procedure,
@@ -2198,7 +2217,12 @@ function guardOutput({
   if (kind === "subscription") {
     return (opts: ResolverOptions) => ({
       async *[Symbol.asyncIterator]() {
-        const stream = (await invoke(opts)) as AsyncIterable<unknown>;
+        const askAgain = resolvedAccessOf(opts.ctx)?.askAgain;
+        const open = async (signal = opts.signal) =>
+          (await invoke({ ...opts, signal })) as AsyncIterable<unknown>;
+        const stream = askAgain
+          ? streamWhileAllowed({ open, askAgain, isRefusal, signal: opts.signal, procedure })
+          : await open();
 
         for await (const value of stream) {
           yield validateDeclaredOutput({ procedure, schema: output, value });
@@ -2254,7 +2278,7 @@ function invocation(
 
   if (!resolved) throw new Error("tRPC procedure reached its handler with no access decision");
 
-  const { contexts, ...access } = resolved;
+  const { contexts, askAgain: _askAgain, ...access } = resolved;
 
   return { args: { ...access, input, signal: request.signal }, contexts };
 }

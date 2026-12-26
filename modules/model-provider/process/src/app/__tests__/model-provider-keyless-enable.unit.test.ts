@@ -95,6 +95,7 @@ async function appWith({
     dependencies: {
       permissions: createApiFixture<AuthzApi>({
         getDecision: async () => ({ permitted: true, organizationRole: null }),
+        passesOwnerOnlyRule: async () => true,
         getStanding: async () => ({ person: true, organization: true }),
       }),
     },

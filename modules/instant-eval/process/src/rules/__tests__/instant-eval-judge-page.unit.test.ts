@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import {
   assertInstantEvalPageBudget,
   instantEvalJudgedRows,
+  instantEvalJudgedSizeOf,
   instantEvalJudgementUnits,
   instantEvalPageTokenBudget,
 } from "../instant-eval-judge-page.rules.ts";
@@ -36,6 +37,26 @@ function question(overrides: Partial<InstantEvalRunQuestion> = {}): InstantEvalR
     ...overrides,
   };
 }
+
+describe("given rows whose texts are asked different numbers of questions", () => {
+  /** @scenario "A routed query's ceiling comes from its rows and the deployed prices" */
+  it("names the longest text of each set of questions, so the dearest request is among them", () => {
+    const long = "one long conversation ".repeat(200);
+    const { largest } = instantEvalJudgedSizeOf({
+      units: instantEvalJudgementUnits({
+        rows: [{ annoyed: long }, { annoyed: "short", polite: "short" }, { annoyed: "hi" }],
+        questions: [question(), question({ id: "polite" })],
+        limits: LIMITS,
+      }),
+      limits: LIMITS,
+    });
+
+    expect(largest.map(({ text, questions }) => [text, questions.length])).toEqual([
+      [long, 1],
+      ["short", 2],
+    ]);
+  });
+});
 
 describe("given a page whose rows carry the text each question is about", () => {
   describe("when its requests are built", () => {

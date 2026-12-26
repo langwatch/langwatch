@@ -74,6 +74,11 @@ export interface UpgradeRunnerOptions {
   /** Contract ids, each with the tables its `-- archive:` notes name; else read from the image. */
   archives?: ReadonlyMap<string, readonly string[]>;
   reconcilers?: readonly UpgradeReconciler[];
+  /**
+   * Private targets only this run can migrate, as their administrator: no worker catches one up
+   * later, so a run that holds one back fails once every other target is done.
+   */
+  administeredTargets?: ReadonlySet<string>;
   /** Called once the schema and blocking steps are done, before the reconcilers (T0-F11). */
   onBlockingDone?: () => void;
   /** The image's declared event upcasts and the stored events each covers (record §9). */
@@ -589,12 +594,12 @@ export class UpgradeRunnerService {
    * upgraded with an image older than the ledger is planned from where it is now.
    * Spec: packages/upgrade/specs/ledger-seed.feature.
    */
-  private async seedOrReinfer(): Promise<void> {
+  private async seedOrReinfer({ signal }: { signal: AbortSignal }): Promise<void> {
     const { postgres, clickhouse } = this.options;
     const seeder = UpgradeLedgerSeedService.create({ postgres, clickhouse });
     const seed = await this.succeededSeed();
-    if (seed) await seeder.reinfer({ seedRunId: seed.id });
-    else await seeder.seed();
+    if (seed) await seeder.reinfer({ seedRunId: seed.id, signal });
+    else await seeder.seed({ signal });
   }
 
   /** `fresh`: this runner found no Prisma history, so what the ledger holds it applied itself. */
@@ -618,7 +623,13 @@ export class UpgradeRunnerService {
     signal: AbortSignal;
     fresh: boolean;
   }): Promise<UpgradeOutcome> {
-    await this.seedOrReinfer();
+    try {
+      await this.seedOrReinfer({ signal });
+    } catch (error) {
+      if (!signal.aborted) throw error;
+      const message = "the run stopped while reading the upgrade history; nothing was applied";
+      return upgradeOutcome({ code: "lease_lost", message });
+    }
     const before = { steps: await this.ledger.findSteps(), runs: await this.ledger.findRuns() };
     const { installed, plan } = this.planFrom({ ...before, fresh });
     this.permit = permitOf({ plan, ...before });
@@ -630,6 +641,7 @@ export class UpgradeRunnerService {
       const report = await this.applyPlan({ plan, before, runId: run.id, signal, phases });
       const upcasts = await this.options.upcasts?.();
       if (upcasts) await this.ledger.recordUpcastSteps({ runId: run.id, steps: upcasts });
+      this.refuseHeldAdministered({ report });
       await this.finishRun({ runId: run.id, outcome: "succeeded", report, phases });
       const message = `upgraded to ${this.options.image.release ?? "this image"}`;
       return upgradeOutcome({ code: "done", message, runId: run.id, detail: report });
@@ -644,6 +656,17 @@ export class UpgradeRunnerService {
       await this.finishRun({ runId: run.id, outcome: "failed", report, phases });
       return upgradeOutcome({ code, message, runId: run.id, detail });
     }
+  }
+
+  private refuseHeldAdministered({ report }: { report: Record<string, unknown> }): void {
+    const { administeredTargets } = this.options;
+    const held = [...this.held.keys()].filter((target) => administeredTargets?.has(target));
+    if (held.length === 0) return;
+    throw new UpgradeRunFailure(
+      "schema_failed",
+      `not migrated: ClickHouse target ${held.join(", ")}, whose administrator only this upgrade has`,
+      report,
+    );
   }
 
   /** The run's phases: each change rewrites the moving report and raises a read hint. */
@@ -698,7 +721,7 @@ export class UpgradeRunnerService {
     try {
       await hints({ path: UPGRADE_READ_HINT_PATH, runId, phase, release, outcome });
     } catch (error) {
-      log.warn("upgrade read hint not published", { runId, phase, error: describeError(error) });
+      log.warn("upgrade read hint not published", { runId, phase, error });
     }
   }
 

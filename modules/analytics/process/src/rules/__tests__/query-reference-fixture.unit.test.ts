@@ -30,6 +30,7 @@ const EVERYTHING: LangWatchQLProtections = {
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
   canSeeCosts: true,
+  contentCategories: { tools: { canSee: true } },
 };
 
 const DATABASE = "analytics";

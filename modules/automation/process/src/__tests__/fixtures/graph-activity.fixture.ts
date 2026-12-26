@@ -208,6 +208,12 @@ export function createGraphActivityPrismaDouble(seed: PrismaDoubleSeed): GraphAc
   let nextId = 1;
 
   const prisma = {
+    /** The one raw write of this path: when an automation last ran. */
+    $executeRaw: async (_sql: unknown, lastRunAt: unknown, id: unknown, projectId: unknown) => {
+      const row = triggers.find((entry) => matches(entry, { id, projectId }));
+      if (row) Object.assign(row, { lastRunAt });
+      return row ? 1 : 0;
+    },
     trigger: {
       findMany: async ({ where = {} }: { where?: Record<string, unknown> } = {}) => {
         reads.triggerFindMany += 1;

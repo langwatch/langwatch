@@ -42,18 +42,19 @@ Feature: Scenario worker logs carry the parent's logger context
       with fields {url, method, statusCode, durationMs}
 
   @unit
-  Scenario: HTTP adapter logs non-2xx responses with body preview
+  Scenario: HTTP adapter logs non-2xx responses with the length of the body
     Given a SerializedHttpAgentAdapter pointed at a server that returns 503
       with response body "upstream busy"
     When the adapter executes a request
     Then the logger receives an "http call failed" warn entry
-      with fields {url, method, statusCode, durationMs, responseBodyPreview}
-      and the preview contains "upstream busy"
+      with fields {url, method, statusCode, durationMs, responseBodyLength}
+      and the entry does not contain "upstream busy"
 
   @unit
   Scenario: HTTP adapter logs network failures with error class
-    Given a SerializedHttpAgentAdapter where ssrfSafeFetch throws "ECONNREFUSED"
+    Given a SerializedHttpAgentAdapter where ssrfSafeFetch throws an error with code "ECONNREFUSED"
     When the adapter executes a request
     Then the logger receives an "http call failed" error entry
-      with fields {url, method, errorClass}
+      with fields {url, method, errorClass, err}
       and errorClass equals "Error"
+      and the entry does not contain the error's message

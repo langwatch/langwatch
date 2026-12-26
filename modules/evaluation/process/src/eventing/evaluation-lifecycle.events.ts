@@ -4,13 +4,17 @@ import {
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
   EVALUATION_LIFECYCLE_EVENT_VERSION,
   EVALUATION_MONITOR_ERROR_RATE_EXCEEDED_EVENT_TYPE,
+  EVALUATION_MONITOR_QUERY_REFUSED_EVENT_TYPE,
   EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
+  EVALUATION_ONLINE_EVALUATION_RESUMED_EVENT_TYPE,
   EVALUATION_RAN_EVENT_TYPE,
   EVALUATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
   EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE,
   evaluationLifecycleCompletedEventDataSchema,
   evaluationMonitorErrorRateExceededEventDataSchema,
+  evaluationMonitorQueryRefusedEventDataSchema,
   evaluationOnlineEvaluationCappedEventDataSchema,
+  evaluationOnlineEvaluationResumedEventDataSchema,
   evaluationRanEventDataSchema,
 } from "@langwatch/evaluation-contract";
 import { EventSchema } from "@langwatch/eventing";
@@ -69,6 +73,24 @@ export type EvaluationMonitorErrorRateExceededEvent = z.infer<
   typeof evaluationMonitorErrorRateExceededEventSchema
 >;
 
+export const RECORD_MONITOR_QUERY_REFUSED_COMMAND_TYPE =
+  "lw.evaluation.record_monitor_query_refused" as const;
+export const recordMonitorQueryRefusedCommandDataSchema =
+  evaluationMonitorQueryRefusedEventDataSchema;
+export type RecordMonitorQueryRefusedCommandData = z.infer<
+  typeof recordMonitorQueryRefusedCommandDataSchema
+>;
+
+export const evaluationMonitorQueryRefusedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(EVALUATION_MONITOR_QUERY_REFUSED_EVENT_TYPE),
+  version: z.literal(EVALUATION_LIFECYCLE_EVENT_VERSION),
+  data: evaluationMonitorQueryRefusedEventDataSchema,
+});
+export type EvaluationMonitorQueryRefusedEvent = z.infer<
+  typeof evaluationMonitorQueryRefusedEventSchema
+>;
+
 export const RECORD_ONLINE_EVALUATION_CAPPED_COMMAND_TYPE =
   "lw.evaluation.record_online_evaluation_capped" as const;
 export const recordOnlineEvaluationCappedCommandDataSchema =
@@ -85,6 +107,24 @@ export const evaluationOnlineEvaluationCappedEventSchema = z.object({
 });
 export type EvaluationOnlineEvaluationCappedEvent = z.infer<
   typeof evaluationOnlineEvaluationCappedEventSchema
+>;
+
+export const RECORD_ONLINE_EVALUATION_RESUMED_COMMAND_TYPE =
+  "lw.evaluation.record_online_evaluation_resumed" as const;
+export const recordOnlineEvaluationResumedCommandDataSchema =
+  evaluationOnlineEvaluationResumedEventDataSchema;
+export type RecordOnlineEvaluationResumedCommandData = z.infer<
+  typeof recordOnlineEvaluationResumedCommandDataSchema
+>;
+
+export const evaluationOnlineEvaluationResumedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(EVALUATION_ONLINE_EVALUATION_RESUMED_EVENT_TYPE),
+  version: z.literal(EVALUATION_LIFECYCLE_EVENT_VERSION),
+  data: evaluationOnlineEvaluationResumedEventDataSchema,
+});
+export type EvaluationOnlineEvaluationResumedEvent = z.infer<
+  typeof evaluationOnlineEvaluationResumedEventSchema
 >;
 
 export const RECORD_TRACE_ROWS_ERASED_COMMAND_TYPE =
@@ -151,6 +191,8 @@ export type EvaluationLifecycleEvent =
   | EvaluationRanEvent
   | EvaluationLifecycleCompletedEvent
   | EvaluationMonitorErrorRateExceededEvent
+  | EvaluationMonitorQueryRefusedEvent
   | EvaluationOnlineEvaluationCappedEvent
+  | EvaluationOnlineEvaluationResumedEvent
   | EvaluationTraceRowsErasedEvent
   | EvaluationTraceRowsEraseFailedEvent;

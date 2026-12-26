@@ -50,7 +50,12 @@ import {
   type RestAddressing,
   type RestAddressingOptions,
 } from "./addressing.ts";
-import { assertConfirmationMark, type RestConfirmation } from "./confirmation.ts";
+import {
+  assertCardWords,
+  assertConfirmationMark,
+  type RestConfirmation,
+  type RestSpendingConfirmation,
+} from "./confirmation.ts";
 import type { RestIdempotency } from "./idempotency.ts";
 import {
   isKeyDoor,
@@ -309,6 +314,7 @@ type RouteCredentialOptions<
   { session?: Session } & ([Door] extends [RestKeyDoor] ? unknown : { key?: never }) &
     ([Door] extends [RestKeyKindDoor] ? { keyKinds?: RestKeyKinds } : { keyKinds?: never })
 >;
+export type AskFieldPermission = (field: string) => Promise<void>;
 type ScopedHandlerArguments<
   Input,
   App,
@@ -327,6 +333,11 @@ type ScopedHandlerArguments<
      * there; `null` on every route checked at the credential's own scope.
      */
     readonly target: AuthzDeclaredScopeId | null;
+    /**
+     * Asks a field's permission through the door, for a route that declared it with
+     * `askedBy: "handler"`; throws the door's own refusal, and on a field not declared that way.
+     */
+    readonly askFieldPermission: AskFieldPermission;
   };
 /** A public route resolves no credential, so it knows neither actor nor scope. */
 type PublicHandlerArguments<Input, App> = Omit<
@@ -403,6 +414,8 @@ export type StoredHandlerArguments<Api> = Readonly<{
   /** The producer for the kind a route declared; undefined everywhere else. */
   response: RestProducerFor<RestResponseKind> | undefined;
   request: Request;
+  /** Asks a permission the route left to its handler; undefined where no caller is known. */
+  askFieldPermission?: AskFieldPermission | undefined;
   /** A public route's handler names the key it resolved; undefined on every other route. */
   recordKey?: ((key: RestKeyCredential) => void) | undefined;
 }>;
@@ -588,7 +601,12 @@ export type RestFurtherPermission = Readonly<{
 }>;
 
 /** A permission asked, beside the route's own and at its scope, when the input carries `field`. */
-export type RestPermissionWhenPresent = Readonly<{ field: string; permission: AuthzPermission }>;
+export type RestPermissionWhenPresent = Readonly<{
+  field: string;
+  permission: AuthzPermission;
+  /** Who asks: the door before the handler, or the handler once it is about to use the field. */
+  askedBy: "door" | "handler";
+}>;
 
 /** The input field a route target is named by: its `field`, else its `param`. */
 export function routeTargetField(target: Readonly<{ param: string; field?: string }>): string {
@@ -708,6 +726,8 @@ export type RestTransportRoute<Api> = Readonly<{
   readonly auditExempt?: string;
   /** Present exactly when a Langy key needs the person's click before the route runs. */
   readonly confirmation?: RestConfirmation<Api>;
+  /** Present exactly when a Langy key needs the person's click before the route starts spending. */
+  readonly spendingConfirmation?: RestSpendingConfirmation<Api>;
   /** Present exactly when a route that removes something says why it asks for no click. */
   readonly confirmationExempt?: string;
   /** Present exactly when a write route declared it never removes or disables a record. */
@@ -803,6 +823,7 @@ type RouteState = Readonly<{
   audit?: string;
   auditExempt?: string;
   confirmation?: RestConfirmation<never>;
+  spendingConfirmation?: RestSpendingConfirmation<never>;
   confirmationExempt?: string;
   keepsRecords?: true;
 }>;
@@ -1505,15 +1526,17 @@ class RouteBuilder<in out Api, in out S extends RouteShape> {
 
   /**
    * One more permission, asked at the scope the route's own was asked at, only when the parsed
-   * input carries `field`: a field that does more than the route's permission covers, such as
-   * a prompt update that also moves a deployment tag.
+   * input carries `field`, such as a prompt update that also moves a deployment tag. With
+   * `askedBy: "handler"` the handler asks it, by `askFieldPermission(field)`, only if it uses it.
    */
   withPermissionWhenPresent({
     field,
     permission,
+    askedBy = "door",
   }: Readonly<{
     field: Extract<keyof RouteInput<S["params"], S["query"], S["body"]>, string>;
     permission: AuthzPermission;
+    askedBy?: RestPermissionWhenPresent["askedBy"];
   }>): RouteBuilder<Api, S> {
     const { permission: first, permissionBy, permissionPlatform, access } = this.state;
     if (!first || permissionBy || permissionPlatform || access) {
@@ -1538,7 +1561,10 @@ class RouteBuilder<in out Api, in out S extends RouteShape> {
       method: this.method,
       path: this.path,
       operation: this.operation,
-      state: { ...this.state, permissionsWhenPresent: [...declared, { field, permission }] },
+      state: {
+        ...this.state,
+        permissionsWhenPresent: [...declared, { field, permission, askedBy }],
+      },
     });
   }
 
@@ -2014,6 +2040,23 @@ class RouteBuilder<in out Api, in out S extends RouteShape> {
     });
   }
 
+  /**
+   * The route can switch on something that keeps spending, so a Langy session key runs it only
+   * once the person clicked Yes on a card for that request
+   * (spec: specs/langy/langy-spending-confirmation.feature).
+   */
+  confirmsSpending(mark: RestSpendingConfirmation<Api>): RouteBuilder<Api, S> {
+    assertCardWords({ address: `REST ${this.operation}`, mark });
+
+    return new RouteBuilder<Api, S>({
+      router: this.router,
+      method: this.method,
+      path: this.path,
+      operation: this.operation,
+      state: { ...this.state, spendingConfirmation: mark },
+    });
+  }
+
   /** The route removes something, yet a Langy key never reaches it; the reason says why. */
   withoutConfirmation(reason: string): RouteBuilder<Api, S> {
     if (reason.trim().length === 0) throw new Error("REST withoutConfirmation needs a reason");
@@ -2084,6 +2127,9 @@ export function routeWrites(
 
 /** A run route says whether it spends: `spends()`, or `withoutSpend("<reason>")` (ADR-202). */
 function assertSpendDeclared({ operation, state }: { operation: string; state: RouteState }): void {
+  if (state.spendingConfirmation && !state.spends) {
+    throw new Error(`REST ${operation} declares confirmsSpending(), so it declares spends() too`);
+  }
   if (state.auditExempt !== RUN_NOT_A_CHANGE) return;
   if (state.spends || state.spendExempt !== void 0) return;
 
@@ -2290,6 +2336,9 @@ function doorParts(state: RouteState): Partial<RestTransportRoute<unknown>> {
     ...(state.auditExempt ? { auditExempt: state.auditExempt } : {}),
     ...(state.confirmation
       ? { confirmation: state.confirmation as RestConfirmation<unknown> }
+      : {}),
+    ...(state.spendingConfirmation
+      ? { spendingConfirmation: state.spendingConfirmation as RestSpendingConfirmation<unknown> }
       : {}),
     ...(state.confirmationExempt ? { confirmationExempt: state.confirmationExempt } : {}),
     ...(state.keepsRecords ? { keepsRecords: true as const } : {}),

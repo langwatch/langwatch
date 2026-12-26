@@ -10,8 +10,9 @@ import {
   type EvaluatorTypes,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { generate } from "@langwatch/ksuid";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, markForeignText } from "@langwatch/observability";
 
 import {
   type LangevalsChannel,
@@ -207,6 +208,7 @@ export class LangevalsEvaluatorService {
       requestType: "evaluation",
       requestKey: params.idempotencyKey ?? generate("evaluation").toString(),
       durationMs,
+      onlineEvaluation: params.onlineEvaluation,
     });
   }
 
@@ -236,7 +238,7 @@ export class LangevalsEvaluatorService {
 
     this.telemetry?.record({ evaluatorType, status: "error", durationMs: duration });
     const timedOut = response.status === TIMED_OUT_STATUS ? "Evaluator timed out: " : "";
-    throw new EvaluatorExecutionError(`${timedOut}${response.status} ${statusText}`, {
+    const failure = new EvaluatorExecutionError(`${timedOut}${response.status} ${statusText}`, {
       meta: {
         evaluatorType,
         httpStatus: response.status,
@@ -244,6 +246,7 @@ export class LangevalsEvaluatorService {
       },
       ...(response.status === 503 ? NOT_UP_YET : {}),
     });
+    throw markForeignText(failure);
   }
 }
 
@@ -315,6 +318,8 @@ export type LangevalsEvaluateParams = Readonly<{
   idempotencyKey?: string;
   /** The project whose stored credentials ran the evaluator; its usage is billed there. */
   projectId?: string;
+  /** The online evaluation the run is for, which its spend rows name (ADR-275). */
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   /** The caller's cancellation, combined with this client's own timeout. */
   signal?: AbortSignal | undefined;
 }>;

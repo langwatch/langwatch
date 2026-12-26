@@ -50,19 +50,21 @@ class UnreachableAuditTrail extends AuthzAuditTrailRepository {
 function setup() {
   const memory = AuthzMemoryStore.create();
   let nowMs = Date.UTC(2026, 9, 21, 12, 0, 0);
-  const service = AuthzBraidedReadAuditService.create({
-    auditTrail: MemoryAuthzAuditTrailRepository.create({ memory }),
-    lineage: {
-      findProjectLineage: async ({ projectId }: { projectId: string }) =>
-        projectId === READER ? READER_LINEAGE : null,
-    } as never,
-    reads: {
-      findBraids: async () => [braid("grant_web", OWNER), braid("grant_billing", "proj_billing")],
-    },
-    now: () => nowMs,
-  });
+  const process = () =>
+    AuthzBraidedReadAuditService.create({
+      auditTrail: MemoryAuthzAuditTrailRepository.create({ memory }),
+      lineage: {
+        findProjectLineage: async ({ projectId }: { projectId: string }) =>
+          projectId === READER ? READER_LINEAGE : null,
+      } as never,
+      reads: {
+        findBraids: async () => [braid("grant_web", OWNER), braid("grant_billing", "proj_billing")],
+      },
+      now: () => nowMs,
+    });
   return {
-    service,
+    service: process(),
+    otherProcess: process(),
     rows: () => memory.auditLogs.filter((row) => row.action === "braided_spans.viewed"),
     advance: (ms: number) => {
       nowMs += ms;
@@ -97,6 +99,30 @@ describe("AuthzBraidedReadAuditService", () => {
           braidIds: ["grant_web"],
         },
       });
+    });
+  });
+
+  describe("when LangWatch staff read as sam in the same five minutes", () => {
+    /** @scenario "Staff acting as a reader leave a row of their own" */
+    it("writes a row for sam and one for each of them, whichever process answers", async () => {
+      const { service, otherProcess, rows } = setup();
+      const readAs = (impersonatorId?: string) => ({
+        actor: { ...SAM, ...(impersonatorId ? { impersonatorId } : {}) },
+        readerProjectId: READER,
+        ownerProjectIds: [OWNER],
+      });
+
+      await service.recordBraidedSpansView(readAs());
+      for (const reader of [service, otherProcess]) {
+        await reader.recordBraidedSpansView(readAs("staff_kit"));
+        await reader.recordBraidedSpansView(readAs("staff_lou"));
+      }
+
+      expect(rows().map(({ metadata }) => [metadata.actor, metadata.impersonatorId])).toEqual([
+        [SAM, undefined],
+        [SAM, "staff_kit"],
+        [SAM, "staff_lou"],
+      ]);
     });
   });
 

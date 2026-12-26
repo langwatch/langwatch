@@ -79,7 +79,13 @@ export class WorkflowExecutionFailedError extends HandledError {
   constructor(
     options: {
       reasons?: readonly Error[];
-      meta?: { upstreamStatus?: number; errorType?: string };
+      meta?: {
+        upstreamStatus?: number;
+        errorType?: string;
+        /** Of a run refused for its size, which a code evaluator names to its author. */
+        bytes?: number;
+        limitBytes?: number;
+      };
     } = {},
   ) {
     super("workflow_execution_failed", "The workflow failed to run.", {
@@ -88,6 +94,14 @@ export class WorkflowExecutionFailedError extends HandledError {
       ...options,
     });
     this.name = "WorkflowExecutionFailedError";
+  }
+}
+
+/** This process was started with no execution engine, so nothing it is asked to run can run. */
+export class WorkflowEngineNotConfiguredError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "WorkflowEngineNotConfiguredError";
   }
 }
 

@@ -75,7 +75,7 @@ func TestSlotRunPassesTheCommandsOutputAndExitCodeThrough(t *testing.T) {
 // unavailableSlots is a slot directory that cannot be created or written.
 type unavailableSlots struct{}
 
-func (unavailableSlots) TryAcquireUnits(string, int, domain.SlotClaim) (func(), bool, error) {
+func (unavailableSlots) TryAcquireUnits(string, domain.UnitRoom, domain.SlotClaim) (func(), bool, error) {
 	return nil, false, errors.New("mkdir /nowhere: permission denied")
 }
 
@@ -110,7 +110,7 @@ type heldSlots struct {
 	polls int
 }
 
-func (h *heldSlots) TryAcquireUnits(string, int, domain.SlotClaim) (func(), bool, error) {
+func (h *heldSlots) TryAcquireUnits(string, domain.UnitRoom, domain.SlotClaim) (func(), bool, error) {
 	h.polls++
 	h.job.queuedAt = time.Now().Add(-h.ago)
 	return nil, false, nil

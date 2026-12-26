@@ -8,7 +8,7 @@ import warnings
 
 import anyio
 import langevals_core.offline_defaults  # noqa: F401  (before litellm, see module)
-from openai import OpenAI, AzureOpenAI
+from openai import AsyncOpenAI, Omit, OpenAI
 import json
 
 from langevals_core.egress import (
@@ -756,17 +756,37 @@ def _raise_egress_refusal(exception: Exception) -> None:
         raise EgressDestinationRefusedError(refusal.code, str(refusal)) from exception
 
 
+def azure_gateway_client(kwargs: dict, is_async: bool) -> OpenAI | AsyncOpenAI:
+    """The client for an Azure API gateway call: the call's own key and no OpenAI
+    organisation or project header. A call without a key is refused.
+    """
+    api_key = kwargs.get("api_key")
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise RequestEndpointWithoutKeyError(
+            "A request that sets the model endpoint must also supply the credential for it"
+        )
+    client_class = AsyncOpenAI if is_async else OpenAI
+    return client_class(
+        api_key=api_key,
+        base_url=kwargs["api_base"],
+        default_query={"api-version": kwargs["api_version"]},
+        default_headers={"OpenAI-Organization": Omit(), "OpenAI-Project": Omit()},
+    )
+
+
 def patch_litellm_params(kwargs):
     return _patch_litellm_params(kwargs)[0]
 
 
-def _patch_litellm_params(kwargs) -> tuple[dict, Fence]:
+def _patch_litellm_params(kwargs, is_async: bool = False) -> tuple[dict, Fence]:
     kwargs["drop_params"] = True
     # Caching on disk is timing out for some reason, disable it
     kwargs["cache"] = {"no-cache": True, "no-store": True}
 
     request_env = current_request_env()
 
+    # Read before request_credentials fills the key from the request's env.
+    call_api_key = kwargs.get("api_key")
     request_credentials(kwargs)
     refuse_vertex_credentials_other_than_a_service_account_key(
         kwargs, request_env, "X_LITELLM_"
@@ -799,6 +819,13 @@ def _patch_litellm_params(kwargs) -> tuple[dict, Fence]:
 
     if "extra_headers" in kwargs and isinstance(kwargs["extra_headers"], str):
         kwargs["extra_headers"] = json.loads(kwargs["extra_headers"])
+    # A gateway call takes only the key named for it, never one the env filled in. A key the
+    # server's own environment names is kept; the check below still refuses it for an endpoint
+    # the request chose.
+    gateway_call = request_env.get("X_LITELLM_use_azure_gateway") or kwargs.get("use_azure_gateway")
+    named_key = request_env.get("X_LITELLM_api_key") or os.environ.get("X_LITELLM_api_key")
+    if gateway_call and call_api_key is None and not named_key:
+        kwargs.pop("api_key", None)
     refuse_request_endpoint_without_key(kwargs, request_env)
     # Before the azure rewrite below, which moves api_base into a client object.
     fence = egress_fence(kwargs, request_env)
@@ -829,10 +856,7 @@ def _patch_litellm_params(kwargs) -> tuple[dict, Fence]:
 
             kwargs["api_base"] += kwargs["model"]
 
-        kwargs["client"] = OpenAI(
-            base_url=kwargs["api_base"],
-            default_query={"api-version": kwargs["api_version"]},
-        )
+        kwargs["client"] = azure_gateway_client(kwargs, is_async)
 
         del kwargs["api_base"]
         del kwargs["use_azure_gateway"]
@@ -1004,7 +1028,7 @@ def patch_litellm():
     async def patched_acompletion(*args, **kwargs):
         requested_model = kwargs.get("model")
         # Judging a request-chosen endpoint may look its name up: off the event loop.
-        kwargs, fence = await anyio.to_thread.run_sync(_patch_litellm_params, kwargs)
+        kwargs, fence = await anyio.to_thread.run_sync(_patch_litellm_params, kwargs, True)
         kwargs = without_redirects_for_engine_credential(kwargs, is_async=True)
         while True:
             try:

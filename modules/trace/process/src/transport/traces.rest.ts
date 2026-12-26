@@ -116,10 +116,7 @@ function serializeTraceRows(
       serializedTraces.push(JSON.stringify(serializeTrace(trace)));
     } catch (err) {
       skippedCount++;
-      logger.error(
-        { traceId: trace.trace_id, error: err instanceof Error ? err.message : err },
-        "Failed to serialize trace, skipping",
-      );
+      logger.error({ traceId: trace.trace_id, error: err }, "Failed to serialize trace, skipping");
     }
   }
   return { serializedTraces, skippedCount };

@@ -19,6 +19,11 @@ export const EVALUATOR_SCORE_FIELD = "evaluatorScore";
  * subquery on the `Label` column (see the `evaluatorLabel` facet definition).
  */
 export const EVALUATOR_LABEL_FIELD = "evaluatorLabel";
+/**
+ * When one evaluation ran, in epoch milliseconds (`evaluation_runs.ScheduledAt`). Scoped like the
+ * score, it bounds which of the evaluator's runs count apart from the trace time window.
+ */
+export const EVALUATOR_RUN_AT_FIELD = "evaluatorRunAt";
 
 /** The categorical sub-condition fields a single evaluator group can carry. */
 const CATEGORICAL_SUB_FIELDS = new Set<string>([EVALUATOR_VERDICT_FIELD, EVALUATOR_LABEL_FIELD]);
@@ -39,6 +44,8 @@ interface EvaluatorGroup {
   present: boolean;
   categorical: CategoricalSub[];
   score: ScoreSub | null;
+  /** The group's conditions on the run time alone, kept as written, an OR or a NOT included. */
+  runAt: string[];
 }
 
 function extractTagFieldName(node: TagToken): string | null {
@@ -145,12 +152,37 @@ function readSubCondition(
   if (score) group.score = score;
 }
 
-/** Collect verdict/label/score sub-conditions out of a located group's AND-chain. */
-function readSubConditions(node: LiqeQuery, group: EvaluatorGroup): void {
-  walkAST(node, (tag, negated) => {
-    if (tag.type !== "Tag") return;
-    readSubCondition(tag, negated, group);
+/** The members of an AND-chain, also through its own parentheses. */
+function conjunctsOf(node: LiqeQuery): LiqeQuery[] {
+  if (node.type === "ParenthesizedExpression") {
+    const members = conjunctsOf(node.expression);
+    return members.length > 1 ? members : [node];
+  }
+  if (node.type !== "LogicalExpression" || node.operator.operator !== "AND") return [node];
+  return [...conjunctsOf(node.left), ...conjunctsOf(node.right)];
+}
+
+/** Whether a condition bounds the run time, alone or joined with other fields by OR or NOT. */
+function readsRunAt(node: LiqeQuery): boolean {
+  let found = false;
+  walkAST(node, (tag) => {
+    if (tag.type === "Tag" && extractTagFieldName(tag) === EVALUATOR_RUN_AT_FIELD) found = true;
   });
+  return found;
+}
+
+/** Collect verdict/label/score/run-time sub-conditions out of a located group's AND-chain. */
+function readSubConditions(node: LiqeQuery, group: EvaluatorGroup): void {
+  const chain = node.type === "ParenthesizedExpression" ? node.expression : node;
+  for (const conjunct of conjunctsOf(chain)) {
+    if (readsRunAt(conjunct)) {
+      group.runAt.push(serialize(conjunct).trim());
+      continue;
+    }
+    walkAST(conjunct, (tag, negated) => {
+      if (tag.type === "Tag") readSubCondition(tag, negated, group);
+    });
+  }
 }
 
 /**
@@ -162,6 +194,7 @@ export function readEvaluatorGroupFromAst(ast: LiqeQuery, evaluatorId: string): 
     present: false,
     categorical: [],
     score: null,
+    runAt: [],
   };
 
   // Anchor presence anywhere in the query (grouped or bare).
@@ -188,12 +221,12 @@ export function readEvaluatorGroupFromAst(ast: LiqeQuery, evaluatorId: string): 
 /** Convenience wrapper that parses a query string then reads its group state. */
 export function readEvaluatorGroup(currentQuery: string, evaluatorId: string): EvaluatorGroup {
   if (!currentQuery.trim()) {
-    return { present: false, categorical: [], score: null };
+    return { present: false, categorical: [], score: null, runAt: [] };
   }
   try {
     return readEvaluatorGroupFromAst(parse(currentQuery), evaluatorId);
   } catch {
-    return { present: false, categorical: [], score: null };
+    return { present: false, categorical: [], score: null, runAt: [] };
   }
 }
 
@@ -218,6 +251,7 @@ function buildGroupClause(evaluatorId: string, group: EvaluatorGroup): string {
       parts.push(`${EVALUATOR_SCORE_FIELD}:<=${to}`);
     }
   }
+  parts.push(...group.runAt);
   // A lone anchor needs no parens — `(evaluator:X)` just adds noise.
   if (parts.length === 1) {
     return parts.join("");

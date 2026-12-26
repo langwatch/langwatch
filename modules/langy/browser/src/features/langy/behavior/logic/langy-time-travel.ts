@@ -7,6 +7,7 @@ import {
   type LangyMessageDto,
 } from "@langwatch/langy-contract";
 
+import { langyRecordedMessageMetadata } from "../../model/logic/langy-message-author.ts";
 import {
   type LangyDevLogRecord,
   replayTurnProjection,
@@ -19,6 +20,8 @@ export interface TimeTravelMessage {
   id: string;
   role: "user" | "assistant";
   parts: unknown[];
+  /** A history row's recorded mark and author, as live history carries them. */
+  metadata?: ReturnType<typeof langyRecordedMessageMetadata>;
 }
 
 export interface LangyTimeTravelView {
@@ -55,7 +58,12 @@ function computeSettledMessages(
     seenIds.add(message.id);
     settled.push({
       key: message.createdAtMs ?? 0,
-      message: { id: message.id, role: message.role, parts: message.parts },
+      message: {
+        id: message.id,
+        role: message.role,
+        parts: message.parts,
+        metadata: langyRecordedMessageMetadata({ author: message.author }),
+      },
     });
   }
 

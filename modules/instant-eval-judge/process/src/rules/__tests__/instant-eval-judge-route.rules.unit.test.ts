@@ -11,7 +11,10 @@ import {
 import { describe, expect, it } from "vitest";
 
 import {
+  choiceOf,
   gatedRouteTable,
+  rating,
+  SYNTHETIC_KINDS,
   syntheticRouteTable,
   yesNo,
 } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
@@ -708,6 +711,33 @@ describe("a gated entry's plan", () => {
       "backend gate-a: no price in the route pricing",
       "backend gate-a: no jev key or channel on this install",
     ]);
+  });
+});
+
+describe("a guardrail check's plan", () => {
+  const withKinds = syntheticRouteTable({ kinds: SYNTHETIC_KINDS });
+
+  /** @scenario "A guardrail check is planned as the same check run directly" */
+  it.each([
+    ["yes or no", withKinds, UPSET],
+    ["score", withKinds, rating("s", "how polite")],
+    ["category", withKinds, choiceOf("c", "which topic", ["a", "b"])],
+    ["gated yes or no", gatedRouteTable(), UPSET],
+  ])("plans a %s check as the direct one, with a limit on its first try", (_, table, question) => {
+    const planOf = (route: InstantEvalJudgeRouteRequest) =>
+      instantEvalJudgeRoutePlanOf({
+        route,
+        text: "x",
+        questions: [question],
+        table,
+        kind: question.kind,
+      });
+    for (const job of ["search", "llm_judge"] as const) {
+      expect(planOf({ job, isGuardrail: true })).toEqual({
+        ...planOf({ job }),
+        firstSendLimitMs: 5_000,
+      });
+    }
   });
 });
 

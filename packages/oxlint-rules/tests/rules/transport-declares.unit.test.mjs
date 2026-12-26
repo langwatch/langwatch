@@ -408,6 +408,47 @@ describe("given a public route whose handler resolves its own key", () => {
   });
 });
 
+describe("given a route whose handler asks the permission a body field needs", () => {
+  it('accepts askFieldPermission from askedBy "handler" and reports it otherwise', () => {
+    expect(
+      located(
+        '  .post("/widgets/read", "readWidget")',
+        '  .withPermissionWhenPresent({ field: "id", permission: "widget:view", askedBy: "handler" })',
+        '  .handle(async ({ app, askFieldPermission }) => app.readWidget(() => askFieldPermission("id")))',
+        '  .post("/widgets/own", "ownWidget")',
+        '  .withPermissionWhenPresent({ field: "id", permission: "widget:view" })',
+        "  .handle(async ({ app, askFieldPermission }) => app.ownWidget(askFieldPermission))",
+      ),
+    ).toEqual([["rawContextField", "askFieldPermission", 8, 24]]);
+  });
+
+  /** @scenario "A route that leaves a field's permission to a handler that never asks it is reported" */
+  it("reports a field the handler never asks for, and accepts an ask under another name", () => {
+    const left = (field) =>
+      `  .withPermissionWhenPresent({ field: "${field}", permission: "widget:view", askedBy: "handler" })`;
+
+    expect(
+      located(
+        '  .post("/widgets/none", "readWidget")',
+        left("id"),
+        "  .handle(async ({ app }) => app.readWidget())",
+        '  .post("/widgets/other", "otherWidget")',
+        left("id"),
+        '  .handle(async ({ app, askFieldPermission }) => app.otherWidget(() => askFieldPermission("name")))',
+        '  .post("/widgets/renamed", "renamedWidget")',
+        left("id"),
+        '  .handle(async ({ app, askFieldPermission: ask }) => app.renamedWidget(() => ask("id")))',
+        '  .post("/widgets/context", "contextWidget")',
+        left("id"),
+        '  .handle(async (context) => context.app.contextWidget(() => context.askFieldPermission("id")))',
+      ).map(([messageId, field]) => [messageId, field]),
+    ).toEqual([
+      ["fieldPermissionNotAsked", "id"],
+      ["fieldPermissionNotAsked", "id"],
+    ]);
+  });
+});
+
 describe("given a handler taking a producer its route did not declare", () => {
   /** @scenario "A handler taking a producer its own route did not declare is reported at the field" */
   it("reports raw without withRawBody, request on a bytes route and files without withMultipart", () => {

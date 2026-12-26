@@ -1,6 +1,7 @@
 export * from "./features/budget/gateway.budget.ts";
 export * from "./gateway.resource-metadata.ts";
 export * from "./features/budget/gateway.budget-bucket-scope.ts";
+export * from "./features/budget/online-evaluation-budget.ts";
 export * from "./features/budget/gateway.budget-period.ts";
 export * from "./features/budget/gateway.budget-window.ts";
 export * from "./gateway-cache-rule.ts";
@@ -15,6 +16,8 @@ export * from "./gateway-cache-rule.trpc.ts";
 export * from "./gateway-a2a-target.trpc.ts";
 export * from "./gateway-guardrail.trpc.ts";
 export * from "./gateway-usage.trpc.ts";
+export * from "./langwatch-models-playground.ts";
+export * from "./langwatch-models-playground.trpc.ts";
 export * from "./langwatch-models-quickstart.ts";
 export * from "./langwatch-models-usage-window.ts";
 export * from "./virtual-key.trpc.ts";

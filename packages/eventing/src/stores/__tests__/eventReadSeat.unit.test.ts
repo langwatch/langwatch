@@ -201,6 +201,20 @@ describe("EventLogReadSeat", () => {
       expect(events.map((event) => event.id)).toEqual([eventId]);
     });
 
+    /** @scenario "A caller that needs only the later events bounds the read" */
+    it("reads the stream from the asked time on", async () => {
+      const { seat, eventId } = await streamSeat();
+
+      const events = await seat.findAggregateEvents({
+        tenantId: TENANT,
+        aggregateType: "trace",
+        aggregateId: "trace-1",
+        occurredAtFromMs: idTime(eventId) - DAY_MS,
+      });
+
+      expect(events).toEqual([]);
+    });
+
     /** @scenario "Another tenant's stream answers nothing" */
     it("answers nothing for another tenant or an empty aggregate id", async () => {
       const { seat } = await streamSeat();

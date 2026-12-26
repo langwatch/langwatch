@@ -258,6 +258,7 @@ export default function OnboardingHostMount({ children }: { children?: ReactNode
           }
         : void 0,
       isLoading: graph.isLoading,
+      isOrganizationListUnconfirmed: graph.isOrganizationListUnconfirmed,
     }),
     [graph, scopeProjectKind],
   );

@@ -12,7 +12,7 @@ import type {
 type SlackConnectionAccessDeps = Readonly<{
   claims: SlackConnectionClaimRepository;
   projects: Pick<ProjectApi, "listNamesByIds">;
-  authorization: Pick<AuthzApi, "hasPermission">;
+  authorization: Pick<AuthzApi, "authorizeContentPermission" | "hasPermission">;
 }>;
 
 /** Who may manage a Slack connection and which projects reach it. */
@@ -23,7 +23,8 @@ export class SlackConnectionAccessService {
     return new SlackConnectionAccessService(deps);
   }
 
-  /** PROJECT connections need `project:update` there, ORGANIZATION ones `organization:manage`. */
+  /** PROJECT connections need `project:update` there, ORGANIZATION ones `organization:manage`. Who
+   *  only looks inside a personal project never changes a connection of it (ADR-272). */
   async assertManage({ actorId, target }: { actorId: string; target: SlackScope }): Promise<void> {
     const permitted =
       target.scopeType === "ORGANIZATION"
@@ -37,7 +38,14 @@ export class SlackConnectionAccessService {
             permission: "project:update",
             projectId: target.scopeId,
           });
-    if (permitted) return;
+    if (permitted) {
+      if (target.scopeType === "ORGANIZATION") return;
+      return this.deps.authorization.authorizeContentPermission({
+        principal: { type: "user", id: actorId },
+        projectId: target.scopeId,
+        permission: "project:view",
+      });
+    }
     throw new PermissionDeniedError({
       permission: target.scopeType === "ORGANIZATION" ? "organization:manage" : "project:update",
       scope: {

@@ -250,8 +250,10 @@ export class ClickHouseStatementAdmission {
   private readonly total: ConcurrencyLimiter;
   private readonly lanes: readonly StatementLane[];
   private readonly timeoutMs: number;
+  private maxConcurrent: number;
 
   constructor(private readonly options: ClickHouseStatementAdmissionOptions) {
+    this.maxConcurrent = options.maxConcurrent;
     this.maxQueued = Math.max(
       options.minimumStatementQueueDepth ?? DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
       options.maxConcurrent *
@@ -294,6 +296,24 @@ export class ClickHouseStatementAdmission {
       },
       "ClickHouse statement concurrency bounded",
     );
+  }
+
+  /**
+   * Raises the bound once the server has said what it takes. The queue depth stays, and a bound
+   * too small to split into lanes stays one lane.
+   */
+  raiseTo(maxConcurrent: number): void {
+    if (maxConcurrent <= this.maxConcurrent) return;
+    this.maxConcurrent = maxConcurrent;
+    this.total.raiseTo(maxConcurrent);
+    const caps = statementLaneCaps({
+      maxConcurrent,
+      reserveShare: this.options.reserveShare ?? DEFAULT_STATEMENT_LANE_RESERVE_SHARE,
+    });
+    for (const lane of this.lanes) {
+      lane.capMax = Math.max(lane.capMax, caps?.laneCap ?? maxConcurrent);
+      lane.cap?.raiseTo(lane.capMax);
+    }
   }
 
   stats(): LimiterStats {
@@ -368,7 +388,7 @@ export class ClickHouseStatementAdmission {
   admitsNow(operation: ClickHouseStatementOperation): boolean {
     const lane = this.laneFor(operation);
     const total = this.total.stats();
-    if (total.queued > 0 || total.inFlight >= this.options.maxConcurrent) return false;
+    if (total.queued > 0 || total.inFlight >= this.maxConcurrent) return false;
     if (lane.cap === null) return true;
     const capped = lane.cap.stats();
     return capped.queued === 0 && capped.inFlight < lane.capMax;
@@ -394,7 +414,7 @@ export class ClickHouseStatementAdmission {
     onDriver: () => Promise<T>;
   }): Promise<T> {
     const runInTotal = () => {
-      wait.armIf(this.total.stats().inFlight >= this.options.maxConcurrent);
+      wait.armIf(this.total.stats().inFlight >= this.maxConcurrent);
       return this.total.run({ task: onDriver, signal: wait.signal });
     };
     if (lane.cap === null) return runInTotal();

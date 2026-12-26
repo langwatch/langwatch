@@ -5,8 +5,8 @@
 import { TENANT_COLUMN } from "../../rules/lwql-view-catalog.rules.ts";
 import { LWQL_DEFAULT_DEDUP_STRATEGY } from "../../rules/lwql-view-dedup-shape.rules.ts";
 import type { LangWatchQLViewDefinition } from "../../services/langwatch-ql-catalog-shapes.service.ts";
-import { median, mib, type Run } from "./attribution-widgets-measurement.ts";
 import { HISTORY_TENANTS, instantAs, type SeededSource } from "./lwql-history-bounded-seed.ts";
+import { median, mib, type Run } from "./stock-widgets-measurement.ts";
 
 /** The share of the extra history a bounded read may read again; an unbounded one reads ~1. */
 const MAX_SLOPE = 0.2;
@@ -15,11 +15,6 @@ const MIN_CONTROL_SLOPE = 0.5;
 /** A debt whose waived metric grows less than this no longer owes anything. */
 const STALE_DEBT_SLOPE = 0.05;
 const MAX_MEMORY_RATIO = 1.5;
-/**
- * A memory waiver is stale only once the peak stays within run-to-run noise (±6%). Between this
- * and MAX_MEMORY_RATIO a waiver is neither proven nor stale: coding_session_events read 1.26x.
- */
-const STALE_MEMORY_RATIO = 1.1;
 /** The bytes a twin may read over its plain view's: the most measured is 1.305 (logs' usage). */
 const MAX_BYTES_OVER_PLAIN = 1.5;
 /** Below this a peak is the query's fixed cost, too small for a ratio to mean growth. */
@@ -217,17 +212,18 @@ function memoryFailure({ peaks, report }: { peaks: HistoryPeaks; report: Report 
   const refused = [...short, ...long].some((run) => run.refusal !== undefined);
   const grows = longPeak > MEMORY_FLOOR_BYTES && longPeak > MAX_MEMORY_RATIO * shortPeak;
   const peaked = `${mib(shortPeak)} → ${mib(longPeak)} MiB`;
-  // A memory waiver is stale once the peak stays flat, as a rows-read debt is at 0.05.
+  // Only the floor proves a memory waiver stale. The ratio cannot: the same read of
+  // coding_session_events, same parts and marks, peaked 1.06x to 1.65x over 24 CI runs.
   if (!refused && waivesMemory) {
-    const flat = longPeak <= MEMORY_FLOOR_BYTES || longPeak <= STALE_MEMORY_RATIO * shortPeak;
-    return flat ? [`${name}: waives memory but peaks ${peaked}; waive rows read only`] : [];
+    const isFixedCost = longPeak <= MEMORY_FLOOR_BYTES;
+    return isFixedCost ? [`${name}: waives memory but peaks ${peaked}; waive rows read only`] : [];
   }
   return refused || grows ? [`${name}: ${peaked}`] : [];
 }
 
 /**
  * Each rows-read debt refused, or whose median peak grows with history unless it waives memory,
- * or that waives memory and stays flat; peaks go in `report`.
+ * or that waives memory and peaks under the floor; peaks go in `report`.
  */
 export const memoryFailures = ({
   measured,

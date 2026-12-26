@@ -51,8 +51,10 @@ describe("HoverableBigText overflow measurement", () => {
     vi.stubGlobal("ResizeObserver", TestResizeObserver);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     cleanup();
+    // An open dialog gives focus back on a timer, which must run while there is a document.
+    await new Promise<void>((done) => setTimeout(done, 0));
     vi.unstubAllGlobals();
   });
 

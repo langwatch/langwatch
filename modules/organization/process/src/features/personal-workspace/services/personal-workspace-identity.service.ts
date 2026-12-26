@@ -15,7 +15,7 @@ export interface PersonalWorkspaceIdentity {
 const TEAM_KSUID_RESOURCE = "team";
 const PROJECT_KSUID_RESOURCE = "project";
 
-/** The personal slug's user-id prefix length and random suffix length. */
+/** The slug's user-id prefix and random suffix; `hasPersonalProjectSlugForm` reads this form. */
 const SLUG_USER_PREFIX_CHARS = 12;
 const SLUG_SUFFIX_CHARS = 6;
 

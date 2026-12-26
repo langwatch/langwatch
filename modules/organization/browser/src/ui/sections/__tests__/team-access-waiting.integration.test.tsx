@@ -6,6 +6,7 @@ import { type UiProcedureCall, UiProcedureRefusal } from "@langwatch/browser/tes
  * @see modules/organization/specs/team-access-waiting.feature
  */
 import type { TeamAccessRequestOutcome } from "@langwatch/organization-contract";
+import type { ProjectPersonalPrivacy } from "@langwatch/project-contract";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
@@ -200,5 +201,123 @@ describe("given a member who followed a link to a project they cannot open", () 
         }),
       ]),
     );
+  });
+});
+
+describe("given an address of the form every personal project gets", () => {
+  const EXISTING = "personal-user_2kqbz0f-a1b2c3";
+  const MADE_UP = "personal-user_9zzzz9z-zzzzzz";
+  const ACCESS_ON = { areAdminsClosedOut: false, isClosed: false };
+  const ACCESS_OFF = { areAdminsClosedOut: true, isClosed: false };
+
+  /** The page once it is drawn, and everything it asked the server. */
+  async function drawn({
+    projectSlug,
+    title,
+    answer,
+  }: {
+    projectSlug: string;
+    title: string;
+    answer: () => ProjectPersonalPrivacy;
+  }) {
+    const calls: Pick<UiProcedureCall, "path" | "input">[] = [];
+    const { host } = renderWithOrganizationHost(
+      <TeamAccessWaiting
+        organizationName="Acme"
+        projectSlug={projectSlug}
+        onCheckAccess={vi.fn()}
+      />,
+      void 0,
+      {
+        answer: async (call) => {
+          calls.push({ path: call.path, input: call.input });
+          return call.path === "project.personalPrivacy" ? answer() : backend.respond(call);
+        },
+      },
+    );
+    const dialog = await screen.findByRole("dialog", { name: title });
+    return {
+      host,
+      dialog,
+      calls,
+      text: dialog.textContent ?? "",
+      buttons: within(dialog)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    };
+  }
+
+  const NO_ACCESS = "You don't have access to this project";
+  const PRIVATE = "This project is private";
+
+  /** @scenario "A personal project's address offers no request" */
+  it("says one sentence, names nobody to ask and offers no request", async () => {
+    const { host, dialog, calls, text, buttons } = await drawn({
+      projectSlug: EXISTING,
+      title: NO_ACCESS,
+      answer: () => ACCESS_OFF,
+    });
+
+    expect(text).toContain(`The project “${EXISTING}” is not open to you, or it does not exist.`);
+    expect(text).not.toMatch(/ask|admin|request|private/i);
+    expect(buttons).toEqual(["Sign out"]);
+    expect(calls.map(({ path }) => path)).toEqual(["project.personalPrivacy"]);
+
+    await userEvent.click(within(dialog).getByRole("link", { name: "Back to home" }));
+    expect(host.navigations).toEqual(["/"]);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Sign out" }));
+    expect(host.signedOut).toBe(true);
+  });
+
+  /** @scenario "The refusal never tells whether a personal project exists" */
+  it("draws and asks the same whether or not the project exists", async () => {
+    const pageAt = async (projectSlug: string) => {
+      const { text, buttons, calls } = await drawn({
+        projectSlug,
+        title: NO_ACCESS,
+        answer: () => ACCESS_OFF,
+      });
+      cleanup();
+      return JSON.stringify({ text, buttons, calls }).replaceAll(projectSlug, "<address>");
+    };
+
+    expect(await pageAt(MADE_UP)).toBe(await pageAt(EXISTING));
+  });
+
+  /** @scenario "A reader whose role would open the project hears that it is private" */
+  /** @scenario "PP24b Someone refused in a closed organisation is told the project is private" */
+  it("says that the project is private, and that only its owner sees inside, to a reader told so", async () => {
+    const closed = await drawn({
+      projectSlug: EXISTING,
+      title: PRIVATE,
+      answer: () => ({ ...ACCESS_OFF, isClosed: true }),
+    });
+    expect(closed.text).toContain("Only its owner can see what's inside.");
+    expect(closed.text).not.toMatch(/ask|admin|request/i);
+    expect(closed.buttons).toEqual(["Sign out"]);
+  });
+
+  /** @scenario "With overseer access on, a personal project's address still offers no request" */
+  it("offers no request with overseer access on either", async () => {
+    const { text, buttons } = await drawn({
+      projectSlug: EXISTING,
+      title: NO_ACCESS,
+      answer: () => ACCESS_ON,
+    });
+
+    expect(text).not.toMatch(/ask|admin|request|private/i);
+    expect(buttons).toEqual(["Sign out"]);
+  });
+
+  it("names nobody and offers no request when the answer cannot be read", async () => {
+    const { buttons } = await drawn({
+      projectSlug: EXISTING,
+      title: NO_ACCESS,
+      answer: () => {
+        throw new UiProcedureRefusal("internal_error", 500);
+      },
+    });
+
+    expect(buttons).toEqual(["Sign out"]);
   });
 });

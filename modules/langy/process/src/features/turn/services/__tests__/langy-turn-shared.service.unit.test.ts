@@ -98,6 +98,17 @@ describe("heldKeyName", () => {
     );
   });
 
+  /** @scenario "A held session key serves one starter" */
+  it("names a run apart for the app and for each API key that starts it", () => {
+    const names = [
+      LANGY_TURN_SHARED.heldKeyName(run),
+      LANGY_TURN_SHARED.heldKeyName({ ...run, startedByApiKeyId: "key-1" }),
+      LANGY_TURN_SHARED.heldKeyName({ ...run, startedByApiKeyId: "key-2" }),
+    ];
+
+    expect(new Set(names).size).toBe(3);
+  });
+
   it("keeps a user and run that concatenate alike apart", () => {
     expect(LANGY_TURN_SHARED.heldKeyName({ userId: "ab", idempotencyKey: "c" })).not.toBe(
       LANGY_TURN_SHARED.heldKeyName({ userId: "a", idempotencyKey: "bc" }),

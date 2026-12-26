@@ -22,6 +22,7 @@ import {
   Users,
   Webhook,
   Zap,
+  SquareTerminal,
 } from "lucide-react";
 
 import { LANGWATCH_MODELS_PATH } from "./products.ts";
@@ -131,6 +132,14 @@ export const modelsNavItems: readonly SectionNavItemData[] = [
     keywords: ["models", "langwatch models", "quickstart"],
     href: LANGWATCH_MODELS_PATH,
     icon: House,
+  },
+  {
+    label: "Playground",
+    keywords: ["playground", "try a model", "run a model"],
+    href: `${LANGWATCH_MODELS_PATH}/playground`,
+    includePath: `${LANGWATCH_MODELS_PATH}/playground`,
+    icon: SquareTerminal,
+    cloudOnly: true,
   },
   {
     label: "Usage",

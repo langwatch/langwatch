@@ -8,7 +8,7 @@ import { datasetSampleRateSchema } from "./providers/dataset.ts";
 import { labelActionParamsSchema } from "./providers/label.ts";
 import { DEFAULT_WEBHOOK_CONTENT_TYPE } from "./providers/webhook.ts";
 import { reportActionParamsSchema } from "./report.ts";
-import { triggerFireRowSchema } from "./trigger.queries.ts";
+import { TRIGGER_MATCH_PREVIEW_LIMIT, triggerFireRowSchema } from "./trigger.queries.ts";
 import {
   alertTypeSchema,
   notificationCadenceSchema,
@@ -306,6 +306,7 @@ const automationApiTestFireInputSchemaDefinition = z.object({
       operator: z.string().max(10).optional(),
       threshold: z.number().optional(),
       timePeriodMinutes: z.number().int().positive().optional(),
+      periodLabel: z.string().max(100).optional(),
     })
     .nullable()
     .default(null),
@@ -328,7 +329,7 @@ export const automationApiTestFireInputSchema: AutomationApiTestFireInputSchema 
   automationApiTestFireInputSchemaDefinition;
 export type AutomationApiTestFireInput = z.infer<typeof automationApiTestFireInputSchema>;
 
-/** The email the drawer previews: the test-fire's example context, with no delivery. */
+/** The email the drawer previews with example data, with no delivery. */
 const automationApiPreviewEmailInputSchemaDefinition = automationApiTestFireInputSchema.pick({
   projectId: true,
   trigger: true,
@@ -342,6 +343,35 @@ export interface AutomationApiPreviewEmailInputSchema extends Named<
 export const automationApiPreviewEmailInputSchema: AutomationApiPreviewEmailInputSchema =
   automationApiPreviewEmailInputSchemaDefinition;
 export type AutomationApiPreviewEmailInput = z.infer<typeof automationApiPreviewEmailInputSchema>;
+
+/** Characters of one text of a match an email preview is built from. */
+const PREVIEW_MATCH_TEXT_MAX = 2_000;
+
+/** The email built from the matches given, or from the example data without them. */
+const automationApiPreviewMatchedEmailInputSchemaDefinition = z.object({
+  ...automationApiPreviewEmailInputSchemaDefinition.shape,
+  /** The automation's configured message, which a delivery puts after the matches. */
+  message: z.string().nullable().optional(),
+  matches: z
+    .array(
+      z.object({
+        traceId: z.string().max(500),
+        input: z.string().max(PREVIEW_MATCH_TEXT_MAX),
+        output: z.string().max(PREVIEW_MATCH_TEXT_MAX),
+      }),
+    )
+    .min(1)
+    .max(TRIGGER_MATCH_PREVIEW_LIMIT)
+    .optional(),
+});
+export interface AutomationApiPreviewMatchedEmailInputSchema extends Named<
+  typeof automationApiPreviewMatchedEmailInputSchemaDefinition
+> {}
+export const automationApiPreviewMatchedEmailInputSchema: AutomationApiPreviewMatchedEmailInputSchema =
+  automationApiPreviewMatchedEmailInputSchemaDefinition;
+export type AutomationApiPreviewMatchedEmailInput = z.infer<
+  typeof automationApiPreviewMatchedEmailInputSchema
+>;
 
 const automationEmailPreviewSchemaDefinition = z.object({
   subject: z.string(),
@@ -467,6 +497,8 @@ const nextFiringSchemaDefinition = z.discriminatedUnion("kind", [
     subject: z.enum(["schedule", "alert", "automation"]),
     /** Set when the platform paused it, null when a person switched it off. */
     pausedReason: z.string().nullable(),
+    /** When it stopped acting, for a platform pause; null when a person switched it off. */
+    pausedAt: z.date().nullable(),
   }),
   z.object({ kind: z.literal("schedule"), nextRunAt: z.date().nullable() }),
   z.object({
@@ -484,3 +516,16 @@ const nextFiringSchemaDefinition = z.discriminatedUnion("kind", [
 export interface NextFiringSchema extends Named<typeof nextFiringSchemaDefinition> {}
 export const nextFiringSchema: NextFiringSchema = nextFiringSchemaDefinition;
 export type NextFiring = z.infer<typeof nextFiringSchema>;
+
+const automationApiPreviewQueryMatchesInputSchemaDefinition = z.object({
+  projectId: z.string(),
+  query: z.string(),
+});
+export interface AutomationApiPreviewQueryMatchesInputSchema extends Named<
+  typeof automationApiPreviewQueryMatchesInputSchemaDefinition
+> {}
+export const automationApiPreviewQueryMatchesInputSchema: AutomationApiPreviewQueryMatchesInputSchema =
+  automationApiPreviewQueryMatchesInputSchemaDefinition;
+export type AutomationApiPreviewQueryMatchesInput = z.infer<
+  typeof automationApiPreviewQueryMatchesInputSchema
+>;

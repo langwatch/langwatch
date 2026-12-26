@@ -23,6 +23,12 @@ Feature: A system state is captured to a snapshot and restored from it unchanged
     And the view's destination table holds exactly the rows it held when captured
 
   @unit
+  Scenario: Tables that read Postgres are not counted as ClickHouse data
+    Given a ClickHouse target where LangWatchQL made a table that reads its rows from Postgres
+    When the target is fingerprinted
+    Then that table is left out, because the Postgres fingerprint already counts those rows
+
+  @unit
   Scenario: Restoring a dump from schema mydb into schema public carries the ledger schema with it
     Given a Postgres dump taken from schema "mydb" with its ledger in "mydb_upgrade_ledger"
     When it is restored into a database whose schema is "public"
@@ -96,10 +102,19 @@ Feature: A system state is captured to a snapshot and restored from it unchanged
   @unit
   Scenario: A cell runs built code on both sides and never spawns a dev command
     When a cell plans how to build and start the release it upgrades from and the release it upgrades to
-    Then the old release builds once and runs platform/app runtime:app and runtime:workers
+    Then an old release that has platform/app builds it once and runs runtime:app and runtime:workers
     And the new release builds as the release image does and runs apps/api and apps/worker start
     And every process gets NODE_ENV=production
     And no argv holds tsx, vite dev, a watch flag or a script ending in :dev
+
+  @unit
+  Scenario: An old release in the apps/ layout is built, seeded and driven as the new release is
+    Given an old release with apps/tasks and no platform/app, as 3.21.0 and newer have
+    When a cell builds, seeds and drives it
+    Then it builds as the release image does, and never as platform/app
+    And the seed creates its own API key, because that release does not show a project's key
+    And the seed and the traffic send plain JSON from the first request
+    And waiting for a process that exited stops at once and names its log
 
   @unit
   Scenario: A build is skipped when its stamp records the same commit and the output exists

@@ -174,6 +174,7 @@ export class LangyUiActionService {
       conversationId,
       turnId,
       kind,
+      userId,
     };
     await this.uiActions.publishPending({ actionId, pending, ttlSeconds: PENDING_TTL_SECONDS });
 

@@ -143,6 +143,7 @@ import {
   WORKER_LIVENESS_REFRESH_MS,
 } from "./scripts.ts";
 import { TransientBlobStoreError } from "./tieredBlobStore.ts";
+import { wrappedHandlerStack } from "./wrappedHandlerStack.ts";
 
 const REDIS_OUT_OF_MEMORY_NEXT =
   "raise the Redis memory limit (chart: redis.master.resources.limits.memory) or let the backlog drain";
@@ -248,6 +249,19 @@ export function getBackoffMs(attempt: number, random: () => number = Math.random
     JOB_RETRY_CONFIG.maxBackoffMs,
   );
   return Math.floor(random() * rung);
+}
+
+/**
+ * The longest one job's retries can run: every wait at its full rung, across the overload budget.
+ * For a dedup window that must outlive every re-run of a job; a handler-named delay longer than
+ * its rung (a few seconds, on the first rungs only) is not counted.
+ */
+export function longestRetryChainMs(): number {
+  let total = 0;
+  for (let attempt = 1; attempt < JOB_RETRY_CONFIG.maxOverloadedAttempts; attempt += 1) {
+    total += getBackoffMs(attempt, () => 1);
+  }
+  return total;
 }
 
 /**
@@ -1253,7 +1267,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       this.logger.warn(
         {
           queueName: this.queueName,
-          error: err instanceof Error ? err.message : String(err),
+          error: err,
         },
         "Audit adapter hook failed; queue continues, projection lags",
       );
@@ -1273,7 +1287,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         this.logger.warn(
           {
             queueName: this.queueName,
-            error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+            error: result.reason,
           },
           "Audit adapter hook failed; queue continues, projection lags",
         );
@@ -1537,7 +1551,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         queueName: this.queueName,
         groupId: job?.groupId,
         stagedJobId: job?.stagedJobId,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       },
       "Failed to heartbeat active key during processing",
     );
@@ -1870,7 +1884,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         {
           queueName: this.queueName,
           groupId,
-          error: err instanceof Error ? err.message : String(err),
+          error: err,
         },
         "Failed to drain group siblings for coalescing — processing single job",
       );
@@ -1878,16 +1892,19 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     }
     // Mixed-command groups (ADR-066 pillar 2): a drained sibling can belong to a
     // different job than the dispatched one, so only coalesce siblings whose
-    // `__jobName` matches; restage the rest. Read names via `readJobRoutingMeta`
+    // `__jobType` and `__jobName` match; restage the rest. Read via `readJobRoutingMeta`
     // (null when absent), not the `jobName` local, which defaults to "unknown"
     // and would wrongly match a sibling's null.
     if (drainedSiblings.length > 0) {
-      const dispatchedJobName = readJobRoutingMeta(jobDataJson).jobName;
+      const dispatchedJob = readJobRoutingMeta(jobDataJson);
       const matchingSiblings: DrainedJob[] = [];
       const foreignSiblings: DrainedJob[] = [];
       for (const sibling of drainedSiblings) {
-        const siblingJobName = readJobRoutingMeta(sibling.jobDataJson).jobName;
-        if (siblingJobName === dispatchedJobName) {
+        const siblingJob = readJobRoutingMeta(sibling.jobDataJson);
+        if (
+          siblingJob.jobType === dispatchedJob.jobType &&
+          siblingJob.jobName === dispatchedJob.jobName
+        ) {
           matchingSiblings.push(sibling);
         } else {
           foreignSiblings.push(sibling);
@@ -2698,7 +2715,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
   }): Promise<void> {
     const { groupId, stagedJobId, jobDataJson, payload, attempt, routingLabels } = job;
     span.setAttribute("error", true);
-    span.setAttribute("error.message", error.message);
+    span.setAttribute("error.type", error.name);
 
     if (!isRetryable) {
       recordNonRetryableJob({ labels: routingLabels, error });
@@ -2856,11 +2873,12 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     this.logger.error(
       {
         queueName: this.queueName,
+        projectId: tenantIdFromGroupId(groupId),
         groupId,
         stagedJobId,
         deadJobIds,
         error: lastError,
-        handlerStack: handlerError === lastError ? undefined : handlerError.stack,
+        handlerStack: wrappedHandlerStack(lastError),
       },
       "Job dead-lettered after exhausted retries; its group drains on",
     );
@@ -3218,7 +3236,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
           {
             queueName: this.queueName,
             workerId: this.workerId,
-            error: err instanceof Error ? err.message : String(err),
+            error: err,
           },
           "Failed to publish worker liveness beacon; if this persists, dispatch reclaims this worker's claims and the poison guard counts them as deaths",
         );
@@ -3275,7 +3293,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
               queueName: this.queueName,
               groupId,
               stagedJobId,
-              error: err instanceof Error ? err.message : String(err),
+              error: err,
             },
             "Failed to heartbeat active key during processing",
           );
@@ -3360,6 +3378,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     this.logger.error(
       {
         queueName: this.queueName,
+        projectId: tenantIdFromGroupId(groupId),
         groupId,
         stagedJobId,
         restagedAs: newStagedJobId,
@@ -3367,7 +3386,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         // Explicit rather than relying on the serializer to walk the cause
         // chain: when the quarantine breaker wrapped the handler error, this
         // is the stack that names the throwing line.
-        handlerStack: handlerError === lastError ? undefined : handlerError?.stack,
+        handlerStack: wrappedHandlerStack(lastError),
       },
       "Group blocked after exhausted retries, job re-staged",
     );
@@ -3636,7 +3655,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         stagedJobId,
         attempt,
         backoffMs,
-        error: err.message,
+        error: err,
       },
       "Blob temporarily unreachable, re-staged with backoff",
     );
@@ -3714,7 +3733,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         this.logger.debug(
           {
             queueName: this.queueName,
-            error: err instanceof Error ? err.message : String(err),
+            error: err,
           },
           "Blocking connection error while awaiting readiness; awaiting reconnect",
         );
@@ -4035,7 +4054,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
           {
             queueName: this.queueName,
             workerId: this.workerId,
-            error: err instanceof Error ? err.message : String(err),
+            error: err,
           },
           "Failed to record worker retirement; groups this worker held may book a spurious death",
         );

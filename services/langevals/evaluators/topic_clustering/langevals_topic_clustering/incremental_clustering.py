@@ -30,6 +30,7 @@ import numpy as np
 
 from langevals_topic_clustering.utils import fill_embeddings
 from langevals_topic_clustering.engine_route import with_engine_route
+from langevals_topic_clustering.request_endpoints import with_request_endpoints
 from langevals_topic_clustering.failures import (
     configured_model,
     failure_answer,
@@ -256,6 +257,7 @@ class IncrementalClusteringParams(BaseModel):
 def setup_endpoints(app: FastAPI):
     @app.post("/topics/incremental_clustering")
     @with_usage
+    @with_request_endpoints
     def topics_incremental_clustering(
         params: IncrementalClusteringParams,
         http_request: HttpRequest,

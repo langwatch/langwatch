@@ -122,7 +122,9 @@ export class LangyTurnWorkerAccessService {
   private async mintTeamKey(args: LangyTurnWorkerAccessArgs): Promise<void> {
     const minted = await this.deps.credentials.mintTeamTurnKey({
       projectId: args.projectId,
+      organizationId: args.credentials.organizationId,
       userId: args.userId,
+      conversation: { id: args.conversation.id, turnId: args.turnId },
       team: await args.team(),
     });
     args.credentials.langwatchApiKey = minted.token;
@@ -144,6 +146,9 @@ export class LangyTurnWorkerAccessService {
       holdKey: args.holdKey,
       heldKeyMinRemainingMs: args.unattended?.heldKeyMinRemainingMs,
       conversation: { id: args.conversation.id, turnId: args.turnId },
+      ...(args.credentials.startedByApiKeyId
+        ? { requestingApiKeyId: args.credentials.startedByApiKeyId }
+        : {}),
     });
     args.credentials.langwatchApiKey = minted.token;
     args.credentials.langwatchApiKeyId = minted.apiKeyId;

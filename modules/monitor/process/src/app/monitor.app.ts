@@ -9,6 +9,7 @@ import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
+import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import {
   MonitorApi,
   monitorConfig,
@@ -18,21 +19,29 @@ import {
   type MonitorApplyTemplatesInput,
   type MonitorCopyInput,
   type MonitorTemplateSpanNames,
+  type MonitorTemplatesPreview,
   type MonitorCreateInput,
   type MonitorDependent,
   type MonitorDescribeQueryInput,
   type MonitorEnabledGuardrailInput,
   type MonitorExperimentUpsertInput,
   type MonitorIdInput,
+  type MonitorLevelInput,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
+  type MonitorPreviewEnableInput,
+  type MonitorSpendingPreview,
+  type MonitorQueryDefaults,
   type MonitorQueryDescription,
+  type MonitorQueryRewrite,
   type MonitorReplicationInput,
+  type MonitorRewriteQueryInput,
   type MonitorRunnableCheckInput,
   type MonitorServerConfig,
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorModelCount,
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
   type MonitorBatchSchedule,
@@ -67,10 +76,14 @@ import {
   MonitorLifecycleFactsService,
   type MonitorLifecycleSenders,
 } from "../services/monitor-lifecycle-facts.service.ts";
+import { MonitorMoveHoldService } from "../services/monitor-move-hold.service.ts";
 import { MonitorMoveService } from "../services/monitor-move.service.ts";
+import { MonitorQueryRewriteService } from "../services/monitor-query-rewrite.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
+import { MonitorRetiredMoveService } from "../services/monitor-retired-move.service.ts";
 import { MonitorSaveService } from "../services/monitor-save.service.ts";
+import { MonitorSpendingService } from "../services/monitor-spending.service.ts";
 import { MonitorTemplateService } from "../services/monitor-template.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
 
@@ -101,6 +114,8 @@ export class MonitorModule implements MonitorApi {
     notifications: NotificationService,
     /** Judges and describes an online evaluation's LangWatchQL statement (ADR-235). */
     analytics: AnalyticsApi,
+    /** The models the project can call: a template's LLM judge, and the one Langy edits on. */
+    modelProviders: ModelProviderApi,
   };
   /** The shared deployment origin, absent where the deployment named no `BASE_HOST`. */
   static readonly config = monitorConfig;
@@ -113,10 +128,13 @@ export class MonitorModule implements MonitorApi {
   #autoPause: MonitorAutoPauseService;
   #dailyCap: MonitorDailyCapService;
   #queries: MonitorQueryService;
+  #rewrites: MonitorQueryRewriteService;
   #dependencies: MonitorDependencyService;
   #saves: MonitorSaveService;
+  #spending: MonitorSpendingService;
   #templates: MonitorTemplateService;
   #move: MonitorMoveService;
+  #retiredMove: MonitorRetiredMoveService;
   readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
   readonly #publicBaseUrl: string | undefined;
 
@@ -141,23 +159,45 @@ export class MonitorModule implements MonitorApi {
       projects: dependencies.projects,
       evaluators: dependencies.evaluators,
     });
+    this.#rewrites = MonitorQueryRewriteService.create({
+      analytics: dependencies.analytics,
+      models: dependencies.modelProviders,
+      isEnabled: (projectId) => this.#queries.isEnabled(projectId),
+      describe: (input) => this.#queries.describe(input),
+      findEvaluations: (input) => this.#monitors.getAllForProject(input),
+    });
     this.#dependencies = MonitorDependencyService.create({ repository: repositories.monitors });
     this.#saves = MonitorSaveService.create({
       monitors: this.#monitors,
       queries: this.#queries,
       dependencies: this.#dependencies,
     });
+    this.#spending = MonitorSpendingService.create({
+      monitors: this.#monitors,
+      saves: this.#saves,
+      isEnabled: (projectId) => this.#queries.isEnabled(projectId),
+    });
+    const holds = MonitorMoveHoldService.create({
+      flags: dependencies.featureFlags,
+      isSaas: config.isSaas,
+    });
     this.#move = MonitorMoveService.create({
       repository: repositories.monitors,
       evaluators: dependencies.evaluators,
       queries: this.#queries,
       projects: dependencies.projects,
-      flags: dependencies.featureFlags,
-      isSaas: config.isSaas,
+      holds,
+    });
+    this.#retiredMove = MonitorRetiredMoveService.create({
+      repository: repositories.monitors,
+      evaluators: dependencies.evaluators,
+      projects: dependencies.projects,
+      holds,
     });
     this.#templates = MonitorTemplateService.create({
       evaluators: dependencies.evaluators,
       analytics: dependencies.analytics,
+      modelProviders: dependencies.modelProviders,
       isEnabled: (projectId) => this.#queries.isEnabled(projectId),
       describe: (input) => this.#queries.describe(input),
       isNameAvailable: (input) => this.#monitors.isNameAvailable(input),
@@ -179,6 +219,7 @@ export class MonitorModule implements MonitorApi {
       users: dependencies.users,
       mail: dependencies.notifications,
       renderer: ReactEmailMailRenderer.create(),
+      hasQueryPage: (projectId) => this.#queries.isEnabled(projectId),
       ...(publicBaseUrl === undefined
         ? {}
         : {
@@ -235,8 +276,24 @@ export class MonitorModule implements MonitorApi {
     return this.#queries.describe(input);
   }
 
+  rewriteQuery(input: MonitorRewriteQueryInput): Promise<MonitorQueryRewrite> {
+    return this.#rewrites.rewrite(input);
+  }
+
+  getQueryDefaults(input: {
+    projectId: string;
+    level: MonitorLevelInput;
+    evaluatorId?: string | undefined;
+  }): Promise<MonitorQueryDefaults> {
+    return this.#queries.defaults(input);
+  }
+
   applyTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorAppliedTemplates> {
     return this.#templates.applyTemplates(input);
+  }
+
+  previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview> {
+    return this.#templates.previewTemplates(input);
   }
 
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames> {
@@ -275,6 +332,10 @@ export class MonitorModule implements MonitorApi {
     return this.#saves.create(input);
   }
 
+  previewCreate(input: MonitorCreateInput): Promise<MonitorSpendingPreview> {
+    return this.#spending.previewCreate(input);
+  }
+
   update(input: MonitorUpdateInput): Promise<Monitor> {
     return this.#saves.update(input);
   }
@@ -283,13 +344,17 @@ export class MonitorModule implements MonitorApi {
     return this.#saves.patch(input);
   }
 
+  previewEnable(input: MonitorPreviewEnableInput): Promise<MonitorSpendingPreview> {
+    return this.#spending.previewEnable(input);
+  }
+
   /**
    * Creates or replaces the monitor an experiment is published as. A wizard
    * experiment publishes to exactly one monitor, keyed by experiment id — so
    * "Save as monitor" pressed twice edits the same monitor, not a second one.
    */
-  upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor> {
-    return this.#monitors.upsertForExperiment(input);
+  async upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor> {
+    return this.#saves.asReaderSees(await this.#monitors.upsertForExperiment(input));
   }
 
   /** Enables or disables a monitor the project actually has. */
@@ -354,8 +419,16 @@ export class MonitorModule implements MonitorApi {
     }
   }
 
-  replicate(input: MonitorReplicationInput): Promise<Monitor> {
-    return this.#monitors.replicate(input);
+  /** Refuses a query the target project would not save, before the copy is written. */
+  async replicate(input: MonitorReplicationInput): Promise<Monitor> {
+    const { sourceMonitorId, sourceProjectId, targetProjectId: projectId, evaluatorId } = input;
+    const source = await this.#monitors.getById({
+      id: sourceMonitorId,
+      projectId: sourceProjectId,
+    });
+    const { matchPlan } = await this.#queries.matchPlanForCopy({ projectId, source, evaluatorId });
+    await this.#dependencies.assertSavable({ projectId, matchPlan });
+    return this.#monitors.replicate({ ...input, matchPlan });
   }
 
   getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]> {
@@ -422,6 +495,18 @@ export class MonitorModule implements MonitorApi {
     signal?: AbortSignal;
   }): Promise<TenantMigrationOutcome> {
     return this.#move.migrateTenant(input);
+  }
+
+  /** The `monitor:move-retired-evaluators` tenant step's pass over one organization. */
+  moveTenantRetiredEvaluators(input: {
+    tenantId: string;
+    signal?: AbortSignal;
+  }): Promise<TenantMigrationOutcome> {
+    return this.#retiredMove.migrateTenant(input);
+  }
+
+  countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    return this.#usage.countByOwnModel(input);
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

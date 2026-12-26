@@ -21,13 +21,33 @@ export type OnlineEvaluationFollowUpActionsProps = {
   showIssues: boolean;
   /** Tells the editor a ticked action misses something, which blocks the evaluation's save. */
   onBlockedChange: (blocked: boolean) => void;
+  /** Tells the editor whether the row differs from what is saved, so leaving asks first. */
+  onChangedChange?: (changed: boolean) => void;
   /** At batch level only the alert is offered; a dataset or label already ticked stays shown. */
   isBatch?: boolean;
+  /** The scores a score judge answers with, so an average score alert starts inside them. */
+  scoreRange?: { min: number; max: number };
+  /** Whether results carry a score or a pass or fail; undefined when the engine does not say. */
+  answers?: "score" | "verdict";
 };
 
 export const OnlineEvaluationFollowUpActionsToken = uiTokens(
   "monitor",
 ).extension<OnlineEvaluationFollowUpActionsProps>("onlineEvaluationFollowUpActions");
+
+/** The evaluator page: How to judge beside Test it, with its own header and Save. */
+export type EvaluatorEditorPageProps = {
+  projectId: string;
+  projectSlug: string;
+  /** Absent for a new evaluator. */
+  evaluatorId?: string | undefined;
+  /** The template a new evaluator starts from. */
+  templateId?: string | undefined;
+};
+
+/** Lent by monitor to evaluator's screens, as the judge and the query are monitor's to edit. */
+export const EvaluatorEditorPageToken =
+  uiTokens("monitor").component<EvaluatorEditorPageProps>("evaluatorEditorPage");
 
 /** A line in the delete prompt saying what is deleted with the evaluation. */
 export type OnlineEvaluationDeleteNoteProps = { projectId: string; monitorId: string };

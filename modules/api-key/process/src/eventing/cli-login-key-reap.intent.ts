@@ -30,10 +30,7 @@ export function runCliLoginKeyReap(deps: CliLoginKeyReapDeps): () => Promise<voi
         before: startedAt - REAP_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "CLI login key reap outbox retention failed",
-      );
+      logger.warn({ error }, "CLI login key reap outbox retention failed");
     }
   };
 }

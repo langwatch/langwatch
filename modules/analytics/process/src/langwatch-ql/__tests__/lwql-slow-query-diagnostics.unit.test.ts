@@ -228,6 +228,52 @@ describe("given a LangWatchQL run that finished", () => {
     });
   });
 
+  describe("when it was slow over a view no filter makes cheaper", () => {
+    /** @scenario "A slow read of a view no filter makes cheaper is not told to add a time range" */
+    it("says to read fewer columns, and asks for no time range or filter", () => {
+      const diagnostics = diagnoseRun({
+        sql: "SELECT max(length(ConfigData)) AS longest FROM prompt_versions",
+        statistics: { ...QUICK, elapsedMs: 8_000 },
+      });
+      const note = diagnostics.find(({ code }) => code === "SLOW_QUERY");
+
+      expect(diagnostics.map(({ code }) => code)).not.toContain("UNBOUNDED_TIME_RANGE");
+      expect(note?.meta?.tips).toEqual([
+        "A time range or a filter on prompt_versions does not make this read shorter: " +
+          "read fewer columns, and leave out ConfigData if you can",
+      ]);
+    });
+  });
+
+  describe("when it was slow over traces joined with a view no filter makes cheaper", () => {
+    const JOINED =
+      "SELECT count() AS n FROM traces AS t INNER JOIN prompts AS p ON p.PromptId = t.TraceId";
+    const PROMPTS_TIP =
+      "A time range or a filter on prompts does not make this read shorter: " +
+      "choose only the columns you need";
+    const FILTER_TIP =
+      "Add filters that narrow the rows early, such as a model, a span type or a user";
+
+    /** @scenario "A slow read of both kinds of view keeps the ClickHouse steps first" */
+    it.each([
+      [
+        "a shorter time range on a bounded traces read",
+        `${JOINED} WHERE t.OccurredAt >= {dashboard_context_period_start:DateTime}`,
+        "Pick a shorter time range",
+      ],
+      [
+        "a range on an unbounded traces read",
+        JOINED,
+        "Add a range on traces.OccurredAt, so the read covers a window, not the whole history",
+      ],
+    ])("keeps %s and the filter, before the prompts step", (_case, sql, rangeTip) => {
+      const note = slowQueryNote({ sql, statistics: { ...QUICK, elapsedMs: 8_000 } });
+      const tips = note?.meta?.tips as string[];
+
+      expect(tips.slice(-3)).toEqual([rangeTip, FILTER_TIP, PROMPTS_TIP]);
+    });
+  });
+
   describe("when it was slow over traces bounded only through a function", () => {
     const diagnostics = diagnoseRun({
       sql:

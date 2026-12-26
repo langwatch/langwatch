@@ -226,7 +226,7 @@ export class EventingRecordSpanAdapter implements CommandHandler<
         this.logger.warn(
           {
             spoolRef,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Best-effort spool deletion failed; lifecycle policy will clean up",
         );

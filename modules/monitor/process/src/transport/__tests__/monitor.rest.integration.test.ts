@@ -3,7 +3,10 @@
  * The `/api/monitors` family: the paths it answers at, the shapes it publishes
  * and the statuses its refusals carry.
  */
-import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import {
+  MONITOR_QUERY_REFUSED_CAUSE,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
 import { createMonitorsRest } from "../monitor.rest.ts";
@@ -67,6 +70,7 @@ describe("the monitors REST family", () => {
           updatedAt: "2026-08-24T00:00:00.000Z",
           autoPausedAt: null,
           autoPausedReason: null,
+          autoPausedCause: null,
           evaluatorLabel: null,
           createdById: null,
           updatedById: null,
@@ -77,8 +81,17 @@ describe("the monitors REST family", () => {
     });
 
     /** @scenario "The REST API shows why a monitor paused itself" */
-    it("answers when and why a monitor paused itself", async () => {
-      const reason = "95% of evaluations failed in the last hour (114 of 120)";
+    it.each([
+      {
+        reason: "95% of evaluations failed in the last hour (114 of 120)",
+        cause: "evaluator_free_evals_used_up",
+      },
+      {
+        reason:
+          "This online evaluation reads trace output, which your privacy settings hide from online evaluations.",
+        cause: MONITOR_QUERY_REFUSED_CAUSE,
+      },
+    ])("answers when a monitor paused itself, and why: $cause", async ({ reason, cause }) => {
       const api = mountMonitorRest({
         seed: [
           {
@@ -86,6 +99,7 @@ describe("the monitors REST family", () => {
             enabled: false,
             autoPausedAt: new Date("2026-08-24T01:00:00.000Z"),
             autoPausedReason: reason,
+            autoPausedCause: cause,
           },
         ],
       });
@@ -98,6 +112,7 @@ describe("the monitors REST family", () => {
         enabled: false,
         autoPausedAt: "2026-08-24T01:00:00.000Z",
         autoPausedReason: reason,
+        autoPausedCause: cause,
       });
     });
 

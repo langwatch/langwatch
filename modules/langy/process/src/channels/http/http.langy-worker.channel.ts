@@ -102,6 +102,7 @@ export class HttpLangyWorkerChannel extends LangyWorker implements LangyTurnHold
     disabledSkillIds,
     llmVirtualKeyHash,
     langwatchKeyRole,
+    startedByApiKeyId,
   }: LangyWorkerProbeInput): Promise<boolean> {
     try {
       const response = await fetch(`${this.agentUrl}/worker/probe`, {
@@ -120,6 +121,7 @@ export class HttpLangyWorkerChannel extends LangyWorker implements LangyTurnHold
           ...(disabledSkillIds?.length ? { disabledSkillIds } : {}),
           ...(llmVirtualKeyHash ? { llmVirtualKeyHash } : {}),
           ...(langwatchKeyRole ? { langwatchKeyRole } : {}),
+          ...(startedByApiKeyId ? { startedByApiKeyId } : {}),
         }),
         signal: AbortSignal.timeout(AGENT_PROBE_TIMEOUT_MS),
       });

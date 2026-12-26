@@ -3,10 +3,13 @@
  * Presidio evaluator shaped them.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
-import type {
-  PiiEvaluationAccess,
-  PiiEvaluationFailure,
-  PiiEvaluationOnModel,
+import {
+  PII_CHECK_REFUSAL_TEXTS,
+  PII_PRICE_SETTINGS_PATH,
+  type PiiCheckRefusal,
+  type PiiEvaluationAccess,
+  type PiiEvaluationFailure,
+  type PiiEvaluationOnModel,
 } from "@langwatch/data-privacy-contract";
 import { convertTo } from "@langwatch/dataset-contract";
 import type { EvaluatorUnavailability } from "@langwatch/evaluation-contract";
@@ -90,6 +93,48 @@ export function piiEvaluationErrorOf(reason: PiiEvaluationFailure): SingleEvalua
   };
 }
 
+/** A guardrail that is not paid for: skipped with the reason, its text goes through unchecked. */
+export function piiNotPaidResultOf({ message }: { message: string }): SingleEvaluationResult {
+  return { status: "skipped", details: message };
+}
+
+/** The evaluation result of any answer, or of why there is none. */
+export function piiEvaluationResultOfAnswer({
+  answer,
+  minThreshold,
+}: {
+  answer: PiiEvaluationOnModel;
+  minThreshold: number;
+}): SingleEvaluationResult {
+  if (answer.kind === "answered") return piiEvaluationResultOf({ answer, minThreshold });
+  return answer.kind === "not_paid"
+    ? piiNotPaidResultOf({ message: PII_CHECK_REFUSAL_TEXTS[answer.reason] })
+    : piiEvaluationErrorOf(answer.reason);
+}
+
+const PII_CHECKS_MAIL = "mailto:support@langwatch.ai?subject=Turn%20on%20PII%20checks";
+
+const CLOUD_PLAN_REQUIRED: EvaluatorUnavailability = {
+  reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+  howToEnable: "Upgrade your plan to use it.",
+  upgrade: true,
+};
+
+/** What the picker says about each reason a check has no payer. */
+const NOT_PAID_AVAILABILITY: Readonly<Record<PiiCheckRefusal, EvaluatorUnavailability>> = {
+  price_not_accepted: {
+    reason: "PII checks are a paid feature on this plan.",
+    howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
+    link: { label: "Open Data privacy", href: PII_PRICE_SETTINGS_PATH },
+  },
+  not_chargeable: {
+    reason: "PII checks are a paid feature, and we cannot charge for them on this plan yet.",
+    howToEnable: "Contact us to turn them on.",
+    link: { label: "Contact us", href: PII_CHECKS_MAIL },
+  },
+  plan_required: CLOUD_PLAN_REQUIRED,
+};
+
 /** An empty input and output: nothing to look for, so a pass with no call. */
 export const PII_EVALUATION_EMPTY_RESULT: SingleEvaluationResult = {
   status: "processed",
@@ -112,13 +157,10 @@ export function piiEvaluatorAvailabilityOf(
           howToEnable: "Add an Enterprise licence to this server to use it.",
           upgrade: true,
         }
-      : {
-          reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
-          howToEnable: "Upgrade your plan to use it.",
-          upgrade: true,
-        };
+      : CLOUD_PLAN_REQUIRED;
     return { unavailable };
   }
+  if (access.kind === "not_paid") return { unavailable: NOT_PAID_AVAILABILITY[access.reason] };
   if (access.kind === "not_configured") {
     return {
       unavailable: {

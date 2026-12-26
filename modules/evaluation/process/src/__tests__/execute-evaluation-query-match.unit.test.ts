@@ -2,7 +2,9 @@
  * @vitest-environment node
  * A trace-level monitor's stored match plan deciding which settled traces it judges. ADR-239.
  */
+import { APPLICATION_ORIGINS, TRACE_ORIGIN_ATTRIBUTE } from "@langwatch/evaluator-contract";
 import { QUERY_ONLY_PRECONDITION, type MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { deriveTraceOrigin } from "@langwatch/trace-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { QUERY_MATCH_SKIP } from "../rules/evaluation-query-match.rules.ts";
@@ -197,6 +199,41 @@ describe("a trace-level monitor with a stored match plan", () => {
 
       expect(await judged("hello")).toBe(1);
       expect(await judged("goodbye")).toBe(0);
+    });
+  });
+
+  describe("when it keeps the live application's traffic", () => {
+    /** @scenario "Ten of twenty traces are judged at trace level" */
+    it("judges the ten application traces and none of the ten simulations", async () => {
+      const plan = planOf([
+        call("in", call("arrayElement", column("Attributes"), literal(TRACE_ORIGIN_ATTRIBUTE)), {
+          kind: "literal",
+          value: [...APPLICATION_ORIGINS],
+        }),
+      ]);
+      const originOf = (index: number): Record<string, string> => {
+        if (index >= 10) return { [TRACE_ORIGIN_ATTRIBUTE]: "simulation" };
+        return index < 3 ? {} : { [TRACE_ORIGIN_ATTRIBUTE]: "application" };
+      };
+
+      const judged: number[] = [];
+      for (let index = 0; index < 20; index++) {
+        const attributes = originOf(index);
+        const harness = matchHarness({
+          summary: { ...SUMMARY, attributes },
+          // The trace filter's own reader of an origin, on the filter the plan stored.
+          matches: ({ query }) => query === `origin:"${deriveTraceOrigin(attributes)}"`,
+        });
+        const { deps } = await prepare({
+          monitor: queryMonitor({ plan }),
+          harness,
+          attempt: 1,
+          traceId: `trace-${index}`,
+        });
+        if (deps.evaluations.executeForTrace.mock.calls.length > 0) judged.push(index);
+      }
+
+      expect(judged).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     });
   });
 

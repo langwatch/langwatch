@@ -12,7 +12,7 @@ import { type TokenIdentity } from "@langwatch/module";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { ResourceScope } from "@langwatch/process";
-import type { Encryption } from "@langwatch/process-stores";
+import type { Encryption, RateLimiter } from "@langwatch/process-stores";
 import { gatewayInternalSignatureHeaders } from "@langwatch/process/gateway-internal-signature";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -204,7 +204,13 @@ async function installGateway({
       config: { spendSettlementGraceMs: undefined },
       repositorySelection: {
         tier: "live",
-        members: { prisma, clickhouse, encryption: createApiFixture<Encryption>(), redis },
+        members: {
+          prisma,
+          clickhouse,
+          encryption: createApiFixture<Encryption>(),
+          redis,
+          rateLimiter: createApiFixture<RateLimiter>({}, "not asked: no Playground run"),
+        },
       },
       role: "api",
       secrets,
@@ -615,7 +621,15 @@ describe("gateway app installation", () => {
       }));
       const { state, resources } = await installGateway({
         prisma: relationalWithGuardrails([
-          { id: "gr_1", name: "PII", evaluatorId: "eval_1", failureMode: "FAIL_CLOSED" },
+          {
+            id: "gr_1",
+            name: "PII",
+            evaluatorId: "eval_1",
+            evaluatorLabel: null,
+            variables: null,
+            usesMonitor: true,
+            failureMode: "FAIL_CLOSED",
+          },
         ]),
         peers: new Map<TokenIdentity, unknown>([
           [EvaluationApi, createApiFixture<EvaluationApi>({ checkGuardrail })],

@@ -10,7 +10,7 @@ import {
 } from "./code-tokens.ts";
 
 export type { CodeLanguage };
-export type CodeLineTone = "orange" | "blue" | "green" | "red";
+export type CodeLineTone = "orange" | "blue" | "green" | "red" | "purple";
 
 export interface CodeTextareaProps extends Omit<
   React.TextareaHTMLAttributes<HTMLTextAreaElement>,
@@ -188,7 +188,7 @@ export const CodeTextarea = React.forwardRef<HTMLTextAreaElement, CodeTextareaPr
           cursor="inherit"
           {...TEXT}
           _placeholder={{ color: "fg.subtle" }}
-          _selection={{ background: "blue.subtle", color: "transparent" }}
+          _selection={{ background: "blue.solid/25", color: "transparent" }}
         />
       </Box>
     );

@@ -21,6 +21,8 @@ const PROOF = expect.objectContaining({
   grants: [expect.objectContaining({ projectId: PROJECT_ID, kind: "own" })],
 });
 const PROMPT = "traces with errors";
+/** The viewer's protections, handed on so the model never samples a facet they may not list. */
+const VIEWER_PROTECTIONS = { canSeeCapturedInput: true, canSeeCapturedOutput: true } as const;
 
 function harness() {
   const aiQuery = vi.fn<TraceApi["aiQuery"]>(async () => ({
@@ -38,7 +40,12 @@ function harness() {
     query: "status:error",
     decidedBy: "model",
   }));
-  const app = createApiFixture<TraceApi>({ aiQuery, aiAction, routeSearch });
+  const app = createApiFixture<TraceApi>({
+    aiQuery,
+    aiAction,
+    routeSearch,
+    resolveViewerProtections: async () => VIEWER_PROTECTIONS,
+  });
 
   const trpc = initTRPC.context<TestContext>().create();
   const router = createTrpcRuntime<TestContext>({
@@ -57,7 +64,7 @@ function harness() {
 
 describe("given a viewer on the trace explorer's AI search", () => {
   /** @scenario "The AI search procedures hand the viewer's proof to the trace module" */
-  it("asks AI with the viewer's proof and the window without its live flag", async () => {
+  it("asks AI with the viewer's proof, protections and the window without its live flag", async () => {
     const { caller, aiAction } = harness();
 
     await expect(
@@ -66,6 +73,7 @@ describe("given a viewer on the trace explorer's AI search", () => {
     expect(aiAction).toHaveBeenCalledWith({
       projectId: PROJECT_ID,
       authorization: PROOF,
+      protections: VIEWER_PROTECTIONS,
       prompt: PROMPT,
       timeRange: { from: 1_000, to: 2_000 },
     });
@@ -81,6 +89,7 @@ describe("given a viewer on the trace explorer's AI search", () => {
     expect(aiQuery).toHaveBeenCalledWith({
       projectId: PROJECT_ID,
       authorization: PROOF,
+      protections: VIEWER_PROTECTIONS,
       prompt: PROMPT,
       timeRange: { from: 1_000, to: 2_000 },
     });
@@ -97,6 +106,7 @@ describe("given a viewer on the trace explorer's AI search", () => {
       expect.objectContaining({
         projectId: PROJECT_ID,
         authorization: PROOF,
+        protections: VIEWER_PROTECTIONS,
         text: PROMPT,
         activeQuery: "",
       }),

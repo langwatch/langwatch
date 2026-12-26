@@ -182,6 +182,7 @@ function ensureParamStyles(): void {
     .lw-sql-param-reserved { color: var(--chakra-colors-blue-fg); font-weight: 600; }
     .lw-sql-param-declared { color: var(--chakra-colors-purple-fg); font-weight: 600; }
     .lw-sql-param-undeclared { color: var(--chakra-colors-orange-fg); font-weight: 600; text-decoration: underline wavy; }
+    .lw-sql-line-lit { background: var(--chakra-colors-purple-subtle); }
   `;
   document.head.appendChild(style);
 }
@@ -196,6 +197,25 @@ function paramClass({
   const known = parameters.find((parameter) => parameter.name === name);
   if (!known) return "lw-sql-param-undeclared";
   return known.reserved ? "lw-sql-param-reserved" : "lw-sql-param-declared";
+}
+
+/** Tints whole lines as just changed; a line the text no longer has is left out. */
+export function litLineDecorations({
+  model,
+  lines,
+}: {
+  model: editor.ITextModel;
+  lines: readonly number[];
+}): editor.IModelDeltaDecoration[] {
+  if (lines.length === 0) return [];
+  ensureParamStyles();
+  const count = model.getValue().split("\n").length;
+  return lines
+    .filter((line) => line >= 1 && line <= count)
+    .map((line) => ({
+      range: { startLineNumber: line, startColumn: 1, endLineNumber: line, endColumn: 1 },
+      options: { isWholeLine: true, className: "lw-sql-line-lit" },
+    }));
 }
 
 /** Colours every `{name:Type}` token as reserved, declared or undeclared. */

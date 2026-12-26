@@ -530,3 +530,8 @@ userId, operatorId }` and `SignUpScreeningSwitchedOff { screeningId, userId }`, 
   standing again before every step and stops at the first that finds a shared organization, run
   or rerun, leaving it in `needsHuman`. A join landing during one step's owner calls is seen at the
   next step: what that step changed stays, named in `needsHuman` for staff to lift. Amends v20.
+- v22 (2026-12-25, builder, paid-seat release): an account under review that holds an enabled seat
+  in an organization on a paid plan is released, and the release is an accepted fact, recorded
+  through Accept's own path at the first gated door or read of the waiting accounts that sees the
+  seat. The release stays when the seat goes. While staff have an account switched off it stays
+  held; once they switch it back on, a paid seat releases it like any other. Amends v6 (11).

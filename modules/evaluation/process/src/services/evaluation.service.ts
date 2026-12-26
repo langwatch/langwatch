@@ -35,7 +35,7 @@ import {
   OFFLOADED_INPUTS_MARKER_KEY,
   readStoredEvaluationInputs,
 } from "@langwatch/evaluation-contract";
-import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
+import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { StoredInputsResolution } from "../features/batch/services/evaluation-batch-item-inputs.service.ts";
@@ -142,10 +142,9 @@ export class EvaluationService {
     const run = await this.findRunByEvaluationId(input);
     if (run === null || run.inputs === null) return {};
     // A batch item read that failed is thrown, so the job retries rather than writing no inputs.
-    const inputs = await this.options.inputResolution.resolveInputs({
+    const inputs = await this.options.inputResolution.resolveInputsForBackgroundJob({
       tenantId: input.tenantId,
       inputs: run.inputs,
-      onReadFailure: "throw",
     });
 
     // An offload that could not be read back is gone, not a set of variables.
@@ -224,7 +223,7 @@ export class EvaluationService {
       userId: input.userId,
       authorization,
     });
-    if (!canReadCapturedContent(protections)) return null;
+    if (!canReadEvaluationContent(protections)) return null;
 
     const read = await this.options.repository.findInputs({
       authorization,

@@ -186,12 +186,19 @@ describe("the coding-agent row", () => {
   });
 
   describe("given a coding row with no commits and no pull requests", () => {
-    const tokensOnly = ({ totalsAtLeast }: { totalsAtLeast: boolean }): RowCopy =>
+    const tokensOnly = ({
+      totalsAtLeast,
+      sessionsAtLeast = false,
+    }: {
+      totalsAtLeast: boolean;
+      sessionsAtLeast?: boolean;
+    }): RowCopy =>
       rowCopy(
         digestWeekRowSchema.parse({
           kind: "coding",
           sessions: 12,
           tokens: 41_200_000,
+          sessionsAtLeast,
           totalsAtLeast,
           url: "https://app.langwatch.ai",
         }),
@@ -215,6 +222,16 @@ describe("the coding-agent row", () => {
       expect(context).toBe("At least 41.2M tokens.");
       expect(context).not.toContain("$");
       expect(context).not.toMatch(/cost/i);
+    });
+
+    /** @scenario "A person with more sessions than the digest keeps sees the count shown as a floor" */
+    it("reads its sessions as a floor when the session cap was hit, apart from its totals", () => {
+      const capped = tokensOnly({ totalsAtLeast: false, sessionsAtLeast: true });
+      const plain = tokensOnly({ totalsAtLeast: false });
+
+      expect(capped.title).toBe("Your coding agents ran at least 12 sessions");
+      expect(capped.context).toBe("41.2M tokens.");
+      expect(plain.title).toBe("Your coding agents ran 12 sessions");
     });
   });
 });

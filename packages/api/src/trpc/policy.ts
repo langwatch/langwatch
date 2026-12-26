@@ -32,7 +32,7 @@ import type {
   Simplify,
 } from "@trpc/server/unstable-core-do-not-import";
 
-import type { Authorize } from "../access/access.ts";
+import { askerOf, type Authorize } from "../access/access.ts";
 import { resolveDeclaredScope } from "../access/declaration.ts";
 import {
   declareAuthzMiddleware,
@@ -334,7 +334,7 @@ async function authorizePermission<TContext extends TrpcDeclaredAuthzContext>({
   const { permitted, organizationRole, denialReason } = await ports.authorization
     .forRequest(ctx)
     .getDecision({
-      userId: actor.id,
+      ...askerOf(actor),
       permission: required,
       scope,
     });
@@ -387,7 +387,7 @@ async function authorizeAnyPermission<TContext extends TrpcDeclaredAuthzContext>
   const { permitted, organizationRole, denialReason } = await ports.authorization
     .forRequest(ctx)
     .getProjectAnyDecision({
-      userId: actor.id,
+      ...askerOf(actor),
       projectId,
       permissions,
     });

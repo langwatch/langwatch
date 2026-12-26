@@ -23,9 +23,17 @@ export function monitorAutoPauseReason({
   return topError ? `${rate}. Most common error: ${topError}` : rate;
 }
 
-/** Where a person opens the monitor, in its project's online evaluations. */
-export function monitorDrawerPath(monitorId: string): string {
-  return `/online-evaluations?drawer.open=onlineEvaluation&drawer.monitorId=${encodeURIComponent(monitorId)}`;
+/** What a refused query reads, in a member's words: "trace input and output". */
+export function withheldWordsOf(gates: readonly string[]): string {
+  const [input, output] = [gates.includes("input"), gates.includes("output")];
+  if (input && output) return "trace input and output";
+  if (input) return "trace input";
+  return output ? "trace output" : "data";
+}
+
+/** The reason stored for a monitor whose query the privacy settings refuse. */
+export function monitorQueryRefusedReason(gates: readonly string[]): string {
+  return `This online evaluation reads ${withheldWordsOf(gates)}, which your privacy settings hide from online evaluations.`;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { nowInstant } from "@langwatch/time";
+import { nowInstant, Temporal } from "@langwatch/time";
 
 /**
  * The day each provider shuts a catalogue model down, from its own deprecations page, UTC. One
@@ -70,6 +70,12 @@ const MODEL_SHUTDOWN_DATES: Readonly<Record<string, string>> = {
   "gemini/gemini-3.1-flash-lite-preview": "2026-05-25",
   "gemini/gemini-3.1-flash-image-preview": "2026-06-25",
   "gemini/gemini-3-pro-image-preview": "2026-06-25",
+  // https://docs.doubleword.ai/inference-api/models#model-deprecations
+  "doubleword/deepseek-ai/DeepSeek-V4-Pro-0813": "2026-12-21",
+  "doubleword/deepseek-ai/DeepSeek-V4.1-Flash": "2026-12-21",
+  "doubleword/meta-models/Muse-Glimmer-30B": "2026-12-21",
+  "doubleword/meta/muse-spark-open": "2026-12-21",
+  "doubleword/moonshotai/kimi-k3": "2026-12-21",
 };
 
 /** The catalogue ids with a shutdown date, for the check that each one names a catalogue model. */
@@ -79,6 +85,52 @@ const todayUtc = (): string => nowInstant().toString().slice(0, 10);
 
 /** Whether a model still answers at its provider, and the day it stopped when it does not. */
 export type ModelShutdown = { isShutDown: false } | { isShutDown: true; date: string };
+
+/** How long before a shutdown the product starts to say so. */
+export const SHUTDOWN_NOTICE_DAYS = 30;
+
+const dayAfter = ({ today, days }: { today: string; days: number }): string =>
+  Temporal.PlainDate.from(today).add({ days }).toString();
+
+/** Whether a model that still answers shuts down within the notice window, and on which day. */
+export type UpcomingModelShutdown = { isUpcoming: false } | { isUpcoming: true; date: string };
+
+export function upcomingModelShutdownOf({
+  modelId,
+  today = todayUtc(),
+}: {
+  modelId: string;
+  today?: string;
+}): UpcomingModelShutdown {
+  if (modelShutdownOf({ modelId, today }).isShutDown) return { isUpcoming: false };
+  const shutdown = modelShutdownOf({
+    modelId,
+    today: dayAfter({ today, days: SHUTDOWN_NOTICE_DAYS }),
+  });
+  return shutdown.isShutDown ? { isUpcoming: true, date: shutdown.date } : { isUpcoming: false };
+}
+
+export type ModelShutdownDay = { modelId: string; date: string; isShutDown: boolean };
+
+/** Every catalogue model shut down already or within the next days, `:batch` ids included. */
+export function modelsShutDownWithin({
+  days,
+  today = todayUtc(),
+}: {
+  days: number;
+  today?: string;
+}): ModelShutdownDay[] {
+  const until = dayAfter({ today, days });
+  return Object.entries(MODEL_SHUTDOWN_DATES)
+    .filter(([, date]) => date <= until)
+    .flatMap(([modelId, date]) =>
+      [modelId, `${modelId}:batch`].map((id) => ({
+        modelId: id,
+        date,
+        isShutDown: date <= today,
+      })),
+    );
+}
 
 export function modelShutdownOf({
   modelId,

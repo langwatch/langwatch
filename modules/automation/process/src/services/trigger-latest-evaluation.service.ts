@@ -40,8 +40,7 @@ export class TriggerLatestEvaluationService {
       this.logger.warn(
         {
           ...fields,
-          error:
-            error instanceof Error ? { message: error.message, stack: error.stack } : String(error),
+          error,
         },
         "failed to record the alert's latest evaluation — the evaluation itself is unaffected",
       );

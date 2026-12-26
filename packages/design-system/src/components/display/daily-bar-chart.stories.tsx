@@ -49,6 +49,7 @@ export const Month: Story = {
   args: {
     bars: bars(COUNTS),
     axis: ["1 Nov", "15 Nov", "30 Nov"],
+    axisMiddleBar: 14,
     summary: "Events per day this month, from 1 Nov.",
   },
 };

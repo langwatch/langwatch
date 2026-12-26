@@ -53,8 +53,16 @@ function sourceOf(dataFrom: DashboardDataFrom | undefined): DataFromGroupSource 
 /** "Data from <source>", the source the board reads now, as text. */
 export function BoardDataSourceLabel({ name }: { name: string }) {
   return (
-    <HStack gap={1.5} paddingX={1} textStyle="bodySm" aria-label={`Data from ${name}`}>
-      <Text color="fg.muted">Data from</Text>
+    <HStack
+      gap={1.5}
+      maxWidth="full"
+      paddingX={1}
+      textStyle="bodySm"
+      aria-label={`Data from ${name}`}
+    >
+      <Text color="fg.muted" flexShrink={0}>
+        Data from
+      </Text>
       <Text fontWeight="medium" truncate maxWidth="180px">
         {name}
       </Text>
@@ -174,11 +182,13 @@ export function BoardDataFromPicker({
           variant="outline"
           size="sm"
           height={7}
+          maxWidth="full"
           paddingX={2}
           gap={1.5}
           borderRadius="md"
           textStyle="bodySm"
           fontWeight="normal"
+          _icon={{ flexShrink: 0 }}
           loading={isSaving}
           aria-label={`Data from ${label}`}
         >

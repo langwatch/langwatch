@@ -14,11 +14,11 @@ import {
 afterEach(cleanup);
 
 const TABS = [
-  { value: "plain", label: "Plain words" },
+  { value: "plain", label: "Simple" },
   { value: "query", label: "Query" },
 ];
 
-function renderTabs({
+function tabsOf({
   check = { status: "valid" },
   statement = "SELECT TraceId FROM traces",
   onChange = () => undefined,
@@ -28,7 +28,7 @@ function renderTabs({
   statement?: string;
   onChange?: (statement: string) => void;
 } = {}) {
-  return renderWithDesignSystem(
+  return (
     <StatementEditorTabs
       tabs={TABS}
       panes={{ plain: <p>Every trace</p> }}
@@ -38,9 +38,12 @@ function renderTabs({
       isBeyondWords={false}
       onRetry={() => undefined}
       {...props}
-    />,
+    />
   );
 }
+
+const renderTabs = (props: Parameters<typeof tabsOf>[0] = {}) =>
+  renderWithDesignSystem(tabsOf(props));
 
 const openQuery = () => userEvent.setup().click(screen.getByText("Query", { selector: "span" }));
 
@@ -78,19 +81,26 @@ describe("Feature: One statement edited in words or as a query", () => {
     expect(screen.getByTestId("query-statement")).toHaveAttribute("aria-invalid", "true");
   });
 
-  /** @scenario "A refused statement names its issue on every tab" */
-  it("names the issue in words after a Query edit left the words not editable", () => {
+  /** @scenario "Words left behind by a Query edit stay readable under a small notice" */
+  it("keeps the words and says under them where the issue is", async () => {
     renderTabs({
       isEditableInWords: false,
       check: {
         status: "invalid",
-        issues: [{ code: "unknown_column", message: "No column Nmae." }],
+        issues: [
+          { code: "unknown_column", message: "No column Nmae.", at: { line: 3, column: 7 } },
+        ],
       },
     });
 
-    expect(screen.getByTestId("what-words-stale")).toHaveTextContent(
-      "No column Nmae. Fix the query to edit here.",
+    expect(screen.getByText("Every trace")).toBeInTheDocument();
+    const notice = screen.getByTestId("what-words-stale");
+    expect(notice).toHaveTextContent("The query has an issue on line 3.");
+    expect(screen.getByText("Every trace").compareDocumentPosition(notice)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
     );
+    await userEvent.setup().click(within(notice).getByRole("button", { name: "Open Query" }));
+    expect(screen.getByTestId("query-issue")).toHaveTextContent("Line 3, column 7");
   });
 
   /** @scenario "A check that could not run offers Retry" */
@@ -104,15 +114,31 @@ describe("Feature: One statement edited in words or as a query", () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
-  /** @scenario "The words say why they wait" */
-  it("says the query is being checked, or says more than the words show", () => {
+  /** @scenario "The words wait only while the query is checked" */
+  it("says the query is being checked, and nothing when it says more than the words", () => {
     renderTabs({ check: { status: "checking" }, isEditableInWords: false });
     expect(screen.getByTestId("what-checking")).toHaveTextContent("Checking the query");
     cleanup();
 
     renderTabs({ isEditableInWords: false, isBeyondWords: true });
-    const beyond = screen.getByTestId("what-words-beyond");
-    expect(within(beyond).getByRole("button", { name: "Open Query" })).toBeInTheDocument();
+    expect(screen.getByText("Every trace")).toBeInTheDocument();
+    expect(screen.queryByTestId("what-checking")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Open Query" })).toBeNull();
+  });
+
+  /** @scenario "A tab that needs the whole statement closes while the words hold less" */
+  it("opens Query in its place and stays there once the words hold it all", () => {
+    const tabs = [{ ...TABS[0]!, needsWholeStatement: true }, TABS[1]!];
+    const beyond = { tabs, isEditableInWords: false, isBeyondWords: true };
+    const { rerender } = renderTabs(beyond);
+
+    expect(screen.queryByText("Every trace")).toBeNull();
+    expect(screen.getByTestId("query-statement")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Simple" })).toBeDisabled();
+
+    rerender(tabsOf({ tabs }));
+    expect(screen.getByTestId("query-statement")).toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Simple" })).toBeEnabled();
   });
 
   /** @scenario "An empty statement shows the hint under Query" */
@@ -140,5 +166,39 @@ describe("Feature: One statement edited in words or as a query", () => {
 
     expect(within(screen.getByTestId("header")).getByText("Query")).toBeInTheDocument();
     expect(screen.getByTestId("header")).not.toHaveTextContent("Every trace");
+  });
+
+  /** @scenario "A caller draws its own input for the statement" */
+  it("draws the caller's input in place of the code box, refusals still under it", async () => {
+    const onChange = vi.fn<(statement: string) => void>();
+    const issue = { code: "bad", message: "Unknown column Foo.", at: { line: 1, column: 8 } };
+    renderTabs({
+      onChange,
+      check: { status: "invalid", issues: [issue] },
+      query: {
+        statement: "SELECT Foo FROM traces",
+        onChange,
+        renderInput: (input) => (
+          <input
+            data-testid="own-input"
+            aria-label={input["aria-label"]}
+            aria-invalid={input.invalid}
+            data-issues={input.issues.length}
+            value={input.statement}
+            onChange={(event) => input.onChange(event.target.value)}
+          />
+        ),
+      },
+    });
+    await openQuery();
+
+    const own = screen.getByTestId("own-input");
+    expect(screen.queryByTestId("query-statement")).toBeNull();
+    expect(own).toHaveValue("SELECT Foo FROM traces");
+    expect(own).toHaveAttribute("aria-invalid", "true");
+    expect(own).toHaveAttribute("data-issues", "1");
+    expect(screen.getByTestId("query-issue")).toHaveTextContent("Unknown column Foo.");
+    fireEvent.change(own, { target: { value: "SELECT TraceId FROM traces" } });
+    expect(onChange).toHaveBeenLastCalledWith("SELECT TraceId FROM traces");
   });
 });

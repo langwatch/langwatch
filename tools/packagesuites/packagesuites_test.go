@@ -79,10 +79,14 @@ func TestScriptsForDiscoversABrowserOnlyPackage(t *testing.T) {
 }
 
 func TestParseRegister(t *testing.T) {
-	entries, errs := ParseRegister("# header\n\n@fix/a  # own workflow\n@fix/b\n", "reg")
-	assert.Equal(t, []RegisterEntry{{Name: "@fix/a", Reason: "own workflow"}}, entries)
-	assert.Equal(t, []string{"::error file=reg,line=4::'@fix/b' is not '<package>  # why it is here'."}, errs)
-	assert.Equal(t, []string{"@fix/gone"}, StaleEntries([]RegisterEntry{{Name: "@fix/a"}, {Name: "@fix/gone"}}, []string{"@fix/a"}))
+	entries, errs := ParseRegister("# header\n\n@fix/a  test test:integration  # own workflow\n@fix/b  test\n@fix/c  # no script\n", "reg")
+	assert.Equal(t, []RegisterEntry{{Name: "@fix/a", Scripts: []string{"test", "test:integration"}, Reason: "own workflow"}}, entries)
+	assert.Equal(t, []string{
+		"::error file=reg,line=4::'@fix/b  test' is not '<package>  <script> [<script>]  # which job runs it'.",
+		"::error file=reg,line=5::'@fix/c  # no script' is not '<package>  <script> [<script>]  # which job runs it'.",
+	}, errs)
+	stale := StaleEntries([]RegisterEntry{{Name: "@fix/a", Scripts: []string{"test", "test:browser"}}, {Name: "@fix/gone", Scripts: []string{"test"}}}, []Package{*pkg("@fix/a", "test")})
+	assert.Equal(t, []string{"@fix/a test:browser", "@fix/gone"}, stale)
 }
 
 func TestDiscoverSkipsTheRootAndProjectsWithoutAManifest(t *testing.T) {
@@ -648,6 +652,19 @@ func TestUnitWeigherSharesAScript(t *testing.T) {
 	require.Empty(t, errs)
 	assert.Equal(t, map[string]float64{"@fix/big": 960}, weights.Packages)
 	assert.Equal(t, map[string]float64{"@fix/big\ttest:integration": 900}, weights.Scripts)
+}
+
+// @scenario "A part with a measured line of its own weighs that"
+func TestUnitWeigherReadsAPartsOwnLine(t *testing.T) {
+	_, units, _ := splitFixture()
+	source := "@fix/big  960\n@fix/big  test:integration  900\n@fix/big  test:integration  3/3  600\n@fix/big  test:integration  1/2  450\n"
+	weights, errs := ParseWeights(source, "weights")
+	require.Empty(t, errs)
+	weightOf := UnitWeigher(weights, nil)
+
+	assert.Equal(t, []float64{60, 300, 300, 600}, []float64{weightOf(units[0]), weightOf(units[1]), weightOf(units[2]), weightOf(units[3])})
+	_, errs = ParseWeights("@fix/big  test:integration  3/3  600\n@fix/big  test:integration  3/3  500\n", "weights")
+	assert.Len(t, errs, 1)
 }
 
 // @scenario "A part runs its script with vitest's shard argument, uncached"

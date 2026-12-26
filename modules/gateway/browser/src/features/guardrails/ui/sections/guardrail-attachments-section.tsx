@@ -10,47 +10,33 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { SkeletonRows } from "@langwatch/design-system/skeletons";
-import { useMemo, useState } from "react";
+import type { GuardrailAttachment } from "@langwatch/gateway-contract";
+import { Plus } from "lucide-react";
+import { type ReactNode, useState } from "react";
 
 import { api } from "../../../../behavior/gateway-api.ts";
-import { useGatewayToaster, useShowErrorToast } from "../../../../behavior/gateway-feedback.ts";
 import { useGatewayHost } from "../../../../model/gateway-host.ts";
+import { useSwitchGuardrails } from "../../behavior/use-switch-guardrails.ts";
+import { attachedGuardrailIds } from "../../model/guardrail-choices.ts";
 
 type GuardrailDirectionEnum = "PRE" | "POST" | "STREAM_CHUNK";
-type WireDirection = "pre" | "post" | "stream_chunk";
-
-type GuardrailAttachment = { direction: WireDirection; guardrailIds: string[] };
 
 const DIRECTION_ORDER: GuardrailDirectionEnum[] = ["PRE", "POST", "STREAM_CHUNK"];
 
-const DIRECTION_META: Record<
-  GuardrailDirectionEnum,
-  { wire: WireDirection; label: string; hint: string }
-> = {
+const DIRECTION_META: Record<GuardrailDirectionEnum, { label: string; hint: string }> = {
   PRE: {
-    wire: "pre",
     label: "Pre-request",
     hint: "Runs on the inbound prompt before it reaches the provider.",
   },
   POST: {
-    wire: "post",
     label: "Post-response",
     hint: "Runs on the full completion before it returns to the caller.",
   },
   STREAM_CHUNK: {
-    wire: "stream_chunk",
     label: "Stream chunk",
     hint: "Runs on each streamed chunk as it passes through.",
   },
 };
-
-function flattenAttachedIds(attachments: GuardrailAttachment[]): Set<string> {
-  const set = new Set<string>();
-  for (const a of attachments) {
-    for (const id of a.guardrailIds) set.add(id);
-  }
-  return set;
-}
 
 /**
  * VK opt-in editor for project guardrails, grouped by attachment direction.
@@ -62,6 +48,7 @@ export function GuardrailAttachmentsSection({
   projectId,
   projectSlug,
   attachments,
+  revision,
   canAttach,
   onSaved,
 }: {
@@ -70,39 +57,30 @@ export function GuardrailAttachmentsSection({
   projectId: string | null;
   projectSlug: string | null;
   attachments: GuardrailAttachment[];
+  /** The key's revision that `attachments` were read at. */
+  revision: string;
   canAttach: boolean;
-  onSaved: () => void;
+  /** Reads the key again; the ticks are kept until it is done. */
+  onSaved: () => Promise<unknown>;
 }) {
-  const toaster = useGatewayToaster();
-  const showErrorToast = useShowErrorToast();
   const host = useGatewayHost();
-  const serverAttachedIds = useMemo(() => flattenAttachedIds(attachments), [attachments]);
-  const [checked, setChecked] = useState<Set<string>>(serverAttachedIds);
-
-  const [attachedFrom, setAttachedFrom] = useState(serverAttachedIds);
-  if (attachedFrom !== serverAttachedIds) {
-    setAttachedFrom(serverAttachedIds);
-    setChecked(new Set(serverAttachedIds));
-  }
+  const attached = attachedGuardrailIds(attachments);
+  /** Only what this person changed: guardrail id to on or off. */
+  const [changes, setChanges] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const isOn = (id: string) => changes.get(id) ?? attached.has(id);
 
   const guardrailsQuery = api.gatewayGuardrails.list.useQuery(
     { projectId: projectId ?? "" },
     { enabled: !!projectId },
   );
 
-  const updateMutation = api.virtualKeys.update.useMutation({
-    onSuccess: () => {
-      toaster.create({ title: "Guardrails updated", type: "success" });
-      onSaved();
-    },
-    onError: (err) => {
-      // The permission denial is a handled `guardrail_attach_forbidden` now,
-      // so its copy lives in the registry with everything else — no branching
-      // on message prose, which the boundary is explicitly free to change.
-      showErrorToast({
-        error: err,
-        fallbackTitle: "Couldn't update the guardrails",
-      });
+  const { save, isSaving } = useSwitchGuardrails({
+    organizationId,
+    virtualKeyId: vkId,
+    projectId: projectId ?? "",
+    onSaved: async () => {
+      await onSaved();
+      setChanges(new Map());
     },
   });
 
@@ -117,9 +95,11 @@ export function GuardrailAttachmentsSection({
     );
   }
 
+  const addAction = canAttach && <AddGuardrailButton vkId={vkId} projectId={projectId} />;
+
   if (guardrailsQuery.isLoading) {
     return (
-      <SectionShell>
+      <SectionShell action={addAction}>
         <SkeletonRows rows={3} />
       </SectionShell>
     );
@@ -128,7 +108,7 @@ export function GuardrailAttachmentsSection({
   const rows = guardrailsQuery.data ?? [];
   if (rows.length === 0) {
     return (
-      <SectionShell>
+      <SectionShell action={addAction}>
         <NoDataInfoBlock
           size="line"
           title={
@@ -159,42 +139,12 @@ export function GuardrailAttachmentsSection({
     rows: rows.filter((r) => r.direction === dir),
   })).filter((g) => g.rows.length > 0);
 
-  const dirty =
-    checked.size !== serverAttachedIds.size ||
-    [...checked].some((id) => !serverAttachedIds.has(id));
-
-  const toggle = (id: string) => {
-    setChecked((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const save = () => {
-    // Regroup checked guardrails by their own direction into wire tuples.
-    const grouped = new Map<WireDirection, string[]>();
-    for (const row of rows) {
-      if (!checked.has(row.id)) continue;
-      const wire = DIRECTION_META[row.direction as GuardrailDirectionEnum].wire;
-      const list = grouped.get(wire) ?? [];
-      list.push(row.id);
-      grouped.set(wire, list);
-    }
-    const guardrailAttachments: GuardrailAttachment[] = [...grouped.entries()]
-      .map(([direction, guardrailIds]) => ({ direction, guardrailIds }))
-      .filter((a) => a.guardrailIds.length > 0);
-
-    updateMutation.mutate({
-      organizationId,
-      id: vkId,
-      config: { guardrailAttachments },
-    });
-  };
+  const switched = new Map(
+    rows.filter(({ id }) => isOn(id) !== attached.has(id)).map(({ id }) => [id, isOn(id)]),
+  );
 
   return (
-    <SectionShell>
+    <SectionShell action={addAction}>
       <VStack align="stretch" gap={4}>
         {byDirection.map(({ dir, meta, rows: dirRows }) => (
           <Box key={dir}>
@@ -211,12 +161,17 @@ export function GuardrailAttachmentsSection({
                 <Checkbox
                   key={row.id}
                   data-testid="gateway-guardrail-attach"
-                  checked={checked.has(row.id)}
-                  disabled={!canAttach}
-                  onCheckedChange={() => toggle(row.id)}
+                  checked={isOn(row.id)}
+                  disabled={!canAttach || isSaving}
+                  onCheckedChange={() => setChanges(new Map(changes).set(row.id, !isOn(row.id)))}
                 >
                   <HStack gap={2}>
                     <Text fontSize="sm">{row.name}</Text>
+                    {row.evaluatorLabel && (
+                      <Badge size="sm" variant="outline">
+                        {row.evaluatorLabel}
+                      </Badge>
+                    )}
                     {row.failureMode === "FAIL_CLOSED" ? (
                       <Badge size="sm" colorPalette="red" variant="subtle">
                         fail closed
@@ -242,9 +197,9 @@ export function GuardrailAttachmentsSection({
             size="sm"
             colorPalette="orange"
             data-testid="gateway-guardrail-attach-save"
-            disabled={!canAttach || !dirty}
-            loading={updateMutation.isPending}
-            onClick={save}
+            disabled={!canAttach || switched.size === 0}
+            loading={isSaving}
+            onClick={() => void save({ seen: { attachments, revision }, switched })}
           >
             Save guardrails
           </Button>
@@ -254,12 +209,37 @@ export function GuardrailAttachmentsSection({
   );
 }
 
-function SectionShell({ children }: { children: React.ReactNode }) {
+/** Opens the guardrail drawer for this key; what it creates is on for the key at once. */
+function AddGuardrailButton({ vkId, projectId }: { vkId: string; projectId: string }) {
+  const host = useGatewayHost();
+  if (!host.guardrailsNameEvaluators()) return null;
+  if (!host.hasPermission("gatewayGuardrails:manage")) return null;
+  return (
+    <Button
+      size="xs"
+      variant="outline"
+      data-testid="gateway-guardrail-add"
+      onClick={() =>
+        host.openDrawer({
+          drawer: "gatewayGuardrail",
+          params: { virtualKeyId: vkId, projectId },
+        })
+      }
+    >
+      <Plus size={12} /> Add guardrail
+    </Button>
+  );
+}
+
+function SectionShell({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <Box>
-      <Text fontSize="sm" fontWeight="semibold" mb={2}>
-        Guardrails
-      </Text>
+      <HStack justifyContent="space-between" mb={2}>
+        <Text fontSize="sm" fontWeight="semibold">
+          Guardrails
+        </Text>
+        {action}
+      </HStack>
       <Separator mb={3} />
       {children}
     </Box>

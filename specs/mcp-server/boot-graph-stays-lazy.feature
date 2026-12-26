@@ -8,7 +8,7 @@ Feature: The MCP server's boot graph stays lazy
   So the tool handlers are reached with `await import(...)` inside the callback
   that needs them, rather than imported at the top of the module that registers
   them. That keeps the modules a session never touches -- including the
-  generated evaluator catalogue, which is two thousand lines on its own -- out
+  evaluator catalogue, which is two thousand lines on its own -- out
   of the graph Node evaluates before the server answers anything.
 
   This is the same trade the published TypeScript SDK's command line makes, and
@@ -17,10 +17,10 @@ Feature: The MCP server's boot graph stays lazy
   path, and nothing else in the suite would notice.
 
   @unit
-  Scenario: The generated evaluator catalogue is not on the boot path
+  Scenario: The evaluator catalogue is not on the boot path
     Given the module that creates the server
     When its static imports are followed as far as they reach
-    Then the generated evaluator catalogue is not among them
+    Then the evaluator catalogue is not among them
 
   @unit
   Scenario: Tool handlers are not imported at the top of the registration module

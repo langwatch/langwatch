@@ -10,6 +10,7 @@ Feature: An evaluator failure logs which evaluator failed and what its upstream 
     Given an online evaluation whose evaluator service answers HTTP 500
     When the evaluation fails
     Then the "Evaluation execution failed" line carries the evaluator id, its type, its engine, the upstream status 500, the error type and the project
+    And it carries the error itself, which the logger states without the evaluator's answer
 
   @unit
   Scenario: A customer-fixable evaluator failure logs the evaluator and its engine

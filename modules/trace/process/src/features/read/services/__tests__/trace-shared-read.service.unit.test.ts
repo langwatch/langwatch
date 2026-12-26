@@ -6,6 +6,7 @@ import {
   SHARE_MAX_FULL_SPANS,
   TraceNotFoundError,
   TraceWithheldOverPlanError,
+  type DerivedTraceEvent,
   type Protections,
   type Span,
   type SpanResourceInfo,
@@ -15,6 +16,10 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { ownProofAuthorizer } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
+import {
+  MARKED_SETTINGS,
+  ORDINARY_SETTINGS,
+} from "../../../../rules/__tests__/trace-tool-step.fixtures.ts";
 import { traceReadMapperPorts } from "../../../../rules/trace-read-mapper-ports.rules.ts";
 import { TraceSharedReadService } from "../trace-shared-read.service.ts";
 
@@ -22,14 +27,20 @@ const PROJECT_ID = "project-1";
 const TRACE_ID = "trace-1";
 const CAT = "https://pics.test/cat.png";
 
-function summary(computedInput = "the question"): TraceSummaryData {
+function summary({
+  computedInput = "the question",
+  computedOutput = "the answer",
+}: {
+  computedInput?: string | undefined;
+  computedOutput?: string | undefined;
+}): TraceSummaryData {
   return {
     traceId: TRACE_ID,
     spanCount: 1,
     totalDurationMs: 10,
     computedIOSchemaVersion: "2025-12-18",
     computedInput,
-    computedOutput: "the answer",
+    computedOutput,
     timeToFirstTokenMs: null,
     timeToLastTokenMs: null,
     tokensPerSecond: null,
@@ -100,6 +111,8 @@ function span(index: number): Span {
   });
 }
 
+const VISIBLE = { canSee: true, restrictVisibleTo: null };
+
 type Setup = {
   resolved?: ShareWithProject | Error;
   archived?: boolean;
@@ -112,7 +125,10 @@ type Setup = {
   canSeeCosts?: boolean;
   visibilityCutoffMs?: number;
   canSeeCapturedInput?: boolean;
+  canSeeToolCalls?: boolean;
+  events?: DerivedTraceEvent[];
   computedInput?: string;
+  computedOutput?: string;
 };
 
 function setup(options: Setup = {}) {
@@ -129,6 +145,16 @@ function setup(options: Setup = {}) {
     canSeeCapturedInput: options.canSeeCapturedInput ?? true,
     canSeeCapturedOutput: true,
     visibilityCutoffMs: options.visibilityCutoffMs ?? null,
+    ...(options.canSeeToolCalls === undefined
+      ? {}
+      : {
+          contentCategories: {
+            input: VISIBLE,
+            output: VISIBLE,
+            system: VISIBLE,
+            tools: { canSee: options.canSeeToolCalls, restrictVisibleTo: "Admins" },
+          },
+        }),
   };
   const reads = createApiFixture<TraceApi>({
     readTraceSummary: async (input) => {
@@ -137,7 +163,7 @@ function setup(options: Setup = {}) {
       if (options.withheldTrace) {
         throw new TraceWithheldOverPlanError({ traceId: TRACE_ID, members: 13, maxMembers: 2 });
       }
-      return summary(options.computedInput);
+      return summary(options);
     },
     readSpanSummaries: async () => [],
     readSpans: async (input) => {
@@ -146,7 +172,7 @@ function setup(options: Setup = {}) {
     },
     readLangwatchSignals: async () => [],
     readSpanResources: async () => options.resources ?? [],
-    readTraceEvents: async () => [],
+    readTraceEvents: async () => options.events ?? [],
     readEvaluations: async () => ({}),
   });
   const shareApi = createApiFixture<ShareApi>({
@@ -196,6 +222,36 @@ function setup(options: Setup = {}) {
   });
 
   return { service, calls };
+}
+
+/** Tool steps an agent wrote into its answer, in layouts beyond one label to a line. */
+const STEP_LAYOUTS: [layout: string, text: string][] = [
+  [
+    "labels on lines of their own",
+    "Action:\nlookup\nAction Input:\nacct 4471\nObservation:\nacct 4471",
+  ],
+  ["numbered labels", "Action 1: lookup\nAction Input 1: acct 4471\nObservation 1: acct 4471"],
+  ["labels on one line", "Action: lookup Action Input: acct 4471"],
+  ["no input", "Action: lookup\nObservation: acct 4471"],
+];
+
+/** A share, for a viewer who cannot see tool calls, of one model step with these attributes. */
+async function sharedStep(params: Record<string, unknown>) {
+  const { service } = setup({
+    canSeeToolCalls: false,
+    spans: [
+      {
+        ...span(0),
+        type: "llm",
+        input: { type: "text", value: "the question" },
+        output: { type: "text", value: "the answer" },
+        params,
+      },
+    ],
+  });
+  const { header, spansFull } = await service.getSharedTrace(ANONYMOUS);
+
+  return { header, step: spansFull[0] };
 }
 
 const ANONYMOUS = { token: "token-1", viewerUserId: null, clientIp: "10.0.0.1", userAgent: "ua" };
@@ -335,6 +391,36 @@ describe("TraceSharedReadService", () => {
       expect(resources.spans[0]?.resourceAttributes).toEqual({ "service.name": "svc" });
     });
 
+    /** @scenario "Resource attributes follow the rules of a trace's attributes" */
+    it("hides custom metadata on the resource from a viewer who cannot see tool calls", async () => {
+      const captured = { "service.name": "svc", "langwatch.metadata.account": "4471" };
+      const read = async (canSeeToolCalls: boolean) => {
+        const { service } = setup({
+          canSeeToolCalls,
+          resources: [
+            {
+              spanId: "s1",
+              parentSpanId: null,
+              startTimeMs: 0,
+              resourceAttributes: captured,
+              scopeName: "x",
+              scopeVersion: null,
+            },
+          ],
+        });
+        const { resources } = await service.getSharedTrace(ANONYMOUS);
+
+        return [resources.resourceAttributes, resources.spans[0]?.resourceAttributes];
+      };
+      const hidden = {
+        "service.name": "svc",
+        "langwatch.metadata.[REDACTED]": "[REDACTED] (visible to Admins)",
+      };
+
+      expect(await read(false)).toEqual([hidden, hidden]);
+      expect(await read(true)).toEqual([captured, captured]);
+    });
+
     it("shows spend only to a viewer who may see it in-app", async () => {
       const hidden = await setup({ canSeeCosts: false }).service.getSharedTrace(ANONYMOUS);
       const shown = await setup({ canSeeCosts: true }).service.getSharedTrace(ANONYMOUS);
@@ -361,6 +447,145 @@ describe("TraceSharedReadService", () => {
       expect(
         Object.keys(payload).filter((key) => /thread|conversation|session/i.test(key)),
       ).toEqual([]);
+    });
+
+    describe.each([
+      ["hides", false, "[REDACTED] (visible to Admins)"],
+      ["shows", true, undefined],
+    ])("and the policy %s tool calls from the public", (_does, canSeeToolCalls, placeholder) => {
+      const shown = (text: string) => placeholder ?? text;
+
+      /** @scenario "An event keeps only the attributes that carry no content" */
+      it("reads an event's content as that allows", async () => {
+        const { service } = setup({
+          canSeeToolCalls,
+          events: [
+            {
+              spanId: "span-0",
+              timestamp: 1_000,
+              name: "log",
+              attributes: { message: "acct 4471" },
+            },
+          ],
+        });
+
+        const { events } = await service.getSharedTrace(ANONYMOUS);
+
+        expect(events[0]?.attributes.message).toBe(shown("acct 4471"));
+      });
+
+      /** @scenario "A failed span's error text is hidden whatever its type" */
+      it("reads a span's error text as that allows", async () => {
+        const failed = span(0);
+        failed.error = { has_error: true, message: "acct 4471 missing", stacktrace: [] };
+        const { service } = setup({ spans: [failed], canSeeToolCalls });
+
+        const { spansFull } = await service.getSharedTrace(ANONYMOUS);
+
+        expect(spansFull[0]?.error?.message).toBe(shown("acct 4471 missing"));
+      });
+
+      /** @scenario "A trace's input and output are hidden on every list, header and share" */
+      it("reads the header's input and output as that allows", async () => {
+        const { service } = setup({ canSeeToolCalls });
+
+        const { header } = await service.getSharedTrace(ANONYMOUS);
+
+        expect(header.input).toBe(shown("the question"));
+        expect(header.output).toBe(shown("the answer"));
+      });
+    });
+
+    /** @scenario "An opened trace shows its input and output where one of its steps still shows the same text" */
+    it("shows the question a step shows, and hides the answer only a tool returned", async () => {
+      const { service } = setup({
+        canSeeToolCalls: false,
+        spans: [
+          { ...span(0), input: { type: "text", value: "the question" } },
+          baseSpanSchema.parse({
+            ...span(1),
+            type: "tool",
+            output: { type: "text", value: "the answer" },
+          }),
+        ],
+      });
+
+      const { header } = await service.getSharedTrace(ANONYMOUS);
+
+      expect(header.input).toBe("the question");
+      expect(header.output).toBe("[REDACTED] (visible to Admins)");
+    });
+
+    /** @scenario "Tool data shaped like a chat message is hidden" */
+    it.each([
+      ["input", { tool_input: { role: "user", content: "acct 4471" } }],
+      ["result", { tool_result: { role: "user", content: "acct 4471" } }],
+      ["steps", { intermediate_steps: [[{ role: "user", content: "acct 4471" }]] }],
+    ])("hides a tool's %s shaped like a message, on the step and header", async (_as, value) => {
+      const { service } = setup({
+        canSeeToolCalls: false,
+        computedInput: "acct 4471",
+        computedOutput: "acct 4471",
+        spans: [
+          { ...span(0), input: { type: "json", value }, output: { type: "json", value } },
+          {
+            ...span(1),
+            input: { type: "text", value: JSON.stringify(value) },
+            output: { type: "text", value: JSON.stringify(value) },
+          },
+        ],
+      });
+
+      const payload = await service.getSharedTrace(ANONYMOUS);
+
+      expect(payload.header.input).toBe("[REDACTED] (visible to Admins)");
+      expect(payload.header.output).toBe("[REDACTED] (visible to Admins)");
+      expect(JSON.stringify(payload)).not.toContain("acct 4471");
+    });
+
+    /** @scenario "A tool call an agent writes as labelled steps is hidden" */
+    it.each(STEP_LAYOUTS)("hides tool steps written into an answer with %s", async (_as, text) => {
+      const spans: Span[] = [{ ...span(0), output: { type: "text", value: text } }];
+      const outside = setup({ canSeeToolCalls: false, computedOutput: text, spans });
+      const inside = setup({ canSeeToolCalls: true, computedOutput: text, spans });
+
+      const hidden = await outside.service.getSharedTrace(ANONYMOUS);
+      const shown = await inside.service.getSharedTrace(ANONYMOUS);
+
+      expect(hidden.header.output).toBe("[REDACTED] (visible to Admins)");
+      expect(JSON.stringify(hidden)).not.toContain("4471");
+      expect(shown.header.output).toBe(text);
+      expect(shown.spansFull[0]?.output).toBe(text);
+    });
+
+    /** @scenario "A tool call an agent writes as text is hidden" */
+    it("shows an ordinary answer that uses a step's label", async () => {
+      const text = "To do:\n- Action: call the customer\n- Action 2: email the invoice";
+      const { service } = setup({
+        canSeeToolCalls: false,
+        computedOutput: text,
+        spans: [{ ...span(0), output: { type: "text", value: text } }],
+      });
+
+      const payload = await service.getSharedTrace(ANONYMOUS);
+
+      expect(payload.header.output).toBe(text);
+      expect(payload.spansFull[0]?.output).toBe(text);
+    });
+
+    /** @scenario "A step that only mentions a tool still shows its text" */
+    it.each(ORDINARY_SETTINGS)("shows the text of a step with %s", async (_what, params) => {
+      const shown = { input: "the question", output: "the answer" };
+
+      expect(await sharedStep(params)).toMatchObject({ header: shown, step: shown });
+    });
+
+    /** @scenario "A step that names its tool is a tool call whatever its type" */
+    it.each(MARKED_SETTINGS)("hides the text of a step with %s", async (_what, params) => {
+      const placeholder = "[REDACTED] (visible to Admins)";
+      const hidden = { input: placeholder, output: placeholder };
+
+      expect(await sharedStep(params)).toMatchObject({ header: hidden, step: hidden });
     });
 
     /** @scenario A very large trace shares its timeline without every step's detail */

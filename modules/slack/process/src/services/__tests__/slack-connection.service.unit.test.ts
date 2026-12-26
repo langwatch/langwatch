@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { MemorySlackConnectionRepository } from "../../repositories/memory/memory.slack-connection.repository.ts";
 import {
+  ADMIN,
+  LOOKER,
   MANAGER,
   ORG,
   OTHER_PROJECT,
@@ -389,5 +391,44 @@ describe("SlackConnectionService", () => {
     await expect(
       service.getUsableSlackConnection({ id: created.id, projectId: OTHER_PROJECT }),
     ).rejects.toMatchObject({ code: "slack_integration_missing" });
+  });
+});
+
+describe("given the connections of somebody's personal project", () => {
+  const another = { ...projectWebhook, name: "Theirs", secret: `${WEBHOOK}2` };
+
+  /** @scenario "PP55 The right looks inside and changes nothing" */
+  /** @scenario "PP55b With overseer access on, an overseer looks and changes none of these" */
+  it.each([
+    { who: "an admin", actorId: ADMIN, denialReason: "personal-project-private" },
+    { who: "someone who holds the right to look", actorId: LOOKER, denialReason: "no-grant" },
+  ])("refuses $who each change", async ({ actorId, denialReason }) => {
+    const { service } = composeSlack({ isPersonal: true });
+    const { id } = await service.createSlackConnection(projectWebhook);
+    const at = { projectId: PROJECT, actorId, id };
+    const refusal = { denialReason };
+
+    await expect(service.createSlackConnection({ ...another, actorId })).rejects.toMatchObject(
+      refusal,
+    );
+    await expect(service.updateSlackConnection({ ...at, name: "New" })).rejects.toMatchObject(
+      refusal,
+    );
+    await expect(service.deleteSlackConnection(at)).rejects.toMatchObject(refusal);
+    const { connections } = await service.listSlackConnections({ projectId: PROJECT });
+    expect(connections.map(({ name }) => name)).toEqual(["Alerts"]);
+  });
+
+  /** @scenario "PP55 The right looks inside and changes nothing" */
+  /** @scenario "PP55b With overseer access on, an overseer looks and changes none of these" */
+  it("lets the owner make each change", async () => {
+    const { service } = composeSlack({ isPersonal: true });
+    const { id } = await service.createSlackConnection(another);
+    const at = { projectId: PROJECT, actorId: MANAGER, id };
+
+    await expect(service.updateSlackConnection({ ...at, name: "New" })).resolves.toMatchObject({
+      name: "New",
+    });
+    await expect(service.deleteSlackConnection(at)).resolves.toMatchObject({ deleted: true });
   });
 });

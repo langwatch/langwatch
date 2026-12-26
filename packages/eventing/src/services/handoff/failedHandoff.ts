@@ -1,3 +1,4 @@
+import { isQueueStagingClosed, isTenantBacklogFull } from "@langwatch/group-queue";
 import { z } from "zod";
 
 import type { Event } from "../../domain/types.ts";
@@ -20,6 +21,15 @@ export interface FailedHandoff<E extends Event = Event> {
   lane: string;
   events: readonly E[];
   error: Error;
+}
+
+/** Why a lane could not be staged, as its metric names it. */
+export type HandoffRefusal = "backlog_full" | "queue_closed" | "error";
+
+export function handoffRefusalOf(error: unknown): HandoffRefusal {
+  if (isTenantBacklogFull(error)) return "backlog_full";
+  if (isQueueStagingClosed(error)) return "queue_closed";
+  return "error";
 }
 
 /** One recorded hand-off row's payload; its intent type is the lane kind. */

@@ -3,6 +3,7 @@ import {
   ApiKeyScopeViolationError,
   apiKeyPermissionFormatSchema,
   categorizablePermissions,
+  isPersonalProjectsPermission,
   type ApiKeyScope,
 } from "@langwatch/api-key-contract";
 import {
@@ -148,6 +149,9 @@ export class ApiKeyGrantPolicyService {
         throw new ApiKeyScopeViolationError(
           `Invalid permission format "${String(permission)}" — must match resource:action`,
         );
+      }
+      if (isPersonalProjectsPermission(permission)) {
+        throw new ApiKeyScopeViolationError(`${permission} cannot be put on an API key`);
       }
     }
 

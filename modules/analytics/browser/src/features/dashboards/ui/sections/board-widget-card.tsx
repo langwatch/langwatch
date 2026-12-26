@@ -227,14 +227,19 @@ export function BoardWidgetCard({
       readable,
     }),
     spanFloor,
-    limits,
+    // A blank card runs nothing, so what its last run left is not its own.
+    limits: blank ? "" : limits,
   });
   const actionRow = langyOnData && actions.length > 0 && (
     <WidgetActionRow name={widget.name} actions={actions} onAction={langyOnData.act} />
   );
-  /** The widget's frame; only the card's reports what the board counts, such as empty cards. */
+  /**
+   * The widget's frame; only the card's reports what the board counts, such as empty cards. Keyed
+   * by what Data from reads: a change starts it over, so no earlier source's rows stay.
+   */
   const frame = ({ maxHeight, onCard }: { maxHeight: number; onCard: boolean }) => (
     <DashboardWidgetFrameOverWindow
+      key={dataFrom?.projects.join()}
       id={widget.id}
       graph={widget.definition}
       projectId={projectId}
@@ -295,7 +300,7 @@ export function BoardWidgetCard({
             onEditCode={canEditCode && onEdit ? () => onEdit({ withLangy: false }) : undefined}
             onCopyId={() => clipboard.copyId(widget.id)}
             onCopyApiSnippet={onEdit && (() => clipboard.copyApiSnippet(widget.id))}
-            exportCsv={csvExport.item}
+            exportCsv={blank ? undefined : csvExport.item}
             onSetAlert={langyOnData && (() => langyOnData.setUp("alert"))}
             onSendReport={langyOnData && (() => langyOnData.setUp("report"))}
             onDuplicate={onDuplicate}

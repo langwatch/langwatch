@@ -140,7 +140,7 @@ describe("given a public PII detect call", () => {
     { case: "a null list of findings", results: null },
   ])("when the model answers with $case", ({ results }) => {
     /** @scenario "A detect call the model could not answer is not charged" */
-    it("refuses with hosted_service_unavailable and charges nothing", async () => {
+    it("refuses with hosted_service_unavailable, charges nothing and counts an error", async () => {
       const text = "Maria Lopez asked about her order.";
       const { app, priced, modelCalls } = await piiCaller({
         answer: { anonymized: "<PERSON> asked about her order.", results },
@@ -150,6 +150,8 @@ describe("given a public PII detect call", () => {
         app.detectPii({ ...caller, requestKey: "detect-unanswered", text }),
       ).rejects.toMatchObject({ code: "hosted_service_unavailable", httpStatus: 503 });
       expect(modelCalls()).toHaveLength(1);
+      const usage = await app.findPiiRedactionUsage({ since: 0, until: Date.now() + 1 });
+      expect(usage).toMatchObject([{ use: "gateway", outcome: "error", batches: 1 }]);
       expect(await priced()).toEqual([]);
     });
   });

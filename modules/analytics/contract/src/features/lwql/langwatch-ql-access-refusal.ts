@@ -4,6 +4,8 @@
  * fails. Both arrive as `lwql_not_permitted`, and the violations tell them apart.
  * @see modules/analytics/specs/dashboard-widget-frame-states.feature
  */
+import type { LangWatchQLProtections } from "./analytics.lwql.ts";
+import { LangWatchQLNotPermittedError } from "./langwatch-ql-validation.errors.ts";
 
 /** The gates one violation names, or none when it is about the query's shape. */
 function missingGatesOf(violation: unknown): readonly string[] {
@@ -27,4 +29,28 @@ export function findLangWatchQLMissingGates(violations: unknown): readonly strin
     for (const gate of missing) gates.add(gate);
   }
   return [...gates].toSorted();
+}
+
+/**
+ * Why a background run's statement was refused. `withheld`: a rule hides what it reads, until the
+ * query or the rule changes. `unverified`: the privacy policy could not be read, so the same
+ * statement may run a minute later. `other`: anything else, a broken query included.
+ */
+export type LangWatchQLRunRefusal =
+  | Readonly<{ kind: "withheld"; gates: readonly string[] }>
+  | Readonly<{ kind: "unverified" }>
+  | Readonly<{ kind: "other" }>;
+
+export function classifyLangWatchQLRunRefusal({
+  error,
+  protections,
+}: {
+  error: unknown;
+  protections: LangWatchQLProtections;
+}): LangWatchQLRunRefusal {
+  if (!(error instanceof LangWatchQLNotPermittedError)) return { kind: "other" };
+  const gates = findLangWatchQLMissingGates(error.meta.violations);
+  if (gates.length === 0) return { kind: "other" };
+  if (protections.isContentPolicyUnreadable) return { kind: "unverified" };
+  return { kind: "withheld", gates };
 }

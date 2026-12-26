@@ -55,6 +55,13 @@ describe("given a span output written in the form", () => {
     const twice = withSpanOutputVariable({ parts: once, words });
 
     expect(twice.variables.map((variable) => variable.name)).toEqual(["get_order", "get_order_2"]);
+
+    const upstream = withSpanOutputVariable({
+      parts: EMPTY,
+      words: { spanName: "upstream_result", path: "$" },
+      reserved: ["upstream_result", "upstream_details"],
+    });
+    expect(upstream.variables.map((variable) => variable.name)).toEqual(["upstream_result_2"]);
   });
 
   it("reads in words as the span's output at the path", () => {

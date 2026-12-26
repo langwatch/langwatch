@@ -1,5 +1,7 @@
 import { HandledError, remediation } from "@langwatch/handled-error";
 
+import { PII_CHECK_REFUSAL_TEXTS, type PiiCheckRefusal } from "./data-privacy.pii-financing.ts";
+
 /** The scope a rule was aimed at is not there to hang a rule on. */
 export class ScopeTargetNotFoundError extends HandledError {
   declare readonly code: "data_privacy_scope_target_not_found";
@@ -52,6 +54,20 @@ export class ApiKeyAddForbiddenError extends HandledError {
       { httpStatus: 403, meta: { requiredPermission: "organization:manage" } },
     );
     this.name = "ApiKeyAddForbiddenError";
+  }
+}
+
+/** On Cloud, a rule save adds or changes `pii.readAround`, which only staff set (ADR-278). */
+export class ReadAroundStaffOnlyError extends HandledError {
+  declare readonly code: "data_privacy_read_around_staff_only";
+
+  constructor() {
+    super(
+      "data_privacy_read_around_staff_only",
+      "LangWatch sets the patterns deep detection reads around; a rule may keep them or drop them.",
+      { httpStatus: 403 },
+    );
+    this.name = "ReadAroundStaffOnlyError";
   }
 }
 
@@ -115,6 +131,56 @@ export class PiiCreditsRequiredError extends HandledError {
       { httpStatus: 402 },
     );
     this.name = "PiiCreditsRequiredError";
+  }
+}
+
+/**
+ * A public PII call with no payer: LangWatch pays for the organization's traces only, or its plan
+ * cannot be charged (pii-checks-need-a-payer.feature). `meta.reason` says which.
+ */
+export class PiiChecksNotPaidError extends HandledError {
+  declare readonly code: "pii_checks_not_paid";
+
+  constructor({ reason }: { reason: PiiCheckRefusal }) {
+    super("pii_checks_not_paid", PII_CHECK_REFUSAL_TEXTS[reason], {
+      httpStatus: 402,
+      meta: { reason },
+    });
+    this.name = "PiiChecksNotPaidError";
+  }
+}
+
+/**
+ * An acceptance of the price that no bill could charge (pii-model-financing.feature). Nothing was
+ * changed: LangWatch keeps paying, up to its monthly cap.
+ */
+export class PiiFinancingNotChargeableError extends HandledError {
+  declare readonly code: "pii_financing_not_chargeable";
+
+  constructor() {
+    super(
+      "pii_financing_not_chargeable",
+      "PII redaction cannot be charged on this organization's plan yet; nothing was changed.",
+      { httpStatus: 409, ...remediation("pii_financing_not_chargeable") },
+    );
+    this.name = "PiiFinancingNotChargeableError";
+  }
+}
+
+/**
+ * A PII change on an organization whose PII model LangWatch pays for, saved without an admin
+ * accepting to pay for it from now on (pii-model-financing.feature). Nothing was changed.
+ */
+export class PiiFinancingAcceptanceRequiredError extends HandledError {
+  declare readonly code: "pii_financing_acceptance_required";
+
+  constructor() {
+    super(
+      "pii_financing_acceptance_required",
+      "An organization admin must accept paying for PII redaction before these PII settings change.",
+      { httpStatus: 409, ...remediation("pii_financing_acceptance_required") },
+    );
+    this.name = "PiiFinancingAcceptanceRequiredError";
   }
 }
 

@@ -5,6 +5,7 @@ import {
   type ConfigureInsightDailyRunInput,
   configureInsightDailyRunInputSchema,
   INSIGHT_DAILY_RUN_EXPIRY_MS,
+  type InsightBoardDailyRun,
   type InsightBoardDailyRunScope,
   type InsightDailyRun,
   type InsightDailyRunRequested,
@@ -24,6 +25,9 @@ import { UNDECIDED_DAILY_RUN_SETTING } from "../rules/insight-daily-schedule-row
 import type { InsightDailyRunCommandsService } from "./insight-daily-run-commands.service.ts";
 
 type Reader = { userId: string };
+
+/** The writing notes a requested run carries; none when absent or null. */
+type RunNotes = { instructions?: string | null };
 
 const DAILY_RUN_NOT_ON = "Turn this board's daily insights on before running them now.";
 
@@ -48,8 +52,12 @@ export class InsightDailyScheduleService {
   /**
    * Records the request and answers its id and time. The id names no run: the schedule's process
    * starts one for it only when none is in flight for the board, and the worker decides that later.
+   * The request carries the notes its run writes with; an operator's carries none.
    */
-  async requestRun(input: RequestInsightDailyRunInput): Promise<InsightDailyRunRequested> {
+  async requestRun({
+    instructions,
+    ...input
+  }: RequestInsightDailyRunInput & RunNotes): Promise<InsightDailyRunRequested> {
     const { projectId, userId, board, maxInsights } =
       requestInsightDailyRunInputSchema.parse(input);
     const requestId = generate(KSUID_RESOURCES.INSIGHT_RUN).toString();
@@ -62,6 +70,7 @@ export class InsightDailyScheduleService {
       board,
       requestId,
       maxInsights,
+      ...(instructions ? { instructions } : {}),
     });
     return { requestId, requestedAt };
   }
@@ -69,7 +78,7 @@ export class InsightDailyScheduleService {
   /**
    * Run now, as the person asks it: refused unless their run on the board is on. A run already
    * in flight answers its own id and requests nothing; the caller follows it. The run asks for
-   * the schedule's own maximum. An operator's run is asked through {@link requestRun}.
+   * the schedule's own maximum and notes. An operator's run is asked through {@link requestRun}.
    */
   async runNow(input: RequestInsightDailyRunInput): Promise<InsightDailyRunRequested> {
     const { state, runInFlight, settings } = await this.getSetting(input);
@@ -81,32 +90,66 @@ export class InsightDailyScheduleService {
       return { requestId: runInFlight.runId, requestedAt: nowInstant().epochMilliseconds };
     }
     // A board that is on always has settings; the caller's maximum stands in only without them.
-    return this.requestRun({ ...input, maxInsights: settings?.maxInsights ?? input.maxInsights });
+    return this.requestRun({
+      ...input,
+      maxInsights: settings?.maxInsights ?? input.maxInsights,
+      instructions: settings?.instructions,
+    });
   }
 
   findForUser(input: { projectId: string; userId: string }): Promise<InsightDailyRun[]> {
     return this.members.schedules.findForUser(input);
   }
 
-  /**
-   * The person's own setting on the board; a board they never decided on reads `undecided`. A
-   * run that started longer ago than a run may take is lost, so it is no run in flight.
-   */
-  async getSetting({
+  /** The person's own setting on the board; a board they never decided on reads `undecided`. */
+  getSetting({
     projectId,
     userId,
     board,
   }: InsightBoardDailyRunScope & Reader): Promise<InsightDailyRunSetting> {
+    const scheduleId = dailyScheduleId({ projectId, userId, board });
+    return this.settingOf({ projectId, userId, scheduleId });
+  }
+
+  /** Each board the person has a daily run on, its setting read as {@link getSetting} reads it. */
+  async findSettingsForUser(input: {
+    projectId: string;
+    userId: string;
+  }): Promise<InsightBoardDailyRun[]> {
+    const runs = await this.members.schedules.findForUser(input);
+    return Promise.all(
+      runs.map(async ({ id, board }) => ({
+        board,
+        setting: await this.settingOf({ ...input, scheduleId: id }),
+      })),
+    );
+  }
+
+  /**
+   * A run that started longer ago than a run may take is lost: it is no run in flight, and it
+   * is named as lost until the next run records it.
+   */
+  private async settingOf({
+    projectId,
+    userId,
+    scheduleId,
+  }: {
+    projectId: string;
+    userId: string;
+    scheduleId: string;
+  }): Promise<InsightDailyRunSetting> {
     const [setting = UNDECIDED_DAILY_RUN_SETTING] = await this.members.schedules.findSetting({
       projectId,
       userId,
-      scheduleId: dailyScheduleId({ projectId, userId, board }),
+      scheduleId,
     });
     const { runInFlight } = setting;
     const isLost =
       runInFlight !== null &&
       nowInstant().epochMilliseconds - runInFlight.startedAt >= INSIGHT_DAILY_RUN_EXPIRY_MS;
-    return isLost ? { ...setting, runInFlight: null } : setting;
+    if (!isLost) return setting;
+    const { runId, startedAt } = runInFlight;
+    return { ...setting, runInFlight: null, lostRun: { runId, startedAt } };
   }
 
   /**

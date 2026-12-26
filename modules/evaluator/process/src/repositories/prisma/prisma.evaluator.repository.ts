@@ -12,16 +12,22 @@ import {
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorEngine,
+  type EvaluatorModelCount,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
-import { PrismaRepository, type PrismaRepositoryTransactionClient } from "@langwatch/prisma-client";
+import {
+  PrismaRepository,
+  type PrismaRepositoryTransactionClient,
+  skipTenantCheck,
+} from "@langwatch/prisma-client";
 import { isRecordNotFoundError, uniqueConstraintTargets } from "@langwatch/prisma-client/errors";
-import { Prisma } from "@langwatch/prisma-client/generated";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
 
 import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
+import { countEvaluatorsByModel } from "../../rules/evaluator-model-count.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import type {
@@ -119,6 +125,12 @@ function engineInput(engine: EvaluatorEngine): Prisma.InputJsonValue {
 }
 
 const VERSION_MODELS = ["Evaluator", "EvaluatorVersion", "EvaluatorVersionLabel"] as const;
+type EvaluatorModelRow = { id: string; projectId: string; type: string; config: unknown };
+/** The evaluator delegates, plus the raw read the staff count makes across projects. */
+type PrismaEvaluatorDatabase = Pick<
+  PrismaClient,
+  "evaluator" | "evaluatorVersion" | "evaluatorVersionLabel" | "$transaction" | "$queryRaw"
+>;
 type VersionTransaction = PrismaRepositoryTransactionClient<typeof VERSION_MODELS>;
 
 type VersionRow = {
@@ -199,7 +211,14 @@ export class PrismaEvaluatorRepository
   )
   implements EvaluatorRepository
 {
-  static readonly create = this.factory((prisma) => new PrismaEvaluatorRepository(prisma));
+  // Its own create, not `this.factory`: the factory's model-scoped client carries no `$queryRaw`.
+  static create({ prisma }: { prisma: PrismaEvaluatorDatabase }): PrismaEvaluatorRepository {
+    return new PrismaEvaluatorRepository(prisma);
+  }
+
+  private constructor(private readonly database: PrismaEvaluatorDatabase) {
+    super(database);
+  }
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator | undefined> {
     const row = await this.prisma.evaluator.findFirst({
@@ -295,6 +314,47 @@ export class PrismaEvaluatorRepository
         }),
       )
       .toSorted(compareEvaluatorsForList);
+  }
+
+  async countByModel({ models }: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    if (models.length === 0) return [];
+    const rows = await this.database.$queryRaw<EvaluatorModelRow[]>`
+      SELECT * FROM (
+        SELECT "id", "projectId", "type", "config" FROM "Evaluator" WHERE "archivedAt" IS NULL
+        UNION ALL
+        SELECT e."id", e."projectId", v."type", v."config"
+        FROM "EvaluatorVersionLabel" l
+        JOIN "EvaluatorVersion" v ON v."id" = l."versionId"
+        JOIN "Evaluator" e ON e."id" = l."evaluatorId" AND e."archivedAt" IS NULL
+      ) saved
+      WHERE ARRAY[
+        "config"->'settings'->>'model', "config"->'settings'->>'embeddings_model',
+        "config"->>'model', "config"->>'embeddings_model'
+      ] && ${[...models]}::text[]
+      ${skipTenantCheck({
+        // Staff count every project's saved use of a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return countEvaluatorsByModel({ rows, models });
+  }
+
+  async findPinnedWorkflowVersionIds(): Promise<string[]> {
+    const rows = await this.database.$queryRaw<{ workflowVersionId: string }[]>`
+      SELECT "workflowVersionId" FROM "Evaluator"
+      WHERE "archivedAt" IS NULL AND "workflowVersionId" IS NOT NULL
+      UNION
+      SELECT v."workflowVersionId"
+      FROM "EvaluatorVersionLabel" l
+      JOIN "EvaluatorVersion" v ON v."id" = l."versionId"
+      JOIN "Evaluator" e ON e."id" = l."evaluatorId" AND e."archivedAt" IS NULL
+      WHERE v."workflowVersionId" IS NOT NULL
+      ${skipTenantCheck({
+        // Staff count every project's saved use of a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return rows.map((row) => row.workflowVersionId);
   }
 
   async findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]> {

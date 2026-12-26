@@ -316,8 +316,8 @@ func TestLLMProxy_PiHarnessReadsAnthropicStreamUsage(t *testing.T) {
 // the gateway's customer span uses, across the provider spellings: Anthropic
 // states reads and writes next to input_tokens (message_start on the stream,
 // a bare usage on the non-stream body) with the hour-long write share nested
-// under cache_creation; the OpenAI Responses API reports reads as
-// input_tokens_details.cached_tokens.
+// under cache_creation; the OpenAI Responses API reports both under
+// input_tokens_details.
 // @scenario "An option the gateway dropped from a model call is visible on the turn's telemetry"
 func TestLLMProxy_PiHarnessRecordsGatewayDroppedParams(t *testing.T) {
 	// A, B, A: the first set must stay deduped after a different set arrives
@@ -420,15 +420,16 @@ func TestLLMProxy_PiHarnessReadsCachedTokenUsage(t *testing.T) {
 			wantCreate1h: 20,
 		},
 		{
-			name: "openai responses body reports its cached read share",
+			name: "openai responses body reports its cache reads and writes",
 			path: "/responses",
 			handler: func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, `{"id":"resp_1","usage":{"input_tokens":50,"output_tokens":9,"input_tokens_details":{"cached_tokens":32}}}`)
+				_, _ = io.WriteString(w, `{"id":"resp_1","usage":{"input_tokens":50,"output_tokens":9,"input_tokens_details":{"cached_tokens":32,"cache_write_tokens":12}}}`)
 			},
 			wantInput:  50,
 			wantOutput: 9,
 			wantRead:   32,
+			wantCreate: 12,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -9,6 +9,7 @@ import {
 
 import type { EvaluationRunProjectionRepository } from "../repositories/evaluation-run-projection.repository.ts";
 import type { TraceRunsErasure } from "../repositories/evaluation.repository.ts";
+import { holdsEvaluation } from "../rules/evaluation-reported-again.rules.ts";
 import type { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
 
 type EvaluationRunUpsert = UpsertEvaluationRunCommand & { data: EvaluationRunData };
@@ -31,6 +32,7 @@ export class EvaluationRunStore implements FoldProjectionStore<EvaluationRunData
   private constructor(private readonly deps: EvaluationRunStoreDeps) {}
 
   async store(state: EvaluationRunData, context: ProjectionStoreContext): Promise<void> {
+    if (!holdsEvaluation(state)) return;
     const run = this.runOf({ state, context });
     await this.deps.service.upsertRun(run);
     await this.eraseLate([run]);
@@ -42,8 +44,10 @@ export class EvaluationRunStore implements FoldProjectionStore<EvaluationRunData
       context: ProjectionStoreContext;
     }[],
   ): Promise<void> {
-    if (entries.length === 0) return;
-    const runs = entries.map((entry) => this.runOf(entry));
+    const runs = entries
+      .filter(({ state }) => holdsEvaluation(state))
+      .map((entry) => this.runOf(entry));
+    if (runs.length === 0) return;
     await this.deps.service.upsertRuns(runs);
     await this.eraseLate(runs);
   }
@@ -56,7 +60,7 @@ export class EvaluationRunStore implements FoldProjectionStore<EvaluationRunData
     context: ProjectionStoreContext;
   }): EvaluationRunUpsert {
     return {
-      data: state.evaluationId ? state : { ...state, evaluationId: String(context.aggregateId) },
+      data: state,
       tenantId: String(context.tenantId),
       retentionDays: context.retentionPolicy?.traces ?? this.deps.defaultRetentionDays(),
     };

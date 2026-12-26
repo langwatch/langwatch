@@ -80,7 +80,7 @@ export type LangyConversationForkedEventData = z.infer<
  */
 const langyMessageRecordedEventDataSchemaDefinition = z.object({
   conversationId: z.string(),
-  /** Owner of the conversation. Set from the first message only. */
+  /** Who sent this message, kept as its author; the first sender owns the conversation. */
   userId: z.string(),
   messageId: z.string(),
   role: langyMessageRoleSchema,
@@ -95,6 +95,8 @@ const langyMessageRecordedEventDataSchemaDefinition = z.object({
       headSha: z.string(),
     })
     .optional(),
+  /** Set when an API key started the turn; absent from the app and on older events. */
+  startedByApiKeyId: z.string().optional(),
 });
 export interface LangyMessageRecordedEventDataSchema extends Named<
   typeof langyMessageRecordedEventDataSchemaDefinition

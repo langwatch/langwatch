@@ -17,7 +17,7 @@ function inputWith({ environment }: { environment: Record<string, string> }): Ta
       throw new Error("no command here reaches the database client");
     },
     sql: { query: async () => ({ rows: [] }) },
-    hold: async (run) => run(),
+    hold: async (run) => run({ signal: new AbortController().signal }),
     close: async () => {},
   };
   return {

@@ -29,12 +29,32 @@ export function settleWindowBucket({
   return `${traceDebounceMs}-${bucketIndex}`;
 }
 
+/** How long after its window closes a match waits, so the window's last result can be read. */
+const LAST_RESULT_READABLE_MS = 5_000;
+
+/**
+ * When a match may settle: its debounce after it matched, and never before the last result of
+ * its window can be read, since a later match of that window is dropped as a repeat of it.
+ */
+export function settleDueAtOf({
+  matchedAt,
+  traceDebounceMs,
+}: {
+  matchedAt: number;
+  traceDebounceMs: number;
+}): number {
+  const debounced = matchedAt + traceDebounceMs;
+  if (traceDebounceMs <= 0) return debounced;
+  const windowClosesAt = (Math.floor(matchedAt / traceDebounceMs) + 1) * traceDebounceMs;
+  return Math.max(debounced, windowClosesAt + LAST_RESULT_READABLE_MS);
+}
+
 export function addPending(
   previousState: SettlementState,
   view: TriggerMatchRecordedEventData,
   at: number,
 ): { state: SettlementState; flushed: OverflowFlush[]; nextBoundary: number | null } {
-  const settleDueAt = at + view.traceDebounceMs;
+  const settleDueAt = settleDueAtOf({ matchedAt: at, traceDebounceMs: view.traceDebounceMs });
   const dispatchDueAt = computeScheduledFor({
     action: view.action,
     cadence: view.notificationCadence,

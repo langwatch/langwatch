@@ -33,8 +33,10 @@ const createTriggerCommandSchemaDefinition = z
     emailBodyTemplate: z.string().nullable().optional(),
     /** Written paused when false; active when left out. */
     active: z.boolean().optional(),
-    /** Who a Slack secret typed on this create is stored as a connection for. */
+    /** Who creates it, and who a Slack secret typed on this create is stored for. */
     actorId: z.string().min(1).optional(),
+    /** Who last saved it; the service writes it from `actorId`. */
+    savedById: z.string().min(1).nullable().optional(),
   })
   .strict();
 export interface CreateTriggerCommandSchema extends Named<
@@ -77,6 +79,8 @@ const updateTriggerCommandSchemaDefinition = z
     slackTemplate: z.string().nullable().optional(),
     emailSubjectTemplate: z.string().nullable().optional(),
     emailBodyTemplate: z.string().nullable().optional(),
+    /** Who saves it. Left out by a pause, a resume or the platform: the last saver then stands. */
+    savedById: z.string().min(1).optional(),
   })
   .strict();
 export interface UpdateTriggerCommandSchema extends Named<

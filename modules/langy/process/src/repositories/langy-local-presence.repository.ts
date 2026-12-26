@@ -33,6 +33,8 @@ export const owedConnectTurnSchema = z.object({
   userId: z.string(),
   requestId: z.string(),
   owedAt: z.number(),
+  /** The session key the folder connected with; absent on a debt recorded before it was kept. */
+  startedByApiKeyId: z.string().optional(),
 });
 export type OwedConnectTurn = z.infer<typeof owedConnectTurnSchema>;
 

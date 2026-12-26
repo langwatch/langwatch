@@ -32,6 +32,15 @@ function leasedFullBatch(report: DispatchReport | undefined, batchSize: number):
   return leased >= batchSize;
 }
 
+/** What one drain settled with; its own, so an abandoned one settling late changes no other. */
+interface DrainOutcome {
+  report: DispatchReport | undefined;
+  /** What it was allowed to lease: a drain that leased it all drains again at once. */
+  leaseLimit: number;
+  /** The gate had no room, for the drain or for a message in it; a lease-budget release is null. */
+  held: "drain" | "message" | null;
+}
+
 /** One drain's watchdog timer, replaced each time a still-progressing drain re-arms it. */
 interface DrainWatchdog {
   timer: NodeJS.Timeout | null;
@@ -62,6 +71,10 @@ export interface ProcessOutboxWorkerOptions {
    */
   jitter?: () => number;
   now?: () => number;
+  /** The process's database pressure gate: how many messages a drain may lease (ADR-279). */
+  admission?: {
+    leaseBudget(params: { batchSize: number }): Promise<number>;
+  };
 }
 
 /**
@@ -81,9 +94,10 @@ export class ProcessOutboxWorker {
   private readonly stuckDrainTimeoutMs: number;
   private readonly jitter: () => number;
   private readonly now: () => number;
+  private readonly admission: ProcessOutboxWorkerOptions["admission"];
 
   private timer: NodeJS.Timeout | null = null;
-  private inFlight: Promise<DispatchReport | undefined> | null = null;
+  private inFlight: Promise<DrainOutcome> | null = null;
   /** A producer notified while the current lease/drain was already running. */
   private drainRequested = false;
   private started = false;
@@ -108,6 +122,7 @@ export class ProcessOutboxWorker {
     );
     this.jitter = options.jitter ?? Math.random;
     this.now = options.now ?? Date.now;
+    this.admission = options.admission;
   }
 
   /** Starts an immediate drain plus the phase-shifted recovery poll. Idempotent. */
@@ -175,7 +190,11 @@ export class ProcessOutboxWorker {
   }
 
   /** A failed drain backs off like an idle one: resetting would hammer a database that is down. */
-  private settleBackoff(report: DispatchReport | undefined): void {
+  private settleBackoff({ report, held }: DrainOutcome): void {
+    if (held !== null) {
+      this.endIdleBackoff();
+      return;
+    }
     if (!report || leasedNothing(report)) {
       this.pollIntervalMs = Math.min(this.pollIntervalMs * 2, this.maxIdleIntervalMs);
       return;
@@ -201,7 +220,7 @@ export class ProcessOutboxWorker {
     // late can never disarm its successor's watchdog.
     const watchdog: DrainWatchdog = { timer: null };
     this.armWatchdog({ drain, watchdog, delayMs: this.stuckDrainTimeoutMs });
-    void drain.then((report) => this.settleDrain({ drain, watchdog, report }));
+    void drain.then((outcome) => this.settleDrain({ drain, watchdog, outcome }));
   }
 
   /** Stuck means no progress for the threshold, so a drain still renewing its lease is re-armed. */
@@ -210,7 +229,7 @@ export class ProcessOutboxWorker {
     watchdog,
     delayMs,
   }: {
-    drain: Promise<DispatchReport | undefined>;
+    drain: Promise<DrainOutcome>;
     watchdog: DrainWatchdog;
     delayMs: number;
   }): void {
@@ -241,7 +260,7 @@ export class ProcessOutboxWorker {
     );
   }
 
-  private abandonStuckDrain(drain: Promise<DispatchReport | undefined>): void {
+  private abandonStuckDrain(drain: Promise<DrainOutcome>): void {
     if (this.inFlight !== drain) return;
     // Abandon the stuck drain: clear the single-flight slot so polling
     // resumes at the base interval. The drain's `finally` guard sees `inFlight !== drain` when
@@ -271,11 +290,11 @@ export class ProcessOutboxWorker {
   private settleDrain({
     drain,
     watchdog,
-    report,
+    outcome,
   }: {
-    drain: Promise<DispatchReport | undefined>;
+    drain: Promise<DrainOutcome>;
     watchdog: DrainWatchdog;
-    report: DispatchReport | undefined;
+    outcome: DrainOutcome;
   }): void {
     if (watchdog.timer) clearTimeout(watchdog.timer);
     if (this.inFlight !== drain) {
@@ -288,8 +307,10 @@ export class ProcessOutboxWorker {
       return;
     }
     this.inFlight = null;
-    if (this.started) this.settleBackoff(report);
-    if (leasedFullBatch(report, this.batchSize)) this.drainRequested = true;
+    if (this.started) this.settleBackoff(outcome);
+    // A message the gate refused waits for the next poll: draining at once would lease it again.
+    if (outcome.held === "message") this.drainRequested = false;
+    else if (leasedFullBatch(outcome.report, outcome.leaseLimit)) this.drainRequested = true;
     if (this.drainRequested) {
       this.drainRequested = false;
       this.triggerDrain();
@@ -297,15 +318,27 @@ export class ProcessOutboxWorker {
     this.armPollAfterDrain();
   }
 
-  private async runDrain(): Promise<DispatchReport | undefined> {
+  private async runDrain(): Promise<DrainOutcome> {
+    const ungated = { leaseLimit: this.batchSize, held: null };
     try {
-      return await this.dispatcher.runOnce({
-        now: this.now(),
-        limit: this.batchSize,
-      });
+      // Awaited only where there is a gate: an ungated drain still leases in the same tick.
+      if (this.admission) return await this.runGatedDrain(this.admission);
+      const report = await this.dispatcher.runOnce({ now: this.now(), limit: this.batchSize });
+      return { ...ungated, report };
     } catch (error) {
       this.logger.warn({ error }, "ProcessOutboxWorker drain failed; the next poll will retry");
-      return undefined;
+      return { ...ungated, report: undefined };
     }
+  }
+
+  private async runGatedDrain(
+    admission: NonNullable<ProcessOutboxWorkerOptions["admission"]>,
+  ): Promise<DrainOutcome> {
+    const granted = await admission.leaseBudget({ batchSize: this.batchSize });
+    // Stopped or paused while the reading was out: lease nothing.
+    if (!this.started) return { report: undefined, leaseLimit: granted, held: null };
+    if (granted <= 0) return { report: undefined, leaseLimit: granted, held: "drain" };
+    const report = await this.dispatcher.runOnce({ now: this.now(), limit: granted });
+    return { report, leaseLimit: granted, held: report.refused.length > 0 ? "message" : null };
   }
 }

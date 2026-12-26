@@ -13,16 +13,18 @@ import { ErrorBoundary } from "react-error-boundary";
 
 import { PaymentRecoveryBanner } from "../../behavior/lent-payment-recovery-banner.tsx";
 import { navigationApi } from "../../behavior/navigation-api.ts";
+import { useOtherPersonsProject } from "../../behavior/use-other-persons-project.ts";
 import { useNavigationHost } from "../../model/navigation-host.ts";
 import { planManagementHref } from "../../model/plan-management-href.ts";
 import { isOrganizationDashboardsPath, isPathUnder } from "../../model/products.ts";
 import { isResolverAddress } from "../../model/resolve-shell-route.ts";
 import { SETTINGS_MEASURE, settingsColumnCss } from "../../model/settings-column.ts";
 import { cloudAdminGroup, instanceGroup } from "../../model/settings-menu.ts";
-import { AdminViewingAsBanner } from "../blocks/admin-viewing-as-banner.tsx";
 import { SeatLimitBanner } from "../blocks/seat-limit-banner.tsx";
 import { NavigationLink } from "../elements/navigation-link.tsx";
 import { PageErrorFallback } from "../elements/page-error-fallback.tsx";
+import { AdminViewingAs } from "./admin-viewing-as.tsx";
+import { PrivateProjectGate } from "./private-project-gate.tsx";
 
 export type ShellPageBodyProps = {
   /** Personal-scope routes count the viewer as on their own team. */
@@ -195,39 +197,9 @@ export const ShellPageBody = ({
 
   const isOnOwnPersonalProject = !!team?.isPersonal && team.ownerUserId === user?.id;
 
-  // Admin viewing-as: org admin on personal workspace. Gated to project addresses.
-  const isProjectAnchoredRoute = !!project && pathname.startsWith(`/${project.slug}`);
-  const adminViewingAs: { label: string } | null =
-    isProjectAnchoredRoute &&
-    organizationRole === ORGANIZATION_ADMIN_ROLE &&
-    team?.isPersonal &&
-    team.ownerUserId !== user?.id
-      ? { label: team.name }
-      : null;
+  const otherPersonsProject = useOtherPersonsProject();
   const isPersonalScopeRoute =
     personalScope || isPathUnder({ pathname, base: CODING_AGENTS_PATH }) || isOnOwnPersonalProject;
-
-  // Audit emission for cross-scope reads. Fires once per project the
-  // administrator drills into. Fail-quiet: a refused emission must not stop
-  // the page rendering.
-  const recordWorkspaceView = navigationApi.governance.recordWorkspaceView.useMutation();
-  const targetTeamId = adminViewingAs ? team?.id : void 0;
-  const workspaceLabel = adminViewingAs?.label;
-  const organizationId = organization?.id;
-  const isRecording = recordWorkspaceView.isPending;
-  const record = recordWorkspaceView.mutate;
-  useEffect(() => {
-    if (!targetTeamId || !organizationId || !workspaceLabel || isRecording) return;
-    record({
-      organizationId,
-      targetTeamId,
-      kind: "personal",
-      workspaceLabel,
-    });
-    // The identity of the workspace is what a new emission turns on; the
-    // mutation object is new on every render and would fire a loop.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [targetTeamId, organizationId, workspaceLabel]);
 
   // Requires BOTH sides present: an install with no demo project configured
   // leaves the slug undefined, and `===` against an equally-undefined project
@@ -259,7 +231,9 @@ export const ShellPageBody = ({
       >
         <ErrorBoundary FallbackComponent={PageErrorFallback} resetKeys={[pathname]}>
           <PageHeaderSizeProvider size="lg">
-            <PageMeasure pathname={pathname}>{children}</PageMeasure>
+            <PageMeasure pathname={pathname}>
+              <PrivateProjectGate>{children}</PrivateProjectGate>
+            </PageMeasure>
           </PageHeaderSizeProvider>
         </ErrorBoundary>
       </Box>
@@ -340,7 +314,9 @@ export const ShellPageBody = ({
           currentOrganizationId: isOrganizationLoading ? void 0 : (organization?.id ?? null),
         })}
 
-        {adminViewingAs && <AdminViewingAsBanner workspaceLabel={adminViewingAs.label} />}
+        {otherPersonsProject && organizationRole === ORGANIZATION_ADMIN_ROLE && (
+          <AdminViewingAs {...otherPersonsProject} />
+        )}
 
         {ssoStatus?.pendingSsoSetup && (
           <Banner

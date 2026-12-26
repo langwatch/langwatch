@@ -42,6 +42,8 @@ export type ServingGateImage = ServingImage & {
 export interface UpgradeGate {
   admit(): Promise<ServingVerdict>;
   release(): Promise<void>;
+  /** For a process about to exit with writes under way; see `ServingRoster.leaveSoon`. */
+  releaseSoon(): Promise<void>;
   /** Admitted and not released; a failing roster write never changes it (Alex, 2026-10-09). */
   serving(): boolean;
 }
@@ -112,6 +114,10 @@ export function createUpgradeGate({
     async release() {
       admitted = false;
       await roster.stop();
+    },
+    async releaseSoon() {
+      admitted = false;
+      await roster.leaveSoon();
     },
     serving: () => admitted,
   };

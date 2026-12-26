@@ -36,6 +36,7 @@ class FlakyChannel extends CustomerIoChannel {
     if (this.failing) throw new Error("Customer.io unavailable");
     this.sent.push(...calls);
   }
+  async updatePersonOrThrow(): Promise<void> {}
 }
 
 function deliveryOver() {

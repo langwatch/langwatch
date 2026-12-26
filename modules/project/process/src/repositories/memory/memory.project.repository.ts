@@ -427,9 +427,16 @@ export class MemoryProjectRepository implements ProjectRepository {
     return project ? this.#identity(project) : null;
   }
 
-  async findNamesByIds(projectIds: string[]): Promise<ProjectIdentity[]> {
+  async findNamesByIds({
+    projectIds,
+    liveOnly,
+  }: {
+    projectIds: string[];
+    liveOnly: boolean;
+  }): Promise<ProjectIdentity[]> {
     return projectIds.flatMap((projectId) => {
       const project = this.#database.findProject(projectId);
+      if (liveOnly && project?.archivedAt) return [];
       const identity = project ? this.#identity(project) : null;
 
       return identity ? [identity] : [];

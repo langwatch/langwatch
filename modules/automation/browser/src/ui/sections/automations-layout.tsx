@@ -25,7 +25,7 @@ export const AUTOMATION_SECTIONS: readonly {
   icon: LucideIcon;
 }[] = [
   { section: "overview", label: "Overview", suffix: "", icon: Eye },
-  { section: "automations", label: "Rules", suffix: "/automations", icon: Zap },
+  { section: "automations", label: "Automations", suffix: "/automations", icon: Zap },
   { section: "reports", label: "Reports", suffix: "/schedules", icon: Calendar },
 ];
 
@@ -56,7 +56,7 @@ export function AutomationsLayout({
   return (
     <SectionNavigationFrame
       label="Automations"
-      pageTitle={title === "Automations" ? "Rules" : title}
+      pageTitle={title}
       headerActions={actions}
       links={links}
       activeHref={`${basePath}${active?.suffix ?? ""}`}

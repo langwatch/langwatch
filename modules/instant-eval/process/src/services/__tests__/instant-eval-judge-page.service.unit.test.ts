@@ -13,12 +13,14 @@ import {
 } from "@langwatch/instant-eval-contract";
 import {
   INSTANT_EVAL_PRICING,
+  estimateInstantEvalRequestTokens,
   INSTANT_EVAL_CLASSIFIER_LIMITS,
   InstantEvalClassifierUnavailableError,
   InstantEvalFreeBudgetExhaustedError,
   instantEvalCostUsd,
   instantEvalSkipped,
   NANO_USD_PER_USD,
+  type InstantEvalJudgeApi,
   type InstantEvalJudgement,
 } from "@langwatch/instant-eval-judge-contract";
 import { Temporal } from "@langwatch/time";
@@ -237,9 +239,7 @@ async function judging({
   isReachableOwnDecisionModel?: boolean;
   /** The leaf's routed read a routed page asks again; absent, the own-model check alone. */
   routing?: {
-    routedSearchCall: () => Promise<
-      { outcome: "unrouted" } | { outcome: "routed"; ceilingNanoUsd: number }
-    >;
+    routedSearchCall: InstantEvalJudgeApi["routedSearchCall"];
   };
 }): Promise<{
   service: InstantEvalJudgePageService;
@@ -1054,14 +1054,23 @@ describe("given a page of a routed run", () => {
 
   /** @scenario "A routed run's page judges under what is left of its ceiling" */
   it("sends the search route and a ceiling holding what is left of the run's", async () => {
+    const askedCoverage: unknown[] = [];
     const { service, judge } = await judging({
       keyPage,
       rows,
       isOwnDecisionModel: false,
-      routing: { routedSearchCall: routedRead },
+      routing: {
+        routedSearchCall: async ({ coverage }) => {
+          askedCoverage.push(coverage);
+          return routedRead();
+        },
+      },
     });
 
     await service.judgePage(routedInput);
+
+    // Scores and categories too: the run was created routed, whichever flag allowed it.
+    expect(askedCoverage).toEqual(["every_call"]);
 
     const [request] = judge.requests;
     expect(request?.route).toEqual({ job: "search" });
@@ -1082,6 +1091,40 @@ describe("given a page of a routed run", () => {
       expect(request).not.toHaveProperty("route");
       expect(request).not.toHaveProperty("costCeiling");
     }
+  });
+
+  /** @scenario "A run created unrouted is held to its shown price once no hosted classifier is left" */
+  it("sends the route under what the page's tokens cost at the published rate", async () => {
+    const onlyAnswer = async () =>
+      ({ outcome: "routed", ceilingNanoUsd: 1, isOnlyAnswer: true }) as const;
+    const { service, judge } = await judging({
+      keyPage,
+      rows,
+      isOwnDecisionModel: false,
+      routing: { routedSearchCall: onlyAnswer },
+    });
+    const own = await judging({
+      keyPage,
+      rows,
+      isOwnDecisionModel: true,
+      routing: { routedSearchCall: onlyAnswer },
+    });
+
+    await service.judgePage(INPUT);
+    await own.service.judgePage(INPUT);
+
+    const inputTokens = judge.requests
+      .map(({ text, questions }) =>
+        estimateInstantEvalRequestTokens({ text, questions, limits: judge.limits }),
+      )
+      .reduce((sum, tokens) => sum + tokens, 0);
+    const shownNanoUsd = Math.round(instantEvalCostUsd({ inputTokens }) * NANO_USD_PER_USD);
+    const [request] = judge.requests;
+    expect(request?.route).toEqual({ job: "search" });
+    expect(await request?.costCeiling?.hold(shownNanoUsd)).toBe(true);
+    request?.costCeiling?.settle({ heldNanoUsd: shownNanoUsd, costNanoUsd: 0 });
+    expect(await request?.costCeiling?.hold(shownNanoUsd + 1)).toBe(false);
+    expect(own.judge.requests.every((sent) => !("costCeiling" in sent))).toBe(true);
   });
 
   /** @scenario "A routed run on an own model or a table that no longer routes judges unrouted" */

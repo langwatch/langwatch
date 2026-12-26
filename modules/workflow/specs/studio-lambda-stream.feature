@@ -85,6 +85,13 @@ Feature: Optimization studio execution on a per-project Lambda
     Then the same failure reaches the caller's caller, not a rewritten error event
 
   @unit
+  Scenario: An engine event that is not JSON is logged by its length
+    Given an engine that writes an event which is not JSON
+    When the stream is read
+    Then the run ends with an error event
+    And the log holds the length of the event and not the event
+
+  @unit
   Scenario: Cancelling the stream aborts the invocation
     Given a studio run in progress
     When the viewer stops watching it

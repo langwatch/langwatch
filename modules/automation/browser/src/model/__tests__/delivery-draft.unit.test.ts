@@ -15,6 +15,7 @@ import {
   parseDeliveryDraft,
   parseMembers,
 } from "../delivery-draft.ts";
+import { DEFAULT_VALUE_RULE } from "../statement-trigger-draft.ts";
 
 const slack = [
   { id: "hook-1", name: "#alerts", kind: "WEBHOOK" },
@@ -96,7 +97,7 @@ describe("delivery draft", () => {
     expect(publicAllowsInsecureLocalUrls({})).toBe(false);
   });
 
-  /** @scenario "A webhook URL the save would refuse is marked before Save" */
+  /** @scenario "A webhook URL the save would refuse is caught by the editor" */
   it("refuses a webhook URL the save would refuse, as the save words it", () => {
     expect(
       deriveDeliveryIssue({
@@ -157,6 +158,24 @@ describe("delivery draft", () => {
     });
   });
 
+  /** @scenario "A value alert's test message is the alert, not an example trace" */
+  it("sends a value alert's test as the alert with its threshold and window", () => {
+    const base = {
+      draft: { action: "SEND_EMAIL", members: ["a@acme.com"] },
+      projectId: "p",
+      name: "Error rate",
+    } as const;
+    const rule = { ...DEFAULT_VALUE_RULE, operator: "lt", threshold: 0.9, timePeriod: 60 } as const;
+
+    expect(buildTestFireInput({ ...base, rule })?.graphAlert).toMatchObject({
+      graphName: "Error rate",
+      operator: "lt",
+      threshold: 0.9,
+      timePeriodMinutes: 60,
+    });
+    expect(buildTestFireInput(base)?.graphAlert).toBeNull();
+  });
+
   /** @scenario "Editing an automation keeps the settings its controls do not draw" */
   it("saves a webhook's method, headers and body and a dataset's mapping as read", () => {
     const webhook = parseDeliveryDraft({
@@ -203,6 +222,28 @@ describe("delivery draft", () => {
       headers: { Authorization: "__kept__" },
       bodyTemplate: "{{trace_id}}",
       contentType: "application/json",
+    });
+  });
+
+  /** @scenario "A batch alert's example names the batch, not a rolling window" */
+  it("tests a batch alert with the batch's metric, percent and window", () => {
+    const input = buildTestFireInput({
+      draft: { action: "SEND_EMAIL", members: ["a@acme.com"] },
+      projectId: "p",
+      name: "Pass rate",
+      rule: {
+        ...DEFAULT_VALUE_RULE,
+        operator: "lt",
+        threshold: 0.9,
+        batch: { metric: "pass_rate" },
+      },
+    });
+    expect(input?.graphAlert).toEqual({
+      graphName: "Pass rate",
+      metricLabel: "batch pass rate (%)",
+      operator: "lt",
+      threshold: 90,
+      periodLabel: "latest batch",
     });
   });
 

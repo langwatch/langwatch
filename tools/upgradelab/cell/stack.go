@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -386,8 +388,9 @@ var (
 // checkout; the install keeps node_modules in step with packages head added.
 const headBuildScript = `export NX_DAEMON=false && pnpm install --frozen-lockfile --prefer-offline && pnpm start:prepare:files && pnpm ensure:built && NODE_OPTIONS=--max-old-space-size=4096 pnpm exec tsc -b --builders 16 modules/*/contract/tsconfig.build.json && NODE_OPTIONS=--max-old-space-size=4096 pnpm --filter "@langwatch/ui..." --filter "@langwatch/platform-api..." --filter "@langwatch/worker..." run build`
 
-// BuildStamp sits in node_modules, which git ignores, so a build never dirties the checkout.
-const BuildStamp = "node_modules/.upgradelab-build"
+// buildStamps starts each build's stamp file; they sit in node_modules, which git ignores, so a build never
+// dirties the checkout.
+const buildStamps = "node_modules/.upgradelab-build-"
 
 // Build is one release's build: Args run in Root/Dir, skipped while the stamp records HEAD and Output exists.
 type Build struct {
@@ -395,8 +398,11 @@ type Build struct {
 	Args              []string
 }
 
-// FromBuild is main's release image build (origin/main infra/docker/Dockerfile), run from the root.
+// FromBuild is the old release's image build, run from the root: a release in the apps/ layout builds as head does.
 func FromBuild(root string) Build {
+	if appsLayout(root) {
+		return HeadBuild(root)
+	}
 	return Build{Root: root, Output: "platform/app/dist/server/server.cjs", Args: []string{"pnpm", "--filter", "@langwatch/web...", "run", "build"}}
 }
 
@@ -405,9 +411,25 @@ func HeadBuild(root string) Build {
 	return Build{Root: root, Output: "apps/ui/dist/client/index.html", Args: []string{"bash", "-c", headBuildScript}}
 }
 
+// stampPath is one file per build command: a cell and an evaluators run build different parts of one checkout.
+func (build Build) stampPath() string {
+	sum := sha256.Sum256([]byte(strings.Join(build.Args, "\x00")))
+	return filepath.Join(build.Root, buildStamps+hex.EncodeToString(sum[:6]))
+}
+
+// dropOldStamps removes the stamps other builds left at another commit: this build overwrites what they made.
+func (build Build) dropOldStamps(commit string) {
+	stamps, _ := filepath.Glob(filepath.Join(build.Root, buildStamps+"*"))
+	for _, path := range stamps {
+		if stamp, err := os.ReadFile(path); err != nil || strings.TrimSpace(string(stamp)) != commit { // #nosec G304 -- the harness's own stamp.
+			_ = os.Remove(path)
+		}
+	}
+}
+
 // Fresh answers whether the last build was of commit and its output is still there.
 func (build Build) Fresh(commit string) bool {
-	stamp, err := os.ReadFile(filepath.Join(build.Root, BuildStamp)) // #nosec G304 -- the harness's own stamp.
+	stamp, err := os.ReadFile(build.stampPath()) // #nosec G304 -- the harness's own stamp.
 	_, outputErr := os.Stat(filepath.Join(build.Root, build.Output))
 	return commit != "" && err == nil && outputErr == nil && strings.TrimSpace(string(stamp)) == commit
 }
@@ -419,6 +441,7 @@ func (build Build) Ensure(ctx context.Context, log string) error {
 	if build.Fresh(commit) {
 		return nil
 	}
+	build.dropOldStamps(commit)
 	// No nx daemon: it outlives the build as an orphan holding half a gigabyte.
 	env := map[string]string{"NODE_OPTIONS": "--max-old-space-size=4096", "NX_DAEMON": "false"}
 	for _, key := range processKeys {
@@ -436,5 +459,5 @@ func (build Build) Ensure(ctx context.Context, log string) error {
 	if commit == "" {
 		return nil
 	}
-	return os.WriteFile(filepath.Join(build.Root, BuildStamp), []byte(commit+"\n"), 0o600)
+	return os.WriteFile(build.stampPath(), []byte(commit+"\n"), 0o600)
 }

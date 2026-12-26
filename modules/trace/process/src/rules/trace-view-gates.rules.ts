@@ -9,7 +9,8 @@ import type {
 } from "@langwatch/trace-contract";
 
 import { protectByOwner } from "../features/braid/rules/braided-span-owner.rules.ts";
-import { createAttributeRedactor } from "./trace-attribute-redaction.rules.ts";
+import { gateLegacyEvaluationContent } from "./evaluation-content-gate.rules.ts";
+import { protectAttributes } from "./trace-read-mappers.rules.ts";
 
 /**
  * Gates for v2 trace read DTOs: enforces same Protections on both transports
@@ -109,9 +110,31 @@ export function resourceInfoOf({
   });
 }
 
+const OWNING_PROJECT_AUDIENCE = "members of the owning project";
+const HIDDEN_FROM_READER = { canSee: false, restrictVisibleTo: OWNING_PROJECT_AUDIENCE };
+
 /**
- * Redact resource attributes with the viewer's restricted-attribute rules; a braided span's with
- * its owner's (ADR-201 §5), and every attribute of an owner whose protections were not resolved.
+ * What an owner whose protections were not resolved lets a reader see: nothing. Every category is
+ * named, as a missing system or tools category reads as visible.
+ */
+const UNRESOLVED_OWNER: Protections = {
+  canSeeCosts: false,
+  canSeeCapturedInput: false,
+  canSeeCapturedOutput: false,
+  capturedInputVisibleTo: OWNING_PROJECT_AUDIENCE,
+  capturedOutputVisibleTo: OWNING_PROJECT_AUDIENCE,
+  contentCategories: {
+    input: HIDDEN_FROM_READER,
+    output: HIDDEN_FROM_READER,
+    system: HIDDEN_FROM_READER,
+    tools: HIDDEN_FROM_READER,
+  },
+  hiddenAttributes: [{ pattern: "*", visibleTo: OWNING_PROJECT_AUDIENCE }],
+};
+
+/**
+ * Resource attributes under the viewer's own rules, the same as a trace's attributes; a braided
+ * span's under its owner's (ADR-201 §5), all hidden where those were not resolved.
  */
 export function gateResources({
   resources,
@@ -122,34 +145,32 @@ export function gateResources({
   protections: Protections;
   ownerProtections?: ReadonlyMap<string, Protections>;
 }): TraceResourceInfoDto {
-  const redactWith =
-    (hidden: Protections["hiddenAttributes"]) =>
-    (attrs: Record<string, string>): Record<string, string> =>
-      createAttributeRedactor({ hidden })(attrs) ?? attrs;
-  const redact = redactWith(protections.hiddenAttributes);
-  const redactOwned = (
-    ownerProjectId: string,
-  ): ((attrs: Record<string, string>) => Record<string, string>) =>
-    redactWith(
-      ownerProtections.get(ownerProjectId)?.hiddenAttributes ?? [
-        { pattern: "*", visibleTo: "members of the owning project" },
-      ],
-    );
+  const protectionsOf = (ownerProjectId: string | null | undefined): Protections => {
+    if (!ownerProjectId) return protections;
+    const owner = ownerProtections.get(ownerProjectId);
+
+    return owner?.hiddenAttributes ? owner : UNRESOLVED_OWNER;
+  };
+
   return {
     ...resources,
-    resourceAttributes: redact(resources.resourceAttributes),
+    resourceAttributes: protectAttributes({
+      attributes: resources.resourceAttributes,
+      protections,
+    }),
     spans: resources.spans.map((span) => ({
       ...span,
-      resourceAttributes: (span.ownerProjectId ? redactOwned(span.ownerProjectId) : redact)(
-        span.resourceAttributes,
-      ),
+      resourceAttributes: protectAttributes({
+        attributes: span.resourceAttributes,
+        protections: protectionsOf(span.ownerProjectId),
+      }),
     })),
   };
 }
 
 /**
- * Evaluator verdicts follow content visibility: inputs never shared, details
- * survive only for viewers who may read input AND output. Stacktraces never shared.
+ * Evaluator verdicts follow content visibility: inputs and stacktraces never shared, details
+ * and error text only for viewers who may read input, output AND tool calls.
  */
 export function gateEvaluations({
   evaluations,
@@ -158,21 +179,14 @@ export function gateEvaluations({
   evaluations: Evaluation[];
   protections: Protections;
 }): Evaluation[] {
-  const contentVisible =
-    protections.canSeeCapturedInput === true && protections.canSeeCapturedOutput === true;
-  return evaluations.map((evaluation) => ({
-    ...evaluation,
-    inputs: undefined,
-    details: contentVisible ? evaluation.details : null,
-    last_attempt_error: contentVisible ? evaluation.last_attempt_error : null,
-    error: evaluation.error
-      ? {
-          ...evaluation.error,
-          message: contentVisible ? evaluation.error.message : "",
-          stacktrace: [],
-        }
-      : evaluation.error,
-  }));
+  return evaluations.map((evaluation) => {
+    const gated = gateLegacyEvaluationContent({ evaluation, protections });
+    return {
+      ...gated,
+      inputs: undefined,
+      error: gated.error ? { ...gated.error, stacktrace: [] } : gated.error,
+    };
+  });
 }
 
 /**

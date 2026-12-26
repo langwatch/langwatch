@@ -85,7 +85,7 @@ export function automationProcessDefinition({
   scheduledIntents = new InertScheduledIntents(),
   retention = new InertIntentRetention(),
   triggerSentRetention = new InertTriggerSentRetention(),
-  reports = { dispatch: async () => {} },
+  reports = { dispatch: async () => "sent" },
   reportRuns = { settleRun: async () => {} },
   auditLog = createApiFixture<AuditLogApi>(),
 }: {
@@ -132,7 +132,7 @@ export function automationPeerSubscribers(
     scheduledIntents: new InertScheduledIntents(),
     retention: new InertIntentRetention(),
     triggerSentRetention: new InertTriggerSentRetention(),
-    reports: createApiFixture<AutomationsPipelineDeps["reports"]>({ dispatch: async () => {} }),
+    reports: createApiFixture<AutomationsPipelineDeps["reports"]>({ dispatch: async () => "sent" }),
     reportRuns: createApiFixture<AutomationsPipelineDeps["reportRuns"]>({
       settleRun: async () => {},
     }),
@@ -158,7 +158,7 @@ export function automationCommandOptions(name: string): CommandHandlerOptions<ne
     scheduledIntents: new InertScheduledIntents(),
     retention: new InertIntentRetention(),
     triggerSentRetention: new InertTriggerSentRetention(),
-    reports: createApiFixture<AutomationsPipelineDeps["reports"]>({ dispatch: async () => {} }),
+    reports: createApiFixture<AutomationsPipelineDeps["reports"]>({ dispatch: async () => "sent" }),
     reportRuns: createApiFixture<AutomationsPipelineDeps["reportRuns"]>({
       settleRun: async () => {},
     }),

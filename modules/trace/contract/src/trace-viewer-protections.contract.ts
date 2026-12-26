@@ -1,3 +1,5 @@
+import type { TraceRecord } from "./trace-record.ts";
+
 /**
  * Named here rather than imported from the data-privacy contract: these are
  * the categories the READ path reasons about, and a contract that imports
@@ -14,8 +16,8 @@ export interface CategoryVisibility {
   /** Whether the viewer may read this category's content. */
   canSee: boolean;
   /**
-   * Audience label for `restrict` rules ("Admins" or "no one"), shown on
-   * placeholders and in-audience viewers. Null for plain capture.
+   * Audience label for `restrict` rules ("Admins" or "no one"; a `drop` rule reads "no one"),
+   * shown on placeholders and in-audience viewers. Null for plain capture.
    */
   restrictVisibleTo: string | null;
 }
@@ -67,6 +69,30 @@ export interface Protections {
   policyUnresolved?: boolean;
 }
 
+/** What a webhook body carries in place of hidden text; its receiver may parse it. */
+export const REDACTED_MARKER = "[REDACTED]";
+
+/** What a message people read (email, Slack, a report) shows in place of hidden text. */
+export const PRIVACY_SETTING_MARKER = "[Hidden by this project's privacy setting]";
+
+/** The marker a message shows for hidden text, chosen by its sender for the channel. */
+export type TraceOutgoingMarker = typeof REDACTED_MARKER | typeof PRIVACY_SETTING_MARKER;
+
+/** The parts of a trace a message sent out of the app may quote. */
+export interface TraceOutgoingContent {
+  input?: string | null;
+  output?: string | null;
+  metadata?: Record<string, unknown>;
+  /** The full record's events, whose fields the trace sent as `event.*` attributes. */
+  trackedEvents?: TraceRecord["events"];
+  /** Facts by attribute name (a chart's group value): only an attribute rule hides one. */
+  attributes?: Record<string, unknown>;
+  /** The models the trace used, which its steps named by attribute. */
+  models?: string[];
+  /** Text whose source the caller cannot name (a query's group): any restriction hides it. */
+  derivedText?: string;
+}
+
 /** What the viewer's plan withholds: nothing, or every trace started at or after `fromMs`. */
 export type TraceWithholding =
   | { kind: "none" }
@@ -99,3 +125,10 @@ export const isTraceWithheld = ({
  */
 export const canReadCapturedContent = (protections: Protections): boolean =>
   protections.canSeeCapturedInput === true && protections.canSeeCapturedOutput === true;
+
+/**
+ * Whether this viewer may read an evaluation's inputs, details and error text: they can quote a
+ * tool call as well as the conversation. An absent tools entry reads as visible, as on span reads.
+ */
+export const canReadEvaluationContent = (protections: Protections): boolean =>
+  canReadCapturedContent(protections) && protections.contentCategories?.tools?.canSee !== false;

@@ -16,6 +16,7 @@ import {
   StoredObjectOwnerLookupUnavailableError,
   storedObjectProjectIdSchema,
   type StoredObjectFileViewPermission,
+  type StoredObjectRequester,
 } from "@langwatch/stored-object-contract";
 import { nowInstant } from "@langwatch/time";
 
@@ -48,6 +49,12 @@ export interface StoredObjectFileGate {
     projectId: string;
     permission: StoredObjectFileViewPermission;
   }): Promise<void>;
+  /** Whether the project is a personal one closed to this key, for reading with any of these. */
+  isClosedTo(input: {
+    requester: StoredObjectRequester;
+    projectId: string;
+    permissions: readonly StoredObjectFileViewPermission[];
+  }): Promise<boolean>;
   /** Whether the project holds a Postgres row for the object, in any status. */
   isRecorded(input: { projectId: string; id: string }): Promise<boolean>;
   /** Which project owns an object, for a URL that does not say. Throws when none does. */
@@ -164,9 +171,9 @@ export class StoredObjectFileReadService {
   }
 
   /**
-   * Whether the caller may read objects owned by `ownerProjectId` at all. The
-   * purpose is not known yet, so ANY file-view permission admits; a key is
-   * pinned to the project it resolved to, and reads every file there.
+   * Whether the caller may read objects owned by `ownerProjectId` at all. The purpose is not known
+   * yet, so ANY file-view permission admits; a key is pinned to the project it resolved to, and
+   * reads every file there unless it is a personal project closed to it.
    */
   private async authorizeFileRead(input: {
     caller: StoredObjectFileCaller;
@@ -175,6 +182,11 @@ export class StoredObjectFileReadService {
     const { caller, ownerProjectId } = input;
     if (caller.apiKeyProjectId) {
       if (caller.apiKeyProjectId !== ownerProjectId) throw fileViewDenied();
+      if (
+        await this.isClosedToKey({ caller, ownerProjectId, permissions: FILE_VIEW_PERMISSIONS })
+      ) {
+        throw fileViewDenied();
+      }
 
       return;
     }
@@ -197,15 +209,36 @@ export class StoredObjectFileReadService {
   }): Promise<void> {
     const permission = requiredPermissionForPurpose(input.purpose);
 
-    // A key was pinned to the owner already, and reads every purpose there.
-    if (input.caller.apiKeyProjectId) return;
+    const { caller, ownerProjectId } = input;
 
-    const userId = input.caller.userId;
+    // A key was pinned to the owner already, and reads every purpose there where it is not closed.
+    if (caller.apiKeyProjectId) {
+      if (await this.isClosedToKey({ caller, ownerProjectId, permissions: [permission] })) {
+        throw new ProjectPermissionDeniedError(permission);
+      }
+
+      return;
+    }
+
+    const userId = caller.userId;
     if (!userId) return;
 
-    if (!(await this.holds({ userId, projectId: input.ownerProjectId, permission }))) {
+    if (!(await this.holds({ userId, projectId: ownerProjectId, permission }))) {
       throw new ProjectPermissionDeniedError(permission);
     }
+  }
+
+  /** A key nobody named is asked about as an old project key, which is never the owner's. */
+  private isClosedToKey(input: {
+    caller: StoredObjectFileCaller;
+    ownerProjectId: string;
+    permissions: readonly StoredObjectFileViewPermission[];
+  }): Promise<boolean> {
+    return this.gate.isClosedTo({
+      requester: input.caller.key ?? { apiKeyId: null, ownerUserId: null },
+      projectId: input.ownerProjectId,
+      permissions: input.permissions,
+    });
   }
 
   /** A documented denial answers false; any other failure bubbles as a 5xx. */

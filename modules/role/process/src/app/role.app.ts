@@ -3,7 +3,12 @@
  * this one object. Three operations name a ROLE rather than the organization
  * their check runs against, so those checks run here, where the row is.
  */
-import { ledgerActorFor, type LedgerActor, PermissionDeniedError } from "@langwatch/authorization";
+import {
+  ledgerActorFor,
+  type LedgerActor,
+  PermissionDeniedError,
+  PERSONAL_PROJECTS_VIEW_PERMISSION,
+} from "@langwatch/authorization";
 import {
   assertBindingScopeCanGrantPermissions,
   AuthzApi,
@@ -11,6 +16,7 @@ import {
   builtInRoleIdSchema,
   builtinRolePermissions,
   newAuthzGrantId,
+  RoleViewerRightFixedError,
   type AuthzPrincipalRef,
   type AuthzScopeRef,
   type BuiltInRoleId,
@@ -166,7 +172,7 @@ export class RoleModule implements RoleApi {
   /** Rewrites a role's name, description or permission set. */
   async updateRole(
     input: { roleId: string; changes: RoleUpdate },
-    by: RoleUserCaller,
+    by: RoleUserCaller & Pick<RoleCaller, "givenInPersonBy">,
   ): Promise<Role> {
     const role = await this.#roles.getById({ roleId: input.roleId });
     await this.#assertMayReach(by, role.organizationId, "organization:manage");
@@ -315,13 +321,22 @@ export class RoleModule implements RoleApi {
     added: readonly string[];
     by: RoleCaller;
   }): Promise<void> {
-    const missing = await this.#permissions.findPermissionsBeyondCaller({
+    const missing = await this.#permissions.findPermissionsBeyondGiver({
       organizationId,
       caller: callerOf(by),
+      givenInPersonBy: by.givenInPersonBy,
       scope: { type: "organization", id: organizationId },
       permissions: [...added],
     });
     if (missing.length > 0) throw new RoleExceedsCallerPermissionsError(missing);
+  }
+
+  /** A role carries the right to look inside personal projects from its creation, or never. */
+  #assertViewerRightStays(input: { current: Role; permissions: string[] }): void {
+    const [before, after] = [input.current.permissions, input.permissions].map((held) =>
+      held.includes(PERSONAL_PROJECTS_VIEW_PERMISSION),
+    );
+    if (before !== after) throw new RoleViewerRightFixedError({ roleId: input.current.id });
   }
 
   /** The organization decision an input could not name, run where the row is. */
@@ -347,10 +362,12 @@ export class RoleModule implements RoleApi {
 
   async #write(current: Role, changes: RoleUpdate, by: RoleCaller): Promise<Role> {
     this.#roles.assertNameAllowed(changes.name);
+    const permissions = changes.permissions ?? current.permissions;
+    this.#assertViewerRightStays({ current, permissions });
     const kept = new Set(current.permissions);
     await this.#assertWithinCaller({
       organizationId: current.organizationId,
-      added: (changes.permissions ?? []).filter((permission) => !kept.has(permission)),
+      added: permissions.filter((permission) => !kept.has(permission)),
       by,
     });
     const name = changes.name ?? current.name;
@@ -363,7 +380,6 @@ export class RoleModule implements RoleApi {
     }
 
     const description = changes.description === void 0 ? current.description : changes.description;
-    const permissions = changes.permissions ?? current.permissions;
     await this.#permissions.defineRole({
       organizationId: current.organizationId,
       roleId: current.id,

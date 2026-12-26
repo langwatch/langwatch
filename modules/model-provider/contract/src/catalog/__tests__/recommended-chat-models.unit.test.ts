@@ -9,7 +9,7 @@ import { findRecommendedChatModels } from "../recommended-chat-models.ts";
 
 describe("given the committed model catalog", () => {
   describe("when the chat models are listed for a provider the catalog carries", () => {
-    /** @scenario "The recommended model is the newest main-tier model in the catalog" */
+    /** @scenario The recommended model is the provider's pinned main-tier model */
     it.each(["openai", "anthropic", "gemini", "deepseek"])(
       "puts %s's recommendation first, then bare catalog names only",
       (provider) => {

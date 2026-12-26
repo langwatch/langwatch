@@ -172,7 +172,11 @@ export interface ProjectRepository {
     teamId: string;
     includeGovernance?: boolean;
   }): Promise<Project[]>;
-  findNamesByIds(projectIds: string[]): Promise<ProjectIdentity[]>;
+  findNamesByIds(input: {
+    projectIds: string[];
+    /** Leaves archived projects out. */
+    liveOnly: boolean;
+  }): Promise<ProjectIdentity[]>;
   findIdentity(id: string): Promise<ProjectIdentity | null>;
   findIdsByOrganization(organizationId: string): Promise<string[]>;
   findLiveNonGovernanceIds(input: {

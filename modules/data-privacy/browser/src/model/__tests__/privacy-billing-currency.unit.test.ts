@@ -5,7 +5,18 @@
 
 import { describe, expect, it } from "vitest";
 
-import { billingCurrencyOf, mayReadSubscriptionPlan } from "../privacy-billing-currency.ts";
+import {
+  billingCurrencyOf as currencyOf,
+  mayReadSubscriptionPlan,
+} from "../privacy-billing-currency.ts";
+
+type Input = Parameters<typeof currencyOf>[0];
+
+/** The reading with billing not asked, unless a case says what it answered. */
+const billingCurrencyOf = ({
+  billed = { isLoading: true, data: undefined },
+  ...input
+}: Omit<Input, "billed"> & Partial<Pick<Input, "billed">>) => currencyOf({ ...input, billed });
 
 const answered = (type: string) => ({ isLoading: false, isError: false, data: { type } });
 
@@ -62,6 +73,30 @@ describe("billingCurrencyOf()", () => {
     /** @scenario "The price currency is the subscription's, read from its Growth plan" */
     it.each(["GROWTH_SEAT_EUR_MONTHLY", "GROWTH_SEAT_EUR_ANNUAL"])("quotes euros on %s", (type) => {
       expect(billingCurrencyOf({ mayRead: true, plan: answered(type) })).toBe("EUR");
+    });
+  });
+
+  describe("when the plan names no currency", () => {
+    /** @scenario "The price currency of a legacy or Enterprise plan is the one it is billed in" */
+    it.each([
+      ["ACCELERATE", "EUR"],
+      ["ENTERPRISE", "EUR"],
+      ["ACCELERATE", "USD"],
+      ["ENTERPRISE", "USD"],
+    ] as const)("quotes %s in %s, as billing answers", (type, currency) => {
+      expect(
+        billingCurrencyOf({ mayRead: true, plan: answered(type), billed: { data: { currency } } }),
+      ).toBe(currency);
+    });
+
+    /** @scenario "The price currency of a legacy or Enterprise plan is the one it is billed in" */
+    it("quotes dollars when billing knows none, and nothing while or after billing cannot say", () => {
+      const plan = answered("ENTERPRISE");
+      const reading = (billed: Input["billed"]) =>
+        billingCurrencyOf({ mayRead: true, plan, billed });
+      expect(reading({ data: { currency: null } })).toBe("USD");
+      expect(reading({ isLoading: true, data: undefined })).toBe("loading");
+      expect(reading({ isLoading: false, data: undefined })).toBe("unknown");
     });
   });
 

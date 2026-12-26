@@ -14,6 +14,13 @@ describe("the routed Instant flag", () => {
     });
   });
 
+  /** @scenario "Every Instant call has its own routing flag, off everywhere by default" */
+  it("keeps every other call behind its own flag, off everywhere", () => {
+    expect(
+      FEATURE_FLAGS.find((f) => f.key === "release_instant_evals_routed_every_call"),
+    ).toMatchObject({ scope: "PRODUCT", defaultValue: false, selfHostedDefaultValue: false });
+  });
+
   /** @scenario "The queries-only flag keeps its scope" */
   it("leaves the search router flag's scope and defaults as they were", () => {
     const search = FEATURE_FLAGS.find((f) => f.key === "release_instant_evals_search_router");

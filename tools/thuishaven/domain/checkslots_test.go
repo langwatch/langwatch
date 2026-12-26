@@ -113,47 +113,6 @@ func TestGateOffIgnored(t *testing.T) {
 	}
 }
 
-// @scenario "A forced pressure level overrides the measurement"
-// @scenario "CI keeps the runtime limits it had before the pressure policy"
-func TestResolveCheckPressure(t *testing.T) {
-	t.Run("given an explicit CHECK_PRESSURE", func(t *testing.T) {
-		if got := ResolveCheckPressure("green", Red, ""); got != Green {
-			t.Fatalf("green must override a red measurement, got %s", got)
-		}
-		if got := ResolveCheckPressure("RED", Green, ""); got != Red {
-			t.Fatalf("red must override in any case, got %s", got)
-		}
-		if got := ResolveCheckPressure(" amber ", Green, ""); got != Amber {
-			t.Fatalf("surrounding spaces must not matter, got %s", got)
-		}
-	})
-
-	t.Run("given no or a misspelled override", func(t *testing.T) {
-		if got := ResolveCheckPressure("", Amber, ""); got != Amber {
-			t.Fatalf("empty must fall back to the measurement, got %s", got)
-		}
-		if got := ResolveCheckPressure("bananas", Red, ""); got != Red {
-			t.Fatalf("a typo must fall back to the measurement, got %s", got)
-		}
-	})
-
-	t.Run("given CI", func(t *testing.T) {
-		for _, ci := range []string{"true", "1", "TRUE", " true "} {
-			if got := ResolveCheckPressure("", Red, ci); got != Green {
-				t.Fatalf("CI=%q must read green, got %s", ci, got)
-			}
-		}
-		for _, notCI := range []string{"", "0", "false", "FALSE", "  "} {
-			if got := ResolveCheckPressure("", Red, notCI); got != Red {
-				t.Fatalf("CI=%q is not CI and must keep the measurement, got %s", notCI, got)
-			}
-		}
-		if got := ResolveCheckPressure("red", Green, "true"); got != Red {
-			t.Fatalf("an explicit level must win even under CI, got %s", got)
-		}
-	})
-}
-
 func TestCheckGoMemLimit(t *testing.T) {
 	// @scenario "The soft cap stays inside what a run can meet"
 	t.Run("half the machine, clamped to three and six gibibytes", func(t *testing.T) {
@@ -268,23 +227,59 @@ func TestCheckVitestWorkers(t *testing.T) {
 	}
 }
 
+// @scenario "A run with a smaller budget does not hold back the runs behind it"
+// @scenario "A run with a smaller budget is not starved by the runs behind it"
+// @scenario "Runs sharing one short budget keep their order"
+func TestRoomBehindASmallerBudget(t *testing.T) {
+	waiting := func(budget int, machine bool) WaiterState {
+		return WaiterState{Caller: SubAgent, Waited: time.Minute, Budget: budget, MachineBudget: machine}
+	}
+	full := WaiterState{Caller: SubAgent, Budget: 10, MachineBudget: true}
+	short := WaiterState{Caller: SubAgent, Budget: 2, MachineBudget: true}
+	cases := []struct {
+		name   string
+		self   WaiterState
+		others []WaiterState
+		want   QueueRoom
+	}{
+		{"alone, everything", full, nil, QueueRoom{}},
+		{"behind a run held to 2 units, the rest", full, []WaiterState{waiting(2, false)}, QueueRoom{Reserved: 2}},
+		{"behind two of them, above the larger", full, []WaiterState{waiting(4, false), waiting(2, false)}, QueueRoom{Reserved: 4}},
+		{"behind a run with the same budget, nothing", full, []WaiterState{waiting(2, false), waiting(10, true)}, QueueRoom{Yield: true}},
+		{"behind a run sharing the short budget, nothing", short, []WaiterState{waiting(2, true)}, QueueRoom{Yield: true}},
+		{"behind a short machine budget, nothing", full, []WaiterState{waiting(2, true)}, QueueRoom{Yield: true}},
+		{"behind a run that names no budget, nothing", full, []WaiterState{waiting(0, false)}, QueueRoom{Yield: true}},
+		{"ahead of a smaller budget, everything", waiting(10, true), []WaiterState{{Caller: SubAgent, Budget: 2}}, QueueRoom{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := RoomBehind(c.self, c.others); got != c.want {
+				t.Fatalf("got %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+// yields is RoomBehind for runs that share one budget: all or nothing.
+func yields(self WaiterState, others ...WaiterState) bool { return RoomBehind(self, others).Yield }
+
 // @scenario "A big run at the head of the queue is not starved by small ones"
 // @scenario "Waiters are served in arrival order"
-func TestWaitBehind(t *testing.T) {
+func TestRoomBehindKeepsArrivalOrder(t *testing.T) {
 	head := WaiterState{Caller: SubAgent, Waited: 5 * time.Second}
 	late := WaiterState{Caller: SubAgent, Waited: time.Second}
-	if !WaitBehind(late, []WaiterState{head}) {
+	if !yields(late, head) {
 		t.Fatal("a later same-class waiter must let the head go first")
 	}
-	if WaitBehind(head, []WaiterState{late}) {
+	if yields(head, late) {
 		t.Fatal("the head must not wait behind a later arrival")
 	}
 	sameTick := WaiterState{Caller: SubAgent, Waited: 5*time.Second - 50*time.Millisecond}
-	if WaitBehind(sameTick, []WaiterState{head}) {
+	if yields(sameTick, head) {
 		t.Fatal("arrivals inside one poll tick race, as before")
 	}
 	person := WaiterState{Caller: Interactive, Waited: 0}
-	if WaitBehind(person, []WaiterState{head}) {
+	if yields(person, head) {
 		t.Fatal("a higher class still goes first, whatever the arrival order")
 	}
 }

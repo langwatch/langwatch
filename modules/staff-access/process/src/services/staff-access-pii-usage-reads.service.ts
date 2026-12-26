@@ -6,6 +6,7 @@
 import {
   type DataPrivacyApi,
   PII_REDACTION_MODEL_ANSWERED_OUTCOMES,
+  PII_REDACTION_MODEL_NO_PRESIDIO_OUTCOMES,
 } from "@langwatch/data-privacy-contract";
 import type { BillingApi, CreditPayer } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
@@ -81,7 +82,10 @@ export class StaffAccessPiiUsageReadsService {
     const fold = foldPiiUsage({
       ledgerDays: ledger.days,
       usage,
-      answered: PII_REDACTION_MODEL_ANSWERED_OUTCOMES,
+      notPresidio: [
+        ...PII_REDACTION_MODEL_ANSWERED_OUTCOMES,
+        ...PII_REDACTION_MODEL_NO_PRESIDIO_OUTCOMES,
+      ],
     });
     const organizations = pageOf({
       rows: fold.organizations,
@@ -159,6 +163,6 @@ export class StaffAccessPiiUsageReadsService {
 
 const NO_FACTS: OrganizationFacts = { slug: null, plan: null, paid: null, payer: "unknown" };
 
-function figuresOf({ ledger, traceMasking, evaluator }: PiiFigures): PiiFigures {
-  return { ledger, traceMasking, evaluator };
+function figuresOf({ ledger, traceMasking, evaluator, guardrail, api }: PiiFigures): PiiFigures {
+  return { ledger, traceMasking, evaluator, guardrail, api };
 }

@@ -183,6 +183,34 @@ export function findPreconditionProblems(preconditions: unknown): PreconditionPr
   return preconditions.flatMap((element: unknown, index) => elementProblems(element, index));
 }
 
+/**
+ * The problems that hold a stored run: all of them, but a `not_contains` on a field no run reads
+ * (unknown, or keyed with no key) holds for every trace, as before writes were checked. Writes
+ * still refuse it. @see specs/monitors/online-evaluation-preconditions.feature
+ */
+export function findPreconditionRunProblems(preconditions: unknown): PreconditionProblem[] {
+  if (!Array.isArray(preconditions)) return [];
+  return preconditions.flatMap((element: unknown, index) =>
+    elementProblems(element, index).filter(
+      (problem) => !readsAbsentUnderNotContains({ element, key: problem.path[1] }),
+    ),
+  );
+}
+
+function readsAbsentUnderNotContains({
+  element,
+  key,
+}: {
+  element: unknown;
+  key: unknown;
+}): boolean {
+  if (element === null || typeof element !== "object") return false;
+  const { field, rule, key: conditionKey } = element as Record<string, unknown>;
+  if (rule !== "not_contains" || typeof field !== "string" || field === "") return false;
+  if (key === "field") return true;
+  return key === "key" && (conditionKey === undefined || typeof conditionKey === "string");
+}
+
 /** One wrong key of an element: the key's name and why, before the element's position is known. */
 type KeyProblem = Readonly<{ key: string; message: string }>;
 

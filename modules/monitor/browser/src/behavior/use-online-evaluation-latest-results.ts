@@ -12,12 +12,15 @@ export function useOnlineEvaluationLatestResults({
   start,
   end,
   enabled,
+  refreshMs,
 }: {
   projectId: string | undefined;
   monitorId: string | undefined;
   start: number;
   end: number;
   enabled: boolean;
+  /** How often they are read again while results still arrive; `false` once they do not. */
+  refreshMs: () => number | false;
 }) {
   return monitorApi.evaluations.listOnlineEvaluationLatestResults.useQuery(
     {
@@ -27,6 +30,6 @@ export function useOnlineEvaluationLatestResults({
       end,
       limit: LATEST_RESULTS_SHOWN,
     },
-    { enabled: !!projectId && !!monitorId && enabled },
+    { enabled: !!projectId && !!monitorId && enabled, refetchInterval: refreshMs },
   );
 }

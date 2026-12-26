@@ -88,6 +88,7 @@ const ALIGNED: Readonly<Record<string, { permission: string; doors: readonly str
     doors: [
       "rest evaluations-legacy.postApiEvaluationsByEvaluatorEvaluate",
       "rest evaluations-legacy.postApiEvaluationsByEvaluatorBySubpathEvaluate",
+      "rest evaluations-legacy.postApiGuardrailsByEvaluatorBySubpathEvaluate",
       "rest evaluations-legacy.postApiGuardrailsByEvaluatorEvaluate",
       "trpc evaluations.runEvaluation",
     ],

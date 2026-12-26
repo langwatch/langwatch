@@ -13,6 +13,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { MemoryEvaluationRunRepository } from "../../../../repositories/memory/memory.evaluation-run.repository.ts";
 import {
   EvaluationExecutionService,
@@ -52,6 +53,7 @@ function guardrailsOver({
   runWorkflow: EvaluationExecutionDeps["workflowExecutor"]["run"];
 }) {
   const deps: EvaluationExecutionDeps = {
+    isSaas: true,
     runs: MemoryEvaluationRunRepository.create(),
     authz: createApiFixture<AuthzApi>({}),
     traces: createApiFixture<TraceApi>({}),
@@ -69,6 +71,7 @@ function guardrailsOver({
     judges: createApiFixture<InstantEvalJudgeApi>({}),
     decisionModels: createApiFixture<ModelProviderApi>({}),
     privacy: createApiFixture<DataPrivacyApi>({}),
+    media: judgeFiles(),
     judgeRouting: {
       isRouted: unused("judgeRouting.isRouted"),
       isInstantRouted: unused("judgeRouting.isInstantRouted"),
@@ -76,7 +79,6 @@ function guardrailsOver({
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
   };
   const runner = EvaluationExecutionService.create(deps);
   const guardrails = EvaluationGuardrailCheckService.create({
@@ -158,7 +160,7 @@ describe("EvaluationGuardrailCheckService over the real runner", () => {
   });
 
   describe("when a workflow evaluator guardrail runs past its deadline", () => {
-    /** @scenario "the control plane stops a request-direction check at its 800ms deadline" */
+    /** @scenario "the control plane stops a request-direction check at 12 seconds" */
     it("aborts the signal the saved workflow runs under", async () => {
       const runWorkflow =
         vi.fn<EvaluationExecutionDeps["workflowExecutor"]["run"]>(hangsUntilAborted);

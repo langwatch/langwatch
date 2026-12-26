@@ -6,6 +6,7 @@
 
 import type {
   InstantEvalJudgement,
+  InstantEvalMediaPart,
   InstantEvalOwnDecisionModel,
   InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
@@ -13,6 +14,8 @@ import type {
 export interface InstantEvalDecisionModelRequest {
   readonly text: string;
   readonly questions: readonly InstantEvalQuestion[];
+  /** Images and audio beside the text, for a wire that carries them. */
+  readonly media?: readonly InstantEvalMediaPart[] | undefined;
   readonly decisionModel: InstantEvalOwnDecisionModel;
   /** LangWatch's own key (the router's hosted leg): the provider's input tokens are kept. */
   readonly isBilledToLangWatch?: boolean;

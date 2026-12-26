@@ -512,30 +512,30 @@ describe("the api process installation", () => {
     }
   });
 
-  it("installs the governance tools on a hosted MCP session", async () => {
+  it("installs on each hosted MCP session only the governance tools its caller can use", async () => {
     const { runtime } = await bootApi();
 
     try {
-      const registered: string[] = [];
-      runtime.service(GovernanceRestApi).registerMcpTools({
-        server: {
-          tool: (name) => {
-            registered.push(name);
-            return undefined;
+      const registeredFor = (callerUserId: string | undefined) => {
+        const registered: string[] = [];
+        runtime.service(GovernanceRestApi).registerMcpTools({
+          server: {
+            tool: (name) => {
+              registered.push(name);
+              return undefined;
+            },
           },
-        },
-        projectId: "project-1",
-        callerUserId: undefined,
-      });
+          projectId: "project-1",
+          callerUserId,
+        });
+        return registered;
+      };
 
-      expect(registered).toEqual([
+      expect(registeredFor(undefined)).toEqual([
         "governance_ingestion_templates_list",
-        "governance_ingestion_templates_admin_list",
         "governance_ingestion_templates_get",
-        "governance_ingestion_templates_create",
-        "governance_ingestion_templates_update_ottl_rules",
-        "governance_ingestion_templates_clone_from_platform",
-        "governance_ingestion_templates_archive",
+      ]);
+      expect(registeredFor("user-1")).toEqual([
         "governance_ingestion_keys_list",
         "governance_ingestion_keys_mint",
         "governance_ingestion_keys_revoke",

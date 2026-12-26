@@ -29,6 +29,8 @@ type Report struct {
 	Notes      []string         `json:"notes,omitempty"`
 	Resources  []ResourcePeak   `json:"resources,omitempty"`
 	Ribbon     string           `json:"ribbon,omitempty"`
+	// Evaluators is one line per evaluator type (`upgradelab evaluators` only).
+	Evaluators []EvaluatorResult `json:"evaluators,omitempty"`
 }
 
 // Timing is how long one harness step took.
@@ -167,12 +169,26 @@ var invariantNames = map[string]string{
 	"R2":  "the oldest aged trace each organization keeps reads back through head's API",
 	"R1":  "aged data: no organization's age slice loses rows across the upgrade beyond what main's own retention TTL expires",
 	"E5":  "the seed account is a platform operator after the upgrade (ADMIN_EMAILS set, or the sole-organization bootstrap)",
+	"J1":  "every evaluator type judges both samples as the old release did, known gaps aside",
+	"J2":  "every online evaluation and guardrail is still on, or still off, as before the upgrade",
+	"J3":  "a saved evaluator whose type stayed keeps every setting",
+	"J4":  "only known gaps still call the Python evaluator service",
 	"U1":  "the holding and upgrading pages are branded, centered and say what is happening (Haiku reads the shots)",
 	"U2":  "every command of docs/self-hosting/upgrade.mdx ran as written and exited 0",
 	"U3":  "Ops > Upgrades explains a held tenant and a failed step, and Retry fixes the failed one",
 	"U4":  "an operator can tell from the panel alone when it is safe to stop the old release (Haiku reads the shots)",
 	"U5":  "compose up with the new image needed no step the guide omits",
 	"U6":  "helm upgrade rolled with no unanswered probe",
+}
+
+func (report *Report) writeEvaluators(text *strings.Builder) {
+	if len(report.Evaluators) == 0 {
+		return
+	}
+	text.WriteString("\n| Evaluator | State | Detail |\n| --- | --- | --- |\n")
+	for _, each := range report.Evaluators {
+		fmt.Fprintf(text, "| %s | %s | %s |\n", each.Type, each.State, strings.NewReplacer("|", "/", "\n", " ").Replace(each.Detail))
+	}
 }
 
 // scenarioIDs maps each check to the soak scenarios it judges (plan section 8.3, "Judged by").
@@ -260,6 +276,7 @@ func (report *Report) Markdown() string {
 	for _, each := range report.Verdicts {
 		fmt.Fprintf(&text, "| %s | %s | %s | %s | %s |\n", each.ID, strings.Join(each.Scenarios, ", "), each.Name, each.Result, strings.ReplaceAll(each.Detail, "|", "/"))
 	}
+	report.writeEvaluators(&text)
 	text.WriteString("\n| Kind | Sent | 2xx (final) | Failed | Visible | Lost | Non-2xx seen | upgrade_in_progress | Retries | Max retry window ms | Max latency ms |\n|" + strings.Repeat(" --- |", 11) + "\n")
 	for i := range report.Traffic {
 		each := &report.Traffic[i]

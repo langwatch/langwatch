@@ -562,13 +562,15 @@ func TestDirectAudioEndpoint(t *testing.T) {
 	assert.Equal(t, "https://acme.openai.azure.com/openai/deployments/transcribe-prod/audio/transcriptions"+
 		"?api-version="+azureAudioAPIVersion, got.url)
 
-	// A proxy in front of OpenAI, an Azure credential with no key (Entra),
-	// and every other provider answer through Bifrost.
+	// A proxy in front of OpenAI and every other provider answer through
+	// Bifrost. A keyless or blank Azure credential gets no direct audio
+	// endpoint and is refused by credentialGap.
 	proxied := openAIAudioCredential()
 	proxied.Extra = map[string]string{"base_url": "https://proxy.acme.test/v1"}
 	for name, cred := range map[string]domain.Credential{
 		"openai behind a base url": proxied,
 		"azure without a key":      {ProviderID: domain.ProviderAzure, Extra: azure.Extra},
+		"azure with a blank key":   {ProviderID: domain.ProviderAzure, APIKey: "   ", Extra: azure.Extra},
 		"anthropic":                {ProviderID: domain.ProviderAnthropic, APIKey: "sk-ant"},
 	} {
 		_, ok := router.directAudioEndpoint(audioCall{cred: cred, model: "m"}, "speech")

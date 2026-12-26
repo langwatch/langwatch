@@ -17,6 +17,7 @@ import { CreditBalanceService } from "../credit-balance.service.ts";
 
 export const ORG = "org_1";
 export const PROJECT = "project_1";
+export const DAY_MS = 24 * 60 * 60 * 1000;
 export const DOLLAR_NANO_USD = 1_000_000_000;
 
 /** A usage-billed organisation as the report's lookup answers it. */
@@ -67,7 +68,7 @@ export function creditsWorld({
     purchasesFails: false,
     lookupFails: false,
     /** The subscription's PII price line: carried since the epoch unless a test moves it. */
-    piiLine: LINE_SINCE_EPOCH,
+    piiLine: LINE_SINCE_EPOCH as PriceLine,
     piiLineFails: false,
   };
   const credits = CreditBalanceService.create({

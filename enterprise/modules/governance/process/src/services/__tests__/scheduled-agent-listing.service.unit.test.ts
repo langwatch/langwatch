@@ -3,7 +3,9 @@ import {
   PULL_FAILED_ERROR_CODE,
   PULL_REFUSED_ERROR_CODE,
 } from "@langwatch/enterprise-governance-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import type { AgentSyncResult } from "../../features/agents/services/agent-discovery.service.ts";
@@ -19,15 +21,20 @@ import { IngestionPullService } from "../../features/ingestion-pull/services/ing
 
 type Completed = Parameters<IngestionPullOutcomeChannel["completed"]>[0];
 type Failed = Parameters<IngestionPullOutcomeChannel["failed"]>[0];
+type Skipped = Parameters<IngestionPullOutcomeChannel["skipped"]>[0];
 
 class RecordingRunOutcome implements IngestionPullOutcomeChannel {
   readonly completedCalls: Completed[] = [];
   readonly failedCalls: Failed[] = [];
+  readonly skippedCalls: Skipped[] = [];
   async completed(input: Completed): Promise<void> {
     this.completedCalls.push(input);
   }
   async failed(input: Failed): Promise<void> {
     this.failedCalls.push(input);
+  }
+  async skipped(input: Skipped): Promise<void> {
+    this.skippedCalls.push(input);
   }
 }
 
@@ -102,6 +109,7 @@ function scheduledWorld({
     logger,
   });
   const service = IngestionPullService.create({
+    projects: createApiFixture<ProjectApi>({ mayRunScheduledWork: async () => true }),
     runPort: {
       run: async ({ sourceId }) => {
         pulls.push(sourceId);

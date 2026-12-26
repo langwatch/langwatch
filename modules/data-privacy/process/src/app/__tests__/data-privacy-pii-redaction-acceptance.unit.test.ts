@@ -58,7 +58,7 @@ async function appFor({
     }),
     dependencies: {
       permissions,
-      featureFlags: createApiFixture<FeatureFlagApi>(),
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       entitlements: createApiFixture<EntitlementApi>(),
       organizations,
     },

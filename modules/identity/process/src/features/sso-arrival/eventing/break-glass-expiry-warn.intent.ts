@@ -29,10 +29,7 @@ export function runBreakGlassExpiryWarn(deps: BreakGlassExpiryWarnDeps): () => P
         before: startedAt - WARN_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "break-glass expiry warn outbox retention failed",
-      );
+      logger.warn({ error }, "break-glass expiry warn outbox retention failed");
     }
   };
 }

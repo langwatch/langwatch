@@ -172,11 +172,12 @@ describe("emitted request-log records", () => {
     }
 
     const fixtures = [
-      { name: "ZodError", make: zodLike, code: undefined },
+      { name: "ZodError", make: zodLike, code: undefined, message: "[withheld: 13 characters]" },
       {
         name: "PrismaClientKnownRequestError",
         make: () => new PrismaClientKnownRequestError(),
         code: "P2002",
+        message: "Unique constraint failed on the fields",
       },
     ];
 
@@ -213,7 +214,7 @@ describe("emitted request-log records", () => {
               Object.keys(cause).every((k) => ["type", "message", "code", "stack"].includes(k)),
             ).toBe(true);
             expect(cause.type).toBe(fixture.name);
-            expect(cause.message).toContain(fixture.make().message);
+            expect(cause.message).toContain(fixture.message);
             expect(cause.code).toBe(fixture.code);
           });
 

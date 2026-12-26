@@ -96,6 +96,9 @@ const stopDaemon = async (): Promise<void> => {
   await run(["daemon", "stop"], { LANGWATCH_NO_DAEMON: "0" });
 };
 
+/** The answer without the search window's edges, which are the moment each command ran. */
+const untimed = (stdout: string) => stdout.replaceAll(/"\d{4}-\d{2}-\d{2}T[^"]+Z"/g, '"<time>"');
+
 describe("the CLI served by a daemon", () => {
   beforeAll(async () => {
     if (!fs.existsSync(CLI_PATH)) {
@@ -149,7 +152,7 @@ describe("the CLI served by a daemon", () => {
         const withDaemonEnabled = await runViaDaemon(["trace", "search", "--format", "json"]);
 
         expect(withDaemonEnabled.exitCode).toBe(inProcess.exitCode);
-        expect(withDaemonEnabled.stdout).toBe(inProcess.stdout);
+        expect(untimed(withDaemonEnabled.stdout)).toBe(untimed(inProcess.stdout));
         expect(withDaemonEnabled.stderr).toBe(inProcess.stderr);
       });
 
@@ -171,7 +174,7 @@ describe("the CLI served by a daemon", () => {
         const served = await runViaDaemon(["trace", "search", "--format", "json"]);
 
         expect(served.exitCode).toBe(inProcess.exitCode);
-        expect(served.stdout).toBe(inProcess.stdout);
+        expect(untimed(served.stdout)).toBe(untimed(inProcess.stdout));
         expect(served.stderr).toBe(inProcess.stderr);
       });
 

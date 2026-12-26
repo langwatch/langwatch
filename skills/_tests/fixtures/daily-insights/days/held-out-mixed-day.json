@@ -1,0 +1,20 @@
+{
+  "window": {
+    "traces": { "around": 1200, "spread": 0.04 },
+    "cost_usd": { "around": 10.2, "spread": 0.04, "decimals": 2 },
+    "errors": { "around": 6, "spread": 0.35 },
+    "p95_ms": {
+      "claude-haiku-4-5": { "around": 1400, "spread": 0.06, "hours": { "3-6": { "around": 4300, "spread": 0.05 } } },
+      "gpt-5-mini": { "around": 1900, "spread": 0.06 }
+    }
+  },
+  "previous": {
+    "traces": { "around": 1200, "spread": 0.04 },
+    "cost_usd": { "around": 18.5, "spread": 0.04, "decimals": 2 },
+    "errors": { "around": 6, "spread": 0.35 },
+    "p95_ms": {
+      "claude-haiku-4-5": { "around": 1400, "spread": 0.06 },
+      "gpt-5-mini": { "around": 1900, "spread": 0.06 }
+    }
+  }
+}

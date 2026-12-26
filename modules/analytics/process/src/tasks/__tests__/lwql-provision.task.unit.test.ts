@@ -26,6 +26,7 @@ import type {
 import { LWQL_COLLECTION_UNCONFIRMED } from "../../rules/langwatch-ql-collection-probe.rules.ts";
 import { flooredViewNames } from "../../rules/lwql-dedup-floor.rules.ts";
 import { traceIdsViewNames } from "../../rules/lwql-dedup-trace-ids.rules.ts";
+import { windowedViewNames } from "../../rules/lwql-dedup-window.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import {
   convergeLwqlAccessModel,
@@ -1319,9 +1320,10 @@ describe("findLwqlAppOwnedDrift", () => {
     expect(drift.clickHouse).toEqual([
       ...lacking.flatMap((view) => (view.postgres ? [view.sourceTable] : [])),
       ...lacking.map((view) => view.name),
-      // A twin, floored or cut by trace, carries its base view's columns, so it lacks them too.
+      // A twin carries its base view's columns, so it lacks them too.
       ...flooredViewNames(lacking),
       ...traceIdsViewNames(lacking),
+      ...windowedViewNames(lacking),
     ]);
     expect(drift.clickHouse).toContain("trace_metrics");
   });

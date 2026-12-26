@@ -10,6 +10,7 @@ import {
   emptyUserWeek,
   MAX_EVALUATORS,
   MAX_SERIES,
+  MAX_SESSIONS,
   type ProjectWeekState,
   type UserWeekState,
   userWeekTotals,
@@ -73,7 +74,7 @@ describe("applyUserActivity()", () => {
 
       expect(Object.keys(week.series)).toHaveLength(MAX_SERIES);
       expect(week.seriesOverflow).toBe(3);
-      expect(userWeekTotals(week)).toMatchObject({ tokens: MAX_SERIES * 10, atLeast: true });
+      expect(userWeekTotals(week)).toMatchObject({ tokens: MAX_SERIES * 10, totalsAtLeast: true });
     });
 
     /** @scenario "A person's week past its series cap reads its totals as floors" */
@@ -81,7 +82,92 @@ describe("applyUserActivity()", () => {
       const week = weekOf(MAX_SERIES);
 
       expect(week.seriesOverflow).toBe(0);
-      expect(userWeekTotals(week)).toMatchObject({ tokens: MAX_SERIES * 10, atLeast: false });
+      expect(userWeekTotals(week)).toMatchObject({ tokens: MAX_SERIES * 10, totalsAtLeast: false });
+    });
+  });
+
+  describe("when sessions send several facts each", () => {
+    const factsOf = ({ sessionId, count }: { sessionId: string; count: number }): UserActivity[] =>
+      Array.from({ length: count }, () => ({ ...seriesActivity("cost"), sessionId, series: null }));
+    const fold = ({ activities, state }: { activities: UserActivity[]; state: UserWeekState }) =>
+      activities.reduce((week, activity) => applyUserActivity({ state: week, activity }), state);
+
+    /** @scenario "A person with more sessions than the digest keeps sees the count shown as a floor" */
+    it("shows the kept sessions as a floor, however many facts arrive past the cap", () => {
+      const full: UserWeekState = {
+        ...emptyUserWeek(),
+        sessions: Array.from({ length: MAX_SESSIONS }, (_, index) => `session-${index}`),
+      };
+      const week = fold({
+        activities: [
+          ...factsOf({ sessionId: "session-201", count: 3 }),
+          ...factsOf({ sessionId: "session-202", count: 2 }),
+        ],
+        state: full,
+      });
+
+      expect(userWeekTotals(week)).toMatchObject({
+        sessions: MAX_SESSIONS,
+        sessionsAtLeast: true,
+      });
+    });
+
+    /** @scenario "A person with more sessions than the digest keeps sees the count shown as a floor" */
+    it("counts a repeated session once, plainly, while every session fits", () => {
+      const week = fold({
+        activities: [
+          ...factsOf({ sessionId: "session-a", count: 3 }),
+          ...factsOf({ sessionId: "session-b", count: 1 }),
+        ],
+        state: emptyUserWeek(),
+      });
+
+      expect(userWeekTotals(week)).toMatchObject({ sessions: 2, sessionsAtLeast: false });
+    });
+
+    /** @scenario "A person with more sessions than the digest keeps sees the count shown as a floor" */
+    it("counts the session that fills the last slot plainly, however many facts it sends", () => {
+      const nearlyFull: UserWeekState = {
+        ...emptyUserWeek(),
+        sessions: Array.from({ length: MAX_SESSIONS - 1 }, (_, index) => `session-${index}`),
+      };
+      const week = fold({
+        activities: factsOf({ sessionId: "session-last", count: 2 }),
+        state: nearlyFull,
+      });
+
+      expect(userWeekTotals(week)).toMatchObject({
+        sessions: MAX_SESSIONS,
+        sessionsAtLeast: false,
+      });
+    });
+
+    /** @scenario "A person with more sessions than the digest keeps sees the count shown as a floor" */
+    it("counts a kept session's further facts plainly once the week is full", () => {
+      const full: UserWeekState = {
+        ...emptyUserWeek(),
+        sessions: Array.from({ length: MAX_SESSIONS }, (_, index) => `session-${index}`),
+      };
+      const week = fold({ activities: factsOf({ sessionId: "session-0", count: 3 }), state: full });
+
+      expect(userWeekTotals(week)).toMatchObject({
+        sessions: MAX_SESSIONS,
+        sessionsAtLeast: false,
+      });
+    });
+
+    /** @scenario "A person with more sessions than the digest keeps sees the count shown as a floor" */
+    it("reads a stored week's old per-fact overflow count as past the cap", () => {
+      const stored: UserWeekState = {
+        ...emptyUserWeek(),
+        sessions: Array.from({ length: MAX_SESSIONS }, (_, index) => `session-${index}`),
+        sessionOverflow: 5,
+      };
+
+      expect(userWeekTotals(stored)).toMatchObject({
+        sessions: MAX_SESSIONS,
+        sessionsAtLeast: true,
+      });
     });
   });
 
@@ -101,6 +187,32 @@ describe("applyUserActivity()", () => {
 
     it("counts the repository once when two facts of the session name it", () => {
       expect(fold([span, span]).repositories).toEqual({ "acme/api": 1 });
+    });
+
+    /** @scenario "Sessions past the digest's cap do not count toward the busiest repository" */
+    it("counts nothing for a session whose binding the full week cannot keep", () => {
+      const full: UserWeekState = {
+        ...emptyUserWeek(),
+        repositories: { "acme/api": 2 },
+        sessionRepositories: Object.fromEntries(
+          Array.from({ length: MAX_SESSIONS }, (_, index) => [`session-${index}`, "acme/api"]),
+        ),
+      };
+      const unkept = ({ sessionId, count }: { sessionId: string; count: number }) =>
+        Array.from({ length: count }, (): UserActivity => ({
+          ...span,
+          sessionId,
+          repository: "acme/web",
+        }));
+      const week = fold(
+        [
+          ...unkept({ sessionId: "session-201", count: 3 }),
+          ...unkept({ sessionId: "session-202", count: 2 }),
+        ],
+        full,
+      );
+
+      expect(week.repositories).toEqual({ "acme/api": 2 });
     });
   });
 });

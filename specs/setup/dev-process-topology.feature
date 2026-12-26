@@ -123,6 +123,12 @@ Feature: The local development process topology
     And the new child replaces the old one in sequence: the old one stops, then the new one starts
 
   @unit
+  Scenario: A file added in the same clock tick as the last look is still seen
+    Given a watched directory that was read while its last change was under a second old
+    When a file is added and the directory's modification time stays the same
+    Then the next look at the directory sees the new file
+
+  @unit
   Scenario: A steady trickle of Go edits still rebuilds within the max wait
     Given the go lane running under haven's Go watch
     When Go files keep changing so the quiet window never elapses

@@ -19,7 +19,7 @@ function contentBlockToText(block: unknown): string {
  * The role a request message reads as: a user turn made only of `tool_result` blocks is the
  * tools answering, not the person, so it reads as `tool` and never as a prompt.
  */
-export function requestMessageRole({ role, content }: { role: unknown; content: unknown }): string {
+function requestMessageRole({ role, content }: { role: unknown; content: unknown }): string {
   const named = typeof role === "string" ? role : "user";
   if (named !== "user" || !Array.isArray(content) || content.length === 0) return named;
   return content.every((block) => isRecord(block) && block.type === "tool_result") ? "tool" : named;
@@ -45,6 +45,62 @@ export function contentToText(content: unknown): string {
   }
 
   return parts.join("\n\n");
+}
+
+/** One message of a request, as display text. */
+interface DisplayMessage {
+  role: string;
+  content: string;
+}
+
+/**
+ * A request turn as one message. A turn holding tool results beside other blocks reads as `tool`
+ * and says in `mixed` which role it was sent under and which text is whose: a reader that misses
+ * `mixed` hides the turn with the other tool messages instead of showing a result as typed text.
+ */
+export interface RequestTurnMessage extends DisplayMessage {
+  mixed?: { role: string; parts: DisplayMessage[] };
+}
+
+/** One request turn as a message, or null when its blocks carry no text. */
+export function requestTurnToMessage({
+  role,
+  content,
+}: {
+  role: unknown;
+  content: unknown;
+}): RequestTurnMessage | null {
+  const text = contentToText(content);
+  if (text.length === 0) return null;
+  const readsAs = requestMessageRole({ role, content });
+  if (readsAs === "tool" || !Array.isArray(content)) return { role: readsAs, content: text };
+
+  const parts = turnPartsByWriter({ role: readsAs, blocks: content });
+  if (!parts.some((part) => part.role === "tool")) return { role: readsAs, content: text };
+
+  return { role: "tool", content: text, mixed: { role: readsAs, parts } };
+}
+
+/** A turn's text in block order, each run of `tool_result` blocks under `tool`. */
+function turnPartsByWriter({
+  role,
+  blocks,
+}: {
+  role: string;
+  blocks: readonly unknown[];
+}): DisplayMessage[] {
+  const parts: DisplayMessage[] = [];
+  for (const block of blocks) {
+    const text = contentBlockToText(block);
+    if (text.length === 0) continue;
+
+    const writer = isRecord(block) && block.type === "tool_result" ? "tool" : role;
+    const last = parts.at(-1);
+    if (last?.role === writer) last.content += `\n\n${text}`;
+    else parts.push({ role: writer, content: text });
+  }
+
+  return parts;
 }
 
 /**

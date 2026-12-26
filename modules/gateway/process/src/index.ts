@@ -13,6 +13,7 @@ export { elevenLabsSignature, elevenLabsWebhookRest } from "./transport/elevenla
 export { gatewayCacheRuleTrpcTransport } from "./transport/gateway-cache-rule.trpc.ts";
 export { gatewayGuardrailTrpcTransport } from "./transport/gateway-guardrail.trpc.ts";
 export { gatewayUsageTrpcTransport } from "./transport/gateway-usage.trpc.ts";
+export { langwatchModelsPlaygroundTrpcTransport } from "./transport/langwatch-models-playground.trpc.ts";
 export { gatewaySpendEventTrpcTransport } from "./transport/gateway-spend-event.trpc.ts";
 export { gatewaySessionContext, virtualKeyTrpcTransport } from "./transport/virtual-key.trpc.ts";
 export type {

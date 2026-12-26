@@ -41,7 +41,7 @@ describe("given usage on two of three days", () => {
     const summary = chartSummaryOf({ days: DAYS, byDay: BY_DAY });
 
     expect(summary).toContain("over 3 days, with usage on 2");
-    expect(summary).toContain("LangWatch Instant (preview) 0.38 USD");
+    expect(summary).toContain("LangWatch Instant (preview) 0.375 USD");
     expect(summary).toContain("PII Redaction 1 0.50 USD");
   });
 

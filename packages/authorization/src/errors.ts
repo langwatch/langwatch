@@ -23,6 +23,7 @@ function permissionDeniedMessage({
   if (denialReason === "braids-kept-to-organisation-admins") {
     return "Your organisation keeps braids to its admins, so only they can create, change or remove them";
   }
+  if (denialReason === "personal-project-private") return "This project is private";
   return `You do not have permission to access this ${scopeType}`;
 }
 

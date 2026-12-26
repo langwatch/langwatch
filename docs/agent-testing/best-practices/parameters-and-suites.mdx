@@ -21,7 +21,7 @@ Set it in the scenario editor by typing JSON into a parameter's value, or with t
 
 ## Group scenarios into suites by what they protect
 
-A test suite is a named group of scenarios you run together. Group by the behaviour a release must not break: a **Refunds** suite holds Anna with a delivered order, Anna with an order in transit, and a customer who asks for someone else's order. Run the suite before a release, and its pass rate is the refund behaviour's health.
+A test suite is a named group of scenarios for one area of an agent. Group by the behaviour a release must not break: a **Refunds** suite holds Anna with a delivered order, Anna with an order in transit, and a customer who asks for someone else's order. Run the suite before a release, and its pass rate is the refund behaviour's health.
 
 In code, the same grouping is the `setId` (`set_id` in Python), so every run of a test joins one history. Give each scenario a stable `id` too, so renaming a test does not start a new history.
 

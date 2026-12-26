@@ -667,6 +667,16 @@ export class PrismaProcessStore implements ProcessStore {
     return rows.map(toLeasedMessage);
   }
 
+  async probe(): Promise<void> {
+    await this.#prisma.$queryRaw(Prisma.sql`
+        ${skipTenantCheck({
+          // Reads no row: the pressure gate only times the round trip.
+          SKIP_TENANT_CHECK: true,
+        })}
+        SELECT 1
+    `);
+  }
+
   async markDispatched(params: {
     identity: OutboxMessageIdentity;
     leaseToken: string;

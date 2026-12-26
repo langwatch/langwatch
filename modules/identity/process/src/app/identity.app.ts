@@ -565,8 +565,8 @@ export class IdentityModule
     const newbornSweep = IdentityNewbornReconciliationService.create({ reservations });
     const signUpIdentifiers = SignUpIdentifierService.create({ identity });
     const secrets = IdentitySecretCarryService.create(setup.repositories.secretCarry);
-    // The backfill stages without the read-your-writes wait: its proof, or the next pass, sees
-    // the fold (modules/identity/specs/identifier-backfill-throughput.feature).
+    // The fleet's backfill stages without the read-your-writes wait: the next pass sees the
+    // fold (modules/identity/specs/identifier-backfill-throughput.feature).
     const backfillLedger = IdentityLedgerStore.create({
       projectionStore: setup.repositories.identityProjection,
       heads: setup.repositories.heads,
@@ -592,9 +592,11 @@ export class IdentityModule
       secrets,
       now: () => nowInstant().epochMilliseconds,
     });
-    // A person asking for a link waits for the fold, so the pass proves and latches at once.
+    // One person at a time waits for the fold, so asking for a link or arriving by single
+    // sign-on proves and latches at once, not on a later pass.
+    const waitingBackfill = backfillOver(identity);
     const requestedAdoption = IdentityRequestedAdoptionService.create({
-      backfill: backfillOver(identity),
+      backfill: waitingBackfill,
       latch: setup.repositories.latch,
       latchCache: latch,
     });
@@ -743,12 +745,16 @@ export class IdentityModule
       memberships: arrivalMemberships(setup.dependencies.organizations),
       authz: setup.dependencies.permissions,
       adoption: SsoArrivalAdoptionService.create({
-        backfill,
+        backfill: waitingBackfill,
         latch: setup.repositories.latch,
       }),
       addresses: setup.dependencies.users,
       waysIn: proofAdoption,
-      sessions: setup.channels.authCommands,
+      sessions: {
+        listBrowserSessions: (args) => setup.channels.authReads.listBrowserSessions(args),
+        revokeAllBrowserSessions: (args) =>
+          setup.channels.authCommands.revokeAllBrowserSessions(args),
+      },
       joins: SsoJoinFactService.create({ eventing: identityEventing }),
       notifications: SsoArrivalNoticeService.create({ notifier: joinRequestNotifier }),
     });

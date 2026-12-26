@@ -1,3 +1,5 @@
+import type { OrganizationMemberSeats } from "./organization.api.ts";
+
 // Where a provisioned or joining person lands (specs/licensing/seat-limit-at-provisioning.feature):
 // the requested role while a full seat is free, else Lite (EXTERNAL), else Lite held pending.
 // A Developer is its own seat (ADR-171), so the full seats never move it.
@@ -46,3 +48,25 @@ export type OrganizationAdmission = Readonly<{
   seat: "MEMBER" | "DEVELOPER" | "EXTERNAL";
   pending: boolean;
 }>;
+
+/**
+ * Whether one more full and one more lite member fit the plan (PC-SCIM-SEAT): an override
+ * lifts both caps, else each pool must sit below its allowance. Developers are never capped.
+ */
+export function seatsFree({
+  plan,
+  seats,
+}: Readonly<{
+  plan: Readonly<{
+    overrideAddingLimitations?: boolean;
+    maxMembers: number;
+    maxMembersLite: number;
+  }>;
+  seats: OrganizationMemberSeats;
+}>): Readonly<{ fullSeatFree: boolean; liteSeatFree: boolean }> {
+  const lifted = plan.overrideAddingLimitations === true;
+  return {
+    fullSeatFree: lifted || seats.fullMembers < plan.maxMembers,
+    liteSeatFree: lifted || seats.liteMembers < plan.maxMembersLite,
+  };
+}

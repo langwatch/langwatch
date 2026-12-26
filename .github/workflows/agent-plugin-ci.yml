@@ -116,6 +116,9 @@ jobs:
       - name: Run tests
         run: pnpm --filter @langwatch/agent-plugin run test
 
+      - name: Run integration tests
+        run: pnpm --filter @langwatch/agent-plugin run test:integration
+
   # `agent-plugin-complete` used to sit here. It existed only so branch
   # protection had one stable check to require while the real job skipped —
   # but it was never added to the ruleset, so it was reporting to nobody at

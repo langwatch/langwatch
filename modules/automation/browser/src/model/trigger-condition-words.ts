@@ -4,9 +4,13 @@
  * min", "pass rate under 90% over 1 hour"). Spec: modules/automation/specs/automations-page.feature
  */
 import type { TriggerMatchPlan } from "@langwatch/automation-contract";
+import {
+  APPLICATION_TRAFFIC_WORDS,
+  isApplicationTrafficCondition,
+} from "@langwatch/evaluator-contract";
 
 import {
-  normaliseStatement,
+  parseFail,
   parseFollowUpMonitorId,
   parseFollowUpWhen,
   printDatasetStatement,
@@ -77,6 +81,11 @@ function batchWords(when: Extract<FollowUpWhen, { kind: "batch" }>): string {
   }
 }
 
+/** "every fail", or "every score under 3" where a line on the score says what a fail is. */
+function failWords({ failLine }: { failLine?: number }): string {
+  return failLine === undefined ? "every fail" : `every score under ${failLine}`;
+}
+
 /** What the block's When controls say: "every fail, grouped every 15 min" or the rate line. */
 export function followUpWhenWords(when: FollowUpWhen): string {
   if (when.kind === "batch") return batchWords(when);
@@ -84,24 +93,27 @@ export function followUpWhenWords(when: FollowUpWhen): string {
     return `average score under ${when.threshold} over ${windowWords(when.windowMinutes)}`;
   }
   return when.kind === "every_fail"
-    ? withCadence("every fail", when.cadence)
+    ? withCadence(failWords(when), when.cadence)
     : `pass rate under ${when.thresholdPercent}% over ${windowWords(when.windowMinutes)}`;
 }
 
 const CONDITIONS_SHOWN = 2;
 
-/** " where A and B", from the conditions the author wrote; the compiler's guard is left out. */
+const isApplicationTraffic = ({ text }: { text: string }) =>
+  isApplicationTrafficCondition({ condition: text });
+
+/**
+ * " where A and B", from the conditions the author wrote; the compiler's guard is left out, and
+ * the live application's traffic reads as the evaluation editor says it.
+ */
 function whereWords(plan: TriggerMatchPlan): string {
-  const written = plan.conditions.filter((condition) => !condition.added);
-  if (written.length === 0) return "";
+  const authored = plan.conditions.filter((condition) => !condition.added);
+  const written = authored.filter((condition) => !isApplicationTraffic(condition));
+  const traffic = authored.some(isApplicationTraffic) ? ` ${APPLICATION_TRAFFIC_WORDS}` : "";
+  if (written.length === 0) return traffic;
   const shown = written.slice(0, CONDITIONS_SHOWN).map((condition) => condition.text);
   const more = written.length - shown.length;
-  return ` where ${shown.join(" and ")}${more > 0 ? ` and ${more} more` : ""}`;
-}
-
-/** Whether the statement is the one the block's dataset action writes for this evaluation. */
-function isDatasetStatement({ query, monitorId }: { query: string; monitorId: string }): boolean {
-  return normaliseStatement(query) === printDatasetStatement(monitorId);
+  return `${traffic}${traffic && ","} where ${shown.join(" and ")}${more > 0 ? ` and ${more} more` : ""}`;
 }
 
 /** The condition of a trigger written as a statement. */
@@ -109,12 +121,10 @@ function queryConditionWords(trigger: TriggerWordsInput & { query: string }): st
   const monitorId = parseFollowUpMonitorId(trigger.query);
   const when = monitorId ? parseFollowUpWhen({ trigger, monitorId }) : undefined;
   if (when) return followUpWhenWords(when);
-  if (
+  const toDataset =
     trigger.monitorId &&
-    isDatasetStatement({ query: trigger.query, monitorId: trigger.monitorId })
-  ) {
-    return withCadence("every fail", trigger.notificationCadence);
-  }
+    parseFail({ ...trigger, monitorId: trigger.monitorId, print: printDatasetStatement });
+  if (toDataset) return withCadence(failWords(toDataset), trigger.notificationCadence);
   const plan = trigger.matchPlan;
   if (!plan) return "custom query";
   if (plan.shape === "value") {

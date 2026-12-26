@@ -13,12 +13,18 @@ import {
   MAIN,
   MAIN_CAP,
   MOVED_OFF_ROLLUPS,
+  NEW_SINCE_MAIN,
   OFF_ROLLUPS,
+  RENAMED_RUNS,
   REWRITTEN,
   STOCK,
   UNCAPPED,
   mainForm,
+  mainQuery,
+  parsedRows,
+  sortedRows,
   stockWidgetsLight,
+  withoutScope,
 } from "./lwql-stock-widgets-light-fixture.ts";
 
 describe("given traces, spans and evaluations of each source that the stock queries read", () => {
@@ -27,10 +33,32 @@ describe("given traces, spans and evaluations of each source that the stock quer
 
   /** @scenario "Each of the 39 rewritten stock queries returns the rows main's form returned" */
   it.each(LISTS)("returns main's rows for every query under $list", async ({ list }) => {
-    expect(MAIN.map(({ label }) => label).toSorted()).toEqual([...STOCK.keys()].toSorted());
+    expect(MAIN.map(({ label }) => label).toSorted()).toEqual(
+      [...STOCK.keys()].filter((label) => !NEW_SINCE_MAIN.includes(label)).toSorted(),
+    );
+    expect(NEW_SINCE_MAIN.filter((label) => !STOCK.has(label))).toEqual([]);
     expect(REWRITTEN).toHaveLength(39);
     expect(await differing(list)).toEqual([]);
   });
+
+  /** @scenario "A saved prompt version is named by the handle the customer wrote, without its storage prefix" */
+  it.each(RENAMED_RUNS)(
+    "returns main's $label rows under $list, each name without its prefix",
+    async ({ list, label }) => {
+      expect(STOCK.has(label)).toBe(true);
+      const now = await run({ sql: STOCK.get(label) ?? "", list });
+      const before = await run({ sql: mainOver({ query: mainQuery(label), list }), list });
+      expect(now.error, `${label} now`).toBeUndefined();
+      expect(before.error, `${label} before`).toBeUndefined();
+
+      const mainRows = parsedRows(before.rows);
+      const stripped = mainRows.map((row) => ({ ...row, name: withoutScope(String(row.name)) }));
+      const renamed = stripped.filter((row, n) => row.name !== mainRows[n]?.name);
+      expect(renamed.length, `${label}: a prefixed handle in the seed`).toBeGreaterThan(0);
+      // Same count, ids and every other column: only the name loses its prefix.
+      expect(now.rows, label).toBe(sortedRows(stripped));
+    },
+  );
 
   /** @scenario "The queries moved off the rollups return main's rows over the list's own traces" */
   it("compares the queries moved off the rollups over a rollup of every source too", async () => {

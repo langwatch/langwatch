@@ -10,6 +10,7 @@ import {
   type UiActor,
 } from "@langwatch/browser-host/capabilities";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import { createElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -71,7 +72,11 @@ const capabilities = createUiHostServicesFromHost(
 );
 
 function SignedIn({ children }: { children: ReactNode }) {
-  return createElement(UiHostServicesContextProvider, { value: capabilities }, children);
+  return createElement(
+    QueryClientProvider,
+    { client: new QueryClient() },
+    createElement(UiHostServicesContextProvider, { value: capabilities }, children),
+  );
 }
 
 describe("useOnboardingOrganizationGraph", () => {

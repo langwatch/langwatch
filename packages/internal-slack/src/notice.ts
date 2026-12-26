@@ -1,5 +1,12 @@
 import { Temporal } from "@langwatch/time";
-import type { Button, CardBlock, KnownBlock, MessageAttachment, MrkdwnElement } from "@slack/types";
+import type {
+  Button,
+  CardBlock,
+  KnownBlock,
+  MessageAttachment,
+  MrkdwnElement,
+  PlainTextElement,
+} from "@slack/types";
 import { z } from "zod";
 
 /** The one status emoji a notice's header opens with. */
@@ -44,6 +51,8 @@ export type NoticeLayout = Readonly<{
   note?: string;
   actions?: readonly NoticeAction[];
   colour?: NoticeColour;
+  /** Shows summary, fields and note as typed: what a customer wrote never formats or links. */
+  isPlain?: boolean;
 }>;
 
 /** The compact card look: a title, a subtitle, a body and up to three buttons. */
@@ -168,14 +177,37 @@ const mrkdwnElement = (text: string): MrkdwnElement => ({
   text: clip({ text, limit: TEXT_LIMIT }),
 });
 
-function fieldSections(fields: readonly NoticeField[]): KnownBlock[] {
+const textElement = ({
+  text,
+  isPlain,
+}: {
+  text: NoticeText;
+  isPlain: boolean;
+}): MrkdwnElement | PlainTextElement =>
+  isPlain
+    ? {
+        type: "plain_text",
+        text: clip({ text: toPlain(text), limit: TEXT_LIMIT }),
+        emoji: false,
+      }
+    : mrkdwnElement(toMrkdwn(text));
+
+function fieldSections({
+  fields,
+  isPlain,
+}: {
+  fields: readonly NoticeField[];
+  isPlain: boolean;
+}): KnownBlock[] {
   const sections: KnownBlock[] = [];
   for (let start = 0; start < fields.length; start += FIELDS_PER_SECTION) {
     sections.push({
       type: "section",
       fields: fields
         .slice(start, start + FIELDS_PER_SECTION)
-        .map((field) => mrkdwnElement(`*${escapeMrkdwn(field.label)}*\n${toMrkdwn(field.value)}`)),
+        .map((field) =>
+          textElement({ text: [bold(field.label), "\n", ...parts(field.value)], isPlain }),
+        ),
     });
   }
   return sections;
@@ -306,6 +338,7 @@ export function composeMessage({
 }): SlackNoticeMessage {
   if ("kind" in layout && layout.kind === "lines") return composeLines({ noticeId, layout });
   if ("kind" in layout) return composeCard({ noticeId, layout, origin });
+  const isPlain = layout.isPlain ?? false;
   const heading = `${NOTICE_TONES[layout.tone]} ${layout.title}`;
   const blocks: KnownBlock[] = [
     {
@@ -314,12 +347,14 @@ export function composeMessage({
     },
   ];
   if (layout.summary !== undefined) {
-    blocks.push({ type: "section", text: mrkdwnElement(toMrkdwn(layout.summary)) });
+    blocks.push({ type: "section", text: textElement({ text: layout.summary, isPlain }) });
   }
-  blocks.push(...fieldSections(layout.fields));
-  if (layout.note !== undefined && layout.note.trim() !== "") {
-    const quoted = escapeMrkdwn(layout.note.trim()).replaceAll("\n", "\n>");
-    blocks.push({ type: "section", text: mrkdwnElement(`>${quoted}`) });
+  blocks.push(...fieldSections({ fields: layout.fields, isPlain }));
+  const note = layout.note?.trim();
+  if (note) {
+    const quoted = `>${escapeMrkdwn(note).replaceAll("\n", "\n>")}`;
+    const text = isPlain ? note : { mrkdwn: quoted, plain: note };
+    blocks.push({ type: "section", text: textElement({ text, isPlain }) });
   }
   if (layout.actions !== undefined && layout.actions.length > 0) {
     blocks.push({

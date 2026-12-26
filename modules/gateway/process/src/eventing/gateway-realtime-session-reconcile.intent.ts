@@ -27,10 +27,7 @@ export function runGatewayRealtimeSessionReconcile(
         before: startedAt - RECONCILE_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Voice session reconcile outbox retention failed",
-      );
+      logger.warn({ error }, "Voice session reconcile outbox retention failed");
     }
   };
 }

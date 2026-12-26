@@ -59,6 +59,7 @@ function renderInbox({ entry, lends }: { entry: InsightEntry; lends?: readonly U
     answer: (call) => {
       if (call.path === "insights.getAll") return Promise.resolve([entry]);
       if (call.path === "insights.markSeen") return Promise.resolve(null);
+      if (call.path === "insights.getDailyRuns") return Promise.resolve([]);
       return Promise.reject(new Error(`No test answer for ${call.path}`));
     },
     ...(lends ? { lends } : {}),
@@ -147,6 +148,42 @@ describe("given an insight from a board with a query, a window from Jul 5 to Aug
             "The board as it was set when Langy filed this.",
         ),
       ).toBeInTheDocument();
+    });
+  });
+});
+
+describe("given an insight whose window carries Langy's axis label", () => {
+  const entry = insightEntry({
+    board: BOARD,
+    lwql: QUERY,
+    replay: { ...REPLAY, yLabel: "Slowest answers (seconds)" },
+  });
+
+  describe("when a member opens the card", () => {
+    /** @scenario "A chart shows Langy's axis label" */
+    it("hands the chart Langy's label for the value axis, and none for the other", async () => {
+      renderInbox({ entry, lends: ANALYTICS_LENDS });
+
+      const evidence = within(await (await row()).findByRole("figure", { name: "Evidence" }));
+      const props = JSON.parse((await evidence.findByTestId("lent-chart")).textContent ?? "");
+
+      expect(props).toMatchObject({ yLabel: "Slowest answers (seconds)" });
+      expect(props).not.toHaveProperty("xLabel");
+    });
+  });
+});
+
+describe("given an insight whose window carries no axis label", () => {
+  describe("when a member opens the card", () => {
+    /** @scenario "A chart without a label shows the measure in words" */
+    it("hands the chart no label, so the chart names the measure itself", async () => {
+      renderInbox({ entry: insightEntry({ lwql: QUERY, replay: REPLAY }), lends: ANALYTICS_LENDS });
+
+      const evidence = within(await (await row()).findByRole("figure", { name: "Evidence" }));
+      const props = JSON.parse((await evidence.findByTestId("lent-chart")).textContent ?? "");
+
+      expect(props).not.toHaveProperty("yLabel");
+      expect(props).not.toHaveProperty("xLabel");
     });
   });
 });

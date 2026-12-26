@@ -68,6 +68,10 @@ export class MemoryGroupRepository extends GroupRepository {
       .map((row) => ({ ...toGroup(row), memberCount: row.memberIds.size }));
   }
 
+  async findIdsForMember(input: { organizationId: string; userId: string }): Promise<string[]> {
+    return (await this.findForMember(input)).map((group) => group.id);
+  }
+
   async findMembers(input: {
     groupId: string;
     organizationId: string;

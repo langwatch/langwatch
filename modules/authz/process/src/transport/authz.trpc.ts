@@ -36,6 +36,7 @@ import {
   authzRevokeGrantByIdInputSchema,
   authzSetBillingRoleInputSchema,
   assignsCustomGrantRole,
+  givenInPerson,
   grantPageSchema,
   grantRevokedSchema,
   grantSchema,
@@ -120,6 +121,10 @@ export const authzTrpc = defineTrpcContract("authz")
   .withInput(authzListBraidTargetsInputSchema.omit({ caller: true }))
   .withOutput(authzBraidTargetsSchema)
 
+  .query("arePersonalProjectsOpen")
+  .withInput(authzOrganizationInputSchema)
+  .withOutput(z.object({ isOpen: z.boolean() }))
+
   .query("listBillingMembers")
   .withInput(authzListBillingMembersInputSchema)
   .withOutput(z.array(authzBillingMemberSchema))
@@ -137,6 +142,11 @@ function callerOf(actor: Actor): AuthzPrincipalRef {
   if (actor.type === "api_key") return { type: "apiKey", id: actor.id };
 
   return { type: "anonymous" };
+}
+
+/** Who gives a grant, and whether in person: the right to look inside personal projects asks it. */
+function giverOf(actor: Actor) {
+  return { caller: callerOf(actor), actor: toLedgerActor(actor), ...givenInPerson(actor) };
 }
 
 /** Assigning a custom role is the Enterprise capability, refused on every plan below it. */
@@ -169,16 +179,12 @@ export const authzTrpcTransport: TrpcRouterDeclaration<AuthzApi, typeof authzTrp
     .procedure("createGrant")
     .withEntitlement("enterprise", customRoles)
     .withPermission("organization:manage")
-    .handle(async ({ app, input, actor }) =>
-      app.createGrant({ ...input, caller: callerOf(actor), actor: toLedgerActor(actor) }),
-    )
+    .handle(async ({ app, input, actor }) => app.createGrant({ ...input, ...giverOf(actor) }))
 
     .procedure("changeGrantRole")
     .withEntitlement("enterprise", customRoles)
     .withPermission("organization:manage")
-    .handle(async ({ app, input, actor }) =>
-      app.changeGrantRole({ ...input, caller: callerOf(actor), actor: toLedgerActor(actor) }),
-    )
+    .handle(async ({ app, input, actor }) => app.changeGrantRole({ ...input, ...giverOf(actor) }))
 
     .procedure("revokeGrant")
     .withPermission("organization:manage")
@@ -201,7 +207,7 @@ export const authzTrpcTransport: TrpcRouterDeclaration<AuthzApi, typeof authzTrp
     .withEntitlement("enterprise", customRoles)
     .withPermission("organization:manage")
     .handle(async ({ app, input, actor }) =>
-      app.applyMemberBindings({ ...input, caller: callerOf(actor), actor: toLedgerActor(actor) }),
+      app.applyMemberBindings({ ...input, ...giverOf(actor) }),
     )
 
     /** Members of either project list the braids touching it, flag or not (ADR-201 §2). */
@@ -272,6 +278,11 @@ export const authzTrpcTransport: TrpcRouterDeclaration<AuthzApi, typeof authzTrp
     .handle(async ({ app, input, actor }) =>
       app.listBraidTargets({ ...input, caller: callerOf(actor) }),
     )
+
+    /** Whether the role editor offers the right to look inside personal projects (ADR-272). */
+    .procedure("arePersonalProjectsOpen")
+    .withPermission("organization:manage")
+    .handle(async ({ app, input }) => ({ isOpen: await app.arePersonalProjectsOpen(input) }))
 
     /** Who pays for the organization; read by every role, as the directory is. */
     .procedure("listBillingMembers")

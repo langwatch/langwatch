@@ -1507,6 +1507,23 @@ function scenarios(backend: Backend): void {
         });
       });
 
+      /** @scenario "Staff tell a refused query from a high error rate" */
+      it("answers query_refused for a monitor the privacy settings stopped", async () => {
+        const w = world();
+        w.state.platform.monitorPausedCause = "monitor_query_refused";
+        const { session } = await functionCaller(w, { functions: ["org.evaluator_errors"] });
+
+        await expect(
+          w.app.callFunction({
+            session,
+            name: "org.evaluator_errors",
+            input: { since: "2026-10-30T00:00:00Z" },
+          }),
+        ).resolves.toMatchObject({
+          output: { items: [{ evaluatorId: "monitor_1", disabledReasonCode: "query_refused" }] },
+        });
+      });
+
       /** @scenario "user.sign_in answers one exact email and nothing about anyone else" */
       it("answers one account's sign-in state and nothing for an unknown email", async () => {
         const w = world();

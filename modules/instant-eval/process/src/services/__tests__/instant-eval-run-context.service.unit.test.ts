@@ -11,12 +11,13 @@ import { describe, expect, it } from "vitest";
 import type { InstantEvalRunRow } from "../../repositories/instant-eval-run.repository.ts";
 import { InstantEvalRunContextService } from "../instant-eval-run-context.service.ts";
 
-/** A member who may see everything: what the run context carries through. */
+/** The project's own view, tool calls restricted: what the run context carries through. */
 const PROTECTIONS: LangWatchQLProtections = {
   catalogue: { permissions: [] },
   canSeeCosts: true,
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
+  contentCategories: { tools: { canSee: false } },
 };
 
 function contextService({
@@ -78,6 +79,16 @@ describe("loading the run a step is a step of", () => {
 
     expect(failure).toBeInstanceOf(InstantEvalNotEnabledError);
     expect(failure).not.toBeInstanceOf(InstantEvalRunNotFoundError);
+  });
+
+  /** @scenario "A saved query's background run is not held back by the tools category" */
+  it("runs under the project's own protections, tool calls hidden when the project hides them", async () => {
+    const { protections } = await contextService({ row: RUN, hasDeploymentIdentity: true }).load({
+      projectId: "project-1",
+      runId: "run-1",
+    });
+
+    expect(protections).toEqual(PROTECTIONS);
   });
 
   describe("when the run's row is not visible yet", () => {

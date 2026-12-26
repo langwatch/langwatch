@@ -4,14 +4,30 @@ import {
   ModelProviderUnavailableError,
   ModelRestrictedForExecutionError,
 } from "@langwatch/model-provider-contract";
+import * as observability from "@langwatch/observability";
 /**
  * @vitest-environment node
  * Which failures keep their own code through the AI-call wrapper, and which are worth retrying.
  */
-import { APICallError, RetryError } from "ai";
-import { describe, expect, it } from "vitest";
+import { APICallError, JSONParseError, NoObjectGeneratedError, RetryError } from "ai";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AiCallFailureService } from "../ai-call-failure.service.ts";
+
+const lines = vi.hoisted(() => [] as { fields: Record<string, unknown>; message: string }[]);
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const keep = (fields: Record<string, unknown>, message: string) =>
+    void lines.push({ fields, message });
+  return {
+    ...(await importOriginal<typeof observability>()),
+    createLogger: () => ({ error: keep, warn: keep }),
+  };
+});
+
+/** The record as the process logger writes it. */
+function written(fields: Record<string, unknown>): string {
+  return JSON.stringify({ ...fields, err: observability.NODE_LOG_SERIALIZERS.err(fields.err) });
+}
 
 const FEATURE = {
   key: "langy.conversation_title",
@@ -47,7 +63,96 @@ const AZURE_CONTENT_FILTER_BODY = JSON.stringify({
   },
 });
 
+const MARKER = "zq7marka";
+
+function quotingRefusal(responseBody?: string): APICallError {
+  return new APICallError({
+    message: `Invalid value: '${MARKER}'.`,
+    url: "https://provider.example.test/v1/chat/completions",
+    requestBodyValues: { model: "gpt-6-luna", messages: [{ role: "user", content: MARKER }] },
+    statusCode: 400,
+    responseHeaders: { "x-echo": MARKER },
+    responseBody:
+      responseBody ??
+      JSON.stringify({ error: { message: `Invalid value: '${MARKER}'.`, code: "invalid_value" } }),
+  });
+}
+
 describe("AiCallFailureService", () => {
+  beforeEach(() => {
+    lines.length = 0;
+  });
+
+  describe("when the failure holds what was asked", () => {
+    const parse = new JSONParseError({ text: MARKER, cause: new SyntaxError(`at "${MARKER}"`) });
+
+    /** @scenario "A wrapped AI call failure is logged without the provider's sentence" */
+    it.each([
+      ["plain", quotingRefusal()],
+      [
+        "retried",
+        new RetryError({
+          message: `Failed after 2 attempts. Last error: Invalid value: '${MARKER}'.`,
+          reason: "maxRetriesExceeded",
+          errors: [quotingRefusal(), quotingRefusal()],
+        }),
+      ],
+      ["wrapped", new Error("the topic call failed", { cause: quotingRefusal() })],
+      [
+        "an unreadable answer",
+        new NoObjectGeneratedError({
+          text: MARKER,
+          cause: parse,
+          response: { id: "r", timestamp: new Date(0), modelId: "m" },
+          usage: {} as never,
+          finishReason: "length",
+        }),
+      ],
+    ])("writes it nowhere: %s", async (_label, failure) => {
+      const raised = await wrapped(failure);
+
+      expect(lines).toMatchObject([{ message: "AI call failed" }]);
+      expect(written(lines[0]!.fields)).not.toContain(MARKER);
+      expect(written({ err: raised })).not.toContain(MARKER);
+      expect(written({ err: new Error("outer", { cause: raised }) })).not.toContain(MARKER);
+    });
+
+    /** @scenario "A wrapped AI call failure is logged without the provider's sentence" */
+    it("still says what the provider refused", async () => {
+      await wrapped(quotingRefusal());
+
+      expect(JSON.parse(written(lines[0]!.fields))).toMatchObject({
+        featureKey: FEATURE.key,
+        retryable: false,
+        err: { statusCode: 400, providerErrorCode: "invalid_value", model: "gpt-6-luna" },
+      });
+    });
+
+    /** @scenario "A content filter refusal logs the filters that fired and not the answer" */
+    it("names the filters that fired", async () => {
+      const body = JSON.stringify({
+        error: {
+          message: MARKER,
+          code: "content_filter",
+          innererror: {
+            content_filter_result: {
+              jailbreak: { detected: true, filtered: true },
+              hate: { filtered: false, severity: "safe" },
+              [`said ${MARKER}`]: { filtered: true },
+              [MARKER]: { filtered: true },
+              custom_blocklists: [MARKER],
+            },
+          },
+        },
+      });
+      await wrapped(quotingRefusal(body));
+
+      expect(lines).toMatchObject([
+        { message: "AI call filtered", fields: { filters: ["jailbreak"] } },
+      ]);
+      expect(JSON.stringify(lines)).not.toContain(MARKER);
+    });
+  });
   describe("when the call is refused because the process cannot execute the model", () => {
     /** @scenario "A codex model this process cannot execute is refused with a typed code" */
     it("passes the refusal through with its own code", async () => {

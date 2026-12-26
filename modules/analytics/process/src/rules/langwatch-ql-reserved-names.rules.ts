@@ -7,16 +7,22 @@ import { clickHouseSqlParser, type SqlAstNode } from "./langwatch-ql-parser.rule
 import { METADATA_FIELDS } from "./langwatch-ql-validation-shape.rules.ts";
 import { LWQL_FLOOR_PARAMETER } from "./lwql-dedup-floor.rules.ts";
 import { LWQL_TRACE_IDS_PARAMETER } from "./lwql-dedup-trace-ids.rules.ts";
+import { LWQL_WINDOW_FROM_PARAMETER, LWQL_WINDOW_TO_PARAMETER } from "./lwql-dedup-window.rules.ts";
 
 const MENTIONS_RESERVED_NAME = /dashboard_context_(?:sources|projects)/i;
-const MENTIONS_TWIN_PARAMETER = /lwql_(?:floor|trace_ids)/i;
+const MENTIONS_TWIN_PARAMETER = /lwql_(?:floor|trace_ids|window_from|window_to)/i;
 
 /** Whether `sql` may name what `mention` spells: as written, or behind an escape it decodes. */
 function mayName({ sql, mention }: { sql: string; mention: RegExp }): boolean {
   return mention.test(sql) || sql.includes("\\");
 }
-/** The parameters the floored and trace-ids twins take their argument in (ADR-005, ADR-006). */
-const TWIN_PARAMETERS: readonly string[] = [LWQL_FLOOR_PARAMETER, LWQL_TRACE_IDS_PARAMETER];
+/** The parameters a view's twins take their arguments in (analytics ADR-005, ADR-006). */
+const TWIN_PARAMETERS: readonly string[] = [
+  LWQL_FLOOR_PARAMETER,
+  LWQL_TRACE_IDS_PARAMETER,
+  LWQL_WINDOW_FROM_PARAMETER,
+  LWQL_WINDOW_TO_PARAMETER,
+];
 
 type IsReserved = (name: unknown) => name is string;
 
@@ -93,9 +99,9 @@ export function assertNoReservedNameAssigned(sql: string): void {
 }
 
 /**
- * Refuses a request that supplies, declares or assigns a twin's own parameter (`lwql_floor`,
- * `lwql_trace_ids`): only the service passes them, so nothing hangs on the server's choice
- * between a view argument and a query parameter of the same name.
+ * Refuses a request that supplies, declares or assigns a twin's own parameter: only the service
+ * passes them, so nothing hangs on the server's choice between a view argument and a query
+ * parameter of the same name.
  * @throws {LangWatchQLReservedParameterSuppliedError} naming the twin parameters used.
  */
 export function assertNoTwinParameterNamed({

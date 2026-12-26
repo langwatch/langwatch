@@ -5,6 +5,7 @@ import {
   LangyLocalRequestInvalidError,
   listControlRequestsResponseSchema,
   type ApproveControlRequestResponse,
+  type LangyControlApproveInput,
   type LangyControlOwnerInput,
   type LangyControlRequestCancelled,
   type LangyControlRequestInput,
@@ -49,14 +50,18 @@ export class LangyLocalControlTerminalService {
     });
   }
 
-  async approveRequest(input: LangyControlRequestInput): Promise<ApproveControlRequestResponse> {
+  async approveRequest(input: LangyControlApproveInput): Promise<ApproveControlRequestResponse> {
     const userId = controlUser(input);
     const addressed = await this.#access.getAddressed({
       requestId: input.requestId,
       userId,
       permission: "langy:create",
     });
-    const approved = await this.#requests.approve({ requestId: addressed.id, userId });
+    const approved = await this.#requests.approve({
+      requestId: addressed.id,
+      userId,
+      ...(input.requestingApiKeyId ? { requestingApiKeyId: input.requestingApiKeyId } : {}),
+    });
     return approveControlRequestResponseSchema.parse({
       sessionKey: approved.sessionKey,
       endpoint: (this.#baseHost ?? "").replace(/\/+$/, ""),

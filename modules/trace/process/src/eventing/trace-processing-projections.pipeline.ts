@@ -3,6 +3,7 @@ import {
   EVALUATION_REPORTED_EVENT_TYPE,
   evaluationCompletedEventDataSchema,
   evaluationReportedEventDataSchema,
+  isAuditEvaluationOrigin,
 } from "@langwatch/evaluation-contract";
 import {
   type AppendStore,
@@ -245,19 +246,23 @@ function buildTracePipeline(options: EventingTracePipelineAdapterOptions) {
           status: true,
           passed: true,
           label: true,
+          origin: true,
         }),
         handleBatch: (items) =>
           evaluationOutcomes.recordReportedBatch(
-            items.map(({ data, context }) => ({
-              data,
-              context: {
-                tenantId: context.tenantId,
-                aggregateId: context.aggregateId,
-                occurredAt: context.occurredAt,
-                createdAt: context.createdAt,
-                eventId: context.eventId,
-              },
-            })),
+            // An audit judges a result again; the trace keeps the outcome it has.
+            items
+              .filter(({ data }) => !isAuditEvaluationOrigin(data.origin))
+              .map(({ data, context }) => ({
+                data,
+                context: {
+                  tenantId: context.tenantId,
+                  aggregateId: context.aggregateId,
+                  occurredAt: context.occurredAt,
+                  createdAt: context.createdAt,
+                  eventId: context.eventId,
+                },
+              })),
           ),
         options: {
           groupKeyFn: evaluationOutcomeGroupOf,

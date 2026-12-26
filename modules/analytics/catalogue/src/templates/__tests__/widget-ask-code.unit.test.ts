@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import { CATALOGUE_WIDGET_ACTIONS } from "../../catalogue/model/catalogue-widget-actions.ts";
 import { CATALOGUE_WIDGET_BUILDS } from "../../catalogue/widgets/index.ts";
-import { ASK_CODE, TABLE, TRACE_LINK, widgetCode } from "../model/widget-code-parts.ts";
+import { ASK_CODE, DATES, TABLE, TRACE_LINK, widgetCode } from "../model/widget-code-parts.ts";
 
 interface Subject {
   kind?: string;
@@ -166,6 +166,33 @@ const PROBLEMS_NOT_SIGNALLED: Readonly<Record<string, string>> = {
   "fd-coding-agents": "no per-agent cost or errors over time",
   "cost-by-model": "no traffic share to weigh the cost share against",
 };
+
+describe("a time bucket a chart labels and a click hands Langy", () => {
+  function datesOver(granularitySeconds: number) {
+    // The shim's formatTime, on UTC so the test does not read the machine's zone.
+    const LW = {
+      dashboardContext: { granularitySeconds },
+      formatTime: (value: string, parts: Intl.DateTimeFormatOptions) =>
+        new Date(`${value.replace(" ", "T")}Z`).toLocaleString("en-US", {
+          ...parts,
+          timeZone: "UTC",
+        }),
+    };
+    // oxlint-disable-next-line no-implied-eval
+    return new Function("LW", `${DATES}\nreturn { bucketLabel, bucketStart };`)(LW) as {
+      bucketLabel: (value: string) => string;
+      bucketStart: (value: string) => string;
+    };
+  }
+
+  /** @scenario "AC245 Chart asks: a click says what kind of value was clicked, its raw value and the bucket it starts" */
+  it("names an hour by its month, day and hour, and starts it at the same instant", () => {
+    const hourly = datesOver(3600);
+    expect(hourly.bucketLabel("2026-12-07 02:00:00")).toBe("Dec 7, 2 AM");
+    expect(hourly.bucketStart("2026-12-07 02:00:00")).toBe("2026-12-07T02:00:00.000Z");
+    expect(datesOver(86_400).bucketLabel("2026-12-07 00:00:00")).toBe("Dec 7");
+  });
+});
 
 describe("the catalogue widgets with Langy prompts", () => {
   const built = Object.entries(CATALOGUE_WIDGET_ACTIONS).flatMap(([id, actions]) => {

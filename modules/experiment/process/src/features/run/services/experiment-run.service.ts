@@ -92,8 +92,8 @@ type ExperimentRunPeers = Readonly<{
   evaluation: EvaluationApi;
   apiKeys: ApiKeyApi;
   storedObjects: StoredObjectApi;
-  /** Reads a settled experiment trace's fold for its run's cost. */
-  traces: Pick<TraceApi, "findSummary">;
+  /** Reads a settled experiment trace's fold for its run's cost, and which traces were erased. */
+  traces: Pick<TraceApi, "findSummary" | "findErasedTraceIds">;
 }>;
 
 type ExperimentRunDeps = Readonly<{
@@ -303,6 +303,7 @@ function buildRunPipeline({
     },
     runFrames: createExperimentRunFramesSubscriber({ stream }),
     runActivity: concurrency,
+    erasedTraces: peers.traces,
     traceMetricsSync: createExperimentTraceMetricsSyncHandler({
       findSummary: (input) => peers.traces.findSummary(input),
       findExperimentId: (input) => repositories.idLookup.findExperimentId(input),

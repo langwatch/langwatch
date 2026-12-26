@@ -229,11 +229,23 @@ const nurturingSignalSchemaDefinition = z.discriminatedUnion("kind", [
     userId: id,
   }),
   z.object({
+    /** Staff accepted a held sign-up: the person is named now, with how long they waited. */
+    kind: z.literal("signup_accepted"),
+    ...signalSource,
+    userId: id,
+  }),
+  z.object({
     kind: z.literal("session_started"),
     ...signalSource,
     userId: id,
     /** False while onboarding is unfinished: nothing is sent, so no ghost person is made. */
     hasOrganization: z.boolean(),
+  }),
+  z.object({
+    /** A member used a session auth renewed: their use of the app, kept as last_active_at. */
+    kind: z.literal("session_renewed"),
+    ...signalSource,
+    userId: id,
   }),
   z.object({
     kind: z.literal("integration_method_chosen"),

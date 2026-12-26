@@ -8,7 +8,10 @@
 import type { ClickHouseClient } from "@clickhouse/client";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { startMigratedClickHouse } from "../../__tests__/migrated-clickhouse.harness.ts";
+import {
+  releaseMigratedCaches,
+  startMigratedClickHouse,
+} from "../../__tests__/migrated-clickhouse.harness.ts";
 import { LangWatchQLAppFunctionStatementsService } from "../../features/provisioning/services/langwatch-ql-app-function-statements.service.ts";
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
@@ -25,12 +28,12 @@ const ATTRIBUTE_KEYS = 20;
 /** Input text per trace: 480 MB over the project, more than twice the cap. */
 const INPUT_BYTES = 4_000;
 /**
- * Small insert blocks, so seeding stays light on the 1 GiB test server other suites share: with
- * the mapValues bloom index of stored_spans an insert peaks at 110-225 MiB at 2,000 rows a
- * block and ~470 MiB at 4,000.
+ * Small inserts, because other suites share the 1 GiB test server. An insert's memory grows with
+ * the block: with the mapValues bloom index of stored_spans it peaks at 110-225 MiB at 2,000 rows
+ * and ~470 MiB at 4,000. The chunk bounds the rows one statement sorts.
  */
-const INSERT_BLOCK_ROWS = "2000";
-const INSERT_CHUNK_ROWS = 50_000;
+const INSERT_BLOCK_ROWS = "1000";
+const INSERT_CHUNK_ROWS = 10_000;
 const START = "2026-08-01 00:00:00";
 const SECONDS_PER_TRACE = 5_184_000 / TRACES;
 const MEMORY_CAP_BYTES = "200000000";
@@ -99,6 +102,8 @@ describe("given online evaluation conditions over a busy project's spans and eva
       max_insert_block_size: INSERT_BLOCK_ROWS,
       min_insert_block_size_rows: INSERT_BLOCK_ROWS,
       max_block_size: INSERT_BLOCK_ROWS,
+      max_threads: 1,
+      max_insert_threads: "1",
     };
     async function insertInChunks({
       total,
@@ -107,12 +112,15 @@ describe("given online evaluation conditions over a busy project's spans and eva
       total: number;
       query: (range: string) => string;
     }) {
+      await releaseMigratedCaches(ch);
       for (let from = 0; from < total; from += INSERT_CHUNK_ROWS) {
         const count = Math.min(INSERT_CHUNK_ROWS, total - from);
         await ch.command({
           query: query(`numbers(${from}, ${count})`),
           clickhouse_settings: insertSettings,
         });
+        // The server's limit counts memory the allocator keeps after an insert has freed it.
+        await releaseMigratedCaches(ch);
       }
     }
     const occurredAt = (n: string) =>

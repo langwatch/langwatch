@@ -41,7 +41,7 @@ Feature: Every project switch is the top bar's searchable picker
 
   @regression
   Scenario: A colleague's personal workspace stays out of the list
-    Given I am an admin who may open a colleague's personal workspace by link
+    Given I am an admin of an organization with overseer access on (ADR-272)
     When I open the project picker on a settings page
     Then my own personal workspace is listed
     And my colleague's personal workspace is not

@@ -10,12 +10,14 @@ import { AutomationTestFire } from "../channels/automation-test-fire.channel.ts"
 import { AutomationDispatchError } from "../features/graph-alert/services/automation-graph-activity.service.ts";
 import { TriggerLabelRemovalService } from "../features/label/services/trigger-label-removal.service.ts";
 import type { AutomationMicrobatchQueue } from "../features/microbatch/services/automation-microbatch-queue.service.ts";
+import type { AutomationQueryRefusals } from "../features/query-refusal/services/automation-query-refusal-late.service.ts";
 import { AutomationEmailCapService } from "../features/runaway/services/email-cap.service.ts";
 import type { AutomationRunawaySignals } from "../features/runaway/services/runaway-containment.service.ts";
 import { AutomationSlackConnectionService } from "../features/slack/services/automation-slack-connection.service.ts";
 import { SlackDestinationService } from "../features/slack/services/slack-destination.service.ts";
 import { AutomationRunawayRepository } from "../repositories/automation-runaway.repository.ts";
 import type { TriggerSecretSeal } from "../repositories/trigger.repository.ts";
+import type { AutomationHolds } from "../services/automation-owner-hold.service.ts";
 import { AutomationLogger } from "../services/automation.service.ts";
 import { TriggerMonitorGateService } from "../services/trigger-monitor-gate.service.ts";
 import type { TriggerQueryFlag } from "../services/trigger-query-flag.service.ts";
@@ -26,6 +28,12 @@ const PLAIN_SECRETS: TriggerSecretSeal = {
   sealSecret: ({ plain }) => plain,
 };
 
+/** A project where nothing waits for an owner, as every shared one is. */
+export const NOTHING_HELD: AutomationHolds = {
+  isHeld: async () => false,
+  findHeld: async () => new Set(),
+};
+
 /** Slack as a project with no connections: every destination is the automation's own. */
 export function createTestSlackDestinations(): SlackDestinationService {
   return SlackDestinationService.create({
@@ -33,6 +41,12 @@ export function createTestSlackDestinations(): SlackDestinationService {
     triggers: PLAIN_SECRETS,
   });
 }
+
+/** Refusals that pause nothing, for a run no privacy setting refuses. */
+export const NO_QUERY_REFUSALS: AutomationQueryRefusals = {
+  record: async () => "waiting",
+  clear: async () => {},
+};
 
 /** Saves that name no connection and claims that land nowhere. */
 export function createTestSlackConnections(): AutomationSlackConnectionService {

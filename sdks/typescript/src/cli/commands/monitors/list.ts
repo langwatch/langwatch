@@ -11,6 +11,18 @@ import { formatTable } from "../../utils/formatting.ts";
 import type { CommandResult } from "../../utils/output.ts";
 import { createSpinner } from "../../utils/spinner.ts";
 import { failSpinner } from "../../utils/spinnerError.ts";
+import { levelLabel } from "./monitorLines";
+
+interface MonitorListRow {
+  id: string;
+  name: string;
+  checkType: string;
+  enabled: boolean;
+  executionMode: string;
+  sample: number;
+  level?: string;
+}
+
 /**
  * Returns the listing rather than printing it: the output port renders it in
  * whatever format the caller asked for (utils/output.ts). The `table` closure
@@ -24,14 +36,7 @@ export const listMonitorsCommand = async (): Promise<CommandResult | void> => {
 
   const spinner = createSpinner("Fetching monitors...").start();
 
-  let monitors: {
-    id: string;
-    name: string;
-    checkType: string;
-    enabled: boolean;
-    executionMode: string;
-    sample: number;
-  }[];
+  let monitors: MonitorListRow[];
   try {
     const response = await langwatchFetch(`${endpoint}/api/v1/monitors`, {
       headers: buildRequestHeaders({ apiKey }),
@@ -42,14 +47,7 @@ export const listMonitorsCommand = async (): Promise<CommandResult | void> => {
       process.exit(1);
     }
 
-    monitors = (await response.json()) as {
-      id: string;
-      name: string;
-      checkType: string;
-      enabled: boolean;
-      executionMode: string;
-      sample: number;
-    }[];
+    monitors = (await response.json()) as MonitorListRow[];
 
     spinner.succeed(`Found ${monitors.length} monitor${monitors.length !== 1 ? "s" : ""}`);
   } catch (error) {
@@ -67,7 +65,7 @@ export const listMonitorsCommand = async (): Promise<CommandResult | void> => {
         console.log(chalk.gray("No monitors found."));
         console.log(chalk.gray("Create one with:"));
         console.log(
-          chalk.cyan('  langwatch monitor create "Toxicity Check" --check-type ragas/toxicity'),
+          chalk.cyan('  langwatch monitor create "Answers the question" --evaluator-id <id>'),
         );
         return;
       }
@@ -78,6 +76,7 @@ export const listMonitorsCommand = async (): Promise<CommandResult | void> => {
         Name: m.name,
         ID: m.id,
         Type: m.checkType,
+        Level: levelLabel(m.level ?? "trace"),
         Mode: m.executionMode,
         Status: m.enabled ? chalk.green("enabled") : chalk.gray("disabled"),
         Sample: `${Math.round(m.sample * 100)}%`,
@@ -85,7 +84,7 @@ export const listMonitorsCommand = async (): Promise<CommandResult | void> => {
 
       formatTable({
         data: tableData,
-        headers: ["Name", "ID", "Type", "Mode", "Status", "Sample"],
+        headers: ["Name", "ID", "Type", "Level", "Mode", "Status", "Sample"],
         colorMap: {
           Name: chalk.cyan,
           ID: chalk.green,

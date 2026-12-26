@@ -302,6 +302,65 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
     expect(priced).toEqual([]);
   });
 
+  /** @scenario "A model answer that could not be used still counts towards the cap" */
+  it("counts what an unusable answer cost LangWatch, and nothing where the call is priced", async () => {
+    const { text, planted } = plantedText([
+      filler(1_000),
+      { pii: "Maria van der Berg", entity: "PERSON" },
+      filler(9_000),
+    ]);
+    const turns = Array<FakeTurn>(8).fill("lie");
+    const financed = setup({ planted, turns, freeListed: true });
+    const paying = setup({ planted, turns });
+    financed.presidio.answerWith(presidioAnswer(1));
+    paying.presidio.answerWith(presidioAnswer(1));
+
+    expect(await financed.clear([text])).toEqual([PRESIDIO_MASK]);
+    expect(await paying.clear([text])).toEqual([PRESIDIO_MASK]);
+
+    expect(financed.freeCosts).toEqual([expect.any(Number)]);
+    expect(financed.freeCosts[0]).toBeGreaterThan(0);
+    expect(financed.priced).toEqual([]);
+    expect(paying.freeCosts).toEqual([]);
+  });
+
+  /** @scenario "A model answer that could not be used still counts towards the cap" */
+  it("counts the calls that were answered before another call of the text failed", async () => {
+    const turns: FakeTurn[] = ["answer", ...Array<FakeTurn>(12).fill("fail")];
+    const slots = new ConcurrencyLimiter({ maxConcurrent: 1, maxQueued: 100 });
+    const financed = setup({ turns, slots, freeListed: true });
+    const slotsOfPaying = new ConcurrencyLimiter({ maxConcurrent: 1, maxQueued: 100 });
+    const paying = setup({ turns, slots: slotsOfPaying });
+    financed.presidio.answerWith(presidioAnswer(1));
+    paying.presidio.answerWith(presidioAnswer(1));
+
+    expect(await financed.clear([filler(20_000)])).toEqual([PRESIDIO_MASK]);
+    expect(await paying.clear([filler(20_000)])).toEqual([PRESIDIO_MASK]);
+
+    expect(financed.freeCosts).toEqual([expect.any(Number)]);
+    expect(financed.freeCosts[0]).toBeGreaterThan(0);
+    expect(financed.priced).toEqual([]);
+    expect(paying.freeCosts).toEqual([]);
+  });
+
+  /** @scenario "A model call answered after its text failed still counts towards the cap" */
+  it("counts a call that is answered once its text went to Presidio, unless it is priced", async () => {
+    const turns: FakeTurn[] = ["hold", ...Array<FakeTurn>(12).fill("fail")];
+    const financed = setup({ turns: [...turns], freeListed: true });
+    const paying = setup({ turns: [...turns] });
+    for (const each of [financed, paying]) {
+      each.presidio.answerWith(presidioAnswer(1));
+      expect(await each.clear([filler(20_000)])).toEqual([PRESIDIO_MASK]);
+      expect(each.freeCosts).toEqual([]);
+      each.splitModel.held[0]?.release();
+    }
+
+    await vi.waitFor(() => expect(financed.freeCosts).toEqual([expect.any(Number)]));
+    expect(financed.freeCosts[0]).toBeGreaterThan(0);
+    expect(financed.priced).toEqual([]);
+    expect(paying.freeCosts).toEqual([]);
+  });
+
   /** @scenario "A whole text in a split call keeps the model's own masked text" */
   it("gives a whole JSON text and a whole spared text exactly a single call's masking", async () => {
     const json = '{"note":"line\\nMaria van der Berg","n":NaN}';

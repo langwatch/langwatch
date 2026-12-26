@@ -56,7 +56,7 @@ function isRouterPricing(pricing: LLMModelPricing | undefined): boolean {
   return (pricing?.inputCostPerToken ?? 0) < 0 && (pricing?.outputCostPerToken ?? 0) < 0;
 }
 
-/** Catalog entries that would price every request at zero. */
+/** Catalog entries that would price an ordinary request at zero. */
 export function findUnpricedModels(models: Record<string, LLMModelEntry>): string[] {
   return Object.keys(models)
     .filter((id) => {
@@ -87,6 +87,13 @@ type UnitMismatch = {
   source: string;
 };
 
+/** A model whose source now bills another unit. The catalog keeps `previous`, not `upstream`. */
+export type UnitChange = {
+  modelId: string;
+  previous: LLMModelPricing;
+  upstream: LLMModelPricing;
+};
+
 type PriceDisagreement = {
   modelId: string;
   origin: "overlay" | "generated";
@@ -101,6 +108,8 @@ type PriceDisagreement = {
 export type AuditReport = {
   unpriced: string[];
   unitMismatch: UnitMismatch[];
+  /** Always blocking, also when no second source has a rate to compare with. */
+  unitChanges: UnitChange[];
   /** Entries priced in two or more units. Always blocking: no baseline accepts them. */
   multiUnit: { modelId: string; units: string[] }[];
   /** Hand-written overlay rates that disagree with upstream. */
@@ -208,12 +217,15 @@ export function auditCatalog({
   generated,
   upstream,
   unrepresentable = [],
+  unitChanges = [],
 }: {
   overlay: Record<string, LLMModelEntry>;
   generated: Record<string, LLMModelEntry>;
   /** Catalog-shaped upstream pricing by model id, per source name. */
   upstream: Record<string, Record<string, LLMModelPricing>>;
   unrepresentable?: { id: string; fields: string[] }[];
+  /** Unit changes the settled `generated` catalog did not take. */
+  unitChanges?: UnitChange[];
 }): AuditReport {
   const unitMismatch: UnitMismatch[] = [];
   const drift: PriceDisagreement[] = [];
@@ -249,6 +261,7 @@ export function auditCatalog({
   return {
     unpriced: findUnpricedModels({ ...overlay, ...generated }),
     unitMismatch,
+    unitChanges,
     multiUnit: findMultiUnitModels({ ...generated, ...overlay }),
     drift,
     crossSource,
@@ -258,7 +271,7 @@ export function auditCatalog({
 }
 
 export type AuditBaseline = {
-  /** Model ids allowed to carry no price, each with the reason. */
+  /** Model ids known to carry no price, left out of the report, each with the reason. */
   unpriced?: Record<string, string>;
   /** `modelId::field` keys allowed to disagree, each with the reason. */
   disagreements?: Record<string, string>;
@@ -267,33 +280,31 @@ export type AuditBaseline = {
 };
 
 /**
- * The report without the cross-source rows the baseline already accepts. Once the vendor's
- * own page has confirmed the catalog side, repeating the row every week buries the unchecked
- * ones. The reason stays in the baseline file.
+ * The report without the price rows the baseline already accepts. Once a person has looked at
+ * a row, repeating it every week buries the unchecked ones. The reason stays in the baseline.
  */
-export function withoutAcceptedCrossSource(
-  report: AuditReport,
-  baseline: AuditBaseline,
-): AuditReport {
+export function withoutAcceptedFindings(report: AuditReport, baseline: AuditBaseline): AuditReport {
+  const isUnchecked = (d: PriceDisagreement) =>
+    !baseline.disagreements?.[`${d.modelId}::${d.field}`];
   return {
     ...report,
-    crossSource: report.crossSource.filter(
-      (d) => !baseline.disagreements?.[`${d.modelId}::${d.field}`],
-    ),
+    unpriced: report.unpriced.filter((id) => !baseline.unpriced?.[id]),
+    drift: report.drift.filter(isUnchecked),
+    crossSource: report.crossSource.filter(isUnchecked),
   };
 }
 
 /**
- * Findings the baseline does not already account for. Cross-source
- * disagreements are reported but never blocking — a judgement call between
- * two third parties, not a defect with an obvious owner.
+ * Findings that stop the weekly update: a price in the wrong or a changed unit, or in two units,
+ * is off by a large factor on every call. Missing prices, overlay drift and cross-source
+ * disagreements are reported only, so they never keep the other price updates from landing.
  */
 export function blockingFindings(report: AuditReport, baseline: AuditBaseline): string[] {
-  const blocking: string[] = [];
+  const blocking = report.unitChanges.map(
+    ({ modelId, previous, upstream }) =>
+      `unit change: ${modelId} keeps its price per ${pricedUnits(previous).join("+")}, the source now bills per ${pricedUnits(upstream).join("+")}`,
+  );
 
-  for (const id of report.unpriced) {
-    if (!baseline.unpriced?.[id]) blocking.push(`no price: ${id}`);
-  }
   for (const m of report.unitMismatch) {
     if (!baseline.unitMismatch?.[m.modelId]) {
       blocking.push(
@@ -305,12 +316,6 @@ export function blockingFindings(report: AuditReport, baseline: AuditBaseline): 
     blocking.push(
       `two units: ${m.modelId} prices ${m.units.join("+")}, a request would be charged twice`,
     );
-  }
-  for (const d of report.drift) {
-    const key = `${d.modelId}::${d.field}`;
-    if (!baseline.disagreements?.[key]) {
-      blocking.push(`overlay drift: ${key} is ${d.catalog}, ${d.source} says ${d.upstream}`);
-    }
   }
 
   return blocking;
@@ -336,15 +341,13 @@ export function renderAuditMarkdown(report: AuditReport, blocking: string[]): st
   const nothing =
     report.unpriced.length === 0 &&
     report.unitMismatch.length === 0 &&
+    report.unitChanges.length === 0 &&
     report.multiUnit.length === 0 &&
     report.drift.length === 0 &&
     report.crossSource.length === 0 &&
     report.unrepresentable.length === 0;
   if (nothing) {
-    out.push(
-      "",
-      "No findings. Every model has a price, in the unit the vendor bills, and both price sources agree.",
-    );
+    out.push("", "No new findings.");
     return out.join("\n");
   }
 
@@ -362,7 +365,7 @@ export function renderAuditMarkdown(report: AuditReport, blocking: string[]): st
       "",
       `### No price (${report.unpriced.length})`,
       "",
-      "These bill every request at zero dollars and the spend row still settles.",
+      "These bill ordinary tokens at zero dollars and the spend row still settles.",
       "",
       ...report.unpriced.map((id) => `- \`${id}\``),
     );

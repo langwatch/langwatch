@@ -54,6 +54,36 @@ describe("TraceViewerProtectionService.resolveAsAdmins", () => {
     });
   });
 
+  describe("given tool calls dropped by a rule newer than the trace", () => {
+    /** @scenario "The placeholder of a dropped category names no audience" */
+    it("reads a tool call stored before the rule as visible to no one", async () => {
+      const protections = await resolveAsAdmins({
+        ...PLATFORM_DEFAULT_DATA_PRIVACY,
+        categories: {
+          ...PLATFORM_DEFAULT_DATA_PRIVACY.categories,
+          tools: { disposition: "drop", audience: { ...EMPTY_AUDIENCE } },
+        },
+      });
+      const span = {
+        span_id: "s-1",
+        trace_id: "4bf92f3577b34da6a3ce929d0e0e4736",
+        parent_id: null,
+        type: "tool",
+        timestamps: { started_at: Date.now(), finished_at: Date.now() },
+        input: { type: "text", value: "account 4471" },
+      } as Span;
+
+      const read = applySpanProtections({ span, protections, redactions: new Set() });
+
+      expect(protections.contentCategories?.tools).toEqual({
+        canSee: false,
+        restrictVisibleTo: "no one",
+      });
+      expect(protections.contentCategories?.input.restrictVisibleTo).toBeNull();
+      expect(read.input).toEqual({ type: "text", value: "[REDACTED] (visible to no one)" });
+    });
+  });
+
   describe("given content restricted to the Members role or a group only", () => {
     it("keeps it hidden, as it is from an Admin", async () => {
       const protections = await resolveAsAdmins({
@@ -113,7 +143,11 @@ describe("TraceViewerProtectionService.resolveAsAdmins", () => {
         },
       } as Span;
 
-      const read = applySpanProtections(span, judgeView, new Set());
+      const read = applySpanProtections({
+        span,
+        protections: judgeView,
+        redactions: new Set(),
+      });
 
       expect(read.input).toEqual({ type: "text", value: "[REDACTED]" });
       expect(read.output).toEqual({ type: "text", value: "[REDACTED]" });

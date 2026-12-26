@@ -1,6 +1,186 @@
 import { describe, expect, it } from "vitest";
 
-import { testRowLinesOf } from "../online-evaluation-test-row.ts";
+import { DEFAULT_JUDGE } from "../online-evaluation-judge.ts";
+import { judgedOnOf } from "../online-evaluation-judged-on.ts";
+import {
+  filterTextsOf,
+  langyFeedbackQuestionOf,
+  readableVariableOf,
+  skipWordsOf,
+  testRowLinesOf,
+  testRowReadingOf,
+} from "../online-evaluation-test-row.ts";
+
+describe("skipWordsOf", () => {
+  /** @scenario "A skip reason reads in plain words" */
+  it("reads a known reason at the end of the details in plain words", () => {
+    expect(skipWordsOf("Skipped: nothing_to_judge")).toBe(
+      "The judge had nothing to read: the variables it reads were empty.",
+    );
+  });
+
+  /** @scenario "A skip reason reads in plain words" */
+  it("reads details naming no known reason as they are, and none as a fallback", () => {
+    expect(skipWordsOf("The trace was deleted.")).toBe("The trace was deleted.");
+    expect(skipWordsOf("some_unknown_reason")).toBe("some_unknown_reason");
+    expect(skipWordsOf(null)).toBe("The judge returned no verdict for this trace.");
+  });
+});
+
+describe("testRowReadingOf", () => {
+  const conversation = [
+    "# Conversation `c-1`",
+    "- **Turns:** 2",
+    "## System",
+    "You help with a refund or an order.",
+    "## Turn 1 · 2026-12-01T10:00:00Z · gpt · 1.2s",
+    "**User:** Where is my order 4471? I need it before Friday, it is a present for my sister and I would like a refund if it is late.",
+    "**Assistant:** It ships tomorrow.",
+    "## Turn 2 · 2026-12-01T10:05:00Z · gpt · 1.0s",
+    "**User:** Thanks, that works.",
+    "**Assistant:** Enjoy.",
+  ].join("\n");
+  const ofConversation = (statement: string, more: Record<string, unknown> = {}) =>
+    testRowReadingOf({
+      conversationId: "c-1",
+      variables: { ConversationId: "c-1", conversation, ...more },
+      filterTexts: filterTextsOf(statement),
+    });
+
+  /** @scenario "A conversation row shows the message the query matched" */
+  it("shows the message a filter's text is in, from a little before it", () => {
+    const { match, note } = ofConversation(
+      "SELECT TraceId FROM conversations WHERE Input ILIKE '%REFUND%' AND TraceCount > 1",
+    );
+    expect(note).toBe("2 turns");
+    expect(match?.label).toBe("User");
+    expect(match?.text).toMatch(/^….*refund if it is late\.$/);
+    expect(match?.text).not.toContain("Where is my order");
+  });
+
+  /** @scenario "A conversation row shows the message the query matched" */
+  it("reads a filter's quote the way the query stores it", () => {
+    const quoting = ["# Conversation `c-1`", "## Turn 1", "**User:** I can't log in."].join("\n");
+    for (const written of ["can\\'t log", "can''t log"]) {
+      const { match } = testRowReadingOf({
+        conversationId: "c-1",
+        variables: { conversation: quoting },
+        filterTexts: filterTextsOf(`SELECT TraceId WHERE Input ILIKE '%${written}%'`),
+      });
+      expect(match?.text).toContain("I can't log in.");
+    }
+  });
+
+  /** @scenario "A conversation row shows the message the query matched" */
+  it("never matches the system prompt", () => {
+    const { match } = ofConversation("SELECT TraceId FROM conversations WHERE Input = 'You help'");
+    expect(match).toBeUndefined();
+  });
+
+  /** @scenario "A conversation row shows the message the query matched" */
+  it("shows a text the judge reads beside the conversation under its name", () => {
+    expect(ofConversation("SELECT 1", { order: "4471 shipped" }).match).toEqual({
+      label: "order",
+      text: "4471 shipped",
+    });
+  });
+
+  /** @scenario "A conversation row shows the message the query matched" */
+  it("shows the last user message as the input when nothing specific matched", () => {
+    expect(ofConversation("SELECT TraceId FROM conversations")).toEqual({
+      note: "2 turns",
+      input: "Thanks, that works.",
+    });
+  });
+
+  /** @scenario "A conversation row shows the message the query matched" */
+  it("adds nothing to a trace row", () => {
+    expect(
+      testRowReadingOf({ variables: { input: "hi", order: "4471" }, filterTexts: ["hi"] }),
+    ).toEqual({});
+  });
+});
+
+describe("readableVariableOf", () => {
+  /** @scenario "An opened Test it row reads its variables for a person" */
+  it("reads a transcript as its messages with their roles", () => {
+    const transcript = [
+      "# Conversation `c-1`",
+      "- **Turns:** 2",
+      "## System",
+      "You help with orders.",
+      "## Turn 1 · 2026-12-01T10:00:00Z · gpt · 1.2s",
+      "**User:**",
+      "",
+      "Where is my order 4471?",
+      "**Assistant:**",
+      "",
+      "It ships tomorrow.",
+      "---",
+    ].join("\n");
+    expect(readableVariableOf(transcript)).toEqual({
+      kind: "turns",
+      turns: [
+        { role: "system", text: "You help with orders." },
+        { role: "user", text: "Where is my order 4471?" },
+        { role: "assistant", text: "It ships tomorrow." },
+      ],
+    });
+  });
+
+  /** @scenario "An opened Test it row reads its variables for a person" */
+  it("reads JSON as a tree and plain text as it is", () => {
+    expect(readableVariableOf({ order_id: 4471 })).toEqual({
+      kind: "json",
+      data: { order_id: 4471 },
+    });
+    expect(readableVariableOf('{"status":"shipped"}')).toEqual({
+      kind: "json",
+      data: { status: "shipped" },
+    });
+    expect(readableVariableOf("Returns take 5 days")).toEqual({
+      kind: "text",
+      text: "Returns take 5 days",
+    });
+    expect(readableVariableOf("  ")).toEqual({ kind: "text", text: "empty" });
+    expect(readableVariableOf(3)).toEqual({ kind: "text", text: "3" });
+  });
+});
+
+describe("langyFeedbackQuestionOf", () => {
+  /** @scenario "A verdict the member disagrees with goes to Langy with a note" */
+  it("names the prompt, each disagreed verdict and the member's note", () => {
+    const question = langyFeedbackQuestionOf({
+      judgedOn: judgedOnOf({
+        judge: { ...DEFAULT_JUDGE, engine: "llm_judge", prompt: "Is {{output}} polite?" },
+        statement: "SELECT TraceId FROM traces",
+      }),
+      disagreements: [{ traceId: "trace_2", verdict: "fail" }],
+      note: " It was polite. ",
+    });
+    expect(question).toContain("Is {{output}} polite?");
+    expect(question).toContain("- trace trace_2: the judge said fail");
+    expect(question).toContain("What I expected: It was polite.");
+  });
+
+  /** @scenario "Langy is asked about what the judge runs on" */
+  it.each([
+    { engine: "code" as const, text: DEFAULT_JUDGE.code, change: "the code" },
+    { engine: "query" as const, text: "SELECT TraceId FROM traces", change: "the query" },
+    { engine: "topics" as const, text: "SELECT TraceId FROM traces", change: "the query" },
+    { engine: "pii" as const, text: "Email addresses", change: "what PII detection looks for" },
+  ])("names what $engine runs on, and never the unused prompt", ({ engine, text, change }) => {
+    const judge = { ...DEFAULT_JUDGE, engine };
+    const question = langyFeedbackQuestionOf({
+      judgedOn: judgedOnOf({ judge, statement: "SELECT TraceId FROM traces" }),
+      disagreements: [{ traceId: "trace_2", verdict: "fail" }],
+      note: "",
+    });
+    expect(question).toContain(text);
+    expect(question).toContain(`suggest how to change ${change} `);
+    expect(question).not.toContain(DEFAULT_JUDGE.prompt);
+  });
+});
 
 const TRACE_ID = "d4e5f60718293a4b5c6d7e8f7f3a91c2";
 
@@ -64,7 +244,7 @@ describe("testRowLinesOf", () => {
     const transcript =
       "# Conversation `qa-run4`\n\n- **Turns:** 3\n- **Started:** 2026-12-18\n\n## Turn 1";
 
-    /** @scenario "A Test it row at conversation level is named by its conversation and turns" */
+    /** @scenario "A Test it row at conversation level reads its turns and last user message" */
     it("names the conversation and its turns, not the transcript's markdown", () => {
       expect(
         testRowLinesOf({
@@ -75,7 +255,7 @@ describe("testRowLinesOf", () => {
       ).toEqual({ title: "Conversation qa-run4 · 3 turns", subtitle: "trace 7f3a91c2" });
     });
 
-    /** @scenario "A Test it row at conversation level is named by its conversation and turns" */
+    /** @scenario "A Test it row at conversation level reads its turns and last user message" */
     it("leaves the turns out when no transcript states them, and keeps other values", () => {
       expect(
         testRowLinesOf({

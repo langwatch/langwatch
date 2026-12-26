@@ -1,6 +1,11 @@
 import type { RunEvaluatorInput } from "@langwatch/evaluation-contract";
-import type { EvaluatorEngine, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import type {
+  CodeEvaluatorConfig,
+  EvaluatorEngine,
+  SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 
+import type { JudgeTraceMedia } from "../../../rules/evaluation-judge-media-scan.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import type { EvaluationExecutionService } from "./evaluation-execution.service.ts";
 
@@ -35,10 +40,14 @@ export class EvaluationVerdictRunService {
   async runDraft(
     input: Omit<RunEvaluatorInput, "verdictEngine" | "guardrailDirection"> & {
       engine: EvaluatorEngine | null;
+      /** The code as the member edited it, run in place of a saved version's. */
+      unsavedCode?: CodeEvaluatorConfig | undefined;
       /** The content the trace lost at ingestion, which a check must not read as clean. */
       droppedCategories?: string[] | undefined;
       /** The trace's own system instructions, which the LLM judge reads as context. */
       systemInstructions?: string | undefined;
+      /** The files of the trace's input and output, which its captured text leaves out. */
+      traceMedia?: JudgeTraceMedia | undefined;
     },
   ): Promise<SingleEvaluationResult> {
     const { engine, ...run } = input;

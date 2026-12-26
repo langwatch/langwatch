@@ -4,6 +4,7 @@ import { nowInstant } from "@langwatch/time";
 
 import type { IdentityEventing } from "../../../eventing/identity-command-senders.store.ts";
 import type { SsoArrivalJoinFacts } from "../rules/sso-arrival-contract.rules.ts";
+import { settlesInTime } from "./sso-arrival-wait.service.ts";
 
 /**
  * Records a join single sign-on made as identity's `sso_joined` fact on the person's own
@@ -58,23 +59,13 @@ export async function recordJoinFactInTime({
   userId: string;
   organizationId: string;
 }): Promise<void> {
-  const recorded = joins
-    .recordJoined({ userId, organizationId })
-    .then(() => true)
-    .catch((error: unknown) => {
-      logger.error(
-        { error, userId, organizationId },
-        "a single sign-on join landed but its fact was not recorded (the sign-in still succeeded)",
-      );
-      return true;
-    });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const waited = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), JOIN_FACT_WAIT_MS);
+  const recorded = joins.recordJoined({ userId, organizationId }).catch((error: unknown) => {
+    logger.error(
+      { error, userId, organizationId },
+      "a single sign-on join landed but its fact was not recorded (the sign-in still succeeded)",
+    );
   });
-  const inTime = await Promise.race([recorded, waited]);
-  clearTimeout(timer);
-  if (!inTime) {
+  if (!(await settlesInTime({ work: recorded, waitMs: JOIN_FACT_WAIT_MS }))) {
     logger.error(
       { userId, organizationId },
       "a single sign-on join fact did not answer in time; the sign-in went on without it",

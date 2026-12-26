@@ -25,6 +25,7 @@ const refused: WidgetQueryRecords = {
 
 describe("given a query the server refused with project_not_found", () => {
   /** @scenario "AC208 Project: a widget naming a project the viewer cannot read draws the no-access state, on that card only" */
+  /** @scenario "PP20 A shared board says nothing of a closed project a widget names" */
   it("draws the no-access face, in words that never name the project", () => {
     const face = widgetFace(refused);
 

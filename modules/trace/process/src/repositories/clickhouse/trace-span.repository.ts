@@ -12,6 +12,7 @@ import {
   evaluationTraceSpanSchema,
   type EvaluationTraceEvent,
   type EvaluationTraceSpan,
+  LATE_TRACE_LIMIT_MS,
   type SpanTreeCursor,
   type TraceMatchSpans,
   type TraceQuerySpanRow,
@@ -167,9 +168,19 @@ const occurredAtRowSchema = z.looseObject({ occurredAtMs: numeric.nullable() });
 
 const occurredAtRowsSchema = z.array(occurredAtRowSchema);
 
-/** An evaluation read's bound: its time first, else the stored_spans index once ready. */
+/** The latest a judged trace may start before it arrives, and a day for clocks and later spans. */
+const EVALUATION_READ_WINDOW_MS = LATE_TRACE_LIMIT_MS + 24 * 60 * 60 * 1000;
+
+/**
+ * An evaluation read's bound: its time first, else the stored_spans index once ready. Its time
+ * is the trace's arrival, so the window reaches back past the start of a trace that arrived late.
+ */
 function evaluationBound(input: { occurredAtMs?: number | undefined }): IdBoundOptions {
-  return { occurredAtHint: input.occurredAtMs ?? null, fallback: "unbounded" };
+  return {
+    occurredAtHint: input.occurredAtMs ?? null,
+    windowMs: EVALUATION_READ_WINDOW_MS,
+    fallback: "unbounded",
+  };
 }
 
 /** Concrete, tenant-scoped span-tree persistence for ClickHouse. */

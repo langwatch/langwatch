@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import {
   platformPeers,
   platformPeerState,
+  type PlatformPeerState,
 } from "../../app/__tests__/support/staff-access-platform-peers.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../staff-access-platform-function-reads.service.ts";
 import { inFlightCounter } from "./support/in-flight.ts";
@@ -27,17 +28,24 @@ const AT = Temporal.Instant.from("2026-11-02T10:00:00Z");
 
 function readsOver({
   parkedTenants = 3,
+  upgradeTenants = [],
+  ops = {},
   evaluations,
 }: {
   parkedTenants?: number;
+  upgradeTenants?: PlatformPeerState["upgradeTenants"];
+  ops?: Partial<ReturnType<typeof platformPeers.ops>>;
   evaluations?: Pick<EvaluationApi, "countEvaluatorUsageByType">;
 }) {
   const state = platformPeerState();
   state.parkedTenants = parkedTenants;
+  state.upgradeTenants = upgradeTenants;
   return StaffAccessPlatformFunctionReadsService.create({
-    ops: platformPeers.ops(state),
+    ops: { ...platformPeers.ops(state), ...ops },
     langy: platformPeers.mirror(state),
-    projects: createApiFixture({}),
+    projects: createApiFixture<Pick<ProjectApi, "listIdsByOrganization" | "listNamesByIds">>(
+      platformPeers.projectNames(state),
+    ),
     dataRetention: platformPeers.dataRetention(),
     traces: createApiFixture({}),
     evaluations: {
@@ -53,6 +61,7 @@ function readsOver({
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
+    modelShutdowns: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
 }
@@ -105,6 +114,7 @@ function retentionStore({ count }: { count: number }) {
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
+    modelShutdowns: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
   return {
@@ -227,6 +237,7 @@ function typeStore({
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
+    modelShutdowns: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
   return { reads, read };
@@ -283,6 +294,173 @@ describe("the platform ops function reads", () => {
 
       expect(answered.items[0]?.failedTenants).toBe(10_000);
       expect(answered.items[0]?.tenantScanComplete).toBe(false);
+    });
+  });
+
+  describe("when a step parked more tenants than one call names or scans", () => {
+    /** @scenario "upgrade.steps caps the tenants it names and says when a scan stopped" */
+    it("names 20 among all steps and 200 of one, and says what it left out", async () => {
+      const call = async (
+        parkedTenants: number,
+        input: { stepId?: string; tenantCursor?: string },
+      ) => {
+        const reads = readsOver({ parkedTenants });
+        const answered = await reads["upgrade.steps"]({ input, organizationId: "", at: AT });
+        return answered.items.find((item) => item.stepId === "dataset:move-records")?.tenants;
+      };
+
+      const amongAll = await call(300, {});
+      const alone = await call(300, { stepId: "dataset:move-records" });
+      const tooMany = await call(10_001, {});
+
+      expect(amongAll).toMatchObject({ parked: 300, truncated: true, scanComplete: true });
+      expect(amongAll?.items).toHaveLength(20);
+      expect(alone?.items).toHaveLength(200);
+      const rest = await call(300, {
+        stepId: "dataset:move-records",
+        tenantCursor: alone?.nextCursor ?? "",
+      });
+      expect(rest).toMatchObject({ total: 300, truncated: false, nextCursor: null });
+      const named = [...(alone?.items ?? []), ...(rest?.items ?? [])];
+      expect(new Set(named.map((tenant) => tenant.tenantId)).size).toBe(300);
+      expect(tooMany).toMatchObject({ parked: 10_000, scanComplete: false });
+    });
+  });
+
+  /** @scenario "upgrade.steps keeps no stored report while it pages" */
+  it("reads each tenant's report while its page is in hand, and never after", async () => {
+    let lastPage: { revoke: () => void } | undefined;
+    const reads = readsOver({
+      parkedTenants: 0,
+      ops: {
+        listUpgradeTenants: async ({ state, cursor }) => {
+          if (state !== "parked") return { items: [], cursor: null };
+          lastPage?.revoke();
+          const report = Proxy.revocable({ message: "Connection refused", rowsSeen: 3 }, {});
+          lastPage = report;
+          return {
+            items: [
+              {
+                migrationName: "identity:link-accounts",
+                tenantId: cursor ? "project_b" : "project_a",
+                status: "parked",
+                report: report.proxy,
+                updatedAt: new Date("2026-11-02T09:20:00Z"),
+              },
+            ],
+            cursor: cursor ? null : "next",
+          };
+        },
+        listUpgradeSteps: async () => ({ items: [], cursor: null }),
+      },
+    });
+
+    const answered = await reads["upgrade.steps"]({ input: {}, organizationId: "", at: AT });
+
+    expect(
+      answered.items[0]?.tenants.items.map(({ tenantId, counts, error }) => [
+        tenantId,
+        counts,
+        error?.message,
+      ]),
+    ).toEqual([
+      ["project_a", { rowsSeen: 3 }, "Connection refused"],
+      ["project_b", { rowsSeen: 3 }, "Connection refused"],
+    ]);
+  });
+
+  describe("when the upgrade moves on between the reads of one call", () => {
+    const parkedRow = {
+      migrationName: "identity:link-accounts",
+      tenantId: "project_moving",
+      updatedAt: new Date("2026-11-02T09:20:00Z"),
+      report: null,
+    };
+    const answerOver = async ({
+      ops,
+      stepId,
+    }: {
+      ops: Partial<ReturnType<typeof platformPeers.ops>>;
+      stepId?: string;
+    }) => {
+      const reads = readsOver({ parkedTenants: 0, ops });
+      return reads["upgrade.steps"]({
+        input: stepId === undefined ? {} : { stepId },
+        organizationId: "",
+        at: AT,
+      });
+    };
+
+    /** @scenario "upgrade.steps counts a tenant once and loses no step while the upgrade runs" */
+    it("counts a tenant read as parked and then held once, in its newest state", async () => {
+      const answered = await answerOver({
+        ops: {
+          listUpgradeTenants: async ({ state }) => ({
+            items: [
+              state === "parked"
+                ? { ...parkedRow, status: "parked" }
+                : {
+                    ...parkedRow,
+                    status: "migrated",
+                    heldReason: "proof",
+                    updatedAt: new Date("2026-11-02T09:21:00Z"),
+                  },
+            ],
+            cursor: null,
+          }),
+        },
+      });
+
+      const step = answered.items.find((item) => item.stepId === parkedRow.migrationName);
+      expect(step?.state).toBe("held");
+      expect(step?.tenants).toMatchObject({ held: 1, parked: 0 });
+      expect(step?.tenants.items).toHaveLength(1);
+    });
+
+    /** @scenario "upgrade.steps counts a tenant once and loses no step while the upgrade runs" */
+    it("answers the state its complete scan read, not an older count", async () => {
+      const reads = readsOver({
+        parkedTenants: 0,
+        upgradeTenants: [{ ...parkedRow, status: "migrated", heldReason: "proof" }],
+        ops: { listSystemMigrations: async () => Promise.reject(new Error("not asked")) },
+      });
+
+      const answered = await reads["upgrade.steps"]({
+        input: { state: "held" },
+        organizationId: "",
+        at: AT,
+      });
+
+      expect(answered.items.map((item) => item.stepId)).toEqual([parkedRow.migrationName]);
+    });
+
+    /** @scenario "upgrade.steps counts a tenant once and loses no step while the upgrade runs" */
+    it("answers a step the ledger recorded after the list was read", async () => {
+      const answered = await answerOver({
+        stepId: "trace:backfill-costs",
+        ops: { listUpgradeSteps: async () => ({ items: [], cursor: null }) },
+      });
+
+      expect(answered.items.map(({ stepId, state }) => [stepId, state])).toEqual([
+        ["trace:backfill-costs", "failed"],
+      ]);
+    });
+
+    /** @scenario "upgrade.steps counts a tenant once and loses no step while the upgrade runs" */
+    it("answers a step whose parked tenants lie past the scan", async () => {
+      const reads = readsOver({
+        parkedTenants: 10_001,
+        upgradeTenants: [{ ...parkedRow, status: "parked" }],
+      });
+
+      const answered = await reads["upgrade.steps"]({
+        input: { state: "parked" },
+        organizationId: "",
+        at: AT,
+      });
+
+      const step = answered.items.find((item) => item.stepId === parkedRow.migrationName);
+      expect(step?.tenants).toMatchObject({ parked: 0, scanComplete: false });
     });
   });
 

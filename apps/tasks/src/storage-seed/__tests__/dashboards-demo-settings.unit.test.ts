@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { resolveTasksConfig } from "../../config.ts";
 import { runTasks } from "../../main.ts";
+import type { LeasedRun } from "../../migration-lock.ts";
 import { dashboardsDemoSettings } from "../dashboards-demo-settings.ts";
 
 const DEV = { nodeEnvironment: "development", isSaaS: false } as const;
@@ -33,7 +34,7 @@ function taskInput({
         // Nothing is scripted, so any read or write of the database throws by name.
         client: prismaDouble(),
         sql: undefined as never,
-        hold: (run: () => Promise<void>) => run(),
+        hold: (run: LeasedRun) => run({ signal: new AbortController().signal }),
         close: async () => void 0,
       },
       redis: null,

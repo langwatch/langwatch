@@ -136,6 +136,7 @@ function createRealModelProviderApp(
       organizations: createFullModelProviderTestOrganizations(),
       permissions: createApiFixture<AuthzApi>({
         hasProjectPermission: async () => true,
+        passesOwnerOnlyRule: async () => true,
         getStanding: async () => ({ person: true, organization: true }),
       }),
       dataPrivacy: createModelProviderTestDataPrivacy(),

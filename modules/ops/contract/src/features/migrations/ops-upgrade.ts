@@ -300,6 +300,8 @@ export type OpsUpgradeListRunsInput = z.infer<typeof opsUpgradeListRunsInputSche
 const opsUpgradeListTenantsInputSchemaDefinition = z.object({
   step: z.string().min(1).max(200).optional(),
   state: opsMigrationTenantRowSchema.shape.status.optional(),
+  /** Leaves out `migrated` tenants no reason holds: those a steady step has settled. */
+  heldOnly: z.boolean().optional(),
   cursor: z.string().nullable().optional(),
   limit: z.number().int().positive().max(200).optional(),
 });

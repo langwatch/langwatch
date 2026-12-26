@@ -7,6 +7,7 @@ import { frozenAt } from "@langwatch/test-harness";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
+import { NOTHING_HELD } from "../../__tests__/testing.ts";
 import { reportDispatchIntentSchema } from "../../eventing/report-schedule.intent.ts";
 import {
   INITIAL_REPORT_SCHEDULE_STATE,
@@ -31,7 +32,7 @@ type Handler<Data> = (
 ) => ProcessEvolution<ReportScheduleState>;
 
 /** Each sender runs its event's real handler and commits the result, as the worker would. */
-function processBackedSchedules(triggers: MemoryTriggerRepository) {
+function processBackedSchedules(triggers: MemoryTriggerRepository, holds = NOTHING_HELD) {
   const store = InMemoryProcessStore.createForTesting();
   const intent = buildIntentAccessor({
     dispatchReport: { schema: reportDispatchIntentSchema, run: async () => {} },
@@ -72,6 +73,7 @@ function processBackedSchedules(triggers: MemoryTriggerRepository) {
     clock: frozenAt(NOW),
     triggers,
     instances: store,
+    holds,
   });
   service.connect({
     commands: {
@@ -325,6 +327,21 @@ describe("ReportScheduleService", () => {
         true,
         new Date("2026-01-01T09:00:00Z"),
       ]);
+    });
+
+    /** @scenario "OH12 Running a held report says it is held" */
+    it("refuses a run-now by name while the report is held, and requests none", async () => {
+      const triggers = MemoryTriggerRepository.create(MemoryAutomationStore.create());
+      await report(triggers, "r");
+      const { service, sent } = processBackedSchedules(triggers, {
+        ...NOTHING_HELD,
+        isHeld: async () => true,
+      });
+
+      await expect(service.requestRun({ projectId: "p", triggerId: "r" })).rejects.toMatchObject({
+        code: "report_held_for_owner",
+      });
+      expect(sent).toEqual([]);
     });
 
     /** @scenario "Each operator run-now is its own request" */

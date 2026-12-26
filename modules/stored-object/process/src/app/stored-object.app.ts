@@ -28,6 +28,7 @@ import {
   type StoredObjectMetadata,
   type StoredObjectOwnerResolver,
   type StoredObjectReference,
+  type StoredObjectRequester,
   type StoredObjectServerConfig,
   type StoredObjectsConfirmUploadInput,
   type StoredObjectsCreateUploadInput,
@@ -67,6 +68,7 @@ import {
 } from "../services/stored-object-file-read.service.ts";
 import { StoredObjectOwnerLinkBackfillService } from "../services/stored-object-owner-link-backfill.service.ts";
 import { StoredObjectOwnerUnresolvedService } from "../services/stored-object-owner-unresolved.service.ts";
+import { StoredObjectRequesterAccessService } from "../services/stored-object-requester-access.service.ts";
 import { StoredObjectRetentionService } from "../services/stored-object-retention.service.ts";
 import { StoredObjectUploadSignerService } from "../services/stored-object-upload-signer.service.ts";
 import { StoredObjectService } from "../services/stored-object.service.ts";
@@ -202,6 +204,7 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
   readonly #retention: StoredObjectRetentionService;
   readonly #owners: StoredObjectOwnerResolver;
   readonly #permissions: AuthzApi;
+  readonly #requesters: StoredObjectRequesterAccessService;
   readonly #rateLimits: StoredObjectRateLimitRepository;
   readonly #images: ImageProxyService;
   readonly #files: StoredObjectFileReadService;
@@ -220,11 +223,13 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
     this.#retention = parts.retention;
     this.#owners = parts.owners;
     this.#permissions = parts.permissions;
+    this.#requesters = StoredObjectRequesterAccessService.create(parts.permissions);
     this.#rateLimits = parts.rateLimits;
     this.#images = parts.images;
     this.#files = StoredObjectFileReadService.create({
       countRead: (input) => this.countRead(input),
       assertProjectPermission: (input) => this.assertProjectPermission(input),
+      isClosedTo: (input) => this.#requesters.isClosedTo(input),
       isRecorded: (input) => this.#storage.isRecorded(input),
       resolveOwner: (input) => this.resolveOwner(input),
       readById: (input) => this.readById(input),
@@ -293,6 +298,14 @@ export class StoredObjectModule implements StoredObjectApi, StoredObjectFileApi 
     permission: StoredObjectFileViewPermission;
   }): Promise<void> {
     return this.#permissions.authorizeProjectPermission(input);
+  }
+
+  /** Holds a route that puts a file in or takes one out to seeing inside the project (ADR-272). */
+  authorizeContentWrite(input: {
+    projectId: string;
+    requester: StoredObjectRequester;
+  }): Promise<void> {
+    return this.#requesters.authorizeContentWrite(input);
   }
 
   /** Begins an upload and answers where to put the bytes. */

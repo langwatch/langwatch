@@ -95,6 +95,7 @@ describe("AuthzService portable facade", () => {
         findProjectLineage: vi.fn().mockResolvedValue({
           teamId: TEAM,
           organizationId: ORG,
+          isPersonal: false,
         }),
         findOrganizationMembership: vi.fn().mockResolvedValue({ role: "MEMBER", disabled: true }),
       }),
@@ -119,6 +120,7 @@ describe("AuthzService portable facade", () => {
         findProjectLineage: vi.fn().mockResolvedValue({
           teamId: TEAM,
           organizationId: ORG,
+          isPersonal: false,
         }),
         findApiKeyOwner: vi.fn().mockResolvedValue({ userId: null }),
         findApiKeyBindings: vi.fn().mockResolvedValue([
@@ -163,5 +165,19 @@ describe("AuthzService portable facade", () => {
     expect(listing.findOrganizationBindings).toHaveBeenCalledWith({
       organizationId: ORG,
     });
+  });
+
+  /** @scenario "The role settings list and other callers share the same listing" */
+  it("shares one next listing between the managed list and the plain one", async () => {
+    const { service, listing } = makeService();
+
+    await Promise.all([
+      service.listOrganizationBindings({ organizationId: ORG }),
+      service.listManagedBindingsForOrganization({ organizationId: ORG }),
+      service.listOrganizationBindings({ organizationId: ORG }),
+      service.listManagedBindingsForOrganization({ organizationId: ORG }),
+    ]);
+
+    expect(listing.findOrganizationBindings).toHaveBeenCalledTimes(2);
   });
 });

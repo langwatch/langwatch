@@ -6,6 +6,7 @@ import { defineProjectionReplayStep } from "@langwatch/upgrade/step";
 
 import { NurturingModule } from "./app/nurturing.app.ts";
 import { nurturingChannels } from "./channels/nurturing-channels.registry.ts";
+import { nurturingEmailVerifiedSyncEventing } from "./eventing/nurturing-email-verified-sync.pipeline.ts";
 import {
   NURTURING_AUTH_MEMBERS_PROJECTION_NAME,
   NURTURING_EVALUATION_DAYS_PROJECTION_NAME,
@@ -51,6 +52,7 @@ export const nurturingProcessModule: PublishedProcessModule<
   .withEventing(nurturingEventing)
   .withEventing(nurturingProjectUsageEventing)
   .withEventing(nurturingTraceWindowEndEventing)
+  .withEventing(nurturingEmailVerifiedSyncEventing)
   // Deploy-time fills from its owners' logs: the erasure marks of both erasure sources, then the
   // key copy, which runs `after` them so a key copied from old facts finds every erased person
   // marked. Spec: enterprise/modules/nurturing/specs/gateway-facts.feature

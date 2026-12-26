@@ -115,3 +115,19 @@ export interface ProjectAggregateMemberCandidatesInputSchema extends Named<
 > {}
 export const projectAggregateMemberCandidatesInputSchema: ProjectAggregateMemberCandidatesInputSchema =
   projectAggregateMemberCandidatesInputSchemaDefinition;
+
+/**
+ * An organisation, and one project of it when the wording is about that project: by its id, or by
+ * its address where that is all the reader has.
+ */
+const projectPersonalPrivacyInputSchemaDefinition = z.object({
+  organizationId: z.string(),
+  projectId: z.string().optional(),
+  projectSlug: z.string().min(1).max(200).optional(),
+});
+export interface ProjectPersonalPrivacyInputSchema extends Named<
+  typeof projectPersonalPrivacyInputSchemaDefinition
+> {}
+export const projectPersonalPrivacyInputSchema: ProjectPersonalPrivacyInputSchema =
+  projectPersonalPrivacyInputSchemaDefinition;
+export type ProjectPersonalPrivacyInput = z.infer<typeof projectPersonalPrivacyInputSchema>;

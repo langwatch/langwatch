@@ -145,6 +145,25 @@ func TestProbe_SignatureCarriesTheKeyRole(t *testing.T) {
 	}
 }
 
+// The probe carries the API key that started the turn, so it misses a worker booted
+// for another starter.
+//
+// @scenario "A running worker serves only turns with the same starter"
+func TestProbe_SignatureCarriesTheStartingAPIKey(t *testing.T) {
+	pool := &stubPool{liveWorker: true}
+	router := newTestRouter(pool)
+	rec := post(t, router, "/worker/probe", `{"conversationId":"c1","projectId":"project-1","actorUserId":"user-a","model":"m","startedByApiKeyId":"key-a"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	want := domain.SignatureOf("project-1", "user-a", "m", nil,
+		app.SignatureKeys([]app.Capability{github.New("", "", "")}), nil, "").
+		WithStartedByAPIKeyID("key-a")
+	if pool.lastSig != want {
+		t.Fatalf("probe signature = %+v, want the one the turn acquires: %+v", pool.lastSig, want)
+	}
+}
+
 // A cancel is the token-burn half of the user's Stop (ADR-078): fire-and-forget,
 // 204 with no body, handed straight to the pool for the named conversation+turn.
 //

@@ -11,6 +11,7 @@ export async function handleUpdateEvaluator(params: {
   evaluatorId: string;
   name?: string;
   config?: Record<string, unknown>;
+  failOn?: string[] | null;
 }): Promise<string> {
   const { evaluatorId, ...data } = params;
   const result = await apiUpdateEvaluator({ id: evaluatorId, ...data });

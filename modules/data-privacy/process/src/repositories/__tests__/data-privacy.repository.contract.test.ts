@@ -358,5 +358,54 @@ describe.skipIf(!databaseUrl)("given the Postgres data privacy repository", () =
     repository: () => PrismaDataPrivacyPolicyRepository.create({ prisma: database() }),
     namespace: () => namespace,
   });
+
+  describe("when a later release stored an option this one does not know", () => {
+    const organizationId = `org_acme_${namespace}`;
+    const scope = { scopeType: "PROJECT" as const, scopeId: `project_${namespace}` };
+    const stored = { ...DROP_INPUT, pii: { level: "strict", readLater: true } };
+    const understood = { ...DROP_INPUT, pii: { level: "strict" } };
+
+    /** @scenario "One stored rule of a later release leaves the project its other rules" */
+    it("reads that rule in part beside the others, and refuses to merge into it", async () => {
+      const repository = PrismaDataPrivacyPolicyRepository.create({ prisma: database() });
+      const team = { scopeType: "TEAM" as const, scopeId: `team_${namespace}` };
+      await repository.upsertForScope({
+        organizationId,
+        scope: team,
+        personalOnly: false,
+        config: CAPTURE_INPUT,
+      });
+      await database().dataPrivacyPolicy.create({
+        data: { organizationId, ...scope, personalOnly: false, config: stored },
+      });
+
+      const chain = await repository.findForProjectChain({
+        organizationId,
+        scopes: [
+          { ...team, personalOnly: false },
+          { ...scope, personalOnly: false },
+        ],
+      });
+      const all = await repository.findAllInOrganization({ organizationId });
+
+      expect(chain).toHaveLength(2);
+      expect(chain).toContainEqual({ ...team, personalOnly: false, config: CAPTURE_INPUT });
+      expect(chain).toContainEqual({ ...scope, personalOnly: false, config: understood });
+      expect(all.map((rule) => rule.config)).toEqual(
+        expect.arrayContaining([CAPTURE_INPUT, understood]),
+      );
+      await expect(
+        repository.mergeConfigForScope({
+          organizationId,
+          scope,
+          personalOnly: false,
+          merge: (config) => ({ ...config, secrets: { enabled: true } }),
+        }),
+      ).rejects.toThrow("readLater");
+      await expect(
+        database().dataPrivacyPolicy.findFirst({ where: { organizationId, ...scope } }),
+      ).resolves.toMatchObject({ config: stored });
+    });
+  });
 });
 import { createLogger } from "@langwatch/observability";

@@ -20,15 +20,20 @@ import { Temporal } from "@langwatch/time";
 import type { LangWatchQLExecutorRepository } from "../repositories/langwatch-ql-executor.repository.ts";
 import { resolveTableReferences } from "../rules/langwatch-ql-diagnostics-shape.rules.ts";
 import { scopeLangWatchQL } from "../rules/langwatch-ql-query-scope.rules.ts";
-import type { AcceptedLangWatchQL } from "../rules/langwatch-ql-validation-shape.rules.ts";
+import type {
+  AcceptedLangWatchQL,
+  LangWatchQLQueryBlock,
+} from "../rules/langwatch-ql-validation-shape.rules.ts";
 import type { LangWatchQLKeyedFloorGate } from "../rules/lwql-view-dedup-shape.rules.ts";
 import type {
   LangWatchQLViewColumn,
   LangWatchQLViewDefinition,
 } from "./langwatch-ql-catalog-shapes.service.ts";
 import { LangWatchQLFlooredReadService } from "./langwatch-ql-floored-read.service.ts";
+import { LangWatchQLValidationService } from "./langwatch-ql-validation.service.ts";
 
 const flooredRead = LangWatchQLFlooredReadService.create();
+const reportWalk = LangWatchQLValidationService.create();
 
 const logger = createLogger("langwatch:analytics:lwql:completeness");
 
@@ -110,15 +115,16 @@ export class LangWatchQLCompletenessService {
     if (plan.kind === "uncountable") return { kind: "skipped", reason: "uncountable_view" };
 
     try {
+      const sql = completenessSql({
+        plan,
+        isBucketed: granularitySeconds !== undefined,
+        isZoned: timeZone !== undefined,
+      });
       const execution = await flooredRead.execute({
         executor: input.executor,
         request: {
           sql: scopeLangWatchQL({
-            sql: completenessSql({
-              plan,
-              isBucketed: granularitySeconds !== undefined,
-              isZoned: timeZone !== undefined,
-            }),
+            sql,
             database: input.database,
             views: input.views,
             timeWindow,
@@ -138,6 +144,7 @@ export class LangWatchQLCompletenessService {
         },
         database: input.database,
         views: input.views,
+        blocks: reportBlocks({ sql, database: input.database, tables: input.validation.tables }),
         keyedFloor: input.keyedFloor ?? false,
       });
 
@@ -156,6 +163,28 @@ export class LangWatchQLCompletenessService {
       return { kind: "skipped", reason: "report_failed" };
     }
   }
+}
+
+/**
+ * What the report's own SQL reads, by the walk a caller's statement goes through, so a join is left
+ * out of both by one rule. Empty when the walk refuses it, which keeps the join.
+ */
+function reportBlocks({
+  sql,
+  database,
+  tables,
+}: {
+  sql: string;
+  database: string;
+  tables: readonly string[];
+}): readonly LangWatchQLQueryBlock[] {
+  const walked = reportWalk.validate({
+    sql,
+    allowedTables: tables,
+    gatedColumns: [],
+    defaultDatabase: database,
+  });
+  return walked.ok ? walked.blocks : [];
 }
 
 /**

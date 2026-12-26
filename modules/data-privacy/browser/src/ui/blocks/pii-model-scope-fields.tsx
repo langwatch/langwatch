@@ -18,10 +18,12 @@ const CATEGORY_LABELS: Record<ContentCategory, string> = {
 export function PiiModelScopeFields({
   form,
   level,
+  readsAroundPatterns,
   onChange,
 }: {
   form: ModelScopeFields;
   level: "strict" | "custom";
+  readsAroundPatterns: boolean;
   onChange: (patch: Partial<ModelScopeFields>) => void;
 }) {
   const toggleCategory = (category: ContentCategory) =>
@@ -36,6 +38,7 @@ export function PiiModelScopeFields({
       <PiiModelFieldList
         fields={form.piiFields}
         level={level}
+        readsAroundPatterns={readsAroundPatterns}
         onChange={(piiFields) => onChange({ piiFields })}
       />
       <VStack gap={1.5} align="stretch">

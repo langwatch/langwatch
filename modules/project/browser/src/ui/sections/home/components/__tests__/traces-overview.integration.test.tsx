@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  * Traces-overview card labels figures with their window; avoids curves with
- * too few daily readings.
+ * too few daily readings. Its link opens Dashboards where the reader has them.
  */
 import { DesignSystemProvider } from "@langwatch/design-system/provider";
 import { cleanup, render, screen } from "@testing-library/react";
@@ -40,8 +40,14 @@ import {
 import { TracesOverview } from "../traces-overview.tsx";
 
 class StubProjectHomeHost extends ProjectHomeHost {
+  constructor(private readonly dashboards?: boolean) {
+    super();
+  }
   project(): ProjectHomeProject | undefined {
     return { id: "project-1", name: "My Project", slug: "my-project" };
+  }
+  override isDashboardsEnabled(): boolean | undefined {
+    return this.dashboards;
   }
   organization() {
     return undefined;
@@ -70,10 +76,10 @@ class StubProjectHomeHost extends ProjectHomeHost {
   navigate(): void {}
 }
 
-function renderWithProviders(ui: React.ReactElement) {
+function renderWithProviders(ui: React.ReactElement, host = new StubProjectHomeHost()) {
   return render(
     <DesignSystemProvider forcedTheme="light">
-      <ProjectHomeHostProvider value={new StubProjectHomeHost()}>{ui}</ProjectHomeHostProvider>
+      <ProjectHomeHostProvider value={host}>{ui}</ProjectHomeHostProvider>
     </DesignSystemProvider>,
   );
 }
@@ -92,6 +98,26 @@ describe("<TracesOverview /> presentation", () => {
     expect(screen.getByTestId("traces-overview-graph").getAttribute("data-exclude-origins")).toBe(
       "langy",
     );
+  });
+
+  describe("given the View dashboards link", () => {
+    const linkFor = (dashboards: boolean | undefined) => {
+      renderWithProviders(<TracesOverview />, new StubProjectHomeHost(dashboards));
+      return screen.getByRole("link", { name: "View dashboards" }).getAttribute("href");
+    };
+
+    /** @scenario "View dashboards opens Dashboards where the reader has them" */
+    it("opens the project's Dashboards when they are on for the reader", () => {
+      expect(linkFor(true)).toBe("/my-project/dashboards");
+    });
+
+    /** @scenario "View dashboards opens analytics where the reader has no Dashboards" */
+    it.each([
+      { case: "Dashboards are off", dashboards: false },
+      { case: "the flag has not answered", dashboards: void 0 },
+    ])("opens analytics when $case", ({ dashboards }) => {
+      expect(linkFor(dashboards)).toBe("/my-project/analytics");
+    });
   });
 
   describe("given too few readings to draw a shape", () => {

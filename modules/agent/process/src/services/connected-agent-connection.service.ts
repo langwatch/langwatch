@@ -34,6 +34,8 @@ interface ConnectedAgentConnectionOptions {
 interface Session {
   socket: AgentConnection;
   info: SessionInfo;
+  /** Why its caller is let in no longer, or null while they are. */
+  findRefusal: () => Promise<Error | null>;
   unsubscribe: Unsubscribe | null;
   /** Calls the socket is working on; used to fail them on close. */
   activeCallIds: Set<string>;
@@ -81,15 +83,25 @@ export class ConnectedAgentConnectionService {
     }
 
     // The door answered before the socket opened, so this listener is attached before any frame.
-    const resolved = admission.admitted.caller;
+    const { admitted, findRefusal } = admission;
     const release = ws.onMessage((raw) => {
       release();
-      void this.#register(ws, resolved, raw);
+      void this.#register({ ws, resolved: admitted.caller, findRefusal, raw });
     });
   }
 
   /** Handles the register frame: rows, presence, subscriptions, reply. */
-  async #register(ws: AgentConnection, resolved: AgentConnectCaller, raw: string): Promise<void> {
+  async #register({
+    ws,
+    resolved,
+    findRefusal,
+    raw,
+  }: {
+    ws: AgentConnection;
+    resolved: AgentConnectCaller;
+    findRefusal: Session["findRefusal"];
+    raw: string;
+  }): Promise<void> {
     const read = readSdkFrame(raw);
     if (read.kind !== "frame" || read.frame.type !== "register") {
       this.#refuse(
@@ -119,6 +131,7 @@ export class ConnectedAgentConnectionService {
     const session: Session = {
       socket: ws,
       info,
+      findRefusal,
       unsubscribe: null,
       activeCallIds: new Set(frame.instance.inFlightCallIds),
       isAlive: true,
@@ -202,8 +215,24 @@ export class ConnectedAgentConnectionService {
     }
   }
 
+  /** The caller behind the socket has lost its access: say so, close it and retire its instance. */
+  async #endAccess(session: Session, refusal: Error): Promise<void> {
+    this.#refuse(session.socket, refusal);
+    await this.#onClose(session);
+  }
+
   /** Reads one envelope and sends it, if it is for an agent of this socket. */
   async #deliverCall(session: Session, callId: string): Promise<void> {
+    const refusal = await session.findRefusal();
+    if (refusal) {
+      // First, so the dispatcher places the call elsewhere instead of failing it as disconnected.
+      try {
+        await this.#core.undeliver(session.info, callId);
+      } finally {
+        await this.#endAccess(session, refusal);
+      }
+      return;
+    }
     const stored = await this.#core.findCallForSession(session.info, callId);
     if (!stored) return;
     // The call counts as in flight only once the frame is written. A socket
@@ -220,6 +249,11 @@ export class ConnectedAgentConnectionService {
   async #onInstanceNudge(session: Session, nudge: InstanceNudge): Promise<void> {
     if ("call" in nudge) {
       await this.#deliverCall(session, nudge.call);
+      return;
+    }
+    const refusal = await session.findRefusal();
+    if (refusal) {
+      await this.#endAccess(session, refusal);
       return;
     }
     session.activeCallIds.delete(nudge.cancel);
@@ -301,11 +335,22 @@ export class ConnectedAgentConnectionService {
 
     session.refresh = setInterval(() => {
       if (!session.isAlive) return;
-      void this.#core.refreshPresence(session.info).catch((error: unknown) => {
+      void this.#refreshPresence(session).catch((error: unknown) => {
         logger.warn({ error, instanceId: session.info.instanceId }, "presence refresh failed");
       });
     }, PRESENCE_REFRESH_MS);
     session.refresh.unref();
+  }
+
+  /** An idle socket is asked here, so it too is closed once its access has ended. */
+  async #refreshPresence(session: Session): Promise<void> {
+    const refusal = await session.findRefusal();
+    if (refusal) {
+      await this.#endAccess(session, refusal);
+      return;
+    }
+    // It may have closed during the check, and its presence is retired by then.
+    if (this.#sessions.has(session)) await this.#core.refreshPresence(session.info);
   }
 
   /** The socket is gone: retire presence, fail its calls, tell every pod. */

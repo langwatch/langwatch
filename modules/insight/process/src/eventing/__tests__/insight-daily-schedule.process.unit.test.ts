@@ -7,8 +7,7 @@
 
 import { buildIntentAccessor } from "@langwatch/eventing";
 import {
-  INSIGHT_DAILY_RUN_LEASE_MS,
-  INSIGHT_DAILY_RUN_MAX_ATTEMPTS,
+  INSIGHT_DAILY_RUN_EXPIRY_MS,
   type InsightRunSettledEventData,
   type InsightScheduleConfiguredEventData,
 } from "@langwatch/insight-contract";
@@ -242,9 +241,7 @@ describe("given a scheduled run that never recorded an outcome", () => {
 
     const next = insightScheduleWake(unsettled.state, context({ at: second }));
 
-    expect(second - first).toBeGreaterThan(
-      INSIGHT_DAILY_RUN_LEASE_MS * INSIGHT_DAILY_RUN_MAX_ATTEMPTS,
-    );
+    expect(second - first).toBeGreaterThan(INSIGHT_DAILY_RUN_EXPIRY_MS);
     expect(next.intents).toHaveLength(1);
     expect(next.intents?.[0]?.payload).toMatchObject({
       runId: `slot:${second}`,

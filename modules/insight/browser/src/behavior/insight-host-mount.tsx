@@ -44,6 +44,7 @@ class CapabilityInsightHost extends InsightHostApi {
     private readonly deps: {
       project: InsightHostProject | undefined;
       enabled: boolean | undefined;
+      actionsEnabled: boolean | undefined;
       dashboardsEnabled: boolean | undefined;
       session: UiSession;
       route: UiRoute;
@@ -61,6 +62,10 @@ class CapabilityInsightHost extends InsightHostApi {
 
   isEnabled(): boolean | undefined {
     return this.deps.enabled;
+  }
+
+  isActionsEnabled(): boolean | undefined {
+    return this.deps.actionsEnabled;
   }
 
   isDashboardsEnabled(): boolean | undefined {
@@ -112,11 +117,13 @@ export default function InsightHostMount({ children }: { children?: ReactNode })
   // Read as a primitive: the flags service hands a new object on every render.
   const flags = useUiFlags();
   const enabled = flags.flag(FrontendFlags.release_insights);
+  const actionsEnabled = flags.flag(FrontendFlags.release_insight_actions);
   const dashboardsEnabled = flags.flag(FrontendFlags.release_dashboards);
-  const scopeProject = session.snapshot().scope.project;
+  const { project: scopeProject, team: scopeTeam } = session.snapshot().scope;
   const projectId = scopeProject?.id;
   const projectSlug = scopeProject?.slug;
   const projectKind = scopeProject?.kind;
+  const isPersonal = scopeTeam?.isPersonal === true;
 
   const host = useMemo(
     () =>
@@ -127,9 +134,11 @@ export default function InsightHostMount({ children }: { children?: ReactNode })
                 id: projectId,
                 slug: projectSlug,
                 ...(projectKind !== void 0 ? { kind: projectKind } : {}),
+                isPersonal,
               }
             : void 0,
         enabled,
+        actionsEnabled,
         dashboardsEnabled,
         session,
         route,
@@ -141,7 +150,9 @@ export default function InsightHostMount({ children }: { children?: ReactNode })
       projectId,
       projectSlug,
       projectKind,
+      isPersonal,
       enabled,
+      actionsEnabled,
       dashboardsEnabled,
       session,
       route,

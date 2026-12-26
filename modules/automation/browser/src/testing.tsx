@@ -329,7 +329,9 @@ export function renderWithAutomationHost(
   element: ReactElement,
   { host }: { host: FakeAutomationHost },
 ): RenderResult {
-  return renderWithDesignSystem(
-    <AutomationHostHarness host={host}>{element}</AutomationHostHarness>,
+  const hosted = (shown: ReactNode) => (
+    <AutomationHostHarness host={host}>{shown}</AutomationHostHarness>
   );
+  const rendered = renderWithDesignSystem(hosted(element));
+  return { ...rendered, rerender: (next) => rendered.rerender(hosted(next)) };
 }

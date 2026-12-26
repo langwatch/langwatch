@@ -12,6 +12,18 @@ Feature: CLI device flow refusals keep the RFC 8628 wire
     Then it is answered 408 with error "expired_token" and "Device code expired or unknown"
 
   @integration
+  Scenario: An exchange without a well-formed device code answers invalid_request
+    Given a body that is not a JSON object, or a device code that is absent, not text or holds a character no code is minted with
+    When it is posted to "/api/auth/cli/exchange"
+    Then it is answered 400 with error "invalid_request"
+
+  @integration
+  Scenario: An approval stream without a well-formed device code is refused as invalid
+    Given a device code that is absent or holds a character no code is minted with
+    When "/api/auth/cli/device-approval" is opened with it
+    Then it is answered 422 with the code validation_error and no stream opens
+
+  @integration
   Scenario: The approval page's lookup of an unknown code says it may have expired
     Given a signed-in person and a user code nobody minted
     When the approval page looks the code up

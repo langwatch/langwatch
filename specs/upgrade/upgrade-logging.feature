@@ -58,6 +58,19 @@ Feature: An upgrade tells the operator what it is doing and what to do next
     Then each value reads "***" and the names and the rest of the line stay
 
   @unit
+  Scenario: An error in a log line names its type, and quotes no row
+    Given a line whose fields hold a `TypeError` and a refusal of Postgres that quotes a value
+    When it is written
+    Then the first reads as its type and its sentence
+    And the second reads as its type and Postgres's code, without the value
+
+  @unit
+  Scenario: A refusal that cannot be read never fails the run
+    Given a refusal with a field whose getter throws
+    When it is written in a line
+    Then the field reads "[unreadable]" and nothing is thrown
+
+  @unit
   Scenario: The upgrade task's last line names the UI and what upgrade status shows
     Given BASE_HOST is "https://langwatch.example.test"
     When the upgrade task finishes

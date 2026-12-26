@@ -65,7 +65,8 @@ Feature: A completion is answered in the caller's JSON schema
     When the completion is asked with the project's routed Instant flag on
     Then the fitted question is checked as System One checks a call
     And the judge is sent the "search" route only when that check says routed
-    And with the flag off nothing is checked and no route is sent
+    And with the every-call flag on the check covers a score or category too
+    And with both flags off nothing is checked and no route is sent
 
   @unit
   Scenario: A paid completion writes one spend row at the answer's price
@@ -136,7 +137,7 @@ Feature: A completion is answered in the caller's JSON schema
   Scenario: The slowest schema the gateway's size limits allow is checked quickly
     Given the slowest schema shapes that fit the size limits
     When the judge checks each as a schema, and an answer against it
-    Then each takes well under half a second, and the schema is compiled once per completion
+    Then the code generated for each stays under a fixed size, and the schema is compiled once per completion
 
   @unit
   Scenario: A schema nested deeper than the size limits allow is refused, not a crash

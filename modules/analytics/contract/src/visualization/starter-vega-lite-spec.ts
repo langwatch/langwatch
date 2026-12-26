@@ -3,6 +3,7 @@
  * current result without inventing transforms. Valid by construction.
  */
 
+import { humaniseColumnName } from "./humanise-column-name.ts";
 import { VEGA_LITE_SCHEMA_URL } from "./vega-lite-schema.ts";
 import type { LangWatchQLDatasetColumn } from "./visualization-types.ts";
 
@@ -28,10 +29,20 @@ export function starterEncodingType(type: string): StarterEncodingType {
   return "nominal";
 }
 
+/** Axis titles a caller gives; a missing or null one falls back to the column's name in words. */
+export interface StarterAxisTitles {
+  /** The value axis. With none, the measure's column in words, or "Count" for a row count. */
+  readonly y?: string | null;
+  /** The other axis. With none, a time axis stays bare and any other is its column in words. */
+  readonly x?: string | null;
+}
+
 export interface StarterVegaLiteSpecInput {
   readonly columns: readonly LangWatchQLDatasetColumn[];
   /** The registered dataset the starter reads. */
   readonly datasetName: string;
+  /** Opt-in: without it, Vega titles each axis with its raw column name, as dashboards show. */
+  readonly axisTitles?: StarterAxisTitles;
 }
 
 /**
@@ -42,14 +53,28 @@ function escapeVegaLiteField(name: string): string {
   return name.replace(/[\\.[\]]/g, "\\$&");
 }
 
+/** An axis's `title` only when titles were asked for; `null` tells Vega to draw none. */
+function titleOf({
+  axisTitles,
+  title,
+}: {
+  axisTitles: StarterAxisTitles | undefined;
+  title: string | null;
+}): { title?: string | null } {
+  return axisTitles === void 0 ? {} : { title };
+}
+
 export function starterVegaLiteSpec({
   columns,
   datasetName,
+  axisTitles,
 }: StarterVegaLiteSpecInput): Record<string, unknown> {
   const typed = columns.map((column) => ({
     name: escapeVegaLiteField(column.name),
+    words: humaniseColumnName(column.name),
     encoding: starterEncodingType(column.type),
   }));
+  const yTitle = (words: string) => titleOf({ axisTitles, title: axisTitles?.y ?? words });
 
   const temporal = typed.find((column) => column.encoding === "temporal");
   const quantitative = typed.find((column) => column.encoding === "quantitative");
@@ -72,7 +97,7 @@ export function starterVegaLiteSpec({
       : {
           ...base,
           encoding: {
-            y: { field: quantitative.name, type: "quantitative" },
+            y: { field: quantitative.name, type: "quantitative", ...yTitle(quantitative.words) },
           },
         };
   }
@@ -80,11 +105,19 @@ export function starterVegaLiteSpec({
   return {
     ...base,
     encoding: {
-      x: { field: dimension.name, type: dimension.encoding },
+      x: {
+        field: dimension.name,
+        type: dimension.encoding,
+        ...titleOf({
+          axisTitles,
+          // The dates on a time axis speak for themselves.
+          title: axisTitles?.x ?? (dimension.encoding === "temporal" ? null : dimension.words),
+        }),
+      },
       y:
         quantitative === void 0
-          ? { aggregate: "count", type: "quantitative" }
-          : { field: quantitative.name, type: "quantitative" },
+          ? { aggregate: "count", type: "quantitative", ...yTitle("Count") }
+          : { field: quantitative.name, type: "quantitative", ...yTitle(quantitative.words) },
     },
   };
 }

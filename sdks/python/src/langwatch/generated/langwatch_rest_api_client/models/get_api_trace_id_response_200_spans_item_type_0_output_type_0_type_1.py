@@ -65,14 +65,12 @@ class GetApiTraceIdResponse200SpansItemType0OutputType0Type1:
         d = dict(src_dict)
 
         def _parse_type_(data: object) -> Literal["evaluation_result"] | Literal["guardrail_result"]:
-            type_type_0 = cast(Literal["evaluation_result"], data)
-            if type_type_0 != "evaluation_result":
-                raise ValueError(f"type_type_0 must match const 'evaluation_result', got '{type_type_0}'")
-            return type_type_0
-            type_type_1 = cast(Literal["guardrail_result"], data)
-            if type_type_1 != "guardrail_result":
-                raise ValueError(f"type_type_1 must match const 'guardrail_result', got '{type_type_1}'")
-            return type_type_1
+            if data in (
+                "evaluation_result",
+                "guardrail_result",
+            ):
+                return cast(Literal["evaluation_result"] | Literal["guardrail_result"], data)
+            raise ValueError(f"type must be one of 'evaluation_result', 'guardrail_result', got '{data}'")
 
         type_ = _parse_type_(d.pop("type"))
 

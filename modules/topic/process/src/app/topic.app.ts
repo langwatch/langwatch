@@ -255,6 +255,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
           commands: outcomes,
           classifyError: classifyClusteringError,
           metrics,
+          mayRunScheduledWork: (input) => dependencies.projects.mayRunScheduledWork(input),
           readsFromEvaluation,
         },
         seeds: migration,

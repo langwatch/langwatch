@@ -19,7 +19,7 @@ export class EvaluationSettingsRecoverySwitchService {
       });
     } catch (error) {
       logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
+        { error },
         "Settings-recovery rollback flag could not be read, leaving recovery active",
       );
 

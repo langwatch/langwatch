@@ -73,18 +73,26 @@ function eventEraseTraceScope({
   return { traceIdPath, traceIds };
 }
 
+/** The strings a payload names at `path`, one or a list: a memory log finds as ClickHouse does. */
+export function payloadStringsAt(input: { payload: unknown; path: readonly string[] }): string[] {
+  const value = payloadValueAt(input);
+  return (Array.isArray(value) ? value : [value]).filter((item) => typeof item === "string");
+}
+
 /** The string at `path` in a payload, or `undefined`: a memory log matches as ClickHouse does. */
-export function payloadStringAt({
-  payload,
-  path,
-}: {
+export function payloadStringAt(input: {
   payload: unknown;
   path: readonly string[];
 }): string | undefined {
+  const value = payloadValueAt(input);
+  return typeof value === "string" ? value : undefined;
+}
+
+function payloadValueAt({ payload, path }: { payload: unknown; path: readonly string[] }): unknown {
   let value: unknown = payload;
   for (const key of path) {
     if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
     value = Reflect.get(value, key);
   }
-  return typeof value === "string" ? value : undefined;
+  return value;
 }

@@ -42,6 +42,7 @@ function database(): PrismaClient {
 function service(): SavedViewService {
   return SavedViewService.create({
     repository: PrismaSavedViewRepository.create({ prisma: database() }),
+    authz: { authorizeContentPermission: async () => undefined },
   });
 }
 
@@ -130,6 +131,7 @@ describe.skipIf(!databaseUrl)("Saved view persistence", () => {
 
       const created = await service().createView({
         projectId,
+        actorId: "user-1",
         input: { name: "Custom View", filters: { "spans.model": ["gpt-4"] } },
       });
 
@@ -143,6 +145,7 @@ describe.skipIf(!databaseUrl)("Saved view persistence", () => {
     it("removes the view from the database", async () => {
       const created = await service().createView({
         projectId,
+        actorId: "user-1",
         input: { name: "To Delete", filters: {} },
       });
 
@@ -158,6 +161,7 @@ describe.skipIf(!databaseUrl)("Saved view persistence", () => {
     it("updates the view name in the database", async () => {
       const created = await service().createView({
         projectId,
+        actorId: "user-1",
         input: { name: "Old Name", filters: {} },
       });
 
@@ -178,14 +182,17 @@ describe.skipIf(!databaseUrl)("Saved view persistence", () => {
     it("updates the order field for each view and getAll reflects it", async () => {
       const viewA = await service().createView({
         projectId,
+        actorId: "user-1",
         input: { name: "View A", filters: {} },
       });
       const viewB = await service().createView({
         projectId,
+        actorId: "user-1",
         input: { name: "View B", filters: {} },
       });
       const viewC = await service().createView({
         projectId,
+        actorId: "user-1",
         input: { name: "View C", filters: {} },
       });
 

@@ -72,6 +72,7 @@ import {
   type WorkflowWithVersion,
   workflowConfig,
   type WorkflowServerConfig,
+  type WorkflowModelCount,
   type WorkflowUsageCount,
   LlmModelNotSetError,
   WorkflowModelProviderUnavailableError,
@@ -1478,6 +1479,13 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     return this.#infrastructure.workflowRows.countUsage(input);
   }
 
+  countByModel(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+  }): Promise<WorkflowModelCount[]> {
+    return this.#infrastructure.workflowRows.countByModel(input);
+  }
+
   platformUrl(input: { projectSlug: string; path: string }): string {
     if (this.#infrastructure.publicBaseUrl === undefined) {
       throw new Error(
@@ -1504,6 +1512,7 @@ export type WorkflowExecutionInput = {
   signal?: AbortSignal | undefined;
   /** False where the caller retries a pending run key itself, so the waits never stack. */
   waitForPendingGrant?: boolean;
+  onlineEvaluation?: WorkflowRunOptions["onlineEvaluation"];
 };
 
 /** Where a workflow run executes: the module composes it over its own engine. */
@@ -1527,6 +1536,8 @@ export type WorkflowNlpDispatchInput = {
    * Only the private endpoints wrapper sets them; it replaces whatever a caller put here.
    */
   privateEndpointsHeaders?: PrivateEndpointsHeaders;
+  /** The online evaluation the run's spend rows name (ADR-275); never sent to the engine. */
+  onlineEvaluation?: WorkflowRunOptions["onlineEvaluation"];
 };
 
 export type WorkflowNlpDispatchResponse = {

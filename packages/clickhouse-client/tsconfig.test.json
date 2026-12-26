@@ -20,7 +20,8 @@
     "src/**/__bench__/**/*.ts",
     "src/**/testing.ts"
   ],
-  "exclude": ["src/**/*.test.ts"],
+  // Only the older suites in src/__tests__ stay unchecked; the builder's compile-time refusals are checked here.
+  "exclude": ["src/__tests__/**/*.test.ts"],
   "references": [
     {
       "path": "./tsconfig.build.json"

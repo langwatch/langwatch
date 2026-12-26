@@ -63,7 +63,8 @@ func TestStreamIterator_KeepsAnthropicUsageAcrossSeparateFrameChunks(t *testing.
 	drain(t, iter)
 
 	usage := iter.Usage()
-	assert.Equal(t, 462, usage.PromptTokens)
+	assert.Equal(t, 58655, usage.PromptTokens)
+	assert.Equal(t, 462, usage.BillableInputTokens())
 	assert.Equal(t, 34434, usage.CacheCreationTokens)
 	assert.Equal(t, 23759, usage.CacheReadTokens)
 	assert.Equal(t, 1000, usage.CacheCreation1hTokens)
@@ -86,7 +87,8 @@ func TestStreamIterator_ParsesAnthropicUsageFrameSplitAcrossChunks(t *testing.T)
 	drain(t, iter)
 
 	usage := iter.Usage()
-	assert.Equal(t, 462, usage.PromptTokens)
+	assert.Equal(t, 58655, usage.PromptTokens)
+	assert.Equal(t, 462, usage.BillableInputTokens())
 	assert.Equal(t, 34434, usage.CacheCreationTokens)
 	assert.Equal(t, 23759, usage.CacheReadTokens)
 	assert.Equal(t, 1000, usage.CacheCreation1hTokens)
@@ -104,7 +106,8 @@ func TestStreamIterator_ParsesFrameSplitTogetherWithTheDeltaRead(t *testing.T) {
 	drain(t, iter)
 
 	usage := iter.Usage()
-	assert.Equal(t, 462, usage.PromptTokens)
+	assert.Equal(t, 58655, usage.PromptTokens)
+	assert.Equal(t, 462, usage.BillableInputTokens())
 	assert.Equal(t, 34434, usage.CacheCreationTokens)
 	assert.Equal(t, 88, usage.CompletionTokens)
 }

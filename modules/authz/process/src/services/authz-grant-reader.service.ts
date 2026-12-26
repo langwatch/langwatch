@@ -16,11 +16,13 @@ import {
 
 import type { AuthzListingRepository } from "../repositories/authz-listing.repository.ts";
 import type { AuthzManagedGrantRepository } from "../repositories/authz-managed-grant.repository.ts";
+import type { AuthzOrganizationBindingsService } from "./authz-organization-bindings.service.ts";
 
 export class AuthzGrantReaderService {
   static create(options: {
     bindings: AuthzManagedGrantRepository;
     listing: AuthzListingRepository;
+    organizationBindings: Pick<AuthzOrganizationBindingsService, "listOrganizationBindings">;
   }): AuthzGrantReaderService {
     return new AuthzGrantReaderService(options);
   }
@@ -29,6 +31,7 @@ export class AuthzGrantReaderService {
     private readonly options: {
       bindings: AuthzManagedGrantRepository;
       listing: AuthzListingRepository;
+      organizationBindings: Pick<AuthzOrganizationBindingsService, "listOrganizationBindings">;
     },
   ) {}
 
@@ -71,7 +74,7 @@ export class AuthzGrantReaderService {
   async listForOrganization({
     organizationId,
   }: AuthzListManagedBindingsForOrganizationInput): Promise<AuthzListManagedBindingsForOrganizationOutput> {
-    const bindings = await this.options.listing.findOrganizationBindings({
+    const bindings = await this.options.organizationBindings.listOrganizationBindings({
       organizationId,
     });
     const scopes = await this.scopeContext({ organizationId, bindings });

@@ -1,18 +1,20 @@
 /**
  * `/:project/evaluators`: list, delete (naming the cascade), replicate,
- * push, sync, history, snippets. Creating, editing and history are
- * drawers, opened through `host.openOverlay`.
+ * push, sync, history, snippets. History is a drawer; creating and editing open the evaluator's
+ * page where the project has it, else a drawer. @see modules/evaluator/specs/evaluator-page.feature
  */
 
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Grid, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
 import { evaluatorClient } from "@langwatch/evaluator-client";
+import { hasEvaluatorPage } from "@langwatch/evaluator-contract";
 import { CheckSquare, Plus } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { evaluatorApi } from "../../behavior/evaluator-api.ts";
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
+import { useEvaluatorUses } from "../../behavior/use-evaluator-uses.ts";
 import { useEvaluatorHost } from "../../model/evaluator-host.ts";
 import { EvaluatorDeleteDialog } from "../blocks/evaluator-delete-dialog.tsx";
 import { EvaluatorGridCard } from "../blocks/evaluator-grid-card.tsx";
@@ -38,7 +40,9 @@ function cascadeDescription({
 
 export default function EvaluatorsScreen() {
   const host = useEvaluatorHost();
-  const { projectId } = host.scope();
+  const { projectId, projectSlug } = host.scope();
+  const hasPage =
+    !!projectSlug && host.isEditorEnabled() === true && host.hasPermission("evaluations:manage");
   const utils = evaluatorApi.useUtils();
   const evaluatorUtils = evaluatorClient.useUtils();
 
@@ -50,6 +54,8 @@ export default function EvaluatorsScreen() {
     { projectId: projectId ?? "" },
     { enabled: !!projectId },
   );
+
+  const usesOf = useEvaluatorUses({ projectId, isEnabled: hasPage });
 
   const syncFromSource = evaluatorClient.evaluators.syncFromSource.useMutation({
     onSuccess: (_result, variables) => {
@@ -108,6 +114,10 @@ export default function EvaluatorsScreen() {
   });
 
   const openEditor = (evaluator: { id: string; type?: string; config: unknown }) => {
+    if (hasPage && hasEvaluatorPage(evaluator)) {
+      host.navigate(`/${projectSlug}/evaluators/${evaluator.id}`);
+      return;
+    }
     if (evaluator.type === "code") {
       host.openOverlay({
         drawer: "codeEvaluatorEditor",
@@ -122,7 +132,10 @@ export default function EvaluatorsScreen() {
     });
   };
 
-  const openCreate = () => host.openOverlay({ drawer: "evaluatorCategorySelector" });
+  const openCreate = () =>
+    hasPage
+      ? host.navigate(`/${projectSlug}/evaluators/new`)
+      : host.openOverlay({ drawer: "evaluatorCategorySelector" });
 
   const openHistory = (evaluator: EvaluatorRef) =>
     host.openOverlay({
@@ -182,10 +195,12 @@ export default function EvaluatorsScreen() {
       ) : (
         <PageLayout.Container>
           <VStack gap={6} width="full" align="start">
-            <Text color="fg.muted">
-              Evaluators are reusable scoring functions for experiments, online evaluations, and
-              guardrails.
-            </Text>
+            {!hasPage && (
+              <Text color="fg.muted">
+                Evaluators are reusable scoring functions for experiments, online evaluations, and
+                guardrails.
+              </Text>
+            )}
             <Grid templateColumns="repeat(auto-fill, minmax(300px, 1fr))" gap={4} width="full">
               {evaluatorsQuery.isLoading &&
                 Array.from({ length: 3 }).map((_, index) => (
@@ -195,6 +210,7 @@ export default function EvaluatorsScreen() {
                 <EvaluatorGridCard
                   key={evaluator.id}
                   evaluator={evaluator}
+                  uses={usesOf(evaluator.id)}
                   onClick={() => openEditor(evaluator)}
                   onEdit={() => openEditor(evaluator)}
                   onDelete={() => setEvaluatorToDelete({ id: evaluator.id, name: evaluator.name })}

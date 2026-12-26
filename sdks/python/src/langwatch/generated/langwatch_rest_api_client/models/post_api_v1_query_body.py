@@ -137,30 +137,15 @@ class PostApiV1QueryBody:
         ) -> Literal[1] | Literal[3600] | Literal[604800] | Literal[60] | Literal[86400] | Unset:
             if isinstance(data, Unset):
                 return data
-            granularity_seconds_type_0 = cast(Literal[1], data)
-            if granularity_seconds_type_0 != 1:
-                raise ValueError(f"granularitySeconds_type_0 must match const 1, got '{granularity_seconds_type_0}'")
-            return granularity_seconds_type_0
-            granularity_seconds_type_1 = cast(Literal[60], data)
-            if granularity_seconds_type_1 != 60:
-                raise ValueError(f"granularitySeconds_type_1 must match const 60, got '{granularity_seconds_type_1}'")
-            return granularity_seconds_type_1
-            granularity_seconds_type_2 = cast(Literal[3600], data)
-            if granularity_seconds_type_2 != 3600:
-                raise ValueError(f"granularitySeconds_type_2 must match const 3600, got '{granularity_seconds_type_2}'")
-            return granularity_seconds_type_2
-            granularity_seconds_type_3 = cast(Literal[86400], data)
-            if granularity_seconds_type_3 != 86400:
-                raise ValueError(
-                    f"granularitySeconds_type_3 must match const 86400, got '{granularity_seconds_type_3}'"
-                )
-            return granularity_seconds_type_3
-            granularity_seconds_type_4 = cast(Literal[604800], data)
-            if granularity_seconds_type_4 != 604800:
-                raise ValueError(
-                    f"granularitySeconds_type_4 must match const 604800, got '{granularity_seconds_type_4}'"
-                )
-            return granularity_seconds_type_4
+            if data in (
+                1,
+                60,
+                3600,
+                86400,
+                604800,
+            ):
+                return cast(Literal[1] | Literal[3600] | Literal[604800] | Literal[60] | Literal[86400] | Unset, data)
+            raise ValueError(f"granularitySeconds must be one of 1, 60, 3600, 86400, 604800, got '{data}'")
 
         granularity_seconds = _parse_granularity_seconds(d.pop("granularitySeconds", UNSET))
 

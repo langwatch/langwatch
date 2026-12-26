@@ -99,6 +99,26 @@ describe("LangyTurnHandoffRedisRepository", () => {
     });
   });
 
+  describe("given a finished turn whose worker is still delivering the answer", () => {
+    /** @scenario "A finished turn stays finished while its answer is still being delivered" */
+    it("keeps the finished mark for as long as heartbeats keep the record parked", async () => {
+      const { redis } = makeExpiringRedis();
+      const repository = LangyTurnHandoffRedisRepository.create({ redis });
+      await repository.stash(handoff);
+      await repository.markStopped(ids);
+
+      const longestDeliveryMinutes = 12;
+      for (let minute = 0; minute < longestDeliveryMinutes; minute++) {
+        vi.advanceTimersByTime(60 * 1000);
+        await repository.refresh(ids);
+      }
+      vi.advanceTimersByTime((LANGY_HANDOFF_TTL_SECONDS - 1) * 1000);
+
+      expect(await repository.read(ids)).toEqual({ kind: "hit", handoff });
+      expect(await repository.isStopped(ids)).toBe(true);
+    });
+  });
+
   describe("given the record holds a worker's checkpoint", () => {
     let repository: LangyTurnHandoffRedisRepository;
     let parked: LangyTurnHandoff;

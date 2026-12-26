@@ -27,6 +27,18 @@ import {
 /** A batch's sizes; any left out count as zero. `batches` is always one. */
 export type PiiRedactionTallySizes = Partial<Omit<PiiRedactionUsageFigures, "batches">>;
 
+const NO_FIGURES = {
+  batches: 0,
+  texts: 0,
+  characters: 0,
+  calls: 0,
+  heldTexts: 0,
+  heldCalls: 0,
+  oversizedBatches: 0,
+  freeCharacters: 0,
+  freeCostNanoUsd: 0,
+};
+
 const logger = createLogger("langwatch:data-privacy:pii-redaction-outcome-tally");
 
 /** How often a process adds its sums to the table; a process that dies loses at most this much. */
@@ -88,20 +100,34 @@ export class PiiRedactionOutcomeTallyService {
     use?: PiiRedactionUse;
     sizes?: PiiRedactionTallySizes;
   }): void {
-    const day = utcDayStartOf(this.#now());
-    const counted: PiiRedactionOutcomeTally = {
-      day,
+    this.#add({ ...NO_FIGURES, ...sizes, organizationId, use, outcome, batches: 1 });
+  }
+
+  /** What one unpriced answered call cost LangWatch; its batch is counted by `record`. */
+  recordFreeCall({
+    organizationId,
+    use,
+    characters,
+    costNanoUsd,
+  }: {
+    organizationId: string;
+    use: PiiRedactionUse;
+    characters: number;
+    costNanoUsd: number;
+  }): void {
+    this.#add({
+      ...NO_FIGURES,
       organizationId,
       use,
-      outcome,
-      batches: 1,
-      texts: sizes.texts ?? 0,
-      characters: sizes.characters ?? 0,
-      calls: sizes.calls ?? 0,
-      heldTexts: sizes.heldTexts ?? 0,
-      heldCalls: sizes.heldCalls ?? 0,
-      oversizedBatches: sizes.oversizedBatches ?? 0,
-    };
+      outcome: "ok",
+      freeCharacters: characters,
+      freeCostNanoUsd: costNanoUsd,
+    });
+  }
+
+  /** Sums the figures in memory; the first of a process starts the flush timer. */
+  #add(figures: Omit<PiiRedactionOutcomeTally, "day">): void {
+    const counted = { ...figures, day: utcDayStartOf(this.#now()) };
     const key = usageKeyOf(counted);
     const known = this.#pending.get(key);
     this.#pending.set(key, known ? addedUsage({ row: known, more: counted }) : counted);

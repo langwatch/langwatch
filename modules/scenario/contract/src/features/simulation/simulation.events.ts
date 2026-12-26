@@ -2,8 +2,8 @@ import type { Named } from "@langwatch/module";
 import { onboardingVariantSchema } from "@langwatch/onboarding-contract";
 import { z } from "zod";
 
+import { recordedScenarioEvaluationSchema } from "../../scenario-evaluation-result.ts";
 import { redTeamRunReportSchema } from "../../scenario.ts";
-import { scenarioEvaluationResultSchema } from "../../schemas/event-schemas.ts";
 import { scenarioRunHooksSchema } from "../execution/scenario-hooks.ts";
 import { runReporterSchema } from "../run/run-actor.ts";
 import { runEvaluatorsSchema } from "../run/scenario-run-evaluators.ts";
@@ -210,7 +210,7 @@ export type SimulationRunFinishedEvent = z.infer<typeof SimulationRunFinishedEve
  */
 const simulationRunEvaluatedEventDataSchemaDefinition = z.object({
   scenarioRunId: z.string(),
-  evaluations: z.array(scenarioEvaluationResultSchema),
+  evaluations: z.array(recordedScenarioEvaluationSchema),
   /** The verdict the run holds now. Absent when the judge never graded it. */
   verdict: z.enum(SIMULATION_EVENT_VERDICTS).optional(),
   /** The status the run reads with now. */

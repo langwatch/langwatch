@@ -54,11 +54,14 @@ let statements: QueryRequest[] = [];
 let clickhouse: ClickHouseQueryClient;
 let sql: (query: string, params?: Record<string, unknown>) => Promise<unknown[]>;
 
-/** Active `event_log` parts in the weekly partitions these occurred times fall in, any tenant's. */
+/**
+ * Active `event_log` parts in the weekly partitions these occurred times fall in, any tenant's.
+ * A part an earlier run's delete left empty stays active for a while, and no read touches it.
+ */
 async function activeParts(occurredAtMs: readonly number[]): Promise<number> {
   const [row] = await sql(
     "SELECT count() AS parts FROM system.parts WHERE database = currentDatabase() " +
-      "AND table = 'event_log' AND active AND partition IN (" +
+      "AND table = 'event_log' AND active AND rows > 0 AND partition IN (" +
       "SELECT toString(toYearWeek(toDateTime64(at / 1000, 3))) " +
       "FROM (SELECT arrayJoin({occurredAtMs:Array(UInt64)}) AS at))",
     { occurredAtMs },
@@ -155,6 +158,8 @@ beforeAll(async () => {
       "PARTITION BY toYearWeek(toDateTime64(EventOccurredAt / 1000, 3)) " +
       "ORDER BY (TenantId, AggregateType, AggregateId, IdempotencyKey)",
   });
+  // A background merge between two reads would change the part counts the tests compare.
+  await driver.command({ tenantId, sql: "SYSTEM STOP MERGES event_log" });
   const up = readFileSync(GOOSE, "utf8").split("-- +goose Down")[0] ?? "";
   for (const [, statement] of up.matchAll(
     /-- \+goose StatementBegin\n([\s\S]*?)-- \+goose StatementEnd/g,
@@ -192,10 +197,16 @@ beforeEach(() => {
 
 afterAll(async () => {
   if (clickhouse === undefined) return;
+  await clickhouse.command({
+    tenantId,
+    sql: "SYSTEM START MERGES event_log",
+    // Names a table, reads no row.
+    SKIP_TENANT_CHECK: true,
+  });
   for (const table of ["event_log", "event_log_id_index"]) {
     await clickhouse.command({
       tenantId,
-      sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String}`,
+      sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} SETTINGS mutations_sync = 2`,
       params: { tenantId },
     });
   }
@@ -350,6 +361,36 @@ describe("the event log's aggregate index", () => {
         found: ["backdated", "undated"],
         fromMs: daysAgo(40),
       });
+    });
+  });
+
+  describe("given aggregates whose events name their traces as a list", () => {
+    /** @scenario "A find by trace also finds an event that names the trace in a list" */
+    it("finds the aggregates whose list holds the trace", async () => {
+      const listing = { aggregateType: "listing-thing", occurredAtMs: daysAgo(3), index: 0 };
+      await clickhouse.insert({
+        tenantId,
+        table: "event_log",
+        rows: [
+          eventRow({ ...listing, aggregateId: "listed", payload: { traceIds: ["t-0", "t-1"] } }),
+          eventRow({ ...listing, aggregateId: "not-listed", payload: { traceIds: ["t-2"] } }),
+          eventRow({ ...listing, aggregateId: "no-list", payload: {} }),
+        ],
+      });
+      const repository = EventingClickHouseEventRepository.create({
+        resolveClient,
+        retention: createEventingRetentionConfiguration({ defaultRetentionDays: 49 }),
+        eventLogIndex: index(),
+      });
+
+      expect(
+        await repository.findAggregateIdsOfTraces({
+          tenantId,
+          aggregateType: "listing-thing",
+          traceIdPath: ["traceIds"],
+          traceIds: ["t-1"],
+        }),
+      ).toEqual(["listed"]);
     });
   });
 

@@ -3,7 +3,9 @@ import {
   PULL_REFUSED_ERROR_CODE,
 } from "@langwatch/enterprise-governance-contract";
 import { DispatchError } from "@langwatch/eventing";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import type { IngestionPullMetricsSink } from "../../features/ingestion-pull/services/ingestion-pull-metrics.service.ts";
@@ -12,19 +14,27 @@ import type {
   IngestionPullRun,
   IngestionPullRunResult,
 } from "../../features/ingestion-pull/services/ingestion-pull.service.ts";
-import { IngestionPullService } from "../../features/ingestion-pull/services/ingestion-pull.service.ts";
+import {
+  INGESTION_PULL_MAX_ATTEMPTS,
+  IngestionPullService,
+} from "../../features/ingestion-pull/services/ingestion-pull.service.ts";
 
 type Failed = Parameters<IngestionPullOutcomeChannel["failed"]>[0];
+type Skipped = Parameters<IngestionPullOutcomeChannel["skipped"]>[0];
 type Completed = Parameters<IngestionPullOutcomeChannel["completed"]>[0];
 
 class RecordingOutcome implements IngestionPullOutcomeChannel {
   readonly completedCalls: Completed[] = [];
   readonly failedCalls: Failed[] = [];
+  readonly skippedCalls: Skipped[] = [];
   async completed(input: Completed): Promise<void> {
     this.completedCalls.push(input);
   }
   async failed(input: Failed): Promise<void> {
     this.failedCalls.push(input);
+  }
+  async skipped(input: Skipped): Promise<void> {
+    this.skippedCalls.push(input);
   }
 }
 
@@ -33,9 +43,13 @@ class NoMetrics implements IngestionPullMetricsSink {
   observeDuration(): void {}
 }
 
-function pullService(run: () => Promise<IngestionPullRunResult>) {
+function pullService(
+  run: () => Promise<IngestionPullRunResult>,
+  mayRunScheduledWork: () => Promise<boolean> = async () => true,
+) {
   const outcome = new RecordingOutcome();
   const service = IngestionPullService.create({
+    projects: createApiFixture<ProjectApi>({ mayRunScheduledWork }),
     runPort: { run },
     outcomePort: outcome,
     metrics: new NoMetrics(),
@@ -156,5 +170,73 @@ describe("given a transport failure", () => {
     expect(outcome.failedCalls).toMatchObject([
       { errorCode: PULL_FAILED_ERROR_CODE, error: "reset", retryAfterMs: null },
     ]);
+  });
+});
+
+describe("given a scheduled source of an organization nobody stands in", () => {
+  /** @scenario "A suspended organization's connections pull nothing" */
+  it("asks the provider nothing and only frees the run, then pulls once somebody stands", async () => {
+    let stands = false;
+    let asked = 0;
+    const { service, outcome } = pullService(
+      async () => {
+        asked += 1;
+        return { nextCursor: "c2", eventCount: 1 };
+      },
+      async () => stands,
+    );
+    const run = { tenantId: "project-1", attempt: 1, pull: pull({ abandonedRunId: "run-1" }) };
+
+    await service.execute(run);
+
+    expect(asked).toBe(0);
+    // The run it replaces is still recorded as abandoned, or its loss would show nowhere.
+    expect(outcome.failedCalls).toMatchObject([
+      { runId: "run-1", errorCode: "run_abandoned", replacedByRunId: "run-2" },
+    ]);
+    expect(outcome.completedCalls).toEqual([]);
+    expect(outcome.skippedCalls).toEqual([
+      {
+        tenantId: "project-1",
+        occurredAt: 7_000,
+        sourceId: "source-1",
+        runId: "run-2",
+        scheduledFor: 5_000,
+      },
+    ]);
+
+    stands = true;
+    await service.execute(run);
+
+    expect(asked).toBe(1);
+    expect(outcome.completedCalls).toMatchObject([{ runId: "run-2" }]);
+  });
+});
+
+describe("given an organization whose standing cannot be read", () => {
+  /** @scenario "A connection whose organization's standing cannot be read settles its run" */
+  it("retries without asking the provider, then records the failure on the last attempt", async () => {
+    const unreadable = new Error("standing unreadable");
+    let asked = 0;
+    const { service, outcome } = pullService(
+      async () => {
+        asked += 1;
+        return { nextCursor: "c2", eventCount: 1 };
+      },
+      () => Promise.reject(unreadable),
+    );
+    const execute = (attempt: number) =>
+      service.execute({ tenantId: "project-1", attempt, pull: pull() });
+
+    await expect(execute(INGESTION_PULL_MAX_ATTEMPTS - 1)).rejects.toBe(unreadable);
+    expect(outcome.failedCalls).toEqual([]);
+
+    await execute(INGESTION_PULL_MAX_ATTEMPTS);
+
+    expect(outcome.failedCalls).toMatchObject([
+      { runId: "run-2", errorCode: PULL_FAILED_ERROR_CODE, retryable: false },
+    ]);
+    expect(outcome.skippedCalls).toEqual([]);
+    expect(asked).toBe(0);
   });
 });

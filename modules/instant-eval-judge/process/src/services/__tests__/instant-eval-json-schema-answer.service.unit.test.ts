@@ -9,8 +9,21 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { InstantEvalJsonSchemaAnswerService } from "../instant-eval-json-schema-answer.service.ts";
 
-/** Generous so a loaded CI runner does not flake; the measured worst is about 45 ms. */
-const BUDGET_MS = 500;
+/** Characters of generated code; the slowest shape makes 134,830 of them. */
+const CODE_BUDGET = 200_000;
+
+/** Adds up the code Ajv generates: it turns each schema into one through `new Function`. */
+function countGeneratedCode(): () => number {
+  let characters = 0;
+  const counted = new Proxy(Function, {
+    construct(target, parts: string[]) {
+      characters += parts.at(-1)?.length ?? 0;
+      return Reflect.construct(target, parts) as object;
+    },
+  });
+  vi.stubGlobal("Function", counted);
+  return () => characters;
+}
 
 const range = (count: number) => Array.from({ length: count }, (_, index) => index);
 const strings = (count: number) =>
@@ -69,21 +82,22 @@ const SLOWEST: readonly (readonly [string, Record<string, unknown>])[] = [
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("the caller's schema on the shared api", () => {
   /** @scenario "The slowest schema the gateway's size limits allow is checked quickly" */
-  it.each(SLOWEST)("checks %s within the budget", (_name, schema) => {
+  it.each(SLOWEST)("checks %s within the code budget", (_name, schema) => {
     expect(checkInstantEvalJsonSchemaSize(schema)).toEqual({ outcome: "within" });
     const answers = InstantEvalJsonSchemaAnswerService.create();
 
-    const started = performance.now();
-    const isSendable = answers.isSendable(schema);
-    answers.checkAnswerInput({ schema, input: {} });
-    const elapsedMs = performance.now() - started;
+    const generatedCode = countGeneratedCode();
 
-    expect(isSendable).toBe(true);
-    expect(elapsedMs).toBeLessThan(BUDGET_MS);
+    expect(answers.isSendable(schema)).toBe(true);
+    answers.checkAnswerInput({ schema, input: {} });
+
+    expect(generatedCode()).toBeGreaterThan(0);
+    expect(generatedCode()).toBeLessThan(CODE_BUDGET);
   });
 
   /** @scenario "The slowest schema the gateway's size limits allow is checked quickly" */
@@ -99,7 +113,8 @@ describe("the caller's schema on the shared api", () => {
   });
 
   /** @scenario "The slowest schema the gateway's size limits allow is checked quickly" */
-  it("finds a 1 KB schema whose answer check doubles at each level unsendable at once", () => {
+  it("finds a 1 KB schema whose answer check doubles at each level unsendable without compiling it", () => {
+    const compile = vi.spyOn(AjvCore.prototype, "compile");
     const defs: Record<string, unknown> = { n0: { type: "string" } };
     for (let level = 1; level <= 30; level++) {
       const below = { $ref: `#/$defs/n${level - 1}` };
@@ -108,24 +123,27 @@ describe("the caller's schema on the shared api", () => {
     const schema = { type: "object", $defs: defs, properties: { a: { $ref: "#/$defs/n30" } } };
     const answers = InstantEvalJsonSchemaAnswerService.create();
 
-    const started = performance.now();
-    const isSendable = answers.isSendable(schema);
-
-    expect(isSendable).toBe(false);
-    expect(performance.now() - started).toBeLessThan(BUDGET_MS);
+    expect(answers.isSendable(schema)).toBe(false);
+    expect(compile).not.toHaveBeenCalled();
   });
 
   /** @scenario "The slowest schema the gateway's size limits allow is checked quickly" */
   it("checks uniqueItems over 8,000 non-scalar items in one pass, not pair by pair", () => {
     const answers = InstantEvalJsonSchemaAnswerService.create();
     const schema = { type: "object", properties: { a: { type: "array", uniqueItems: true } } };
-    const input = { a: range(8_000).map((index) => [index]) };
+    let reads = 0;
+    const a = new Proxy(
+      range(8_000).map((index) => [index]),
+      {
+        get(items, key, receiver) {
+          if (typeof key === "string" && /^\d+$/.test(key)) reads++;
+          return Reflect.get(items, key, receiver) as unknown;
+        },
+      },
+    );
 
-    const started = performance.now();
-    const checked = answers.checkAnswerInput({ schema, input });
-
-    expect(checked.outcome).toBe("valid");
-    expect(performance.now() - started).toBeLessThan(100);
+    expect(answers.isValidAgainst({ schema, json: { a } })).toBe(true);
+    expect(reads).toBe(8_000);
   });
 
   /** @scenario "The slowest schema the gateway's size limits allow is checked quickly" */

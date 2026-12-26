@@ -103,7 +103,7 @@ describe("ListTable row activation", () => {
               onCheckedChange={(a) => setChecked(a.checked)}
               label="Select Weather agent"
             />
-            <ListTable.Cell>
+            <ListTable.Cell truncate data-testid="name-cell">
               {onNavigate ? (
                 <ListTable.RowAction href="/agents/1" onNavigate={(a) => onNavigate(a.href)}>
                   Weather agent
@@ -129,6 +129,27 @@ describe("ListTable row activation", () => {
       </ListTable>
     );
   }
+
+  /** @scenario A row action cut by its cell ends in an ellipsis */
+  it("lets the cell draw the ellipsis over a link, and draws its own on a button", () => {
+    const { unmount } = renderWithDesignSystem(<Rows onRow={vi.fn()} onNavigate={vi.fn()} />);
+    const cell = getComputedStyle(screen.getByTestId("name-cell"));
+    expect(cell.whiteSpace).toBe("nowrap");
+    expect(cell.overflow).toBe("hidden");
+    expect(cell.textOverflow).toBe("ellipsis");
+    // An inline-flex box is clipped whole: only an inline link leaves the ellipsis to the cell.
+    const link = screen.getByRole("link", { name: "Weather agent" });
+    expect(getComputedStyle(link).display).toBe("inline");
+    expect(getComputedStyle(link).textOverflow).toBe("ellipsis");
+    expect(getComputedStyle(link).overflow).toBe("hidden");
+    expect(getComputedStyle(link).maxWidth).toBe("var(--chakra-sizes-full)");
+    unmount();
+    renderWithDesignSystem(<Rows onRow={vi.fn()} />);
+    const button = screen.getByRole("button", { name: "Weather agent" });
+    expect(getComputedStyle(button).textOverflow).toBe("ellipsis");
+    expect(getComputedStyle(button).overflow).toBe("hidden");
+    expect(getComputedStyle(button).maxWidth).toBe("var(--chakra-sizes-full)");
+  });
 
   /** @scenario A row opens by mouse and keeps table semantics */
   it("opens on a click of the row surface and adds no tab stop, role or key handler", async () => {

@@ -24,7 +24,7 @@ const teamAdmin: CollectedBinding = {
 
 const reader = () =>
   makeReader({
-    findProjectLineage: vi.fn().mockResolvedValue(SPECIALISTS),
+    findProjectLineage: vi.fn().mockResolvedValue({ ...SPECIALISTS, isPersonal: false }),
     findOrganizationMembership: vi.fn().mockResolvedValue({ role: "MEMBER", disabled: false }),
     findUserBindings: vi.fn().mockResolvedValue([teamAdmin]),
   });

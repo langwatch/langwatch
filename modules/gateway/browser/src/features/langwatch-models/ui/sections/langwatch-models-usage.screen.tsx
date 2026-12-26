@@ -31,7 +31,7 @@ import { ModelsUsageTables } from "../blocks/models-usage-tables.tsx";
 const RANGE_CHIPS = USAGE_RANGES.map(({ value, label }) => ({ value, label }));
 
 const FOOTNOTE =
-  "Days are in UTC. Your invoice counts these same records; free usage and usage from before billing started are not invoiced.";
+  "Days are in UTC. Your invoice counts these same records; free usage, usage paid from prepaid credits and usage from before billing started are not invoiced.";
 
 /** Self-hosted cannot call these models, so there is no usage to read: the cloud-only line. */
 function SelfHostedUsage({ availability }: { availability: ModelsApiAvailability }) {

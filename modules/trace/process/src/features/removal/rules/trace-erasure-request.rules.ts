@@ -128,6 +128,7 @@ function applyRequested(
   event: EventOf<typeof TRACE_ERASURE_REQUESTED_EVENT_TYPE>,
 ): TraceErasureRequestState {
   const { data, occurredAt: at } = event;
+  if (state.requestId === data.requestId) return state;
   return {
     ...state,
     requestId: data.requestId,

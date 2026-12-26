@@ -130,6 +130,17 @@ describe("given a statement's view reads", () => {
     expect(windows(sql)).toEqual([{ view: "traces", window, wideColumns: [] }]);
   });
 
+  /** @scenario "A limit refusal on a view no filter makes cheaper says to read fewer columns" */
+  it.each([
+    ["no condition", ""],
+    ["a bare lower bound", ` WHERE CreatedAt >= ${START}`],
+    ["a function of the column", ` WHERE toDate(CreatedAt) >= toDate(${START})`],
+  ])("reports a prompt_versions read with %s as one no condition shortens", (_case, where) => {
+    expect(windows(`SELECT ConfigData FROM prompt_versions${where}`)).toEqual([
+      { view: "prompt_versions", window: "no-effect", wideColumns: ["ConfigData"] },
+    ]);
+  });
+
   /** @scenario "Each view read says whether its window reaches the scan" */
   it("reports a bounded traces read as reaching the scan through its keyed floor", () => {
     expect(windows(`SELECT count() FROM traces WHERE OccurredAt >= ${START}`)).toEqual([
@@ -350,6 +361,7 @@ describe("given the reads the window rule labels", () => {
     ["not-usable", true],
     ["reaches-scan", false],
     ["after-dedup", false],
+    ["no-effect", false],
   ] as const)("judges a %s window unbounded: %s", (window, expected) => {
     expect(isUnboundedWindow({ window })).toBe(expected);
   });

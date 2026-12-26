@@ -217,6 +217,8 @@ const recordEvaluatorResultInputSchemaDefinition = z.object({
   inputs: jsonRecordSchema.nullable().optional(),
   duration: z.number().nullable().optional(),
   errorType: z.string().nullable().optional(),
+  /** Why it failed, when the place that failed said so. */
+  reason: z.string().nullable().optional(),
   traceback: z.array(z.string()).nullable().optional(),
   domainError: serializedHandledErrorSchema.nullable().optional(),
   /** Copied into the run from the board, not produced by it: recorded but never streamed. */

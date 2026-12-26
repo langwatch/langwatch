@@ -185,8 +185,6 @@ export function buildEnv({ ports, baseHost, overrides = {} }: EnvScaffoldInput):
   // the rest of the evaluator environment put together. Off by default; the
   // product points anyone who reaches for that evaluator back at this line.
   set("LANGWATCH_ENABLE_PRESIDIO", "false");
-  // The language detection evaluator: ~95MB of language models, same deal.
-  set("LANGWATCH_ENABLE_LINGUA", "false");
 
   sectionBreak("ENVIRONMENT");
   set("ENVIRONMENT", "local");

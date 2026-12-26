@@ -1,16 +1,15 @@
 import {
+  deriveWebhookContext,
+  rendersDefaultLayout,
   renderTriggerSlack,
   resolveSlackTemplateType,
+  TRACE_DEFAULTS_WITH_MESSAGE,
   type TemplateContext,
   type TriggerSummary,
 } from "@langwatch/automation-contract";
 import { DispatchError } from "@langwatch/eventing";
 
 import type { AutomationNotificationDelivery } from "../../../channels/automation-notification-delivery.channel.ts";
-import {
-  deriveWebhookContext,
-  TRACE_DEFAULTS_WITH_MESSAGE,
-} from "../../../rules/trigger-default-message.rules.ts";
 import type { SlackDestinationService } from "../../slack/services/slack-destination.service.ts";
 import type { SettlementNotificationCandidate } from "./trigger-settlement-email.service.ts";
 
@@ -82,7 +81,8 @@ export class TriggerSettlementSlackService {
     // with the configured message the legacy message would have shown.
     const context = input.context();
     const { slackTemplate } = input.trigger.templates;
-    if (slackTemplate !== null || context.digest.unlisted > 0) {
+    const isTemplated = slackTemplate !== null || rendersDefaultLayout(input.trigger);
+    if (isTemplated || context.digest.unlisted > 0) {
       const rendered = await renderTriggerSlack({
         templateType: resolveSlackTemplateType({
           configured: input.trigger.templates.slackTemplateType,

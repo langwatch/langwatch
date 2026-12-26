@@ -77,7 +77,11 @@ export class GovernanceIngestCostService {
           {
             sourceId: source.id,
             errorCount: result.errors.length,
-            firstError: result.errors[0]?.message,
+            // The refusal quotes the statement, so the line says where it is and how long.
+            firstStatementIndex: result.errors[0]?.statementIndex,
+            firstLine: result.errors[0]?.line,
+            firstColumn: result.errors[0]?.col,
+            firstErrorLength: result.errors[0]?.message.length,
           },
           "OTTL transform rejected statements at receive — falling back to un-mutated extraction",
         );
@@ -107,7 +111,7 @@ export class GovernanceIngestCostService {
       return costEvents.extract(reparsed.request);
     } catch (transformErr) {
       logger.warn(
-        { sourceId: source.id, err: String(transformErr) },
+        { sourceId: source.id, err: transformErr },
         "OTTL transform request failed — falling back to un-mutated extraction",
       );
 
@@ -135,7 +139,7 @@ export class GovernanceIngestCostService {
         ledgerRowsWritten += await this.debitEvent({ event, source, spend, governanceProjectId });
       } catch (eventErr) {
         logger.warn(
-          { sourceId: source.id, requestId: event.requestId, err: String(eventErr) },
+          { sourceId: source.id, requestId: event.requestId, err: eventErr },
           "ingestion-source event ledger-write failed (continuing batch)",
         );
       }
@@ -285,7 +289,7 @@ export class GovernanceIngestCostService {
       });
     } catch (changeErr) {
       logger.warn(
-        { sourceId: source.id, requestId: event.requestId, err: String(changeErr) },
+        { sourceId: source.id, requestId: event.requestId, err: changeErr },
         "BUDGET_UPDATED emit failed (ledger row already landed)",
       );
     }

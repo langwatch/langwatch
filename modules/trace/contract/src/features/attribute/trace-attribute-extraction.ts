@@ -10,6 +10,11 @@ import type { NormalizedSpan } from "../../trace.spans.ts";
 import { findStringAttribute, parseJsonStringArray } from "./trace-summary-attribute-values.ts";
 
 const VERCEL_METADATA_PREFIX = "ai.telemetry.metadata.";
+const LANGWATCH_METADATA_PREFIX = "langwatch.metadata.";
+/** The labels key of the legacy OTLP path, unioned into `langwatch.labels`. */
+const TAG_TAGS_ATTRIBUTE = "tag.tags";
+/** The Vercel telemetry metadata names that hold labels. */
+const VERCEL_LABEL_NAMES: readonly string[] = ["labels", "tags"];
 
 /**
  * Depth of the evaluator causality chain a span was emitted under, stamped by
@@ -146,6 +151,34 @@ const STANDARD_RESOURCE_PREFIXES = [
   "webengine.",
 ] as const;
 
+/**
+ * Every stored attribute `extractTraceSpanAttributes` may fill one trace attribute from, read off
+ * the tables it extracts by, so a rule on a stored name also covers the trace attribute it feeds.
+ */
+export function extractedAttributeSources({ attribute }: { attribute: string }): string[] {
+  const renamed = [...RESOURCE_ATTR_MAPPINGS, ...SPAN_ATTR_MAPPINGS]
+    .filter(([, dest]) => dest === attribute)
+    .map(([source]) => source);
+  const identity = RESOURCE_ATTR_CANONICAL_MAPPINGS.filter(
+    ({ dest }) => dest === attribute,
+  ).flatMap(({ sources }) => [...sources]);
+  const vercelNames = Object.entries(VERCEL_RESERVED_METADATA)
+    .filter(([, dest]) => dest === attribute)
+    .map(([name]) => name);
+  const isLabels = attribute === ATTR_KEYS.LANGWATCH_LABELS;
+  const custom = attribute.startsWith("metadata.") ? [attribute.slice("metadata.".length)] : [];
+
+  return [
+    ...renamed,
+    ...identity,
+    ...(isLabels ? [TAG_TAGS_ATTRIBUTE] : []),
+    ...custom.map((name) => `${LANGWATCH_METADATA_PREFIX}${name}`),
+    ...[...vercelNames, ...(isLabels ? VERCEL_LABEL_NAMES : []), ...custom].map(
+      (name) => `${VERCEL_METADATA_PREFIX}${name}`,
+    ),
+  ];
+}
+
 export function extractTraceSpanAttributes(span: NormalizedSpan): Record<string, string> {
   const result: Record<string, string> = {};
   const spanAttrs = span.spanAttributes;
@@ -188,8 +221,8 @@ function applyResourceAttributes({
     }
 
     // Normalize langwatch.metadata.* resource attributes to metadata.* canonical form
-    const normalizedKey = key.startsWith("langwatch.metadata.")
-      ? key.replace("langwatch.metadata.", "metadata.")
+    const normalizedKey = key.startsWith(LANGWATCH_METADATA_PREFIX)
+      ? key.replace(LANGWATCH_METADATA_PREFIX, "metadata.")
       : key;
     if (typeof value === "string") {
       result[normalizedKey] = value;
@@ -288,7 +321,7 @@ function applyLabels({
   // OPENCODE_RESOURCE_ATTRIBUTES. Folds span- or resource-level tag.tags
   // (comma-separated string or array) into langwatch.labels so the trace
   // carries the tag; langwatch.labels wins on conflict, tag.tags is unioned in.
-  const tagTags = spanAttrs["tag.tags"] ?? resourceAttrs["tag.tags"];
+  const tagTags = spanAttrs[TAG_TAGS_ATTRIBUTE] ?? resourceAttrs[TAG_TAGS_ATTRIBUTE];
   const tagsFromString =
     typeof tagTags === "string"
       ? tagTags
@@ -343,7 +376,7 @@ function applyVercelTelemetryMetadata({
       continue;
     }
 
-    if (name === "labels" || name === "tags") {
+    if (VERCEL_LABEL_NAMES.includes(name)) {
       unionLabelsInto(result, labelList(value));
       continue;
     }

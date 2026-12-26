@@ -39,6 +39,14 @@ export type LedgerRoleDefinition = Readonly<{
   permissions: unknown;
 }>;
 
+/** Whom a grant is for, on what and with which role, whether it is live or revoked. */
+export type LedgerStoredGrant = Readonly<
+  Pick<GrantRowShape, "principalType" | "principalId" | "roleKey" | "scopeType">
+>;
+
+/** A role's definition as last written, whether it is live or deleted. */
+export type LedgerStoredRole = Readonly<{ id: string; name: string; permissions: unknown }>;
+
 /** One grant the directory wrote, with the two instants a change view orders on. */
 export type LedgerDirectoryGrantRow = Readonly<{
   id: string;
@@ -109,6 +117,24 @@ export abstract class AuthzLedgerReadRepository {
     organizationId: string;
     grantIds: readonly string[];
   }): Promise<string[]>;
+
+  /** One grant, live or revoked: the audit trail names whom a grant was taken from. */
+  abstract findStoredGrant(input: {
+    grantId: string;
+    organizationId: string;
+  }): Promise<LedgerStoredGrant | null>;
+
+  /** These roles, live or deleted: the audit trail names the role a grant carried. */
+  abstract findStoredRoles(input: {
+    roleIds: readonly string[];
+    organizationId: string;
+  }): Promise<LedgerStoredRole[]>;
+
+  /** A key's name, revoked or not. */
+  abstract findApiKeyName(input: {
+    apiKeyId: string;
+    organizationId: string;
+  }): Promise<string | null>;
 
   /** A live role head's definition. */
   abstract findLiveRole(input: {

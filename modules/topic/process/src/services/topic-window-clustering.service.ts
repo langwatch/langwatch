@@ -3,7 +3,11 @@
  * later windows assign to the same topics. ADR-262.
  * @see modules/topic/specs/topic-window-clustering.feature
  */
-import { EmbeddingsSpentError, type ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  EmbeddingsSpentError,
+  type ModelProviderApi,
+  type SpendOnlineEvaluation,
+} from "@langwatch/model-provider-contract";
 import {
   TOPIC_FIRST_WINDOW_MIN_TEXTS,
   TOPIC_TEXT_MAX_CHARACTERS,
@@ -21,6 +25,7 @@ import type {
 } from "../repositories/evaluation-topic.repository.ts";
 import {
   type AssignableTopic,
+  assignmentsOf,
   type ClusterItem,
   evenSpreadOf,
   FIRST_WINDOW_P95_CEILING,
@@ -131,7 +136,7 @@ export class TopicWindowClusteringService {
 
   async cluster(input: WindowInput): Promise<TopicWindowClusteringResult> {
     const scope = { projectId: input.projectId, monitorId: input.monitorId };
-    const stored = await this.topics.findForEvaluation(scope);
+    const stored = input.isTest ? [] : await this.topics.findForEvaluation(scope);
     if (stored.length === 0 && input.texts.length < TOPIC_FIRST_WINDOW_MIN_TEXTS) {
       return tooFew(input.texts.length);
     }
@@ -142,6 +147,7 @@ export class TopicWindowClusteringService {
         projectId: input.projectId,
         featureKey: TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY,
         texts,
+        onlineEvaluation: onlineEvaluationOf(input),
         ...(input.signal ? { signal: input.signal } : {}),
       })
       .catch((error: unknown) => {
@@ -189,7 +195,14 @@ export class TopicWindowClusteringService {
       if (items.length < TOPIC_FIRST_WINDOW_MIN_TEXTS) return tooFew(items.length, cost);
       const { projectId, signal } = input;
       const { topics: rebased, costUsd } = await this.rebase
-        .rebase({ projectId, ...(signal ? { signal } : {}), stored, items, model })
+        .rebase({
+          projectId,
+          onlineEvaluation: onlineEvaluationOf(input),
+          ...(signal ? { signal } : {}),
+          stored,
+          items,
+          model,
+        })
         .catch((error: unknown) => {
           // The part embedded before the failure was spent: the failed window reports it, with
           // the provider's own error.
@@ -233,7 +246,9 @@ export class TopicWindowClusteringService {
     // Topics found but none named would read as a window with no topics, so it fails instead.
     if (named.topics.length === 0 && named.namingError !== undefined) throw named.namingError;
     const scope = { projectId: input.projectId, monitorId: input.monitorId };
-    await this.topics.replaceForEvaluation({ ...scope, topics: rowsOf(named, model) });
+    if (!input.isTest) {
+      await this.topics.replaceForEvaluation({ ...scope, topics: rowsOf(named, model) });
+    }
     return {
       kind: "clustered",
       mode: "first",
@@ -407,6 +422,7 @@ export class TopicWindowClusteringService {
       projectId: input.input.projectId,
       featureKey: TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY,
       texts: named,
+      onlineEvaluation: onlineEvaluationOf(input.input),
       ...(input.input.signal ? { signal: input.input.signal } : {}),
     });
     input.cost.add(embedded.costUsd);
@@ -438,6 +454,7 @@ export class TopicWindowClusteringService {
           timeoutMs: NAMING_TIMEOUT_MS,
           deterministic: true,
           maxRetries: 0,
+          onlineEvaluation: onlineEvaluationOf(input.input),
           ...(input.input.signal ? { signal: input.input.signal } : {}),
         });
         input.cost.add(answer.costUsd);
@@ -450,6 +467,11 @@ export class TopicWindowClusteringService {
     input.onFailure(lastError);
     return undefined;
   }
+}
+
+/** The online evaluation the window's calls are made for, as their spend rows name it. */
+function onlineEvaluationOf({ monitorId, monitorName }: WindowInput): SpendOnlineEvaluation {
+  return { id: monitorId, name: monitorName ?? monitorId };
 }
 
 function tooFew(count: number, cost?: CostTally): TopicWindowClusteringResult {
@@ -467,28 +489,4 @@ function rowsOf(
     p95Distance: topic.p95,
     embeddingsModel,
   }));
-}
-
-/** Ward members get their topic; every other item the nearest topic within 1.1 times its p95. */
-function assignmentsOf(input: {
-  items: readonly ClusterItem[];
-  found: readonly HierarchyTopic[];
-  names: readonly string[];
-}): (string | null)[] {
-  const byItem = new Map<number, string>();
-  input.found.forEach((topic, index) => {
-    for (const item of topic.items) byItem.set(item.index, input.names[index]!);
-  });
-  const spread = new Set(
-    evenSpreadOf({ count: input.items.length, limit: TOPIC_WARD_MAX_ITEMS }).map(
-      (position) => input.items[position]!.index,
-    ),
-  );
-  return input.items.map((item) => {
-    const member = byItem.get(item.index);
-    if (member !== undefined) return member;
-    if (spread.has(item.index)) return null;
-    const nearest = nearestTopicOf({ vector: item.vector, topics: input.found });
-    return nearest.kind === "nearest" ? input.names[nearest.index]! : null;
-  });
 }

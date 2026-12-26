@@ -1,8 +1,9 @@
 /**
  * @vitest-environment node
- * `findSlugHolders` and `replaceSlug` answer alike on memory and Postgres: who holds a slug, and a
- * move that ends moved, gone or taken. The reserved-slug step relies on all three.
+ * `findSlugHolders`, `replaceSlug` and `findNamesByIds` answer alike on memory and Postgres: who
+ * holds a slug, a move that ends moved, gone or taken, and which projects are live.
  * @see modules/dashboard/specs/dashboards-organization-area.feature
+ * @see modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import {
   PrismaConfigService,
@@ -22,10 +23,11 @@ import { PrismaProjectRepository } from "../prisma/prisma.project.repository.ts"
 import type { ProjectRepository } from "../project.repository.ts";
 
 type SlugBackend = {
-  repository: Pick<ProjectRepository, "findSlugHolders" | "replaceSlug">;
+  repository: Pick<ProjectRepository, "findSlugHolders" | "replaceSlug" | "findNamesByIds">;
   /** Makes a project holding `slug`; answers its id. */
   holding: (slug: string) => Promise<string>;
   slugOf: (projectId: string) => Promise<string | undefined>;
+  archive: (projectId: string) => Promise<unknown>;
 };
 
 function contractCases(backend: () => SlugBackend): void {
@@ -41,6 +43,24 @@ function contractCases(backend: () => SlugBackend): void {
         expect.objectContaining({ id, slug: slug("held") }),
       ]);
       await expect(repository.findSlugHolders({ slug: slug("free") })).resolves.toEqual([]);
+    });
+  });
+
+  describe("when projects are named by id and one of them is archived", () => {
+    /** @scenario "models.shutdown_usage counts what is saved on a model that shuts down" */
+    it("leaves the archived one out only when live ones are asked for", async () => {
+      const { repository, holding, archive } = backend();
+      const live = await holding(slug("live"));
+      const archived = await holding(slug("archived"));
+      await archive(archived);
+      const named = async (liveOnly: boolean) => {
+        const projectIds = [live, archived, "project_deleted"];
+        const found = await repository.findNamesByIds({ projectIds, liveOnly });
+        return new Set(found.map((project) => project.id));
+      };
+
+      await expect(named(true)).resolves.toEqual(new Set([live]));
+      await expect(named(false)).resolves.toEqual(new Set([live, archived]));
     });
   });
 
@@ -128,6 +148,7 @@ function memoryBackend(): SlugBackend {
       return id;
     },
     slugOf: async (projectId) => database.findProject(projectId)?.slug,
+    archive: (id) => repository.archive({ id, organizationId: "organization_1" }),
   };
 }
 
@@ -182,5 +203,6 @@ describe.skipIf(connection === null)("given the Postgres project repository", ()
     },
     slugOf: async (projectId) =>
       (await prisma.project.findUnique({ where: { id: projectId } }))?.slug,
+    archive: (id) => prisma.project.update({ where: { id }, data: { archivedAt: new Date() } }),
   }));
 });

@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { TRACE_ERASURE_FIRST_RUN_MS } from "../../rules/trace-removal.rules.ts";
 import { buildTraceErasurePipeline } from "../trace-removal.pipeline.ts";
 
 const pipeline = buildTraceErasurePipeline({
@@ -22,6 +23,19 @@ describe("given the erasure requests' pipeline", () => {
       "%s runs in the request's own lane",
       (_name, definition) => {
         expect(definition.options?.serializeByAggregate).toBe(true);
+      },
+    );
+  });
+
+  describe("when traces are marked for deletion", () => {
+    /** @scenario The erasure starts only once every process knows of it */
+    it.each(["eraseMarkedTraces", "eraseMarkedTraceMedia"])(
+      "%s runs 90 seconds later, when every process knows of the mark",
+      (name) => {
+        expect(pipeline.eventSubscribers.get(name)?.options?.delay).toBe(
+          TRACE_ERASURE_FIRST_RUN_MS,
+        );
+        expect(TRACE_ERASURE_FIRST_RUN_MS).toBe(90_000);
       },
     );
   });

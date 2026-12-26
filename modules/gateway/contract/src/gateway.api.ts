@@ -30,6 +30,10 @@ import type {
   GatewayBudgetScopeReachResult,
 } from "./features/budget/gateway.budget.ts";
 import type {
+  OnlineEvaluationBudgetCheck,
+  OnlineEvaluationBudgetCheckInput,
+} from "./features/budget/online-evaluation-budget.ts";
+import type {
   GatewayPrincipalDailySpend,
   GatewayPrincipalModelSpend,
   GatewayPrincipalSpendSummary,
@@ -63,6 +67,7 @@ import type {
 import type {
   ArchiveGatewayGuardrailInput,
   CreateGatewayGuardrailInput,
+  GatewayGuardrailEvaluator,
   GatewayGuardrailResource,
   UpdateGatewayGuardrailInput,
 } from "./gateway-guardrail.ts";
@@ -74,6 +79,7 @@ import type {
   GatewayKeyCaller,
   GatewayVirtualKeyCaller,
   gatewayRequestCredentialSchema,
+  LangwatchModelList,
 } from "./gateway-platform.schemas.ts";
 import type { GatewayDeploymentAddresses } from "./gateway.config.ts";
 import type {
@@ -93,6 +99,7 @@ import type {
   VirtualKeyStatus,
   VirtualKeyWithScopes,
 } from "./gateway.rows.ts";
+import type { PlaygroundRunInput, PlaygroundRunResult } from "./langwatch-models-playground.ts";
 import type { VirtualKeyConfig } from "./virtual-key-config.ts";
 import type {
   GatewayVirtualKeyProviderCredentialDto,
@@ -186,6 +193,8 @@ export type GatewayVirtualKeyUpdateCommand = Readonly<{
   id: string;
   organizationId: string;
   actorUserId: string;
+  /** The revision this edit was made from; a key saved since is refused. Absent: not checked. */
+  seenRevision?: string;
   name?: string;
   description?: string | null;
   scopes?: GatewayVirtualKeyScope[];
@@ -402,6 +411,7 @@ export type GatewayGuardrailCheckResult =
         reason: string | null;
         modified_content: Record<string, unknown> | null;
         policies_triggered: string[];
+        failed_open: { id: string; reason: string }[];
       };
     };
 
@@ -812,6 +822,13 @@ export interface GatewayApi extends GatewayInternalProtocol {
   resolveApplicableBudgets(input: GatewayBudgetResolutionTarget): Promise<GatewayResolvedBudget[]>;
   /** Main's `GatewayBudgetService.check` (budget.service.ts:1241), read by the CLI. */
   checkBudget(input: GatewayBudgetCheckInput): Promise<GatewayBudgetCheckResult>;
+  /**
+   * Whether an online evaluation may call its judge: its daily cap and the project's, team's and
+   * organization's blocking budgets, against a ledger reading a few seconds old (ADR-275).
+   */
+  checkOnlineEvaluationBudget(
+    input: OnlineEvaluationBudgetCheckInput,
+  ): Promise<OnlineEvaluationBudgetCheck>;
   /** Main's ClickHouse budget `insertDebit` (budget.clickhouse.repository.ts:615). */
   insertSpendDebit(rows: readonly GatewayBudgetDebitRow[]): Promise<void>;
   /** Main's ingest `BUDGET_UPDATED` append (ingestionRoutes.ts:825). */
@@ -859,6 +876,14 @@ export interface GatewayApi extends GatewayInternalProtocol {
 
   listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]>;
   findGuardrail(input: { id: string; projectId: string }): Promise<GatewayGuardrailResource | null>;
+  /** Every evaluator of the project as a guardrail may run it, the refused ones included. */
+  listGuardrailEvaluators(projectId: string): Promise<GatewayGuardrailEvaluator[]>;
+  /** One evaluator at a label, or its latest version. */
+  getGuardrailEvaluator(input: {
+    projectId: string;
+    evaluatorId: string;
+    label: string | null;
+  }): Promise<GatewayGuardrailEvaluator>;
   createGuardrail(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
   updateGuardrail(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
   archiveGuardrail(input: ArchiveGatewayGuardrailInput): Promise<void>;
@@ -1009,6 +1034,11 @@ export interface GatewayApi extends GatewayInternalProtocol {
     scopes?: readonly GatewayVirtualKeyScope[];
     traceProjectId?: string | null;
     guardrailAttachments?: unknown;
+    /** These too say where the key's calls go, which in a personal project may be its owner's to
+     *  decide (ADR-272). */
+    routingPolicyId?: string | null;
+    routingMode?: VirtualKeyRoutingMode;
+    config?: Partial<VirtualKeyConfig>;
     /** The update sets, replaces or clears the key's own provider credential. */
     setsProviderCredential?: boolean;
   }): Promise<GatewayVirtualKeyRecord>;
@@ -1049,6 +1079,10 @@ export interface GatewayApi extends GatewayInternalProtocol {
     fromDay: string;
     toDay: string;
   }): Promise<GatewayLangWatchModelsUsage>;
+  /** One Models Playground run through the models door, paid-only (ADR-276). */
+  runLangwatchModelsPlayground(input: PlaygroundRunInput): Promise<PlaygroundRunResult>;
+  /** The LangWatch models offered on the gateway with their prices; none while they are off. */
+  listLangwatchModels(input: { organizationId: string }): Promise<LangwatchModelList>;
   /** Every budget binding this member's own keys in this organization, with
    * spend and scope phrasing. */
   budgetOverviewForUser(input: {

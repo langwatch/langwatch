@@ -241,6 +241,34 @@ export const traceCostSchema: TraceCostSchema = traceCostSchemaDefinition;
 
 export type TraceCost = z.infer<typeof traceCostSchema>;
 
+/** Which arrivals a late trace count covers, epoch ms: one count per `since`, all to `until`. */
+export type LateTraceCountInput = Readonly<{
+  projectId: string;
+  since: readonly number[];
+  until: number;
+}>;
+
+/**
+ * One closed window of traces, by the date their summary holds, and when it was read; epoch ms.
+ * `afterTraceId` goes on after the last trace an earlier, full answer gave for the window.
+ */
+export type ReadTraceWindow = Readonly<{
+  startMs: number;
+  endMs: number;
+  readAtMs: number;
+  afterTraceId?: string;
+}>;
+
+/** Which windows a late arrival read covers, and the most arrivals it answers with. */
+export type LateArrivalsInput = Readonly<{
+  projectId: string;
+  windows: readonly ReadTraceWindow[];
+  limit: number;
+}>;
+
+/** A trace that was not stored yet when its window, named by its end, was read. */
+export type LateArrival = Readonly<{ traceId: string; windowEndMs: number }>;
+
 /** The most trace ids one headline lookup names. */
 export const TRACE_HEADLINES_MAX_IDS = 50;
 

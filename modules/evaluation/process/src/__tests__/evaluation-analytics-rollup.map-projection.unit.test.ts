@@ -64,6 +64,24 @@ function makeReported(
 }
 
 describe("evaluationAnalyticsRollup map projection — per-event row", () => {
+  describe("when an audit result is reported", () => {
+    /** @scenario "An audit result adds nothing to the evaluation rollup" */
+    it("emits no row", () => {
+      expect(map.map(makeReported({ origin: "audit" }))).toBeNull();
+    });
+  });
+
+  describe("when a backfill result is reported", () => {
+    /** @scenario "A backfill result still counts in the charts" */
+    it("emits its row in the minute of the trace's own time", () => {
+      expect(map.map(makeReported({ origin: "backfill" }))).toMatchObject({
+        evalCount: 1,
+        passCount: 1,
+        bucketStart: new Date(Date.UTC(2026, 5, 20, 10, 17)),
+      });
+    });
+  });
+
   describe("when emitting from a completed event", () => {
     it("buckets BucketStart to the minute and stamps the dims", () => {
       const row = map.mapEvaluationCompleted(makeCompleted());

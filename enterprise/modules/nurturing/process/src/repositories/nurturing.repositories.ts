@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import type { NurturingClaimRepository } from "./nurturing-claim.repository.ts";
+import type { NurturingEmailVerifiedSyncRepository } from "./nurturing-email-verified-sync.repository.ts";
 import type { NurturingErasedUserRepository } from "./nurturing-erased-user.repository.ts";
 import type { NurturingEvaluationDayRepository } from "./nurturing-evaluation-day.repository.ts";
 import type { NurturingVirtualKeyRepository } from "./nurturing-gateway-key.repository.ts";
@@ -48,4 +49,6 @@ export interface NurturingRepositories {
   readonly personalProjects: NurturingPersonalProjectRepository;
   readonly tracedProjects: NurturingTracedProjectRepository;
   readonly claims: NurturingClaimRepository;
+  /** The email verified sync's watermark. */
+  readonly emailVerifiedSync: NurturingEmailVerifiedSyncRepository;
 }

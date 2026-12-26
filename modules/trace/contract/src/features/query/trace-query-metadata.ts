@@ -378,6 +378,12 @@ export const SEARCH_FIELDS: Readonly<Record<string, SearchFieldMeta>> = {
     valueType: "categorical",
     group: "eval",
   },
+  evaluatorRunAt: {
+    label: "Evaluator run time (epoch ms)",
+    hasSidebar: false,
+    valueType: "range",
+    group: "eval",
+  },
   traceId: {
     label: "Trace ID",
     hasSidebar: false,

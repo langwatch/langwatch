@@ -23,6 +23,10 @@ const LOOK = {
   textDecoration: "none",
   borderRadius: "xs",
   cursor: "pointer",
+  // A name longer than its cell ends in "..." when the cell truncates it.
+  maxWidth: "full",
+  overflow: "hidden",
+  textOverflow: "ellipsis",
   _hover: { textDecoration: "underline" },
   _focusVisible: {
     outline: "2px solid",
@@ -67,6 +71,7 @@ export function RowAction(props: ListTableRowActionProps) {
       aria-label={props.label}
       variant="plain"
       {...LOOK}
+      display="inline"
       onClick={(event: MouseEvent<HTMLAnchorElement>) => {
         if (isBrowserClick(event)) return;
         event.preventDefault();

@@ -61,10 +61,12 @@ function reported({
   tenantId,
   evaluationId,
   traceId,
+  origin,
 }: {
   tenantId: string;
   evaluationId: string;
   traceId: string | null;
+  origin?: "online" | "backfill" | "audit";
 }): Event {
   return {
     id: `event-${evaluationId}`,
@@ -85,6 +87,7 @@ function reported({
       status: "processed",
       passed: true,
       label: null,
+      ...(origin ? { origin } : {}),
     },
   } as Event;
 }
@@ -141,5 +144,23 @@ describe("the trace pipeline's evaluation outcome lanes", () => {
       ["e1", "event-e1"],
       ["e2", "event-e2"],
     ]);
+  });
+
+  /** @scenario "An audit result leaves the trace's evaluation outcomes alone" */
+  it("leaves an audit out of the batch and keeps the online and backfill results", async () => {
+    const { reportedLane, batches } = compose();
+    const ofTrace = { tenantId: "t1", traceId: "trace-a" };
+    const events = [
+      reported({ ...ofTrace, evaluationId: "e1", origin: "online" }),
+      reported({ ...ofTrace, evaluationId: "e2", origin: "audit" }),
+      reported({ ...ofTrace, evaluationId: "e3", origin: "backfill" }),
+    ];
+
+    await reportedLane.handleBatch?.(
+      events,
+      events.map(() => ({ tenantId: "t1", aggregateId: "trace-a" })),
+    );
+
+    expect(batches.flat().map(({ data }) => data.evaluationId)).toEqual(["e1", "e3"]);
   });
 });

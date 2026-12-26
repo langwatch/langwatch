@@ -4,6 +4,11 @@ import { createLogger } from "@langwatch/observability";
 
 const logger = createLogger("langwatch:api:raw-http-door");
 
+/** The path a request asked for: its query can hold a key. */
+function pathOf(request: IncomingMessage): string {
+  return (request.url ?? "/").split("?")[0] ?? "/";
+}
+
 /** A request handler over the raw Node request and response, as a listener calls it. */
 export type RawHttpListener = (
   request: IncomingMessage,
@@ -101,7 +106,7 @@ export class RawHttpHost {
   ahead(next: RawHttpListener): RawHttpListener {
     if (this.#mounted.length === 0) return next;
     return (request, response) => {
-      const pathname = (request.url ?? "/").split("?")[0] ?? "/";
+      const pathname = pathOf(request);
       const mounted = this.#mounted.find(({ protocol }) => protocol.claims(pathname));
       if (!mounted) return next(request, response);
       return this.#answer(mounted.door, { request, response });
@@ -117,7 +122,7 @@ export class RawHttpHost {
     try {
       await door.handle(exchange);
     } catch (error) {
-      logger.error({ error, url: exchange.request.url }, "a raw HTTP door failed a request");
+      logger.error({ error, path: pathOf(exchange.request) }, "a raw HTTP door failed a request");
       if (!exchange.response.headersSent) exchange.response.writeHead(500).end();
     }
   }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type ServingRosterDeclaration, createServingRoster } from "../index.ts";
+import { LEAVING_LIVE_FOR_MS } from "../serving-roster.service.ts";
 import { MemoryServingRosterLedger } from "./memory-serving-roster-ledger.ts";
 
 const STALE_AFTER_MS = 60_000;
@@ -137,6 +138,26 @@ describe("createServingRoster()", () => {
       expect(await worker.oldWritersGoneFor({ stepId: STEP })).toBe(false);
       await worker.stop();
       await rolledBack.stop();
+    });
+  });
+
+  describe("when an old process exits while its drain is still writing", () => {
+    /** @scenario "A process that exits while still writing holds old-writer steps for two more minutes" */
+    it("stays a live old writer for two minutes, then is gone, well before the stale bound", async () => {
+      const timing = { staleAfterMs: 10 * 60_000, refreshEveryMs: REFRESH_EVERY_MS };
+      const old = createServingRoster({ ledger, ...timing });
+      const worker = createServingRoster({ ledger, ...timing });
+      await old.record(oldApi);
+      await worker.record(newWorker);
+
+      await old.leaveSoon();
+
+      expect(await worker.oldWritersGoneFor({ stepId: STEP })).toBe(false);
+      await vi.advanceTimersByTimeAsync(LEAVING_LIVE_FOR_MS);
+      expect(await worker.oldWritersGoneFor({ stepId: STEP })).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await worker.oldWritersGoneFor({ stepId: STEP })).toBe(true);
+      await worker.stop();
     });
   });
 

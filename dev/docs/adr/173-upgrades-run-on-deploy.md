@@ -86,7 +86,8 @@ Each serving process (api, worker) writes one row to the runner-owned
 `_langwatch_serving_roster` table when it starts: process id, role, image
 (release or `git-<sha>`), release (none on cloud), and the ids of the steps its
 image declares. It refreshes the row on an interval and deletes it on a graceful
-stop. A row not refreshed within the stale bound is dead. The database clock
+stop. A process that gives up on a drain still writing leaves the row to lapse in two
+minutes instead. A row not refreshed within the stale bound is dead. The database clock
 stamps and judges every row, so skew between pods never enters the answer.
 
 **Old writers are gone for step S when every live row declares S.** No live row at

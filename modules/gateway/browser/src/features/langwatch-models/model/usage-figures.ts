@@ -35,10 +35,20 @@ const LARGE_AMOUNT = new Intl.NumberFormat("en-GB", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
+// Two to four decimals, so rows of a few cents still add up to the total next to them.
+const CENTS_AMOUNT = new Intl.NumberFormat("en-GB", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 4,
+});
 
-/** From a cent up, exactly two decimals; below a cent six keep small spends comparable. */
+/**
+ * From a dollar up, exactly two decimals; from a cent to a dollar up to four, so the rows of a
+ * table add up to its total; below a cent six keep small spends comparable.
+ */
 function amountFormatOf({ usd }: { usd: number }): Intl.NumberFormat {
-  return usd === 0 || Math.abs(usd) >= 0.01 ? LARGE_AMOUNT : SMALL_AMOUNT;
+  const size = Math.abs(usd);
+  if (usd === 0 || size >= 1) return LARGE_AMOUNT;
+  return size >= 0.01 ? CENTS_AMOUNT : SMALL_AMOUNT;
 }
 
 /** A dollar amount without its currency, for a column or axis that names USD once. */

@@ -1,5 +1,6 @@
 import {
   SECRET_SHAPED_TEXT_RE2,
+  type StoredErrorPage,
   type StoredErrorRewrite,
   type StoredErrorRow,
 } from "@langwatch/evaluation-contract";
@@ -29,22 +30,31 @@ export class MemoryEvaluationStoredErrorRepository extends EvaluationStoredError
     return new MemoryEvaluationStoredErrorRepository();
   }
 
-  private readonly versions: { tenantId: string; row: EvaluationStoredErrorRow }[] = [];
+  private readonly versions: { tenantId: string; week: number; row: EvaluationStoredErrorRow }[] =
+    [];
 
   private constructor() {
     super();
   }
 
-  /** Stores one version of a run, as the run fold would. */
-  store({ tenantId, row }: { tenantId: string; row: EvaluationStoredErrorRow }): void {
-    this.versions.push({ tenantId, row });
+  /** Stores one version of a run, as the run fold would, in the week it was scheduled. */
+  store({
+    tenantId,
+    week = 202601,
+    row,
+  }: {
+    tenantId: string;
+    week?: number;
+    row: EvaluationStoredErrorRow;
+  }): void {
+    this.versions.push({ tenantId, week, row });
   }
 
-  /** The latest version of every run of a tenant, by key. */
-  findLatest({ tenantId }: { tenantId: string }): EvaluationStoredErrorRow[] {
+  /** The latest version of every run of a tenant, in one week or in all, by key. */
+  findLatest({ tenantId, week }: { tenantId: string; week?: number }): EvaluationStoredErrorRow[] {
     const latest = new Map<string, EvaluationStoredErrorRow>();
     for (const entry of this.versions) {
-      if (entry.tenantId !== tenantId) continue;
+      if (entry.tenantId !== tenantId || (week !== undefined && entry.week !== week)) continue;
       const known = latest.get(entry.row.key);
       if (known === undefined || Number(entry.row.version) >= Number(known.version)) {
         latest.set(entry.row.key, entry.row);
@@ -68,39 +78,66 @@ export class MemoryEvaluationStoredErrorRepository extends EvaluationStoredError
     return [...tenants].toSorted().slice(0, limit);
   }
 
+  async findWeeks({
+    tenantId,
+    afterWeek,
+  }: {
+    tenantId: string;
+    afterWeek: number;
+  }): Promise<number[]> {
+    const weeks = this.versions
+      .filter((entry) => entry.tenantId === tenantId && entry.week > afterWeek)
+      .map((entry) => entry.week);
+    return [...new Set(weeks)].toSorted((left, right) => left - right);
+  }
+
   async findRowsWithSecretShapedErrors({
     tenantId,
+    week,
     afterKey,
     limit,
   }: {
     tenantId: string;
+    week: number;
     afterKey: string;
     limit: number;
-  }): Promise<EvaluationStoredErrorRow[]> {
+  }): Promise<StoredErrorPage<EvaluationStoredErrorRow>> {
     const keys = new Set(
       this.versions
-        .filter((entry) => entry.tenantId === tenantId && entry.row.key > afterKey)
+        .filter((entry) => entry.tenantId === tenantId && entry.week === week)
+        .filter((entry) => entry.row.key > afterKey)
         .filter((entry) => isCandidate(entry.row))
         .map((entry) => entry.row.key),
     );
-    return this.findLatest({ tenantId })
-      .filter((row) => keys.has(row.key))
-      .slice(0, limit);
+    const rows = this.findLatest({ tenantId, week }).filter((row) => keys.has(row.key));
+    const page = rows.slice(0, limit);
+    return { rows: page, nextKey: rows.length > limit ? page.at(-1)!.key : null };
   }
 
   async rewriteErrorTexts({
     tenantId,
+    week,
     row,
     signal,
   }: {
     tenantId: string;
+    week: number;
     row: EvaluationStoredErrorRow;
     signal: AbortSignal;
   }): Promise<StoredErrorRewrite> {
     signal.throwIfAborted();
-    const current = this.findLatest({ tenantId }).find((latest) => latest.key === row.key);
+    const current = this.findLatest({ tenantId, week }).find((latest) => latest.key === row.key);
     if (current?.version !== row.version) return "replaced";
-    this.versions.push({ tenantId, row: { ...row, version: String(Number(row.version) + 1) } });
+    const version = String(Number(row.version) + 1);
+    const tied = this.versions.some(
+      (entry) =>
+        entry.tenantId === tenantId &&
+        entry.week !== week &&
+        entry.row.key === row.key &&
+        entry.row.version === version,
+    );
+    if (tied) return "kept";
+    this.versions.push({ tenantId, week, row: { ...row, version } });
     return "written";
   }
 

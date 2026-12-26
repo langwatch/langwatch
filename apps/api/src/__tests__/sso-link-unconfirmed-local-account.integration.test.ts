@@ -12,8 +12,9 @@ import {
   PrismaConfigService,
   PrismaConnectionService,
   PrismaTenancyGuardService,
+  skipTenantCheck,
 } from "@langwatch/prisma-client";
-import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -353,17 +354,22 @@ const cookiesOf = (response: Response): string =>
     .map((set) => set.split(";")[0])
     .join("; ");
 
-/** A browser starting the sign-in on the sign-in page and returning from the provider. */
-async function signInThrough(installation: Installation, providerId: string) {
-  // A browser of its own, so one test's sign-ins never spend another's rate-limit budget.
+/** The sign-in page's own request, from a browser no other sign-in spends the rate limit of. */
+async function startSignIn({ baseUrl, fetch: send }: Installation, providerId: string) {
   browsers += 1;
   const browser = { "x-forwarded-for": `203.0.113.${browsers}` };
-  const { baseUrl } = installation;
-  const started = await installation.fetch("/api/auth/sign-in/sso", {
+  const started = await send("/api/auth/sign-in/sso", {
     method: "POST",
     headers: { ...browser, "content-type": "application/json", origin: baseUrl },
     body: JSON.stringify({ providerId, callbackURL: `${baseUrl}/dashboard` }),
   });
+  return { browser, started };
+}
+
+/** A browser starting the sign-in on the sign-in page and returning from the provider. */
+async function signInThrough(installation: Installation, providerId: string) {
+  const { baseUrl } = installation;
+  const { browser, started } = await startSignIn(installation, providerId);
   const authorize = new URL(startedSchema.parse(await started.json()).url);
   const state = authorize.searchParams.get("state") ?? "";
   const callback = await installation.fetch(
@@ -847,12 +853,14 @@ describe.skipIf(!liveStoresConfigured)("single sign-on onto an existing password
           issuer,
         });
 
-        const before = await signInThrough(selfHosted, providerId);
+        // The engine compares the discovery document's issuer before it sends anybody away.
+        const { started } = await startSignIn(selfHosted, providerId);
 
-        expect(before.error).toBe("sso_issuer_mismatch");
-        expect(before.session).toBeNull();
+        expect(started.status).toBe(400);
+        expect(await started.json()).toMatchObject({ code: "issuer_mismatch" });
 
-        await prisma.$executeRawUnsafe(TRAILING_SLASH_MIGRATION);
+        // The migration rewrites every provider row, as the upgrade runs it.
+        await prisma.$executeRaw`${skipTenantCheck({ SKIP_TENANT_CHECK: true })}${Prisma.raw(TRAILING_SLASH_MIGRATION)}`;
         const after = await signInThrough(selfHosted, providerId);
 
         expect(after.error).toBeNull();

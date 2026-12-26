@@ -27,10 +27,7 @@ export function runSystemMigrationPass(
     try {
       await deps.execute({ redrive, due });
     } catch (error) {
-      logger.error(
-        { error: error instanceof Error ? error.message : String(error), redrive },
-        "system migration pass failed (the next re-drive retries)",
-      );
+      logger.error({ error, redrive }, "system migration pass failed (the next re-drive retries)");
     }
 
     try {
@@ -39,10 +36,7 @@ export function runSystemMigrationPass(
         before: startedAt - PASS_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "system migration pass outbox retention failed",
-      );
+      logger.warn({ error }, "system migration pass outbox retention failed");
     }
   };
 }

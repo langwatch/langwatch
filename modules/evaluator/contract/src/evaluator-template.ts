@@ -69,7 +69,7 @@ const evaluatorTemplateJudgeSchemaDefinition = z.discriminatedUnion("engine", [
       prompt: z.string().min(1),
       categories: z.array(templateCategorySchema).optional(),
       failOn: z.array(z.string().min(1)).optional(),
-      /** The reason codes asked when a run fails (ADR-240). */
+      /** Always empty, and read by nothing here: published SDKs carry the field. */
       reasons: z.array(z.string().min(1).max(64)).max(12).optional(),
     })
     .strict(),
@@ -101,6 +101,8 @@ const evaluatorTemplateSchemaDefinition = z
     useCases: z.array(evaluatorTemplateUseCaseSchema),
     /** Listed in the gallery's Security section too. */
     security: z.boolean(),
+    /** Words people search for that the name and question do not say: hallucination, PII. */
+    searchWords: z.array(z.string().min(1).max(40)).max(30),
     /** The LangWatchQL statement; a span the template names is the span slot. */
     query: z.string().min(1),
     /** What the span slot needs, when the query holds it. */
@@ -213,20 +215,11 @@ export function templateEvaluatorWriteOf({
     prompt: judge.prompt,
     ...(judge.resultType === "category" ? { categories: judge.categories ?? [] } : {}),
   };
-  const reasons = judge.engine === "decision" ? (judge.reasons ?? []) : [];
   return {
     type: "evaluator",
     config: { evaluatorType, settings },
     failOn: judge.resultType === "score" ? null : (judge.failOn ?? ["false"]),
-    decisionAsks:
-      reasons.length > 0
-        ? {
-            reasons: {
-              options: reasons.map((name) => ({ name, description: "" })),
-              askWhen: "fail",
-            },
-          }
-        : null,
+    decisionAsks: null,
     evaluatorType,
   };
 }

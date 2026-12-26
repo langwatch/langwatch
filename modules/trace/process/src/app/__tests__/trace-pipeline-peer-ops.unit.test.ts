@@ -159,6 +159,21 @@ describe("TraceApi operations the worker pipelines call", () => {
       expect(match("topic:t2")).toBe(false);
     });
 
+    it("reads a trace with no origin yet as application, and leaves a simulation out", () => {
+      const isApplication = (attributes: Record<string, string>) =>
+        createTraceApp().matchesFilterQuery({
+          query: 'origin:"application"',
+          foldState: { ...summary, attributes },
+          evaluations: null,
+          events: null,
+        });
+      expect(isApplication({})).toBe(true);
+      expect(isApplication({ "langwatch.origin": "" })).toBe(true);
+      expect(isApplication({ "langwatch.origin": "application" })).toBe(true);
+      expect(isApplication({ "langwatch.origin": "simulation" })).toBe(false);
+      expect(isApplication({ "langwatch.origin": "evaluation" })).toBe(false);
+    });
+
     it("fails closed on a query it cannot parse", () => {
       expect(match("topic:(")).toBe(false);
     });

@@ -1,7 +1,6 @@
 /**
- * The Analytics Reports boards and the graphs placed on them, over the memory
- * repository the Prisma one is the twin of. Spec: dashboard-service.feature,
- * dashboards-v2.feature AC199 to AC199m.
+ * The Analytics Reports boards and the graphs placed on them, over the memory repository.
+ * Spec: dashboard-service.feature, dashboards-v2.feature AC199 to AC199m.
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import {
@@ -14,6 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   createDashboardTestAuthz,
+  createDashboardTestDataFrom,
   createDashboardTestProjects,
   DASHBOARDS_ROLLED_OUT,
 } from "../../app/__tests__/dashboard.fixture.ts";
@@ -47,13 +47,13 @@ function serviceWith(workbenchEnabled = true) {
     rollout: DASHBOARDS_ROLLED_OUT,
     authz: createDashboardTestAuthz(),
   });
-
+  const dataFrom = createDashboardTestDataFrom({ repository: boards, access });
   return {
     database,
     repository,
     boards,
     widgets,
-    boardService: BoardService.create({ repository: boards, access }),
+    boardService: BoardService.create({ repository: boards, access, dataFrom }),
     service: DashboardService.create({
       repository,
       workbenchAccess: new FixedWorkbenchAccess(workbenchEnabled),

@@ -34,6 +34,7 @@ import {
 } from "../legacy-import.authz-grant.migration.ts";
 
 const ORG_ID = "org_acme";
+const RIGHT = "personalProjects:view";
 const NOW = 1_800_000_000_000;
 const CREATED = 1_700_000_000_000;
 
@@ -1010,6 +1011,32 @@ describe("given an organization with legacy access rows", () => {
       expect(report.diffs).toContainEqual(
         expect.objectContaining({ kind: "role_changed", field: "permissions" }),
       );
+    });
+
+    /** @scenario PP28j The import never adds or removes the right on a role it stated before */
+    it.each([
+      { right: "kept", stated: ["traces:view", RIGHT], row: ["traces:share"] },
+      { right: "kept out", stated: ["traces:view"], row: ["traces:share", RIGHT] },
+    ])("restates a drifted role with the right $right, then finalizes", async ({ stated, row }) => {
+      const role = { name: "Auditor", description: null, kind: "custom" };
+      const roles = [{ ...role, id: "role_1", permissions: row, createdAtMs: CREATED }];
+      const pass = (permissions: string[]) => {
+        const roleHeads = [{ ...role, id: "role_1", permissions }];
+        return harness({ organizationCreatedAtMs: null, roles, roleHeads });
+      };
+
+      const first = pass(stated);
+      await first.migration.migrateTenant({ tenantId: ORG_ID });
+      const restated = first.sent.flatMap(({ kind, payload }) =>
+        kind === "defineRole" ? [(payload.role as RoleFact).permissions] : [],
+      );
+      const wanted = stated.includes(RIGHT) ? ["traces:share", RIGHT] : ["traces:share"];
+      expect(new Set(restated.map((each) => each.join(",")))).toEqual(new Set([wanted.join(",")]));
+
+      const second = pass(wanted);
+      const outcome = await second.migration.migrateTenant({ tenantId: ORG_ID });
+      expect(second.sent).toEqual([]);
+      expect(outcome.status).toBe("finalized");
     });
 
     it("holds on a renamed role head and names the field", async () => {

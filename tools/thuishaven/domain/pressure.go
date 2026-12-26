@@ -47,7 +47,16 @@ type MemStat struct {
 	// AvailableBytes is free, inactive and speculative pages: what the machine
 	// can hand out without paging. Zero when unread.
 	AvailableBytes uint64
+	// Procfs marks a Linux sample, which has no compressor to judge by.
+	Procfs bool
+	// StallPercent is the share of the last minute in which every runnable task
+	// waited for memory (the "full avg60" line of Linux's /proc/pressure/memory).
+	StallPercent float64
 }
+
+// Known reports that the sample says how much memory is available. Without it
+// the check queue holds back (QueuePressure).
+func (m MemStat) Known() bool { return m.TotalBytes > 0 && m.AvailableBytes > 0 }
 
 // Pressure thresholds, as fractions. Picked from what was observed on a
 // laptop running several worktrees, not from anything the OS enforces — so
@@ -57,6 +66,17 @@ const (
 	redSwapFraction   = 0.75
 	amberCompFraction = 0.10
 	redCompFraction   = 0.20
+)
+
+// Linux thresholds. Red is under a tenth available (one more compiler no longer
+// fits on 32 GB), a tenth of the last minute stalled on memory, or amber with
+// swap all but full. A shared machine works well at 10 to 25% available, and
+// full swap alone is no level: cold pages stay there after a shortage.
+const (
+	redAvailableFraction   = 0.10
+	amberAvailableFraction = 0.15
+	redSwapFullFraction    = 0.95
+	redStallPercent        = 10
 )
 
 // ClassifyPressure reads a level off the machine. An undetectable machine is
@@ -69,6 +89,9 @@ func ClassifyPressure(m MemStat) Pressure {
 	if m.TotalBytes == 0 {
 		return Green
 	}
+	if m.Procfs {
+		return classifyProcfs(m)
+	}
 	compFraction := float64(m.CompressedBytes) / float64(m.TotalBytes)
 	swapFraction := 0.0
 	if m.SwapTotalBytes > 0 {
@@ -78,6 +101,26 @@ func ClassifyPressure(m MemStat) Pressure {
 	case compFraction > redCompFraction || (swapFraction > redSwapFraction && compFraction > amberCompFraction):
 		return Red
 	case compFraction > amberCompFraction:
+		return Amber
+	default:
+		return Green
+	}
+}
+
+// classifyProcfs reads the level off a Linux sample. One with no available
+// figure is green here, as any unreadable machine is; the queue holds back.
+func classifyProcfs(m MemStat) Pressure {
+	if !m.Known() {
+		return Green
+	}
+	available := float64(m.AvailableBytes) / float64(m.TotalBytes)
+	swapFull := m.SwapTotalBytes > 0 && float64(m.SwapUsedBytes)/float64(m.SwapTotalBytes) > redSwapFullFraction
+	switch {
+	case available < redAvailableFraction || m.StallPercent >= redStallPercent:
+		return Red
+	case available < amberAvailableFraction && swapFull:
+		return Red
+	case available < amberAvailableFraction:
 		return Amber
 	default:
 		return Green

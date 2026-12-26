@@ -5,6 +5,7 @@
  * @see modules/evaluation/specs/online-evaluation-decision-questions.feature
  */
 import {
+  askedScoreRangeOf,
   DECISION_OTHER_REASON,
   decisionAsksOf,
   type DecisionQuestion,
@@ -16,6 +17,8 @@ import type {
   InstantEvalQuestion,
   InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
+
+import { scoreOnJudgeRange } from "./instant-eval-judge-question.rules.ts";
 
 /** The reason question's id; the verdict question is `judge`. */
 export const DECISION_REASON_QUESTION_ID = "reason";
@@ -52,7 +55,7 @@ function instantEvalQuestionOf(question: DecisionQuestion): InstantEvalQuestion 
     case "boolean":
       return { id: question.id, kind: "boolean", instructions: question.instructions };
     case "score":
-      return { ...question, range: { ...question.range } };
+      return { ...question, range: askedScoreRangeOf(question.range) };
     case "category":
       return { ...question, options: question.options.map((option) => ({ ...option })) };
   }
@@ -64,11 +67,14 @@ function instantEvalQuestionOf(question: DecisionQuestion): InstantEvalQuestion 
  * returned as it is.
  */
 export function withDecisionAnswers({
+  engine,
   result,
   verdictQuestion,
   extraQuestions,
   judgement,
 }: {
+  /** The engine the questions came from: a score asked on ten levels is read on its own range. */
+  engine: EvaluatorEngine | null | undefined;
   result: SingleEvaluationResult;
   verdictQuestion: string;
   extraQuestions: readonly InstantEvalQuestion[];
@@ -85,7 +91,9 @@ export function withDecisionAnswers({
           answeredBlock({ question: verdictQuestion, answer: verdictAnswerOf(result) }),
           ...asked.map((question) => {
             const verdict = verdictOf(question.id);
-            const answer = verdict ? answerLineOf(verdict) : "no answer";
+            const answer = verdict
+              ? answerLineOf(onOwnRange({ engine, question, verdict }))
+              : "no answer";
             return answeredBlock({ question: question.instructions, answer });
           }),
         ].join("\n\n");
@@ -94,6 +102,24 @@ export function withDecisionAnswers({
     ...(details ? { details } : {}),
     ...(reason === undefined ? {} : { reason }),
   };
+}
+
+/** A score answered on ten levels, back on the range its question names. */
+function onOwnRange({
+  engine,
+  question,
+  verdict,
+}: {
+  engine: EvaluatorEngine | null | undefined;
+  question: InstantEvalQuestion;
+  verdict: InstantEvalVerdict;
+}): InstantEvalVerdict {
+  const named = decisionAsksOf(engine).questions?.find(({ id }) => id === question.id);
+  if (named?.kind !== "score" || question.kind !== "score") return verdict;
+  const { min, max } = named.range;
+  const isAskedAsNamed = question.range.min === min && question.range.max === max;
+  if (isAskedAsNamed || verdict.score === undefined) return verdict;
+  return { ...verdict, score: scoreOnJudgeRange({ answer: verdict.score, range: named.range }) };
 }
 
 const INSTANT_EVALS_PREFIX = "Instant Evals: ";

@@ -41,13 +41,6 @@ const GENERATOR_OUTPUTS: readonly { generator: string; globs: readonly string[] 
   { generator: "architecture-enforcer docs", globs: ["dev/docs/lint-rules.md"] },
   { generator: "cmd/herrgen", globs: ["packages/handled-error/src/codes.generated.ts"] },
   {
-    generator: "langevals generate_evaluators_ts / evaluator generate:evaluators",
-    globs: [
-      "services/langevals/ts-integration/evaluators.generated.ts",
-      "modules/evaluator/contract/src/evaluators.generated.ts",
-    ],
-  },
-  {
     generator: "analytics generate:vega-validator",
     globs: ["modules/analytics/contract/src/visualization/vega-lite-schema-validator.generated.*"],
   },

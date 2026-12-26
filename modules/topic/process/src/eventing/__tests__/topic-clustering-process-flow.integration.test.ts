@@ -64,6 +64,7 @@ function runKey(runId: string, page: number): string {
 function harness(options?: {
   runPort?: TopicClusteringDispatchDeps["runPort"];
   commands?: TopicClusteringOutcomeCommands;
+  mayRunScheduledWork?: TopicClusteringDispatchDeps["mayRunScheduledWork"];
 }) {
   const store = InMemoryProcessStore.createForTesting();
   // The EXACT topology the pipeline mounts, composed on the runtime's own
@@ -89,6 +90,7 @@ function harness(options?: {
         observePageDuration: () => undefined,
       },
       clock: () => 999_999,
+      mayRunScheduledWork: options?.mayRunScheduledWork ?? (async () => true),
     }),
   });
   const manager = new ProcessManagerService({
@@ -287,6 +289,47 @@ describe("topic clustering process flow (store + manager + dispatcher)", () => {
         page: 2,
         searchAfter: completion.nextSearchAfter,
       });
+    });
+  });
+
+  describe("when nobody in the project's organization stands on one day and somebody does the next", () => {
+    /** @scenario "The daily clustering resumes once the organization stands again" */
+    it("runs no page on the first day and one on the second, from the same schedule", async () => {
+      let stands = false;
+      const pages: string[] = [];
+      const { store, manager, definition } = harness({
+        mayRunScheduledWork: async () => stands,
+        runPort: {
+          runClusteringPage: async ({ projectId }) => {
+            pages.push(projectId);
+            return { mode: "batch", tracesProcessed: 10, topicsCount: 1, subtopicsCount: 0 };
+          },
+        },
+        commands: {
+          recordClusteringRunStarted: async () => undefined,
+          recordClusteringRunCompleted: async () => undefined,
+          recordClusteringRunFailed: async () => undefined,
+        },
+      });
+      const dispatcher = new OutboxDispatcherService({
+        store,
+        handlers: buildIntentHandlers(definition.config),
+        processNames: [TOPIC_CLUSTERING_PROCESS_NAME],
+      });
+      const passADay = async () => {
+        const [wake] = await store.findDueWakes({ now: Number.MAX_SAFE_INTEGER, limit: 10 });
+        await manager.handleWake({ wake: wake!, now: wake!.wakeAt });
+        const { dispatched } = await dispatcher.runOnce({ now: wake!.wakeAt + 1 });
+        expect(dispatched).toHaveLength(1);
+      };
+      await bootstrap(manager);
+
+      await passADay();
+      expect(pages).toEqual([]);
+
+      stands = true;
+      await passADay();
+      expect(pages).toEqual([PROJECT_ID]);
     });
   });
 

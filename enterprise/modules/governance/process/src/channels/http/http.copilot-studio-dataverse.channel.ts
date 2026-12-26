@@ -355,10 +355,7 @@ export class HttpCopilotStudioDataverseChannel
       });
     } catch (error) {
       walk.errorCount += 1;
-      logger.error(
-        { error: error instanceof Error ? error.message : String(error) },
-        "copilot studio dataverse pull failed",
-      );
+      logger.error({ error }, "copilot studio dataverse pull failed");
     }
 
     const next: StoredCursor = {
@@ -443,7 +440,7 @@ export class HttpCopilotStudioDataverseChannel
       };
     } catch (error) {
       logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
+        { error },
         "copilot studio dataverse: could not read the Azure bill; holding the window and delivering the conversations",
       );
       return held();
@@ -573,7 +570,7 @@ export class HttpCopilotStudioDataverseChannel
       };
     } catch (error) {
       logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
+        { error },
         "copilot studio dataverse: could not read the tenant's seat licences; holding the day and delivering the conversations",
       );
       return held();
@@ -661,7 +658,7 @@ export class HttpCopilotStudioDataverseChannel
       };
     } catch (error) {
       logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
+        { error },
         "copilot studio dataverse: could not read the tenant's directory; holding the day and delivering the conversations",
       );
       return held();

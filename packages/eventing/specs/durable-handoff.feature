@@ -110,6 +110,36 @@ Feature: Durable hand-off from an append to its lanes
     When a rebuild is requested for one aggregate
     Then its job shares the group of that aggregate's live fold jobs
 
+  # Each rebuild reads the aggregate's whole history, so a backlog rebuilt one job at a time
+  # reads it once per missed event.
+  @unit
+  Scenario: A backlog of missed events on one aggregate is rebuilt from one history read
+    Given a fold's queued lanes and an aggregate with a long history
+    And many of its events that were never staged on the fold's lane
+    When the hand-off outbox drains and the queue then runs the rebuild jobs
+    Then the aggregate's history is read once, not once per missed event
+    And the fold's state equals a full replay of the log
+    And the fold's subscriber has handled every missed event exactly once
+
+  @unit
+  Scenario: A fold that takes one event at a time rebuilds one missed event at a time
+    Given a fold that opted out of coalescing
+    When a rebuild is requested for several missed events of one aggregate
+    Then each missed event is rebuilt by a job of its own
+
+  @unit
+  Scenario: Rebuilding for several missed events ends as rebuilding for each in turn
+    Given a fold that missed several events of one aggregate
+    When it is rebuilt once for all of them, whether or not the history read returns them yet
+    Then its state and applied set equal those of one rebuild per missed event
+
+  @unit
+  Scenario: A missed event cannot hide a history that lags behind the fold's state
+    Given a fold whose state holds an event the history read does not return yet
+    And missed events both before and after that event
+    When the fold is rebuilt once for all of them
+    Then the rebuild refuses the incomplete history and leaves the jobs to retry
+
   @unit
   Scenario: A live event arriving during the rebuild is not lost
     Given a rebuild of a fold's aggregate
@@ -169,6 +199,58 @@ Feature: Durable hand-off from an append to its lanes
     When an event is appended
     Then the append succeeds
     And the loss is counted as unrecorded
+
+  # No tenant label: Prometheus holds no customer ids. ADR-202, amendment 2026-12-24.
+  @unit
+  Scenario Outline: A kept hand-off is counted by its lane and why it was refused
+    Given a fold lane that cannot be staged because <refusal>
+    When an event is appended and the hand-off outbox records it
+    Then "es_handoff_total" counts the event as recorded for that lane, with reason "<reason>"
+
+    Examples:
+      | refusal                         | reason       |
+      | the tenant's backlog is full    | backlog_full |
+      | its drain finished on shutdown  | queue_closed |
+      | it threw any other error        | error        |
+
+  @unit
+  Scenario: A refused batch of commands is counted once per command
+    Given a batch of two commands the queue refuses
+    When the hand-off outbox records the batch and drains
+    Then "es_handoff_total" counts two recorded and two redriven
+
+  @unit
+  Scenario: A re-driven hand-off is counted by its lane
+    Given a recorded hand-off
+    When the hand-off outbox drains
+    Then "es_handoff_total" counts it as redriven for that lane, with reason "none"
+
+  # Counted as the history read starts, so a rebuild its job retries is counted again.
+  @unit
+  Scenario Outline: Every rebuild from an aggregate's history is counted by projection and reason
+    Given a projection whose aggregate has a history in the event log
+    When it is folded again from that history because of <cause>
+    Then "es_projection_rebuild_total" counts one rebuild for that projection, with reason "<reason>"
+
+    Examples:
+      | cause                          | reason         |
+      | a missed hand-off              | missed_handoff |
+      | a store that holds no state    | store_miss     |
+      | an event older than its state  | out_of_order   |
+      | an erasure                     | erasure        |
+
+  @unit
+  Scenario: One rebuild for several missed events is counted once
+    Given a backlog of missed events on one aggregate
+    When the hand-off outbox drains and one rebuild covers them all
+    Then "es_handoff_total" counts every missed event as recorded and as redriven
+    And "es_projection_rebuild_total" counts one rebuild
+
+  @unit
+  Scenario: A rebuild that never reaches the history is not counted
+    Given a projection store whose read fails
+    When a missed hand-off asks for a rebuild
+    Then "es_projection_rebuild_total" counts nothing
 
   @unit
   Scenario: A crash replay of a command without a declared key collapses onto the first append

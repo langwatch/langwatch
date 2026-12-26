@@ -18,6 +18,7 @@ import { vi } from "vitest";
 import {
   createTestSlackConnections,
   createTestSlackDestinations,
+  NOTHING_HELD,
 } from "../../__tests__/testing.ts";
 import type { AutomationGraphNotifier } from "../../channels/automation-graph-alert.channel.ts";
 import type { AutomationRunawayNotice } from "../../channels/automation-runaway-notice.channel.ts";
@@ -31,42 +32,57 @@ import type { AutomationLogger } from "../../services/automation.service.ts";
 import type { UnsubscribeTokenVerifier } from "../../services/unsubscribe-token.service.ts";
 import { AutomationModule, type AutomationInfrastructure } from "../automation.app.ts";
 
-export function createCanonicalAutomationApp(): {
+const STORED_ROW: PrismaTrigger = {
+  id: "trigger_new",
+  projectId: "project_1",
+  name: "test",
+  action: "SEND_SLACK_MESSAGE",
+  triggerKind: "AUTOMATION",
+  actionParams: {},
+  filters: {},
+  filterQuery: null,
+  query: null,
+  matchPlan: null,
+  queryMigration: null,
+  monitorId: null,
+  lastRunAt: 0,
+  createdAt: new Date(),
+  updatedAt: new Date(),
+  active: true,
+  pausedReason: null,
+  pausedAt: null,
+  message: null,
+  deleted: false,
+  alertType: null,
+  slackTemplateType: null,
+  slackTemplate: null,
+  emailSubjectTemplate: null,
+  emailBodyTemplate: null,
+  notificationCadence: "immediate",
+  traceDebounceMs: 0,
+  customGraphId: null,
+  savedById: null,
+  queryRefusedAt: null,
+};
+
+export function createCanonicalAutomationApp({
+  storedRow = {},
+  describeLangWatchQLStatement,
+}: {
+  /** The one automation the database holds, over an active one without a query. */
+  storedRow?: Partial<PrismaTrigger>;
+  describeLangWatchQLStatement?: AnalyticsApi["describeLangWatchQLStatement"];
+} = {}): {
   app: AutomationModule;
   triggerCreate: ReturnType<typeof vi.fn>;
+  /** The transaction an update that holds to a checked query writes in. */
+  write: ReturnType<typeof vi.fn>;
   resources: ResourceScope;
 } {
   const database = new PrismaClient({ accelerateUrl: "prisma://localhost/test" });
-  const triggerCreate = vi.spyOn(database.trigger, "create").mockResolvedValue({
-    id: "trigger_new",
-    projectId: "project_1",
-    name: "test",
-    action: "SEND_SLACK_MESSAGE",
-    triggerKind: "AUTOMATION",
-    actionParams: {},
-    filters: {},
-    filterQuery: null,
-    query: null,
-    matchPlan: null,
-    queryMigration: null,
-    monitorId: null,
-    lastRunAt: 0,
-    createdAt: new Date(),
-    updatedAt: new Date(),
-    active: true,
-    pausedReason: null,
-    pausedAt: null,
-    message: null,
-    deleted: false,
-    alertType: null,
-    slackTemplateType: null,
-    slackTemplate: null,
-    emailSubjectTemplate: null,
-    emailBodyTemplate: null,
-    notificationCadence: "immediate",
-    traceDebounceMs: 0,
-    customGraphId: null,
-  } satisfies PrismaTrigger);
+  const triggerCreate = vi.spyOn(database.trigger, "create").mockResolvedValue(STORED_ROW);
+  vi.spyOn(database.trigger, "findFirst").mockResolvedValue({ ...STORED_ROW, ...storedRow });
+  const write = vi.spyOn(database, "$transaction");
   const verifier: UnsubscribeTokenVerifier = {
     findVerifiedPayload: vi.fn(() => null),
   };
@@ -138,6 +154,7 @@ export function createCanonicalAutomationApp(): {
     describeLangWatchQLSchema: vi.fn(),
     validateLangWatchQL: vi.fn(),
     executeLangWatchQL: vi.fn(),
+    ...(describeLangWatchQLStatement ? { describeLangWatchQLStatement } : {}),
   });
   const monitors = createApiFixture<MonitorApi>({
     list: vi.fn(),
@@ -182,6 +199,7 @@ export function createCanonicalAutomationApp(): {
     traceFilters: { assertCompiles: vi.fn() },
     limits: { count: vi.fn(async () => ({ allowed: true, resetAt: 0 })) },
     audit: { record: vi.fn(async () => undefined) },
+    holds: NOTHING_HELD,
   };
   const resources = new ResourceScope();
   resources.own("automation-test-database", () => database.$disconnect());
@@ -240,6 +258,7 @@ export function createCanonicalAutomationApp(): {
       },
     }),
     triggerCreate,
+    write,
     resources,
   };
 }

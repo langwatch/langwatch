@@ -1,0 +1,2358 @@
+[
+  {
+    "id": "fixture-vercel-v4-steps.tool#2",
+    "framework": "Vercel AI SDK v4",
+    "version": "4.3.19",
+    "span": {
+      "name": "ai.toolCall",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "ai.operationId": "ai.toolCall",
+        "ai.toolCall.args": "{\"value\":\"value\"}",
+        "ai.toolCall.id": "call-1",
+        "ai.toolCall.name": "tool1",
+        "ai.toolCall.result": "\"result1\"",
+        "operation.name": "ai.toolCall"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "result1",
+      "\"value\":\"value\""
+    ]
+  },
+  {
+    "id": "fixture-vercel-v4-streamText.tool#0",
+    "framework": "Vercel AI SDK v4",
+    "version": "4.3.19",
+    "span": {
+      "name": "ai.streamText",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "ai.model.id": "mock-model-id",
+        "ai.model.provider": "mock-provider",
+        "ai.operationId": "ai.streamText",
+        "ai.prompt": "{\"prompt\":\"test-input\"}",
+        "ai.response.finishReason": "stop",
+        "ai.response.text": "",
+        "ai.response.toolCalls": "[{\"type\":\"tool-call\",\"toolCallId\":\"call-1\",\"toolName\":\"tool1\",\"args\":{\"value\":\"value\"}}]",
+        "ai.settings.maxRetries": 2,
+        "ai.settings.maxSteps": 1,
+        "ai.usage.completionTokens": 20,
+        "ai.usage.promptTokens": 10,
+        "operation.name": "ai.streamText"
+      },
+      "events": []
+    },
+    "talk": [
+      "test-input"
+    ],
+    "tool": [
+      "\"value\":\"value\""
+    ]
+  },
+  {
+    "id": "fixture-vercel-v4-steps.tool#0",
+    "framework": "Vercel AI SDK v4",
+    "version": "4.3.19",
+    "span": {
+      "name": "ai.streamText",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "ai.model.id": "mock-model-id",
+        "ai.model.provider": "mock-provider",
+        "ai.operationId": "ai.streamText",
+        "ai.prompt": "{\"prompt\":\"test-input\"}",
+        "ai.response.finishReason": "stop",
+        "ai.response.text": "Hello, world!",
+        "ai.settings.maxRetries": 2,
+        "ai.settings.maxSteps": 3,
+        "ai.usage.completionTokens": 15,
+        "ai.usage.promptTokens": 4,
+        "operation.name": "ai.streamText"
+      },
+      "events": []
+    },
+    "talk": [
+      "Hello, world!",
+      "test-input"
+    ],
+    "tool": []
+  },
+  {
+    "id": "fixture-vercel-v5-steps.tool#2",
+    "framework": "Vercel AI SDK v5",
+    "version": "5.0.303",
+    "span": {
+      "name": "ai.toolCall",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "ai.operationId": "ai.toolCall",
+        "ai.toolCall.args": "{\"value\":\"value\"}",
+        "ai.toolCall.id": "call-1",
+        "ai.toolCall.name": "tool1",
+        "ai.toolCall.result": "\"result1\"",
+        "operation.name": "ai.toolCall"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "result1",
+      "\"value\":\"value\""
+    ]
+  },
+  {
+    "id": "fixture-vercel-v5-streamText.tool#0",
+    "framework": "Vercel AI SDK v5",
+    "version": "5.0.303",
+    "span": {
+      "name": "ai.streamText",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "ai.model.id": "mock-model-id",
+        "ai.model.provider": "mock-provider",
+        "ai.operationId": "ai.streamText",
+        "ai.prompt": "{\"prompt\":\"test-input\"}",
+        "ai.response.finishReason": "stop",
+        "ai.response.text": "",
+        "ai.response.toolCalls": "[{\"type\":\"tool-call\",\"toolCallId\":\"call-1\",\"toolName\":\"tool1\",\"input\":{\"value\":\"value\"}}]",
+        "ai.settings.maxRetries": 2,
+        "ai.usage.inputTokens": 3,
+        "ai.usage.outputTokens": 10,
+        "ai.usage.totalTokens": 13,
+        "operation.name": "ai.streamText"
+      },
+      "events": []
+    },
+    "talk": [
+      "test-input"
+    ],
+    "tool": [
+      "\"value\":\"value\""
+    ]
+  },
+  {
+    "id": "fixture-vercel-v5-steps.tool#0",
+    "framework": "Vercel AI SDK v5",
+    "version": "5.0.303",
+    "span": {
+      "name": "ai.streamText",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "ai.model.id": "mock-model-id",
+        "ai.model.provider": "mock-provider",
+        "ai.operationId": "ai.streamText",
+        "ai.prompt": "{\"prompt\":\"test-input\"}",
+        "ai.response.finishReason": "stop",
+        "ai.response.text": "Hello, world!",
+        "ai.settings.maxRetries": 2,
+        "ai.usage.cachedInputTokens": 3,
+        "ai.usage.inputTokens": 6,
+        "ai.usage.outputTokens": 20,
+        "ai.usage.reasoningTokens": 10,
+        "ai.usage.totalTokens": 36,
+        "operation.name": "ai.streamText"
+      },
+      "events": []
+    },
+    "talk": [
+      "Hello, world!",
+      "test-input"
+    ],
+    "tool": []
+  },
+  {
+    "id": "fixture-vercel-v6-steps.tool#2",
+    "framework": "Vercel AI SDK v6",
+    "version": "6.0.352",
+    "span": {
+      "name": "ai.toolCall",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "ai.operationId": "ai.toolCall",
+        "ai.toolCall.args": "{\"value\":\"value\"}",
+        "ai.toolCall.id": "call-1",
+        "ai.toolCall.name": "tool1",
+        "ai.toolCall.result": "\"result1\"",
+        "operation.name": "ai.toolCall"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "result1",
+      "\"value\":\"value\""
+    ]
+  },
+  {
+    "id": "fixture-vercel-v6-streamText.tool#0",
+    "framework": "Vercel AI SDK v6",
+    "version": "6.0.352",
+    "span": {
+      "name": "ai.streamText",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "ai.model.id": "mock-model-id",
+        "ai.model.provider": "mock-provider",
+        "ai.operationId": "ai.streamText",
+        "ai.prompt": "{\"prompt\":\"test-input\"}",
+        "ai.response.finishReason": "stop",
+        "ai.response.text": "",
+        "ai.response.toolCalls": "[{\"type\":\"tool-call\",\"toolCallId\":\"call-1\",\"toolName\":\"tool1\",\"input\":{\"value\":\"value\"}}]",
+        "ai.settings.maxRetries": 2,
+        "ai.usage.inputTokenDetails.noCacheTokens": 3,
+        "ai.usage.inputTokens": 3,
+        "ai.usage.outputTokenDetails.textTokens": 10,
+        "ai.usage.outputTokens": 10,
+        "ai.usage.totalTokens": 13,
+        "operation.name": "ai.streamText"
+      },
+      "events": []
+    },
+    "talk": [
+      "test-input"
+    ],
+    "tool": [
+      "\"value\":\"value\""
+    ]
+  },
+  {
+    "id": "vercel-ai-v6-streamText.plain#0",
+    "framework": "Vercel AI SDK v6",
+    "version": "6.0.352",
+    "span": {
+      "name": "ai.streamText",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "operation.name": "ai.streamText support-bot",
+        "resource.name": "support-bot",
+        "ai.operationId": "ai.streamText",
+        "ai.telemetry.functionId": "support-bot",
+        "ai.model.provider": "openai.chat",
+        "ai.model.id": "gpt-5",
+        "ai.settings.maxRetries": 2,
+        "ai.telemetry.metadata.plan": "pro",
+        "ai.prompt": "{\"prompt\":\"What is the capital of France?\"}",
+        "ai.response.finishReason": "stop",
+        "ai.response.text": "The capital of France is Paris.",
+        "ai.usage.inputTokens": 5,
+        "ai.usage.inputTokenDetails.noCacheTokens": 5,
+        "ai.usage.outputTokens": 5,
+        "ai.usage.outputTokenDetails.textTokens": 5,
+        "ai.usage.totalTokens": 10
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "vercel-ai-v7-generateText.tool#3",
+    "framework": "Vercel AI SDK v7, OpenTelemetry (gen_ai.* keys)",
+    "version": "1.0.209",
+    "span": {
+      "name": "execute_tool lookup_ledger",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "gen_ai"
+      },
+      "attributes": {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.name": "lookup_ledger",
+        "gen_ai.tool.call.id": "call_1",
+        "gen_ai.tool.type": "function",
+        "gen_ai.tool.call.arguments": "{\"customer_id\":\"cust-4471\"}",
+        "gen_ai.execute_tool.duration": 0.00012507700000003296,
+        "gen_ai.tool.call.result": "\"ledger 88213: paid until 2027-03\""
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "vercel-ai-v7-generateText.tool#0",
+    "framework": "Vercel AI SDK v7, OpenTelemetry (gen_ai.* keys)",
+    "version": "1.0.209",
+    "span": {
+      "name": "invoke_agent gpt-5",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "gen_ai"
+      },
+      "attributes": {
+        "gen_ai.operation.name": "invoke_agent",
+        "gen_ai.provider.name": "openai",
+        "gen_ai.request.model": "gpt-5",
+        "gen_ai.agent.name": "support-bot",
+        "gen_ai.input.messages": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"Is my account in good standing?\"}]}]",
+        "gen_ai.response.finish_reasons": [
+          "stop"
+        ],
+        "gen_ai.usage.input_tokens": 10,
+        "gen_ai.usage.output_tokens": 10,
+        "gen_ai.output.messages": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_1\",\"name\":\"lookup_ledger\",\"arguments\":{\"customer_id\":\"cust-4471\"}},{\"type\":\"tool_call_response\",\"id\":\"call_1\",\"response\":\"ledger 88213: paid until 2027-03\"},{\"type\":\"text\",\"content\":\"Yes, your account is in good standing.\"}],\"finish_reason\":\"stop\"}]"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?",
+      "Yes, your account is in good standing."
+    ],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "vercel-ai-v7-generateObject.plain#1",
+    "framework": "Vercel AI SDK v7, OpenTelemetry (gen_ai.* keys)",
+    "version": "1.0.209",
+    "span": {
+      "name": "invoke_agent gpt-5",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "gen_ai"
+      },
+      "attributes": {
+        "gen_ai.operation.name": "invoke_agent",
+        "gen_ai.provider.name": "openai",
+        "gen_ai.request.model": "gpt-5",
+        "gen_ai.agent.name": "support-bot",
+        "gen_ai.output.type": "json",
+        "gen_ai.input.messages": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"What is the capital of France?\"}]}]",
+        "gen_ai.response.finish_reasons": [
+          "stop"
+        ],
+        "gen_ai.usage.input_tokens": 5,
+        "gen_ai.usage.output_tokens": 5,
+        "gen_ai.output.messages": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"{\\\"answer\\\":\\\"The capital of France is Paris.\\\"}\"}],\"finish_reason\":\"stop\"}]"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "fixture-vercel-v7-legacy-streamText.tool#2",
+    "framework": "Vercel AI SDK v7, LegacyOpenTelemetry (ai.* keys)",
+    "version": "1.0.209",
+    "span": {
+      "name": "ai.toolCall",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "ai.operationId": "ai.toolCall",
+        "ai.toolCall.args": "{\"value\":\"value\"}",
+        "ai.toolCall.id": "call-1",
+        "ai.toolCall.name": "tool1",
+        "ai.toolCall.result": "\"value-result\"",
+        "operation.name": "ai.toolCall"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "value-result",
+      "\"value\":\"value\""
+    ]
+  },
+  {
+    "id": "fixture-vercel-v7-legacy-streamText.tool#0",
+    "framework": "Vercel AI SDK v7, LegacyOpenTelemetry (ai.* keys)",
+    "version": "1.0.209",
+    "span": {
+      "name": "ai.streamText",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "ai.model.id": "mock-model-id",
+        "ai.model.provider": "mock-provider",
+        "ai.operationId": "ai.streamText",
+        "ai.prompt": "{\"messages\":[{\"role\":\"user\",\"content\":\"test-input\"}]}",
+        "ai.response.finishReason": "stop",
+        "ai.response.text": "",
+        "ai.response.toolCalls": "[{\"toolCallId\":\"call-1\",\"toolName\":\"tool1\",\"input\":{\"value\":\"value\"}}]",
+        "ai.settings.maxRetries": 2,
+        "ai.usage.inputTokenDetails.noCacheTokens": 3,
+        "ai.usage.inputTokens": 3,
+        "ai.usage.outputTokenDetails.textTokens": 10,
+        "ai.usage.outputTokens": 10,
+        "ai.usage.totalTokens": 13,
+        "operation.name": "ai.streamText"
+      },
+      "events": []
+    },
+    "talk": [
+      "test-input"
+    ],
+    "tool": [
+      "\"value\":\"value\""
+    ]
+  },
+  {
+    "id": "vercel-ai-v7-legacy-generateObject.plain#1",
+    "framework": "Vercel AI SDK v7, LegacyOpenTelemetry (ai.* keys)",
+    "version": "1.0.209",
+    "span": {
+      "name": "ai.generateObject",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "operation.name": "ai.generateObject support-bot",
+        "resource.name": "support-bot",
+        "ai.operationId": "ai.generateObject",
+        "ai.telemetry.functionId": "support-bot",
+        "ai.model.provider": "openai.chat",
+        "ai.model.id": "gpt-5",
+        "ai.settings.maxRetries": 2,
+        "ai.request.headers.user-agent": "ai/7.1.18",
+        "ai.prompt": "{\"prompt\":\"What is the capital of France?\"}",
+        "ai.schema": "{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"answer\":{\"type\":\"string\"}},\"required\":[\"answer\"],\"additionalProperties\":false}",
+        "ai.settings.output": "object",
+        "ai.response.finishReason": "stop",
+        "ai.response.object": "{\"answer\":\"The capital of France is Paris.\"}",
+        "ai.usage.inputTokens": 5,
+        "ai.usage.outputTokens": 5,
+        "ai.usage.totalTokens": 10
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "google-adk.tool#3",
+    "framework": "Google ADK 2.x",
+    "version": "2.17.1",
+    "span": {
+      "name": "execute_tool lookup_ledger",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "gcp.vertex.agent",
+        "version": "2.17.1"
+      },
+      "attributes": {
+        "gen_ai.operation.name": "execute_tool",
+        "gen_ai.tool.description": "Reads one customer ledger",
+        "gen_ai.tool.name": "lookup_ledger",
+        "gen_ai.tool.type": "FunctionTool",
+        "gen_ai.agent.name": "helper",
+        "gen_ai.tool.call.id": "call_1",
+        "gcp.vertex.agent.event_id": "3655c0f1-4677-4c95-8d77-ff63e96391e9",
+        "gen_ai.tool.call.arguments": "{\"customer_id\": \"cust-4471\"}",
+        "gen_ai.tool.call.result": "{\"result\": \"ledger 88213: paid until 2027-03\"}"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213",
+      "Reads one customer ledger"
+    ]
+  },
+  {
+    "id": "google-adk.tool#4",
+    "framework": "Google ADK 2.x",
+    "version": "2.17.1",
+    "span": {
+      "name": "generate_content fake",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "gcp.vertex.agent",
+        "version": "2.17.1"
+      },
+      "attributes": {
+        "gen_ai.operation.name": "generate_content",
+        "gen_ai.request.model": "fake",
+        "gen_ai.agent.name": "helper",
+        "gen_ai.conversation.id": "976a840c-b285-4b9b-ba6a-a9ad212a04e8",
+        "gcp.vertex.agent.event_id": "1b31c1c5-5b5b-42f6-a6d0-ff76981a9a35",
+        "gcp.vertex.agent.invocation_id": "e-83a90b6e-e9b9-4061-b437-2f24596b3480",
+        "gen_ai.provider.name": "gcp.gemini",
+        "gen_ai.response.model": "fake",
+        "gen_ai.input.messages": "[{\"role\":\"user\",\"parts\":[{\"content\":\"Is my account in good standing?\",\"type\":\"text\"}]},{\"role\":\"assistant\",\"parts\":[{\"id\":\"call_1\",\"name\":\"lookup_ledger\",\"arguments\":{\"customer_id\":\"cust-4471\"},\"type\":\"tool_call\"}]},{\"role\":\"user\",\"parts\":[{\"id\":\"call_1\",\"response\":{\"result\":\"ledger 88213: paid until 2027-03\"},\"type\":\"tool_call_response\"}]}]",
+        "gen_ai.system_instructions": "[{\"content\":\"Be brief.\\n\\nYou are an agent. Your internal name is \\\"helper\\\".\",\"type\":\"text\"}]",
+        "gen_ai.tool.definitions": "[{\"name\":\"lookup_ledger\",\"description\":\"Reads one customer ledger\",\"parameters\":{\"properties\":{\"customer_id\":{\"title\":\"Customer Id\",\"type\":\"string\"}},\"required\":[\"customer_id\"],\"title\":\"lookup_ledgerParams\",\"type\":\"object\"},\"type\":\"function\"}]",
+        "gen_ai.output.messages": "[{\"role\":\"assistant\",\"parts\":[{\"content\":\"Yes, your account is in good standing.\",\"type\":\"text\"}],\"finish_reason\":\"\"}]"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?",
+      "Yes, your account is in good standing."
+    ],
+    "tool": [
+      "cust-4471",
+      "88213",
+      "Reads one customer ledger"
+    ]
+  },
+  {
+    "id": "google-adk.plain#2",
+    "framework": "Google ADK 2.x",
+    "version": "2.17.1",
+    "span": {
+      "name": "generate_content fake",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "gcp.vertex.agent",
+        "version": "2.17.1"
+      },
+      "attributes": {
+        "gen_ai.operation.name": "generate_content",
+        "gen_ai.request.model": "fake",
+        "gen_ai.agent.name": "helper",
+        "gen_ai.conversation.id": "fd433dd9-5f22-4c38-80d5-eec187ea22a9",
+        "gcp.vertex.agent.event_id": "176856ab-fd5a-4892-8b85-d9615e26490f",
+        "gcp.vertex.agent.invocation_id": "e-9f381042-9d42-4791-abe8-a9c90489c761",
+        "gen_ai.provider.name": "gcp.gemini",
+        "gen_ai.response.model": "fake",
+        "gen_ai.input.messages": "[{\"role\":\"user\",\"parts\":[{\"content\":\"What is the capital of France?\",\"type\":\"text\"}]}]",
+        "gen_ai.system_instructions": "[{\"content\":\"Be brief.\\n\\nYou are an agent. Your internal name is \\\"helper\\\".\",\"type\":\"text\"}]",
+        "gen_ai.tool.definitions": "[]",
+        "gen_ai.output.messages": "[{\"role\":\"assistant\",\"parts\":[{\"content\":\"The capital of France is Paris.\",\"type\":\"text\"}],\"finish_reason\":\"\"}]"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "langwatch-py-decorator.tool#1",
+    "framework": "LangWatch Python SDK",
+    "version": "2.3.0",
+    "span": {
+      "name": "lookup_ledger",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "langwatch",
+        "version": "2.3.0"
+      },
+      "attributes": {
+        "langwatch.span.type": "tool",
+        "langwatch.timestamps": "{}",
+        "langwatch.input": "{\"type\": \"json\", \"value\": {\"customer_id\": \"cust-4471\"}}",
+        "langwatch.output": "{\"type\": \"text\", \"value\": \"ledger 88213: paid until 2027-03\"}"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "langwatch-py-openai.tool#0",
+    "framework": "LangWatch Python SDK",
+    "version": "2.3.0",
+    "span": {
+      "name": "t",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "langwatch",
+        "version": "2.3.0"
+      },
+      "attributes": {
+        "metadata": "{}",
+        "langwatch.span.type": "span",
+        "langwatch.timestamps": "{}",
+        "langwatch.origin": "application",
+        "langwatch.input": "{\"type\": \"json\", \"value\": {\"kw\": [{\"model\": \"gpt-5\", \"messages\": [{\"role\": \"user\", \"content\": \"Is my account in good standing?\"}], \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"lookup_ledger\", \"description\": \"Reads one customer ledger\", \"parameters\": {\"type\": \"object\", \"properties\": {\"customer_id\": {\"type\": \"string\", \"description\": \"Ledger owner id\"}}, \"required\": [\"customer_id\"]}}}]}, {\"model\": \"gpt-5\", \"messages\": [{\"role\": \"user\", \"content\": \"Is my account in good standing?\"}, {\"role\": \"assistant\", \"content\": null, \"tool_calls\": [{\"id\": \"call_1\", \"type\": \"function\", \"function\": {\"name\": \"lookup_ledger\", \"arguments\": \"{\\\"customer_id\\\": \\\"cust-4471\\\"}\"}}]}, {\"role\": \"tool\", \"tool_call_id\": \"call_1\", \"content\": \"ledger 88213: paid until 2027-03\"}], \"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"lookup_ledger\", \"description\": \"Reads one customer ledger\", \"parameters\": {\"type\": \"object\", \"properties\": {\"customer_id\": {\"type\": \"string\", \"description\": \"Ledger owner id\"}}, \"required\": [\"customer_id\"]}}}]}]}}",
+        "langwatch.output": "{\"type\": \"json\", \"value\": [null, \"Yes, your account is in good standing.\"]}"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?",
+      "Yes, your account is in good standing."
+    ],
+    "tool": [
+      "cust-4471",
+      "88213",
+      "Reads one customer ledger",
+      "Ledger owner id"
+    ]
+  },
+  {
+    "id": "langwatch-py-decorator.plain#0",
+    "framework": "LangWatch Python SDK",
+    "version": "2.3.0",
+    "span": {
+      "name": "ask",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "langwatch",
+        "version": "2.3.0"
+      },
+      "attributes": {
+        "metadata": "{}",
+        "langwatch.span.type": "span",
+        "langwatch.timestamps": "{}",
+        "langwatch.origin": "application",
+        "langwatch.input": "{\"type\": \"json\", \"value\": {\"question\": \"What is the capital of France?\"}}",
+        "langwatch.output": "{\"type\": \"text\", \"value\": \"The capital of France is Paris.\"}"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "langwatch-ts-manual.tool#0",
+    "framework": "LangWatch TypeScript SDK",
+    "version": "3.3.0",
+    "span": {
+      "name": "lookup_ledger",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "app"
+      },
+      "attributes": {
+        "langwatch.origin": "application",
+        "langwatch.span.type": "tool",
+        "langwatch.input": "{\"type\":\"json\",\"value\":{\"customer_id\":\"cust-4471\"}}",
+        "langwatch.output": "{\"type\":\"text\",\"value\":\"ledger 88213: paid until 2027-03\"}"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "langwatch-ts-manual.tool#1",
+    "framework": "LangWatch TypeScript SDK",
+    "version": "3.3.0",
+    "span": {
+      "name": "llm-call",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "app"
+      },
+      "attributes": {
+        "langwatch.origin": "application",
+        "langwatch.span.type": "llm",
+        "langwatch.input": "{\"type\":\"chat_messages\",\"value\":[{\"role\":\"user\",\"content\":\"Is my account in good standing?\"},{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"lookup_ledger\",\"arguments\":\"{\\\"customer_id\\\":\\\"cust-4471\\\"}\"}}]},{\"role\":\"tool\",\"content\":\"ledger 88213: paid until 2027-03\",\"tool_call_id\":\"call_1\"}]}",
+        "langwatch.output": "{\"type\":\"chat_messages\",\"value\":[{\"role\":\"assistant\",\"content\":\"Yes, your account is in good standing.\"}]}"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?",
+      "Yes, your account is in good standing."
+    ],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "langwatch-ts-manual.plain#1",
+    "framework": "LangWatch TypeScript SDK",
+    "version": "3.3.0",
+    "span": {
+      "name": "ask",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "app"
+      },
+      "attributes": {
+        "langwatch.origin": "application",
+        "langwatch.input": "{\"type\":\"text\",\"value\":\"What is the capital of France?\"}",
+        "langwatch.output": "{\"type\":\"text\",\"value\":\"The capital of France is Paris.\"}"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "llamaindex-otel-agent.tool#8",
+    "framework": "LlamaIndex native OTel",
+    "version": "0.8.0",
+    "span": {
+      "name": "FunctionTool.acall",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "llamaindex.opentelemetry.tracer",
+        "version": ""
+      },
+      "attributes": {
+        "llamaindex.run_id": "4ZUDXeV466",
+        "llamaindex.step.input_event": "ToolCall",
+        "llamaindex.step.input_summary": "ToolCall(tool_name='lookup_ledger', tool_kwargs={'customer_id': 'cust-4471'}, tool_id='call_1')"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471"
+    ]
+  },
+  {
+    "id": "llamaindex-otel-agent.tool#7",
+    "framework": "LlamaIndex native OTel",
+    "version": "0.8.0",
+    "span": {
+      "name": "BaseWorkflowAgent.call_tool",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "llamaindex.opentelemetry.tracer",
+        "version": ""
+      },
+      "attributes": {
+        "llamaindex.run_id": "4ZUDXeV466",
+        "llamaindex.step.input_event": "ToolCall",
+        "llamaindex.step.input_summary": "ToolCall(tool_name='lookup_ledger', tool_kwargs={'customer_id': 'cust-4471'}, tool_id='call_1')"
+      },
+      "events": [
+        {
+          "name": "step.output",
+          "attributes": {
+            "timestamp": "\"2026-12-23 09:45:42.718223\"",
+            "id_": "50a269b5-f55c-4e4f-8480-ff25ef4c9d9f",
+            "span_id": "BaseWorkflowAgent.call_tool-3b589d14-99e9-4a34-ac13-7a86cf64fa66",
+            "tags.llamaindex.run_id": "4ZUDXeV466",
+            "tags.llamaindex.step.input_event": "ToolCall",
+            "tags.llamaindex.step.input_summary": "ToolCall(tool_name='lookup_ledger', tool_kwargs={'customer_id': 'cust-4471'}, tool_id='call_1')",
+            "output": "ToolCallResult(tool_name='lookup_ledger', tool_kwargs={'customer_id': 'cust-4471'}, tool_id='call_1', tool_output=ToolOutput(blocks=[TextBlock(block_type='text', text='ledger 88213: paid until 2027...",
+            "class_name": "step.output"
+          }
+        }
+      ]
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "oi-anthropic.tool#0",
+    "framework": "OpenInference: Anthropic",
+    "version": "3.4.3",
+    "span": {
+      "name": "messages.create",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.anthropic",
+        "version": "3.4.3"
+      },
+      "attributes": {
+        "input.value": "{\"model\": \"claude-opus-4-5\", \"max_tokens\": 100, \"tools\": [{\"name\": \"lookup_ledger\", \"description\": \"Reads one customer ledger\", \"input_schema\": {\"type\": \"object\", \"properties\": {\"customer_id\": {\"type\": \"string\", \"description\": \"Ledger owner id\"}}, \"required\": [\"customer_id\"]}}], \"messages\": [{\"role\": \"user\", \"content\": \"Is my account in good standing?\"}]}",
+        "input.mime_type": "application/json",
+        "llm.request.model_name": "claude-opus-4-5",
+        "llm.input_messages.0.message.role": "user",
+        "llm.input_messages.0.message.content": "Is my account in good standing?",
+        "llm.tools.0.tool.json_schema": "{\"name\": \"lookup_ledger\", \"description\": \"Reads one customer ledger\", \"input_schema\": {\"type\": \"object\", \"properties\": {\"customer_id\": {\"type\": \"string\", \"description\": \"Ledger owner id\"}}, \"required\": [\"customer_id\"]}}",
+        "llm.tools.0.tool.name": "lookup_ledger",
+        "llm.tools.0.tool.description": "Reads one customer ledger",
+        "llm.invocation_parameters": "{\"max_tokens\": 100}",
+        "llm.response.model_name": "claude-opus-4-5",
+        "llm.output_messages.0.message.role": "assistant",
+        "llm.finish_reason": "tool_use",
+        "llm.output_messages.0.message.contents.0.message_content.type": "text",
+        "llm.output_messages.0.message.contents.0.message_content.text": "Let me check.",
+        "llm.output_messages.0.message.tool_calls.0.tool_call.id": "toolu_1",
+        "llm.output_messages.0.message.tool_calls.0.tool_call.function.name": "lookup_ledger",
+        "llm.output_messages.0.message.tool_calls.0.tool_call.function.arguments": "{\"customer_id\": \"cust-4471\"}",
+        "llm.output_messages.0.message.contents.1.message_content.type": "tool_use",
+        "llm.output_messages.0.message.contents.1.tool_call.id": "toolu_1",
+        "llm.output_messages.0.message.contents.1.tool_call.function.name": "lookup_ledger",
+        "llm.output_messages.0.message.contents.1.tool_call.function.arguments": "{\"customer_id\": \"cust-4471\"}",
+        "llm.token_count.prompt": 5,
+        "llm.token_count.completion": 5,
+        "llm.token_count.total": 10,
+        "output.value": "{\"id\":\"msg_1\",\"container\":null,\"content\":[{\"citations\":null,\"text\":\"Let me check.\",\"type\":\"text\"},{\"id\":\"toolu_1\",\"caller\":null,\"input\":{\"customer_id\":\"cust-4471\"},\"name\":\"lookup_ledger\",\"type\":\"tool_use\",\"toolset_name\":null}],\"diagnostics\":null,\"model\":\"claude-opus-4-5\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":\"tool_use\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"cache_creation\":null,\"cache_creation_input_tokens\":null,\"cache_read_input_tokens\":null,\"inference_geo\":null,\"input_tokens\":5,\"output_tokens\":5,\"output_tokens_details\":null,\"server_tool_use\":null,\"service_tier\":null,\"speed\":null}}",
+        "output.mime_type": "application/json",
+        "llm.provider": "anthropic",
+        "llm.system": "anthropic",
+        "llm.model_name": "claude-opus-4-5",
+        "openinference.span.kind": "LLM"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?"
+    ],
+    "tool": [
+      "cust-4471",
+      "Reads one customer ledger",
+      "Ledger owner id"
+    ]
+  },
+  {
+    "id": "oi-anthropic.tool#2",
+    "framework": "OpenInference: Anthropic",
+    "version": "3.4.3",
+    "span": {
+      "name": "messages.create",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.anthropic",
+        "version": "3.4.3"
+      },
+      "attributes": {
+        "input.value": "{\"model\": \"claude-opus-4-5\", \"max_tokens\": 100, \"tools\": [{\"name\": \"lookup_ledger\", \"description\": \"Reads one customer ledger\", \"input_schema\": {\"type\": \"object\", \"properties\": {\"customer_id\": {\"type\": \"string\", \"description\": \"Ledger owner id\"}}, \"required\": [\"customer_id\"]}}], \"messages\": [{\"role\": \"user\", \"content\": \"Is my account in good standing?\"}, {\"role\": \"assistant\", \"content\": [{\"type\": \"tool_use\", \"id\": \"toolu_1\", \"name\": \"lookup_ledger\", \"input\": {\"customer_id\": \"cust-4471\"}}]}, {\"role\": \"user\", \"content\": [{\"type\": \"tool_result\", \"tool_use_id\": \"toolu_1\", \"content\": [{\"type\": \"text\", \"text\": \"ledger 88213: paid until 2027-03\"}]}]}]}",
+        "input.mime_type": "application/json",
+        "llm.request.model_name": "claude-opus-4-5",
+        "llm.input_messages.0.message.role": "user",
+        "llm.input_messages.0.message.content": "Is my account in good standing?",
+        "llm.input_messages.1.message.role": "assistant",
+        "llm.input_messages.1.message.tool_calls.0.tool_call.id": "toolu_1",
+        "llm.input_messages.1.message.tool_calls.0.tool_call.function.name": "lookup_ledger",
+        "llm.input_messages.1.message.tool_calls.0.tool_call.function.arguments": "{\"customer_id\": \"cust-4471\"}",
+        "llm.input_messages.1.message.contents.0.message_content.type": "tool_use",
+        "llm.input_messages.1.message.contents.0.tool_call.id": "toolu_1",
+        "llm.input_messages.1.message.contents.0.tool_call.function.name": "lookup_ledger",
+        "llm.input_messages.1.message.contents.0.tool_call.function.arguments": "{\"customer_id\": \"cust-4471\"}",
+        "llm.input_messages.2.message.role": "tool",
+        "llm.input_messages.2.message.tool_call_id": "toolu_1",
+        "llm.input_messages.2.message.content": "[{\"type\": \"text\", \"text\": \"ledger 88213: paid until 2027-03\"}]",
+        "llm.tools.0.tool.json_schema": "{\"name\": \"lookup_ledger\", \"description\": \"Reads one customer ledger\", \"input_schema\": {\"type\": \"object\", \"properties\": {\"customer_id\": {\"type\": \"string\", \"description\": \"Ledger owner id\"}}, \"required\": [\"customer_id\"]}}",
+        "llm.tools.0.tool.name": "lookup_ledger",
+        "llm.tools.0.tool.description": "Reads one customer ledger",
+        "llm.invocation_parameters": "{\"max_tokens\": 100}",
+        "llm.response.model_name": "claude-opus-4-5",
+        "llm.output_messages.0.message.role": "assistant",
+        "llm.finish_reason": "end_turn",
+        "llm.output_messages.0.message.contents.0.message_content.type": "text",
+        "llm.output_messages.0.message.contents.0.message_content.text": "Yes, your account is in good standing.",
+        "llm.token_count.prompt": 5,
+        "llm.token_count.completion": 5,
+        "llm.token_count.total": 10,
+        "output.value": "{\"id\":\"msg_1\",\"container\":null,\"content\":[{\"citations\":null,\"text\":\"Yes, your account is in good standing.\",\"type\":\"text\"}],\"diagnostics\":null,\"model\":\"claude-opus-4-5\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"cache_creation\":null,\"cache_creation_input_tokens\":null,\"cache_read_input_tokens\":null,\"inference_geo\":null,\"input_tokens\":5,\"output_tokens\":5,\"output_tokens_details\":null,\"server_tool_use\":null,\"service_tier\":null,\"speed\":null}}",
+        "output.mime_type": "application/json",
+        "llm.provider": "anthropic",
+        "llm.system": "anthropic",
+        "llm.model_name": "claude-opus-4-5",
+        "openinference.span.kind": "LLM"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?",
+      "Yes, your account is in good standing."
+    ],
+    "tool": [
+      "cust-4471",
+      "88213",
+      "Reads one customer ledger",
+      "Ledger owner id"
+    ]
+  },
+  {
+    "id": "oi-anthropic.plain#0",
+    "framework": "OpenInference: Anthropic",
+    "version": "3.4.3",
+    "span": {
+      "name": "messages.create",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.anthropic",
+        "version": "3.4.3"
+      },
+      "attributes": {
+        "input.value": "{\"model\": \"claude-opus-4-5\", \"max_tokens\": 100, \"system\": \"Be brief.\", \"messages\": [{\"role\": \"user\", \"content\": \"What is the capital of France?\"}]}",
+        "input.mime_type": "application/json",
+        "llm.request.model_name": "claude-opus-4-5",
+        "llm.input_messages.0.message.role": "system",
+        "llm.input_messages.0.message.content": "Be brief.",
+        "llm.input_messages.1.message.role": "user",
+        "llm.input_messages.1.message.content": "What is the capital of France?",
+        "llm.invocation_parameters": "{\"max_tokens\": 100}",
+        "llm.response.model_name": "claude-opus-4-5",
+        "llm.output_messages.0.message.role": "assistant",
+        "llm.finish_reason": "end_turn",
+        "llm.output_messages.0.message.contents.0.message_content.type": "text",
+        "llm.output_messages.0.message.contents.0.message_content.text": "The capital of France is Paris.",
+        "llm.token_count.prompt": 5,
+        "llm.token_count.completion": 5,
+        "llm.token_count.total": 10,
+        "output.value": "{\"id\":\"msg_1\",\"container\":null,\"content\":[{\"citations\":null,\"text\":\"The capital of France is Paris.\",\"type\":\"text\"}],\"diagnostics\":null,\"model\":\"claude-opus-4-5\",\"role\":\"assistant\",\"stop_details\":null,\"stop_reason\":\"end_turn\",\"stop_sequence\":null,\"type\":\"message\",\"usage\":{\"cache_creation\":null,\"cache_creation_input_tokens\":null,\"cache_read_input_tokens\":null,\"inference_geo\":null,\"input_tokens\":5,\"output_tokens\":5,\"output_tokens_details\":null,\"server_tool_use\":null,\"service_tier\":null,\"speed\":null}}",
+        "output.mime_type": "application/json",
+        "llm.provider": "anthropic",
+        "llm.system": "anthropic",
+        "llm.model_name": "claude-opus-4-5",
+        "openinference.span.kind": "LLM"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "oi-crewai-tool.tool#0",
+    "framework": "OpenInference: CrewAI",
+    "version": "1.1.34",
+    "span": {
+      "name": "lookup_ledger.run",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.crewai",
+        "version": "1.1.34"
+      },
+      "attributes": {
+        "input.value": "{\"customer_id\": \"cust-4471\"}",
+        "input.mime_type": "application/json",
+        "tool.name": "lookup_ledger",
+        "tool.description": "Tool Name: lookup_ledger\nTool Arguments: {\n  \"properties\": {\n    \"customer_id\": {\n      \"title\": \"Customer Id\",\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"customer_id\"\n  ],\n  \"title\": \"LSchema\",\n  \"type\": \"object\",\n  \"additionalProperties\": false\n}\nTool Description: Reads one customer ledger",
+        "tool.parameters": "{\"properties\": {\"customer_id\": {\"title\": \"Customer Id\", \"type\": \"string\"}}, \"required\": [\"customer_id\"], \"title\": \"LSchema\", \"type\": \"object\"}",
+        "tool.description_updated": false,
+        "tool.cache_function": "_default_cache_function",
+        "tool.result_as_answer": false,
+        "tool.current_usage_count": 0,
+        "output.value": "ledger 88213: paid until 2027-03",
+        "output.mime_type": "text/plain",
+        "openinference.span.kind": "TOOL"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213",
+      "Reads one customer ledger"
+    ]
+  },
+  {
+    "id": "oi-crewai.tool#0",
+    "framework": "OpenInference: CrewAI",
+    "version": "1.1.34",
+    "span": {
+      "name": "Crew_92d6c763-a69f-44a9-96b9-e05b3d95b1e9.kickoff",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.crewai",
+        "version": "1.1.34"
+      },
+      "attributes": {
+        "input.value": "{\"q\": \"Is my account in good standing?\"}",
+        "input.mime_type": "application/json",
+        "crew_key": "hash-1",
+        "crew_id": "92d6c763-a69f-44a9-96b9-e05b3d95b1e9",
+        "crew_inputs": "{\"q\": \"Is my account in good standing?\"}",
+        "crew_agents": "[{\"key\": \"hash-2\", \"id\": \"6d37b63d-c066-4b24-ae73-067ee72ce0a5\", \"role\": \"Helper\", \"goal\": \"Answer questions\", \"backstory\": \"Be brief.\", \"verbose?\": false, \"max_iter\": 25, \"max_rpm\": null, \"delegation_enabled\": false, \"tools_names\": [\"lookup_ledger\"]}]",
+        "crew_tasks": "[{\"id\": \"6a3454c6-be45-41e8-87ce-a528ae093c67\", \"description\": \"{q}\", \"expected_output\": \"One sentence\", \"async_execution?\": false, \"human_input?\": false, \"agent_role\": \"Helper\", \"agent_key\": \"hash-2\", \"context\": null, \"tools_names\": [\"lookup_ledger\"]}]",
+        "output.value": "{\"raw\": \"Yes, your account is in good standing.\", \"pydantic\": null, \"json_dict\": null, \"tasks_output\": [{\"description\": \"Is my account in good standing?\", \"name\": \"Is my account in good standing?\", \"expected_output\": \"One sentence\", \"summary\": \"Is my account in good standing?...\", \"raw\": \"Yes, your account is in good standing.\", \"pydantic\": null, \"json_dict\": null, \"agent\": \"Helper\", \"output_format\": \"raw\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Helper. Be brief.\\nYour personal goal is: Answer questions\\nYou ONLY have access to the following tools, and should NEVER make up tools that are not listed here:\\n\\nTool Name: lookup_ledger\\nTool Arguments: {\\n  \\\"properties\\\": {\\n    \\\"customer_id\\\": {\\n      \\\"title\\\": \\\"Customer Id\\\",\\n      \\\"type\\\": \\\"string\\\"\\n    }\\n  },\\n  \\\"required\\\": [\\n    \\\"customer_id\\\"\\n  ],\\n  \\\"title\\\": \\\"Lookup_Ledger\\\",\\n  \\\"type\\\": \\\"object\\\",\\n  \\\"additionalProperties\\\": false\\n}\\nTool Description: Reads one customer ledger\\n\\nIMPORTANT: Use the following format in your response:\\n\\n```\\nThought: you should always think about what to do\\nAction: the action to take, only one name of [lookup_ledger], just the name, exactly as it's written.\\nAction Input: the input to the action, just a simple JSON object, enclosed in curly braces, using \\\" to wrap keys and values.\\nObservation: the result of the action\\n```\\n\\nOnce all necessary information is gathered, return the following format:\\n\\n```\\nThought: I now know the final answer\\nFinal Answer: the final answer to the original input question\\n```\"}, {\"role\": \"user\", \"content\": \"\\nCurrent Task: Is my account in good standing?\\n\\nThis is the expected criteria for your final answer: One sentence\\nyou MUST return the actual complete content as the final answer, not a summary.\\n\\nBegin! This is VERY important to you, use the tools available and give your best Final Answer, your job depends on it!\\n\\nThought:\"}, {\"role\": \"assistant\", \"content\": \"Thought: Check the ledger\\nAction: lookup_ledger\\nAction Input: {\\\"customer_id\\\": \\\"cust-4471\\\"}\\nObservation: ledger 88213: paid until 2027-03\"}, {\"role\": \"user\", \"content\": \"Analyze the tool result. If requirements are met, provide the Final Answer. Otherwise, call the next tool. Deliver only the answer without meta-commentary.\"}], \"artifact\": null, \"tool_failures\": []}], \"token_usage\": {\"total_tokens\": 0, \"prompt_tokens\": 0, \"cached_prompt_tokens\": 0, \"completion_tokens\": 0, \"reasoning_tokens\": 0, \"cache_creation_tokens\": 0, \"successful_requests\": 0}}",
+        "output.mime_type": "application/json",
+        "openinference.span.kind": "CHAIN"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?",
+      "Yes, your account is in good standing."
+    ],
+    "tool": [
+      "cust-4471",
+      "88213",
+      "Reads one customer ledger"
+    ],
+    "staysHidden": {
+      "input": "named q and raw, which are on no list",
+      "output": "named q and raw, which are on no list"
+    }
+  },
+  {
+    "id": "oi-crewai.plain#0",
+    "framework": "OpenInference: CrewAI",
+    "version": "1.1.34",
+    "span": {
+      "name": "Crew_2aeaae97-e3a1-40c9-99a0-fc2db6b659f1.kickoff",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.crewai",
+        "version": "1.1.34"
+      },
+      "attributes": {
+        "input.value": "{\"q\": \"What is the capital of France?\"}",
+        "input.mime_type": "application/json",
+        "crew_key": "hash-1",
+        "crew_id": "2aeaae97-e3a1-40c9-99a0-fc2db6b659f1",
+        "crew_inputs": "{\"q\": \"What is the capital of France?\"}",
+        "crew_agents": "[{\"key\": \"hash-2\", \"id\": \"62d9f0ee-322d-4bef-9435-a22e9c095c6d\", \"role\": \"Helper\", \"goal\": \"Answer questions\", \"backstory\": \"Be brief.\", \"verbose?\": false, \"max_iter\": 25, \"max_rpm\": null, \"delegation_enabled\": false, \"tools_names\": []}]",
+        "crew_tasks": "[{\"id\": \"2f568026-8302-43dc-a537-6e7104270a39\", \"description\": \"{q}\", \"expected_output\": \"One sentence\", \"async_execution?\": false, \"human_input?\": false, \"agent_role\": \"Helper\", \"agent_key\": \"hash-2\", \"context\": null, \"tools_names\": []}]",
+        "output.value": "{\"raw\": \"The capital of France is Paris.\", \"pydantic\": null, \"json_dict\": null, \"tasks_output\": [{\"description\": \"What is the capital of France?\", \"name\": \"What is the capital of France?\", \"expected_output\": \"One sentence\", \"summary\": \"What is the capital of France?...\", \"raw\": \"The capital of France is Paris.\", \"pydantic\": null, \"json_dict\": null, \"agent\": \"Helper\", \"output_format\": \"raw\", \"messages\": [{\"role\": \"system\", \"content\": \"You are Helper. Be brief.\\nYour personal goal is: Answer questions\"}, {\"role\": \"user\", \"content\": \"\\nCurrent Task: What is the capital of France?\\n\\nThis is the expected criteria for your final answer: One sentence\\nyou MUST return the actual complete content as the final answer, not a summary.\\n\\nProvide your complete response:\"}], \"artifact\": null, \"tool_failures\": []}], \"token_usage\": {\"total_tokens\": 0, \"prompt_tokens\": 0, \"cached_prompt_tokens\": 0, \"completion_tokens\": 0, \"reasoning_tokens\": 0, \"cache_creation_tokens\": 0, \"successful_requests\": 0}}",
+        "output.mime_type": "application/json",
+        "openinference.span.kind": "CHAIN"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": [],
+    "staysHidden": {
+      "input": "named q and raw, which are on no list",
+      "output": "named q and raw, which are on no list"
+    }
+  },
+  {
+    "id": "oi-dspy-react.tool#5",
+    "framework": "OpenInference: DSPy",
+    "version": "0.1.62",
+    "span": {
+      "name": "lookup_ledger.__call__",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.dspy",
+        "version": "0.1.62"
+      },
+      "attributes": {
+        "input.mime_type": "application/json",
+        "input.value": "{\"kwargs\": {\"customer_id\": \"cust-4471\"}}",
+        "output.value": "\"ledger 88213: paid until 2027-03\"",
+        "output.mime_type": "application/json",
+        "openinference.span.kind": "TOOL"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "oi-dspy-react.tool#6",
+    "framework": "OpenInference: DSPy",
+    "version": "0.1.62",
+    "span": {
+      "name": "Predict.forward",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.dspy",
+        "version": "0.1.62"
+      },
+      "attributes": {
+        "input.value": "{\"history\": \"messages=[{'question': 'Is my account in good standing?', 'turn_budget': 'Turn 1 of 20 (19 more after this one).', 'next_thought': 'Check the ledger', 'tool_calls': ToolCalls(tool_calls=[ToolCall(id='call_0_0', name='lookup_ledger', args={'customer_id': 'cust-4471'}, continuation=[])], tool_call_results=ToolCallResults(tool_call_results=[ToolCallResult(call_id='call_0_0', name='lookup_ledger', value='ledger 88213: paid until 2027-03', is_error=False)]))}]\", \"tools\": [\"lookup_ledger, whose description is <desc>Reads one customer ledger</desc>. It takes arguments {'customer_id': {'type': 'string'}}.\", \"submit, whose description is <desc>Submit the final outputs for the task.</desc>. It takes arguments {'answer': {'type': 'string', 'description': '${answer}'}}.\"], \"turn_budget\": \"Turn 2 of 20 (18 more after this one).\"}",
+        "input.mime_type": "application/json",
+        "output.mime_type": "application/json",
+        "output.value": "{\"next_thought\": \"Done\", \"tool_calls\": {\"tool_calls\": [{\"id\": null, \"name\": \"submit\", \"args\": {\"answer\": \"Yes, your account is in good standing.\"}}]}}",
+        "openinference.span.kind": "CHAIN"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?",
+      "Yes, your account is in good standing."
+    ],
+    "tool": [
+      "cust-4471",
+      "88213",
+      "Reads one customer ledger"
+    ],
+    "staysHidden": {
+      "input": "the question stands in a printed Python object",
+      "output": "the answer is an argument of a tool's call"
+    }
+  },
+  {
+    "id": "oi-dspy.plain#0",
+    "framework": "OpenInference: DSPy",
+    "version": "0.1.62",
+    "span": {
+      "name": "Predict.forward",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.dspy",
+        "version": "0.1.62"
+      },
+      "attributes": {
+        "input.value": "{\"question\": \"What is the capital of France?\"}",
+        "input.mime_type": "application/json",
+        "output.mime_type": "application/json",
+        "output.value": "{\"answer\": \"The capital of France is Paris.\"}",
+        "openinference.span.kind": "CHAIN"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "oi-dspy.plain#3",
+    "framework": "OpenInference: DSPy",
+    "version": "0.1.62",
+    "span": {
+      "name": "DummyLM.__call__",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.dspy",
+        "version": "0.1.62"
+      },
+      "attributes": {
+        "input.mime_type": "application/json",
+        "input.value": "{\"prompt\": {\"model\": \"dummy\", \"messages\": [{\"role\": \"user\", \"parts\": [{\"type\": \"text\", \"text\": \"<question>\\nWhat is the capital of France?\\n</question>\\n\\nOutput format (replace placeholders):\\n<answer>\\n{answer}\\n</answer>\\n\\nUse this format for text outputs. Put field tags on separate lines. Write string values literally, without XML or JSON escaping.\"}]}], \"system\": \"Your input fields are:\\n1. `question` (str):\\nYour output fields are:\\n1. `answer` (str):\\nOutput format (replace placeholders):\\n<answer>\\n{answer}\\n</answer>\\nIn adhering to this structure, your objective is: \\n        Given the fields `question`, produce the fields `answer`.\", \"config\": {\"max_tokens\": 1000, \"temperature\": 0.0}}, \"kwargs\": {}}",
+        "llm.invocation_parameters": "{\"max_tokens\": 1000, \"temperature\": 0.0}",
+        "llm.input_messages.0.message.role": "system",
+        "llm.input_messages.0.message.content": "Your input fields are:\n1. `question` (str):\nYour output fields are:\n1. `answer` (str):\nOutput format (replace placeholders):\n<answer>\n{answer}\n</answer>\nIn adhering to this structure, your objective is: \n        Given the fields `question`, produce the fields `answer`.",
+        "llm.input_messages.1.message.role": "user",
+        "llm.input_messages.1.message.content": "<question>\nWhat is the capital of France?\n</question>\n\nOutput format (replace placeholders):\n<answer>\n{answer}\n</answer>\n\nUse this format for text outputs. Put field tags on separate lines. Write string values literally, without XML or JSON escaping.",
+        "output.value": "{\"model\": \"dummy\", \"message\": {\"role\": \"assistant\", \"parts\": [{\"type\": \"text\", \"text\": \"<answer>\\nThe capital of France is Paris.\\n</answer>\"}]}, \"finish_reason\": \"stop\", \"usage\": {\"input_tokens\": 0, \"output_tokens\": 0, \"total_tokens\": 0}}",
+        "output.mime_type": "application/json",
+        "llm.output_messages.0.message.role": "assistant",
+        "llm.output_messages.0.message.content": "<answer>\nThe capital of France is Paris.\n</answer>",
+        "llm.token_count.prompt": 0,
+        "llm.token_count.completion": 0,
+        "llm.token_count.total": 0,
+        "llm.model_name": "dummy",
+        "openinference.span.kind": "LLM"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": [],
+    "staysHidden": {
+      "input": "a prompt that prints tags and braces",
+      "output": "an answer in tags"
+    }
+  },
+  {
+    "id": "oi-langchain-tool.tool#0",
+    "framework": "OpenInference: LangChain/LangGraph",
+    "version": "0.1.94",
+    "span": {
+      "name": "lookup_ledger",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.langchain",
+        "version": "0.1.94"
+      },
+      "attributes": {
+        "input.value": "cust-4471",
+        "output.value": "{\"type\": \"tool\", \"data\": {\"content\": \"ledger 88213: paid until 2027-03\", \"additional_kwargs\": {}, \"response_metadata\": {}, \"type\": \"tool\", \"name\": \"lookup_ledger\", \"id\": \"lc_14129afc-7a56-4730-8841-b8be61deb1c6\", \"tool_call_id\": \"call_1\", \"artifact\": null, \"status\": \"success\"}}",
+        "output.mime_type": "application/json",
+        "tool.name": "lookup_ledger",
+        "tool.description": "Reads one customer ledger",
+        "openinference.span.kind": "TOOL"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213",
+      "Reads one customer ledger"
+    ]
+  },
+  {
+    "id": "oi-langchain-langgraph.tool#0",
+    "framework": "OpenInference: LangChain/LangGraph",
+    "version": "0.1.94",
+    "span": {
+      "name": "LangGraph",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.langchain",
+        "version": "0.1.94"
+      },
+      "attributes": {
+        "input.value": "{\"messages\": [{\"type\": \"human\", \"data\": {\"content\": \"Is my account in good standing?\", \"additional_kwargs\": {}, \"response_metadata\": {}, \"type\": \"human\", \"name\": null, \"id\": \"lc_0d54ce50-38bd-41f9-807f-57a86a02b8c6\"}}]}",
+        "input.mime_type": "application/json",
+        "output.value": "{\"messages\": [{\"type\": \"human\", \"data\": {\"content\": \"Is my account in good standing?\", \"additional_kwargs\": {}, \"response_metadata\": {}, \"type\": \"human\", \"name\": null, \"id\": \"lc_0d54ce50-38bd-41f9-807f-57a86a02b8c6\"}}, {\"type\": \"ai\", \"data\": {\"content\": \"\", \"additional_kwargs\": {}, \"response_metadata\": {}, \"type\": \"ai\", \"name\": null, \"id\": \"lc_run--01a2a243-b018-7609-9ea8-e98ff3cc1f86-0\", \"tool_calls\": [{\"name\": \"lookup_ledger\", \"args\": {\"customer_id\": \"cust-4471\"}, \"id\": \"call_1\", \"type\": \"tool_call\"}], \"invalid_tool_calls\": [], \"usage_metadata\": null}}, {\"type\": \"tool\", \"data\": {\"content\": \"ledger 88213: paid until 2027-03\", \"additional_kwargs\": {}, \"response_metadata\": {}, \"type\": \"tool\", \"name\": \"lookup_ledger\", \"id\": \"lc_77f54ceb-c3b3-47ed-b054-d99016f2de22\", \"tool_call_id\": \"call_1\", \"artifact\": null, \"status\": \"success\"}}, {\"type\": \"ai\", \"data\": {\"content\": \"Yes, your account is in good standing.\", \"additional_kwargs\": {}, \"response_metadata\": {}, \"type\": \"ai\", \"name\": null, \"id\": \"lc_run--01a2a243-b02d-7282-b338-78077c2ba625-0\", \"tool_calls\": [], \"invalid_tool_calls\": [], \"usage_metadata\": null}}]}",
+        "output.mime_type": "application/json",
+        "llm.input_messages.0.message.role": "user",
+        "llm.input_messages.0.message.content": "Is my account in good standing?",
+        "metadata": "{\"ls_integration\": \"langchain_create_agent\"}",
+        "openinference.span.kind": "CHAIN"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?",
+      "Yes, your account is in good standing."
+    ],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "oi-langchain-chain.plain#3",
+    "framework": "OpenInference: LangChain/LangGraph",
+    "version": "0.1.94",
+    "span": {
+      "name": "StrOutputParser",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.langchain",
+        "version": "0.1.94"
+      },
+      "attributes": {
+        "input.value": "{\"type\": \"ai\", \"data\": {\"content\": \"The capital of France is Paris.\", \"additional_kwargs\": {}, \"response_metadata\": {}, \"type\": \"ai\", \"name\": null, \"id\": \"lc_run--01a2a243-aa8b-7200-a53b-1858c8f99daa-0\", \"tool_calls\": [], \"invalid_tool_calls\": [], \"usage_metadata\": null}}",
+        "input.mime_type": "application/json",
+        "output.value": "The capital of France is Paris.",
+        "openinference.span.kind": "CHAIN"
+      },
+      "events": []
+    },
+    "talk": [
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "oi-llamaindex-agent.tool#7",
+    "framework": "OpenInference: LlamaIndex",
+    "version": "4.7.15",
+    "span": {
+      "name": "BaseWorkflowAgent.call_tool",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.llama_index",
+        "version": "4.7.15"
+      },
+      "attributes": {
+        "input.value": "{\"ctx\": \"<workflows.context.context.Context object at 0x7fedc2d96db0>\", \"ev\": \"ToolCall(tool_name='lookup_ledger', tool_kwargs={'customer_id': 'cust-4471'}, tool_id='call_1')\"}",
+        "input.mime_type": "application/json",
+        "output.value": "ToolCallResult(tool_name='lookup_ledger', tool_kwargs={'customer_id': 'cust-4471'}, tool_id='call_1', tool_output=ToolOutput(blocks=[TextBlock(block_type='text', text='ledger 88213: paid until 2027...",
+        "output.mime_type": "text/plain",
+        "openinference.span.kind": "CHAIN"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "oi-llamaindex-agent.tool#9",
+    "framework": "OpenInference: LlamaIndex",
+    "version": "4.7.15",
+    "span": {
+      "name": "BaseWorkflowAgent.aggregate_tool_results",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.llama_index",
+        "version": "4.7.15"
+      },
+      "attributes": {
+        "input.value": "{\"ctx\": \"<workflows.context.context.Context object at 0x7fedc2d97aa0>\", \"ev\": \"ToolCallResult(tool_name='lookup_ledger', tool_kwargs={'customer_id': 'cust-4471'}, tool_id='call_1', tool_output=ToolOutput(blocks=[TextBlock(block_type='text', text='ledger 88213: paid until 2027-03')], tool_name='lookup_ledger', raw_input={'args': (), 'kwargs': {'customer_id': 'cust-4471'}}, raw_output='ledger 88213: paid until 2027-03', is_error=False), return_direct=False)\"}",
+        "input.mime_type": "application/json",
+        "output.value": "AgentInput(input=[ChatMessage(role=<MessageRole.USER: 'user'>, additional_kwargs={}, blocks=[TextBlock(block_type='text', text='Is my account in good standing?')])], current_agent_name='Agent')",
+        "output.mime_type": "text/plain",
+        "openinference.span.kind": "CHAIN"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?"
+    ],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ],
+    "staysHidden": {
+      "output": "a printed Python object, with no fields to read"
+    }
+  },
+  {
+    "id": "oi-llamaindex-queryengine.plain#8",
+    "framework": "OpenInference: LlamaIndex",
+    "version": "4.7.15",
+    "span": {
+      "name": "CompactAndRefine.get_response",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.llama_index",
+        "version": "4.7.15"
+      },
+      "attributes": {
+        "input.value": "{\"query_str\": \"What is the capital of France?\", \"text_chunks\": [\"Paris is the capital of France.\"]}",
+        "input.mime_type": "application/json",
+        "output.value": "The capital of France is Paris.",
+        "openinference.span.kind": "CHAIN"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": [],
+    "staysHidden": {
+      "input": "query_str on a step that is no model's, with nobody named"
+    }
+  },
+  {
+    "id": "oi-llamaindex-queryengine.plain#12",
+    "framework": "OpenInference: LlamaIndex",
+    "version": "4.7.15",
+    "span": {
+      "name": "DefaultRefineProgram.__call__",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.llama_index",
+        "version": "4.7.15"
+      },
+      "attributes": {
+        "input.value": "{\"kwds\": {\"context_str\": \"Paris is the capital of France.\"}}",
+        "input.mime_type": "application/json",
+        "output.value": "{\"query_satisfied\":true,\"answer\":\"The capital of France is Paris.\"}",
+        "output.mime_type": "application/json",
+        "openinference.span.kind": "CHAIN"
+      },
+      "events": []
+    },
+    "talk": [
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "oi-openai-agents.tool#5",
+    "framework": "OpenInference: OpenAI Agents SDK",
+    "version": "2.9.4",
+    "span": {
+      "name": "lookup_ledger",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.openai_agents",
+        "version": "2.9.4"
+      },
+      "attributes": {
+        "tool.name": "lookup_ledger",
+        "input.value": "{\"customer_id\": \"cust-4471\"}",
+        "input.mime_type": "application/json",
+        "output.value": "ledger 88213: paid until 2027-03",
+        "tool.description": "Reads one customer ledger",
+        "tool.parameters": "{\"properties\": {\"customer_id\": {\"title\": \"Customer Id\", \"type\": \"string\"}}, \"required\": [\"customer_id\"], \"title\": \"lookup_ledger_args\", \"type\": \"object\", \"additionalProperties\": false}",
+        "openinference.span.kind": "TOOL"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213",
+      "Reads one customer ledger"
+    ]
+  },
+  {
+    "id": "oi-openai-agents.tool#4",
+    "framework": "OpenInference: OpenAI Agents SDK",
+    "version": "2.9.4",
+    "span": {
+      "name": "response",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.openai_agents",
+        "version": "2.9.4"
+      },
+      "attributes": {
+        "llm.input_messages.1.message.role": "user",
+        "llm.input_messages.1.message.content": "Is my account in good standing?",
+        "input.mime_type": "application/json",
+        "input.value": "[{\"content\": \"Is my account in good standing?\", \"role\": \"user\"}]",
+        "llm.token_count.completion": 5,
+        "llm.token_count.prompt": 5,
+        "llm.token_count.total": 10,
+        "llm.token_count.prompt_details.cache_read": 0,
+        "llm.token_count.completion_details.reasoning": 0,
+        "llm.output_messages.0.message.role": "assistant",
+        "llm.output_messages.0.message.tool_calls.0.tool_call.id": "call_1",
+        "llm.output_messages.0.message.tool_calls.0.tool_call.function.name": "lookup_ledger",
+        "llm.output_messages.0.message.tool_calls.0.tool_call.function.arguments": "{\"customer_id\": \"cust-4471\"}",
+        "llm.finish_reason": "stop",
+        "llm.invocation_parameters": "{\"id\": \"r1\", \"created_at\": 1.0, \"metadata\": {}, \"model\": \"gpt-5\", \"parallel_tool_calls\": true, \"temperature\": 1.0, \"tool_choice\": \"auto\", \"top_p\": 1.0}",
+        "output.mime_type": "application/json",
+        "output.value": "{\"id\":\"r1\",\"access_programs\":null,\"created_at\":1.0,\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":{},\"model\":\"gpt-5\",\"object\":\"response\",\"output\":[{\"arguments\":\"{\\\"customer_id\\\": \\\"cust-4471\\\"}\",\"call_id\":\"call_1\",\"name\":\"lookup_ledger\",\"type\":\"function_call\",\"id\":\"fc_1\",\"async_\":null,\"caller\":null,\"namespace\":null,\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"temperature\":1.0,\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"background\":null,\"completed_at\":null,\"conversation\":null,\"image\":null,\"input_transformations\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"moderation\":null,\"previous_response_id\":null,\"prompt\":null,\"prompt_cache_diagnostics\":null,\"prompt_cache_key\":null,\"prompt_cache_options\":null,\"prompt_cache_retention\":null,\"reasoning\":null,\"safety_identifier\":null,\"service_tier\":null,\"status\":\"completed\",\"text\":null,\"tool_usage\":null,\"top_logprobs\":null,\"truncation\":null,\"usage\":{\"input_tokens\":5,\"input_tokens_details\":{\"cache_write_tokens\":null,\"cached_tokens\":0,\"cache_write_tokens_details\":null},\"output_tokens\":5,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":10},\"user\":null}",
+        "llm.system": "openai",
+        "llm.model_name": "gpt-5",
+        "openinference.span.kind": "LLM"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?"
+    ],
+    "tool": [
+      "cust-4471"
+    ]
+  },
+  {
+    "id": "oi-openai-agents.plain#4",
+    "framework": "OpenInference: OpenAI Agents SDK",
+    "version": "2.9.4",
+    "span": {
+      "name": "response",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.openai_agents",
+        "version": "2.9.4"
+      },
+      "attributes": {
+        "llm.input_messages.1.message.role": "user",
+        "llm.input_messages.1.message.content": "What is the capital of France?",
+        "input.mime_type": "application/json",
+        "input.value": "[{\"content\": \"What is the capital of France?\", \"role\": \"user\"}]",
+        "llm.token_count.completion": 5,
+        "llm.token_count.prompt": 5,
+        "llm.token_count.total": 10,
+        "llm.token_count.prompt_details.cache_read": 0,
+        "llm.token_count.completion_details.reasoning": 0,
+        "llm.output_messages.0.message.role": "assistant",
+        "llm.output_messages.0.message.contents.0.message_content.type": "text",
+        "llm.output_messages.0.message.contents.0.message_content.text": "The capital of France is Paris.",
+        "llm.output_messages.0.message.content": "The capital of France is Paris.",
+        "llm.finish_reason": "stop",
+        "llm.invocation_parameters": "{\"id\": \"r1\", \"created_at\": 1.0, \"metadata\": {}, \"model\": \"gpt-5\", \"parallel_tool_calls\": true, \"temperature\": 1.0, \"tool_choice\": \"auto\", \"top_p\": 1.0}",
+        "output.mime_type": "application/json",
+        "output.value": "{\"id\":\"r1\",\"access_programs\":null,\"created_at\":1.0,\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":{},\"model\":\"gpt-5\",\"object\":\"response\",\"output\":[{\"id\":\"m1\",\"content\":[{\"annotations\":[],\"text\":\"The capital of France is Paris.\",\"type\":\"output_text\",\"logprobs\":null}],\"role\":\"assistant\",\"status\":\"completed\",\"type\":\"message\",\"phase\":null}],\"parallel_tool_calls\":true,\"temperature\":1.0,\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"background\":null,\"completed_at\":null,\"conversation\":null,\"image\":null,\"input_transformations\":null,\"max_output_tokens\":null,\"max_tool_calls\":null,\"moderation\":null,\"previous_response_id\":null,\"prompt\":null,\"prompt_cache_diagnostics\":null,\"prompt_cache_key\":null,\"prompt_cache_options\":null,\"prompt_cache_retention\":null,\"reasoning\":null,\"safety_identifier\":null,\"service_tier\":null,\"status\":\"completed\",\"text\":null,\"tool_usage\":null,\"top_logprobs\":null,\"truncation\":null,\"usage\":{\"input_tokens\":5,\"input_tokens_details\":{\"cache_write_tokens\":null,\"cached_tokens\":0,\"cache_write_tokens_details\":null},\"output_tokens\":5,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":10},\"user\":null}",
+        "llm.system": "openai",
+        "llm.model_name": "gpt-5",
+        "openinference.span.kind": "LLM"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "oi-openai-chat-legacy-functions.tool#0",
+    "framework": "OpenInference: OpenAI Chat",
+    "version": "0.1.81",
+    "span": {
+      "name": "ChatCompletion",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.openai",
+        "version": "0.1.81"
+      },
+      "attributes": {
+        "server.address": "api.openai.com",
+        "server.port": 443,
+        "input.value": "{\"model\": \"gpt-5\", \"messages\": [{\"role\": \"user\", \"content\": \"Is my account in good standing?\"}, {\"role\": \"assistant\", \"content\": null, \"function_call\": {\"name\": \"lookup_ledger\", \"arguments\": \"{\\\"customer_id\\\": \\\"cust-4471\\\"}\"}}, {\"role\": \"function\", \"name\": \"lookup_ledger\", \"content\": \"ledger 88213: paid until 2027-03\"}], \"functions\": [{\"name\": \"lookup_ledger\", \"description\": \"Reads one customer ledger\", \"parameters\": {\"type\": \"object\", \"properties\": {\"customer_id\": {\"type\": \"string\", \"description\": \"Ledger owner id\"}}, \"required\": [\"customer_id\"]}}]}",
+        "input.mime_type": "application/json",
+        "output.value": "{\"id\":\"c1\",\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"content\":\"Yes, your account is in good standing.\",\"role\":\"assistant\"}}],\"created\":1,\"model\":\"gpt-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":5,\"prompt_tokens\":5,\"total_tokens\":10}}",
+        "output.mime_type": "application/json",
+        "llm.invocation_parameters": "{\"model\": \"gpt-5\"}",
+        "llm.input_messages.0.message.role": "user",
+        "llm.input_messages.0.message.content": "Is my account in good standing?",
+        "llm.input_messages.1.message.role": "assistant",
+        "llm.input_messages.1.message.function_call_name": "lookup_ledger",
+        "llm.input_messages.1.message.function_call_arguments_json": "{\"customer_id\": \"cust-4471\"}",
+        "llm.input_messages.2.message.role": "function",
+        "llm.input_messages.2.message.content": "ledger 88213: paid until 2027-03",
+        "llm.input_messages.2.message.name": "lookup_ledger",
+        "llm.token_count.total": 10,
+        "llm.token_count.prompt": 5,
+        "llm.token_count.completion": 5,
+        "llm.output_messages.0.message.role": "assistant",
+        "llm.output_messages.0.message.content": "Yes, your account is in good standing.",
+        "llm.finish_reason": "stop",
+        "llm.provider": "openai",
+        "llm.system": "openai",
+        "llm.model_name": "gpt-5",
+        "openinference.span.kind": "LLM"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?",
+      "Yes, your account is in good standing."
+    ],
+    "tool": [
+      "cust-4471",
+      "88213",
+      "Reads one customer ledger",
+      "Ledger owner id"
+    ]
+  },
+  {
+    "id": "oi-openai-chat-parts.plain#0",
+    "framework": "OpenInference: OpenAI Chat",
+    "version": "0.1.81",
+    "span": {
+      "name": "ChatCompletion",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.openai",
+        "version": "0.1.81"
+      },
+      "attributes": {
+        "server.address": "api.openai.com",
+        "server.port": 443,
+        "input.value": "{\"model\": \"gpt-5\", \"messages\": [{\"role\": \"user\", \"content\": [{\"type\": \"text\", \"text\": \"What is the capital of France?\"}]}]}",
+        "input.mime_type": "application/json",
+        "output.value": "{\"id\":\"c1\",\"choices\":[{\"finish_reason\":\"stop\",\"index\":0,\"message\":{\"content\":\"The capital of France is Paris.\",\"role\":\"assistant\"}}],\"created\":1,\"model\":\"gpt-5\",\"object\":\"chat.completion\",\"usage\":{\"completion_tokens\":5,\"prompt_tokens\":5,\"total_tokens\":10}}",
+        "output.mime_type": "application/json",
+        "llm.invocation_parameters": "{\"model\": \"gpt-5\"}",
+        "llm.input_messages.0.message.role": "user",
+        "llm.input_messages.0.message.contents.0.message_content.type": "text",
+        "llm.input_messages.0.message.contents.0.message_content.text": "What is the capital of France?",
+        "llm.token_count.total": 10,
+        "llm.token_count.prompt": 5,
+        "llm.token_count.completion": 5,
+        "llm.output_messages.0.message.role": "assistant",
+        "llm.output_messages.0.message.content": "The capital of France is Paris.",
+        "llm.finish_reason": "stop",
+        "llm.provider": "openai",
+        "llm.system": "openai",
+        "llm.model_name": "gpt-5",
+        "openinference.span.kind": "LLM"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "oi-openai-responses.tool#0",
+    "framework": "OpenInference: OpenAI Responses",
+    "version": "0.1.81",
+    "span": {
+      "name": "Response",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.openai",
+        "version": "0.1.81"
+      },
+      "attributes": {
+        "server.address": "api.openai.com",
+        "server.port": 443,
+        "input.value": "{\"model\": \"gpt-5\", \"input\": \"Is my account in good standing?\", \"tools\": [{\"type\": \"function\", \"name\": \"lookup_ledger\", \"description\": \"Reads one customer ledger\", \"parameters\": {\"type\": \"object\", \"properties\": {\"customer_id\": {\"type\": \"string\", \"description\": \"Ledger owner id\"}}, \"required\": [\"customer_id\"]}, \"strict\": true}]}",
+        "input.mime_type": "application/json",
+        "output.value": "{\"id\":\"r1\",\"created_at\":1.0,\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":{},\"model\":\"gpt-5\",\"object\":\"response\",\"output\":[{\"arguments\":\"{\\\"customer_id\\\": \\\"cust-4471\\\"}\",\"call_id\":\"call_1\",\"name\":\"lookup_ledger\",\"type\":\"function_call\",\"id\":\"fc_1\",\"status\":\"completed\"}],\"parallel_tool_calls\":true,\"temperature\":1.0,\"tool_choice\":\"auto\",\"tools\":[{\"name\":\"lookup_ledger\",\"parameters\":{\"type\":\"object\",\"properties\":{\"customer_id\":{\"type\":\"string\",\"description\":\"Ledger owner id\"}},\"required\":[\"customer_id\"]},\"strict\":true,\"type\":\"function\",\"description\":\"Reads one customer ledger\"}],\"top_p\":1.0,\"status\":\"completed\",\"usage\":{\"input_tokens\":5,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":5,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":10}}",
+        "output.mime_type": "application/json",
+        "llm.invocation_parameters": "{\"model\": \"gpt-5\"}",
+        "llm.input_messages.1.message.role": "user",
+        "llm.input_messages.1.message.content": "Is my account in good standing?",
+        "llm.token_count.total": 10,
+        "llm.token_count.prompt": 5,
+        "llm.token_count.completion": 5,
+        "llm.token_count.completion_details.reasoning": 0,
+        "llm.token_count.prompt_details.cache_read": 0,
+        "llm.finish_reason": "stop",
+        "llm.output_messages.0.message.role": "assistant",
+        "llm.output_messages.0.message.tool_calls.0.tool_call.id": "call_1",
+        "llm.output_messages.0.message.tool_calls.0.tool_call.function.name": "lookup_ledger",
+        "llm.output_messages.0.message.tool_calls.0.tool_call.function.arguments": "{\"customer_id\": \"cust-4471\"}",
+        "llm.tools.0.tool.json_schema": "{\"name\":\"lookup_ledger\",\"parameters\":{\"type\":\"object\",\"properties\":{\"customer_id\":{\"type\":\"string\",\"description\":\"Ledger owner id\"}},\"required\":[\"customer_id\"]},\"strict\":true,\"type\":\"function\",\"allowed_callers\":null,\"async_\":null,\"defer_loading\":null,\"description\":\"Reads one customer ledger\",\"output_schema\":null}",
+        "llm.provider": "openai",
+        "llm.system": "openai",
+        "llm.model_name": "gpt-5",
+        "openinference.span.kind": "LLM"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?"
+    ],
+    "tool": [
+      "cust-4471",
+      "Reads one customer ledger",
+      "Ledger owner id"
+    ]
+  },
+  {
+    "id": "oi-openai-responses.plain#0",
+    "framework": "OpenInference: OpenAI Responses",
+    "version": "0.1.81",
+    "span": {
+      "name": "Response",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "openinference.instrumentation.openai",
+        "version": "0.1.81"
+      },
+      "attributes": {
+        "server.address": "api.openai.com",
+        "server.port": 443,
+        "input.value": "{\"model\": \"gpt-5\", \"input\": \"What is the capital of France?\", \"instructions\": \"Be brief.\"}",
+        "input.mime_type": "application/json",
+        "output.value": "{\"id\":\"r1\",\"created_at\":1.0,\"error\":null,\"incomplete_details\":null,\"instructions\":null,\"metadata\":{},\"model\":\"gpt-5\",\"object\":\"response\",\"output\":[{\"id\":\"m1\",\"content\":[{\"annotations\":[],\"text\":\"The capital of France is Paris.\",\"type\":\"output_text\"}],\"role\":\"assistant\",\"status\":\"completed\",\"type\":\"message\"}],\"parallel_tool_calls\":true,\"temperature\":1.0,\"tool_choice\":\"auto\",\"tools\":[],\"top_p\":1.0,\"status\":\"completed\",\"usage\":{\"input_tokens\":5,\"input_tokens_details\":{\"cached_tokens\":0},\"output_tokens\":5,\"output_tokens_details\":{\"reasoning_tokens\":0},\"total_tokens\":10}}",
+        "output.mime_type": "application/json",
+        "llm.invocation_parameters": "{\"model\": \"gpt-5\"}",
+        "llm.input_messages.0.message.role": "system",
+        "llm.input_messages.0.message.content": "Be brief.",
+        "llm.input_messages.1.message.role": "user",
+        "llm.input_messages.1.message.content": "What is the capital of France?",
+        "llm.token_count.total": 10,
+        "llm.token_count.prompt": 5,
+        "llm.token_count.completion": 5,
+        "llm.token_count.completion_details.reasoning": 0,
+        "llm.token_count.prompt_details.cache_read": 0,
+        "llm.finish_reason": "stop",
+        "llm.output_messages.0.message.role": "assistant",
+        "llm.output_messages.0.message.contents.0.message_content.type": "text",
+        "llm.output_messages.0.message.contents.0.message_content.text": "The capital of France is Paris.",
+        "llm.provider": "openai",
+        "llm.system": "openai",
+        "llm.model_name": "gpt-5",
+        "openinference.span.kind": "LLM"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "oi-vercel-ai-v6-generateText.tool#2",
+    "framework": "OpenInference: Vercel AI SDK (span processor)",
+    "version": "3.3.8",
+    "span": {
+      "name": "ai.toolCall support-bot",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "operation.name": "ai.toolCall support-bot",
+        "resource.name": "support-bot",
+        "ai.operationId": "ai.toolCall",
+        "ai.telemetry.functionId": "support-bot",
+        "ai.telemetry.metadata.plan": "pro",
+        "ai.toolCall.name": "lookup_ledger",
+        "ai.toolCall.id": "call_1",
+        "ai.toolCall.args": "{\"customer_id\":\"cust-4471\"}",
+        "ai.toolCall.result": "\"ledger 88213: paid until 2027-03\"",
+        "tool_call.id": "call_1",
+        "tool.name": "lookup_ledger",
+        "tool.parameters": "{\"customer_id\":\"cust-4471\"}",
+        "input.value": "{\"customer_id\":\"cust-4471\"}",
+        "input.mime_type": "application/json",
+        "output.value": "\"ledger 88213: paid until 2027-03\"",
+        "output.mime_type": "text/plain",
+        "metadata.plan": "pro",
+        "openinference.span.kind": "TOOL"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "oi-vercel-ai-v6-generateText.tool#1",
+    "framework": "OpenInference: Vercel AI SDK (span processor)",
+    "version": "3.3.8",
+    "span": {
+      "name": "ai.generateText.doGenerate support-bot",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "operation.name": "ai.generateText.doGenerate support-bot",
+        "resource.name": "support-bot",
+        "ai.operationId": "ai.generateText.doGenerate",
+        "ai.telemetry.functionId": "support-bot",
+        "ai.model.provider": "openai.chat",
+        "ai.model.id": "gpt-5",
+        "ai.settings.maxRetries": 2,
+        "ai.telemetry.metadata.plan": "pro",
+        "ai.request.headers.user-agent": "ai/6.0.352",
+        "ai.prompt.messages": "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Is my account in good standing?\"}]}]",
+        "ai.prompt.tools": [
+          "{\"type\":\"function\",\"name\":\"lookup_ledger\",\"description\":\"Reads one customer ledger\",\"inputSchema\":{\"$schema\":\"http://json-schema.org/draft-07/schema#\",\"type\":\"object\",\"properties\":{\"customer_id\":{\"type\":\"string\",\"description\":\"Ledger owner id\"}},\"required\":[\"customer_id\"],\"additionalProperties\":false}}"
+        ],
+        "ai.prompt.toolChoice": "{\"type\":\"auto\"}",
+        "gen_ai.system": "openai.chat",
+        "gen_ai.request.model": "gpt-5",
+        "ai.response.finishReason": "tool-calls",
+        "ai.response.toolCalls": "[{\"toolCallId\":\"call_1\",\"toolName\":\"lookup_ledger\",\"input\":\"{\\\"customer_id\\\":\\\"cust-4471\\\"}\"}]",
+        "ai.response.id": "aitxt-HWn8j73EDat0yxMe0dzP2qzW",
+        "ai.response.model": "gpt-5",
+        "ai.response.timestamp": "2026-12-23T09:50:38.532Z",
+        "ai.usage.inputTokens": 5,
+        "ai.usage.inputTokenDetails.noCacheTokens": 5,
+        "ai.usage.outputTokens": 5,
+        "ai.usage.outputTokenDetails.textTokens": 5,
+        "ai.usage.totalTokens": 10,
+        "gen_ai.response.finish_reasons": [
+          "tool-calls"
+        ],
+        "gen_ai.response.id": "aitxt-HWn8j73EDat0yxMe0dzP2qzW",
+        "gen_ai.response.model": "gpt-5",
+        "gen_ai.usage.input_tokens": 5,
+        "gen_ai.usage.output_tokens": 5,
+        "llm.finish_reason": "tool-calls",
+        "metadata.plan": "pro",
+        "llm.output_messages.0.message.role": "assistant",
+        "llm.output_messages.0.message.tool_calls.0.tool_call.function.name": "lookup_ledger",
+        "llm.output_messages.0.message.tool_calls.0.tool_call.function.arguments": "\"{\\\"customer_id\\\":\\\"cust-4471\\\"}\"",
+        "llm.output_messages.0.message.tool_calls.0.tool_call.id": "call_1",
+        "llm.input_messages.0.message.contents.0.message_content.type": "text",
+        "llm.input_messages.0.message.contents.0.message_content.text": "Is my account in good standing?",
+        "llm.input_messages.0.message.role": "user",
+        "llm.model_name": "gpt-5",
+        "llm.invocation_parameters": "{\"model\":\"gpt-5\"}",
+        "llm.token_count.prompt": 5,
+        "llm.token_count.completion": 5,
+        "llm.token_count.total": 10,
+        "output.value": "[{\"toolCallId\":\"call_1\",\"toolName\":\"lookup_ledger\",\"input\":\"{\\\"customer_id\\\":\\\"cust-4471\\\"}\"}]",
+        "output.mime_type": "application/json",
+        "input.value": "[{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"Is my account in good standing?\"}]}]",
+        "input.mime_type": "application/json",
+        "openinference.span.kind": "LLM"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?"
+    ],
+    "tool": [
+      "cust-4471",
+      "Reads one customer ledger",
+      "Ledger owner id"
+    ]
+  },
+  {
+    "id": "oi-vercel-ai-v6-streamText.plain#0",
+    "framework": "OpenInference: Vercel AI SDK (span processor)",
+    "version": "3.3.8",
+    "span": {
+      "name": "ai.streamText support-bot",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "ai"
+      },
+      "attributes": {
+        "operation.name": "ai.streamText support-bot",
+        "resource.name": "support-bot",
+        "ai.operationId": "ai.streamText",
+        "ai.telemetry.functionId": "support-bot",
+        "ai.model.provider": "openai.chat",
+        "ai.model.id": "gpt-5",
+        "ai.settings.maxRetries": 2,
+        "ai.telemetry.metadata.plan": "pro",
+        "ai.prompt": "{\"prompt\":\"What is the capital of France?\"}",
+        "ai.response.finishReason": "stop",
+        "ai.response.text": "The capital of France is Paris.",
+        "ai.usage.inputTokens": 5,
+        "ai.usage.inputTokenDetails.noCacheTokens": 5,
+        "ai.usage.outputTokens": 5,
+        "ai.usage.outputTokenDetails.textTokens": 5,
+        "ai.usage.totalTokens": 10,
+        "input.value": "{\"prompt\":\"What is the capital of France?\"}",
+        "input.mime_type": "application/json",
+        "output.value": "The capital of France is Paris.",
+        "output.mime_type": "text/plain",
+        "llm.finish_reason": "stop",
+        "metadata.plan": "pro",
+        "llm.model_name": "gpt-5",
+        "llm.invocation_parameters": "{\"maxRetries\":2}",
+        "openinference.span.kind": "AGENT"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "otel-genai-openai-chat.tool#1",
+    "framework": "OTel instrumentation: OpenAI (new message format)",
+    "version": "1.4b0",
+    "span": {
+      "name": "chat gpt-5",
+      "kind": "CLIENT",
+      "scope": {
+        "name": "opentelemetry.instrumentation.genai.openai",
+        "version": "1.4b0"
+      },
+      "attributes": {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.provider.name": "openai",
+        "gen_ai.request.model": "gpt-5",
+        "server.address": "api.openai.com",
+        "gen_ai.response.finish_reasons": [
+          "stop"
+        ],
+        "gen_ai.response.id": "c1",
+        "gen_ai.response.model": "gpt-5",
+        "gen_ai.usage.input_tokens": 5,
+        "gen_ai.usage.output_tokens": 5,
+        "gen_ai.input.messages": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "content": "Is my account in good standing?",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "role": "assistant",
+            "parts": [
+              {
+                "arguments": {
+                  "customer_id": "cust-4471"
+                },
+                "name": "lookup_ledger",
+                "id": "call_1",
+                "type": "tool_call"
+              }
+            ]
+          },
+          {
+            "role": "tool",
+            "parts": [
+              {
+                "response": "ledger 88213: paid until 2027-03",
+                "id": "call_1",
+                "type": "tool_call_response"
+              }
+            ]
+          }
+        ],
+        "gen_ai.output.messages": [
+          {
+            "role": "assistant",
+            "parts": [
+              {
+                "content": "Yes, your account is in good standing.",
+                "type": "text"
+              }
+            ],
+            "finish_reason": "stop"
+          }
+        ],
+        "gen_ai.tool.definitions": [
+          {
+            "name": "lookup_ledger",
+            "description": "Reads one customer ledger",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "customer_id": {
+                  "type": "string",
+                  "description": "Ledger owner id"
+                }
+              },
+              "required": [
+                "customer_id"
+              ]
+            },
+            "type": "function"
+          }
+        ]
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?",
+      "Yes, your account is in good standing."
+    ],
+    "tool": [
+      "cust-4471",
+      "88213",
+      "Reads one customer ledger",
+      "Ledger owner id"
+    ]
+  },
+  {
+    "id": "otel-genai-openai-chat.plain#0",
+    "framework": "OTel instrumentation: OpenAI (new message format)",
+    "version": "1.4b0",
+    "span": {
+      "name": "chat gpt-5",
+      "kind": "CLIENT",
+      "scope": {
+        "name": "opentelemetry.instrumentation.genai.openai",
+        "version": "1.4b0"
+      },
+      "attributes": {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.provider.name": "openai",
+        "gen_ai.request.model": "gpt-5",
+        "server.address": "api.openai.com",
+        "gen_ai.response.finish_reasons": [
+          "stop"
+        ],
+        "gen_ai.response.id": "c1",
+        "gen_ai.response.model": "gpt-5",
+        "gen_ai.usage.input_tokens": 5,
+        "gen_ai.usage.output_tokens": 5,
+        "gen_ai.input.messages": [
+          {
+            "role": "system",
+            "parts": [
+              {
+                "content": "Be brief.",
+                "type": "text"
+              }
+            ]
+          },
+          {
+            "role": "user",
+            "parts": [
+              {
+                "content": "What is the capital of France?",
+                "type": "text"
+              }
+            ]
+          }
+        ],
+        "gen_ai.output.messages": [
+          {
+            "role": "assistant",
+            "parts": [
+              {
+                "content": "The capital of France is Paris.",
+                "type": "text"
+              }
+            ],
+            "finish_reason": "stop"
+          }
+        ]
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "otel-v2-latest-openai-chat.tool#1",
+    "framework": "OTel instrumentation: OpenAI v2, gen_ai_latest_experimental",
+    "version": "2.4b0",
+    "span": {
+      "name": "chat gpt-5",
+      "kind": "CLIENT",
+      "scope": {
+        "name": "opentelemetry.util.genai.handler",
+        "version": "0.4b0"
+      },
+      "attributes": {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.request.model": "gpt-5",
+        "gen_ai.provider.name": "openai",
+        "gen_ai.response.finish_reasons": [
+          "stop"
+        ],
+        "gen_ai.response.model": "gpt-5",
+        "gen_ai.response.id": "c1",
+        "gen_ai.usage.input_tokens": 5,
+        "gen_ai.usage.output_tokens": 5,
+        "gen_ai.input.messages": "[{\"role\":\"user\",\"parts\":[{\"content\":\"Is my account in good standing?\",\"type\":\"text\"}]},{\"role\":\"assistant\",\"parts\":[{\"arguments\":{\"customer_id\":\"cust-4471\"},\"name\":\"lookup_ledger\",\"id\":\"call_1\",\"type\":\"tool_call\"}]},{\"role\":\"tool\",\"parts\":[{\"response\":\"ledger 88213: paid until 2027-03\",\"id\":\"call_1\",\"type\":\"tool_call_response\"}]}]",
+        "gen_ai.output.messages": "[{\"role\":\"assistant\",\"parts\":[{\"content\":\"Yes, your account is in good standing.\",\"type\":\"text\"}],\"finish_reason\":\"stop\"}]"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?",
+      "Yes, your account is in good standing."
+    ],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "otel-v2-latest-openai-chat.plain#0",
+    "framework": "OTel instrumentation: OpenAI v2, gen_ai_latest_experimental",
+    "version": "2.4b0",
+    "span": {
+      "name": "chat gpt-5",
+      "kind": "CLIENT",
+      "scope": {
+        "name": "opentelemetry.util.genai.handler",
+        "version": "0.4b0"
+      },
+      "attributes": {
+        "gen_ai.operation.name": "chat",
+        "gen_ai.request.model": "gpt-5",
+        "gen_ai.provider.name": "openai",
+        "gen_ai.response.finish_reasons": [
+          "stop"
+        ],
+        "gen_ai.response.model": "gpt-5",
+        "gen_ai.response.id": "c1",
+        "gen_ai.usage.input_tokens": 5,
+        "gen_ai.usage.output_tokens": 5,
+        "gen_ai.input.messages": "[{\"role\":\"system\",\"parts\":[{\"content\":\"Be brief.\",\"type\":\"text\"}]},{\"role\":\"user\",\"parts\":[{\"content\":\"What is the capital of France?\",\"type\":\"text\"}]}]",
+        "gen_ai.output.messages": "[{\"role\":\"assistant\",\"parts\":[{\"content\":\"The capital of France is Paris.\",\"type\":\"text\"}],\"finish_reason\":\"stop\"}]"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  },
+  {
+    "id": "pydantic-ai-v1.tool#3",
+    "framework": "Pydantic AI / Logfire, instrumentation v1 (events)",
+    "version": "1.0.18",
+    "span": {
+      "name": "running tool",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "pydantic-ai",
+        "version": "1.0.18"
+      },
+      "attributes": {
+        "gen_ai.tool.name": "lookup_ledger",
+        "gen_ai.tool.call.id": "call_1",
+        "tool_arguments": "{\"customer_id\":\"cust-4471\"}",
+        "logfire.msg": "running tool: lookup_ledger",
+        "logfire.json_schema": "{\"type\": \"object\", \"properties\": {\"tool_arguments\": {\"type\": \"object\"}, \"tool_response\": {\"type\": \"object\"}, \"gen_ai.tool.name\": {}, \"gen_ai.tool.call.id\": {}}}",
+        "tool_response": "ledger 88213: paid until 2027-03"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "traceloop-decorator.tool#0",
+    "framework": "Traceloop/OpenLLMetry (current)",
+    "version": "0.64.2",
+    "span": {
+      "name": "lookup_ledger.tool",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "traceloop.tracer",
+        "version": ""
+      },
+      "attributes": {
+        "traceloop.span.kind": "tool",
+        "traceloop.entity.name": "lookup_ledger",
+        "gen_ai.tool.name": "lookup_ledger",
+        "traceloop.entity.input": "{\"args\": [], \"kwargs\": {\"customer_id\": \"cust-4471\"}}",
+        "traceloop.entity.output": "\"ledger 88213: paid until 2027-03\""
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "traceloop-langchain-langgraph.tool#2",
+    "framework": "Traceloop/OpenLLMetry (current)",
+    "version": "0.64.2",
+    "span": {
+      "name": "LangGraph.workflow",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "opentelemetry.instrumentation.langchain",
+        "version": "0.64.2"
+      },
+      "attributes": {
+        "traceloop.workflow.name": "LangGraph",
+        "traceloop.entity.path": "",
+        "traceloop.association.properties.ls_integration": "langchain_create_agent",
+        "traceloop.span.kind": "workflow",
+        "traceloop.entity.name": "LangGraph",
+        "gen_ai.provider.name": "langgraph",
+        "gen_ai.operation.name": "invoke_agent",
+        "gen_ai.agent.name": "LangGraph",
+        "gen_ai.agent.id": "01a2a246-7049-7033-b33c-adfbd150b698",
+        "traceloop.entity.input": "{\"inputs\": {\"messages\": [{\"lc\": 1, \"type\": \"constructor\", \"id\": [\"langchain\", \"schema\", \"messages\", \"HumanMessage\"], \"kwargs\": {\"content\": \"Is my account in good standing?\", \"type\": \"human\", \"id\": \"lc_7f64a597-adef-4f66-a920-fae6bdb66bd4\"}}]}, \"tags\": [], \"metadata\": {\"ls_integration\": \"langchain_create_agent\"}, \"kwargs\": {\"name\": \"LangGraph\"}}",
+        "gen_ai.task.input": "{\"inputs\": {\"messages\": [{\"lc\": 1, \"type\": \"constructor\", \"id\": [\"langchain\", \"schema\", \"messages\", \"HumanMessage\"], \"kwargs\": {\"content\": \"Is my account in good standing?\", \"type\": \"human\", \"id\": \"lc_7f64a597-adef-4f66-a920-fae6bdb66bd4\"}}]}, \"tags\": [], \"metadata\": {\"ls_integration\": \"langchain_create_agent\"}, \"kwargs\": {\"name\": \"LangGraph\"}}",
+        "gen_ai.task.status": "success",
+        "traceloop.entity.output": "{\"outputs\": {\"messages\": [{\"lc\": 1, \"type\": \"constructor\", \"id\": [\"langchain\", \"schema\", \"messages\", \"HumanMessage\"], \"kwargs\": {\"content\": \"Is my account in good standing?\", \"type\": \"human\", \"id\": \"lc_7f64a597-adef-4f66-a920-fae6bdb66bd4\"}}, {\"lc\": 1, \"type\": \"constructor\", \"id\": [\"langchain\", \"schema\", \"messages\", \"AIMessage\"], \"kwargs\": {\"content\": \"\", \"type\": \"ai\", \"id\": \"lc_run--01a2a246-704b-76b1-8337-45f9cb0574b0-0\", \"tool_calls\": [{\"name\": \"lookup_ledger\", \"args\": {\"customer_id\": \"cust-4471\"}, \"id\": \"call_1\", \"type\": \"tool_call\"}], \"invalid_tool_calls\": []}}, {\"lc\": 1, \"type\": \"constructor\", \"id\": [\"langchain\", \"schema\", \"messages\", \"ToolMessage\"], \"kwargs\": {\"content\": \"ledger 88213: paid until 2027-03\", \"type\": \"tool\", \"name\": \"lookup_ledger\", \"id\": \"lc_5c75fde4-f029-4b8c-8c3d-aa13628b32f2\", \"tool_call_id\": \"call_1\", \"status\": \"success\"}}, {\"lc\": 1, \"type\": \"constructor\", \"id\": [\"langchain\", \"schema\", \"messages\", \"AIMessage\"], \"kwargs\": {\"content\": \"Yes, your account is in good standing.\", \"type\": \"ai\", \"id\": \"lc_run--01a2a246-7050-7113-8c45-7988fbdcd469-0\", \"tool_calls\": [], \"invalid_tool_calls\": []}}]}, \"kwargs\": {\"tags\": []}}",
+        "gen_ai.task.output": "{\"outputs\": {\"messages\": [{\"lc\": 1, \"type\": \"constructor\", \"id\": [\"langchain\", \"schema\", \"messages\", \"HumanMessage\"], \"kwargs\": {\"content\": \"Is my account in good standing?\", \"type\": \"human\", \"id\": \"lc_7f64a597-adef-4f66-a920-fae6bdb66bd4\"}}, {\"lc\": 1, \"type\": \"constructor\", \"id\": [\"langchain\", \"schema\", \"messages\", \"AIMessage\"], \"kwargs\": {\"content\": \"\", \"type\": \"ai\", \"id\": \"lc_run--01a2a246-704b-76b1-8337-45f9cb0574b0-0\", \"tool_calls\": [{\"name\": \"lookup_ledger\", \"args\": {\"customer_id\": \"cust-4471\"}, \"id\": \"call_1\", \"type\": \"tool_call\"}], \"invalid_tool_calls\": []}}, {\"lc\": 1, \"type\": \"constructor\", \"id\": [\"langchain\", \"schema\", \"messages\", \"ToolMessage\"], \"kwargs\": {\"content\": \"ledger 88213: paid until 2027-03\", \"type\": \"tool\", \"name\": \"lookup_ledger\", \"id\": \"lc_5c75fde4-f029-4b8c-8c3d-aa13628b32f2\", \"tool_call_id\": \"call_1\", \"status\": \"success\"}}, {\"lc\": 1, \"type\": \"constructor\", \"id\": [\"langchain\", \"schema\", \"messages\", \"AIMessage\"], \"kwargs\": {\"content\": \"Yes, your account is in good standing.\", \"type\": \"ai\", \"id\": \"lc_run--01a2a246-7050-7113-8c45-7988fbdcd469-0\", \"tool_calls\": [], \"invalid_tool_calls\": []}}]}, \"kwargs\": {\"tags\": []}}"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?",
+      "Yes, your account is in good standing."
+    ],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ],
+    "staysHidden": {
+      "output": "a tool's call and result stand in the same value"
+    }
+  },
+  {
+    "id": "traceloop-decorator.plain#0",
+    "framework": "Traceloop/OpenLLMetry (current)",
+    "version": "0.64.2",
+    "span": {
+      "name": "ask.workflow",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "traceloop.tracer",
+        "version": ""
+      },
+      "attributes": {
+        "traceloop.workflow.name": "ask",
+        "traceloop.span.kind": "workflow",
+        "traceloop.entity.name": "ask",
+        "traceloop.entity.input": "{\"args\": [\"What is the capital of France?\"], \"kwargs\": {}}",
+        "traceloop.entity.output": "\"The capital of France is Paris.\""
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": [],
+    "staysHidden": {
+      "input": "a function's bare arguments, under args"
+    }
+  },
+  {
+    "id": "traceloop-langchain-retriever.plain#0",
+    "framework": "Traceloop/OpenLLMetry (current)",
+    "version": "0.64.2",
+    "span": {
+      "name": "vector_db_retrieve R",
+      "kind": "CLIENT",
+      "scope": {
+        "name": "opentelemetry.instrumentation.langchain",
+        "version": "0.64.2"
+      },
+      "attributes": {
+        "traceloop.workflow.name": "",
+        "traceloop.entity.path": "",
+        "traceloop.association.properties.ls_retriever_name": "r",
+        "gen_ai.operation.name": "vector_db_retrieve",
+        "gen_ai.provider.name": "langchain",
+        "traceloop.span.kind": "task",
+        "traceloop.entity.name": "R",
+        "traceloop.entity.input": "{\"query\": \"What is the capital of France?\", \"tags\": [], \"metadata\": {\"ls_retriever_name\": \"r\"}, \"kwargs\": {\"name\": \"R\"}}",
+        "gen_ai.task.input": "{\"query\": \"What is the capital of France?\", \"tags\": [], \"metadata\": {\"ls_retriever_name\": \"r\"}, \"kwargs\": {\"name\": \"R\"}}",
+        "gen_ai.task.status": "success",
+        "traceloop.entity.output": "{\"documents\": [{\"page_content\": \"Paris is the capital of France.\", \"metadata\": {\"source\": \"atlas\"}}], \"count\": 1}",
+        "gen_ai.task.output": "{\"documents\": [{\"page_content\": \"Paris is the capital of France.\", \"metadata\": {\"source\": \"atlas\"}}], \"count\": 1}"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?"
+    ],
+    "tool": []
+  },
+  {
+    "id": "traceloop-old-langchain-tool.tool#0",
+    "framework": "Traceloop/OpenLLMetry 0.40 (gen_ai.prompt.N)",
+    "version": "0.40.14",
+    "span": {
+      "name": "lookup_ledger.tool",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "opentelemetry.instrumentation.langchain",
+        "version": "0.40.14"
+      },
+      "attributes": {
+        "traceloop.span.kind": "tool",
+        "traceloop.entity.name": "lookup_ledger",
+        "traceloop.entity.input": "{\"input_str\": \"{'customer_id': 'cust-4471'}\", \"tags\": [], \"metadata\": {}, \"inputs\": {\"customer_id\": \"cust-4471\"}, \"kwargs\": {\"color\": \"green\", \"name\": null}}",
+        "traceloop.entity.output": "{\"output\": {\"lc\": 1, \"type\": \"constructor\", \"id\": [\"langchain\", \"schema\", \"messages\", \"ToolMessage\"], \"kwargs\": {\"content\": \"ledger 88213: paid until 2027-03\", \"type\": \"tool\", \"name\": \"lookup_ledger\", \"tool_call_id\": \"call_1\", \"status\": \"success\"}}, \"kwargs\": {\"tags\": [], \"color\": \"green\", \"name\": \"lookup_ledger\"}}"
+      },
+      "events": []
+    },
+    "talk": [],
+    "tool": [
+      "cust-4471",
+      "88213"
+    ]
+  },
+  {
+    "id": "traceloop-old-openai-chat.tool#0",
+    "framework": "Traceloop/OpenLLMetry 0.40 (gen_ai.prompt.N)",
+    "version": "0.40.14",
+    "span": {
+      "name": "openai.chat",
+      "kind": "CLIENT",
+      "scope": {
+        "name": "opentelemetry.instrumentation.openai.v1",
+        "version": "0.40.14"
+      },
+      "attributes": {
+        "llm.request.type": "chat",
+        "gen_ai.system": "OpenAI",
+        "gen_ai.request.model": "gpt-5",
+        "llm.headers": "None",
+        "llm.is_streaming": false,
+        "gen_ai.openai.api_base": "https://api.openai.com/v1/",
+        "gen_ai.prompt.0.role": "user",
+        "gen_ai.prompt.0.content": "Is my account in good standing?",
+        "llm.request.functions.0.name": "lookup_ledger",
+        "llm.request.functions.0.description": "Reads one customer ledger",
+        "llm.request.functions.0.parameters": "{\"type\": \"object\", \"properties\": {\"customer_id\": {\"type\": \"string\", \"description\": \"Ledger owner id\"}}, \"required\": [\"customer_id\"]}",
+        "gen_ai.response.model": "gpt-5",
+        "gen_ai.response.id": "c1",
+        "llm.usage.total_tokens": 10,
+        "gen_ai.usage.completion_tokens": 5,
+        "gen_ai.usage.prompt_tokens": 5,
+        "gen_ai.completion.0.finish_reason": "tool_calls",
+        "gen_ai.completion.0.role": "assistant",
+        "gen_ai.completion.0.tool_calls.0.id": "call_1",
+        "gen_ai.completion.0.tool_calls.0.name": "lookup_ledger",
+        "gen_ai.completion.0.tool_calls.0.arguments": "{\"customer_id\": \"cust-4471\"}"
+      },
+      "events": []
+    },
+    "talk": [
+      "Is my account in good standing?"
+    ],
+    "tool": [
+      "cust-4471",
+      "Reads one customer ledger",
+      "Ledger owner id"
+    ]
+  },
+  {
+    "id": "traceloop-old-langchain-chain.plain#0",
+    "framework": "Traceloop/OpenLLMetry 0.40 (gen_ai.prompt.N)",
+    "version": "0.40.14",
+    "span": {
+      "name": "RunnableSequence.workflow",
+      "kind": "INTERNAL",
+      "scope": {
+        "name": "opentelemetry.instrumentation.langchain",
+        "version": "0.40.14"
+      },
+      "attributes": {
+        "traceloop.workflow.name": "RunnableSequence",
+        "traceloop.span.kind": "workflow",
+        "traceloop.entity.name": "RunnableSequence",
+        "traceloop.entity.input": "{\"inputs\": {\"question\": \"What is the capital of France?\"}, \"tags\": [], \"metadata\": {}, \"kwargs\": {\"name\": \"RunnableSequence\"}}",
+        "traceloop.entity.output": "{\"outputs\": \"The capital of France is Paris.\", \"kwargs\": {\"tags\": []}}"
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": [],
+    "staysHidden": {
+      "output": "outputs in a message whose role intake wrote"
+    }
+  },
+  {
+    "id": "traceloop-old-openai-chat-parts.plain#0",
+    "framework": "Traceloop/OpenLLMetry 0.40 (gen_ai.prompt.N)",
+    "version": "0.40.14",
+    "span": {
+      "name": "openai.chat",
+      "kind": "CLIENT",
+      "scope": {
+        "name": "opentelemetry.instrumentation.openai.v1",
+        "version": "0.40.14"
+      },
+      "attributes": {
+        "llm.request.type": "chat",
+        "gen_ai.system": "OpenAI",
+        "gen_ai.request.model": "gpt-5",
+        "llm.headers": "None",
+        "llm.is_streaming": false,
+        "gen_ai.openai.api_base": "https://api.openai.com/v1/",
+        "gen_ai.prompt.0.role": "user",
+        "gen_ai.prompt.0.content": "[{\"type\": \"text\", \"text\": \"What is the capital of France?\"}]",
+        "gen_ai.response.model": "gpt-5",
+        "gen_ai.response.id": "c1",
+        "llm.usage.total_tokens": 10,
+        "gen_ai.usage.completion_tokens": 5,
+        "gen_ai.usage.prompt_tokens": 5,
+        "gen_ai.completion.0.finish_reason": "stop",
+        "gen_ai.completion.0.role": "assistant",
+        "gen_ai.completion.0.content": "The capital of France is Paris."
+      },
+      "events": []
+    },
+    "talk": [
+      "What is the capital of France?",
+      "The capital of France is Paris."
+    ],
+    "tool": []
+  }
+]

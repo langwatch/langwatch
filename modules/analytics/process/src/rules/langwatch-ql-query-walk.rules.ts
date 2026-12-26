@@ -903,6 +903,12 @@ function walkInterpolatedColumn({ value, node, frame, ctx }: FieldArgs): void {
     return;
   }
   gateColumnReference({ name: value, ctx, frame, node });
+  noteWrittenName({ name: value, frame });
+}
+
+/** Records a name whole: a leaf alone would lose the column `Attributes.keys` reads. */
+function noteWrittenName({ name, frame }: { name: string; frame: Frame }): void {
+  if (frame.block) addOnce(frame.block.writtenNames, name.trim().toLowerCase());
 }
 
 // ---------------------------------------------------------------------------
@@ -1035,6 +1041,7 @@ function enterSelectQuery({ node, frame, ctx }: NodeArgs): Frame {
     keyEqualities: keyEqualitiesOf(node),
     groupByColumns: [],
     referencedColumns: [],
+    writtenNames: [],
     columnSetQualifiers: [],
     projectedColumns: [],
     appFunctionAliases: aliases,
@@ -1442,6 +1449,7 @@ function visitIdentifier({ node, frame, ctx }: NodeArgs): Frame | null {
     : undefined;
   gateColumnReference({ name, nameParts: segments, ctx, frame, node });
   refuseAppFunctionAliasReference({ name, nameParts: segments, node, frame, ctx });
+  noteWrittenName({ name, frame });
   noteColumnPosition({ name, frame });
   return frame;
 }

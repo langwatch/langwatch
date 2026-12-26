@@ -113,9 +113,9 @@ export class GatewayDebitProcess {
       principal_user_id: admitted.principal_user_id,
       end_user_id: admitted.end_user_id,
     };
-    const release = stashed
-      ? [context.intent("writeDebits", "debits:late", { ...stashed, ...attributed })]
-      : undefined;
+    // An admission names a key, and a key's request charges no evaluation's day.
+    const debit = stashed && { ...stashed, ...attributed, online_evaluation_id: "" };
+    const release = debit ? [context.intent("writeDebits", "debits:late", debit)] : undefined;
     if (admitted.outcome_carries_attribution) {
       return stashed ? { state: { ...state, pendingOutcome: null }, intents: release } : { state };
     }

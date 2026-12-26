@@ -395,14 +395,14 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `data_retention_facts` (aggregate `data_retention_project`)
 
-Declared at `src/eventing/data-retention-facts.pipeline.ts:74`. Events: `retentionAppliedToExistingDataEventSchema`, `dataRetentionTraceRowsErasedEventSchema`, `dataRetentionTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/data-retention-facts.pipeline.ts:75`. Events: `retentionAppliedToExistingDataEventSchema`, `dataRetentionTraceRowsErasedEventSchema`, `dataRetentionTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                                   | Handles                                                              | Declared at                                        |
 | --------------- | -------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------- |
-| command         | `recordRetentionAppliedToExistingData` | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:83` |
-| command         | `recordTraceRowsErased`                | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:87` |
-| command         | `recordTraceRowsEraseFailed`           | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:88` |
-| peer subscriber | `eraseTraceRows`                       | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/data-retention-facts.pipeline.ts:89` |
+| command         | `recordRetentionAppliedToExistingData` | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:84` |
+| command         | `recordTraceRowsErased`                | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:88` |
+| command         | `recordTraceRowsEraseFailed`           | –                                                                    | `src/eventing/data-retention-facts.pipeline.ts:89` |
+| peer subscriber | `eraseTraceRows`                       | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/data-retention-facts.pipeline.ts:90` |
 
 ### Pipeline `data_retention_seat_policy` (aggregate `global`)
 

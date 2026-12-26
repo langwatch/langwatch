@@ -115,11 +115,16 @@ class TestToLitellmCostMap:
         directory = pricing_dir()
         assert directory is not None, "the app catalog should be found in a checkout"
         catalog = load_catalog(directory)
-        assert catalog["nvidia/switchyard"]["pricing"]["inputCostPerToken"] < 0
+        routers = [
+            model_id
+            for model_id, entry in catalog.items()
+            if entry["pricing"].get("inputCostPerToken", 0) < 0
+        ]
+        assert routers, "the app catalog should list at least one router"
 
         cost_map = to_litellm_cost_map(catalog)
 
-        assert "nvidia/switchyard" not in cost_map
+        assert not set(routers) & set(cost_map)
         negative = [
             f"{model_id}.{field}"
             for model_id, entry in cost_map.items()

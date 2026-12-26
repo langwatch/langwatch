@@ -16,6 +16,7 @@ export function useOrganizationTeamProject(_options?: {
     organizations: scope.organizations,
     project: scope.project,
     isLoading: scope.isLoading,
+    isOrganizationListUnconfirmed: scope.isOrganizationListUnconfirmed,
     isRefetching: false,
   };
 }

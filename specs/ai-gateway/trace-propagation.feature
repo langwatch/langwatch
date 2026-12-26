@@ -58,7 +58,13 @@ Feature: Gateway trace propagation (W3C + LangWatch)
     When the provider returns a response with usage.prompt_tokens_details.cached_tokens=800
     Then Bifrost normalises that to PromptTokensDetails.CachedReadTokens=800
     And the span has attribute "gen_ai.usage.cache_read.input_tokens" = 800
-    And cache_creation_input_tokens is unset (OpenAI has no write-to-cache dimension)
+
+  Scenario: OpenAI cache writes are metered apart from fresh input
+    Given a request resolves to an OpenAI model that bills cache writes
+    When the provider reports 12000 input tokens of which 4000 were read from the cache and 7000 written to it
+    Then the request is metered as 1000 fresh, 4000 cache-read and 7000 cache-write input tokens
+    And the same holds for chat completions and the Responses API, streamed or not
+    And the caller reads the write count as cache_write_tokens in the usage of the answer
 
   Scenario: responses with no cache usage have cache-token attrs at zero or unset
     Given a response with no cache markers

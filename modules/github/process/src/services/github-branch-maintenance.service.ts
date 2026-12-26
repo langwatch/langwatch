@@ -1,3 +1,4 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
 import { Temporal, nowInstant } from "@langwatch/time";
 
 import type { GithubPullRequestsRepository } from "../repositories/github-pull-requests.repository.ts";
@@ -11,6 +12,7 @@ const ACTIVE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 type GithubBranchMaintenanceDeps = {
   repository: GithubPullRequestsRepository;
   mapping: GithubBranchMappingService;
+  standing: Pick<AuthzApi, "getStanding">;
   now?: () => number;
 };
 
@@ -34,14 +36,26 @@ export class GithubBranchMaintenanceService {
       limit: 50,
     });
 
+    const standings = new Map<string, Promise<boolean>>();
     for (const row of due) {
       const target = this.tryTarget(row);
-      if (target) {
-        await this.deps.mapping.map(target);
-      }
+      if (!target) continue;
+      // One read per organisation, however many of its branches are due.
+      const stands = standings.get(target.organizationId) ?? this.organizationStands(target);
+      standings.set(target.organizationId, stands);
+      // Postponed, not passed over: the pass takes the oldest due rows, so it would hold up others.
+      if (await stands) await this.deps.mapping.map(target);
+      else await this.deps.mapping.postpone(target);
     }
 
     return due.length;
+  }
+
+  private async organizationStands({
+    organizationId,
+  }: Pick<BranchMappingTarget, "organizationId">): Promise<boolean> {
+    const standing = await this.deps.standing.getStanding({ organizationId, userId: null });
+    return standing.organization;
   }
 
   pruneStaleBranchLinkage(): Promise<{ branchChecks: number }> {

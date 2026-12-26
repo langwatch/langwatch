@@ -140,6 +140,13 @@ export abstract class LangyConversationRepository {
     limit: number;
   }): Promise<string[]>;
 
+  /** Conversations of origin `run` created since then, newest first, archived ones included. */
+  abstract findRunConversationIds(params: {
+    projectId: string;
+    sinceMs: number;
+    limit: number;
+  }): Promise<string[]>;
+
   /**
    * The user's own unarchived conversations, shared ones included; team ones belong to the
    * team.
@@ -151,6 +158,15 @@ export abstract class LangyConversationRepository {
     projectId: string;
     conversationId: string;
   }): Promise<LangyConversationResumeState>;
+
+  /**
+   * The turn in flight now, whoever asks: for a caller that already holds the conversation, as a
+   * key bound to it does. Null when none runs, or the conversation is missing or archived.
+   */
+  abstract findCurrentTurnId(params: {
+    projectId: string;
+    conversationId: string;
+  }): Promise<string | null>;
 
   /**
    * True when this user has sent a turn on this conversation: a turn receipt

@@ -224,7 +224,7 @@ export class MemoryGithubPullRequestsRepository extends GithubPullRequestsReposi
         headBranch: params.headBranch,
         lastCheckedAt: params.now,
         prCount: 0,
-        notFoundAt: null,
+        notFoundAt: params.now,
         recheckAfter: leaseUntil,
         attempts: 0,
         lastRequestedAt: params.now,
@@ -242,6 +242,8 @@ export class MemoryGithubPullRequestsRepository extends GithubPullRequestsReposi
 
     this.#database.branchChecks.set(key, {
       ...stored,
+      notFoundAt:
+        stored.prCount === 0 && stored.notFoundAt === null ? params.now : stored.notFoundAt,
       recheckAfter: leaseUntil,
       lastRequestedAt: params.shouldRecordDemand ? params.now : stored.lastRequestedAt,
     });

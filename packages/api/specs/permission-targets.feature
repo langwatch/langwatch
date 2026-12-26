@@ -120,6 +120,20 @@ Feature: A route asks a permission at each of several targets before its handler
       Then the answer is 403 permission_denied and the handler never runs
 
     @unit
+    Scenario: A field permission left to the handler is asked only when the handler uses the field
+      Given a REST route that leaves the "tags" permission to its handler
+      And a caller holding the route's permission but not the one for "tags"
+      When the body carries "tags" and the handler does not use them
+      Then the handler answers and the permission is not asked
+      When the handler asks before it uses them
+      Then the answer is 403 permission_denied
+
+    @unit
+    Scenario: A handler asks only a field permission its route declared for it
+      When a handler asks the permission of a field its route did not leave to it
+      Then the call fails and no permission is asked
+
+    @unit
     Scenario: A field permission names a field the route's input parses
       Given a REST route asking a permission when its body carries a field
       When the field is not in the route's input schema

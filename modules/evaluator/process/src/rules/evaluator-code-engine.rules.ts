@@ -3,17 +3,13 @@
  * declares, the failure the sandbox reports and the types of the fields it returns (ADR-242).
  * @see modules/evaluation/specs/online-evaluation-code-engine.feature
  */
-import type { CodeEvaluatorConfig, SingleEvaluationResult } from "@langwatch/evaluator-contract";
-
-/** The error types a code engine run records, one per way it can fail. */
-export const CODE_ENGINE_ERROR_TYPES = {
-  variableMissing: "CodeVariableMissing",
-  syntax: "CodeSyntaxError",
-  timeout: "CodeTimeout",
-  raised: "CodeRaised",
-  resultInvalid: "CodeResultInvalid",
-  engineFailed: "CodeEngineFailed",
-} as const;
+import {
+  CODE_ENGINE_ERROR_TYPES,
+  CODE_EVALUATOR_ERROR_TYPE,
+  type CodeEvaluatorConfig,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
+import { WorkflowExecutionFailedError } from "@langwatch/workflow-contract";
 
 /** The node error type the code block reports for a run it stopped at its time limit. */
 const CODE_BLOCK_TIMEOUT = "code_block_timeout";
@@ -65,6 +61,36 @@ export function codeVariablesMissingResultOf(missing: readonly string[]): CodeEn
     type: CODE_ENGINE_ERROR_TYPES.variableMissing,
     details: `The code reads ${named}, which has no value on this run: the online evaluation does not map it, or the trace has nothing at the source it maps. Map it to a source this trace has, or remove it from the code's inputs.`,
   });
+}
+
+/** A failed run outside the code engine, in the code's own words; a stopped one is a timeout. */
+export function codeRunFailureOf(
+  error: { type: string; message: string; traceback?: string | undefined } | undefined,
+): CodeEngineError {
+  const isTimeout = error?.type === CODE_BLOCK_TIMEOUT;
+  return errorOf({
+    type: isTimeout ? CODE_ENGINE_ERROR_TYPES.timeout : CODE_EVALUATOR_ERROR_TYPE,
+    details: error?.message ?? "Code evaluator execution failed",
+    traceback: error?.traceback,
+  });
+}
+
+const PAYLOAD_TOO_LARGE_STATUS = 413;
+const MEBIBYTE = 1024 * 1024;
+
+/** What the author reads for a run that threw: the size, when the run was refused for it. */
+export function thrownRunDetailsOf(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  if (!(error instanceof WorkflowExecutionFailedError)) return error.message;
+  const { upstreamStatus, bytes, limitBytes } = error.meta;
+  if (upstreamStatus !== PAYLOAD_TOO_LARGE_STATUS) return error.message;
+  if (typeof bytes !== "number" || typeof limitBytes !== "number") {
+    return "The code and its inputs are too large to run. Send shorter inputs.";
+  }
+  // Rounded up, so a run just over the limit never reads as the limit itself.
+  const size = Math.ceil((bytes / MEBIBYTE) * 10) / 10;
+  const limit = Math.floor((limitBytes / MEBIBYTE) * 10) / 10;
+  return `The code and its inputs are ${size} MB, over the limit of ${limit} MB. Send shorter inputs.`;
 }
 
 /** A failed run as the code engine records it: a timeout, code that cannot compile, or a raise. */

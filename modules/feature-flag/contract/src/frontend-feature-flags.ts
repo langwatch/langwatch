@@ -60,6 +60,9 @@ export const FRONTEND_FEATURE_FLAGS = [
   "release_dashboards_organization_area",
   // The Insights inbox, its sidebar entry and the topbar bell.
   "release_insights",
+  // On top of release_insights: a card's actions, draft, Comment / Postpone / Done row, and
+  // the directions for an outside agent.
+  "release_insight_actions",
   // The Braids pages and their settings entry; braids already made still apply.
   "release_braids",
   // LangWatchQL; with release_dashboards, the reports page's widget drawer.

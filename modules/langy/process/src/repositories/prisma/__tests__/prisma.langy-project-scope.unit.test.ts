@@ -44,6 +44,7 @@ describe("Langy Postgres reads", () => {
     await conversations
       .getResumeState({ projectId: PROJECT_ID, conversationId: "conv-a" })
       .catch(() => undefined);
+    await conversations.findCurrentTurnId({ projectId: PROJECT_ID, conversationId: "conv-a" });
     await conversations.hasAdmittedTurn({ ...owner, conversationId: "conv-a" });
     await conversations.turnExists({
       projectId: PROJECT_ID,
@@ -61,7 +62,7 @@ describe("Langy Postgres reads", () => {
       ...request.findFirst.mock.calls,
     ].map(([args]) => args.where);
 
-    expect(filters).toHaveLength(9);
+    expect(filters).toHaveLength(10);
     for (const where of filters) expect(where).toMatchObject({ projectId: PROJECT_ID });
   });
 

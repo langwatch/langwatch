@@ -215,26 +215,24 @@ class Evaluation:
         ) -> (
             Literal["error"] | Literal["in_progress"] | Literal["processed"] | Literal["scheduled"] | Literal["skipped"]
         ):
-            status_type_0 = cast(Literal["scheduled"], data)
-            if status_type_0 != "scheduled":
-                raise ValueError(f"status_type_0 must match const 'scheduled', got '{status_type_0}'")
-            return status_type_0
-            status_type_1 = cast(Literal["in_progress"], data)
-            if status_type_1 != "in_progress":
-                raise ValueError(f"status_type_1 must match const 'in_progress', got '{status_type_1}'")
-            return status_type_1
-            status_type_2 = cast(Literal["error"], data)
-            if status_type_2 != "error":
-                raise ValueError(f"status_type_2 must match const 'error', got '{status_type_2}'")
-            return status_type_2
-            status_type_3 = cast(Literal["skipped"], data)
-            if status_type_3 != "skipped":
-                raise ValueError(f"status_type_3 must match const 'skipped', got '{status_type_3}'")
-            return status_type_3
-            status_type_4 = cast(Literal["processed"], data)
-            if status_type_4 != "processed":
-                raise ValueError(f"status_type_4 must match const 'processed', got '{status_type_4}'")
-            return status_type_4
+            if data in (
+                "scheduled",
+                "in_progress",
+                "error",
+                "skipped",
+                "processed",
+            ):
+                return cast(
+                    Literal["error"]
+                    | Literal["in_progress"]
+                    | Literal["processed"]
+                    | Literal["scheduled"]
+                    | Literal["skipped"],
+                    data,
+                )
+            raise ValueError(
+                f"status must be one of 'scheduled', 'in_progress', 'error', 'skipped', 'processed', got '{data}'"
+            )
 
         status = _parse_status(d.pop("status"))
 

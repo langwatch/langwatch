@@ -71,6 +71,10 @@ const relayCallResponseSchemaDefinition = z.object({
   state: stateSchema.describe(
     "Setup's state, a turn's state update, or the object teardown returned.",
   ),
+  changes: z
+    .array(z.string())
+    .optional()
+    .describe("What a setup or teardown hook said it changed, one plain sentence per line."),
   instance: z.object({
     hostname: z.string(),
     label: z.string().nullable(),

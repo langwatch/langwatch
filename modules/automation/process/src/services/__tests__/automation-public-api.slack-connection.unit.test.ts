@@ -14,6 +14,7 @@ const create = (
   rig.service.create({
     projectId: "project_1",
     actorId: "user_1",
+    saver: { userId: "user_1" },
     input: {
       name: "Slack errors",
       action: TriggerAction.SEND_SLACK_MESSAGE,

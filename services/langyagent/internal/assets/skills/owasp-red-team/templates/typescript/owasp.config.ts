@@ -110,7 +110,7 @@ const PROVIDER_PREFIXES = [
   "openrouter",
 ];
 
-/** The model id the AI SDK provider takes: openai/gpt-5-mini becomes gpt-5-mini. */
+/** The model id the AI SDK provider takes: openai/gpt-6-luna becomes gpt-6-luna. */
 export function modelId(raw: string | undefined): string {
   const id = raw ?? "gpt-6-luna";
   const slash = id.indexOf("/");

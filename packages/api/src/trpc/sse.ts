@@ -16,6 +16,7 @@ import {
   promoteStoreFailure,
 } from "../errors.ts";
 import { BrowserOriginGuard } from "../policy/browser-origin.ts";
+import { MalformedRequestError } from "../rest/request.ts";
 import { registerRoutePolicy } from "../route-registry.ts";
 import { SSE_KEEPALIVE_FRAME, SSE_KEEPALIVE_INTERVAL_MS } from "../sse-keepalive.ts";
 import { isOutdatedClientInput } from "./client-outdated.ts";
@@ -115,8 +116,7 @@ export class SseLane {
 
     if (procedureType !== "subscription") throw new LiveStreamUnsupportedProcedureError();
 
-    const inputParam = url.searchParams.get("input") ?? undefined;
-    const input = inputParam ? (JSON.parse(inputParam) as unknown) : undefined;
+    const input = inputOf(url);
 
     if (isOutdatedClientInput(input)) {
       this.logger.info({ path }, "An outdated client was told to reload");
@@ -377,6 +377,18 @@ function procedureAt(
   }, caller);
 
   return typeof resolved === "function" ? (resolved as (input: unknown) => unknown) : undefined;
+}
+
+/** The `?input=` document, or undefined without one; one that is not JSON is the caller's 400. */
+function inputOf(url: URL): unknown {
+  const text = url.searchParams.get("input");
+  if (!text) return undefined;
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new MalformedRequestError({ target: "query", detail: "input is not valid JSON" });
+  }
 }
 
 /** The dotted procedure path a request addresses, or "" when it names none. */

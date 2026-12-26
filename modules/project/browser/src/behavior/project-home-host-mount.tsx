@@ -129,6 +129,10 @@ class HostServiceProjectHomeHost extends ProjectHomeHost {
     this.navigateOf(to, options);
   }
 
+  override isDashboardsEnabled(): boolean | undefined {
+    return this.featureFlagOf(FrontendFlags.release_dashboards);
+  }
+
   override returnTo(): string | undefined {
     return this.returnTo_;
   }

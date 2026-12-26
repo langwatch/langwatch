@@ -22,6 +22,10 @@ import type {
   PresenceProjectInput,
   PresenceUpdateInput,
 } from "@langwatch/presence-contract";
+import type {
+  ProjectPersonalPrivacy,
+  ProjectPersonalPrivacyInput,
+} from "@langwatch/project-contract";
 import type { MediaProbeResult } from "@langwatch/scenario-contract";
 import type { ShareLink, ShareResourceType, ShareVisibility } from "@langwatch/share-contract";
 import { type TimeInput } from "@langwatch/time";
@@ -706,6 +710,10 @@ export type TraceApiMap = {
     /** Whether the project has ever received a trace; polled while it has not. */
     getHasFirstMessage: {
       query: { input: ProjectScope; output: { firstMessage: boolean } };
+    };
+    /** Whether an aggregate leaves out projects that are closed to the reader (ADR-272). */
+    personalPrivacy: {
+      query: { input: ProjectPersonalPrivacyInput; output: ProjectPersonalPrivacy };
     };
   };
 

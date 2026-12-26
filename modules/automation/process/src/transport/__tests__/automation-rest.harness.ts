@@ -14,12 +14,22 @@ import {
 import type { AutomationApi } from "@langwatch/automation-contract";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 
-import { createAutomationRest } from "../automation.rest.ts";
+import { automationRestCredential, createAutomationRest } from "../automation.rest.ts";
 import { slackAutomationRest } from "../slack-trigger.rest.ts";
 import { unsubscribeCallerAddress, unsubscribeRest } from "../unsubscribe.rest.ts";
 
 /** The project every credentialed request in these suites is authenticated for. */
 export const TEST_PROJECT = { id: "project_1", slug: "acme" } as const;
+
+/** The project API key every credentialed request in these suites carries. */
+export const TEST_CREDENTIAL = {
+  kind: "apiKey",
+  apiKeyId: "key_1",
+  userId: "user_owner",
+  organizationId: "organization_1",
+  projectId: TEST_PROJECT.id,
+  teamId: "team_1",
+} as const;
 
 /** The default `platformUrl` a case's `Partial<AutomationApi>` did not override. */
 const defaultPlatformUrl = ({ projectSlug, path }: { projectSlug: string; path: string }) =>
@@ -44,6 +54,7 @@ const projectContext = () => [
     viewerUserId: "user_owner",
     actorId: "user_owner",
   })),
+  bindMiddlewareContext(automationRestCredential, () => TEST_CREDENTIAL),
 ];
 
 /** A caller over one mounted family. */

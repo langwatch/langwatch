@@ -22,11 +22,11 @@ from langevals_core.litellm_patch import patch_litellm
 from langevals_core.usage_ledger import collect_usage, quantities_of
 
 
-def answer(prompt=0, completion=0, cached=0, reasoning=0):
+def answer(prompt=0, completion=0, cached=0, reasoning=0, written=0):
     usage = SimpleNamespace(
         prompt_tokens=prompt,
         completion_tokens=completion,
-        prompt_tokens_details=SimpleNamespace(cached_tokens=cached),
+        prompt_tokens_details=SimpleNamespace(cached_tokens=cached, cache_write_tokens=written),
         completion_tokens_details=SimpleNamespace(reasoning_tokens=reasoning),
     )
     message = SimpleNamespace(tool_calls=None, content="ok")
@@ -61,6 +61,14 @@ def test_cached_tokens_are_taken_out_of_the_billable_input():
         "cache_creation_input_tokens": 0,
         "reasoning_tokens": 10,
     }
+
+
+def test_cache_writes_of_an_openai_answer_are_their_own_quantity():
+    quantities = quantities_of(answer(prompt=12_000, completion=1, cached=4_000, written=7_000))
+    assert quantities is not None
+    assert quantities["input_tokens"] == 1_000
+    assert quantities["cache_read_input_tokens"] == 4_000
+    assert quantities["cache_creation_input_tokens"] == 7_000
 
 
 def test_an_answer_without_usage_reports_nothing():

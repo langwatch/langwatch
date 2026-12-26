@@ -3,6 +3,8 @@ import {
   type SpendUsage,
   UNPRICED_QUANTITIES_CODE,
 } from "@langwatch/gateway-contract";
+import type * as ModelProviderContract from "@langwatch/model-provider-contract";
+import { llmModels } from "@langwatch/model-provider-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ModelCatalogGatewaySpendRatingService } from "../../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
@@ -32,14 +34,36 @@ const usage = (overrides: Partial<SpendUsage>): SpendUsage => ({
   ...overrides,
 });
 
+/** A model's catalog pricing, read rather than pinned: the weekly sync may change it. */
+const pricingOf = (id: string) => llmModels.models[id]!.pricing;
+
+const TTS_4000_CHARS_NANO_USD = Math.round(
+  4000 * pricingOf("openai/tts-1").inputCostPerCharacter! * 1e9,
+);
+
+/** A model priced at zero on purpose. Made up, so the weekly sync can never give it a price. */
+const FREE_MODEL = vi.hoisted(() => "test-vendor/free-model");
+
+vi.mock("@langwatch/model-provider-contract", async (importOriginal) => {
+  const contract = await importOriginal<typeof ModelProviderContract>();
+  const freeRate: ModelProviderContract.ModelCostRate = {
+    model: FREE_MODEL,
+    regex: `^${FREE_MODEL}$`,
+    inputCostPerToken: 0,
+    outputCostPerToken: 0,
+  };
+  const rates = [...contract.getStaticModelCostRates(), freeRate];
+  return { ...contract, getStaticModelCostRates: () => rates };
+});
+
 describe("rateSpendNanoUsd", () => {
   describe("given a character-priced speech call", () => {
-    it("rates 4000 characters of openai/tts-1 at exactly $0.06", () => {
+    it("rates 4000 characters of openai/tts-1 at its per-character rate", () => {
       const { costNanoUsd } = spendRating.rateSpendNanoUsd({
         model: "openai/tts-1",
         usage: usage({ input_chars: 4000 }),
       });
-      expect(costNanoUsd).toBe(60_000_000);
+      expect(costNanoUsd).toBe(TTS_4000_CHARS_NANO_USD);
     });
 
     it("rates the same for the bare model id the gateway resolves to", () => {
@@ -47,7 +71,7 @@ describe("rateSpendNanoUsd", () => {
         model: "tts-1",
         usage: usage({ input_chars: 4000 }),
       });
-      expect(costNanoUsd).toBe(60_000_000);
+      expect(costNanoUsd).toBe(TTS_4000_CHARS_NANO_USD);
     });
   });
 
@@ -91,7 +115,7 @@ describe("rateSpendNanoUsd", () => {
       "bedrock/global.anthropic.claude-sonnet-5-5",
       "eu.anthropic.claude-sonnet-5-5",
       "anthropic/claude-sonnet-5-5",
-    ])("rates writes on %s at 4 USD per million for an hour", (model) => {
+    ])("rates writes on %s at the hour-long rate of Sonnet 5.5", (model) => {
       const { costNanoUsd } = spendRating.rateSpendNanoUsd({
         model,
         usage: usage({
@@ -99,7 +123,8 @@ describe("rateSpendNanoUsd", () => {
           cache_creation_1h_tokens: 1_000_000,
         }),
       });
-      expect(costNanoUsd).toBe(4_000_000_000);
+      const { inputCacheWrite1hPerToken } = pricingOf("anthropic/claude-sonnet-5-5");
+      expect(costNanoUsd).toBe(Math.round(1_000_000 * inputCacheWrite1hPerToken! * 1e9));
     });
   });
 
@@ -208,7 +233,7 @@ describe("rateSpendNanoUsd", () => {
       // not a gap. Warning on it would report a fault on every request.
       it("stays quiet, because charging nothing is the right answer", () => {
         const { costNanoUsd } = spendRating.rateSpendNanoUsd({
-          model: "gemini/lyria-3-pro-preview",
+          model: FREE_MODEL,
           usage: usage({ input_tokens: 1200, output_tokens: 300 }),
         });
 
@@ -286,7 +311,7 @@ describe("rateSpendNanoUsd", () => {
         model: "openai/tts-1",
         usage: usage({ input_chars: 4000 }),
       });
-      expect(costNanoUsd).toBe(60_000_000);
+      expect(costNanoUsd).toBe(TTS_4000_CHARS_NANO_USD);
       expect(warned).not.toHaveBeenCalled();
     });
 

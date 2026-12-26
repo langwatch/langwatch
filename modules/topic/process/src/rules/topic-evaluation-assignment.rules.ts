@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 
-import { OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
+import { isUnreactedEvaluationOrigin, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
 import { derive } from "@langwatch/ksuid";
 
@@ -32,13 +32,13 @@ export type TopicResultLabel =
 
 /**
  * The topic a live result of the default topic evaluation names for its trace; none for any other
- * evaluator type, a backfill result (its trace keeps the topic it came from), an error or skip, or
- * "Other".
+ * evaluator type, a backfill or audit result (its trace keeps the topic it has), an error or skip,
+ * or "Other".
  */
 export function topicResultLabelOf(result: ReportedTopicResult): TopicResultLabel {
   const none = { kind: "none" } as const;
   if (result.evaluatorType !== TOPIC_CLUSTERING_EVALUATOR_TYPE) return none;
-  if (result.status !== "processed" || result.origin === "backfill") return none;
+  if (result.status !== "processed" || isUnreactedEvaluationOrigin(result.origin)) return none;
   const name = result.label?.trim();
   if (!result.traceId || !name || isSameTopicName(name, OTHER_TOPIC_LABEL)) return none;
   return { kind: "topic", traceId: result.traceId, name };

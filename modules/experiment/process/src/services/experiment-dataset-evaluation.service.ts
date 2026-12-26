@@ -5,8 +5,8 @@
  */
 import {
   EvaluationRestExperimentNotFoundError,
-  evaluatorErrorTextOf,
-  evaluatorFailureOf,
+  evaluatorResultErrorTextOf,
+  evaluatorResultFailureOf,
   redactSecretFragments,
   getEvaluatorDataForParams,
   getEvaluatorIncludingCustom,
@@ -133,7 +133,7 @@ export class ExperimentDatasetEvaluationService {
       score: score ?? null,
       passed: passed ?? null,
       label: label ?? null,
-      details: errored ? evaluatorErrorTextOf(details) : (details ?? ""),
+      details: errored ? evaluatorResultErrorTextOf(result) : (details ?? ""),
       cost: cost?.amount ?? 0,
       evaluation,
       datasetSlug,
@@ -185,7 +185,7 @@ async function runOrReportInternalError(
 
   return {
     ...result,
-    details: evaluatorFailureOf(result.details).message,
+    details: evaluatorResultFailureOf(result).message,
     traceback: (result.traceback ?? []).map(redactSecretFragments),
   };
 }

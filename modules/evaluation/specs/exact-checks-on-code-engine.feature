@@ -1,0 +1,112 @@
+Feature: Exact checks run on the code engine
+
+  As a team that checks its agent's answers with fixed rules
+  I want those checks to keep giving the same verdicts
+  So that my evaluations and guardrails need no change when langevals goes away
+
+  ADR-287. `langevals/exact_match`, `langevals/basic`, `langevals/competitor_blocklist` and
+  `langevals/valid_format` keep their type, settings and results. Each runs as a short Python
+  program written from its settings, in the NLP service's code sandbox. langevals answers only a
+  guardrail call, and a server whose sandbox cannot run the program.
+
+  Rule: the code engine answers, with nothing for the customer to set up
+
+    @unit
+    Scenario: An exact check runs on the code engine under its stored type
+      Given an evaluation that runs one of the four exact checks with its stored settings
+      When it judges an answer
+      Then the code engine runs the program for those settings, and langevals is not called
+      And the verdict and the score are the evaluation's result
+
+    @unit
+    Scenario: An exact check carries no key and no project secret into the sandbox
+      When an exact check runs on the code engine
+      Then its run is not traced, holds no API key and no project secret
+      And the code is stopped after 30 seconds
+
+    @unit
+    Scenario: An answer that is empty is skipped by the format check
+      When "langevals/valid_format" runs on an empty answer
+      Then the evaluation is skipped with "Output is empty"
+      And no code runs
+
+    @unit
+    Scenario: Values that are not text reach the program as the text langevals reads
+      Given the answer is the number 42 and the expected answer is true
+      When "langevals/exact_match" runs
+      Then the program reads "42" and "true"
+
+    @unit
+    Scenario: An exact match with no text to compare is refused
+      Given an answer or an expected answer that is missing or null
+      When "langevals/exact_match" runs
+      Then the evaluation stops with the missing field named, and no code runs
+      And an empty text is compared, since it is a value
+
+    @unit
+    Scenario: The other checks read a missing text as empty
+      Given a trace with no input and no output
+      When "langevals/basic" or "langevals/competitor_blocklist" runs
+      Then the program reads empty texts, as langevals did
+
+  Rule: the verdicts are langevals' own
+
+    @unit
+    Scenario: Each recorded langevals verdict has the program that gave the same one
+      Given the cases of langevals' own tests, and more at the edges, with langevals' answers
+      When the program for each case is written from its settings
+      Then a program that needs only Python gives that answer again
+      And a program that needs a library is the one recorded beside that answer
+
+    @unit
+    Scenario: A setting with quotes, line breaks or code in it stays text
+      Given a rule whose value is a quote, a line break and a line of Python
+      When the program is written
+      Then the value is one string in it, and the program runs only the check
+
+  Rule: langevals answers only where the code engine cannot
+
+    @unit
+    Scenario: A guardrail call stays on langevals
+      When an exact check runs as a guardrail
+      Then langevals answers, and the code engine is not asked
+
+    @unit
+    Scenario: A server that cannot run the program uses langevals
+      Given no NLP service, code blocks switched off, no Python, or a sandbox without the library
+      When an exact check runs
+      Then langevals answers with the check's own data and settings
+      And the log names the service that answered and why, and never the texts
+
+    @unit
+    Scenario: Settings the check does not accept go to langevals
+      Given an exact check saved with a setting its catalogue entry refuses
+      When it runs
+      Then langevals answers, as it does today
+
+    @unit
+    Scenario: Another failure of the code engine does not move the check to langevals
+      When the code engine times out, cannot be reached or answers with a failure
+      Then the evaluation fails with the same error a langevals failure gives
+      And one that cannot be reached, or has no room for the run, is marked to be tried again
+      And langevals is not called
+
+    @unit
+    Scenario: A text too large for the code engine is skipped
+      When the code engine refuses a run because its texts are too large
+      Then the evaluation is skipped as too large, as langevals skips it
+
+    @unit
+    Scenario: Code that raises is an error with Python's message
+      Given a rule whose regular expression does not compile
+      When "langevals/basic" runs
+      Then the evaluation is an error that carries Python's message
+
+  Rule: SQL Query Equivalence is not an exact check
+
+    @unit
+    Scenario: A trace with no table schemas is skipped by SQL Query Equivalence
+      Given an online evaluation that maps expected contexts for "ragas/sql_query_equivalence"
+      And a trace that has none
+      When the trace is evaluated
+      Then it is skipped with "This trace has no expected contexts, so the evaluator skipped it"

@@ -1,6 +1,7 @@
 /**
  * @vitest-environment node
  * @see modules/prompt/specs/prompt-versioned-count.feature
+ * @see modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import { createLogger } from "@langwatch/observability";
 import {
@@ -11,10 +12,48 @@ import {
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { MemoryLlmConfigRepository } from "../repositories/memory/memory.prompt.repository.ts";
+import { MemoryPromptState } from "../repositories/memory/memory.prompt.store.ts";
 import { PrismaLlmConfigRepository } from "../repositories/prisma/prisma.prompt.repository.ts";
+import type { LlmConfigRepository } from "../repositories/prompt.repository.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL ?? process.env.DATABASE_URL;
 const namespace = `pvc-${nanoid(8)}`;
+
+type AddedVersion = { version?: number; model?: string };
+
+type SavedPrompt = {
+  name: string;
+  isDeleted?: boolean;
+  /** Oldest first. */
+  versions: { model: string; tag?: string }[];
+};
+
+/** Which versions a count by model reads, run against each repository that answers it. */
+function countsByModel({
+  repository,
+  projectId,
+  save,
+}: {
+  repository: Pick<LlmConfigRepository, "countByModel">;
+  projectId: () => string;
+  save: (prompt: SavedPrompt) => Promise<void>;
+}): void {
+  /** @scenario "Saved models are counted across every project from what still runs" */
+  it("counts a model held by the latest or a tagged version of a live prompt, once each", async () => {
+    const model = `openai/${nanoid()}`;
+    const other = "openai/gpt-5.4";
+    await save({ name: "latest", versions: [{ model: other }, { model }] });
+    await save({ name: "tagged", versions: [{ model, tag: "production" }, { model: other }] });
+    await save({ name: "both", versions: [{ model, tag: "staging" }, { model }] });
+    await save({ name: "replaced", versions: [{ model }, { model: other }] });
+    await save({ name: "deleted on it", isDeleted: true, versions: [{ model }] });
+
+    await expect(repository.countByModel({ models: [model] })).resolves.toEqual([
+      { model, projectId: projectId(), prompts: 3 },
+    ]);
+  });
+}
 
 describe.skipIf(!DB_URL)("given a project's prompts", () => {
   const prisma = PrismaConnectionService.create({
@@ -26,13 +65,13 @@ describe.skipIf(!DB_URL)("given a project's prompts", () => {
   const repository = PrismaLlmConfigRepository.create({ prisma });
   const ids = { organizationId: "", teamId: "", projectId: "" };
 
-  function addVersion(configId: string) {
+  function addVersion(configId: string, { version = 1, model }: AddedVersion = {}) {
     return prisma.llmPromptConfigVersion.create({
       data: {
         configId,
         projectId: ids.projectId,
-        version: 1,
-        configData: {},
+        version,
+        configData: model ? { model } : {},
         schemaVersion: "1.0",
       },
     });
@@ -63,6 +102,8 @@ describe.skipIf(!DB_URL)("given a project's prompts", () => {
   });
 
   afterAll(async () => {
+    await prisma.promptTagAssignment.deleteMany({ where: { projectId: ids.projectId } });
+    await prisma.promptTag.deleteMany({ where: { organizationId: ids.organizationId } });
     await prisma.llmPromptConfigVersion.deleteMany({ where: { projectId: ids.projectId } });
     await prisma.llmPromptConfig.deleteMany({ where: { projectId: ids.projectId } });
     await prisma.project.deleteMany({ where: { id: ids.projectId } });
@@ -86,5 +127,89 @@ describe.skipIf(!DB_URL)("given a project's prompts", () => {
     await addVersion(unversioned.id);
 
     await expect(repository.countVersioned({ projectId: ids.projectId })).resolves.toBe(1);
+  });
+
+  countsByModel({
+    repository,
+    projectId: () => ids.projectId,
+    save: async ({ name, isDeleted, versions }) => {
+      const config = await prisma.llmPromptConfig.create({
+        data: {
+          projectId: ids.projectId,
+          organizationId: ids.organizationId,
+          name,
+          deletedAt: isDeleted ? new Date() : null,
+        },
+      });
+      for (const [index, { model, tag }] of versions.entries()) {
+        const version = await addVersion(config.id, { version: index + 1, model });
+        if (!tag) continue;
+        const { id: tagId } = await prisma.promptTag.create({
+          data: { organizationId: ids.organizationId, name: tag },
+        });
+        await prisma.promptTagAssignment.create({
+          data: { configId: config.id, versionId: version.id, tagId, projectId: ids.projectId },
+        });
+      }
+    },
+  });
+});
+
+describe("given a project's prompts in memory", () => {
+  const state = new MemoryPromptState();
+  const projectId = `${namespace}-memory`;
+  const now = new Date();
+  const stamps = { createdAt: now, updatedAt: now };
+
+  countsByModel({
+    repository: MemoryLlmConfigRepository.create(state),
+    projectId: () => projectId,
+    save: async ({ name, isDeleted, versions }) => {
+      state.configs.set(name, {
+        ...stamps,
+        id: name,
+        handle: null,
+        name,
+        projectId,
+        organizationId: namespace,
+        scope: "PROJECT",
+        copiedFromPromptId: null,
+        deletedAt: isDeleted ? now : null,
+      });
+      for (const [index, { model, tag }] of versions.entries()) {
+        const id = `${name}-${index}`;
+        state.versions.set(id, {
+          id,
+          version: index + 1,
+          commitMessage: null,
+          authorId: null,
+          author: null,
+          configId: name,
+          configData: { model },
+          schemaVersion: "1.0",
+          runtimeParameters: {},
+          createdAt: now,
+          projectId,
+        });
+        if (!tag) continue;
+        state.assignments.set(id, {
+          ...stamps,
+          id,
+          configId: name,
+          versionId: id,
+          tagId: tag,
+          projectId,
+          createdById: null,
+          updatedById: null,
+          promptTag: {
+            ...stamps,
+            id: tag,
+            name: tag,
+            organizationId: namespace,
+            createdById: null,
+          },
+        });
+      }
+    },
   });
 });

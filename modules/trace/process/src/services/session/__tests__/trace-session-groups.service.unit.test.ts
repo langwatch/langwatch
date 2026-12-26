@@ -1,3 +1,10 @@
+import {
+  CONTENT_KEY_CATALOG,
+  PRIVACY_DROPPED_MARKER_ATTR,
+  PRIVACY_PII_INCOMPLETE_MARKER_ATTR,
+  stripRolesFromChatArrayJson,
+} from "@langwatch/data-privacy-contract";
+import type { CategoryVisibility } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { ownProof } from "../../../__tests__/support/authorization-proofs.fixture.ts";
@@ -6,6 +13,11 @@ import type {
   SessionGroupsQuery,
   SessionGroupsRepository,
 } from "../../../repositories/session-groups.repository.ts";
+import {
+  redactV2Content,
+  type TraceContentPrivacy,
+  type V2Protections,
+} from "../../../rules/trace-read-mappers.rules.ts";
 /**
  * @see specs/traces-v2/sessions-lens.feature
  * Sessions lens service: cursor codec and DTO mapping; coding-agent enriches the page it serves.
@@ -334,5 +346,98 @@ describe("SessionGroupsService", () => {
       expect(session.totalTokens).toBe(4200);
       expect(session.traceCount).toBe(3);
     });
+  });
+});
+
+const contentPrivacy: TraceContentPrivacy = {
+  contentKeyCatalog: CONTENT_KEY_CATALOG,
+  droppedMarkerAttribute: PRIVACY_DROPPED_MARKER_ATTR,
+  piiIncompleteMarkerAttribute: PRIVACY_PII_INCOMPLETE_MARKER_ATTR,
+  stripRolesFromChatArrayJson,
+  getResolvedPolicyForProject: () => {
+    throw new Error("the resolved data-privacy policy is not read by these cases");
+  },
+};
+const visible: CategoryVisibility = { canSee: true, restrictVisibleTo: null };
+const toolsRestricted: V2Protections = {
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+  contentCategories: {
+    input: visible,
+    output: visible,
+    system: visible,
+    tools: { canSee: false, restrictVisibleTo: "Admins" },
+  },
+};
+const toolsVisible: V2Protections = {
+  canSeeCapturedInput: true,
+  canSeeCapturedOutput: true,
+  contentCategories: { input: visible, output: visible, system: visible, tools: visible },
+};
+
+/** One page through the service, then through the viewer's redaction, as the trace app reads it. */
+async function sessionAsViewerReadsIt({
+  row,
+  protections,
+}: {
+  row: SessionGroupRow;
+  protections: V2Protections;
+}) {
+  const service = SessionGroupsService.create({ repository: new FakeRepository([row], 1) });
+  const result = await service.getSessionGroups({
+    authorization: ownProof({ projectId: TENANT }),
+    timeRange: { from: 0, to: 2_000_000_000_000 },
+    pageSize: 10,
+  });
+
+  return redactV2Content(result.sessions[0]!, protections, contentPrivacy);
+}
+
+describe("given a session whose latest trace is a tool call's", () => {
+  const row = makeRow({ input: '{"account":"ACCT-4471"}', output: "balance 912.40" });
+
+  /** @scenario "A session's previews are hidden" */
+  it("hides the row's input and output from a viewer who cannot see tool calls", async () => {
+    const session = await sessionAsViewerReadsIt({ row, protections: toolsRestricted });
+
+    expect(session).toMatchObject({
+      input: "[REDACTED] (visible to Admins)",
+      output: "[REDACTED] (visible to Admins)",
+      inputRedacted: true,
+      outputRedacted: true,
+      inputVisibleTo: "Admins",
+      outputVisibleTo: "Admins",
+    });
+  });
+
+  /** @scenario "A session's previews are hidden" */
+  it("shows the row's input and output to a viewer who can see tool calls", async () => {
+    const session = await sessionAsViewerReadsIt({ row, protections: toolsVisible });
+
+    expect(session.input).toBe('{"account":"ACCT-4471"}');
+    expect(session.output).toBe("balance 912.40");
+  });
+});
+
+describe("given a session whose latest trace is a model call's", () => {
+  /** @scenario "A session's previews are hidden" */
+  it("hides the previews too, since the row names no span they came from", async () => {
+    const session = await sessionAsViewerReadsIt({
+      row: makeRow(),
+      protections: toolsRestricted,
+    });
+
+    expect(session.input).toBe("[REDACTED] (visible to Admins)");
+    expect(session.output).toBe("[REDACTED] (visible to Admins)");
+  });
+
+  /** @scenario "A session's previews are hidden" */
+  it("shows no placeholder where the trace recorded nothing", async () => {
+    const session = await sessionAsViewerReadsIt({
+      row: makeRow({ input: null, output: null }),
+      protections: toolsRestricted,
+    });
+
+    expect(session).toMatchObject({ input: null, output: null, inputRedacted: false });
   });
 });

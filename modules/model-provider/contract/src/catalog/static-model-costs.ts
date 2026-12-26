@@ -2,7 +2,7 @@ import type { ModelCostRate, ModelCostRateTier } from "../model-provider.ts";
 import { isCodexModel } from "./codex-restrictions.ts";
 import { DECISION_MODELS } from "./decision-models.ts";
 import { llmModels } from "./model-catalog.ts";
-import type { LLMModelPricing } from "./model-catalog.types.ts";
+import type { LLMModelEntry, LLMModelPricing } from "./model-catalog.types.ts";
 
 const ANTHROPIC_MODEL_ID = /^~?anthropic\//;
 const OPENAI_AUDIO_MODEL_ID = /^~?openai\/(gpt-audio|gpt-realtime)/;
@@ -68,11 +68,15 @@ export function isVariablePriceRouter(pricing: LLMModelPricing | undefined): boo
 let cachedRates: readonly ModelCostRate[] | null = null;
 
 export function getStaticModelCostRates(): readonly ModelCostRate[] {
-  if (cachedRates) {
-    return cachedRates;
-  }
+  cachedRates ??= catalogCostRatesOf(llmModels.models);
+  return cachedRates;
+}
 
-  const rates = Object.entries(llmModels.models)
+/** The rates calls are priced with, for a given set of catalogue entries. */
+export function catalogCostRatesOf(
+  models: Record<string, LLMModelEntry>,
+): readonly ModelCostRate[] {
+  return Object.entries(models)
     .flatMap(([modelId, catalogModel]): ModelCostRate[] => {
       const model = { pricing: withoutNegativeRates(catalogModel.pricing) };
       if (isCodexModel(modelId) || !hasPrice(model.pricing)) {
@@ -110,9 +114,6 @@ export function getStaticModelCostRates(): readonly ModelCostRate[] {
     .filter((rate) => !rate.model.includes("openrouter/"))
     .concat(decisionModelGatewayRates())
     .toSorted(compareSpecificity);
-
-  cachedRates = rates;
-  return cachedRates;
 }
 
 const TOKENS_PER_MILLION = 1_000_000;

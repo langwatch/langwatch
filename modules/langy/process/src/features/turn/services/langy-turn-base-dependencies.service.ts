@@ -1,6 +1,7 @@
 import {
   LANGY_CONVERSATION_ORIGIN,
   LANGY_CONVERSATION_VISIBILITY,
+  LANGY_WORKER_KEY_ROLE,
   LangyConversationNotFoundError,
   LangyEgressMisconfiguredError,
   LangyModelNotConfiguredError,
@@ -53,6 +54,8 @@ export class LangyTurnBaseDependenciesService {
     ciFollowUpRepository?: string;
     /** Asked for a new conversation; team only where team Langy is released. */
     visibility?: LangyConversationVisibility;
+    /** The API key that started the turn, when one did. */
+    startedByApiKeyId?: string;
   }): ReturnType<LangyTurnBaseDependenciesService["enrich"]> {
     const project = await this.refuseOnAggregate(input);
     // The turn's one team answer, handed to every check so no two disagree (ADR-232 decision 6).
@@ -251,6 +254,11 @@ export class LangyTurnBaseDependenciesService {
     const keyRole = langyTurnKeyRoleOf(resolved);
     // Rides the probe and the envelope: the worker manager reuses a worker only for this role.
     credentials.langwatchKeyRole = keyRole;
+    // Rides the probe, the envelope and the handoff, so every mint of this turn names it. A team
+    // turn runs on the project's key, which is the same whoever started it.
+    if (input.startedByApiKeyId && keyRole !== LANGY_WORKER_KEY_ROLE.TEAM) {
+      credentials.startedByApiKeyId = input.startedByApiKeyId;
+    }
 
     // A read-only turn reads customer trace text for one person: none of it is copied out.
     credentials.mirrorTier =

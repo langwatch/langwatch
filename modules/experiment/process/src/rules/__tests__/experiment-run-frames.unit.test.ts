@@ -305,6 +305,7 @@ describe("findRunEventFrames, with the run's fold", () => {
           errorType: "TimeoutError",
           details: "timed out",
           traceback: ["line 1"],
+          reason: "evaluator_timeout",
         }),
         run: context,
       });
@@ -315,6 +316,7 @@ describe("findRunEventFrames, with the run's fold", () => {
           error_type: "TimeoutError",
           details: "timed out",
           traceback: ["line 1"],
+          reason: "evaluator_timeout",
         },
       });
     });

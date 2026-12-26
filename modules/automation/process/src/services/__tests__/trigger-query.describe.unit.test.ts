@@ -22,6 +22,7 @@ describe("Feature: the editor describes a query while the author types", () => {
       const { queries } = followUpRig();
 
       const answer = await queries.describe({
+        saver: { userId: "user_1" },
         projectId: PROJECT,
         query: rowsQuery("mon-1"),
         monitorId: "mon-1",
@@ -38,7 +39,11 @@ describe("Feature: the editor describes a query while the author types", () => {
     it("passes the parser's issues through", async () => {
       const { queries } = followUpRig();
 
-      const answer = await queries.describe({ projectId: PROJECT, query: BROKEN_QUERY });
+      const answer = await queries.describe({
+        saver: { userId: "user_1" },
+        projectId: PROJECT,
+        query: BROKEN_QUERY,
+      });
 
       expect(answer).toEqual({
         valid: false,
@@ -50,7 +55,11 @@ describe("Feature: the editor describes a query while the author types", () => {
     it("answers unsupported_limit with a plain message", async () => {
       const { queries } = followUpRig();
 
-      const answer = await queries.describe({ projectId: PROJECT, query: LIMIT_QUERY });
+      const answer = await queries.describe({
+        saver: { userId: "user_1" },
+        projectId: PROJECT,
+        query: LIMIT_QUERY,
+      });
 
       expect(answer.valid).toBe(false);
       if (answer.valid) return;
@@ -64,6 +73,7 @@ describe("Feature: the editor describes a query while the author types", () => {
       const { queries } = followUpRig();
 
       const answer = await queries.describe({
+        saver: { userId: "user_1" },
         projectId: PROJECT,
         query: UNCONDITIONED_TRACES_QUERY,
       });
@@ -76,6 +86,7 @@ describe("Feature: the editor describes a query while the author types", () => {
       const { queries } = followUpRig();
 
       const answer = await queries.describe({
+        saver: { userId: "user_1" },
         projectId: PROJECT,
         query: rowsQuery("mon-2"),
         monitorId: "mon-1",
@@ -90,7 +101,11 @@ describe("Feature: the editor describes a query while the author types", () => {
     it("answers unavailable without reading the statement", async () => {
       const { queries } = followUpRig({ flagOffProjects: [PROJECT] });
 
-      const answer = await queries.describe({ projectId: PROJECT, query: rowsQuery("mon-1") });
+      const answer = await queries.describe({
+        saver: { userId: "user_1" },
+        projectId: PROJECT,
+        query: rowsQuery("mon-1"),
+      });
 
       expect(answer).toMatchObject({ valid: false, issues: [{ code: "unavailable" }] });
     });

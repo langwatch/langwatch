@@ -111,7 +111,9 @@ export function DefaultModelsSection({
     { projectId: projectId ?? "" },
     { enabled: !!projectId },
   );
-  const { isOffered: isHostedOffered } = useHostedDecisionModelAccess({ projectId });
+  const { isOffered: isHostedOffered, isLoading: accessLoading } = useHostedDecisionModelAccess({
+    projectId,
+  });
 
   const utils = modelProviderApi.useUtils();
   const deleteMutation = modelProviderApi.modelProvider.deleteDefaultModelsConfig.useMutation();
@@ -161,11 +163,13 @@ export function DefaultModelsSection({
 
   const data = dataQuery.data;
 
-  // Fresh accounts (no providers + no configs) hide the section entirely; an
-  // account that nuked its providers but kept orphan configs still sees the
-  // table (red "Update needed" badges) to rebuild from there. Hidden via
-  // display:none, not an early return, so the query observer stays mounted.
-  const isHidden = noProvidersConfigured && data.configs.length === 0;
+  // Fresh accounts (no providers + no configs) hide the section entirely, unless LangWatch
+  // Instant (preview) is offered: that account has a default to change with no key. It stays
+  // hidden while the offer loads, so the empty table never flashes. Orphan configs still show
+  // the table (red "Update needed" badges). Hidden via display:none, not an early return, so
+  // the query observer stays mounted.
+  const isHidden =
+    noProvidersConfigured && data.configs.length === 0 && (accessLoading || !isHostedOffered);
 
   const openAdd = () => host.openPlatformDrawer({ drawer: "defaultModelOverride" });
   const openEdit = (config: ConfigRow) =>

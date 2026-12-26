@@ -49,9 +49,9 @@ export const shareProjectInputSchema: ShareProjectInputSchema = shareProjectInpu
 
 export const shareTrpc = defineTrpcContract("share")
   /**
-   * All links for a resource — backs the management list in the share drawer.
-   * The list re-displays the secret tokens, so the server requires the mint
-   * permission rather than the read one.
+   * All links for a resource - backs the management list in the share drawer.
+   * The list re-displays the secret tokens, so the server asks the mint
+   * permission as well as the read one.
    */
   .query("listForResource")
   .withInput(shareListForResourceInputSchema)

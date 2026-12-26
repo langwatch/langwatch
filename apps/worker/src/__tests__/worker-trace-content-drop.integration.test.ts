@@ -18,9 +18,12 @@ import { mintTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { TraceApi, type RecordSpanCommandData } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { bootLiveWorker, liveStoresConfigured, type LiveWorker } from "./worker-live.fixture.ts";
-
-const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
+import {
+  bootIsolatedLiveWorker,
+  ISOLATED_BOOT_TIMEOUT_MS,
+  liveStoresConfigured,
+  type IsolatedLiveWorker,
+} from "./worker-live.fixture.ts";
 
 /** Its own Redis database keeps this worker's jobs from every other test process. */
 const REDIS_DB_INDEX = "10";
@@ -31,7 +34,7 @@ const IO_ATTRIBUTES = {
   "gen_ai.request.model": "gpt-5-mini",
 };
 
-type Worker = LiveWorker;
+type Worker = IsolatedLiveWorker;
 
 function keyValues(record: Record<string, string>): OtlpKeyValue[] {
   return Object.entries(record).map(([key, value]) => ({ key, value: { stringValue: value } }));
@@ -133,105 +136,95 @@ async function recordedSpanKeys(
   return Object.keys(span?.spanAttributes ?? {});
 }
 
-describe.skipIf(!DB_URL || !liveStoresConfigured)(
-  "given the worker records spans for a project",
-  () => {
-    const prisma = new PrismaClient({
-      adapter: PrismaDriverAdapterService.create().create(DB_URL ?? "").adapter,
-    });
-    let worker: Worker;
+describe.skipIf(!liveStoresConfigured)("given the worker records spans for a project", () => {
+  let prisma: PrismaClient;
+  let worker: Worker;
 
-    beforeAll(async () => {
-      worker = await bootLiveWorker({ environment: { REDIS_DB_INDEX } });
+  beforeAll(async () => {
+    worker = await bootIsolatedLiveWorker({ redisDbIndex: REDIS_DB_INDEX });
+    prisma = new PrismaClient({
+      adapter: PrismaDriverAdapterService.create().create(worker.databaseUrl).adapter,
+    });
+  }, ISOLATED_BOOT_TIMEOUT_MS);
+
+  afterAll(async () => {
+    await prisma?.$disconnect();
+    await worker?.close();
+  });
+
+  describe("when its organization's rule drops trace input", () => {
+    /** @scenario Dropped input never reaches storage from the OpenTelemetry endpoint */
+    it("records the span without its input, keeping its output and model", async () => {
+      const { organizationId, projectId } = await seedProject(prisma, "otel");
+      await ruleFor(worker, organizationId, dropping({ input: "drop" }));
+
+      const keys = await recordedSpanKeys(worker, { projectId, traceId: "trace-otel" });
+
+      expect(keys).not.toContain("langwatch.input");
+      expect(keys).toContain("langwatch.output");
+      expect(keys).toContain("gen_ai.request.model");
     });
 
-    afterAll(async () => {
-      await worker?.close();
-      const where = { slug: { startsWith: `--test-org-${ns}` } };
-      const organizations = await prisma.organization.findMany({ where, select: { id: true } });
-      const organizationIds = organizations.map((organization) => organization.id);
-      await prisma.project.deleteMany({
-        where: { team: { organizationId: { in: organizationIds } } },
+    /** @scenario Dropping applies to traces from the REST collector too */
+    it("drops the input of a span the REST collector sent as well", async () => {
+      const { organizationId, projectId } = await seedProject(prisma, "rest");
+      await ruleFor(worker, organizationId, dropping({ input: "drop" }));
+
+      const keys = await recordedSpanKeys(worker, {
+        projectId,
+        traceId: "trace-rest",
+        resourceAttributes: { "telemetry.sdk.name": "langwatch-rest" },
       });
-      await prisma.team.deleteMany({ where: { organizationId: { in: organizationIds } } });
-      await prisma.organization.deleteMany({ where: { id: { in: organizationIds } } });
-      await prisma.$disconnect();
+
+      expect(keys).not.toContain("langwatch.input");
     });
+  });
 
-    describe("when its organization's rule drops trace input", () => {
-      /** @scenario Dropped input never reaches storage from the OpenTelemetry endpoint */
-      it("records the span without its input, keeping its output and model", async () => {
-        const { organizationId, projectId } = await seedProject(prisma, "otel");
-        await ruleFor(worker, organizationId, dropping({ input: "drop" }));
+  describe("when its organization's rule drops input and output", () => {
+    /** @scenario Dropping applies to gateway traffic */
+    it("drops both from a gateway-origin span and marks the span as dropped", async () => {
+      const { organizationId, projectId } = await seedProject(prisma, "gateway");
+      await ruleFor(worker, organizationId, dropping({ input: "drop", output: "drop" }));
 
-        const keys = await recordedSpanKeys(worker, { projectId, traceId: "trace-otel" });
-
-        expect(keys).not.toContain("langwatch.input");
-        expect(keys).toContain("langwatch.output");
-        expect(keys).toContain("gen_ai.request.model");
+      const keys = await recordedSpanKeys(worker, {
+        projectId,
+        traceId: "trace-gateway",
+        resourceAttributes: { "langwatch.origin": "gateway" },
       });
 
-      /** @scenario Dropping applies to traces from the REST collector too */
-      it("drops the input of a span the REST collector sent as well", async () => {
-        const { organizationId, projectId } = await seedProject(prisma, "rest");
-        await ruleFor(worker, organizationId, dropping({ input: "drop" }));
-
-        const keys = await recordedSpanKeys(worker, {
-          projectId,
-          traceId: "trace-rest",
-          resourceAttributes: { "telemetry.sdk.name": "langwatch-rest" },
-        });
-
-        expect(keys).not.toContain("langwatch.input");
-      });
+      expect(keys).not.toContain("langwatch.input");
+      expect(keys).not.toContain("langwatch.output");
+      expect(keys).toContain(PRIVACY_DROPPED_MARKER_ATTR);
     });
+  });
 
-    describe("when its organization's rule drops input and output", () => {
-      /** @scenario Dropping applies to gateway traffic */
-      it("drops both from a gateway-origin span and marks the span as dropped", async () => {
-        const { organizationId, projectId } = await seedProject(prisma, "gateway");
-        await ruleFor(worker, organizationId, dropping({ input: "drop", output: "drop" }));
+  describe("when the trace summary folds a span whose input was dropped", () => {
+    /** @scenario The trace-level computed input is cleared when input is dropped */
+    it("reads back a folded summary with no computed input, keeping the computed output", async () => {
+      const { organizationId, projectId } = await seedProject(prisma, "fold");
+      await ruleFor(worker, organizationId, dropping({ input: "drop" }));
 
-        const keys = await recordedSpanKeys(worker, {
-          projectId,
-          traceId: "trace-gateway",
-          resourceAttributes: { "langwatch.origin": "gateway" },
-        });
+      await recordedSpanKeys(worker, { projectId, traceId: "trace-fold" });
 
-        expect(keys).not.toContain("langwatch.input");
-        expect(keys).not.toContain("langwatch.output");
-        expect(keys).toContain(PRIVACY_DROPPED_MARKER_ATTR);
-      });
+      await expect
+        .poll(() =>
+          worker.application.service(TraceApi).findSummary({ projectId, traceId: "trace-fold" }),
+        )
+        .toMatchObject({ computedInput: null, computedOutput: expect.any(String) });
     });
+  });
 
-    describe("when the trace summary folds a span whose input was dropped", () => {
-      /** @scenario The trace-level computed input is cleared when input is dropped */
-      it("reads back a folded summary with no computed input, keeping the computed output", async () => {
-        const { organizationId, projectId } = await seedProject(prisma, "fold");
-        await ruleFor(worker, organizationId, dropping({ input: "drop" }));
+  describe("when a span was recorded before the rule existed", () => {
+    /** @scenario Dropping does not scrub already-stored traces */
+    it("keeps that span's input, dropping it only from spans recorded after", async () => {
+      const { organizationId, projectId } = await seedProject(prisma, "retro");
+      const before = await recordedSpanKeys(worker, { projectId, traceId: "trace-before" });
+      await ruleFor(worker, organizationId, dropping({ input: "drop" }));
 
-        await recordedSpanKeys(worker, { projectId, traceId: "trace-fold" });
+      const after = await recordedSpanKeys(worker, { projectId, traceId: "trace-after" });
 
-        await expect
-          .poll(() =>
-            worker.application.service(TraceApi).findSummary({ projectId, traceId: "trace-fold" }),
-          )
-          .toMatchObject({ computedInput: null, computedOutput: expect.any(String) });
-      });
+      expect(before).toContain("langwatch.input");
+      expect(after).not.toContain("langwatch.input");
     });
-
-    describe("when a span was recorded before the rule existed", () => {
-      /** @scenario Dropping does not scrub already-stored traces */
-      it("keeps that span's input, dropping it only from spans recorded after", async () => {
-        const { organizationId, projectId } = await seedProject(prisma, "retro");
-        const before = await recordedSpanKeys(worker, { projectId, traceId: "trace-before" });
-        await ruleFor(worker, organizationId, dropping({ input: "drop" }));
-
-        const after = await recordedSpanKeys(worker, { projectId, traceId: "trace-after" });
-
-        expect(before).toContain("langwatch.input");
-        expect(after).not.toContain("langwatch.input");
-      });
-    });
-  },
-);
+  });
+});

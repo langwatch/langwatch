@@ -180,6 +180,12 @@ jobs:
           LANGWATCH_API_KEY: ${{ secrets.TYPESCRIPT_SDK_LANGWATCH_API_KEY }}
         run: pnpm test
 
+      # No secret: the live langchain files skip themselves here, so a fork runs this too.
+      # LANGWATCH_ENDPOINT has no server behind it, and one file asks npm for versions.
+      # cmd/packagesuites checks a CI job collects every integration file.
+      - name: Run integration tests
+        run: pnpm test:integration
+
   e2e:
     needs: changes
     # `heavy` matters more here than on the sibling `ci` job: this one boots the
@@ -260,7 +266,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
         with:
-          version: 12.6.0
+          version: 12.10.1
 
       # Single setup-node call covers all three pnpm lockfiles used by the
       # e2e job (typescript-sdk, langwatch app, mcp-server). Calling

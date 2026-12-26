@@ -165,6 +165,7 @@ describe("given traces where some carry a newer version", () => {
       const { rows, sent } = await runPass({ sql, pass });
 
       expect(sent).toHaveLength(2);
+      expect(sent[0]).toContain("traces__window(");
       expect(sent[1]).toContain("traces__ids(");
       expect(rows.length).toBeGreaterThan(0);
       expect(rows).toEqual(await read(langWatchQLPassSql({ sql, pass })));

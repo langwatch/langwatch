@@ -12,6 +12,7 @@ import {
   ingestionPullPeopleListingRefusedEventDataSchema,
   ingestionPullPeopleListingRequestedEventDataSchema,
   ingestionPullRunFailedEventDataSchema,
+  ingestionPullRunSkippedEventDataSchema,
 } from "./ingestion-pull.events.ts";
 
 export const INGESTION_PULL_COMMAND_TYPES = {
@@ -19,6 +20,7 @@ export const INGESTION_PULL_COMMAND_TYPES = {
   DISABLE: "lw.obs.ingestion_pull.disable",
   RECORD_RUN_COMPLETED: "lw.obs.ingestion_pull.record_run_completed",
   RECORD_RUN_FAILED: "lw.obs.ingestion_pull.record_run_failed",
+  RECORD_RUN_SKIPPED: "lw.obs.ingestion_pull.record_run_skipped",
   REQUEST_AGENTS_LISTING: "lw.obs.ingestion_pull.request_agents_listing",
   RECORD_AGENTS_LISTED: "lw.obs.ingestion_pull.record_agents_listed",
   RECORD_AGENTS_LISTING_REFUSED: "lw.obs.ingestion_pull.record_agents_listing_refused",
@@ -86,6 +88,9 @@ function commandOf<Data extends z.ZodType>(data: Data) {
     })
     .strict();
 }
+export const recordIngestionPullRunSkippedCommandSchema = commandOf(
+  ingestionPullRunSkippedEventDataSchema,
+);
 export const requestIngestionPullAgentsListingCommandSchema = commandOf(
   ingestionPullAgentsListingRequestedEventDataSchema,
 );
@@ -112,6 +117,9 @@ export type RecordIngestionPullRunCompletedCommand = z.infer<
 >;
 export type RecordIngestionPullRunFailedCommand = z.infer<
   typeof recordIngestionPullRunFailedCommandSchema
+>;
+export type RecordIngestionPullRunSkippedCommand = z.infer<
+  typeof recordIngestionPullRunSkippedCommandSchema
 >;
 export type RequestIngestionPullAgentsListingCommand = z.infer<
   typeof requestIngestionPullAgentsListingCommandSchema

@@ -46,6 +46,7 @@ export const iconColors: Record<string, string> = {
   dataset: "blue.fg",
   workflow: "indigo.400",
   evaluator: "red.fg",
+  dashboard: "blue.fg",
   project: "orange.fg",
   // Phase 2: Trace and span types
   "search-traces": "green.fg",

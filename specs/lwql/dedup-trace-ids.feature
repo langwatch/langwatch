@@ -85,9 +85,9 @@ Feature: An Instant Evals pass reads only the traces it holds through a latest-i
   Scenario: A key or sample pass reads its keys over the trace-ids twin, cut by its page's traces
     Given a key or sample pass that projects a key column beyond the row ids
     When it runs over a statement the cut cannot change
-    Then it first reads the page's row ids from the statement as written
+    Then it first reads the page's row ids from the statement as written, or through the windowed twin when it bounds the time on both sides (dedup-window.feature)
     And then reads the page's keys under the same condition, order and limit, over the twin cut by those traces
-    And a pass of the ids alone, a probe and a count stay one read of the statement as written
+    And a pass of the ids alone, a probe and a count stay one read, and a probe reads the statement as written
 
   @unit
   Scenario: A page pass reads the trace-ids twin cut by its own traces

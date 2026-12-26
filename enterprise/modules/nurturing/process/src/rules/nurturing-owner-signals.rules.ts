@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-import type { SessionStartedEventData, SsoAutoAddedEventData } from "@langwatch/auth-contract";
+import type {
+  SessionRenewedEventData,
+  SessionStartedEventData,
+  SsoAutoAddedEventData,
+} from "@langwatch/auth-contract";
 import type {
   CheckoutCompletedEventData,
   CreditsPurchasedEventData,
@@ -24,6 +28,7 @@ import type {
   OrganizationMemberRoleChangedEventData,
   MembersInvitedEventData,
   OrganizationSignedUpEventData,
+  SignUpScreeningAcceptedEventData,
 } from "@langwatch/organization-contract";
 import type { PromptCreatedEventData } from "@langwatch/prompt-contract";
 import {
@@ -287,6 +292,20 @@ export function sessionStartedSignal({
   };
 }
 
+/** A member's renewed session, keyed by the person and its instant as auth's event is. */
+export function sessionRenewedSignal({
+  data,
+  aggregateId,
+}: OwnerEvent<SessionRenewedEventData>): NurturingSignal {
+  return {
+    kind: "session_renewed",
+    sourceEventId: `${aggregateId}:${data.occurredAt}`,
+    tenantId: data.tenantId,
+    occurredAt: data.occurredAt,
+    userId: data.userId,
+  };
+}
+
 /**
  * A person's own sign-up, from user's registration or auth's sign-up fact. Keyed by the person
  * alone, so a redelivery or a second owner reporting the same person is one signed_up.
@@ -315,6 +334,21 @@ export function userCreatedSignal({
     kind: "user_created",
     sourceEventId: data.userId,
     tenantId: data.tenantId,
+    occurredAt: data.occurredAt,
+    userId: data.userId,
+  };
+}
+
+/** An accepted sign-up, once per person however many screenings one Accept cleared. */
+export function signUpAcceptedSignal({
+  data,
+}: {
+  data: Pick<SignUpScreeningAcceptedEventData, "userId" | "occurredAt">;
+}): NurturingSignal {
+  return {
+    kind: "signup_accepted",
+    sourceEventId: data.userId,
+    tenantId: data.userId,
     occurredAt: data.occurredAt,
     userId: data.userId,
   };

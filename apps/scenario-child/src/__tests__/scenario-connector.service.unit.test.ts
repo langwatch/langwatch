@@ -14,6 +14,7 @@ import {
   ConnectorBlockError,
   connectorRunThreadId,
 } from "../rules/connector-block.rules.ts";
+import { runNoteText } from "../rules/run-note.rules.ts";
 import { ScenarioConnectorService } from "../services/scenario-connector.service.ts";
 import {
   ScenarioRunHooksError,
@@ -86,6 +87,33 @@ describe("connectorRunThreadId", () => {
 });
 
 describe("ScenarioConnectorService", () => {
+  describe("when a red team run's turns throw after a call reported changes", () => {
+    /** @scenario "A red team run that errors still shows its call block's changes after the conversation" */
+    it("records the calls' changes on a hooks record marked as one whose turns may roll back", async () => {
+      const { connector } = connectorWith(
+        {},
+        { call: { reply: "hi", changes: ["Opened ticket tk_9"] } },
+      );
+      const hooks = ScenarioRunHooksService.create({
+        caller: connector,
+        declared: connector.declared,
+        turnsRollBack: true,
+      });
+
+      const recorded = await recordedHooks(
+        hooks.around(async () => {
+          await connector.callTurn(turn);
+          throw new Error("attacker crashed");
+        }),
+      );
+
+      expect(recorded).toMatchObject({
+        calls: [{ turn: 0, changes: ["Opened ticket tk_9"] }],
+        turnsRollBack: true,
+      });
+    });
+  });
+
   describe("when setup, a call and teardown run", () => {
     /** @scenario "Every connector block gets the run, the parameters and its idempotency key" */
     it("sends each block the run, the parameters and its own key", async () => {
@@ -266,14 +294,14 @@ describe("ScenarioConnectorService", () => {
     });
 
     /** @scenario "A connector setup that answers outside the state shape fails setup" */
-    it("fails setup naming the { state, secrets? } shape on a bare object", async () => {
+    it("fails setup naming the { changes?, state?, secrets? } shape on a bare object", async () => {
       const { hooks } = connectorWith({}, { setup: { accountId: "acc_1" } });
 
       const recorded = await recordedHooks(hooks.around(async () => "turns"));
 
       expect(recorded.setup).toMatchObject({
         status: "failed",
-        error: expect.stringContaining("{ state, secrets? }"),
+        error: expect.stringContaining("{ changes?, state?, secrets? }"),
       });
     });
   });
@@ -301,7 +329,7 @@ describe("ScenarioConnectorService", () => {
         status: "failed",
         error: expect.stringContaining("64 KiB"),
       });
-      expect(recorded.setup).not.toHaveProperty("state");
+      expect(recorded.setup?.state).toMatchObject({ accountId: "acc_1", echoed: "[redacted]" });
       expect(JSON.stringify(recorded.setup)).not.toContain(token);
       expect(teardownPost(posts).state).toMatchObject({ accountId: "acc_1", echoed: "[redacted]" });
       expect(teardownPost(posts).secrets).toEqual({
@@ -507,6 +535,39 @@ describe("ScenarioConnectorService", () => {
       expect(teardown?.input).toMatchObject({ state: { accountId: "acc_1" } });
     });
 
+    /** @scenario "A failed setup's record keeps the state it returned" */
+    it("records the state on setup when the state fits and setup failed for another reason", async () => {
+      const { hooks } = connectorWith(
+        {},
+        { setup: { state: { accountId: "acc_1" }, secrets: secretsOf(51) } },
+      );
+
+      const recorded = await recordedHooks(hooks.around(async () => "turns"));
+
+      expect(recorded.setup).toMatchObject({ status: "failed", state: { accountId: "acc_1" } });
+    });
+
+    /** @scenario "A connector setup that fails another check keeps the changes it reported on its record" */
+    it("records the changes on setup when they fit and setup failed for another reason", async () => {
+      const { hooks } = connectorWith(
+        {},
+        {
+          setup: {
+            state: { accountId: "acc_1" },
+            changes: ["Created account acc_1"],
+            secrets: secretsOf(51),
+          },
+        },
+      );
+
+      const recorded = await recordedHooks(hooks.around(async () => "turns"));
+
+      expect(recorded.setup).toMatchObject({
+        status: "failed",
+        changes: ["Created account acc_1"],
+      });
+    });
+
     /** @scenario "A connector setup that returns more than 50 secrets, or over 64 KiB of them, fails setup" */
     it("fails setup on secrets over 64 KiB together", async () => {
       const { hooks } = connectorWith(
@@ -647,6 +708,200 @@ describe("ScenarioConnectorService", () => {
       expect(posts).toEqual([]);
       expect(recorded.setup).toMatchObject({ status: "failed", error: refusal });
       await expect(connector.callTurn(turn)).rejects.toThrow(refusal);
+    });
+  });
+});
+
+describe("ScenarioConnectorService reporting what changed", () => {
+  describe("when setup returns changes beside its state and secrets", () => {
+    /** @scenario "A connector setup may return changes beside its state and secrets" */
+    it("records setup ok with the changes and the state, and keeps the changes for the judge", async () => {
+      const { connector, hooks } = connectorWith(
+        {},
+        {
+          setup: {
+            changes: ["Created account acc_1"],
+            state: { accountId: "acc_1" },
+            secrets: { ACCOUNT_TOKEN: "acct-token-value" },
+          },
+        },
+      );
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.setup).toMatchObject({
+        status: "ok",
+        changes: ["Created account acc_1"],
+        state: { accountId: "acc_1" },
+      });
+      expect(connector.setupChanges).toEqual(["Created account acc_1"]);
+    });
+  });
+
+  describe("when setup returns a state and no changes", () => {
+    /** @scenario "A setup that returns no changes still shows its state to the judge" */
+    it("records the state with no changes, so the run page can hint to return them", async () => {
+      const { connector, hooks } = connectorWith({}, { setup: { state: { accountId: "acc_1" } } });
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.setup?.state).toEqual({ accountId: "acc_1" });
+      expect(recorded.setup).not.toHaveProperty("changes");
+      expect(connector.setupChanges).toBeUndefined();
+    });
+  });
+
+  describe("when setup's changes are not a list of strings", () => {
+    /** @scenario "A connector setup whose changes are not a list of strings fails, naming the shape" */
+    it.each([
+      ["not a list", "Created account acc_1"],
+      ["a list holding a number", ["Created account acc_1", 42]],
+    ])("fails setup on changes that are %s", async (_, changes) => {
+      const { connector, hooks } = connectorWith({}, { setup: { changes, state: {} } });
+
+      const recorded = await recordedHooks(hooks.around(async () => "turns"));
+
+      expect(recorded.setup).toMatchObject({
+        status: "failed",
+        error: expect.stringContaining("must be a list of strings"),
+      });
+      expect(connector.setupChanges).toBeUndefined();
+    });
+  });
+
+  describe("when a block's changes break a limit", () => {
+    const fiftyOneLines = Array.from({ length: 51 }, (_, line) => `Change ${line}`);
+
+    /** @scenario "A connector block whose changes break a limit keeps its answer, with the changes dropped and marked" */
+    it("records setup ok with its state, marks the changes and shows the judge neither", async () => {
+      const { connector, hooks } = connectorWith(
+        {},
+        { setup: { changes: fiftyOneLines, state: { accountId: "acc_1" } } },
+      );
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.setup).toMatchObject({
+        status: "ok",
+        state: { accountId: "acc_1" },
+        changesTooLarge: true,
+      });
+      expect(recorded.setup).not.toHaveProperty("changes");
+      expect(recorded.setup).not.toHaveProperty("error");
+      expect(
+        runNoteText({
+          params: {},
+          state: connector.runState,
+          setupChanges: connector.setupChanges,
+        }),
+      ).toBeNull();
+    });
+
+    /** @scenario "A connector block whose changes break a limit keeps its answer, with the changes dropped and marked" */
+    it("answers the turn's reply, keeps its state and marks that turn's changes", async () => {
+      const { connector } = connectorWith(
+        {},
+        { call: { reply: "hi", state: { accountId: "acc_2" }, changes: ["x".repeat(501)] } },
+      );
+
+      await expect(connector.callTurn(turn)).resolves.toBe("hi");
+      expect(connector.callChanges).toEqual([{ turn: 0, changes: [], changesTooLarge: true }]);
+      expect(connector.runState).toEqual({ accountId: "acc_2" });
+    });
+
+    /** @scenario "A connector block whose changes break a limit keeps its answer, with the changes dropped and marked" */
+    it("records teardown ok with its changes marked, so no data reads as left behind", async () => {
+      const changes = Array.from({ length: 40 }, () => "x".repeat(450));
+      const { hooks } = connectorWith({}, { teardown: { changes, deleted: 1 } });
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.teardown).toMatchObject({
+        status: "ok",
+        returned: { deleted: 1 },
+        changesTooLarge: true,
+      });
+      expect(recorded.teardown).not.toHaveProperty("changes");
+      expect(recorded.teardown).not.toHaveProperty("error");
+    });
+  });
+
+  describe("when a change names a secret the connector holds", () => {
+    /** @scenario "A connector block's changes are scrubbed of secrets" */
+    it("records the change with the secret redacted", async () => {
+      const { connector, hooks } = connectorWith(
+        {},
+        { setup: { changes: ["Signed in with shop-admin-key-value"] } },
+      );
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.setup?.changes).toEqual(["Signed in with [redacted]"]);
+      expect(connector.setupChanges).toEqual(["Signed in with [redacted]"]);
+    });
+  });
+
+  describe("when teardown returns changes and another field", () => {
+    /** @scenario "A connector teardown's changes are recorded beside what else it returned" */
+    it("records the changes and the rest as the returned object", async () => {
+      const { hooks } = connectorWith(
+        {},
+        { teardown: { changes: ["Deleted account acc_1"], deleted: 1 } },
+      );
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.teardown).toMatchObject({
+        status: "ok",
+        changes: ["Deleted account acc_1"],
+        returned: { deleted: 1 },
+      });
+    });
+  });
+
+  describe("when teardown returns only a state", () => {
+    /** @scenario "A connector teardown that returns only a state shows what it holds" */
+    it("records what the state holds as the returned object", async () => {
+      const { hooks } = connectorWith({}, { teardown: { state: { deleted: 1 } } });
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.teardown).toMatchObject({ status: "ok", returned: { deleted: 1 } });
+    });
+
+    /** @scenario "A connector teardown whose state is not an object shows the whole answer" */
+    it("records the whole answer when its state is not an object", async () => {
+      const { hooks } = connectorWith({}, { teardown: { state: "pending" } });
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.teardown).toMatchObject({ status: "ok", returned: { state: "pending" } });
+    });
+  });
+
+  describe("when a block written before changes returns a changes field of its own", () => {
+    /** @scenario "A connector block's changes field that is not a list of strings is not read" */
+    it("records teardown's whole answer as the returned object", async () => {
+      const { hooks } = connectorWith({}, { teardown: { changes: 3, deleted: 1 } });
+
+      const { hooks: recorded } = await hooks.around(async () => "turns");
+
+      expect(recorded.teardown).toMatchObject({
+        status: "ok",
+        returned: { changes: 3, deleted: 1 },
+      });
+      expect(recorded.teardown).not.toHaveProperty("changes");
+    });
+
+    /** @scenario "A connector block's changes field that is not a list of strings is not read" */
+    it("answers the call block's reply and records no changes", async () => {
+      const { connector } = connectorWith(
+        {},
+        { call: { reply: "hi", changes: ["Refunded order ord_7", 42] } },
+      );
+
+      await expect(connector.callTurn(turn)).resolves.toBe("hi");
+      expect(connector.callChanges).toEqual([]);
     });
   });
 });

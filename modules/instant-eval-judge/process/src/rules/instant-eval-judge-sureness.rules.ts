@@ -96,7 +96,7 @@ export type InstantEvalLlmJudgeValue =
 /**
  * An LLM's answer as the verdict a decision model would give, or none when it answered in
  * another kind's field: yes or no as P(yes) of one or zero, a score as itself, a category as its
- * label with all the probability on it. An LLM gives no distribution, so it is taken as sure.
+ * label with all the probability on it. How sure it says it is stays with the router (ADR-190).
  */
 export function findInstantEvalLlmVerdicts({
   question,

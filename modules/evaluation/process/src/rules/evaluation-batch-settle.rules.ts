@@ -2,13 +2,20 @@
  * When a finished batch window counts as settled, and the fact recorded for it: what alerts on
  * batch results read (ADR-263). @see modules/evaluation/specs/online-evaluation-batch-level.feature
  */
+import { MIN_RETENTION_DAYS } from "@langwatch/data-retention-contract";
 import type { EvaluationBatchWindowSettledEventData } from "@langwatch/evaluation-contract";
 
 import type { BatchWindowRecord } from "../repositories/evaluation-batch-window.repository.ts";
-import type { BatchWindowRunCounts } from "./evaluation-batch.rules.ts";
+import {
+  shownBatchStatusOf,
+  type BatchItemCounts,
+  type BatchWindowRunCounts,
+} from "./evaluation-batch.rules.ts";
 
 /** How long after it finished a window waits for its sent items' results before it settles. */
 export const BATCH_SETTLE_GRACE_MS = 15 * 60 * 1000;
+/** No project keeps its runs for less: until then a window with no run is only late. */
+const SHORTEST_RETENTION_MS = MIN_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 /** Windows that finished longer ago than this are never reported: older ones predate the fact. */
 export const BATCH_REPORT_LOOKBACK_MS = 2 * 60 * 60 * 1000;
 
@@ -39,6 +46,20 @@ export function isBatchWindowSettled({
   return nowMs - window.finishedAtMs >= BATCH_SETTLE_GRACE_MS;
 }
 
+/** The window sent items, yet none of their runs is kept: they passed their retention. */
+export function areBatchResultsGone({
+  window,
+  counts,
+  nowMs,
+}: {
+  window: Pick<BatchWindowRecord, "sent" | "finishedAtMs">;
+  counts: BatchItemCounts | null;
+  nowMs: number;
+}): boolean {
+  if (counts !== null || window.sent === 0 || window.finishedAtMs === null) return false;
+  return nowMs - window.finishedAtMs >= SHORTEST_RETENTION_MS;
+}
+
 /** The settled fact of a finished window, with the counts its runs read. */
 export function batchWindowSettledFactOf({
   window,
@@ -56,7 +77,7 @@ export function batchWindowSettledFactOf({
     monitorId: window.monitorId,
     periodStartMs: window.periodStartMs,
     periodEndMs: window.periodEndMs,
-    status: window.status === "running" ? "failed" : window.status,
+    status: window.status === "running" ? "failed" : shownBatchStatusOf(window.status),
     error: window.error,
     matched: window.matched,
     sent: window.sent,

@@ -107,40 +107,10 @@ func parseLangWatchStreamUsage(frame []byte) (domain.Usage, bool) {
 	if !ok {
 		return domain.Usage{}, false
 	}
-	if usage, found := responsesStyleUsage(payload); found {
-		return usage, true
+	for _, path := range []string{"response.usage", "usage"} {
+		if usage := gjson.GetBytes(payload, path); usage.Exists() {
+			return openAIUsage(usage), true
+		}
 	}
-	usage := gjson.GetBytes(payload, "usage")
-	if !usage.Exists() {
-		return domain.Usage{}, false
-	}
-	in := int(usage.Get("prompt_tokens").Int())
-	out := int(usage.Get("completion_tokens").Int())
-	total := int(usage.Get("total_tokens").Int())
-	if total == 0 {
-		total = in + out
-	}
-	return domain.Usage{
-		PromptTokens:     in,
-		CompletionTokens: out,
-		TotalTokens:      total,
-		CacheReadTokens:  int(usage.Get("prompt_tokens_details.cached_tokens").Int()),
-	}, true
-}
-
-// responsesStyleUsage reads the Responses-API usage block, where the counts
-// are named input_tokens and output_tokens and sit under `response`.
-func responsesStyleUsage(payload []byte) (domain.Usage, bool) {
-	usage := gjson.GetBytes(payload, "response.usage")
-	if !usage.Exists() {
-		return domain.Usage{}, false
-	}
-	in := int(usage.Get("input_tokens").Int())
-	out := int(usage.Get("output_tokens").Int())
-	return domain.Usage{
-		PromptTokens:     in,
-		CompletionTokens: out,
-		TotalTokens:      in + out,
-		CacheReadTokens:  int(usage.Get("input_tokens_details.cached_tokens").Int()),
-	}, true
+	return domain.Usage{}, false
 }

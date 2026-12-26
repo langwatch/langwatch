@@ -120,6 +120,23 @@ describe.skipIf(!DB_URL)("a chain of keys on Postgres", () => {
     });
   });
 
+  /** @scenario A key somebody else rotated names them as its maker */
+  it("names a new maker with the new secret, and keeps the old one when none is given", async () => {
+    const { apiKey } = await service("rotated");
+    const rotate = (maker: { createdByUserId?: string }) =>
+      repository.rotateSecret({
+        id: apiKey.id,
+        organizationId,
+        lookupId: `lookup-${randomUUID()}`,
+        hashedSecret: "hashed",
+        ...maker,
+      });
+
+    expect((await rotate({})).createdByUserId).toBe(person);
+    expect((await rotate({ createdByUserId: "admin" })).createdByUserId).toBe("admin");
+    expect((await rotate({})).createdByUserId).toBe("admin");
+  });
+
   /** @scenario A key stops when the person it descends from loses standing */
   it("stops the whole chain once its person is out of standing", async () => {
     const first = await service("stop-first");

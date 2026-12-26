@@ -100,3 +100,12 @@ export const EVALUATION_RUN_PROJECTION_VERSIONS = [EVALUATION_PROJECTION_VERSION
 
 /** Why an online evaluation past its daily cap was skipped, as its reported result records it. */
 export const EVALUATION_DAILY_CAP_SKIP_REASON = "daily_cap_reached";
+
+/** Why an online evaluation was skipped while a budget that blocks is spent (ADR-275). */
+export const EVALUATION_BUDGET_SKIP_REASON = "budget_exceeded";
+
+/** Every reason a run was skipped because its spending limit was reached: nothing was judged. */
+export const EVALUATION_SPEND_SKIP_REASONS: readonly string[] = [
+  EVALUATION_DAILY_CAP_SKIP_REASON,
+  EVALUATION_BUDGET_SKIP_REASON,
+];

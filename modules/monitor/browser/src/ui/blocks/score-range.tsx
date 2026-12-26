@@ -19,26 +19,26 @@ export function ScoreRange({
     if (text.trim() !== "" && Number.isFinite(value)) onChange({ ...judge, [key]: value });
   };
   return (
-    <FieldGroup
-      label="Score range"
-      error={error}
-      helper="A score judge records its score and never fails a trace."
-    >
+    <FieldGroup label="Score range" error={error}>
       <HStack gap={2}>
         <Input
-          size="sm"
-          width="90px"
+          size="xs"
+          width="64px"
+          textAlign="center"
+          fontVariantNumeric="tabular-nums"
           type="number"
           aria-label="Lowest score"
           defaultValue={judge.scoreMin}
           onChange={(event) => setBound("scoreMin", event.target.value)}
         />
-        <Text textStyle="sm" color="fg.muted">
+        <Text textStyle="xs" color="fg.muted">
           to
         </Text>
         <Input
-          size="sm"
-          width="90px"
+          size="xs"
+          width="64px"
+          textAlign="center"
+          fontVariantNumeric="tabular-nums"
           type="number"
           aria-label="Highest score"
           defaultValue={judge.scoreMax}

@@ -130,21 +130,17 @@ func (r *Resolver) Resolve(ctx context.Context, req *domain.Request, config doma
 	// resolves the way its author meant. Before that, any alias target whose
 	// first segment was not a provider family became a request for a provider
 	// nobody holds, which no key could ever serve.
-	if alias, ok := config.ModelAliases[rawModel]; ok {
+	if _, ok := config.ModelAliases[rawModel]; ok {
 		// A target the wire decode already split into a family and a model is
 		// a routing instruction the key's owner wrote, and it stands. A target
-		// it left whole is read here, where the key's handles are known.
-		resolved := domain.ResolvedModel{ModelID: alias.Model, ProviderID: alias.ProviderID}
-		if alias.ProviderID == "" {
-			resolved = config.ReadSpelling(alias.Model)
-		}
+		// it left whole is read where the key's handles are known.
+		resolved := config.ReadName(rawModel)
 		if !config.AllowsResolvedModel(resolved.ProviderID, resolved.ModelID) {
 			return nil, herr.New(ctx, domain.ErrModelNotAllowed, herr.M{
 				"message": "model not allowed: " + resolved.ModelID + ` (named "` + rawModel + `" by this key)`,
 				"fault":   "customer",
 			})
 		}
-		resolved.Source = domain.ModelSourceAlias
 		return &resolved, nil
 	}
 

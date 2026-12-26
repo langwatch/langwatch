@@ -10,6 +10,7 @@ import {
   type OnlineEvaluationResultTotals,
   type OnlineEvaluationSummaries,
 } from "@langwatch/evaluation-contract";
+import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { Temporal } from "@langwatch/time";
 
 import type {
@@ -57,6 +58,17 @@ export function rawFailureReasonsLimitOf({ shown }: { shown: number }): number {
   return Math.max(shown * 20, 100);
 }
 
+/** A skip's stored code as a field: none for another status, or a row older than the code. */
+export function skipCodeFieldOf({
+  status,
+  reason,
+}: {
+  status: string;
+  reason: string | null | undefined;
+}): { skipCode?: string } {
+  return status === "skipped" && reason ? { skipCode: reason } : {};
+}
+
 /**
  * Stored texts counted as the Results tab shows them: texts that read the same once redacted
  * and cut become one reason with their counts summed, the most frequent `limit` of each kind first.
@@ -72,8 +84,13 @@ export function shownFailureReasons({
   for (const reason of stored) {
     const message = failureReasonTextOf(reason.message);
     const key = `${reason.status}\u0000${message}`;
-    const count = (merged.get(key)?.count ?? 0) + reason.count;
-    merged.set(key, { status: reason.status, message, count });
+    const known = merged.get(key);
+    merged.set(key, {
+      status: reason.status,
+      message,
+      count: (known?.count ?? 0) + reason.count,
+      ...skipCodeFieldOf({ status: reason.status, reason: known?.skipCode ?? reason.skipCode }),
+    });
   }
   const byStatus = (status: FailureReason["status"]) =>
     [...merged.values()]
@@ -210,6 +227,13 @@ export function summaryWindow({ nowMs, timeZone }: { nowMs: number; timeZone: st
   return { start, end: nowMs };
 }
 
+/** Whether an evaluation judges traces as they arrive, so one that arrived too late is missed. */
+export function judgesArrivingTraces(
+  monitor: Pick<MonitorWithEvaluator, "enabled" | "executionMode" | "level">,
+): boolean {
+  return monitor.enabled && monitor.executionMode === "ON_MESSAGE" && monitor.level !== "batch";
+}
+
 const EMPTY_COUNTS: BucketCounts = {
   runs: 0,
   errors: 0,
@@ -226,6 +250,7 @@ const EMPTY_COUNTS: BucketCounts = {
   judgeCacheReadTokens: 0,
   firstRunAt: Number.POSITIVE_INFINITY,
   lastRunAt: Number.NEGATIVE_INFINITY,
+  lastJudgedAt: Number.NEGATIVE_INFINITY,
 };
 
 /** The counts of several buckets added together. */
@@ -252,6 +277,7 @@ export function sumCounts(buckets: readonly BucketCounts[]): BucketCounts {
       judgeCacheReadTokens: sum.judgeCacheReadTokens + bucket.judgeCacheReadTokens,
       firstRunAt: Math.min(sum.firstRunAt, bucket.firstRunAt),
       lastRunAt: Math.max(sum.lastRunAt, bucket.lastRunAt),
+      lastJudgedAt: Math.max(sum.lastJudgedAt, bucket.lastJudgedAt),
     };
   }, EMPTY_COUNTS);
 }
@@ -318,6 +344,47 @@ export function pointsOver({
     start,
     ...totalsOf({ counts: sumCounts(byStart.get(start) ?? []), labelsShown }),
   }));
+}
+
+export function groupBuckets<Key>({
+  buckets,
+  keyOf,
+}: {
+  buckets: readonly OnlineEvaluationResultBucket[];
+  keyOf: (bucket: OnlineEvaluationResultBucket) => Key;
+}): Map<Key, OnlineEvaluationResultBucket[]> {
+  const groups = new Map<Key, OnlineEvaluationResultBucket[]>();
+  for (const bucket of buckets) {
+    const key = keyOf(bucket);
+    groups.set(key, [...(groups.get(key) ?? []), bucket]);
+  }
+  return groups;
+}
+
+/** The Results tab's chart split by evaluator version, the one that ran first in front. */
+export function versionsOf({
+  buckets,
+  starts,
+}: {
+  buckets: readonly OnlineEvaluationResultBucket[];
+  starts: readonly number[];
+}): OnlineEvaluationResults["versions"] {
+  return [...groupBuckets({ buckets, keyOf: (bucket) => bucket.version }).entries()]
+    .map(([version, versionBuckets]) => {
+      const counts = sumCounts(versionBuckets);
+      return {
+        version,
+        firstRunAt: counts.firstRunAt,
+        lastRunAt: counts.lastRunAt,
+        totals: totalsOf({ counts, labelsShown: RESULTS_LABELS_SHOWN }),
+        series: pointsOver({
+          starts: starts.filter((start) => versionBuckets.some((bucket) => bucket.start === start)),
+          buckets: versionBuckets,
+          labelsShown: RESULTS_LABELS_SHOWN,
+        }),
+      };
+    })
+    .toSorted((left, right) => left.firstRunAt - right.firstRunAt);
 }
 
 /**

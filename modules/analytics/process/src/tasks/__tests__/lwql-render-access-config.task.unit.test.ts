@@ -217,6 +217,109 @@ describe("renderLwqlAccessConfig", () => {
     });
   });
 
+  describe("when the app reader is configured beside LangWatchQL", () => {
+    const READER_SECRET = "app-reader-secret-value";
+    const WITH_READER = {
+      ...FULL_ENV,
+      CLICKHOUSE_READER_URL: `http://langwatch_app_reader:${READER_SECRET}@clickhouse:8123/langwatch`,
+    };
+    const enforceOf = (env: Record<string, string | undefined>) =>
+      lwqlAccessModelDefinitionFromSource(env).appReader?.profile.settings.find(
+        (setting) => setting.name === "SQL_langwatch_tenancy_enforce",
+      )?.value;
+
+    /** @scenario "The rendered access config carries the app reader beside LangWatchQL" */
+    it("renders the reader with its password's hash and never the password", async () => {
+      await writeLwqlAccessConfig({ outDir, source: WITH_READER });
+
+      const contents = await readFile(join(outDir, "users.d", "lwql-access.yaml"), "utf8");
+      expect(contents).toContain("langwatch_app_reader:");
+      expect(contents).toContain(createHash("sha256").update(READER_SECRET).digest("hex"));
+      expect(contents).not.toContain(READER_SECRET);
+      expect(contents).not.toContain("langwatch_app_reader_enforcing");
+    });
+
+    /** @scenario "The rendered access config carries the app reader beside LangWatchQL" */
+    it("pins enforce to 0 unless CLICKHOUSE_TENANCY_ENFORCE turns it on", () => {
+      expect(enforceOf(WITH_READER)).toBe("0");
+      expect(enforceOf({ ...WITH_READER, CLICKHOUSE_TENANCY_ENFORCE: "true" })).toBe("1");
+    });
+
+    /** @scenario "The rendered access config carries the app reader beside LangWatchQL" */
+    it("renders the shadow sampler's reader when its URL is set", () => {
+      const definition = lwqlAccessModelDefinitionFromSource({
+        ...WITH_READER,
+        CLICKHOUSE_ENFORCING_READER_URL:
+          "http://langwatch_app_reader_enforcing:enf@clickhouse:8123/langwatch",
+      });
+
+      expect(definition.appReaderEnforcing?.user.name).toBe("langwatch_app_reader_enforcing");
+    });
+
+    /** @scenario "The rendered access config refuses an unreadable enforce switch by name" */
+    it("refuses an enforce switch neither true nor false, writing no file", async () => {
+      const env = { ...WITH_READER, CLICKHOUSE_TENANCY_ENFORCE: "maybe" };
+
+      await expect(writeLwqlAccessConfig({ outDir, source: env })).rejects.toThrow(
+        /CLICKHOUSE_TENANCY_ENFORCE/,
+      );
+      expect(await readdir(outDir)).toEqual([]);
+    });
+
+    /** @scenario "An install that sets no reader credential provisions no reader and upgrades as before" */
+    it("renders no reader while no reader URL is set", () => {
+      expect(lwqlAccessModelDefinitionFromSource(FULL_ENV).appReader).toBeUndefined();
+    });
+  });
+
+  describe("when LangWatchQL is off and the app reader is configured", () => {
+    const READER_SECRET = "app-reader-secret-value";
+    const READER_ONLY = {
+      CLICKHOUSE_URL: "http://admin:adminpass@clickhouse:8123/langwatch",
+      CLICKHOUSE_READER_URL: `http://langwatch_app_reader:${READER_SECRET}@clickhouse:8123/langwatch`,
+    };
+
+    /** @scenario "The rendered access config carries the app reader while LangWatchQL is off" */
+    it("writes the readers alone to users.d and an empty config.d", async () => {
+      const result = await writeLwqlAccessConfig({ outDir, source: READER_ONLY });
+
+      expect(result.files.map((file) => file.relativePath)).toEqual([
+        "users.d/lwql-access.yaml",
+        "config.d/lwql-named-collection.yaml",
+      ]);
+      const usersD = await readFile(join(outDir, "users.d", "lwql-access.yaml"), "utf8");
+      expect(usersD).toContain("langwatch_app_reader:");
+      expect(usersD).toContain(createHash("sha256").update(READER_SECRET).digest("hex"));
+      expect(usersD).not.toContain(READER_SECRET);
+      expect(usersD).not.toContain("langwatch_lwql");
+      expect(await readFile(join(outDir, "config.d", "lwql-named-collection.yaml"), "utf8")).toBe(
+        "{}\n",
+      );
+    });
+
+    /** @scenario "The rendered access config carries the app reader while LangWatchQL is off" */
+    it("renders the readers alone while a LangWatchQL password is missing", async () => {
+      await writeLwqlAccessConfig({
+        outDir,
+        source: { ...READER_ONLY, LWQL_CLICKHOUSE_PASSWORD: CLICKHOUSE_PASSWORD },
+      });
+
+      const usersD = await readFile(join(outDir, "users.d", "lwql-access.yaml"), "utf8");
+      expect(usersD).toContain("langwatch_app_reader:");
+      expect(usersD).not.toContain(createHash("sha256").update(CLICKHOUSE_PASSWORD).digest("hex"));
+    });
+
+    /** @scenario "The rendered access config refuses an unreadable enforce switch by name" */
+    it("still refuses an unreadable enforce switch, writing no file", async () => {
+      const env = { ...READER_ONLY, CLICKHOUSE_TENANCY_ENFORCE: "maybe" };
+
+      await expect(writeLwqlAccessConfig({ outDir, source: env })).rejects.toThrow(
+        /CLICKHOUSE_TENANCY_ENFORCE/,
+      );
+      expect(await readdir(outDir)).toEqual([]);
+    });
+  });
+
   describe("when it reports what it wrote", () => {
     /** @scenario "renderLwqlAccessConfig never prints file contents or secrets" */
     it("returns the relative paths and the secret length, not the secret", async () => {
@@ -336,7 +439,11 @@ describe("renderLwqlAccessConfig", () => {
         privateSqlAccessEntities(),
       );
       expect(definition.user.name).toBe(reader.username);
-      expect(definition.rowPolicies.every((policy) => policy.database === "private_db")).toBe(true);
+      // The hidden system tables' policies aside, every policy reads the private database.
+      const sourcePolicies = definition.rowPolicies.filter(
+        (policy) => policy.database !== "system",
+      );
+      expect(sourcePolicies.every((policy) => policy.database === "private_db")).toBe(true);
       expect(definition.rowPolicies.map((policy) => policy.table)).toContain("lwql_project_keys");
     });
 
@@ -402,7 +509,11 @@ describe("renderLwqlAccessConfig", () => {
         organizationId: ORGANIZATION_ID,
         source: env,
       });
-      expect(definition.rowPolicies.every((policy) => policy.database === "langwatch")).toBe(true);
+      // The hidden system tables' policies aside, every policy reads the private database.
+      const sourcePolicies = definition.rowPolicies.filter(
+        (policy) => policy.database !== "system",
+      );
+      expect(sourcePolicies.every((policy) => policy.database === "langwatch")).toBe(true);
     });
 
     /** @scenario "The private render target fails by name without a key pepper" */

@@ -1,6 +1,6 @@
 /**
  * A synchronous stand-in for the thread trace lends: turns from the trace kit,
- * and this module's own media, audio playback and turn separators drawn as
+ * and this module's own media, audio playback, part actions and turn separators drawn as
  * handed in. How trace draws each part is covered by trace's own suite.
  */
 import type { ConversationThreadProps } from "@langwatch/trace-client";
@@ -13,6 +13,7 @@ export function StubConversationThread({
   live = false,
   renderMediaPart,
   renderTurnSeparator,
+  renderPartActions,
   audioPlaybackFor,
 }: ConversationThreadProps) {
   const drawPart = (part: DisplayPart) => {
@@ -24,7 +25,14 @@ export function StubConversationThread({
         </div>
       );
     }
-    if (part.kind === "text") return <p key={part.id}>{part.content}</p>;
+    if (part.kind === "text") {
+      return (
+        <div key={part.id}>
+          <p>{part.content}</p>
+          {renderPartActions?.(part)}
+        </div>
+      );
+    }
     return <div key={part.id} data-part-kind={part.kind} />;
   };
 

@@ -50,7 +50,7 @@ export class RedisAutomationContainmentClaimRepository extends AutomationContain
       return taken !== null ? { key, token } : "already-claimed";
     } catch (error) {
       this.logger.warn(
-        { key, error: error instanceof Error ? error.message : String(error) },
+        { key, error },
         "Redis error claiming an automation containment notification; falling back to a per-worker claim",
       );
     }
@@ -63,7 +63,7 @@ export class RedisAutomationContainmentClaimRepository extends AutomationContain
       await this.connection.eval(RELEASE_IF_OWNED_SCRIPT, 1, lease.key, lease.token);
     } catch (error) {
       this.logger.warn(
-        { key: lease.key, error: error instanceof Error ? error.message : String(error) },
+        { key: lease.key, error },
         "Redis error releasing an automation containment claim; the fleet keeps it until expiry",
       );
     }

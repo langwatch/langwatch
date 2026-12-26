@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { LLMConfig, StudioWorkflow } from "../studio-workflow.ts";
-import { migrateDSLVersion } from "../workflow-dsl-migration.ts";
+import { migrateDSLVersion, workflowModelsOf } from "../workflow-dsl-migration.ts";
 import type { WorkflowDsl } from "../workflow.ts";
 
 const legacyWorkflow = (overrides: {
@@ -185,5 +185,47 @@ describe("migrateDSLVersion 1.4 → 1.5 (default_llm fold)", () => {
     expect(migrated.state.future_state_key).toBe("kept");
     expect(migrated.state.execution?.future_execution_key).toBe("kept");
     expect(migrated.state.execution?.timestamps?.future_timestamp_key).toBe("kept");
+  });
+});
+
+describe("workflowModelsOf", () => {
+  const llm = (setting: object) => ({ identifier: "llm", type: "llm", ...setting });
+  const graph = ({ version, data, type }: { version: string; data: object; type?: string }) => ({
+    spec_version: version,
+    default_llm: { model: "openai/default" },
+    nodes: [{ id: "node", type: type ?? "signature", data }],
+  });
+
+  /** @scenario "Saved models are counted across every project from what still runs" */
+  it.each([
+    ["a signature's own field in 1.1", "1.1", { llm: { model: "openai/a" } }, "openai/a"],
+    [
+      "a parameter in 1.5",
+      "1.5",
+      { parameters: [llm({ value: { model: "openai/a" } })] },
+      "openai/a",
+    ],
+    [
+      "the default of a node without a model in 1.4",
+      "1.4",
+      { parameters: [llm({})] },
+      "openai/default",
+    ],
+  ])("reads %s", (_place, version, data, model) => {
+    expect([...workflowModelsOf(graph({ version, data }))]).toEqual([model]);
+  });
+
+  /** @scenario "Saved models are counted across every project from what still runs" */
+  it("reads a parameter's default in 1.1, which a run takes as its value", () => {
+    const data = { parameters: [llm({ defaultValue: { model: "openai/a" } })] };
+
+    expect([...workflowModelsOf(graph({ version: "1.1", data, type: "custom" }))]).toEqual([
+      "openai/a",
+    ]);
+  });
+
+  it("reads nothing from a value that holds no graph", () => {
+    expect(workflowModelsOf(undefined).size).toBe(0);
+    expect(workflowModelsOf({ default_llm: { model: "openai/a" } }).size).toBe(0);
   });
 });

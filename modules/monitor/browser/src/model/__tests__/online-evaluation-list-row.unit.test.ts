@@ -13,7 +13,7 @@ import {
   trendPointsOf,
 } from "../online-evaluation-list-row.ts";
 import { resultWords } from "../online-evaluation-results-words.ts";
-import { reasonTextOf, skipReasonWordsOf } from "../online-evaluation-skip-words.ts";
+import { reasonTextOf, skipDetailOf, skipReasonWordsOf } from "../online-evaluation-skip-words.ts";
 
 describe("skipReasonWordsOf", () => {
   it("reads a stored skip code in plain words, and leaves other texts alone", () => {
@@ -23,6 +23,18 @@ describe("skipReasonWordsOf", () => {
     expect(reasonTextOf("The trace had no output to judge.")).toBe(
       "The trace had no output to judge.",
     );
+  });
+
+  /** @scenario A skip reads by the code it was stored with, whatever its text says */
+  it("reads the stored code first, and the text when the code has no words", () => {
+    const coded = { skipCode: "nothing_to_judge" };
+    expect(skipDetailOf("There was nothing in it.", coded)).toBe("nothing to judge");
+    expect(reasonTextOf("There was nothing in it.", coded)).toBe("Nothing to judge");
+
+    const missing = { skipCode: "evaluator_missing_field" };
+    const sentence = "This trace has no expected output, so the evaluator skipped it";
+    expect(skipDetailOf(sentence, missing)).toBe("no expected output");
+    expect(reasonTextOf(sentence, missing)).toBe(sentence);
   });
 
   /** @scenario A skip code we do not know reads as it was stored */

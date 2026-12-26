@@ -190,6 +190,7 @@ type GithubComposition = Readonly<{
   repositories: GithubRepositories;
   organization: OrganizationApiContract;
   project: Pick<ProjectApiContract, "getOrganizationId" | "touchCodingAgentPullRequestSeen">;
+  standing: Pick<AuthzApi, "getStanding">;
   api: GithubAppClient;
   config: {
     appSlug: string;
@@ -204,6 +205,7 @@ type GithubComposition = Readonly<{
 /** What the fleet-wide branch sweep needs beside its rows. */
 type GithubBranchMaintenanceComposition = Readonly<{
   repositories: GithubRepositories;
+  standing: Pick<AuthzApi, "getStanding">;
   api: GithubAppClient;
   hostConfig?: GithubHostConfig;
 }>;
@@ -285,6 +287,7 @@ export class GithubModule implements GithubApiContract {
     const branchMaintenance = GithubBranchMaintenanceService.create({
       repository: pullRequestsRepository,
       mapping: branchMapping,
+      standing: parts.standing,
     });
     const mapping = GithubPullRequestMappingService.create({
       repository: pullRequestsRepository,
@@ -348,7 +351,11 @@ export class GithubModule implements GithubApiContract {
       host,
     });
 
-    return GithubBranchMaintenanceService.create({ repository: pullRequests, mapping });
+    return GithubBranchMaintenanceService.create({
+      repository: pullRequests,
+      mapping,
+      standing: parts.standing,
+    });
   }
 
   static async create({
@@ -378,6 +385,7 @@ export class GithubModule implements GithubApiContract {
         repositories,
         organization: dependencies.organizations,
         project: dependencies.projects,
+        standing: dependencies.permissions,
         api: channels.api,
         config: {
           appSlug: config.appSlug ?? "",
@@ -395,6 +403,7 @@ export class GithubModule implements GithubApiContract {
       // sweep runs over this same graph's rows.
       branchMaintenance: GithubModule.composeBranchMaintenance({
         repositories,
+        standing: dependencies.permissions,
         api: channels.api,
         ...hostConfig,
       }),

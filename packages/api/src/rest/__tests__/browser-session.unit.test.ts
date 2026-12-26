@@ -149,6 +149,7 @@ describe("browser session identity", () => {
 
     expect(getDecision).toHaveBeenCalledExactlyOnceWith({
       userId: "user-1",
+      impersonatorId: null,
       permission: "prompts:view",
       scope: { tier: "project", id: "project-2" },
     });

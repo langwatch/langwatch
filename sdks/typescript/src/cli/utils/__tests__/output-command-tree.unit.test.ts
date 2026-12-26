@@ -47,6 +47,7 @@ describe("the real command tree", () => {
       ["annotation", "create"],
       ["api-keys", "revoke"],
       ["projects", "update"],
+      ["model-provider", "create"],
       ["model-provider", "set"],
       ["model-default", "unset"],
       ["gateway-budgets", "archive"],

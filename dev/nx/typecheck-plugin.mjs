@@ -101,7 +101,6 @@ export const buildInfoOutsideDist = (root, configs) =>
 // The generators whose gitignored output a project's own sources import.
 const GENERATORS = [
   "prisma:generate",
-  "generate:evaluators",
   "generate:langy-skills",
   "generate:feature-map",
   "generate:setup-skill-bodies",

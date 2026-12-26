@@ -319,6 +319,14 @@ func TestViewsAreCreatedAfterData(t *testing.T) {
 	}
 }
 
+// @scenario "Tables that read Postgres are not counted as ClickHouse data"
+func TestPostgresTablesAreNotClickHouseData(t *testing.T) {
+	data, views := splitViews([]ClickHouseTable{{Name: "agents_pg", Engine: "PostgreSQL"}, {Name: "event_log", Engine: "MergeTree"}})
+	if len(data) != 1 || data[0].Name != "event_log" || len(views) != 1 || views[0].Name != "agents_pg" {
+		t.Fatalf("data %v, views %v", data, views)
+	}
+}
+
 // @scenario "Restoring a dump from schema mydb into schema public carries the ledger schema with it"
 func TestSchemaRenameCarriesTheLedger(t *testing.T) {
 	statements := strings.Join(SchemaRenames("mydb", "public"), "\n")

@@ -3,8 +3,15 @@ import type {
   PiiRedactionUsageCount,
 } from "@langwatch/data-privacy-contract";
 
-/** One tallied sum: one organization's batches of one use with one outcome on one UTC day. */
-export type PiiRedactionOutcomeTally = PiiRedactionUsageCount;
+import type { PiiModelDay } from "../rules/pii-model-financing.rules.ts";
+import type { PiiFreeCallFigures } from "../rules/pii-redaction-outcome.rules.ts";
+
+/**
+ * One tallied sum: one organization's batches of one use with one outcome on one UTC day, with
+ * what its unpriced calls cost. A free call's own figures carry no batch: its batch is counted
+ * apart, where it ended.
+ */
+export type PiiRedactionOutcomeTally = PiiRedactionUsageCount & PiiFreeCallFigures;
 
 /** How batches routed to the PII redaction model ended, and their sizes, summed per day. */
 export abstract class PiiRedactionOutcomeRepository {
@@ -20,6 +27,13 @@ export abstract class PiiRedactionOutcomeRepository {
     until: number;
   }): Promise<PiiRedactionOutcomeCount[]>;
 
-  /** Every usage row of the same UTC days. */
+  /** Every usage row of the same UTC days that counts a batch. */
   abstract findUsage(range: { since: number; until: number }): Promise<PiiRedactionUsageCount[]>;
+
+  /** One organization's use of the model on each of the same UTC days that had any. */
+  abstract findModelDays(input: {
+    organizationId: string;
+    since: number;
+    until: number;
+  }): Promise<PiiModelDay[]>;
 }

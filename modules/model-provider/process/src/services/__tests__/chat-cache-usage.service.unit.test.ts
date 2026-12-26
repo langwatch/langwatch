@@ -10,9 +10,10 @@ const USAGE = {
   completion_tokens: 20,
   total_tokens: 6_414,
   prompt_tokens_details: {
-    cached_tokens: 6_262,
+    cached_tokens: 262,
     cached_read_tokens: 262,
     cached_write_tokens: 6_000,
+    cache_write_tokens: 6_000,
   },
 };
 const PROMPT = [{ role: "user" as const, content: [{ type: "text" as const, text: "hi" }] }];

@@ -114,6 +114,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
         await this.refill([{ state: persisted, context }]);
         return persisted;
       },
+      evict: (contexts) => this.evict(contexts),
       ...(storeBatch
         ? {
             storeBatch: async (entries) => {
@@ -203,7 +204,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
         {
           aggregateId,
           tenantId: String(context.tenantId),
-          error: String(error),
+          error,
         },
         "Fold cache read failed — falling through to the durable store",
       );
@@ -232,7 +233,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
         {
           aggregateId,
           tenantId: String(context.tenantId),
-          error: String(error),
+          error,
         },
         "Fold cache entry was unreadable — falling through to the durable store, dedup unavailable for this read",
       );
@@ -321,14 +322,14 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     } catch (error) {
       incrementEsFoldCacheRedisError(this.keyPrefix, "set");
       logger.warn(
-        { aggregateId, error: String(error) },
+        { aggregateId, error },
         "Fold cache write failed after the durable write — reads fall through to the durable store",
       );
     }
   }
 
-  /** Drops each aggregate's entry before a replay writes it; one it cannot drop fails the write. */
-  private async evict(contexts: readonly ProjectionStoreContext[]): Promise<void> {
+  /** Drops each aggregate's entry, and throws when one could not be dropped. */
+  async evict(contexts: readonly ProjectionStoreContext[]): Promise<void> {
     const keys = contexts.map((context) =>
       this.redisKey(context.key ?? context.aggregateId, context),
     );
@@ -337,7 +338,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     if (failure === undefined) return;
     incrementEsFoldCacheRedisError(this.keyPrefix, "del");
     throw new Error(
-      `Fold cache entries could not be dropped before a replay write (${keys.length}): ${String(failure.reason)}`,
+      `Fold cache entries could not be dropped (${keys.length}): ${String(failure.reason)}`,
     );
   }
 

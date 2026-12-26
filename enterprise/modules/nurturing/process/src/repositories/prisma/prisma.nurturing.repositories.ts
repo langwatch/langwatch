@@ -45,7 +45,10 @@ export class PostgresNurturingRepositories {
 
   static create({
     prisma,
-  }: Readonly<{ prisma: PrismaClient }>): Omit<NurturingRepositories, "claims"> {
+  }: Readonly<{ prisma: PrismaClient }>): Omit<
+    NurturingRepositories,
+    "claims" | "emailVerifiedSync"
+  > {
     return {
       ...ownedRepositories.create({ prisma }),
       projects: PrismaNurturingProjectDirectoryRepository.create({ prisma }),

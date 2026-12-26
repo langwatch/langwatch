@@ -111,6 +111,26 @@ describe("ModelProviderLangevalsExecutionService", () => {
     });
   });
 
+  describe("given a Mistral model with no base URL whose EU host is bound", () => {
+    /** @scenario "A langevals call to a bound Mistral EU host goes through nlpgo" */
+    it("sends the call to nlpgo's proxy with the EU endpoint in the signed parameters", async () => {
+      const { service } = serviceFor({
+        parameters: { model: "mistral/mistral-5-nano", api_key: "customer-key" },
+        bindings: [{ hostname: "api.eu.mistral.ai", addresses: ["10.20.1.40"], port: 443 }],
+      });
+
+      const call = await service.prepare({
+        model: "mistral/mistral-5-nano",
+        projectId: "acme-prod",
+      });
+
+      expect(call.parameters.api_base).toBe(PROXY);
+      expect(JSON.parse(call.parameters.extra_headers!)).toMatchObject({
+        "x-litellm-api_base": "https://api.eu.mistral.ai/v1",
+      });
+    });
+  });
+
   describe("given a model whose base URL host is not bound", () => {
     /** @scenario "A langevals model call to an unbound host keeps its route" */
     it.each([

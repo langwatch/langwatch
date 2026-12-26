@@ -70,6 +70,11 @@ vi.mock("../../personal-otlp-endpoint-panel.tsx", () => ({
     <div data-testid="otlp-panel" data-project-id={projectId} />
   ),
 }));
+vi.mock("../../personal-project-looks-card.tsx", () => ({
+  PersonalProjectLooksCard: ({ projectId }: { projectId: string }) => (
+    <div data-testid="looks-card" data-project-id={projectId} />
+  ),
+}));
 vi.mock("../../budget-overview/index.ts", () => ({
   BudgetOverviewList: () => <div data-testid="budget-list" />,
 }));
@@ -470,6 +475,7 @@ describe("PersonalConfigureScreen", () => {
 
       expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
       expect(screen.queryByTestId("otlp-panel")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("looks-card")).not.toBeInTheDocument();
     });
   });
 
@@ -480,6 +486,13 @@ describe("PersonalConfigureScreen", () => {
 
       expect(screen.getByTestId("otlp-panel")).toHaveAttribute("data-project-id", "proj_me");
       expect(screen.getByTestId("home-page-picker")).toBeInTheDocument();
+    });
+
+    /** @scenario "PP60f The card on the owner's own page" */
+    it("shows who looked in that project", () => {
+      renderScreen();
+
+      expect(screen.getByTestId("looks-card")).toHaveAttribute("data-project-id", "proj_me");
     });
   });
 

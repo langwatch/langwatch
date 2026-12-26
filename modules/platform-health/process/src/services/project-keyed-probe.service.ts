@@ -20,13 +20,17 @@ import type { SubsystemProbeOutcome, SubsystemProbeService } from "./subsystem-p
 /**
  * Who a probe's key acts as: its project, and the key and its owner when it is an API key.
  * `legacyKeyOutsideScope` marks a legacy project key without full access: logged on any probe
- * but the collector, and refused there once its project is enforced.
+ * but the collector, and refused there once its project is enforced, or is a personal one.
  */
 type ProbeCaller = Readonly<{
   projectId: string;
   userId: string | null;
   apiKeyId: string | null;
-  legacyKeyOutsideScope: Readonly<{ organizationId: string; enforced: boolean }> | null;
+  legacyKeyOutsideScope: Readonly<{
+    organizationId: string;
+    enforced: boolean;
+    personalProject: boolean;
+  }> | null;
 }>;
 
 /** Where legacy key lines go; a test passes its own logger rather than patching the shared one. */
@@ -116,7 +120,8 @@ export class ProjectKeyedProbeService {
     if (outside && request.check !== "collector") {
       this.#recordOutsideScope({ caller, check: request.check });
       if (outside.enforced) {
-        const refusal = new LegacyProjectKeyIngestionOnlyError();
+        const { personalProject } = outside;
+        const refusal = new LegacyProjectKeyIngestionOnlyError({ personalProject });
         return json(refusal.httpStatus, { code: refusal.code, message: refusal.message });
       }
     }

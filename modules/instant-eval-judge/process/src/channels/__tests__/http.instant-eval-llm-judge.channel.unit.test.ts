@@ -4,6 +4,9 @@
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
 import type {
   InstantEvalBooleanQuestion,
   InstantEvalCategoryQuestion,
@@ -124,6 +127,28 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
     expect(developer?.content.startsWith("Is the user upset?\n\n")).toBe(true);
   });
 
+  /** @scenario "An unsure LLM primary escalates on how sure it says it is" */
+  it("asks how sure the model is in the same call and reads the number beside the answer", async () => {
+    const sent: string[] = [];
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/responses", method: "POST" })
+      .reply(200, (options) => {
+        sent.push(sentText(options.body));
+        const said = { reasoning: "r", result: true, probability: 85 };
+        return {
+          output: [{ type: "function_call", name: "evaluation", arguments: JSON.stringify(said) }],
+          usage: { input_tokens: 500, output_tokens: 50 },
+        };
+      });
+
+    const answer = await llm().judge({ ...request("openai_responses"), asksSureness: true });
+
+    expect(answer).toMatchObject({ outcome: "answered", verdict: true, statedPercent: 85 });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('"required":["reasoning","result","probability"]');
+  });
+
   /** @scenario "The LLM legs send one forced yes-or-no tool call and read it back" */
   it.each([
     [401, "classifier_key_invalid"],
@@ -194,7 +219,31 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
       inputTokens: 0,
       outputTokens: 0,
       isUsageUnread: true,
+      isTimedOut: true,
     });
+  });
+
+  /** @scenario "A model that runs out of its time says so, and a slow refusal does not" */
+  it("says it timed out when the headers came and the body did not", async () => {
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.write('{"output": [');
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const channel = HttpInstantEvalLlmJudgeChannel.create({
+        keys: { openai_responses: "lw-openai" },
+        openAiOrigin: `http://127.0.0.1:${port}`,
+      });
+
+      const answer = await channel.judge({ ...request("openai_responses"), timeoutMs: 200 });
+
+      expect(answer).toMatchObject({ outcome: "skipped", isUsageUnread: true, isTimedOut: true });
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 
   /** @scenario "An LLM call that went out with no usage back keeps its hold on the ceiling" */
@@ -207,6 +256,21 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
     const answer = await llm().judge(request("openai_responses"));
 
     expect(answer).not.toHaveProperty("isUsageUnread");
+    expect(answer).not.toHaveProperty("isTimedOut");
+  });
+
+  /** @scenario "A model that runs out of its time says so, and a slow refusal does not" */
+  it("keeps a slow 503 an ordinary failure", async () => {
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/responses", method: "POST" })
+      .reply(503, {})
+      .delay(100);
+
+    const answer = await llm().judge({ ...request("openai_responses"), timeoutMs: 5_000 });
+
+    expect(answer).toMatchObject({ reason: "classifier_provider_unavailable" });
+    expect(answer).not.toHaveProperty("isTimedOut");
   });
 });
 
@@ -543,6 +607,32 @@ describe("HttpInstantEvalHostedDecisionsChannel", () => {
     });
 
     expect(judgement).toMatchObject({ inputTokens: 1000, outputTokens: 12 });
+  });
+
+  /** @scenario "A model that runs out of its time says so, and a slow refusal does not" */
+  it("ends with the leg's own timeout when it cuts the body off, not with an empty answer", async () => {
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.write('{"answers": ');
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const channel = HttpInstantEvalHostedDecisionsChannel.create({
+        apiKey: "lw-openai",
+        openAiOrigin: `http://127.0.0.1:${port}`,
+      });
+
+      const answer = channel.classify(
+        { text: "hello", questions: [QUESTION], model: "decision-model-a" },
+        AbortSignal.timeout(200),
+      );
+
+      await expect(answer).rejects.toMatchObject({ name: "TimeoutError" });
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 
   /** @scenario "Decisions and LLM legs draw on the rate limiter too" */

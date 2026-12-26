@@ -106,15 +106,14 @@ export class RedisReadinessService {
         timeoutMessage: `PING timeout after ${timeoutMs}ms`,
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
       this.logger?.error(
         { error, target: safeTarget },
-        `redis unreachable at boot — ${message}\n` +
+        `redis unreachable at boot\n` +
           `  REDIS_URL / REDIS_CLUSTER_ENDPOINTS points at: ${safeTarget}\n` +
           `  Running the app on the host against a containerised Redis? The host port (6379) must be published.\n` +
           `  Otherwise bring the stack up with 'make haven up' or 'make quickstart'.`,
       );
-      throw error instanceof Error ? error : new Error(message);
+      throw error instanceof Error ? error : new Error(String(error));
     }
     await this.refuseUnsupportedVersion({ connection, timeoutMs, target: safeTarget });
     this.logger?.info({ target: safeTarget }, "redis ready");

@@ -46,7 +46,7 @@ export class SsoSignInProviderFactsService {
       });
     } catch (error) {
       this.logger.warn(
-        { provider, error: error instanceof Error ? error.message : String(error) },
+        { provider, error },
         "The sign-in provider fact could not be recorded; the gate status keeps its last answer",
       );
     }

@@ -7,6 +7,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
+import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi, type EvaluationRunData } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
@@ -33,6 +34,7 @@ import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { createApp } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import type { ProjectApi } from "@langwatch/project-contract";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { spanReceivedEventSchema, type TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
@@ -130,6 +132,7 @@ function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
     "feature-flag": createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
     evaluator: createApiFixture<EvaluatorApi>(),
     monitor: createApiFixture<MonitorApi>({ getEnabledOnMessageMonitors: async () => [] }),
+    "stored-object": createApiFixture<StoredObjectApi>(),
     dataset: createApiFixture<DatasetApi>(),
     "instant-eval-judge": createApiFixture<InstantEvalJudgeApi>(),
     analytics: createApiFixture<AnalyticsApi>({
@@ -143,6 +146,7 @@ function peers({ erasedTraces }: { erasedTraces: ErasedTraces }) {
     organization: createApiFixture<OrganizationApi>(),
     notification: createApiFixture<NotificationService>(),
     "data-privacy": createApiFixture<DataPrivacyApi>(),
+    entitlement: createApiFixture<EntitlementApi>(),
     "data-retention": createApiFixture<DataRetentionApi>({
       getPlatformDefaultRetentionDays: () => 30,
       getResolvedForProject: async () => ({ traces: 30, scenarios: 30, experiments: 30 }),

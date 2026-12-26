@@ -1,25 +1,32 @@
 import { Box, chakra, VStack } from "@langwatch/design-system/primitives";
 import type { InsightFolder } from "@langwatch/insight-contract";
-import { Archive, Clock3, Inbox, type LucideIcon } from "lucide-react";
+import { Archive, CalendarClock, Clock3, Inbox, type LucideIcon } from "lucide-react";
 
 const FOLDERS: readonly { id: InsightFolder; label: string; icon: LucideIcon }[] = [
   { id: "inbox", label: "Inbox", icon: Inbox },
+  { id: "postponed", label: "Postponed", icon: CalendarClock },
   { id: "stale", label: "Stale", icon: Clock3 },
   { id: "archived", label: "Archived", icon: Archive },
 ];
 
 export type FolderCount = { count: number; hot: boolean };
 
-/** Inbox, Stale, Archived: each with its count, an accent pill while something is unread. */
+/**
+ * Inbox, Postponed, Stale, Archived: each with its count, an accent pill while something is
+ * unread. Postponed shows only where a card can be postponed.
+ */
 export function FolderRail({
   active,
   counts,
+  showPostponed,
   onSelect,
 }: {
   active: InsightFolder;
   counts: Record<InsightFolder, FolderCount>;
+  showPostponed: boolean;
   onSelect: (folder: InsightFolder) => void;
 }) {
+  const folders = FOLDERS.filter(({ id }) => showPostponed || id !== "postponed");
   return (
     <VStack
       as="nav"
@@ -29,7 +36,7 @@ export function FolderRail({
       width="168px"
       flexShrink={0}
     >
-      {FOLDERS.map(({ id, label, icon: Icon }) => {
+      {folders.map(({ id, label, icon: Icon }) => {
         const { count, hot } = counts[id];
         const isActive = id === active;
         return (

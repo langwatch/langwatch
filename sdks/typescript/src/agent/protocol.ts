@@ -99,12 +99,16 @@ export type ResultFrame =
       output?: unknown;
       session?: unknown;
       state?: ScenarioState;
+      /** What a setup or teardown hook said it changed (ADR-237). */
+      changes?: string[];
     }
   | {
       type: "result";
       protocol: typeof PROTOCOL_VERSION;
       callId: string;
       error: CallError;
+      /** A failed hook's state, when it has one teardown still needs. */
+      state?: ScenarioState;
     };
 
 export interface DeregisterFrame {

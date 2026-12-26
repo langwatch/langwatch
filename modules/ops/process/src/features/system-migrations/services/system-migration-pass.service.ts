@@ -104,6 +104,8 @@ export class SystemMigrationPassService {
   readonly #cohorts: SystemMigrationPassCohortService;
   /** Declared tenant steps this process's last pass left pending; each wakes another pass. */
   #pendingDeclaredSteps: readonly string[] = [];
+  /** Declared steps this process's last pass skipped, since an older image could still write. */
+  #skippedForOldWriters: readonly string[] = [];
   /** The waiting-job count a paced migration holds its next page behind (Alex, 2026-10-12). */
   readonly #queuedJobs = (): Promise<number> => this.options.repositories.queues.countWaitingJobs();
   /** A paced pass counts its own jobs where the worker runs listed work, else the whole queue's. */
@@ -166,7 +168,8 @@ export class SystemMigrationPassService {
     const settling = await declared.settle.settle({ buckets: driven });
     // A step skipped for an older image has no tenant row to wake the hourly pass.
     const waiting = declared.steps().filter((step) => !runnable.includes(step));
-    this.#pendingDeclaredSteps = [...settling, ...waiting.map(({ id }) => id)];
+    this.#skippedForOldWriters = waiting.map(({ id }) => id);
+    this.#pendingDeclaredSteps = [...settling, ...this.#skippedForOldWriters];
     return merged;
   }
 
@@ -251,6 +254,15 @@ export class SystemMigrationPassService {
       },
       cohort: await this.#cohorts.declared({ axis: "organization", isSaaS, migrations }),
     }).runPass({ signal });
+  }
+
+  /** Whether a step the last pass skipped for an older image can run now; asks only the roster. */
+  async hasSkippedStepReady(): Promise<boolean> {
+    const { oldWritersGoneFor } = this.options.declared;
+    for (const stepId of this.#skippedForOldWriters) {
+      if (await oldWritersGoneFor?.({ stepId })) return true;
+    }
+    return false;
   }
 
   /**
@@ -372,6 +384,7 @@ export class SystemMigrationPassService {
       requestPass: (request) => passRequests.request(request),
       ...(rollbackFacts ? { recordRolledBack: (fact) => rollbackFacts.record(fact) } : {}),
       hasTenantAwaitingRedrive: () => passes.hasTenantAwaitingRedrive(),
+      hasSkippedStepReady: () => passes.hasSkippedStepReady(),
     });
   }
 }

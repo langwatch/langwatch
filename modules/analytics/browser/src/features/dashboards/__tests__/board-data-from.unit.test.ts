@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   boardReadSource,
+  copiedDataFrom,
   dataFromGroups,
   dataFromLabel,
   dataFromReading,
@@ -199,6 +200,18 @@ describe("dataFromReading", () => {
       reads,
     );
   });
+
+  /** @scenario "A board already on a combined project says so in place of its charts" */
+  it("reads nothing of a combined project, and names it", () => {
+    expect(
+      dataFromReading({
+        dataFrom: { kind: "project", projectId: "combined" },
+        aggregateName: "All shops",
+        userId: ME,
+        personalProjectId: null,
+      }),
+    ).toEqual({ kind: "aggregate", name: "All shops" });
+  });
 });
 
 describe("dataFromReading of All your data", () => {
@@ -353,6 +366,27 @@ describe("boardReadSource", () => {
 
     expect(boardReadSource({ dataFrom: picked, readsOrganization: true })).toBe(picked);
     expect(boardReadSource({ dataFrom: void 0, readsOrganization: false })).toBeUndefined();
+  });
+});
+
+describe("copiedDataFrom", () => {
+  /** @scenario "A copy of a board keeps its Data from" */
+  it("switches another member's coding agents to the copier's own", () => {
+    const theirs = { kind: "coding-agents", userId: COLLEAGUE } as const;
+
+    expect(copiedDataFrom({ dataFrom: theirs, userId: ME })).toEqual({
+      dataFrom: { kind: "coding-agents", userId: ME },
+      isSwitched: true,
+    });
+  });
+
+  /** @scenario "A copy of a board keeps its Data from" */
+  it.each([
+    ["my own coding agents", { kind: "coding-agents", userId: ME } as const],
+    ["a project", { kind: "project", projectId: "ops" } as const],
+    ["none picked", void 0],
+  ])("keeps %s as it is", (_source, dataFrom) => {
+    expect(copiedDataFrom({ dataFrom, userId: ME })).toEqual({ dataFrom, isSwitched: false });
   });
 });
 

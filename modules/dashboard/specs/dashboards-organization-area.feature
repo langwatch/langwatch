@@ -272,7 +272,7 @@ Feature: Organization-wide Dashboards area
     Then Enter saves the name in place in its own project and says "Dashboard renamed", and Escape saves nothing
     And a board of a project where I may not edit offers no Rename
     When I duplicate a board
-    Then the copy, "<name> copy", is stored in my store project at the board's scope and opens
+    Then the copy, "<name> copy", is stored in my store project and opens
     # Evidence: the quoted delete, update and create answers, and screenshots of the toasts
 
   # Request from the dashboards team, 2026-11-26: "a better design and search / filtering setup
@@ -344,9 +344,17 @@ Feature: Organization-wide Dashboards area
 
   @integration
   Scenario: A copy from the library keeps the board's product and scope
-    When I duplicate an Organization board homed in Gateway
+    When I duplicate an Organization board homed in Gateway, owned by my store project
     Then the copy is homed in Gateway, at Organization, stored in my store project, and it opens at "/dashboards/<copy id>"
+    And its product and scope are the board's own now, also when it moved after the library listed it
     # Evidence: the quoted boards.createAtScope input and the address after the copy
+
+  @integration
+  Scenario: A copy from the library stored in another project is Only me
+    Given a Project or Organization board owned by "Shop", and another store project
+    When I duplicate it from the library
+    Then the copy is Only me, stored in my store project
+    # Evidence: the quoted boards.createAtScope input
 
   # Next PR: the copy stored in the board's own project, a Project copy opening at its project
   # address, Duplicate disabled without create rights, and the dashboard_last_in_product refusal.
@@ -355,7 +363,7 @@ Feature: Organization-wide Dashboards area
     When I duplicate my Organization board homed in Gateway, owned by "Shop" where I may create
     Then a toast says "Duplicated as "<name> copy"", and the copy is homed in Gateway, Organization, mine, stored in "Shop", and it opens
     When I duplicate an Organization board of "Ops" where I may not create
-    Then the copy is Organization, stored in my store project
+    Then the copy is Only me, stored in my store project
     When I duplicate an LLM Ops Project board of "Shop" where I may create
     Then the copy is Project, stored in "Shop", and it opens at "/shop/dashboards/<copy id>"
     And on a Project board of a project where I may not create, Duplicate is disabled, saying "You can't make dashboards in <project>."
@@ -397,6 +405,7 @@ Feature: Organization-wide Dashboards area
     # Evidence: the run's params with the flag on and off, and a screenshot of each header
 
   # Next PR: "All projects" at the organization level (ADR-002, decision 9; D1).
+  # Other members' personal projects follow ADR-272, with QP09d and QP09g (specs/lwql/query-params.feature).
   @unit @integration @q1-all-projects @unimplemented
   Scenario: "All projects" leaves out what I may not read
     Given "Acme" also has an archived project "Old", a project "Secret" I cannot read,
@@ -404,9 +413,10 @@ Feature: Organization-wide Dashboards area
     When an org-level board's widget that stores no projects runs
     Then {dashboard_context_projects:Array(String)} is bound to exactly "Lab", "Ops" and "Shop"
     And no row comes from "Old", "Secret" or the governance project
-    And my own personal project is included, and no other member's personal project is, even when an organization admin runs it
-    And the board's project chip does not offer another member's personal project to the organization admin
+    And my own personal project is included, and no other member's personal project is
+    And while overseer access is off for "Acme" the same holds for an organization admin, and the board's project chip offers them no other member's personal project
     And a LangWatchQL REST run with projects "all" by the same admin binds the same list
+    And with overseer access on that admin's run and chip include them, and each look is recorded (ADR-272)
     # Evidence: the run's params and a row count per project, for a member and for an organization admin
     # "Lab" is in: "all" is a data read under analytics:view; release_dashboards gates the area.
 
@@ -1055,13 +1065,14 @@ Feature: Organization-wide Dashboards area
     # Evidence: screenshots and the flag evaluation's target in the network panel
 
   # Next PR: home products (ADR-002, decision 8).
+  # Other members' personal projects follow ADR-272, with QP09d and QP09g (specs/lwql/query-params.feature).
   @integration @unimplemented
   Scenario: The public dashboards API is unchanged
     Given a Gateway-homed Organization board of "Shop" and my personal board
     Then "/api/v1/dashboards" (`board.rest.ts`) lists and reads the Gateway board for a "Shop" key exactly as before this change, before and after a move
     And "langwatch dashboards" (`sdks/typescript/src/cli/commands/dashboards/`) and the MCP dashboard tools answer as before
     And the personal board is in no API, CLI or MCP answer
-    And the one change is that "all" leaves out other members' personal projects, as in ""All projects" leaves out what I may not read"
+    And the one change is that "all" leaves out other members' personal projects, for an organization admin too while overseer access is off for "Acme", as in ""All projects" leaves out what I may not read"
     # Evidence: the quoted REST answers before and after a move, and the CLI output
 
   # ---- No project switcher on a board (owner, 2026-11-23; D1, D2) ----

@@ -8,6 +8,9 @@ export type MonitorRevisionKey = Readonly<{
   monitorRevision: number;
 }>;
 
+/** One of a window's error messages, with the cause it was counted with, when it had one. */
+export type MonitorTopError = Readonly<{ message: string; cause: string | null }>;
+
 /**
  * The rolling counts of an on-message monitor's settled runs, shared by every worker.
  * Spec: modules/evaluation/specs/monitor-error-rate.feature
@@ -19,6 +22,8 @@ export interface MonitorErrorRateRepository {
       outcome: "processed" | "error";
       /** The normalized message, counted only for an error. */
       errorMessage?: string;
+      /** The cause the run stored for that message. */
+      errorCause?: string | undefined;
       /** The error is one the project must fix; counted beside the errors. */
       isSetupError?: boolean;
       now: number;
@@ -27,7 +32,7 @@ export interface MonitorErrorRateRepository {
   /** The window's settled runs at `now`, counting nothing. */
   countRuns(input: MonitorRevisionKey & { now: number }): Promise<number>;
   /** The window's error messages at `now`, the most counted first; empty when none errored. */
-  findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<string[]>;
+  findTopErrors(input: MonitorRevisionKey & { now: number }): Promise<MonitorTopError[]>;
   /** Claims the single report of this revision: true for the first caller only. */
   claimReport(input: MonitorRevisionKey): Promise<boolean>;
   /** Gives the claim back when the report could not be recorded. */

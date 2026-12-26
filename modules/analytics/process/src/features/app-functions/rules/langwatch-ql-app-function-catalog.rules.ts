@@ -34,7 +34,7 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     reads: "thread-traces",
     returns: "Nullable(String)",
     encoding: "text",
-    gates: ["input", "output"],
+    gates: ["input", "output", "tools"],
     example: () =>
       lwqlThreadExample({
         call: "conversation(ConversationId)",
@@ -65,7 +65,7 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     reads: "thread-traces",
     returns: "Nullable(String)",
     encoding: "text",
-    gates: ["input", "output"],
+    gates: ["input", "output", "tools"],
     example: () =>
       lwqlThreadExample({
         call: `conversation_bounded(ConversationId, ${LWQL_DEFAULT_BUDGET_TOKENS}, '')`,
@@ -89,7 +89,7 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     reads: "thread-traces",
     returns: "Nullable(String)",
     encoding: "text",
-    gates: ["input", "output"],
+    gates: ["input", "output", "tools"],
     example: () =>
       lwqlThreadExample({
         call: `llm_readable_thread(ConversationId, ${LWQL_DEFAULT_BUDGET_TOKENS})`,
@@ -144,7 +144,7 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     keyKind: "trace",
     returns: "Nullable(String)",
     encoding: "text",
-    gates: ["input", "output"],
+    gates: ["input", "output", "tools"],
     example: () =>
       lwqlTraceExample({
         call: `llm_readable_trace(TraceId, ${LWQL_DEFAULT_BUDGET_TOKENS})`,
@@ -159,7 +159,7 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     keyKind: "trace",
     returns: "Nullable(String)",
     encoding: "json",
-    gates: ["input", "output"],
+    gates: ["input", "output", "tools"],
     example: () => lwqlTraceExample({ call: "llm_messages(TraceId)", alias: "messages" }),
   },
   {
@@ -170,7 +170,7 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     keyKind: "trace",
     returns: "Nullable(String)",
     encoding: "json",
-    gates: ["input"],
+    gates: ["input", "tools"],
     example: () =>
       lwqlTraceExample({
         call: "llm_input_messages(TraceId)",
@@ -185,7 +185,7 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     keyKind: "trace",
     returns: "Nullable(String)",
     encoding: "json",
-    gates: ["input", "output"],
+    gates: ["input", "output", "tools"],
     example: () =>
       lwqlTraceExample({
         call: "llm_output_messages(TraceId)",
@@ -208,7 +208,7 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     keyKind: "span",
     returns: "Nullable(String)",
     encoding: "json",
-    gates: ["input", "output"],
+    gates: ["input", "output", "tools"],
     example: () =>
       `SELECT TraceId, SpanId, llm_messages_span(TraceId, SpanId) AS messages\n` +
       `FROM spans\n` +
@@ -256,7 +256,7 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     keyKind: "trace",
     returns: "Nullable(UInt32)",
     encoding: "text",
-    gates: ["input"],
+    gates: ["input", "tools"],
     example: () => lwqlTraceExample({ call: "max_tool_repeats(TraceId)", alias: "repeats" }),
   },
   {
@@ -278,7 +278,7 @@ const EXTRACTION_FUNCTIONS: readonly Omit<LangWatchQLAppFunctionDefinition, "kin
     keyKind: "trace",
     returns: "Nullable(String)",
     encoding: "json",
-    gates: ["input", "output"],
+    gates: ["input", "output", "tools"],
     example: () => lwqlTraceExample({ call: "trace_json(TraceId)", alias: "trace" }),
   },
 ];

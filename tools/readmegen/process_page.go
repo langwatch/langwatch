@@ -204,7 +204,11 @@ func gateText(gate Gate) string {
 	}
 	switch gate.Kind {
 	case "permission":
-		return "Permission " + code(gate.Detail) + "."
+		out := "Permission " + code(gate.Detail)
+		for _, also := range gate.WhenPresent {
+			out += ", and " + code(also.Permission) + " when " + code(also.Field) + " is sent"
+		}
+		return out + "."
 	case "platform permission":
 		return "Platform permission " + code(gate.Detail) + "."
 	case "none":

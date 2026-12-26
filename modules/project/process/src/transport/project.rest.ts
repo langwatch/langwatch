@@ -59,7 +59,10 @@ const PROJECT_NOT_FOUND: Readonly<{ status: 404; description: string }> = {
 export interface ProjectManagementApi
   extends
     Pick<ProjectApi, "findWithTeam">,
-    Pick<DataPrivacyApi, "getPiiRedactionLevel" | "setPiiRedactionLevel">,
+    Pick<
+      DataPrivacyApi,
+      "getPiiRedactionLevel" | "setPiiRedactionLevel" | "assertPiiRedactionLevelSettable"
+    >,
     Pick<OrganizationApi, "isMember" | "getMember"> {
   /**
    * Writes exactly the fields the request carried, scoped to the organization
@@ -328,7 +331,10 @@ async function assertAggregateWritable({
   }
 }
 
-/** The update, then the PII level if one was sent, answering the level read back. */
+/**
+ * The update, then the PII level if one was sent, answering the level read back. A level data
+ * privacy would refuse for a project of this organization refuses the request before the update.
+ */
 async function updateProject({
   app,
   input,
@@ -347,8 +353,15 @@ async function updateProject({
   organizationId: string;
   by: PrincipalRef;
 }) {
+  const { id: projectId, piiRedactionLevel: level } = input;
+  if (level !== undefined) {
+    const current = await app.findWithTeam(projectId);
+    if (current?.team.organizationId === organizationId) {
+      await app.assertPiiRedactionLevelSettable({ projectId, level });
+    }
+  }
   const project = await app.updateInOrganization({
-    projectId: input.id,
+    projectId,
     organizationId,
     by,
     data: {
@@ -358,9 +371,7 @@ async function updateProject({
       ...(input.teamId !== undefined && { teamId: input.teamId }),
     },
   });
-  if (input.piiRedactionLevel !== undefined) {
-    await app.setPiiRedactionLevel({ projectId: project.id, level: input.piiRedactionLevel });
-  }
+  if (level !== undefined) await app.setPiiRedactionLevel({ projectId: project.id, level });
 
   return {
     ...projectResponse(project),

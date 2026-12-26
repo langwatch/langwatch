@@ -243,6 +243,24 @@ describe("a completion in the caller's JSON schema", () => {
     expect(searchCalls[0]?.text ?? "").toBe(isInstantRouted ? completion().transcript : "");
   });
 
+  /** @scenario "A fitted Instant call honours the project's routed Instant flag" */
+  it("asks about every call when the every-call flag is on, whatever the routed flag says", async () => {
+    const { service, judge, searchCalls } = harness({ isSearchRoutable: true });
+    const judged = vi.spyOn(judge, "judge");
+
+    await service.complete(
+      completion({
+        job: "instant",
+        spendModel: "langwatch/instant-preview",
+        isInstantRouted: false,
+        isEveryCallRouted: true,
+      }),
+    );
+
+    expect(searchCalls[0]).toMatchObject({ coverage: "every_call" });
+    expect(judged.mock.calls[0]?.[0].route).toEqual({ job: "search" });
+  });
+
   /** @scenario "A schema that does not fit is written by one LLM call with the schema as its forced tool" */
   it.each([
     ["a one-type-list root", { ...REASONING, type: ["object"] }],

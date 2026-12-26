@@ -5,7 +5,8 @@ Feature: Platform ops functions
   how old traces were when evaluation alerts fired, whether the TriggerSent prune keeps up, how
   often Strict PII redaction fell back to Presidio, and how public bug reports were screened. The org function org.retention reads one
   approved organization.
-  Outputs carry ids, counts, states, codes and times only. ADR-202, amendment 2026-11-25.
+  Outputs carry ids, counts, states, codes and times only, and upgrade.steps a failure's wording
+  from a closed list of words. ADR-202, amendments 2026-11-25 and 2026-12-23.
 
   Background:
     Given cloud ops is on and the system flag "ops_agent_access_enabled" is on
@@ -89,6 +90,92 @@ Feature: Platform ops functions
     Then failedTenants is 30 and at most 20 tenant ids are listed
 
   @integration
+  Scenario: upgrade.steps answers every upgrade step as the Upgrades page lists it
+    Given a redeemed "ops:read" session naming "upgrade.steps"
+    And the ledger holds a failed step, a waiting step and a done step
+    When the agent calls "upgrade.steps"
+    Then each step carries its kind, mode, state, attempt, times and the numbers of its checkpoint
+    And no description, log line, row key or cursor
+
+  @integration
+  Scenario: upgrade.steps explains a failure recorded as other
+    Given a step whose failure has the error code "other"
+    And its text is the database's own, quoting a statement and a customer's row
+    When the agent calls "upgrade.steps" for the failed steps
+    Then the error carries the database code and the wording that names the cause
+    And the statement and the row's contents read as an ellipsis
+
+  @integration
+  Scenario: upgrade.steps narrows to one step and one state
+    Given a redeemed "ops:read" session naming "upgrade.steps"
+    When the agent calls "upgrade.steps" for one step id, or for one state
+    Then it answers only that step, or only the steps in that state
+
+  @integration
+  Scenario: upgrade.steps names the tenants a step held, parked or skipped
+    Given a tenant step that parked and held tenants, and a sweep whose checkpoint skipped some and kept rows of others
+    When the agent calls "upgrade.steps"
+    Then each named tenant carries its id, its organization, its state and its row counts
+    And a parked tenant carries its error, cleaned as a step's is
+
+  @integration
+  Scenario: upgrade.steps answers the schema targets a step failed on
+    Given a step whose failure has the error code "targets_failed"
+    When the agent calls "upgrade.steps" for it
+    Then each failed target carries its name and its own cleaned error
+
+  @integration
+  Scenario: upgrade.steps refuses a step nothing holds
+    Given a redeemed "ops:read" session naming "upgrade.steps"
+    When the agent calls "upgrade.steps" for a step neither the ledger nor the image holds
+    Then it is refused with "upgrade_not_found"
+
+  @integration
+  Scenario: upgrade.steps reads the real ledger through the installed door
+    Given a failed step in the upgrade ledger whose error has no code
+    And a redeemed "ops:read" session on a live api naming "upgrade.steps"
+    When the agent posts to "/api/staff-access/functions/upgrade.steps" for that step
+    Then it is answered 200 with the step's cleaned error and database code
+    And the call leaves one trail row
+
+  @unit
+  Scenario: upgrade.steps caps the tenants it names and says when a scan stopped
+    Given a step that parked more tenants than one call names, or than one call scans
+    When it is answered among all steps, then alone
+    Then it names 20 tenants, then 200, and says more exist
+    And the step's tenant cursor reads the rest
+    And past 10,000 rows it says the scan is incomplete
+
+  @unit
+  Scenario: upgrade.steps counts a tenant once and loses no step while the upgrade runs
+    Given a tenant that moves from parked to held between two reads of one call
+    And a step the ledger records after its steps were listed
+    And a step whose parked tenants lie past the 10,000 rows one call scans
+    When they are answered
+    Then the tenant is counted once, in its newest state
+    And both steps are answered, the scanned one with its scan marked incomplete
+
+  @unit
+  Scenario: upgrade.steps keeps no stored report while it pages
+    Given a step whose parked tenants take more than one page
+    When "upgrade.steps" is answered
+    Then each tenant's counts and error are taken from its report before the next page is read
+
+  @unit
+  Scenario: An upgrade error's own wording is kept and everything else withheld
+    Given the errors our upgrade steps raise, and database errors quoting rows and statements
+    When they are cleaned
+    Then our wording, tenant ids and counted units are kept
+    And names, addresses, long numbers and ids of another shape read as an ellipsis
+    And nothing is read from the first quoted value, statement or row on, but the known ending after a name
+
+  @unit
+  Scenario: An upgrade error names its database code
+    Given errors of ClickHouse, goose, Prisma and Postgres
+    When their codes are read
+    Then each code the text names is answered with its engine, and a text with none answers none
+
+  @integration
   Scenario: org.retention answers retention days and traces per month for each project
     Given a redeemed "org:metadata" session on ACME naming "org.retention"
     And "acme-support" keeps traces 30 days and stored traces in every month
@@ -127,6 +214,33 @@ Feature: Platform ops functions
     Given a redeemed "ops:read" session naming "evaluators.platform_usage"
     When the agent calls it with a range of 40 days
     Then it is refused 422 with "staff_function_bad_input"
+
+  @integration
+  Scenario: models.shutdown_usage counts what is saved on a model that shuts down
+    Given a redeemed "ops:read" session naming "models.shutdown_usage" on 10 March 2027
+    And evaluators, prompts, workflows and default model configs are saved on GPT-5, which shut down on 11 December 2026, and on GPT-5.4 nano, which shuts down on 1 April 2027
+    And other evaluators are saved on a model with no shutdown date
+    And an evaluator is pinned to a workflow version on GPT-5 that a later version replaced
+    And evaluators and workflows in an archived and a deleted project are saved on them
+    When the agent calls "models.shutdown_usage"
+    Then each of the two models is answered with its date and how much of each kind is saved on it
+    And with how many projects and organizations that is
+    And what is saved in the archived and the deleted project is not counted
+    And no name, project id or prompt text
+
+  @integration
+  Scenario: models.shutdown_usage answers only the days it is asked for
+    Given a redeemed "ops:read" session naming "models.shutdown_usage" on 10 March 2027
+    When the agent calls "models.shutdown_usage" for 0 days
+    Then only the models already shut down are answered
+
+  @integration
+  Scenario: Saved models are counted across every project from what still runs
+    Given evaluators, an evaluator with a labelled older version, a prompt with a tagged older version, workflows in the current and older formats, an evaluator pinned to an older workflow version and a default model config saved on a model
+    And an archived evaluator, a deleted prompt and an archived workflow on it, and an old untagged prompt version
+    When each module counts what is saved on that model
+    Then what still runs is counted once per project, and per organization for the default model configs
+    And the archived, deleted and replaced ones are not
 
   @integration
   Scenario: evaluators.projects_by_type answers each project that ran one evaluator type
@@ -218,9 +332,11 @@ Feature: Platform ops functions
   Scenario: pii.usage_by_org answers the PII model's use and spend per organization and day
     Given a redeemed "ops:read" session naming "pii.usage_by_org"
     And gateway's ledger holds ACME's billed PII model batches on two days and Globex's free ones
-    And data-privacy tallied ACME's Strict spans, its held span, a timeout to Presidio and an evaluator check
+    And data-privacy tallied ACME's Strict spans, its held span, a timeout to Presidio, an evaluator check, guardrail checks and refused API calls
     When the agent calls "pii.usage_by_org" over the last 7 days
-    Then each organization carries its slug and plan, never its name, its ledger figures with price and estimated cost, and its tallied figures per use
+    Then each organization carries its slug and plan, never its name, its ledger figures with price and estimated cost, and its tallied figures for trace masking, evaluators, guardrails and the API apart
+    And a refused call is counted under its reason
+    And a Strict batch stopped at the monthly cap is not counted as gone to Presidio
     And the organizations come most estimated cost first, one since deleted with null slug and plan
     And each organization and each day carry the same figures per UTC day, an organization's days as one page
     And both sources are read over the whole UTC days the range touches

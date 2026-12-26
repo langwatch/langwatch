@@ -42,7 +42,7 @@ export type LwqlStatementParse<Parsed> = {
   accepted: Parsed;
   /** Whether the parse prints back this whole statement, so an edit in words keeps all of it. */
   isEditableInWords: boolean;
-  /** Whether the parse is this statement's but holds less than it says. */
+  /** Whether `parsed` holds less than its statement says; while checking, the last accepted one. */
   isBeyondWords: boolean;
   check: StatementCheckLike;
   /** Whether describe has accepted this very statement. */
@@ -63,6 +63,27 @@ function useDebounced({ value, delayMs }: { value: string; delayMs: number }): s
   return debounced;
 }
 
+/**
+ * Describe reads the trimmed statement; an issue's place moves past the blank lines and spaces
+ * the editor still shows before it.
+ */
+function inShownText({
+  issue,
+  statement,
+}: {
+  issue: StatementIssueLike;
+  statement: string;
+}): StatementIssueLike {
+  if (!issue.at) return issue;
+  const lines = (/^\s*/.exec(statement)?.[0] ?? "").split("\n");
+  const indent = lines.at(-1)?.length ?? 0;
+  const { line, column } = issue.at;
+  return {
+    ...issue,
+    at: { line: line + lines.length - 1, column: line === 1 ? column + indent : column },
+  };
+}
+
 function deriveCheck<Parsed>({
   statement,
   answer,
@@ -76,9 +97,29 @@ function deriveCheck<Parsed>({
 }): StatementCheckLike {
   if (statement.trim().length === 0) return { status: "empty" };
   if (answer?.valid) return { status: "valid" };
-  if (answer) return { status: "invalid", issues: answer.issues };
+  if (answer) {
+    return {
+      status: "invalid",
+      issues: answer.issues.map((issue) => inShownText({ issue, statement })),
+    };
+  }
   if (hasFailed) return { status: "failed" };
   return isDrawn ? { status: "valid" } : { status: "checking" };
+}
+
+/** Asked on each render: the caller's printer can start to print a statement it kept. */
+function isPrintedNow<Parsed>({
+  statement,
+  drawn,
+  printsBack,
+}: {
+  statement: string;
+  drawn: Drawn<Parsed>;
+  printsBack: (args: { statement: string; parsed: Parsed }) => boolean;
+}): boolean {
+  if (drawn.statement !== statement) return false;
+  if (drawn.printsBack) return true;
+  return statement !== "" && printsBack({ statement, parsed: drawn.parsed });
 }
 
 export function useLwqlStatementParse<Parsed>({
@@ -118,17 +159,20 @@ export function useLwqlStatementParse<Parsed>({
       parsed: answer.parsed,
       printsBack: printsBack({ statement, parsed: answer.parsed }),
     };
-    if (accepted.statement !== statement) setAccepted(next);
+    setAccepted(next);
     if (drawn.statement !== statement) setDrawn(next);
   }
 
   const isDrawn = drawn.statement === statement;
+  const isPrintedBack = isPrintedNow({ statement, drawn, printsBack });
+  const isAcceptedBeyondWords = accepted.statement === statement && !accepted.printsBack;
+  if (isPrintedBack && isAcceptedBeyondWords) setAccepted({ ...accepted, printsBack: true });
   return {
     statement,
     parsed: isDrawn ? drawn.parsed : accepted.parsed,
     accepted: accepted.parsed,
-    isEditableInWords: isDrawn && drawn.printsBack,
-    isBeyondWords: isDrawn && !drawn.printsBack,
+    isEditableInWords: isPrintedBack,
+    isBeyondWords: isDrawn ? !isPrintedBack : accepted.statement !== "" && !accepted.printsBack,
     check: deriveCheck({
       statement,
       answer,

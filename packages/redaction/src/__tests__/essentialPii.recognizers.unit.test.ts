@@ -187,12 +187,12 @@ describe("redactEssentialPiiInText", () => {
     });
   });
 
-  describe("given an input larger than the scan budget", () => {
-    it("returns it untouched", () => {
-      const input = "test@example.com " + "x".repeat(250_001);
-      const { text, redactedCount } = redact(input);
-      expect(text).toBe(input);
-      expect(redactedCount).toBe(0);
+  describe("given an input too long for one slice", () => {
+    it("redacts it all the same", () => {
+      const rest = "x".repeat(250_001);
+      const { text, redactedCount } = redact(`test@example.com ${rest}`);
+      expect(text).toBe(`[EMAIL_ADDRESS] ${rest}`);
+      expect(redactedCount).toBe(1);
     });
   });
 

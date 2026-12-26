@@ -123,17 +123,18 @@ func observeDelegatedResponse(event gjson.Result) (Observation, bool) {
 }
 
 // ResponsesUsage maps a Responses API usage object the way the Responses
-// lane does: input_tokens includes the cached prefix, which is also reported
-// on its own.
+// lane does: input_tokens includes what was read from the prompt cache and
+// written to it, and both are also reported on their own.
 func ResponsesUsage(usage gjson.Result) domain.Usage {
 	in := int(max(usage.Get("input_tokens").Int(), 0))
 	out := int(max(usage.Get("output_tokens").Int(), 0))
 	return domain.Usage{
-		PromptTokens:     in,
-		CompletionTokens: out,
-		TotalTokens:      in + out,
-		CacheReadTokens:  int(max(usage.Get("input_tokens_details.cached_tokens").Int(), 0)),
-		ReasoningTokens:  int(max(usage.Get("output_tokens_details.reasoning_tokens").Int(), 0)),
+		PromptTokens:        in,
+		CompletionTokens:    out,
+		TotalTokens:         in + out,
+		CacheReadTokens:     int(max(usage.Get("input_tokens_details.cached_tokens").Int(), 0)),
+		CacheCreationTokens: int(max(usage.Get("input_tokens_details.cache_write_tokens").Int(), 0)),
+		ReasoningTokens:     int(max(usage.Get("output_tokens_details.reasoning_tokens").Int(), 0)),
 	}
 }
 

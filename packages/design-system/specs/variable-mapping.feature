@@ -8,3 +8,9 @@ Feature: Variable mapping section
     Given a variables section with an input "question" and a dataset source offering "question"
     When the user picks the dataset's "question" field for that input
     Then the section reports a source mapping for "question" with the path ["question"]
+
+  @integration
+  Scenario: A variable carries a short note beside its name
+    Given a variables section with inputs "question" and "answer" and a note on "question"
+    When it is shown
+    Then the row of "question" shows the note and the row of "answer" shows none

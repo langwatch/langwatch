@@ -176,6 +176,17 @@ describe("the live update channel", () => {
     expect(createCaller).not.toHaveBeenCalled();
   });
 
+  /** @scenario "An input that is not JSON is refused as a malformed request" */
+  it("refuses an input that is not JSON without resolving a caller", async () => {
+    const { lane, createCaller } = laneOver("subscription");
+
+    const request = sameSiteRequest(`traces/watch?input=${encodeURIComponent('{"projectId":')}`);
+    const refusal = await refusalOf(lane.answer(request, new Headers()));
+
+    expect(refusal).toMatchObject({ code: "malformed_request", httpStatus: 400 });
+    expect(createCaller).not.toHaveBeenCalled();
+  });
+
   /** @scenario "A cross-site request cannot open the subscription lane" */
   it("refuses a cross-site navigation before any context or session is resolved", async () => {
     const { lane, createCaller } = laneOver("subscription");

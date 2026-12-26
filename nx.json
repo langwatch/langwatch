@@ -130,7 +130,7 @@
           "^production",
           "{workspaceRoot}/feature-map.json",
           "{workspaceRoot}/skills/**/*",
-          "{workspaceRoot}/services/langevals/ts-integration/evaluators.generated.ts",
+          "{workspaceRoot}/modules/evaluator/contract/src/evaluators.catalogue.ts",
           "{workspaceRoot}/modules/evaluator/contract/src/evaluators.native.ts",
           "{workspaceRoot}/modules/model-provider/contract/src/catalog/model-catalog.json",
           "{workspaceRoot}/modules/scenario/contract/src/evaluator-attachments.ts",
@@ -363,14 +363,6 @@
       ],
       "outputs": ["{projectRoot}/src/rules/setup-skill-bodies.rules.ts"]
     },
-    "generate:evaluators": {
-      "cache": true,
-      "inputs": [
-        "{workspaceRoot}/services/langevals/ts-integration/evaluators.generated.ts",
-        "{projectRoot}/package.json"
-      ],
-      "outputs": ["{projectRoot}/src/evaluators.generated.ts"]
-    },
     "generate": {
       "cache": true,
       "inputs": [
@@ -379,7 +371,7 @@
         "{projectRoot}/package.json",
         "{workspaceRoot}/feature-map.json",
         "{workspaceRoot}/skills/**/*",
-        "{workspaceRoot}/services/langevals/ts-integration/evaluators.generated.ts",
+        "{workspaceRoot}/modules/evaluator/contract/src/evaluators.catalogue.ts",
         "{workspaceRoot}/modules/evaluator/contract/src/evaluators.native.ts",
         "{workspaceRoot}/modules/model-provider/contract/src/catalog/model-catalog.json",
         "{workspaceRoot}/modules/scenario/contract/src/evaluator-attachments.ts",

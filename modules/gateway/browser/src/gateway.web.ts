@@ -58,6 +58,12 @@ export const gatewayWeb = defineBrowserModule("gateway")
       load: () =>
         import("./features/langwatch-models/ui/sections/langwatch-models-overview.screen.tsx"),
     },
+    "pages/gateway/models/playground": {
+      requires: "gatewayUsage:view",
+      flags: [FrontendFlags.release_ui_models_enabled],
+      load: () =>
+        import("./features/langwatch-models/ui/sections/langwatch-models-playground.screen.tsx"),
+    },
     "pages/gateway/models/usage": {
       requires: "gatewayUsage:view",
       flags: [FrontendFlags.release_ui_models_enabled],

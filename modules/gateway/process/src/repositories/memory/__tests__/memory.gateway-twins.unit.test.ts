@@ -68,6 +68,9 @@ function spendState(overrides: Partial<GatewaySpendState> = {}): GatewaySpendSta
   };
 }
 
+/** What a guardrail made on a monitor stores of its evaluator. */
+const ON_MONITOR = { evaluatorLabel: null, variables: null, usesMonitor: true };
+
 describe("memory gateway twins", () => {
   describe("given a virtual key written through the key twin", () => {
     it("answers it by its secret, and by its previous secret only within the grace", async () => {
@@ -249,6 +252,7 @@ describe("memory gateway twins", () => {
       projectId: PROJECT,
       name: "PII",
       evaluatorId: "ev_1",
+      ...ON_MONITOR,
       direction: "PRE",
       actorUserId: "usr_1",
     });
@@ -276,6 +280,7 @@ describe("memory gateway twins", () => {
       projectId: PROJECT,
       name: "a",
       evaluatorId: "ev_1",
+      ...ON_MONITOR,
       direction: "POST",
       actorUserId: "usr_1",
     });
@@ -283,6 +288,7 @@ describe("memory gateway twins", () => {
       projectId: PROJECT,
       name: "b",
       evaluatorId: "ev_1",
+      ...ON_MONITOR,
       direction: "PRE",
       actorUserId: "usr_1",
     });

@@ -8,6 +8,8 @@ type TestPayload = {
   id: string;
   groupId: string;
   value: string;
+  __jobType?: string;
+  __jobName?: string;
 };
 
 // Ready scores are validated against the staging clock, so a bare ordinal is
@@ -159,6 +161,44 @@ describe("GroupQueueProcessor — group coalescing", () => {
         expect(batch.length).toBeLessThanOrEqual(3);
       }
       expect(new Set([...batches.flat(), ...singles].map((p) => p.id)).size).toBe(9);
+    });
+  });
+
+  describe("when a group holds jobs of two types under one job name", () => {
+    /** @scenario Jobs of different types in one group never share a batch */
+    it("batches each type on its own and processes every job once", async () => {
+      const batches: TestPayload[][] = [];
+      const queue = createQueue(
+        async (p) => {
+          batches.push([p]);
+        },
+        {
+          processBatch: async (ps) => {
+            batches.push(ps);
+          },
+          coalesceMaxBatch: () => 50,
+          score: (p) => orderedScore(Number(p.value)),
+        },
+      );
+      await queue.waitUntilReady();
+
+      await queue.sendBatch(
+        numberedPayloads(10).map((payload, i) => ({
+          ...payload,
+          __jobType: i % 2 === 0 ? "projection" : "projectionRebuild",
+          __jobName: "counter",
+        })),
+      );
+
+      await vi.waitFor(() => expect(batches.flat()).toHaveLength(10), {
+        timeout: 30000,
+        interval: 50,
+      });
+      for (const batch of batches) {
+        expect(new Set(batch.map((p) => p.__jobType)).size).toBe(1);
+      }
+      expect(Math.max(...batches.map((batch) => batch.length))).toBeGreaterThan(1);
+      expect(new Set(batches.flat().map((p) => p.id)).size).toBe(10);
     });
   });
 

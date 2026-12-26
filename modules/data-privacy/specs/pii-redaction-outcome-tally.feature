@@ -9,9 +9,10 @@ Feature: PII redaction model outcomes are tallied per day and organization
 
   The same flush adds each batch's sizes to a usage table keyed by day, organization, use and
   outcome: texts, characters, planned model calls, texts and split calls held from earlier
-  answers, and batches over 8,000 characters. Its uses are "trace_masking" (a Strict span) and
-  "evaluator" (one PII evaluator or guardrail check). Only trace masking rows reach the outcome
-  table, which keeps its meaning for the staff fallback read. Sizes count from the release that
+  answers, and batches over 8,000 characters. Its uses are "trace_masking" (a Strict span),
+  "evaluator" (one PII evaluator check), "guardrail" (one guardrail check) and "gateway" (one
+  /v1/pii call). A refused check or call is counted under its reason. Only trace masking rows reach
+  the outcome table, which keeps its meaning for the staff fallback read. Sizes count from the release that
   added the usage table; days before it have no usage rows.
 
   @unit

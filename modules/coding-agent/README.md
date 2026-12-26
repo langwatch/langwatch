@@ -25,7 +25,7 @@ Coding-agent observability: sessions built from coding-agent traces, their trans
 | ClickHouse table (writes) | `session_metric_series`                                                         | `process/src/repositories/clickhouse/clickhouse.session-metric-series.repository.ts:93`             |
 | Stores required           | clickhouse                                                                      | `process/src/repositories/clickhouse/clickhouse.coding-agent.repositories.ts:26`                    |
 | Stores required           | clickhouse, redis                                                               | `process/src/repositories/live/live.coding-agent.repositories.ts:13`                                |
-| Secrets                   | `repositoryKey` (CREDENTIALS_SECRET), `repositoryKeyFallback` (NEXTAUTH_SECRET) | `process/src/app/coding-agent.app.ts:163`                                                           |
+| Secrets                   | `repositoryKey` (CREDENTIALS_SECRET), `repositoryKeyFallback` (NEXTAUTH_SECRET) | `process/src/app/coding-agent.app.ts:165`                                                           |
 | Config                    | `foldCacheTtlSeconds` (LANGWATCH_FOLD_CACHE_TTL_SECONDS)                        | `contract/src/coding-agent.config.ts:4`                                                             |
 
 Anything else coding-agent needs belongs to another module and is reached through its `*Api`.

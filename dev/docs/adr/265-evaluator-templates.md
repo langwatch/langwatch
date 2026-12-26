@@ -30,8 +30,10 @@ code, or a deterministic query; none runs on a langevals evaluator. Customer cop
 1. **Templates are code, owned by the evaluator module.** Each template is a value in
    `modules/evaluator/process/src/features/evaluator-templates/rules/`, parsed by
    `evaluatorTemplateSchema` (contract): an id, a version, the name and question, the level, its
-   use cases and a `security` mark, the LangWatchQL statement it reads, an optional span slot and
-   the judge (`llm_judge`, `decision`, `code` or `query`). A unit test proves every prompt and code
+   use cases and a `security` mark, the words people search for that its name and question do
+   not say (`searchWords`: hallucination, jailbreak), the LangWatchQL statement it reads, an
+   optional span slot and the judge (`llm_judge`, `decision`, `code` or `query`). The list order
+   is the gallery order, most asked-for first. A unit test proves every prompt and code
    parameter reads only variables the query selects. Changing what a template judges bumps its
    version; evaluators already made keep the version they recorded.
 2. **An evaluator records its template.** `Evaluator` gains nullable `templateId` and
@@ -53,10 +55,25 @@ code, or a deterministic query; none runs on a langevals evaluator. Customer cop
 5. **Span slots.** A template that judges one tool call writes `{{slot:span}}` in its query. The
    request names the span (filled as an escaped quoted literal), or is refused with
    `monitor_template_needs_span`. `GET /api/monitors/template-span-names` lists the tool span names
-   the project sent in the last 7 days, read as the project; the gallery fills the slot when exactly
-   one name fits and otherwise opens the template in the editor to pick one.
-6. **Flag.** Everything rides `release_online_evaluations_editor`: with it off the template list
-   is empty, and span names and turning on refuse with `monitor_templates_not_enabled`.
+   the project sent in the last 7 days, read as the project; the editor offers them to pick one.
+6. **The gallery opens, it does not turn on.** A gallery card opens its template in the editor,
+   unsaved, so a member sees what it judges and tests it before saving; nothing is ticked and
+   turned on blind. `applyTemplates` stays the bulk path for the API and agents.
+7. **Describe it.** `evaluators.proposeTemplate` sends a plain description to the FAST feature
+   key `evaluator.propose`, with the shipped decision templates as examples. The answer is
+   template-shaped (name, question, level, query, judge) with no id. The browser tab holds it in
+   session storage and `?proposal=<id>` only names it, so its words stay out of browser history
+   and page analytics; it is saved only when the member saves it. It needs `evaluations:manage`. A
+   failed call or an answer outside the schema is `ai_call_failed` for "Describe an evaluation".
+8. **Start from a saved evaluator.** `?evaluator=<id>` opens the editor on an evaluator the project
+   already has. The new online evaluation reuses that evaluator while its judge is unchanged; an
+   edited judge, before the first save or on a retry after a refused save, creates a new
+   evaluator, so a shared one is never overwritten. For code, a query that sends other inputs
+   than the saved ones is an edited judge. Reuse follows the shared evaluator's latest version,
+   so an edit someone else saves while the editor is open applies, as one made later would.
+9. **Flag.** Everything rides `release_online_evaluations_editor`: with it off the template list
+   is empty, span names and turning on refuse with `monitor_templates_not_enabled`, and a
+   proposal refuses with `evaluator_templates_not_enabled`.
 
 ## Consequences
 

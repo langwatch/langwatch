@@ -190,7 +190,8 @@ export const ASKED_AGAIN_CODE = widgetCode({
     x: bucketLabel(row.bucket), at: bucketStart(row.bucket),
     misread: ratio(row.misunderstood, row.closed),
   }));
-  signalProblem(num(latest(points, "misread")) > num(earliest(points, "misread")));
+  signalProblem(comparable(points, "misread") &&
+    latest(points, "misread") > earliest(points, "misread"));
   return (
     <Panel>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 8,

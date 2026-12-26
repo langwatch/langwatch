@@ -170,6 +170,7 @@ export class PrismaBoardRepository
     homeProduct?: DashboardHomeProduct;
     myDashboardOfUserId?: string | null;
     organizationId?: string | null;
+    dataFrom?: DashboardDataFrom;
   }): Promise<BoardRecord> {
     return boardRow(
       await this.prisma.dashboardsV2.create({

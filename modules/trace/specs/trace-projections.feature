@@ -83,3 +83,16 @@ Feature: Trace rollups and span storage fold idempotently
     When its first span is folded and the summary written
     Then its id is derived in the corrected layout
     And the row records the layout "v2"
+
+  @unit
+  Scenario: A trace summary records when its first span arrived
+    Given a trace whose first span waited in our queues before it was folded
+    When that span and a later one are folded and the summary written
+    Then the row records when the first span arrived
+    And reading the row back gives the same time
+
+  @unit
+  Scenario: A summary stored without its first arrival never takes a later span's
+    Given a trace summary with spans, stored by a release that did not record the first arrival
+    When another span is folded and the summary written
+    Then the row still records no first arrival

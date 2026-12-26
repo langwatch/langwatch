@@ -7,6 +7,8 @@ import type {
 } from "@langwatch/trace-contract";
 import { teaserOf } from "@langwatch/trace-contract";
 
+import { keepToolMark } from "../../../rules/trace-tool-step.rules.ts";
+
 const toErrorTeaser = (error: ErrorCapture | null | undefined): ErrorCapture | null | undefined => {
   if (!error) {
     return error;
@@ -124,9 +126,12 @@ const toParamsTeaser = (
     return params;
   }
 
-  return Object.fromEntries(
-    Object.entries(params).map(([key, value]) => [key, teaseParamValue(value)]),
-  );
+  return keepToolMark({
+    from: params,
+    to: Object.fromEntries(
+      Object.entries(params).map(([key, value]) => [key, teaseParamValue(value)]),
+    ),
+  });
 };
 
 /**

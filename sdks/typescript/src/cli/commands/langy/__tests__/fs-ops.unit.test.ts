@@ -301,6 +301,50 @@ describe("given a shared folder with a link that leaves it", () => {
     });
   });
 
+  describe("when the search would read a file that may hold secrets", () => {
+    /** @scenario "A secret file asks even for a read" */
+    it("leaves out a file the secret rule covers, by its name or the file behind it, and says so", () => {
+      expect(grep({ params: { pattern: "hello" }, root })).not.toContain("left out");
+      fs.writeFileSync(path.join(root, ".env"), "TOKEN=acme-secret\n");
+      expect(grep({ params: { pattern: "nothing-here" }, root })).toContain(
+        "No line matches nothing-here.\n[1 file that may hold secrets was left out",
+      );
+      fs.symlinkSync(".env", path.join(root, "notes.txt"));
+      expect(grep({ params: { pattern: "TOKEN" }, root })).not.toContain("notes.txt:");
+      fs.unlinkSync(path.join(root, "notes.txt"));
+      fs.mkdirSync(path.join(root, ".aws"));
+      fs.writeFileSync(path.join(root, ".aws", "credentials"), "acme-secret\n");
+      fs.writeFileSync(path.join(root, "notes.md"), "acme-secret in the docs\n");
+      const found = grep({ params: { pattern: "acme-secret" }, root });
+      expect(found).toContain("notes.md:1:acme-secret in the docs");
+      expect(found).not.toContain("TOKEN");
+      expect(found).not.toContain(".aws/credentials:");
+      expect(found).toMatch(
+        /2 files that may hold secrets were left out: (\.env, \.aws\/credentials|\.aws\/credentials, \.env);/,
+      );
+      expect(grep({ params: { pattern: "acme-secret", limit: 1 }, root })).toMatch(
+        /\[stopped at 1 matches\]\n\[\d files? that may hold secrets/,
+      );
+      expect(grep({ params: { pattern: "acme-secret", glob: "*.md" }, root })).not.toContain(
+        "left out",
+      );
+      expect(grep({ params: { pattern: "acme-secret", path: ".aws" }, root })).not.toContain(
+        ".aws/credentials:",
+      );
+      fs.writeFileSync(path.join(root, ".aws", "config"), "acme-secret\n");
+      fs.symlinkSync(".aws", path.join(root, "conf"));
+      const scoped = grep({ params: { pattern: "acme-secret", path: "conf" }, root });
+      expect(scoped).toMatch(/^No line matches acme-secret\./);
+      expect(scoped).not.toMatch(/:\d+:acme-secret|\.aws\/config:|conf\/config:/);
+      for (let index = 0; index < 11; index += 1) {
+        fs.writeFileSync(path.join(root, `k${index}.pem`), "acme-secret\n");
+      }
+      expect(grep({ params: { pattern: "nothing-here" }, root })).toMatch(
+        /\[14 files that may hold secrets were left out: ([^,]+, ){9}[^,]+ and 4 more; /,
+      );
+    });
+  });
+
   describe("when files are found by a glob", () => {
     it("matches the pattern and skips what git ignores", () => {
       const found = findFiles({ params: { pattern: "**/*.py" }, root });

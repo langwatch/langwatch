@@ -1,6 +1,7 @@
 import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
 import {
   CODE_EVALUATOR_CHECK_PREFIX,
+  CODE_EVALUATOR_ERROR_TYPE,
   codeEvaluatorConfigSchema,
   codeEvaluatorOutputFields,
   EvaluatorNotFoundError,
@@ -10,6 +11,7 @@ import {
   type CodeEvaluatorExecutionInput,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
 import {
   type WorkflowApi,
@@ -21,14 +23,17 @@ import {
   type StudioWorkflow,
   type StudioClientEvent,
   type WorkflowRunAnswer,
+  WorkflowExecutionTimedOutError,
 } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import {
   codeEngineFailureOf,
   codeEngineResultOf,
+  codeRunFailureOf,
   codeVariablesMissingResultOf,
   missingCodeVariablesOf,
+  thrownRunDetailsOf,
 } from "../rules/evaluator-code-engine.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 
@@ -49,6 +54,9 @@ const stripValues = (fields: CodeEvaluatorConfig["inputs"]): Field[] =>
 const TRACE_KSUID_KIND = "codeevaluatortrace";
 const WORKFLOW_KSUID_KIND = "codeevaluatorworkflow";
 
+/** What a run of code no evaluator holds yet is named in its one-node graph. */
+const UNSAVED_CODE_NAME = "Unsaved code";
+
 function formatInputValue(value: unknown): string {
   if (value === null || value === void 0) return "";
   if (typeof value === "string") return value;
@@ -68,14 +76,40 @@ function isRetriedByCaller({
   return AuthzGrantNotConfirmedError.is(error) && error.retryable;
 }
 
-/** A run that threw, as the error result its caller records. */
-function thrownRunResultOf(error: unknown): SingleEvaluationResult {
-  return {
+/**
+ * Why a run threw. The code's own errors come back as answers, so what throws is a missing
+ * evaluator or ours; a caller that stopped waiting and a refusal of the project's name no cause.
+ */
+function deriveThrownCause({
+  input,
+  error,
+}: {
+  input: CodeEvaluatorExecutionInput;
+  error: unknown;
+}): string | undefined {
+  if (error instanceof EvaluatorNotFoundError) return "evaluator_not_found";
+  if (error instanceof EvaluatorVersionNotFoundError) return "evaluator_not_found";
+  if (error instanceof WorkflowExecutionTimedOutError) return "evaluator_timeout";
+  if (input.signal?.aborted) return undefined;
+  if (HandledError.isHandled(error) && error.fault === "customer") return undefined;
+  return "evaluator_internal_error";
+}
+
+/** A run that threw, as the error result recorded, with its cause. */
+function thrownRunResultOf(run: {
+  input: CodeEvaluatorExecutionInput;
+  error: unknown;
+}): SingleEvaluationResult {
+  const { error } = run;
+  const reason = deriveThrownCause(run);
+  const failed: SingleEvaluationResult & { reason?: string } = {
     status: "error",
-    details: error instanceof Error ? error.message : String(error),
-    error_type: "CODE_EVALUATOR_ERROR",
+    details: thrownRunDetailsOf(error),
+    error_type: CODE_EVALUATOR_ERROR_TYPE,
     traceback: [error instanceof Error ? (error.stack ?? "") : ""],
+    ...(reason ? { reason } : {}),
   };
+  return failed;
 }
 
 export class EvaluatorCodeService {
@@ -102,19 +136,14 @@ export class EvaluatorCodeService {
   async execute(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
     try {
       input.signal?.throwIfAborted();
-      const evaluator = await this.atVersion(input);
-      if (evaluator.type !== "code") {
-        throw new EvaluatorNotFoundError(input.evaluatorId);
-      }
-
-      const config = codeEvaluatorConfigSchema.parse(evaluator.config);
+      const { name, config } = await this.codeToRun(input);
       const { engineRun } = input;
       const missing = engineRun
         ? missingCodeVariablesOf({ inputs: config.inputs, data: input.data })
         : [];
       if (missing.length > 0) return codeVariablesMissingResultOf(missing);
 
-      const answer = await this.run({ input, name: evaluator.name, config });
+      const answer = await this.run({ input, name, config });
       if (engineRun) {
         if (answer.status !== "success") {
           return codeEngineFailureOf({ error: answer.error, timeoutMs: engineRun.timeoutMs });
@@ -122,12 +151,7 @@ export class EvaluatorCodeService {
         return codeEngineResultOf(answer.result ?? {});
       }
       if (answer.status !== "success") {
-        return {
-          status: "error",
-          details: answer.error?.message ?? "Code evaluator execution failed",
-          error_type: "CODE_EVALUATOR_ERROR",
-          traceback: answer.error?.traceback ? [answer.error.traceback] : [],
-        };
+        return codeRunFailureOf(answer.error);
       }
 
       return {
@@ -137,7 +161,7 @@ export class EvaluatorCodeService {
     } catch (error) {
       if (isRetriedByCaller({ input, error })) throw error;
       this.logFailure({ input, error });
-      return thrownRunResultOf(error);
+      return thrownRunResultOf({ input, error });
     }
   }
 
@@ -207,6 +231,18 @@ export class EvaluatorCodeService {
       ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
     });
+  }
+
+  /** The unsaved code the run carries, or the saved evaluator's at the version asked. */
+  private async codeToRun(
+    input: CodeEvaluatorExecutionInput,
+  ): Promise<{ name: string; config: CodeEvaluatorConfig }> {
+    if (input.unsaved) {
+      return { name: UNSAVED_CODE_NAME, config: codeEvaluatorConfigSchema.parse(input.unsaved) };
+    }
+    const evaluator = await this.atVersion(input);
+    if (evaluator.type !== "code") throw new EvaluatorNotFoundError(input.evaluatorId);
+    return { name: evaluator.name, config: codeEvaluatorConfigSchema.parse(evaluator.config) };
   }
 
   /** The row at the asked version, so the code that runs is the version the run records. */

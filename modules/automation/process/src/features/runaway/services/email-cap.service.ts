@@ -118,7 +118,7 @@ export class AutomationEmailCapService {
   private logDegradation(input: ConsumeInput, error: unknown): void {
     const fields = {
       key: input.counterKey,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     };
     if (input.degradation === "hourly") {
       logger.error(

@@ -197,7 +197,7 @@ export class TraceAnalyticsClickHouseRepository extends TraceAnalyticsProjection
         {
           tenantId: row.tenantId,
           traceId: row.traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to upsert trace_analytics row into ClickHouse",
       );
@@ -244,7 +244,7 @@ export class TraceAnalyticsClickHouseRepository extends TraceAnalyticsProjection
         {
           tenantId,
           count: entries.length,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to batch upsert trace_analytics rows into ClickHouse",
       );

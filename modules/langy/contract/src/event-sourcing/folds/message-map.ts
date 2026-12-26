@@ -16,6 +16,11 @@ export interface LangyMessageProjectionRecord {
   MessageId: string;
   Role: LangyMessageRole;
   Parts: LangyMessagePart[];
+  /**
+   * The `message_recorded` user id, whatever the role (a system notice carries one too);
+   * null for an answer, an import, or a recorded message with no id.
+   */
+  UserId: string | null;
   SourceEventId: string;
   OccurredAt: number;
   AcceptedAt: number;
@@ -60,6 +65,10 @@ export function mapLangyMessageEvent(event: LangyMessageEvent): LangyMessageProj
     MessageId: event.data.messageId,
     Role: event.data.role,
     Parts: event.data.parts,
+    UserId:
+      event.type === LANGY_CONVERSATION_EVENT_TYPES.MESSAGE_RECORDED
+        ? event.data.userId || null
+        : null,
     SourceEventId: event.id,
     OccurredAt: event.occurredAt,
     AcceptedAt: event.createdAt,

@@ -44,6 +44,18 @@ Feature: Adaptive home views
     When the traces overview renders its figures
     Then the figures are counted without the "langy" origin
 
+  @integration
+  Scenario: View dashboards opens Dashboards where the reader has them
+    Given release_dashboards is on for me
+    When the traces overview renders
+    Then "View dashboards" links to the project's Dashboards
+
+  @integration
+  Scenario: View dashboards opens analytics where the reader has no Dashboards
+    Given release_dashboards is off for me or has not answered
+    When the traces overview renders
+    Then "View dashboards" links to the project's analytics
+
   Scenario: The first-run view keeps the Langy home's lit block
     Given the project has never received a trace
     And the Langy home renders (see specs/home/langy-home.feature)

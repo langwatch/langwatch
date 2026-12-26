@@ -101,7 +101,12 @@ export class NodeAgentTestTurnChannel implements AgentTestTurnChild {
         settle({ success: false, error: `Child process error: ${error.message}` });
       });
       child.on("close", (code) => {
-        if (code !== 0) logger.warn({ exitCode: code, stderr }, "agent test turn child failed");
+        if (code !== 0) {
+          logger.warn(
+            { exitCode: code, stderrLength: stderr.length },
+            "agent test turn child failed",
+          );
+        }
         settle(
           lastAnswer({
             stdout,
@@ -113,7 +118,7 @@ export class NodeAgentTestTurnChannel implements AgentTestTurnChild {
         );
       });
       child.stdin?.on("error", (error) => {
-        logger.warn({ error: error.message }, "agent test turn child stdin error");
+        logger.warn({ error }, "agent test turn child stdin error");
       });
       child.stdin?.end(JSON.stringify(input.job));
     });

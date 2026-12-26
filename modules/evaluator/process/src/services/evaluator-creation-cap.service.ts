@@ -1,6 +1,9 @@
 import { LimitExceededError } from "@langwatch/enterprise-licensing-contract";
 import { planCreationCap, type EntitlementApi } from "@langwatch/entitlement-contract";
-import { SYSTEM_EVALUATOR_SLUGS } from "@langwatch/evaluator-contract";
+import {
+  SYSTEM_EVALUATOR_SLUGS,
+  type EvaluatorCreationAllowance,
+} from "@langwatch/evaluator-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
@@ -28,19 +31,30 @@ export class EvaluatorCreationCapService {
     projectId: string;
     operatorId?: string | undefined;
   }): Promise<void> {
+    const allowance = await this.getAllowance(input);
+    if (allowance.capped && allowance.used >= allowance.max) {
+      throw new LimitExceededError("evaluators", allowance.used, allowance.max);
+    }
+  }
+
+  /** How many evaluators the plan allows and how many the organization has. */
+  async getAllowance(input: {
+    projectId: string;
+    operatorId?: string | undefined;
+  }): Promise<EvaluatorCreationAllowance> {
     const organizationId = await this.deps.projects.getOrganizationId(input.projectId);
     const plan = await this.deps.plans.getActivePlan({
       organizationId,
       ...(input.operatorId ? { operator: { id: input.operatorId } } : {}),
     });
     const cap = planCreationCap({ plan, limitType: "evaluators" });
-    if (!cap.capped) return;
+    if (!cap.capped) return { capped: false };
 
     const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
-    const current = await this.deps.evaluators.countActiveByProjects({
+    const used = await this.deps.evaluators.countActiveByProjects({
       projectIds,
       excludingSlugs: Object.values(SYSTEM_EVALUATOR_SLUGS),
     });
-    if (current >= cap.max) throw new LimitExceededError("evaluators", current, cap.max);
+    return { capped: true, used, max: cap.max };
   }
 }

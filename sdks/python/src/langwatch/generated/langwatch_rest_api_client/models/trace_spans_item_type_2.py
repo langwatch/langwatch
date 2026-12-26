@@ -294,74 +294,48 @@ class TraceSpansItemType2:
             | Literal["unknown"]
             | Literal["workflow"]
         ):
-            type_type_0 = cast(Literal["span"], data)
-            if type_type_0 != "span":
-                raise ValueError(f"type_type_0 must match const 'span', got '{type_type_0}'")
-            return type_type_0
-            type_type_1 = cast(Literal["llm"], data)
-            if type_type_1 != "llm":
-                raise ValueError(f"type_type_1 must match const 'llm', got '{type_type_1}'")
-            return type_type_1
-            type_type_2 = cast(Literal["chain"], data)
-            if type_type_2 != "chain":
-                raise ValueError(f"type_type_2 must match const 'chain', got '{type_type_2}'")
-            return type_type_2
-            type_type_3 = cast(Literal["tool"], data)
-            if type_type_3 != "tool":
-                raise ValueError(f"type_type_3 must match const 'tool', got '{type_type_3}'")
-            return type_type_3
-            type_type_4 = cast(Literal["agent"], data)
-            if type_type_4 != "agent":
-                raise ValueError(f"type_type_4 must match const 'agent', got '{type_type_4}'")
-            return type_type_4
-            type_type_5 = cast(Literal["rag"], data)
-            if type_type_5 != "rag":
-                raise ValueError(f"type_type_5 must match const 'rag', got '{type_type_5}'")
-            return type_type_5
-            type_type_6 = cast(Literal["guardrail"], data)
-            if type_type_6 != "guardrail":
-                raise ValueError(f"type_type_6 must match const 'guardrail', got '{type_type_6}'")
-            return type_type_6
-            type_type_7 = cast(Literal["evaluation"], data)
-            if type_type_7 != "evaluation":
-                raise ValueError(f"type_type_7 must match const 'evaluation', got '{type_type_7}'")
-            return type_type_7
-            type_type_8 = cast(Literal["workflow"], data)
-            if type_type_8 != "workflow":
-                raise ValueError(f"type_type_8 must match const 'workflow', got '{type_type_8}'")
-            return type_type_8
-            type_type_9 = cast(Literal["component"], data)
-            if type_type_9 != "component":
-                raise ValueError(f"type_type_9 must match const 'component', got '{type_type_9}'")
-            return type_type_9
-            type_type_10 = cast(Literal["module"], data)
-            if type_type_10 != "module":
-                raise ValueError(f"type_type_10 must match const 'module', got '{type_type_10}'")
-            return type_type_10
-            type_type_11 = cast(Literal["server"], data)
-            if type_type_11 != "server":
-                raise ValueError(f"type_type_11 must match const 'server', got '{type_type_11}'")
-            return type_type_11
-            type_type_12 = cast(Literal["client"], data)
-            if type_type_12 != "client":
-                raise ValueError(f"type_type_12 must match const 'client', got '{type_type_12}'")
-            return type_type_12
-            type_type_13 = cast(Literal["producer"], data)
-            if type_type_13 != "producer":
-                raise ValueError(f"type_type_13 must match const 'producer', got '{type_type_13}'")
-            return type_type_13
-            type_type_14 = cast(Literal["consumer"], data)
-            if type_type_14 != "consumer":
-                raise ValueError(f"type_type_14 must match const 'consumer', got '{type_type_14}'")
-            return type_type_14
-            type_type_15 = cast(Literal["task"], data)
-            if type_type_15 != "task":
-                raise ValueError(f"type_type_15 must match const 'task', got '{type_type_15}'")
-            return type_type_15
-            type_type_16 = cast(Literal["unknown"], data)
-            if type_type_16 != "unknown":
-                raise ValueError(f"type_type_16 must match const 'unknown', got '{type_type_16}'")
-            return type_type_16
+            if data in (
+                "span",
+                "llm",
+                "chain",
+                "tool",
+                "agent",
+                "rag",
+                "guardrail",
+                "evaluation",
+                "workflow",
+                "component",
+                "module",
+                "server",
+                "client",
+                "producer",
+                "consumer",
+                "task",
+                "unknown",
+            ):
+                return cast(
+                    Literal["agent"]
+                    | Literal["chain"]
+                    | Literal["client"]
+                    | Literal["component"]
+                    | Literal["consumer"]
+                    | Literal["evaluation"]
+                    | Literal["guardrail"]
+                    | Literal["llm"]
+                    | Literal["module"]
+                    | Literal["producer"]
+                    | Literal["rag"]
+                    | Literal["server"]
+                    | Literal["span"]
+                    | Literal["task"]
+                    | Literal["tool"]
+                    | Literal["unknown"]
+                    | Literal["workflow"],
+                    data,
+                )
+            raise ValueError(
+                f"type must be one of 'span', 'llm', 'chain', 'tool', 'agent', 'rag', 'guardrail', 'evaluation', 'workflow', 'component', 'module', 'server', 'client', 'producer', 'consumer', 'task', 'unknown', got '{data}'"
+            )
 
         type_ = _parse_type_(d.pop("type"))
 

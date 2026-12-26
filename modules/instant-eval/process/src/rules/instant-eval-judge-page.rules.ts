@@ -137,6 +137,50 @@ export function instantEvalPageTokenBudget({
   return Math.max(1, rows) * limits.stateTokens;
 }
 
+/** What a batch of rows sends when every text is judged: what a ceiling is sized from. */
+export interface InstantEvalJudgedSize {
+  readonly requests: number;
+  /** Input tokens of the requests, each text counted once. */
+  readonly requestTokens: number;
+  /** Input tokens with each text counted once per question. */
+  readonly judgedTokens: number;
+  readonly askedQuestions: number;
+  /** Each set of questions asked together, with its longest text; one of these costs the most. */
+  readonly largest: readonly Pick<InstantEvalJudgementUnit, "text" | "questions">[];
+}
+
+export function instantEvalJudgedSizeOf({
+  units,
+  limits,
+}: {
+  readonly units: readonly InstantEvalJudgementUnit[];
+  readonly limits: InstantEvalClassifierLimits;
+}): InstantEvalJudgedSize {
+  let requestTokens = 0;
+  let judgedTokens = 0;
+  let askedCount = 0;
+  const largest = new Map<string, { unit: InstantEvalJudgementUnit; tokens: number }>();
+  for (const unit of units) {
+    const { text } = unit;
+    const questions = askedQuestions(unit.questions);
+    const tokens = estimateInstantEvalRequestTokens({ text, questions, limits });
+    requestTokens += tokens;
+    const asked = JSON.stringify(unit.questions.map(({ id }) => id));
+    if (tokens > (largest.get(asked)?.tokens ?? 0)) largest.set(asked, { unit, tokens });
+    for (const question of questions) {
+      judgedTokens += estimateInstantEvalRequestTokens({ text, questions: [question], limits });
+    }
+    askedCount += questions.length;
+  }
+  return {
+    requests: units.length,
+    requestTokens,
+    judgedTokens,
+    askedQuestions: askedCount,
+    largest: [...largest.values()].map(({ unit }) => unit),
+  };
+}
+
 /** Refuses a page before anything is sent, never after it is billed. */
 export function assertInstantEvalPageBudget({
   units,

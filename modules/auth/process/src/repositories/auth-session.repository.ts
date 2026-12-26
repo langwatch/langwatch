@@ -49,7 +49,8 @@ export interface AuthSessionRepository {
   /** Every session this person holds, in the shape a window is judged on. */
   findStoredForUser(input: { userId: string }): Promise<readonly StoredBrowserSession[]>;
   findTokensForUser(input: { userId: string }): Promise<string[]>;
-  deleteAllForUser(input: { userId: string }): Promise<number>;
+  /** Every session of theirs, or only those created at or before `createdUntil`. */
+  deleteAllForUser(input: { userId: string; createdUntil?: Instant | undefined }): Promise<number>;
   deleteById(input: { id: string }): Promise<number>;
   deleteOthersForUser(input: { userId: string; keepSessionId: string }): Promise<number>;
   /** Writes the {actor, subject} claims onto the session (D06); a gone session writes nothing. */

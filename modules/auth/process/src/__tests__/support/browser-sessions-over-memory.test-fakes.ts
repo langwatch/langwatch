@@ -18,7 +18,7 @@ import { SessionBoundService } from "../../services/session-bound.service.ts";
 
 export type BrowserSessionsOverMemory = {
   /** auth's own revocation, as a peer's bound channel reaches it. */
-  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  sessions: Pick<AuthApi, "listBrowserSessions" | "revokeAllBrowserSessions">;
   /** A live browser session on the account, as Better Auth stores one; answers its id. */
   seedLiveSession: (input: { userId: string }) => string;
   liveSessionIds: (input: { userId: string }) => string[];

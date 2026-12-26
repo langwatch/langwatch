@@ -7,10 +7,12 @@ import {
   CODING_AGENT_TRACE_ERASURE_AGGREGATE_TYPE,
   CODING_AGENT_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
   CODING_AGENT_TRACE_ROWS_ERASED_EVENT_TYPE,
+  SPAN_FACTS_CONTRIBUTED_EVENT_TYPE,
 } from "@langwatch/coding-agent-contract";
-import { MemoryEventing } from "@langwatch/eventing/testing";
+import { MemoryEventing, peerSubscriberOf } from "@langwatch/eventing/testing";
 import {
   TRACE_ERASURE_CHUNK_ATTEMPTS,
+  TRACE_ERASURE_OWNER_DELAY_MS,
   type TraceErasureTracesMarkedEventData,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -22,6 +24,7 @@ import {
 import { createTestProjects, TestClock } from "../../__tests__/fixtures/coding-agent.fixture.ts";
 import { ClaudeAnswersTraceCanonicalisation } from "../../__tests__/fixtures/trace-canonicalisation.fixture.ts";
 import { EventingCodingAgentProcessingAdapter } from "../../eventing/coding-agent-processing.pipeline.ts";
+import { codingAgentTraceSessionsFoundEventSchema } from "../../eventing/coding-agent-trace-erasure.pipeline.ts";
 import { MemoryCodingAgentSessionEventRepository } from "../../repositories/memory/memory.coding-agent-session-event.repository.ts";
 import { MemoryCodingAgentSessionRepository } from "../../repositories/memory/memory.coding-agent-session.repository.ts";
 import { MemoryCodingAgentTraceSessionRepository } from "../../repositories/memory/memory.coding-agent-trace-session.repository.ts";
@@ -100,9 +103,12 @@ class FailingTraceSessions extends MemoryCodingAgentTraceSessionRepository {
 async function received({
   memory = MemoryCodingAgentDatabase.create(),
   traceSessions = MemoryCodingAgentTraceSessionRepository.create(memory),
+  erased = [],
 }: {
   memory?: MemoryCodingAgentDatabase;
   traceSessions?: MemoryCodingAgentTraceSessionRepository;
+  /** The traces of project-1 deleted forever before their calls arrive. */
+  erased?: readonly string[];
 } = {}) {
   const eventing = MemoryEventing.create();
   const processing = EventingCodingAgentProcessingAdapter.create({
@@ -121,11 +127,16 @@ async function received({
     sessionContextMemo: MemorySessionContextMemoRepository.create(),
     sessionFoldCache: MemoryCodingAgentSessionFoldCacheRepository.create(),
     receivedFacts: inertReceivedFacts,
+    erasedTraces: {
+      findErasedTraceIds: async ({ projectId, traceIds }) =>
+        projectId === "project-1" ? traceIds.filter((traceId) => erased.includes(traceId)) : [],
+    },
   }).build();
   const { contributeSpanFacts } = eventing.runtime.register(processing).commands;
   if (!contributeSpanFacts) throw new Error("The pipeline has no contributeSpanFacts command");
   const service = CodingAgentTraceErasureService.create({ rows: traceSessions });
   service.bindSessionEvents(eventing.ownEventStore(processing.metadata));
+  service.bindErasureEvents(eventing.ownEventStore(service.pipeline.metadata));
   service.connect(eventing.runtime.register(service.pipeline).commands);
 
   for (const [index, call] of CALLS.entries()) {
@@ -171,13 +182,36 @@ async function received({
       }),
     };
   };
-  const facts = () =>
+  const recorded = () =>
     eventing.eventsOf({
       tenantId: "project-1",
       aggregateType: CODING_AGENT_TRACE_ERASURE_AGGREGATE_TYPE,
       aggregateId: "request-1",
     });
-  return { service, left, facts };
+  const isFound = (event: unknown) => codingAgentTraceSessionsFoundEventSchema.validate(event);
+  const session = (sessionId: string) => ({
+    tenantId: "project-1",
+    aggregateType: processing.metadata.aggregateType,
+    aggregateId: sessionId,
+  });
+  return {
+    service,
+    left,
+    facts: async () => (await recorded()).filter((event) => !isFound(event)),
+    found: async () => (await recorded()).filter(isFound),
+    /** Stores a span's event whose projection was refused: the log holds it and no row does. */
+    storeUnprojected: ({ sessionId, traceId }: { sessionId: string; traceId: string }) =>
+      eventing.seedEvent({
+        ...session(sessionId),
+        id: `${sessionId}-${traceId}`,
+        type: SPAN_FACTS_CONTRIBUTED_EVENT_TYPE,
+        data: { sessionId, traceId, facts: { prompt: "personal data" } },
+      }),
+    tracesOf: async (sessionId: string) =>
+      (await eventing.eventsOf(session(sessionId))).map(({ data }) =>
+        Reflect.get(Object(data), "traceId"),
+      ),
+  };
 }
 
 const erasedFact = {
@@ -238,6 +272,45 @@ describe("CodingAgentTraceErasureService", () => {
       await service.eraseMarkedTraces(delivery);
 
       expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await facts()).toMatchObject([erasedFact]);
+    });
+  });
+
+  describe("given an event was stored and its projection was refused", () => {
+    /** @scenario An owner's stored event is erased although its projection was refused */
+    it("erases the event of a session no row ties to the trace", async () => {
+      const { service, facts, storeUnprojected, tracesOf } = await received();
+      await storeUnprojected({ sessionId: "unprojected", traceId: "trace-erased" });
+      await storeUnprojected({ sessionId: "unprojected-kept", traceId: "trace-kept" });
+
+      await service.eraseMarkedTraces(delivery);
+
+      expect(await tracesOf("unprojected")).toEqual([]);
+      expect(await tracesOf("unprojected-kept")).toEqual(["trace-kept"]);
+      expect(await facts()).toMatchObject([erasedFact]);
+    });
+
+    /** @scenario A retry still finds what an earlier attempt erased the events of */
+    it("rebuilds the session on a retry, once its event is gone", async () => {
+      const memory = MemoryCodingAgentDatabase.create();
+      const traceSessions = FailingTraceSessions.create(memory);
+      const { service, facts, found, left, storeUnprojected } = await received({
+        memory,
+        traceSessions,
+      });
+      await storeUnprojected({ sessionId: "kept", traceId: "trace-refused" });
+      const refused = { ...delivery, marked: { ...marked, traceIds: ["trace-refused"] } };
+      await expect(service.eraseMarkedTraces(refused)).rejects.toThrow(
+        "ClickHouse refused the delete",
+      );
+      expect(await found()).toMatchObject([{ data: { chunkIndex: 0, sessionIds: ["kept"] } }]);
+
+      memory.sessions.clear();
+      traceSessions.refuses = false;
+      await service.eraseMarkedTraces({ ...refused, deliveryAttempt: 2 });
+
+      expect((await left()).sessions).toEqual([ALL.sessions[0]]);
+      expect(await found()).toHaveLength(1);
       expect(await facts()).toMatchObject([erasedFact]);
     });
   });
@@ -315,6 +388,28 @@ describe("CodingAgentTraceErasureService", () => {
           },
         },
       ]);
+    });
+  });
+
+  describe("when a call of a deleted trace arrives after the erasure", () => {
+    /** @scenario Another owner's late event of a deleted trace is not written */
+    it("stores its event nowhere and folds the session without it", async () => {
+      const { left } = await received({ erased: marked.traceIds });
+
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+    });
+  });
+
+  describe("when trace's marked chunk is scheduled", () => {
+    /** @scenario The erasure starts only once every process knows of it */
+    it("runs 60 seconds later, when every process knows of the mark", async () => {
+      const {
+        service: { pipeline },
+      } = await received();
+
+      expect(peerSubscriberOf({ pipeline, name: "eraseTraceRows" }).options?.delay).toBe(
+        TRACE_ERASURE_OWNER_DELAY_MS,
+      );
     });
   });
 });

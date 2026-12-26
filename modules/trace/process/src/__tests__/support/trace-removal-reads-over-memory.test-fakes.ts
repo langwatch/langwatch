@@ -29,7 +29,7 @@ export function traceRemovalReadsOverMemory(): TraceRemovalReadsOverMemory {
       findProjectsHoldingRemovedTraces: (input) =>
         existence.findProjectsHoldingRemovedTraces(input),
       findErasedTraceIds: async ({ projectId, traceIds }) => [
-        ...(await erasedIngest.erasedTraceIds({ tenantId: projectId, traceIds })),
+        ...(await erasedIngest.currentErasedTraceIds({ tenantId: projectId, traceIds })),
       ],
     },
     record: async ({ projectId, traceId, state }) => {

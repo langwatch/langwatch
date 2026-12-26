@@ -34,6 +34,7 @@ vi.mock("ora", () => ({
   }),
 }));
 
+import { createModelProviderCommand } from "../create";
 import { formatUpdatedAt, listModelProvidersCommand } from "../list";
 import { setModelProviderCommand } from "../set";
 
@@ -424,5 +425,93 @@ describe("setModelProviderCommand() with custom keys and scopes", () => {
     await expect(setModelProviderCommand("bedrock", { scope: "team" })).rejects.toThrow(
       ProcessExitError,
     );
+  });
+});
+
+describe("createModelProviderCommand()", () => {
+  let service: Record<
+    "list" | "listForOrganization" | "setForOrganization" | "createForOrganization",
+    ReturnType<typeof vi.fn>
+  >;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    service = {
+      list: vi.fn(),
+      listForOrganization: vi.fn(),
+      setForOrganization: vi.fn(),
+      createForOrganization: vi.fn(async (provider: string, body: { name?: string }) => ({
+        id: "mp_new",
+        provider,
+        name: body.name ?? provider,
+        enabled: true,
+      })),
+    };
+    vi.mocked(ModelProvidersApiService).mockImplementation(function () {
+      return service as unknown as ModelProvidersApiService;
+    });
+    vi.spyOn(console, "log").mockImplementation(noop);
+    vi.spyOn(console, "error").mockImplementation(noop);
+    mockProcessExit();
+  });
+
+  /** @scenario Add a second organization-level row of the same provider */
+  it("creates a named organization row from the environment and answers its id", async () => {
+    const env = {
+      AZURE_OPENAI_API_KEY: "azure-secret",
+      AZURE_OPENAI_ENDPOINT: "https://eu.openai.azure.com",
+    };
+
+    const result = await createModelProviderCommand(
+      "azure",
+      {
+        name: "Azure OpenAI EU",
+        scope: "organization",
+        customKeysFromEnv: "AZURE_OPENAI_API_KEY,AZURE_OPENAI_ENDPOINT",
+      },
+      { env },
+    );
+
+    expect(service.createForOrganization).toHaveBeenCalledExactlyOnceWith("azure", {
+      enabled: true,
+      name: "Azure OpenAI EU",
+      customKeys: env,
+    });
+    expect(service.listForOrganization).not.toHaveBeenCalled();
+    expect(service.setForOrganization).not.toHaveBeenCalled();
+    expect(result?.data).toMatchObject({
+      id: "mp_new",
+      name: "Azure OpenAI EU",
+      scope: "organization",
+      storedKeys: ["AZURE_OPENAI_API_KEY", "AZURE_OPENAI_ENDPOINT"],
+    });
+    expect(JSON.stringify(result?.data)).not.toContain("azure-secret");
+  });
+
+  /** @scenario Add a provider for one team or project */
+  it("names the project the row is for, with keys read from standard input", async () => {
+    await createModelProviderCommand(
+      "openai",
+      { scope: "project", scopeId: "project_1", customKeysStdin: true },
+      { readStdin: async () => "OPENAI_API_KEY=sk-test\n" },
+    );
+
+    expect(service.createForOrganization).toHaveBeenCalledWith("openai", {
+      enabled: true,
+      scopes: [{ scopeType: "PROJECT", scopeId: "project_1" }],
+      customKeys: { OPENAI_API_KEY: "sk-test" },
+    });
+  });
+
+  /** @scenario A create scope that does not say where the row goes is refused before anything is sent */
+  it.each([
+    [{ scope: "team" }, "--scope-id"],
+    [{ scope: "organization", scopeId: "team_1" }, "--scope-id"],
+    [{ scope: "everyone" }, "--scope must be"],
+  ])("refuses %j without a request", async (options, message) => {
+    await expect(createModelProviderCommand("openai", options)).rejects.toThrow(ProcessExitError);
+
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(message));
+    expect(service.createForOrganization).not.toHaveBeenCalled();
   });
 });

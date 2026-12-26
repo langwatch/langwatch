@@ -1,4 +1,4 @@
-import type { ExecutionTarget } from "@langwatch/eventing";
+import type { ExecutionTarget, OutboxDatabasePressureOptions } from "@langwatch/eventing";
 import type { EventLogRetentionClassifier } from "@langwatch/eventing/server";
 import type { GroupQueuePolicy, GroupQueueStorage } from "@langwatch/group-queue";
 
@@ -43,6 +43,8 @@ export function consumingEventing(
     readonly defaultRetentionDays: number;
     /** Each event_log row's retention class, as the composition root wires it. */
     readonly classifyEventLogRetention?: EventLogRetentionClassifier | undefined;
+    /** Stated for this role only: it alone runs process managers and their outboxes. */
+    readonly outboxDatabasePressure?: OutboxDatabasePressureOptions | undefined;
   },
 ): EventingConfig {
   return {
@@ -56,6 +58,9 @@ export function consumingEventing(
     consumersEnabled: true,
     executionTarget: options.executionTarget,
     processManagerMode: "run",
+    ...(options.outboxDatabasePressure === undefined
+      ? {}
+      : { outboxDatabasePressure: options.outboxDatabasePressure }),
     groupQueue: groupQueueConfig(options),
   };
 }

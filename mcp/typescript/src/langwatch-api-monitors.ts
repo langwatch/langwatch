@@ -1,6 +1,27 @@
 import { makeRequest } from "./langwatch-api.ts";
 
-export interface MonitorSummary {
+export interface MonitorEndRule {
+  onEndedAttribute: boolean;
+  alsoEndsWhen: string | null;
+  quietMinutes: number | null;
+}
+
+export interface MonitorSchedule {
+  cron: string;
+  timezone: string;
+  windowDays?: number;
+}
+
+/** The query fields of an online evaluation; absent where the project does not have them. */
+export interface MonitorQueryFields {
+  query?: string | null;
+  endRule?: MonitorEndRule | null;
+  schedule?: MonitorSchedule | null;
+  dailyCapUsd?: number | null;
+  evaluatorLabel?: string | null;
+}
+
+export interface MonitorSummary extends MonitorQueryFields {
   id: string;
   name: string;
   slug: string;
@@ -16,6 +37,97 @@ export interface MonitorSummary {
   threadIdleTimeout: number | null;
   createdAt: string;
   updatedAt: string;
+  platformUrl?: string;
+}
+
+export interface MonitorQueryIssue {
+  field: string;
+  code: string;
+  message: string;
+  at?: { line: number; column: number };
+}
+
+interface MonitorEstimateEngine {
+  kind: string;
+  model?: string;
+  prompt?: string;
+  questions?: number;
+}
+
+/** The query the online evaluation editor starts with at a level, and what an evaluator reads. */
+export interface MonitorQueryDefaults {
+  level: string;
+  isAvailable: boolean;
+  query: string;
+  variables: string[];
+  endRule: MonitorEndRule | null;
+  evaluator: {
+    checkType: string;
+    variables: string[];
+    needsAll: boolean;
+    missingVariables: string[];
+    engine: MonitorEstimateEngine;
+  } | null;
+}
+
+export type MonitorQueryDescription =
+  | {
+      valid: true;
+      matchPlan: { variables: { name: string }[] };
+      deterministicIssues?: MonitorQueryIssue[];
+    }
+  | { valid: false; issues: MonitorQueryIssue[] };
+
+interface MonitorDailyFigure {
+  perDay: number;
+  isAtLeast: boolean;
+}
+
+export type MonitorEstimate =
+  | {
+      valid: true;
+      window: { days: number };
+      traces: MonitorDailyFigure;
+      matched: MonitorDailyFigure;
+      /** What `matched` counts; absent from an older LangWatch. */
+      matchedUnit?: "trace" | "conversation";
+      calls: MonitorDailyFigure;
+      costPerDayUsd: number | null;
+    }
+  | { valid: false; issues: MonitorQueryIssue[] };
+
+export async function getMonitorDefaults(params: {
+  level: string;
+  evaluatorId?: string;
+}): Promise<MonitorQueryDefaults> {
+  const search = new URLSearchParams({ level: params.level });
+  if (params.evaluatorId) search.set("evaluatorId", params.evaluatorId);
+  return makeRequest(
+    "GET",
+    `/api/v1/monitors/defaults?${search.toString()}`,
+  ) as Promise<MonitorQueryDefaults>;
+}
+
+export async function describeMonitorQuery(body: {
+  level: string;
+  query: string;
+  endRule?: MonitorEndRule;
+  schedule?: MonitorSchedule;
+}): Promise<MonitorQueryDescription> {
+  return makeRequest(
+    "POST",
+    "/api/v1/monitors/describe-query",
+    body,
+  ) as Promise<MonitorQueryDescription>;
+}
+
+export async function estimateMonitor(body: {
+  level: string;
+  query: string;
+  sample?: number;
+  engine: MonitorEstimateEngine;
+}): Promise<MonitorEstimate> {
+  return makeRequest("POST", "/api/v1/monitors/estimate", body) as Promise<MonitorEstimate>;
 }
 
 export async function listMonitors(): Promise<MonitorSummary[]> {
@@ -29,15 +141,17 @@ export async function getMonitor(id: string): Promise<MonitorSummary> {
   ) as Promise<MonitorSummary>;
 }
 
-export async function createMonitor(data: {
-  name: string;
-  checkType: string;
-  executionMode?: string;
-  sample?: number;
-  evaluatorId?: string;
-  level?: string;
-  parameters?: Record<string, unknown>;
-}): Promise<MonitorSummary> {
+export async function createMonitor(
+  data: MonitorQueryFields & {
+    name: string;
+    checkType: string;
+    executionMode?: string;
+    sample?: number;
+    evaluatorId?: string;
+    level?: string;
+    parameters?: Record<string, unknown>;
+  },
+): Promise<MonitorSummary> {
   return makeRequest("POST", "/api/v1/monitors", {
     ...data,
     preconditions: [],
@@ -45,14 +159,19 @@ export async function createMonitor(data: {
   }) as Promise<MonitorSummary>;
 }
 
-export async function updateMonitor(params: {
-  id: string;
-  name?: string;
-  enabled?: boolean;
-  executionMode?: string;
-  sample?: number;
-  parameters?: Record<string, unknown>;
-}): Promise<MonitorSummary> {
+export async function updateMonitor(
+  params: MonitorQueryFields & {
+    id: string;
+    checkType?: string;
+    evaluatorId?: string;
+    level?: string;
+    name?: string;
+    enabled?: boolean;
+    executionMode?: string;
+    sample?: number;
+    parameters?: Record<string, unknown>;
+  },
+): Promise<MonitorSummary> {
   const { id, ...data } = params;
   return makeRequest(
     "PATCH",

@@ -1,4 +1,4 @@
-/** A numbered section of the online evaluation editor. */
+/** A section of the evaluation editors, numbered where there is an order to follow. */
 import { Box, Circle, HStack, Text } from "@langwatch/design-system/primitives";
 import type { ReactNode } from "react";
 
@@ -9,7 +9,7 @@ export function EditorSection({
   children,
   testId,
 }: {
-  number: number;
+  number?: number | undefined;
   title: string;
   actions?: ReactNode;
   children: ReactNode;
@@ -25,18 +25,20 @@ export function EditorSection({
       data-testid={testId}
     >
       <HStack gap={2} minHeight="28px" marginBottom={2}>
-        <Circle
-          size="18px"
-          bg="bg.muted"
-          color="fg.muted"
-          borderWidth="1px"
-          borderColor="border"
-          textStyle="2xs"
-          fontWeight="semibold"
-          aria-hidden
-        >
-          {number}
-        </Circle>
+        {number !== undefined && (
+          <Circle
+            size="18px"
+            bg="bg.muted"
+            color="fg.muted"
+            borderWidth="1px"
+            borderColor="border"
+            textStyle="2xs"
+            fontWeight="semibold"
+            aria-hidden
+          >
+            {number}
+          </Circle>
+        )}
         <Text as="h2" textStyle="sm" fontWeight="semibold" flex={1}>
           {title}
         </Text>

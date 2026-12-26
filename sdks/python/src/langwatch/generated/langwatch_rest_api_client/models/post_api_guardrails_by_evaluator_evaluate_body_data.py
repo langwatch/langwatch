@@ -11,8 +11,8 @@ T = TypeVar("T", bound="PostApiGuardrailsByEvaluatorEvaluateBodyData")
 
 @_attrs_define
 class PostApiGuardrailsByEvaluatorEvaluateBodyData:
-    """What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in
-    Evaluators lists them.
+    """The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a
+    call that sends `thread_id` may send none; before it, this field is required.
 
     """
 

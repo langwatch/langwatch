@@ -63,6 +63,7 @@ function detail(id: string): LangyConversationDetail {
     origin: "interactive",
     visibility: "private",
     access: "open",
+    ownerUserId: USER_ID,
   };
 }
 

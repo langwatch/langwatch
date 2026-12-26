@@ -3,6 +3,7 @@ import {
   type PiiDetectionOutcome,
   type PiiDetectionRequest,
 } from "@langwatch/evaluation-contract";
+import { holdsForeignText } from "@langwatch/observability";
 import { describe, expect, it } from "vitest";
 
 import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
@@ -128,6 +129,34 @@ describe("PresidioRedactionService", () => {
       for (const [outcome, message] of refusals) {
         const { service } = splittingSetup(async () => outcome);
         await expect(askPieces(service)).rejects.toThrow(message);
+      }
+    });
+  });
+
+  describe("when the service answers a text with an error", () => {
+    /** @scenario "An error that quotes another service's answer is logged without it" */
+    it("marks the refusal of every call, so a log drops its sentence", async () => {
+      const failed: PiiDetectionOutcome = {
+        kind: "detected",
+        results: [
+          { status: "error", error_type: "EVALUATOR_ERROR", details: "read: Ana", traceback: [] },
+        ],
+      };
+      const { service } = splittingSetup(async () => failed);
+      const input = { text: "Ana", projectId: "project-1", entities: ["PERSON"] };
+      const calls = [
+        service.clear({ ...input, texts: ["Ana"], piiRedactionLevel: "ESSENTIAL" }),
+        service.answer({ ...input, piiRedactionLevel: "ESSENTIAL" }),
+        service.answerText({ ...input, minThreshold: 0.5 }),
+      ];
+
+      for (const call of calls) {
+        const error = await call.then(
+          () => expect.fail("the call was answered"),
+          (refusal: unknown) => refusal,
+        );
+        expect(String(error)).toContain("read: Ana");
+        expect(holdsForeignText(error)).toBe(true);
       }
     });
   });

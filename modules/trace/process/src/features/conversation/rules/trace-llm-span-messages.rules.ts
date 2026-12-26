@@ -2,46 +2,91 @@ import { extractSystemInstructions, type PromptStudioSpanResult } from "@langwat
 
 type ChatMessage = PromptStudioSpanResult["messages"][number];
 
+/** One attribute's payload: as captured, and as the viewer may read it. */
+interface Payload {
+  captured: unknown;
+  shown: unknown;
+}
+
+/** The side of a conversation an attribute holds, which names who speaks a turn without a role. */
+interface TurnReading {
+  defaultRole: "user" | "assistant";
+}
+
+/** What a hidden turn reads: a record with nothing safe in it is shown as text or as a value. */
+function shownText(shown: unknown): string {
+  if (typeof shown === "string") return shown;
+  const { content, value } = (shown ?? {}) as { content?: unknown; value?: unknown };
+  if (typeof content === "string") return content;
+
+  return typeof value === "string" ? value : "[REDACTED]";
+}
+
 /** One decoded turn, or nothing when the value carried no string content. */
-function toTurn(value: unknown, defaultRole: "user" | "assistant"): ChatMessage | null {
-  if (!value || typeof value !== "object") {
+function toTurn({ captured, shown }: Payload, { defaultRole }: TurnReading): ChatMessage | null {
+  if (!captured || typeof captured !== "object") {
     return null;
   }
 
-  const { content, role } = value as { content?: unknown; role?: unknown };
+  const { content, role } = captured as { content?: unknown; role?: unknown };
   if (typeof content !== "string") {
     return null;
   }
 
-  return { role: (typeof role === "string" ? role : defaultRole) as ChatMessage["role"], content };
+  return {
+    role: (typeof role === "string" ? role : defaultRole) as ChatMessage["role"],
+    content: shownText(shown),
+  };
+}
+
+/** The items of a typed chat-messages envelope, or the payload itself. */
+function openEnvelope(payload: unknown): unknown {
+  const envelope = payload as { type?: unknown; value?: unknown } | null;
+
+  return envelope && typeof payload === "object" && envelope.type === "chat_messages"
+    ? envelope.value
+    : payload;
 }
 
 /**
  * The turns a decoded payload holds, in the three shapes emitters send: a typed chat-messages
- * envelope, a bare array, or a single message object. Roles are normalized the same way in each,
- * so an item with a missing or non-string role always takes the default.
+ * envelope, a bare array, or a single message object. The captured payload says which turns there
+ * are and who speaks them; each one's text is the shown payload's, whose lists keep their length.
  */
-function turnsOf(parsed: unknown, defaultRole: "user" | "assistant"): ChatMessage[] {
-  const envelope = parsed as { type?: unknown; value?: unknown } | null;
-  const items =
-    envelope && typeof parsed === "object" && envelope.type === "chat_messages"
-      ? envelope.value
-      : parsed;
+function turnsOf({ captured, shown }: Payload, reading: TurnReading): ChatMessage[] {
+  const { defaultRole } = reading;
+  const items = openEnvelope(captured);
   if (Array.isArray(items)) {
-    return items.map((item) => toTurn(item, defaultRole)).filter((turn) => turn !== null);
+    const opened = openEnvelope(shown);
+    const shownItems: readonly unknown[] | undefined = Array.isArray(opened) ? opened : undefined;
+
+    return items
+      .map((item, index) =>
+        toTurn({ captured: item, shown: shownItems ? shownItems[index] : opened }, reading),
+      )
+      .filter((turn) => turn !== null);
   }
 
-  const single = toTurn(parsed, defaultRole);
+  const single = toTurn({ captured, shown }, reading);
   if (single) {
     return [single];
   }
 
-  const wrapped = envelope && typeof parsed === "object" ? envelope.value : void 0;
-  if (typeof wrapped === "string") {
-    return [{ role: defaultRole, content: wrapped }];
-  }
+  const envelope = captured as { value?: unknown } | null;
+  const holdsText =
+    typeof captured === "string" ||
+    (envelope && typeof captured === "object" && typeof envelope.value === "string");
 
-  return typeof parsed === "string" ? [{ role: defaultRole, content: parsed }] : [];
+  return holdsText ? [{ role: defaultRole, content: shownText(shown) }] : [];
+}
+
+/** A shown payload decoded; a placeholder that took its place is no JSON and stays a string. */
+function decodeShown(shown: unknown): unknown {
+  try {
+    return JSON.parse(shown as string) as unknown;
+  } catch {
+    return shown;
+  }
 }
 
 /**
@@ -49,42 +94,57 @@ function turnsOf(parsed: unknown, defaultRole: "user" | "assistant"): ChatMessag
  * to a single raw-content turn: visible and ugly beats invisible and lost, and without it the
  * attribute would be silently dropped from the playground resume.
  */
-function pushDecoded(out: ChatMessage[], raw: string, defaultRole: "user" | "assistant"): void {
-  let parsed: unknown;
+function pushDecoded({
+  out,
+  raw,
+  shown,
+  reading,
+}: {
+  out: ChatMessage[];
+  raw: string;
+  shown: string;
+  reading: TurnReading;
+}): void {
+  const rawTurn: ChatMessage = { role: reading.defaultRole, content: shown };
+  let captured: unknown;
   try {
-    parsed = JSON.parse(raw);
+    captured = JSON.parse(raw);
   } catch {
-    out.push({ role: defaultRole, content: raw });
+    out.push(rawTurn);
 
     return;
   }
 
-  const turns = turnsOf(parsed, defaultRole);
-  out.push(...(turns.length > 0 ? turns : [{ role: defaultRole, content: raw }]));
+  const turns = turnsOf({ captured, shown: decodeShown(shown) }, reading);
+  out.push(...(turns.length > 0 ? turns : [rawTurn]));
 }
 
+/** The attributes each side's messages are read from: the first one present wins. */
+const MESSAGE_ATTRIBUTES: readonly (TurnReading & { keys: readonly string[] })[] = [
+  { defaultRole: "user", keys: ["gen_ai.input.messages", "gen_ai.prompt", "langwatch.input"] },
+  {
+    defaultRole: "assistant",
+    keys: ["gen_ai.completion", "gen_ai.output.messages", "langwatch.output"],
+  },
+];
+
 /**
- * Parses an LLM span's input and output message attributes into one flat ordered list, reading
- * `gen_ai.input.messages`, `gen_ai.prompt`, `langwatch.input` and `gen_ai.completion`,
- * `gen_ai.output.messages`, `langwatch.output` in that order. Unrecognized shapes become a turn.
+ * Parses an LLM span's input and output message attributes into one flat ordered list.
+ * Unrecognized shapes become a turn. `redact` sees each attribute whole and before it is taken
+ * apart, as a tool message may be marked by another field or by another message.
  */
-export function parseLLMSpanMessages(attrs: Record<string, unknown>): ChatMessage[] {
+export function parseLLMSpanMessages(
+  attrs: Record<string, unknown>,
+  redact: (attributes: Record<string, unknown>) => Record<string, unknown> = (same) => same,
+): ChatMessage[] {
   const messages: ChatMessage[] = [];
 
-  const inputStr =
-    (attrs["gen_ai.input.messages"] as string) ??
-    (attrs["gen_ai.prompt"] as string) ??
-    (attrs["langwatch.input"] as string);
-  if (inputStr) {
-    pushDecoded(messages, inputStr, "user");
-  }
-
-  const outputStr =
-    (attrs["gen_ai.completion"] as string) ??
-    (attrs["gen_ai.output.messages"] as string) ??
-    (attrs["langwatch.output"] as string);
-  if (outputStr) {
-    pushDecoded(messages, outputStr, "assistant");
+  for (const { defaultRole, keys } of MESSAGE_ATTRIBUTES) {
+    const key = keys.find((candidate) => attrs[candidate] != null);
+    if (!key || !attrs[key]) continue;
+    const raw = attrs[key] as string;
+    const shown = redact({ [key]: raw })[key] as string;
+    pushDecoded({ out: messages, raw, shown, reading: { defaultRole } });
   }
 
   return messages;

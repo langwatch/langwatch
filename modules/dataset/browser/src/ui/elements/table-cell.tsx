@@ -21,6 +21,13 @@ declare module "@tanstack/react-table" {
     /** Draws the filter funnel after the name (the dataset page). */
     hasFilterControl?: boolean;
     dataType?: DatasetColumnType; // The actual data type (string, json, list, etc.)
+    /** What the checkbox column draws and changes; read by its one stable cell and header. */
+    rowSelection?: {
+      selectedRows: Set<number>;
+      allSelected: boolean;
+      onToggleRow: (row: number) => void;
+      onToggleAll: () => void;
+    };
     /**
      * The column sits at a fixed pixel width rather than sharing the flexible
      * remainder, and takes no resize handle. The selection checkbox column is

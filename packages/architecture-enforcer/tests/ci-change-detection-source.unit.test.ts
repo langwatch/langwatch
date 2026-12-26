@@ -92,6 +92,28 @@ describe("where CI path gates read a pull request's changed paths", () => {
     });
   });
 
+  describe("given app CI's own narrowing steps", () => {
+    const { jobs } = load(
+      readFileSync(path.join(WORKFLOWS, "langwatch-app-ci.yml"), "utf8"),
+    ) as Workflow;
+    const pick = jobs?.affected?.steps?.find((s) => s.id === "pick")?.run ?? "";
+    const lintScope = jobs?.checks?.steps?.find((s) => s.id === "lint-scope");
+
+    /** @scenario "App CI narrows its suites and lint from the main the merge commit is built on" */
+    it("diffs from the merge commit's first parent, running everything without one", () => {
+      expect(pick).toContain("BASE=$(bash .github/scripts/pull-request-diff-base.sh)");
+      expect(pick).toContain('if [ -z "$BASE" ]');
+      expect(pick).not.toContain("pull_request.base.sha");
+    });
+
+    /** @scenario "App CI narrows its suites and lint from the main the merge commit is built on" */
+    it("scopes lint from the same parent, on pull requests only", () => {
+      expect(lintScope?.run).toContain('if [ "$GITHUB_EVENT_NAME" = pull_request ]');
+      expect(lintScope?.run).toContain("BASE=$(bash .github/scripts/pull-request-diff-base.sh)");
+      expect(lintScope?.env).toBeUndefined();
+    });
+  });
+
   describe("given the shared change detector", () => {
     const detector = load(readFileSync(DETECTOR, "utf8")) as { runs: { steps: Step[] } };
     const step = (id: string): Step => detector.runs.steps.find((s) => s.id === id)!;

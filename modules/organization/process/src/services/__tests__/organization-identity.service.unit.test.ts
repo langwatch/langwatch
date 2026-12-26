@@ -1,3 +1,4 @@
+import { hasPersonalProjectSlugForm } from "@langwatch/organization-contract";
 import { describe, expect, it } from "vitest";
 
 import { GroupIdentityService } from "../../features/group/services/group-identity.service.ts";
@@ -43,6 +44,26 @@ describe("PersonalWorkspaceIdentityService", () => {
       expect(resources.teamSlug).toMatch(/^personal-user_abcdefg-[0-9a-z_-]{6}$/);
       expect(resources.projectSlug).toMatch(/^personal-user_abcdefg-[0-9a-z_-]{6}$/);
     });
+
+    /** @scenario "Every personal project gets an address of one form" */
+    it("gives every project slug the form a refused address is recognised by", () => {
+      const identity = PersonalWorkspaceIdentityService.create();
+      const slugOf = (userId: string) =>
+        identity.create({ userId, organizationId: "organization_1" }).projectSlug;
+
+      for (let round = 0; round < 50; round += 1) {
+        expect(hasPersonalProjectSlugForm(slugOf("user_2kQbZ0fR9sTnVwXy"))).toBe(true);
+        expect(hasPersonalProjectSlugForm(slugOf("V1StGXR8_Z5jdHi6B-myT"))).toBe(true);
+      }
+    });
+
+    /** @scenario "Every personal project gets an address of one form" */
+    it.each(["billing-bot", "personal", "personal-site-Ab3dEf", "my-personal-user_2kqbz0f-ab12cd"])(
+      "does not take the shared project address %s for one",
+      (slug) => {
+        expect(hasPersonalProjectSlugForm(slug)).toBe(false);
+      },
+    );
 
     /** @scenario "A personal workspace is born with packaged identifiers" */
     it("gives the team and the project separate slugs", () => {

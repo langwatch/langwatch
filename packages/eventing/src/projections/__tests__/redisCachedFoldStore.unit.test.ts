@@ -592,7 +592,7 @@ describe("RedisCachedFoldStore", () => {
 
         await expect(
           store.replayTier().store({ count: 9, UpdatedAt: 300 }, REPLAY_CONTEXT),
-        ).rejects.toThrow("could not be dropped before a replay write");
+        ).rejects.toThrow("could not be dropped");
 
         expect(inner.calls.store).toEqual([{ count: 5, UpdatedAt: 200 }]);
         expect(redisErrorCount("del")).toBe(errorsBefore + 1);

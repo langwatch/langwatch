@@ -78,6 +78,12 @@ Feature: One tenant's parked backlog on a queue is bounded at staging
     And sendEach answers that job rejected with the same error while staging the others
 
   @unit
+  Scenario: A command sent as owed work is never refused
+    Given a command that records something already owed, such as a charge
+    When its caller marks the send exempt from the backlog bound
+    Then send, sendBatch and sendEach stage it with that mark, so the bound never refuses it
+
+  @unit
   Scenario: A command refused over its tenant's backlog bound is kept in the outbox until it stages
     Given a command send the queue refused because the tenant's backlog is full
     When the command sender handles the refusal

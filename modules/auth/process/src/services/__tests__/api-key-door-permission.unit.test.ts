@@ -116,6 +116,7 @@ const authz = {
   hasProjectPermission: ({ userId, projectId }) => answer(`person:${userId}@${projectId}`),
   listApiKeyBindings: () => Promise.resolve(grants as never),
   getScope: () => Promise.reject(new Error("the key door reads no scope")),
+  findClosedPersonalProjects: async () => new Set(),
 } satisfies Pick<
   AuthzApi,
   | "hasApiKeyPermission"
@@ -123,6 +124,7 @@ const authz = {
   | "hasProjectPermission"
   | "listApiKeyBindings"
   | "getScope"
+  | "findClosedPersonalProjects"
 >;
 
 const door = ApiRestCredentialsService.create({

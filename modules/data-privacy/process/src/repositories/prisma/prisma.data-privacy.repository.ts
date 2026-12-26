@@ -6,10 +6,14 @@ import {
   type DataPrivacyRow,
   type DataPrivacyScope,
 } from "@langwatch/data-privacy-contract";
+import { createLogger } from "@langwatch/observability";
 import { PrismaRepository } from "@langwatch/prisma-client";
 import type { Prisma } from "@langwatch/prisma-client/generated";
 
+import { readStoredDataPrivacyConfig } from "../../rules/stored-data-privacy-config.rules.ts";
 import type { DataPrivacyPolicyRepository } from "../data-privacy.repository.ts";
+
+const logger = createLogger("langwatch:data-privacy:policies");
 
 export class PrismaDataPrivacyPolicyRepository
   extends PrismaRepository.transactionalFor("DataPrivacyPolicy")
@@ -36,14 +40,15 @@ export class PrismaDataPrivacyPolicyRepository
       },
     });
 
-    return rows.map((row) =>
-      dataPrivacyRowSchema.parse({
+    return rows.map((row) => ({
+      ...dataPrivacyRowSchema.parse({
         scopeType: row.scopeType,
         scopeId: row.scopeId,
         personalOnly: row.personalOnly,
-        config: row.config,
+        config: {},
       }),
-    );
+      config: readConfig(row),
+    }));
   }
 
   async findAllInOrganization(input: { organizationId: string }): Promise<DataPrivacyPolicy[]> {
@@ -51,7 +56,10 @@ export class PrismaDataPrivacyPolicyRepository
       where: { organizationId: input.organizationId },
     });
 
-    return rows.map((row) => dataPrivacyPolicySchema.parse(row));
+    return rows.map((row) => ({
+      ...dataPrivacyPolicySchema.parse({ ...row, config: {} }),
+      config: readConfig(row),
+    }));
   }
 
   async upsertForScope(input: {
@@ -101,6 +109,24 @@ export class PrismaDataPrivacyPolicyRepository
       },
     });
   }
+}
+
+/** Reads only: a merge parses the whole rule, so it never writes back a rule read in part. */
+function readConfig(row: {
+  organizationId: string;
+  scopeType: string;
+  scopeId: string;
+  config: unknown;
+}): DataPrivacyConfig {
+  const { config, unread } = readStoredDataPrivacyConfig(row.config);
+  if (unread.length > 0) {
+    const { organizationId, scopeType, scopeId } = row;
+    logger.warn(
+      { organizationId, scopeType, scopeId, unread },
+      "Privacy rule holds parts this release does not know; read strictly",
+    );
+  }
+  return config;
 }
 
 /** One rule written over the stored unique key, from either client. */

@@ -45,7 +45,7 @@
     "generate:modules": "bash dev/scripts/devscripts.sh generate-modules",
     "generate:readmes": "go run ./cmd/readmegen --write",
     "check:readmes": "go run ./cmd/readmegen --check",
-    "start:prepare:files": "pnpm run ensure:ai-gateway-secrets && pnpm run generate:modules && FORCE_COLOR=0 NX_LOAD_DOT_ENV_FILES=false nx run-many -t prisma:generate generate:evaluators generate:langy-skills generate:feature-map generate:setup-skill-bodies --outputStyle=static",
+    "start:prepare:files": "pnpm run ensure:ai-gateway-secrets && pnpm run generate:modules && FORCE_COLOR=0 NX_LOAD_DOT_ENV_FILES=false nx run-many -t prisma:generate generate:langy-skills generate:feature-map generate:setup-skill-bodies --outputStyle=static",
     "ensure:built": "FORCE_COLOR=0 NX_LOAD_DOT_ENV_FILES=false nx run-many -t build -p langwatch,@langwatch/mcp-server,@langwatch/ksuid,@langwatch/mail --outputStyle=static",
     "task": "pnpm run ensure:built && pnpm --filter @langwatch/tasks task",
     "prisma:migrate": "pnpm run ensure:built && pnpm --filter @langwatch/tasks task upgrade",
@@ -89,5 +89,5 @@
     "node": "^24.22.1 || >=26.12.1",
     "pnpm": ">=10"
   },
-  "packageManager": "pnpm@12.6.0"
+  "packageManager": "pnpm@12.10.1"
 }

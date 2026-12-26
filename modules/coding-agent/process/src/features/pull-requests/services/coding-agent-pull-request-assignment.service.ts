@@ -1,3 +1,8 @@
+import type {
+  CodingAgentSession,
+  CodingAgentSessionBranchRepository,
+} from "@langwatch/coding-agent-contract";
+
 /** Private, deterministic tenure rule for coding-agent pull-request attribution. */
 export class CodingAgentPullRequestAssignmentService {
   static create(): CodingAgentPullRequestAssignmentService {
@@ -93,6 +98,31 @@ export class CodingAgentPullRequestAssignmentService {
     return session.gitBranch === "" ? [] : [session.gitBranch];
   }
 
+  /**
+   * Each branch with the repository it was declared in. A branch with none on record (a row
+   * folded before 00149 or by an older image, or a declaration that named no repository) takes
+   * the session's, and is dropped when the session has none either.
+   */
+  branchRepositoriesOf(session: CodingAgentSession): CodingAgentSessionBranchRepository[] {
+    const declared = new Set(session.gitBranchRepositories.map((entry) => entry.branch));
+    const unknown = [
+      ...session.gitBranchRepositories
+        .filter((entry) => !hasRepository(entry))
+        .map((entry) => entry.branch),
+      ...this.branchesOf(session).filter((name) => !declared.has(name)),
+    ];
+    const inSession = hasRepository(session)
+      ? unknown.map((branch) => ({
+          repositoryHost: session.repositoryHost,
+          repositoryOwner: session.repositoryOwner,
+          repositoryName: session.repositoryName,
+          branch,
+        }))
+      : [];
+
+    return [...session.gitBranchRepositories.filter(hasRepository), ...inSession];
+  }
+
   private static firstAliveAt(input: {
     candidates: AssignablePullRequest[] | undefined;
     startedAtMs: number;
@@ -148,3 +178,7 @@ export type AssignablePullRequest = {
   prClosedAtMs: number | null;
   prMergedAtMs: number | null;
 };
+
+function hasRepository(entry: { repositoryOwner: string; repositoryName: string }): boolean {
+  return entry.repositoryOwner !== "" && entry.repositoryName !== "";
+}

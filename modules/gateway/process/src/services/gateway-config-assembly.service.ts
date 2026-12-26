@@ -10,7 +10,11 @@ import type {
   VirtualKeyWithScopes,
   ModelProvider,
 } from "@langwatch/gateway-contract";
-import { llmModels, toLegacyCompatibleCustomModels } from "@langwatch/model-provider-contract";
+import {
+  apiKeyHeaderValue,
+  llmModels,
+  toLegacyCompatibleCustomModels,
+} from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
@@ -168,11 +172,7 @@ export class GatewayConfigAssemblyService implements GatewayConfigAssembly {
 
     switch (provider) {
       case "azure": {
-        return {
-          api_key: pick("AZURE_OPENAI_API_KEY") || pick("api-key"),
-          endpoint: pick("AZURE_OPENAI_ENDPOINT") || pick("AZURE_API_GATEWAY_BASE_URL"),
-          api_version: pick("AZURE_OPENAI_API_VERSION") || pick("AZURE_API_GATEWAY_VERSION"),
-        };
+        return azureCredentials(pick, mp.extraHeaders);
       }
       case "bedrock": {
         return bedrockCredentials(pick);
@@ -219,6 +219,22 @@ export class GatewayConfigAssemblyService implements GatewayConfigAssembly {
       }
     }
   }
+}
+
+/** A gateway row with no key field uses its saved `api-key` header, as the drawer saves it. */
+function azureCredentials(
+  pick: (k: string) => string,
+  extraHeaders: unknown,
+): Record<string, string> {
+  const gatewayOnly = !pick("AZURE_OPENAI_ENDPOINT") && pick("AZURE_API_GATEWAY_BASE_URL") !== "";
+  return {
+    api_key:
+      pick("AZURE_OPENAI_API_KEY") ||
+      pick("api-key") ||
+      (gatewayOnly ? apiKeyHeaderValue(extraHeaders) : ""),
+    endpoint: pick("AZURE_OPENAI_ENDPOINT") || pick("AZURE_API_GATEWAY_BASE_URL"),
+    api_version: pick("AZURE_OPENAI_API_VERSION") || pick("AZURE_API_GATEWAY_VERSION"),
+  };
 }
 
 /** A managed row's private endpoint rides the Bedrock field; a hosted gateway refuses base_url. */

@@ -112,7 +112,7 @@ async function readFrames(input: {
   } catch (error) {
     logger.warn(
       {
-        error: error instanceof Error ? error.message : String(error),
+        error,
         ...relay.pinnedTurn,
       },
       "relay stream read error — connection closed mid-turn",

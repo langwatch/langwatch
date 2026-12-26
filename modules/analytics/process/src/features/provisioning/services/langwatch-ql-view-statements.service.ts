@@ -4,7 +4,10 @@
  * @see specs/lwql/api.feature
  */
 
-import { twinViewName } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import {
+  type LangWatchQLTwinWindow,
+  twinViewName,
+} from "../../../rules/lwql-dedup-window.rules.ts";
 import { TENANT_COLUMN } from "../../../rules/lwql-view-catalog.rules.ts";
 import {
   type LangWatchQLDedupStrategy,
@@ -263,6 +266,18 @@ function assertPredicateColumnsDeclared(view: LangWatchQLViewDefinition): void {
   }
 }
 
+/** The cut a trace-ids or windowed twin puts on its dedup; none for the view itself. */
+function twinCut({
+  traceIds,
+  window,
+}: {
+  traceIds: string | undefined;
+  window: LangWatchQLTwinWindow | undefined;
+}): { traceIds?: string; window?: LangWatchQLTwinWindow } {
+  if (window !== undefined) return { window };
+  return traceIds === undefined ? {} : { traceIds };
+}
+
 /** The `analytics.*` views, as the ClickHouse statements that create them. */
 export class LangWatchQLViewStatementsService {
   static create(): LangWatchQLViewStatementsService {
@@ -293,6 +308,7 @@ export class LangWatchQLViewStatementsService {
     dedup,
     floor,
     traceIds,
+    window,
     traceRemovalsGranted = true,
     filledTables = NO_FILLED_TABLES,
   }: {
@@ -304,6 +320,8 @@ export class LangWatchQLViewStatementsService {
     floor?: string;
     /** Renders the trace-ids twin, whose dedup reads only these traces. */
     traceIds?: string;
+    /** Renders the windowed twin, whose dedup reads only traces with a version between these. */
+    window?: LangWatchQLTwinWindow;
     /** False until the reader holds its removals grant: the body then reads no removals. */
     traceRemovalsGranted?: boolean;
     /** The filled copies marked on the target; none keeps every join on its own table. */
@@ -353,7 +371,7 @@ export class LangWatchQLViewStatementsService {
           strategy,
           engineDedup,
           ...floored,
-          ...(traceIds === undefined ? {} : { traceIds }),
+          ...twinCut({ traceIds, window }),
         });
     const joinClause = viewJoin.relationClause({ view, sourceDatabase, floor, filledTables });
     const preMergeFloor = viewDedup.finalFloorClause({ view, strategy, engineDedup, ...floored });
@@ -369,7 +387,7 @@ export class LangWatchQLViewStatementsService {
     const grouping = groupingClause({ view, grouped, settled });
     const collapse = postgres ? postgresFanOutCollapse(view) : "";
 
-    const viewName = twinViewName({ view: view.name, floor, traceIds });
+    const viewName = twinViewName({ view: view.name, floor, traceIds, window });
     return (
       `CREATE OR REPLACE VIEW ` +
       `${sqlText.assertIdentifier(names.database, "database")}.${sqlText.assertIdentifier(viewName, "view")}\n` +

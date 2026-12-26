@@ -1,6 +1,6 @@
 import { Box, Button, Field, HStack, Input, Stack, Text, useDisclosure } from "@chakra-ui/react";
 import type { ButtonProps } from "@chakra-ui/react";
-import { ChevronDown } from "react-feather";
+import { ChevronDown } from "lucide-react";
 import { LuCalendar } from "react-icons/lu";
 
 import { Popover, type PopoverRootProps } from "../overlays/popover.tsx";
@@ -56,7 +56,8 @@ export function DateRangeFields({
 
 /**
  * Presets as a list, a custom range beside it. Dates travel as the
- * `yyyy-MM-ddTHH:mm` text a datetime-local input holds; the caller parses.
+ * `yyyy-MM-ddTHH:mm` text a datetime-local input holds; the caller parses. The trigger's arrow is
+ * drawn as a native select's of the same size, which often stands beside it.
  */
 export function DateRangePicker<Key extends string>({
   presets,
@@ -117,7 +118,12 @@ export function DateRangePicker<Key extends string>({
         >
           <LuCalendar />
           <Text>{triggerLabel}</Text>
-          <Box>
+          <Box
+            display="inline-flex"
+            color="fg.muted"
+            textStyle={size === "xs" ? "sm" : "md"}
+            css={{ "& svg": { width: "1em", height: "1em" } }}
+          >
             <ChevronDown />
           </Box>
         </Button>

@@ -350,7 +350,12 @@ func toolsMode(h http.Header, model string) bool {
 }
 
 func (s *Server) markovReply(req request, r *mrand.Rand, alwaysCall bool) reply {
-	g := &schemaGen{r: r, chain: s.chain}
+	g := &schemaGen{r: r, chain: s.chain, fields: scriptedFields(req.turns)}
+	if g.fields != nil {
+		if scripted, ok := scriptedReply(req, g); ok {
+			return scripted
+		}
+	}
 	switch {
 	case req.schema != nil:
 		g.root = req.schema

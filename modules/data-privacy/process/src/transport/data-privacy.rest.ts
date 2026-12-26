@@ -81,6 +81,7 @@ export const dataPrivacyRest = defineRestRouter(DataPrivacyApi)
       organizationId: scope.id,
       scope: input.scope,
       personalOnly: input.personalOnly,
+      userId: null,
     });
 
     return { success: true as const };

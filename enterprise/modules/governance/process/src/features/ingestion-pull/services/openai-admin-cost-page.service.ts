@@ -172,7 +172,7 @@ function logPageUnread({
     {
       adapter,
       pageCount,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     },
     hasBankedProgress
       ? "openai admin page refused mid-window; keeping the pages already read and resuming at the refused one"

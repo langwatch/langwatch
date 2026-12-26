@@ -154,6 +154,81 @@ export function triggerMicrobatchFate({
   return ticks + 1 >= TRIGGER_MICROBATCH_MAX_TICKS ? "expire" : "retry";
 }
 
+/** A queued id as a run reads it: its slot and the entry kept there. */
+export type QueuedTriggerMatch = Readonly<{ slot: string; entry: TriggerMicrobatchEntry }>;
+
+type PassesOverBatch = Readonly<{
+  subject: TriggerQuerySubject;
+  batch: readonly QueuedTriggerMatch[];
+  /** The slots each trigger's passes matched. */
+  reads: readonly ReadonlySet<string>[];
+  failed: ReadonlySet<string>;
+  /** Slots a trigger could not be asked about, since its privacy policy could not be read. */
+  unasked: ReadonlySet<string>;
+  projected: ReadonlySet<string>;
+}>;
+
+/**
+ * Each queued id's fate. A trace projected before the passes was read by every pass; a result was
+ * when every pass matched it or it was seen a tick earlier. Matched by only some passes, it is
+ * read once more. One a trigger could not be asked about waits with no tick counted.
+ */
+export function triggerMicrobatchFatesOf(input: PassesOverBatch): {
+  leaving: string[];
+  retried: QueuedTriggerMatch[];
+  expired: number;
+} {
+  const leaving: string[] = [];
+  const retried: QueuedTriggerMatch[] = [];
+  let expired = 0;
+  for (const queued of input.batch) {
+    if (input.unasked.has(queued.slot)) {
+      retried.push(queued);
+      continue;
+    }
+    const fate = fateOf({ ...input, queued });
+    if (fate === "leave" || fate === "expire") {
+      leaving.push(queued.slot);
+      if (fate === "expire") expired++;
+      continue;
+    }
+    const ticks = queued.entry.ticks + 1;
+    const seen = fate === "seen" ? { seen: true as const } : {};
+    retried.push({ ...queued, entry: { ...queued.entry, ticks, ...seen } });
+  }
+  return { leaving, retried, expired };
+}
+
+function fateOf(
+  input: PassesOverBatch & Readonly<{ queued: QueuedTriggerMatch }>,
+): TriggerMicrobatchFate | "seen" {
+  const { queued, subject } = input;
+  const hasFailed = input.failed.has(queued.slot);
+  const readBy = input.reads.filter((read) => read.has(queued.slot)).length;
+  const isProjected = input.projected.has(queued.entry.traceId);
+  const isRead =
+    subject === "traces"
+      ? isProjected
+      : readBy === input.reads.length || queued.entry.seen === true;
+  if (!hasFailed && isRead) return "leave";
+  if (!hasFailed && readBy > 0) return "seen";
+  return triggerMicrobatchFate({ subject, isProjected, hasFailed, ticks: queued.entry.ticks });
+}
+
+/**
+ * When an id kept for the next tick is due: by that tick, however late this run started, and after
+ * this run's own reads, so its later batches skip it.
+ */
+export function triggerMicrobatchRetryAt({
+  tickAt,
+  startedAt,
+}: {
+  tickAt: number;
+  startedAt: number;
+}): number {
+  return Math.max(tickAt + TRIGGER_MICROBATCH_TICK_MS / 2, startedAt + 1);
+}
+
 export type TriggerMicrobatchPassSplit =
   | Readonly<{ kind: "split"; size: number }>
   | Readonly<{ kind: "none" }>;

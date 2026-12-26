@@ -53,7 +53,7 @@ function protect(span: Span, protections: Protections): unknown {
       : extractRedactionsFromAllSpanOutputs([span])),
   ]);
 
-  return applySpanProtections(span, protections, redactions).params;
+  return applySpanProtections({ span, protections, redactions }).params;
 }
 
 /** The value at a dotted path through nested params. */

@@ -1174,6 +1174,27 @@ Feature: IngestionSource — admin configuration of cross-platform feeds
       # went straight back to the provider that had just said no.
 
     @unit
+    Scenario: A suspended organization's connections pull nothing
+      Given a scheduled connection of an organization whose only member is suspended
+      When the connection's run comes due
+      Then the provider is not asked and nothing is recorded in the history
+      And the connection's schedule is kept, however long the suspension lasts
+
+    @unit
+    Scenario: A suspended organization's connection pulls again at its first slot after a lift
+      Given a scheduled connection whose last run was skipped because its organization was suspended
+      When the suspension is lifted and the connection's next run comes due
+      Then the run pulls from where the last successful one stopped
+      And the skipped run is not recorded as failed or abandoned
+
+    @unit
+    Scenario: A connection whose organization's standing cannot be read settles its run
+      Given the standing of a scheduled connection's organization cannot be read
+      When the connection's run comes due
+      Then the run is retried without asking the provider
+      And when its last attempt fails the same way the run is recorded as failed, so the next one is not held up
+
+    @unit
     Scenario: A wait longer than a day is trimmed to a day
       Given a provider asking for a wait longer than a day
       When the connection records that wait

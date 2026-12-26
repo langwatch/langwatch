@@ -130,6 +130,12 @@ Feature: Monitor service boundary
     Then the monitor has the new name and the slug it had before
 
   @unit
+  Scenario: Another evaluation that cannot be read does not block an experiment
+    Given a project with an evaluation this release cannot read
+    When an experiment is published as a monitor, and its monitors are then deleted
+    Then both succeed, because only the experiment's own monitor is read
+
+  @unit
   Scenario: Replicating a monitor creates a disabled target monitor
     Given a monitor in a source project
     And any linked evaluator has been copied to the target project
@@ -152,10 +158,30 @@ Feature: Monitor service boundary
     And every stored backend answers the same refusal
 
   @unit
+  Scenario: A change made on a monitor as it stands keeps what it does not name
+    Given a member changed only the query of an online evaluation they had opened
+    When the change is sent with the time the evaluation was last changed when they opened it
+    Then the query is written and the name, sampling and judge settings stay as they were
+
+  @unit
+  Scenario: A change made on a monitor another member changed since is refused
+    Given another member saved the online evaluation after it was opened
+    When the change is sent with the time the evaluation was last changed when it was opened
+    Then it is refused as monitor_changed and the other member's save stays as it is
+    And a save that lands between the read and the write of the change refuses it too
+
+  @unit
   Scenario: A monitor's platform link is built on the process's public base URL
     Given a process whose deployment named a public base URL
     When the monitor app builds a monitor's platform link
     Then the link starts with that base URL, the project slug and the monitor path
+
+  @unit
+  Scenario: An evaluation moved to another evaluator says since when it runs it
+    Given an online evaluation that runs one evaluator
+    When a member moves it to another evaluator
+    Then it holds the time of the move
+    And renaming it, or saving it with the same evaluator, keeps that time
 
   @unit
   Scenario: A system-created evaluation a member repurposes is billed

@@ -5,6 +5,8 @@
  */
 import { createHash } from "node:crypto";
 
+import type { LangWatchQLResourceLimits } from "@langwatch/analytics-contract/langwatch-ql-limits";
+
 import {
   LangWatchQLAccessModelDefinitionService,
   type LwqlAccessModelDefinition,
@@ -34,10 +36,11 @@ export class LangWatchQLExternalCollectionAccessModelService {
 
   /** The reader's definition, its password kept only as a sha256 hex hash, given or computed. */
   build(
-    input: { names: LangWatchQLNames; sourceDatabase: string } & (
-      | { restrictedPassword: string }
-      | { restrictedPasswordSha256Hex: string }
-    ),
+    input: {
+      names: LangWatchQLNames;
+      sourceDatabase: string;
+      limits?: LangWatchQLResourceLimits;
+    } & ({ restrictedPassword: string } | { restrictedPasswordSha256Hex: string }),
   ): LwqlAccessModelDefinition {
     return accessModelDefinition.build({
       names: input.names,
@@ -47,6 +50,7 @@ export class LangWatchQLExternalCollectionAccessModelService {
           : createHash("sha256").update(input.restrictedPassword).digest("hex"),
       namedCollection: NO_NAMED_COLLECTION_VALUES,
       sourceDatabase: input.sourceDatabase,
+      ...(input.limits === undefined ? {} : { limits: input.limits }),
     });
   }
 }

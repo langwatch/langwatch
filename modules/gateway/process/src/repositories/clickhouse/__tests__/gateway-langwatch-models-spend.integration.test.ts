@@ -80,18 +80,18 @@ describe.skipIf(!enabled)("the Models Usage read (real ClickHouse)", () => {
   });
 
   /** @scenario The total equals the sum billing makes over the same rows */
-  it("sums the same nano-USD as billing does for both request types", async () => {
+  it("sums the same nano-USD as billing does for every request type it counts", async () => {
     const tenantIds = [ids.projectA, ids.projectB];
 
     const groups = await repository.findGroups({ tenantIds, ...window });
     const total = groups.reduce((sum, group) => sum + group.costNanoUsd, 0n);
     const billed = await Promise.all(
-      [INSTANT_EVAL_REQUEST_TYPE, "pii_redaction"].map((requestType) =>
+      [INSTANT_EVAL_REQUEST_TYPE, "pii_redaction", "langwatch_models"].map((requestType) =>
         spendEvents.sumCostNanoUsdByRequestType({ tenantIds, requestType, ...window }),
       ),
     );
 
-    expect(total).toBe(BigInt(billed[0]! + billed[1]!));
+    expect(total).toBe(BigInt(billed[0]! + billed[1]! + billed[2]!));
   });
 
   /** @scenario Rows that are not charged are left out */

@@ -92,7 +92,10 @@ async function judgeQuery(
     spend,
     holdPricing: async () => INSTANT_EVAL_PRICING,
     queryTokenBudget: 4_000_000,
-    searchRouting: { isQueryRouted: async () => false },
+    searchRouting: {
+      isQueryRouted: async () => false,
+      getQueryBounds: async () => ({ outcome: "unbounded" }),
+    },
     ownModels: { isOwnDecisionModel: async () => false },
     now: () => AT,
   });

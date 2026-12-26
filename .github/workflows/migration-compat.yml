@@ -164,7 +164,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
         with:
-          version: 12.6.0
+          version: 12.10.1
 
       - name: Setup Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
@@ -354,7 +354,10 @@ jobs:
         run: |
           set -euo pipefail
           read -ra files <<< "${SUITES}"
-          env -u CI pnpm test "${files[@]}" \
+          # A base whose integration files have a lane of their own runs them there.
+          script=test
+          if jq -e '.scripts["test:integration"]' package.json > /dev/null; then script=test:integration; fi
+          env -u CI pnpm "$script" "${files[@]}" \
             --reporter=default --reporter=json --outputFile.json="${RUNNER_TEMP}/n-minus-one.json"
 
       # The live suites skip themselves when they cannot see the stores, and a
@@ -428,7 +431,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
         with:
-          version: 12.6.0
+          version: 12.10.1
 
       - name: Setup Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
@@ -554,7 +557,7 @@ jobs:
       - name: Setup pnpm
         uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
         with:
-          version: 12.6.0
+          version: 12.10.1
 
       - name: Setup Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6

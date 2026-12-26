@@ -537,7 +537,8 @@ func (p *Pool) revokeUnusedWarmKey(w *Worker, creds domain.Credentials, conversa
 func (p *Pool) signatureFor(creds domain.Credentials) domain.CredentialSignature {
 	return domain.SignatureOf(creds.ProjectID, creds.ActorUserID, creds.Model, creds.EgressAllowlist, app.SignatureKeys(p.capabilitiesFor(creds)), creds.DisabledSkillIds, creds.MirrorTier).
 		WithLLMVirtualKeyHash(domain.LLMVirtualKeyHash(creds.LLMVirtualKey)).
-		WithLangwatchKeyRole(creds.LangwatchKeyRole)
+		WithLangwatchKeyRole(creds.LangwatchKeyRole).
+		WithStartedByAPIKeyID(creds.StartedByAPIKeyID)
 }
 
 func (p *Pool) acquire(ctx context.Context, conversationID, turnID string, creds domain.Credentials, forTurn bool) (app.Worker, error) {

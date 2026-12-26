@@ -1,14 +1,14 @@
-import { getProviderModelOptions } from "@langwatch/model-provider-contract";
+import { getProviderModelOptions, llmModels } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import { computeSpanCost } from "../../features/span/rules/trace-span-cost-matching.rules.ts";
 
 // Catalog rates under test (model-catalog.overlay.json): flash v2 $0.05/1k
-// chars, scribe $0.22/hour, gpt-4o-transcribe $2.50/$10.00 per million
-// tokens, gpt-transcribe $0.0045/min, gpt-realtime $4/$16 text and $32/$64
-// audio per million tokens.
+// chars, gpt-4o-transcribe $2.50/$10.00 per million tokens, gpt-transcribe
+// $0.0045/min, gpt-realtime $4/$16 text and $32/$64 audio per million tokens.
+// Scribe is synced weekly, so its rate is read rather than pinned.
 const FLASH_PER_CHAR = 4e-5;
-const SCRIBE_PER_SECOND = 6.11e-5;
+const SCRIBE_PER_SECOND = llmModels.models["elevenlabs/scribe_v1"]!.pricing.inputCostPerSecond!;
 const TRANSCRIBE_AUDIO_IN = 2.5e-6;
 const TRANSCRIBE_OUT = 1e-5;
 const GPT_TRANSCRIBE_PER_SECOND = 7.5e-5;
@@ -188,14 +188,15 @@ describe("audio model cost", () => {
         });
         expect(mini).toBeCloseTo(100 * 5e-6, 12);
 
-        // A diarize call has no published rate of its own and OpenAI charges it
-        // the same as gpt-4o-transcribe, so the prefix match is the right answer.
+        // It shares the gpt-4o-transcribe prefix, and its own entry prices it.
+        const diarizeOut =
+          llmModels.models["openai/gpt-4o-transcribe-diarize"]!.pricing.outputCostPerToken;
         const diarize = computeSpanCost({
           attrs: { "gen_ai.request.model": "openai/gpt-4o-transcribe-diarize" },
           promptTokens: 0,
           completionTokens: 100,
         });
-        expect(diarize).toBeCloseTo(100 * TRANSCRIBE_OUT, 12);
+        expect(diarize).toBeCloseTo(100 * diarizeOut, 12);
       });
     });
   });

@@ -21,7 +21,7 @@ import { defineTrpcRouter } from "../runtime.ts";
 /** auth's refusal as the port raises it. */
 class AccountUnderReview extends HandledError {
   constructor() {
-    super("account_under_review", "Your account is being reviewed; this unlocks shortly.", {
+    super("account_under_review", "Your account is being reviewed.", {
       httpStatus: 403,
     });
   }

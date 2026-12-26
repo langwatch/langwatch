@@ -8,6 +8,7 @@ import type { Command, CommandHandler } from "@langwatch/eventing";
 import { defineCommandSchema } from "@langwatch/eventing";
 
 import type { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
+import { backfillLaneOf } from "../rules/evaluation-backfill.rules.ts";
 
 const schema = defineCommandSchema(
   EXECUTE_EVALUATION_COMMAND_TYPE,
@@ -32,10 +33,13 @@ export class ExecuteEvaluationCommand implements CommandHandler<
 
   /**
    * A thread-level command waiting out its idle window shares one group per thread and evaluator:
-   * the dedup only finds, replaces and pushes back a waiting job in the sender's own group, so the
-   * thread runs once, the idle window after its last trace.
+   * the dedup only finds and pushes back a waiting job in the sender's own group, so the thread
+   * runs once. A backfill's traces, retries too, share a few groups to bound its calls (ADR-277).
    */
   static getAggregateId(payload: ExecuteEvaluationCommandData): string {
+    if (payload.backfill) {
+      return backfillLaneOf({ backfillId: payload.backfill.id, traceId: payload.traceId });
+    }
     if (waitsOutThreadIdle(payload)) {
       return `thread:${payload.threadId}:${payload.evaluatorId}`;
     }

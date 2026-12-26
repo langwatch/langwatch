@@ -61,11 +61,18 @@ export type AutomationDataset = {
 export type AutomationPreviewTrace = {
   traceId: string;
   name: string;
+  /** The trace's own name, as the traces list shows it; empty when it has none. */
+  traceName?: string;
   timestamp: number;
   durationMs: number;
   status: "ok" | "error" | "warning";
   input?: string | null;
   output?: string | null;
+  /** Set when the project's privacy rules hide the text from this reader, naming who sees it. */
+  inputRedacted?: boolean | null;
+  outputRedacted?: boolean | null;
+  inputVisibleTo?: string | null;
+  outputVisibleTo?: string | null;
 };
 
 export type AutomationSlackChannel = {

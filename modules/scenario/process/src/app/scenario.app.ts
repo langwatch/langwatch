@@ -13,7 +13,7 @@ import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
-import type { EventingCommands } from "@langwatch/eventing";
+import type { EventingCommands, OwnEventStore } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
@@ -124,6 +124,7 @@ import {
   type SimulationSetData,
   withActor,
   withNote,
+  withPlanModels,
   withResolvedModels,
   type SimulationStreamFrame,
   type ChildProcessJobData,
@@ -849,7 +850,10 @@ export class ScenarioModule implements ScenarioApi {
   }
 
   /** scenario_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
-  traceErasurePipeline(): ScenarioTraceErasurePipeline {
+  traceErasurePipeline({
+    eventStore,
+  }: { eventStore?: OwnEventStore | undefined } = {}): ScenarioTraceErasurePipeline {
+    this.#dependencies.traceErasure.bindErasureEvents(eventStore);
     return this.#dependencies.traceErasure.pipeline;
   }
 
@@ -1033,8 +1037,7 @@ export class ScenarioModule implements ScenarioApi {
           : {}),
         ...(input.scenarioVersion !== undefined ? { scenarioVersion: input.scenarioVersion } : {}),
         ...withActor(input.actor),
-        ...(input.simulatorModel ? { simulatorModel: input.simulatorModel } : {}),
-        ...(input.judgeModel ? { judgeModel: input.judgeModel } : {}),
+        ...withPlanModels(input),
         ...(input.traceQuietPeriodMs != null
           ? { traceQuietPeriodMs: input.traceQuietPeriodMs }
           : {}),

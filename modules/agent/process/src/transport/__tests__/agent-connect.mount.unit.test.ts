@@ -5,10 +5,14 @@ import {
   type AgentConnectAdmission,
   AgentRegisterRefusedError,
 } from "@langwatch/agent-contract";
-import { ProjectRequiredError, WebSocketHost } from "@langwatch/api";
+import {
+  ProjectInvalidCredentialsError,
+  ProjectRequiredError,
+  WebSocketHost,
+} from "@langwatch/api";
 import type { RestIdentity } from "@langwatch/api/hosting";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import WebSocket from "ws";
 
 import { agentProcessModule } from "../../agent.module.ts";
@@ -36,6 +40,8 @@ describe("the connected agents' socket", () => {
   const admissions: AgentConnectAdmission[] = [];
   const asked: Parameters<RestIdentity["authenticate"]>[0][] = [];
   const host = WebSocketHost.create();
+  /** What the door answers a socket that is already open, once its access has ended. */
+  let ended: Error | null = null;
   let server: Server;
   let url: string;
 
@@ -46,6 +52,7 @@ describe("the connected agents' socket", () => {
         project: {
           authenticate: (input) => {
             asked.push(input);
+            if (input.recheck && ended) throw ended;
             return door.authenticate(input);
           },
         },
@@ -117,8 +124,51 @@ describe("the connected agents' socket", () => {
             principalId: "user:user_test",
           },
         },
+        findRefusal: expect.any(Function),
       },
     ]);
+  });
+
+  describe("when a socket that is open is about to be sent something", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+      ended = null;
+    });
+
+    async function openedAccess() {
+      admissions.length = 0;
+      asked.length = 0;
+      await connect({ authorization: "Bearer sk-lw-key", "x-project-id": "project_test" });
+      const [admission] = admissions;
+      if (!admission || !("admitted" in admission)) throw new Error("expected an admission");
+      return admission.findRefusal;
+    }
+    const waitMinutes = (minutes: number) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + minutes * 60_000 });
+    };
+
+    /** @scenario "PP61e An agent's open connection is sent no call once its access has ended" */
+    it("asks the door again after two minutes, and frames the refusal", async () => {
+      const findRefusal = await openedAccess();
+      ended = new ProjectInvalidCredentialsError();
+
+      expect(await findRefusal()).toBeNull();
+      expect(asked).toHaveLength(1);
+
+      waitMinutes(2);
+      expect(await findRefusal()).toMatchObject({ meta: { reason: "api_key_invalid" } });
+      expect(asked).toHaveLength(2);
+      expect(asked[1]).toMatchObject({ permission: "scenarios:manage", recheck: true });
+    });
+
+    /** @scenario "PP61e An agent's open connection is sent no call once its access has ended" */
+    it("goes on while the door still lets it in", async () => {
+      const findRefusal = await openedAccess();
+
+      waitMinutes(2);
+      expect(await findRefusal()).toBeNull();
+      expect(asked).toHaveLength(2);
+    });
   });
 
   describe("when a key that reaches several projects names none", () => {

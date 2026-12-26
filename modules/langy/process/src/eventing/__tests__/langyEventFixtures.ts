@@ -79,6 +79,7 @@ export function messageRecordedEvent(params: {
   id: string;
   occurredAt: number;
   messageId?: string;
+  startedByApiKeyId?: string;
 }) {
   return LangyMessageRecordedEventSchema.parse({
     ...base(params),
@@ -88,6 +89,7 @@ export function messageRecordedEvent(params: {
       conversationId: CONVERSATION_ID,
       userId: USER_ID,
       messageId: params.messageId ?? "msg_user_1",
+      ...(params.startedByApiKeyId ? { startedByApiKeyId: params.startedByApiKeyId } : {}),
       role: "user",
       parts: [{ type: "text", text: SENTINELS.questionText }],
       title: SENTINELS.titleText,

@@ -1,4 +1,5 @@
 import {
+  llmModels,
   modelProviderExecutionSchema,
   type ModelProviderApi,
   type ModelProviderExecution,
@@ -87,6 +88,24 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
     });
   });
 
+  describe("given a caller that only checks a judge model", () => {
+    it("refuses what prepare refuses, and passes a listed, a custom and a served model", async () => {
+      const own = provider({ customModels: [{ id: "acme-judge", label: "Judge", type: "chat" }] });
+      const checked = service({ openai: own });
+      const check = (model: string) => checked.assertEnabled({ projectId: "project-1", model });
+      const refusal = { code: "evaluator_config_error", meta: { reason: "model_not_enabled" } };
+
+      await expect(check("openai/gpt-4o")).rejects.toMatchObject(refusal);
+      await expect(check("anthropic/claude")).rejects.toMatchObject(refusal);
+      await expect(check("openai/gpt-5-mini")).resolves.toBeUndefined();
+      await expect(check("openai/acme-judge")).resolves.toBeUndefined();
+      const served = service({ openai: own }, async () => ({}) as never);
+      await expect(
+        served.assertEnabled({ projectId: "project-1", model: "openai/gpt-4o" }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
   describe("given the serving-row lookup fails", () => {
     it("refuses with the config error, not the lookup failure", async () => {
       await expect(
@@ -160,7 +179,9 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
       );
       expect(await prepare("vertex_ai/gemini-2.5-pro")).not.toHaveProperty("X_LITELLM_max_tokens");
       expect(await prepare("vertex_ai/gemini-2.5-pro", 128000)).toMatchObject({
-        X_LITELLM_max_tokens: "65536",
+        X_LITELLM_max_tokens: String(
+          llmModels.models["gemini/gemini-2.5-pro"]!.maxCompletionTokens,
+        ),
       });
       expect(await prepare("vertex_ai/my-tuned-endpoint", 4000)).toMatchObject({
         X_LITELLM_max_tokens: "4000",

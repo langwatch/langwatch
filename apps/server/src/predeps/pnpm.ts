@@ -11,7 +11,7 @@ import type { Predep, DetectionResult, InstallContext } from "./types.ts";
 // Pinned pnpm version. Keep in lockstep with the root package.json's
 // `packageManager` field — both control which pnpm we expect dev tooling
 // + npx-server to use.
-const PNPM_VERSION = "12.6.0";
+const PNPM_VERSION = "12.10.1";
 
 // Release archive published by pnpm/pnpm since v11: `pnpm` plus the `dist/` it
 // ships beside it (node-gyp, bundled deps). Asset names match our platform keys.
@@ -63,7 +63,7 @@ export const pnpmPredep: Predep = {
         reason: `bundled pnpm ${v ?? "unknown"} != pinned ${PNPM_VERSION}`,
       };
     }
-    // Fall through to a system pnpm 10+: each honours the `packageManager: pnpm@12.6.0`
+    // Fall through to a system pnpm 10+: each honours the `packageManager: pnpm@12.10.1`
     // pin, fetching that version into its own cache and running with it. The same
     // pattern uv.ts uses for the host's uv.
     const sysVersion = await resolveVersion("pnpm");

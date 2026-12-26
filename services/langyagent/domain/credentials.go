@@ -83,6 +83,10 @@ type Credentials struct {
 	// "read_only" or "team" (ADR-232 decision 8). Never a secret. Folded into the
 	// worker signature, so a turn never runs on a worker booted with another role's key.
 	LangwatchKeyRole string `json:"langwatchKeyRole,omitempty"`
+	// StartedByAPIKeyID names the API key that started the turn, which LangwatchAPIKey
+	// descends from; empty for a turn started in the app. Never a secret. Folded into the
+	// worker signature, so a worker's key only ever serves turns with the same starter.
+	StartedByAPIKeyID string `json:"startedByApiKeyId,omitempty"`
 }
 
 // MirrorTier is the fidelity of the ADR-061 mirror copy, resolved per
@@ -179,6 +183,16 @@ type CredentialSignature struct {
 	// (Credentials.LangwatchKeyRole). The key lives in the worker's env from spawn,
 	// so a team or read-only turn must never reuse a worker holding a person's key.
 	LangwatchKeyRole string
+	// StartedByAPIKeyID is the API key that started the turn the worker booted for
+	// (Credentials.StartedByAPIKeyID), empty when the app did.
+	StartedByAPIKeyID string
+}
+
+// WithStartedByAPIKeyID binds the signature to what started the turn. An empty id
+// is compared as is: it means the app, never "any starter".
+func (s CredentialSignature) WithStartedByAPIKeyID(apiKeyID string) CredentialSignature {
+	s.StartedByAPIKeyID = apiKeyID
+	return s
 }
 
 // WithLangwatchKeyRole binds the signature to the role of the worker's LangWatch

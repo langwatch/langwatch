@@ -16,7 +16,7 @@ from langwatch.utils.transformation import (
 )
 from opentelemetry import trace as trace_api
 from opentelemetry.sdk.trace import TracerProvider
-from opentelemetry.trace import Link
+from opentelemetry.trace import Link, format_trace_id
 from typing import (
     Dict,
     List,
@@ -232,7 +232,7 @@ class LangWatchTrace:
     def trace_id(self) -> Optional[str]:
         if self._trace_id is None:
             return None
-        return self._trace_id.to_bytes(16, "big").hex()
+        return format_trace_id(self._trace_id)
 
     def _create_root_span(self):
         """Create the root span if parameters were provided."""

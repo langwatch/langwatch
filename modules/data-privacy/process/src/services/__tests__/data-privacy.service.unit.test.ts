@@ -796,4 +796,35 @@ describe("DataPrivacyService", () => {
       await expect(stored()).resolves.toHaveLength(0);
     });
   });
+
+  describe("when a caller may only keep the patterns the PII model reads around", () => {
+    const readAround = { mode: "redact" as const, patterns: [{ named: "sign_off" as const }] };
+    const target = {
+      organizationId: ORGANIZATION_ID,
+      scope: { scopeType: "PROJECT" as const, scopeId: "project-1" },
+      personalOnly: false,
+    };
+
+    /** @scenario "Patterns staff take off during a save stay off" */
+    it("refuses to write back patterns staff took off after the save began", async () => {
+      const { service, repository, stored } = build();
+      const config: DataPrivacyConfig = { pii: { level: "strict", readAround } };
+      await repository.upsertForScope({ ...target, config });
+      const merge = repository.mergeConfigForScope.bind(repository);
+      vi.spyOn(repository, "mergeConfigForScope").mockImplementationOnce(async (input) => {
+        await repository.upsertForScope({ ...target, config: { pii: { level: "strict" } } });
+        return merge(input);
+      });
+
+      await expect(
+        service.setForScope({
+          ...target,
+          config,
+          mayNameNewKeys: true,
+          mayOnlyKeepReadAround: true,
+        }),
+      ).rejects.toMatchObject({ code: "data_privacy_read_around_staff_only" });
+      expect((await stored()).map((rule) => rule.config)).toEqual([{ pii: { level: "strict" } }]);
+    });
+  });
 });

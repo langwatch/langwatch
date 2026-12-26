@@ -1,6 +1,7 @@
 /**
  * evaluation_batch: the one-minute clock and the per-evaluation run of batch-level online
- * evaluations (ADR-261), and the stuck-run sweep's clock. It records no events.
+ * evaluations (ADR-261), a backfill's (ADR-277), and the stuck-run sweep's clock. It records no
+ * events.
  * @see modules/evaluation/specs/online-evaluation-batch-level.feature
  */
 import {
@@ -15,6 +16,16 @@ import {
 import type { EvaluationModule } from "../app/evaluation.app.ts";
 import { BATCH_TICK_MS } from "../rules/evaluation-batch.rules.ts";
 import { STUCK_RUN_SWEEP_EVERY_MS } from "../rules/evaluation-stuck-run.rules.ts";
+import { RunOnlineEvaluationBackfillCommand } from "./evaluation-backfill.commands.ts";
+import { runBackfillTick, type BackfillTickDeps } from "./evaluation-backfill.intent.ts";
+import {
+  BACKFILL_CLOCK_INITIAL_STATE,
+  EVALUATION_BACKFILL_PROCESS_NAME,
+  backfillClockStateSchema,
+  backfillClockWake,
+  backfillTickSchema,
+  type RunOnlineEvaluationBackfillCommandData,
+} from "./evaluation-backfill.process.ts";
 import { RunOnlineEvaluationBatchCommand } from "./evaluation-batch.commands.ts";
 import { runBatchPrune, runBatchTick, type BatchTickDeps } from "./evaluation-batch.intent.ts";
 import {
@@ -38,13 +49,18 @@ import {
 export type EvaluationBatchPipeline = StaticPipelineDefinition<
   never,
   Record<string, Projection>,
-  { name: "runOnlineEvaluationBatch"; payload: RunOnlineEvaluationBatchCommandData }
+  | { name: "runOnlineEvaluationBatch"; payload: RunOnlineEvaluationBatchCommandData }
+  | { name: "runOnlineEvaluationBackfill"; payload: RunOnlineEvaluationBackfillCommandData }
 >;
 
 type EvaluationBatchPipelineDeps = Readonly<{
   runCommand: RunOnlineEvaluationBatchCommand;
   tick: BatchTickDeps;
   deleteDispatchedBefore: (params: { processName: string; before: number }) => Promise<number>;
+  backfills: Readonly<{
+    runCommand: RunOnlineEvaluationBackfillCommand;
+    tick: BackfillTickDeps;
+  }>;
   /** Ends the runs that stopped making progress (evaluation-stuck-run-sweep.feature). */
   sweepStuckRuns: (input: { nowMs: number }) => Promise<unknown>;
 }>;
@@ -71,6 +87,21 @@ export function buildEvaluationBatchPipeline(
         },
       },
     })
+    .withCommandInstance({
+      name: "runOnlineEvaluationBackfill",
+      handlerClass: RunOnlineEvaluationBackfillCommand,
+      instance: deps.backfills.runCommand,
+      options: {
+        serializeByAggregate: true,
+        deduplication: {
+          makeId: RunOnlineEvaluationBackfillCommand.makeJobId.bind(
+            RunOnlineEvaluationBackfillCommand,
+          ),
+          ttlMs: 2 * BATCH_TICK_MS,
+          shouldSurviveDispatch: true,
+        },
+      },
+    })
     .withProcessManager(EVALUATION_BATCH_PROCESS_NAME, (pm) =>
       pm
         .state(batchClockStateSchema, BATCH_CLOCK_INITIAL_STATE)
@@ -83,6 +114,15 @@ export function buildEvaluationBatchPipeline(
         )
         .schedule({ everyMs: BATCH_CLOCK_EVERY_MS })
         .onWake(batchClockWake)
+        // The tick only sends commands; a rerun resends them and their dedup absorbs it.
+        .outbox({ maxAttempts: 3, concurrency: 1, batchSize: 1, leaseDurationMs: 60 * 1000 }),
+    )
+    .withProcessManager(EVALUATION_BACKFILL_PROCESS_NAME, (pm) =>
+      pm
+        .state(backfillClockStateSchema, BACKFILL_CLOCK_INITIAL_STATE)
+        .intent("tick", backfillTickSchema, runBackfillTick(deps.backfills.tick))
+        .schedule({ everyMs: BATCH_TICK_MS })
+        .onWake(backfillClockWake)
         // The tick only sends commands; a rerun resends them and their dedup absorbs it.
         .outbox({ maxAttempts: 3, concurrency: 1, batchSize: 1, leaseDurationMs: 60 * 1000 }),
     )

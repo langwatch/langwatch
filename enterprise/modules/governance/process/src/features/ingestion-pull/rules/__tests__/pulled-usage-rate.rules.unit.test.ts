@@ -6,6 +6,7 @@
  * A pulled usage bucket sums many calls, so it is rated at the base rates.
  * Spec: modules/model-provider/specs/model-price-long-context-tiers.feature
  */
+import { llmModels } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import { ratePulledUsage } from "../pulled-usage-rate.rules.ts";
@@ -23,7 +24,9 @@ describe("ratePulledUsage", () => {
           tokensCacheWrite: 0,
         },
       });
-      expect(costNanoUsd).toBe(Math.round(150_000 * 1e-7 * 1e9));
+      const { inputCostPerToken, tiers } = llmModels.models["anthropic/claude-haiku-5-5"]!.pricing;
+      expect(tiers![0]!.inputCostPerToken).toBeGreaterThan(inputCostPerToken);
+      expect(costNanoUsd).toBe(Math.round(150_000 * inputCostPerToken * 1e9));
     });
   });
 });

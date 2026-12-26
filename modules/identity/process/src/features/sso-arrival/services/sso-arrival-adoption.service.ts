@@ -12,6 +12,7 @@ export class SsoArrivalAdoptionService implements SsoArrivalIdentityAdoption {
     backfill,
     latch,
   }: {
+    /** Built over the read-your-writes ledger, so its proof sees this pass's fold. */
     backfill: Pick<IdentityBackfillService, "migrateUser">;
     latch: Pick<IdentityLatchRepository, "recordFinalized">;
   }): SsoArrivalAdoptionService {

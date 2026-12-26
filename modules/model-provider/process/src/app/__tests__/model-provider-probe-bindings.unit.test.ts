@@ -36,6 +36,7 @@ describe("credential probes and private endpoint bindings", () => {
         }),
         permissions: createApiFixture<AuthzApi>({
           getDecision: async () => ({ permitted: true, organizationRole: null }),
+          passesOwnerOnlyRule: async () => true,
           getStanding: async () => ({ person: true, organization: true }),
         }),
       },
@@ -81,8 +82,8 @@ describe("credential probes and private endpoint bindings", () => {
 
     /** @scenario "Test Connection carries only the caller's organization's bindings" */
     it("probes a stored key with the bindings of the project's own organization only", async () => {
-      await app.validateStoredKey({ projectId: "project-acme", provider: "openai" });
-      await app.validateStoredKey({ projectId: "project-rival", provider: "openai" });
+      await app.validateStoredKey({ projectId: "project-acme", provider: "openai" }, BY);
+      await app.validateStoredKey({ projectId: "project-rival", provider: "openai" }, BY);
 
       expect(probe.probedBindings).toEqual([[ACME_BINDING], []]);
     });

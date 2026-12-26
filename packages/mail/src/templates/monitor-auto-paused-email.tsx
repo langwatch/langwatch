@@ -11,6 +11,8 @@ export const monitorAutoPausedEmailProps = z.object({
   errors: z.number().int().nonnegative(),
   /** The most common error, already shortened and with secrets redacted by its sender. */
   topError: z.string().nullable(),
+  /** The error is left out because the monitor is in somebody else's personal project (ADR-272). */
+  isErrorWithheld: z.boolean().optional(),
   monitorUrl: z.url().describe("The monitor in its project's online evaluations."),
 });
 
@@ -30,6 +32,7 @@ export const MonitorAutoPausedEmail = ({
   runs,
   errors,
   topError,
+  isErrorWithheld = false,
   monitorUrl,
 }: MonitorAutoPausedEmailProps) => (
   <EmailLayout
@@ -44,6 +47,9 @@ export const MonitorAutoPausedEmail = ({
         <Paragraph style={{ margin: "16px 0 4px" }}>The most common error:</Paragraph>
         <CodeBlock breakAnywhere>{topError}</CodeBlock>
       </>
+    )}
+    {isErrorWithheld && (
+      <Paragraph>This is a personal project, so only its owner is sent the error.</Paragraph>
     )}
     <Paragraph>
       Check the evaluator and the model it calls, then switch the online evaluation back on.
@@ -78,6 +84,16 @@ export const monitorAutoPausedEmailTemplate = defineTemplate({
       topError: null,
       monitorUrl:
         "https://app.langwatch.ai/claims-triage/online-evaluations?drawer.open=onlineEvaluation&drawer.monitorId=monitor_3Bn8xxL1",
+    },
+    "somebody else's personal project": {
+      monitorName: "Answer relevancy",
+      projectName: "Olive's workspace",
+      runs: 60,
+      errors: 57,
+      topError: null,
+      isErrorWithheld: true,
+      monitorUrl:
+        "https://app.langwatch.ai/olives-workspace/online-evaluations?drawer.open=onlineEvaluation&drawer.monitorId=monitor_9Qw4rrT2",
     },
   },
 });

@@ -116,14 +116,17 @@ export class RedisBroadcastRepository implements PresenceBroadcast, PresenceEmit
 
       try {
         const { tenantId, event } = JSON.parse(message);
-        this.logger.debug({ tenantId, event, eventType }, "Received SSE broadcast via Redis");
+        this.logger.debug({ tenantId, eventType }, "Received SSE broadcast via Redis");
 
         const tier = this.classifyEventTier(event);
         if (!this.subscriberRateLimiter.consume(tenantId, tier)) return;
 
         this.broadcastToTenantLocally(tenantId, event, eventType);
       } catch (error) {
-        this.logger.error({ error, message }, "Failed to parse SSE broadcast message");
+        this.logger.error(
+          { error, eventType, messageLength: message.length },
+          "Failed to parse SSE broadcast message",
+        );
       }
     });
 
@@ -217,10 +220,10 @@ export class RedisBroadcastRepository implements PresenceBroadcast, PresenceEmit
         }),
       );
 
-      this.logger.debug({ tenantId, event, eventType }, "Published SSE event to Redis");
+      this.logger.debug({ tenantId, eventType }, "Published SSE event to Redis");
     } catch (error) {
       this.logger.error(
-        { error, tenantId, event, eventType },
+        { error, tenantId, eventType, eventLength: event.length },
         "Failed to publish SSE event to Redis, falling back to local",
       );
       // Fallback: emit locally if Redis publish fails
@@ -272,7 +275,10 @@ export class RedisBroadcastRepository implements PresenceBroadcast, PresenceEmit
     if (!emitter || listenerCount === 0) return 0;
 
     const data = { event, timestamp: nowInstant().epochMilliseconds };
-    this.logger.debug({ tenantId, event, listenerCount, eventType }, "Emitting SSE event locally");
+    this.logger.debug(
+      { tenantId, eventLength: event.length, listenerCount, eventType },
+      "Emitting SSE event locally",
+    );
     emitter.emit(eventType, data);
     return listenerCount;
   }

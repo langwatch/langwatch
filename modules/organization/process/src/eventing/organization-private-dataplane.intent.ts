@@ -21,10 +21,7 @@ export function runPrivateDataplaneRecord(deps: PrivateDataplaneRecordDeps): () 
     try {
       await deps.record();
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "private dataplane record failed (will retry on next interval)",
-      );
+      logger.warn({ error }, "private dataplane record failed (will retry on next interval)");
     }
 
     try {
@@ -33,10 +30,7 @@ export function runPrivateDataplaneRecord(deps: PrivateDataplaneRecordDeps): () 
         before: startedAt - RECORD_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "private dataplane recorder outbox retention failed",
-      );
+      logger.warn({ error }, "private dataplane recorder outbox retention failed");
     }
   };
 }

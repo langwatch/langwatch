@@ -13,7 +13,7 @@ FROM traces
 WHERE Name = 'checkout'`;
 
 const TABS = [
-  { value: "plain", label: "Plain words" },
+  { value: "plain", label: "Simple" },
   { value: "query", label: "Query" },
 ];
 
@@ -100,7 +100,7 @@ export const Failed: Story = {
   args: { check: { status: "failed" }, isEditableInWords: false },
 };
 
-/** The statement holds more than the words can draw. */
+/** The statement holds more than the words can draw, on a tab that draws what they can. */
 export const BeyondWords: Story = {
   args: { isEditableInWords: false, isBeyondWords: true },
 };

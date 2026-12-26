@@ -31,6 +31,21 @@ export function useDataPrivacySnapshot({ projectId }: { projectId: string | unde
   );
 }
 
+/** Whether an aggregate leaves out personal projects closed to the reader; false until answered. */
+export function useLeavesOutPrivateProjects({
+  organizationId,
+  projectId,
+}: {
+  organizationId: string | undefined;
+  projectId: string | undefined;
+}): boolean {
+  const privacy = api.project.personalPrivacy.useQuery(
+    { organizationId: organizationId ?? "", projectId },
+    { enabled: !!organizationId && !!projectId, retry: false },
+  );
+  return privacy.data?.isClosed ?? false;
+}
+
 export function useSetupSkillPrompt({
   projectId,
   skill,

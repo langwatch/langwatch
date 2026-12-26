@@ -53,6 +53,7 @@ function localControlRest(mount: LangyControlMount) {
     .post(`/api/langy/control${mount}/requests/:requestId/approve`, "approveLangyControlRequest")
     .keepsRecords()
     .withAudit("langy.approveLocalControlRequest")
+    .withCredential("project", { key: true })
     .withPermission("langy:create")
     .withParams(langyControlIdParamsSchema)
     .withInput(approveControlRequestBodySchema)
@@ -65,8 +66,12 @@ function localControlRest(mount: LangyControlMount) {
           "again. A request is single use: a second approval is refused.",
       }),
     )
-    .handle(({ app, input, actor }) =>
-      app.approveLocalControlRequest({ actor, requestId: input.requestId }),
+    .handle(({ app, input, actor, key }) =>
+      app.approveLocalControlRequest({
+        actor,
+        requestId: input.requestId,
+        ...(key.apiKeyId ? { requestingApiKeyId: key.apiKeyId } : {}),
+      }),
     )
 
     .post(`/api/langy/control${mount}/requests/:requestId/cancel`, "cancelLangyControlRequest")

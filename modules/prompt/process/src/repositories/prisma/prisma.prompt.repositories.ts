@@ -15,6 +15,7 @@ type PromptDatabase = Pick<
   | "promptTag"
   | "promptTagAssignment"
   | "$transaction"
+  | "$queryRaw"
 >;
 
 /** The PostgreSQL bundle keeps all Prompt repositories on one client. */

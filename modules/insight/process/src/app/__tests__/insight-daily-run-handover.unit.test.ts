@@ -4,6 +4,7 @@
  * @see modules/insight/specs/insight-daily-run.feature
  */
 
+import { LangWatchQLInvalidQueryError } from "@langwatch/analytics-contract";
 import { createTenantId } from "@langwatch/eventing";
 import {
   INSIGHT_DAILY_RUN_EVENT_TYPES,
@@ -26,6 +27,7 @@ import {
 import {
   answerWith,
   BOARD,
+  COST_QUERY,
   finding,
   installDailyRuns,
   type InstalledDailyRuns,
@@ -286,5 +288,32 @@ describe("given a run that replaces a lost one", () => {
     await daily.carryOut(replacement);
 
     expect(await daily.outcomesOf()).toEqual([]);
+  });
+});
+
+describe("given a lost run that filed a card before it died", () => {
+  /** @scenario "A replaced run is recorded with the cards it filed" */
+  it("records it as timed out with that card, and not on the run that replaces it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(LOST_SINCE);
+    daily.world.lwql.broken.set(COST_QUERY, new LangWatchQLInvalidQueryError());
+    daily.world.langy.startError = new Error("pod lost");
+    const lost = await request();
+    await expect(daily.carryOut(lost)).rejects.toThrow("pod lost");
+    vi.setSystemTime(REPLACED_AT);
+    daily.world.langy.startError = null;
+    daily.world.langy.settle = async () => AT_DEADLINE;
+    const replacement = await request();
+
+    await daily.carryOut(replacement);
+
+    const outcomes = await eventDataOf({
+      type: RUN_SETTLED,
+      parse: (data) => insightRunSettledEventDataSchema.parse(data),
+    });
+    expect(outcomes).toMatchObject([
+      { runId: lost.runId, outcome: "failed", reason: "timeout", filedCount: 1 },
+      { runId: replacement.runId, outcome: "failed", reason: "timeout", filedCount: 0 },
+    ]);
   });
 });

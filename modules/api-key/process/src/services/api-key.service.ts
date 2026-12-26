@@ -100,9 +100,7 @@ export class ApiKeyService {
       resolution: this.tokens,
     });
     this.rotation = ApiKeyRotationService.create({
-      repository,
-      authz: options.authz,
-      tokens: options.tokens,
+      ...dependencies,
       answers: this.tokens,
     });
     this.visibility = ApiKeyVisibilityService.create(dependencies);

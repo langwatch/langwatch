@@ -240,6 +240,16 @@ Feature: Langy guides the first setup after sign-up
       When the transport answers with the new conversation id
       Then the organization's guided onboarding records that conversation id
 
+    # A board's follow-up continues the chat its first question started (AC264e in
+    # modules/dashboard/specs/dashboards-v2.feature); a kickoff is not that question.
+    @integration
+    Scenario: A board's follow-up question starts its own chat, not the kickoff's
+      Given a user asked Langy a question from a board
+      And a guided kickoff opened its own chat, before or after that question
+      When the board asks again within the follow-up window
+      Then every question from the board goes to the board's own chat, never to the kickoff's
+      And the kickoff's chat holds only the kickoff
+
   Rule: The model reads the brief, never the raw part
 
     @unit

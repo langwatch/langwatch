@@ -1,5 +1,6 @@
 import type { StoredProjection } from "@langwatch/eventing";
 import {
+  LANGY_CONVERSATION_ORIGIN,
   LANGY_CONVERSATION_VISIBILITY,
   LangyConversationNotFoundError,
   type LangyConversationStateData,
@@ -314,6 +315,22 @@ export class MemoryLangyConversationRepository extends LangyConversationReposito
       .map((projection) => projection.state.ConversationId);
   }
 
+  async findRunConversationIds(params: {
+    projectId: string;
+    sinceMs: number;
+    limit: number;
+  }): Promise<string[]> {
+    return this.inProject(params.projectId)
+      .filter(
+        (projection) =>
+          projection.state.Origin === LANGY_CONVERSATION_ORIGIN.RUN &&
+          projection.createdAt >= params.sinceMs,
+      )
+      .toSorted(byCreation)
+      .slice(0, params.limit)
+      .map((projection) => projection.state.ConversationId);
+  }
+
   async findActiveOwnedIds(params: { projectId: string; userId: string }): Promise<string[]> {
     return this.inProject(params.projectId)
       .filter(
@@ -341,6 +358,14 @@ export class MemoryLangyConversationRepository extends LangyConversationReposito
           : null,
       runToken: RunToken,
     };
+  }
+
+  async findCurrentTurnId(params: {
+    projectId: string;
+    conversationId: string;
+  }): Promise<string | null> {
+    const state = this.find(params.projectId, params.conversationId)?.state;
+    return state && state.ArchivedAt === null ? state.CurrentTurnId : null;
   }
 
   async hasAdmittedTurn(params: {

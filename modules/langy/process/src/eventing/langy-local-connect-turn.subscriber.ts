@@ -126,6 +126,7 @@ async function startOwedTurn(
       userId: owed.userId,
       text: connectMessage(),
       idempotencyKey: connectTurnIdempotencyKey(owed.requestId),
+      ...(owed.startedByApiKeyId ? { startedByApiKeyId: owed.startedByApiKeyId } : {}),
     });
   } catch (error) {
     if (LangyTurnInProgressError.is(error)) {

@@ -50,6 +50,13 @@ export type PromptUpdateInput = {
   data: { commitMessage: string } & PromptConfigFields;
 };
 
+/** How many prompts of one project run one model. */
+export type PromptModelCount = Readonly<{
+  model: string;
+  projectId: string;
+  prompts: number;
+}>;
+
 /**
  * What the install-wide usage report counts here (ADR-156, section 10): how
  * many prompts were made, since `since` where one is given, and when the
@@ -212,6 +219,8 @@ export interface PromptApi {
   seedTagsForOrganization(input: { organizationId: string }): Promise<void>;
   /** The usage report's figures (ADR-156, section 10). */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<PromptUsageCount>;
+  /** Prompts whose latest or a tagged version runs one of the models, in every project. */
+  countByModel(input: { models: readonly string[] }): Promise<PromptModelCount[]>;
   /** The project's own live prompts with at least one version; the setup checklist's step. */
   countVersionedPrompts(input: { projectId: string }): Promise<number>;
   /** The `/api/prompts` REST family's operations: its refusals keep the statuses they had. */

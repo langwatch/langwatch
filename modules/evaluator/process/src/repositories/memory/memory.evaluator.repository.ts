@@ -8,12 +8,14 @@ import {
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorEngine,
+  type EvaluatorModelCount,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 
 import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
+import { countEvaluatorsByModel } from "../../rules/evaluator-model-count.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import type {
@@ -106,6 +108,27 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       .filter((row) => row.projectId === input.projectId)
       .toSorted(compareEvaluatorsForList)
       .map((row) => this.#withCopyCount(row));
+  }
+
+  async countByModel({ models }: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    const rows = this.#live().flatMap((row) => [
+      row,
+      ...this.#labelledVersionsOf(row.id).map(({ type, config }) => ({ ...row, type, config })),
+    ]);
+    return countEvaluatorsByModel({ rows, models });
+  }
+
+  async findPinnedWorkflowVersionIds(): Promise<string[]> {
+    const pins = this.#live()
+      .flatMap((row) => [row, ...this.#labelledVersionsOf(row.id)])
+      .flatMap(({ workflowVersionId }) => workflowVersionId ?? []);
+    return [...new Set(pins)];
+  }
+
+  #labelledVersionsOf(evaluatorId: string) {
+    return this.#labels
+      .filter((label) => label.evaluatorId === evaluatorId)
+      .flatMap(({ versionId }) => this.#versions.filter((version) => version.id === versionId));
   }
 
   async findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]> {

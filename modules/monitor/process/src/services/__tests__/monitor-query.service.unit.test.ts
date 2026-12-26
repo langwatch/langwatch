@@ -34,6 +34,31 @@ describe("the query columns a write stores", () => {
     });
   });
 
+  describe("when the write names an evaluator label", () => {
+    /** @scenario "Choosing another evaluator version clears the capped mark" */
+    it.each([
+      ["clears the mark for another label", null, "production", { cappedUntil: null }],
+      ["clears the mark when the label is removed", "production", null, { cappedUntil: null }],
+      ["keeps the mark for the same label", "production", "production", {}],
+      ["keeps the mark when there was and is no label", null, null, {}],
+    ])("%s", async (_title, savedLabel, evaluatorLabel, expected) => {
+      const columns = await queries.columnsFor({
+        projectId: "project-1",
+        write: { evaluatorLabel },
+        existing: {
+          level: "trace",
+          query: null,
+          endRule: null,
+          schedule: null,
+          dailyCapUsd: 1,
+          evaluatorLabel: savedLabel,
+        },
+      });
+
+      expect(columns).toEqual(expected);
+    });
+  });
+
   describe("when a conversation monitor with a query has an end rule this release cannot read", () => {
     const existing = {
       level: "thread",

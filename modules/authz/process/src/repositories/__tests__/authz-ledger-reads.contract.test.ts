@@ -664,6 +664,65 @@ describe.each(backends)("given the ledger reads on the $name backend", (backend)
     });
   });
 
+  describe.skipIf(backend.skip)(
+    "when the audit trail names an ended grant, its role and a key",
+    () => {
+      /** @scenario PP30 Giving and taking the right each leave a row */
+      it("answers a revoked grant, a deleted role and a revoked key, in their organization alone", async () => {
+        const fixture = await open();
+        const { organizationId, repositories } = fixture;
+        const { ledgerReads } = repositories;
+        const elsewhere = id("org");
+        const role: RoleRowShape = {
+          id: id("role"),
+          organizationId,
+          name: "Reviewer",
+          description: null,
+          permissions: ["traces:view"],
+          kind: "custom",
+          occurredAt: at(T0),
+        };
+        await defineRole(fixture, role);
+        const holder = await fixture.user();
+        const roleKey = `custom:${role.id}`;
+        const grant = grantRow({ organizationId, principalId: holder, roleKey });
+        await attach(fixture, grant);
+        await repositories.grantProjection.append(
+          {
+            kind: "grant.revoke",
+            organizationId,
+            grantId: grant.id,
+            reason: null,
+            occurredAt: at(T0 + 50_000),
+          },
+          CONTEXT,
+        );
+        await repositories.grantProjection.append(
+          { kind: "role.delete", roleId: role.id, occurredAt: at(T0 + 60_000) },
+          CONTEXT,
+        );
+        const apiKeyId = await fixture.apiKey({ userId: holder, revoked: true });
+        const roleIds = [role.id, id("role")];
+
+        expect(await ledgerReads.findStoredGrant({ grantId: grant.id, organizationId })).toEqual({
+          principalType: "USER",
+          principalId: holder,
+          roleKey,
+          scopeType: "ORGANIZATION",
+        });
+        expect(await ledgerReads.findStoredRoles({ roleIds, organizationId })).toEqual([
+          { id: role.id, name: "Reviewer", permissions: ["traces:view"] },
+        ]);
+        expect(await ledgerReads.findApiKeyName({ apiKeyId, organizationId })).toBe(apiKeyId);
+
+        const there = { organizationId: elsewhere };
+        expect(await ledgerReads.findStoredGrant({ grantId: grant.id, ...there })).toBeNull();
+        expect(await ledgerReads.findStoredRoles({ roleIds, ...there })).toEqual([]);
+        expect(await ledgerReads.findApiKeyName({ apiKeyId, ...there })).toBeNull();
+      });
+    },
+  );
+
   describe.skipIf(backend.skip)("when the directory's own grants are asked for", () => {
     it("names only scim organization grants, live for the ids and both orderings for history", async () => {
       const fixture = await open();

@@ -32,8 +32,11 @@ const clientInfoSchemaDefinition = z
 export interface ClientInfoSchema extends Named<typeof clientInfoSchemaDefinition> {}
 export const clientInfoSchema: ClientInfoSchema = clientInfoSchemaDefinition;
 
+/** A device code as it is minted: random bytes in base64url, so any other character is refused. */
+const deviceCodeSchema = z.string().regex(/^[\w-]+$/);
+
 const exchangeRequestSchemaDefinition = z.object({
-  device_code: z.string().min(1),
+  device_code: deviceCodeSchema,
   client_info: clientInfoSchema,
 });
 export interface ExchangeRequestSchema extends Named<typeof exchangeRequestSchemaDefinition> {}
@@ -106,7 +109,7 @@ export interface LookupQuerySchema extends Named<typeof lookupQuerySchemaDefinit
 export const lookupQuerySchema: LookupQuerySchema = lookupQuerySchemaDefinition;
 
 /** The approval stream the CLI waits on: its device code is the whole credential. */
-const deviceApprovalQuerySchemaDefinition = z.object({ device_code: z.string().min(1) });
+const deviceApprovalQuerySchemaDefinition = z.object({ device_code: deviceCodeSchema });
 export interface DeviceApprovalQuerySchema extends Named<
   typeof deviceApprovalQuerySchemaDefinition
 > {}

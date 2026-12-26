@@ -6,6 +6,8 @@
 
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
+import { fetchKeepingKeyOnOrigin } from "./redirect-safe-fetch.ts";
+
 // ---------------------------------------------------------------------------
 // Bind host
 // ---------------------------------------------------------------------------
@@ -238,14 +240,16 @@ async function askVerifyEndpoint({
 }): Promise<boolean | null> {
   let response: Response;
   try {
-    response = await fetchImpl(`${endpoint}${VERIFY_PATH}`, {
+    // A redirect to another origin is no answer: neither the key nor its verdict leaves here.
+    ({ response } = await fetchKeepingKeyOnOrigin({
+      url: `${endpoint}${VERIFY_PATH}`,
       method: "GET",
       headers: { "X-Auth-Token": apiKey },
-      // An upstream that accepts the connection and never answers would
-      // otherwise leave the in-flight promise unsettled, parking every
-      // request for this key behind it until the socket dies.
+      // An upstream that never answers would park every request for this key behind it.
       signal: AbortSignal.timeout(requestTimeoutMs),
-    });
+      crossOrigin: "refuse",
+      fetchImpl,
+    }));
   } catch {
     return null;
   }

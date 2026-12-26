@@ -86,6 +86,26 @@ describe("digest's evaluation lanes", () => {
     });
   });
 
+  describe("when a batch holds an audit result", () => {
+    /** @scenario "An audit result is not counted in the digest" */
+    it("leaves the audit result out of the digest", async () => {
+      const recorded = new RecordingBatches();
+      const lane = evaluationReportedLane(async (batch) => {
+        recorded.evaluations.push(batch);
+      });
+
+      await lane.handleBatch([
+        {
+          data: { evaluationId: "e1", evaluatorType: "t", passed: false, origin: "audit" },
+          context: context("e1"),
+        },
+        { data: { evaluationId: "e2", evaluatorType: "t", passed: true }, context: context("e2") },
+      ]);
+
+      expect(recorded.evaluations).toEqual([[expect.objectContaining({ evaluationId: "e2" })]]);
+    });
+  });
+
   describe("when the source records a batch", () => {
     /** @scenario "A project's backed-up evaluations are recorded in one batch" */
     it("sends one batch of activities and leaves out a project with no organization", async () => {

@@ -74,6 +74,7 @@ export {
   type ScenarioRoleMetrics,
   type ScenarioRoleMetricsInput,
 } from "./trace.api.ts";
+export * from "./trace-candidates.contract.ts";
 export * from "./trace-record.ts";
 export * from "./trace.errors.ts";
 export * from "./features/ingest/otlp-ingest.rest.ts";

@@ -3,14 +3,18 @@
  * The evaluator version a guardrail called by monitor slug records on its reported result.
  * @see modules/evaluation/specs/evaluator-version-on-run.feature
  */
-import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  canonicalErrorResponse,
+  createRestRuntime,
+} from "@langwatch/api/rest";
 import type { EvaluationApi, ReportEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
 
@@ -19,6 +23,7 @@ function guardrailDoor({ evaluatorVersion }: { evaluatorVersion: number | null }
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
@@ -26,8 +31,12 @@ function guardrailDoor({ evaluatorVersion }: { evaluatorVersion: number | null }
     },
   });
   const app = runtime.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () =>
       createApiFixture<EvaluationApi>({
+        guardrailCallsFailClosed: async () => false,
         findMonitorBySlug: async () => ({
           id: "monitor-1",
           name: "Exact match",

@@ -10,6 +10,7 @@ import {
   defineRestRouter,
   MANAGEMENT_API_VERSION,
 } from "@langwatch/api/rest";
+import { deriveKeyPrincipal } from "@langwatch/authz-contract";
 import {
   GovernanceRestApi,
   ocsfAuditQuerySchema,
@@ -69,6 +70,7 @@ export const ocsfSiemRest = defineRestRouter(GovernanceRestApi)
   )
 
   .get("/api/governance/ocsf/traces", "listOcsfProjectTraces")
+  .withCredential("organization", { key: true })
   .withQuery(ocsfTracesQuerySchema)
   .withPermission("complianceExport:view")
   .withEntitlement("enterprise", { feature: "OCSF_EXPORT" })
@@ -80,9 +82,10 @@ export const ocsfSiemRest = defineRestRouter(GovernanceRestApi)
     description: `The traces of the organisation's projects as OCSF 1.9.0 API Activity events, one per trace, with \`ai_model\`, \`ai_agent\`, token counts and cost. A trace updated again is exported again under the same \`metadata.uid\`; deduplicate on it. \`project_id\` limits the read to one project of the organisation. ${PAGING}`,
     responses: { ...canonicalBaseResponses, ...canonicalUnprocessableResponses },
   })
-  .handle(({ app, input, scope }) =>
+  .handle(({ app, input, scope, key }) =>
     app.listOcsfProjectTraces({
       organizationId: scope.id,
+      reader: deriveKeyPrincipal(key),
       limit: input.limit,
       ...(input.cursor ? { cursor: input.cursor } : {}),
       ...(input.since ? { since: input.since } : {}),
@@ -92,6 +95,7 @@ export const ocsfSiemRest = defineRestRouter(GovernanceRestApi)
   )
 
   .get("/api/governance/ocsf/audit", "listOcsfAudit")
+  .withCredential("organization", { key: true })
   .withQuery(ocsfAuditQuerySchema)
   .withPermission("complianceExport:view")
   .withEntitlement("enterprise", { feature: "OCSF_EXPORT" })
@@ -103,9 +107,10 @@ export const ocsfSiemRest = defineRestRouter(GovernanceRestApi)
     description: `The organisation's audit log as OCSF 1.9.0 API Activity events, oldest first: who did what, on which target, from which address, and whether it failed. ${PAGING}`,
     responses: { ...canonicalBaseResponses, ...canonicalUnprocessableResponses },
   })
-  .handle(({ app, input, scope }) =>
+  .handle(({ app, input, scope, key }) =>
     app.listOcsfAudit({
       organizationId: scope.id,
+      reader: deriveKeyPrincipal(key),
       limit: input.limit,
       ...(input.cursor ? { cursor: input.cursor } : {}),
       ...(input.since ? { since: input.since } : {}),

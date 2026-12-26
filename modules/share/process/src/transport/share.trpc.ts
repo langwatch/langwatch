@@ -10,15 +10,16 @@ import { ShareApi, shareTrpc } from "@langwatch/share-contract";
 export const shareTrpcTransport: TrpcRouterDeclaration<ShareApi, typeof shareTrpc> =
   defineTrpcRouter(ShareApi, shareTrpc)
     /**
-     * Requires `traces:share` (not `traces:view`): the list re-displays the
-     * secret tokens, so only someone who can mint or revoke may enumerate them.
+     * The list re-displays the secret tokens, so it asks to share as well as to view.
+     * A thread is read under `traces:view` too.
      */
     .procedure("listForResource")
-    .withPermission("traces:share")
+    .withPermission(["traces:share", "traces:view"])
     .handle(async ({ app, input }) => app.listForResource(input))
 
+    // A link shows the trace, so who may not read it may not publish it either.
     .procedure("createShare")
-    .withPermission("traces:share")
+    .withPermission(["traces:share", "traces:view"])
     .handle(async ({ app, input, actor }) =>
       app.createShare({
         projectId: input.projectId,

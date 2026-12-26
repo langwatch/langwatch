@@ -23,7 +23,6 @@ require_dir() {
   [ -d "$1" ] || missing+=("$1/")
 }
 
-require_file "modules/evaluator/contract/src/evaluators.generated.ts"
 require_file "modules/langy/browser/src/model/shared/langy/langySkills.generated.json"
 require_file "modules/langy/process/src/rules/setup-skill-bodies.rules.ts"
 

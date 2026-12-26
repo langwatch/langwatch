@@ -10,7 +10,7 @@ import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { HStack, Link, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
 import { Activity } from "lucide-react";
 
-import { allowanceText, type MonthEvents } from "../../model/usage-page-state.ts";
+import { allowanceText, MIDDLE_DAY_BAR, type MonthEvents } from "../../model/usage-page-state.ts";
 
 const METER_FILL: Record<MonthEvents["status"], string> = {
   ok: "blue.solid",
@@ -86,6 +86,7 @@ function EventsBody({ state, unit }: { state: UsageEventsCardState; unit: Metere
         <DailyBarChart
           bars={chart.bars}
           axis={chart.axis}
+          axisMiddleBar={MIDDLE_DAY_BAR}
           summary={chart.summary}
           data-testid="usage-daily-chart"
         />

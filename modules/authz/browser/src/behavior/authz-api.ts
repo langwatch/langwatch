@@ -93,6 +93,8 @@ export type AuthzApiMap = {
     listManagedGrants: {
       query: { input: OrganizationScope; output: AuthzManagedOrganizationBinding[] };
     };
+    /** Whether overseer access is on, so a role may be given the right to look. */
+    arePersonalProjectsOpen: { query: { input: OrganizationScope; output: { isOpen: boolean } } };
     /** Who holds the Billing role; read by every role. */
     listBillingMembers: {
       query: { input: OrganizationScope; output: AuthzBillingMember[] };

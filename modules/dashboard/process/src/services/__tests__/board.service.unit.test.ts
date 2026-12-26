@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   createDashboardTestAuthz,
+  createDashboardTestDataFrom,
   createDashboardTestProjects,
   DASHBOARDS_ROLLED_OUT,
 } from "../../app/__tests__/dashboard.fixture.ts";
@@ -36,7 +37,11 @@ function serviceWith() {
     reports: MemoryDashboardRepository.create({ database }),
     widgets: MemoryDashboardWidgetRepository.create({ database }),
     stars: DashboardStarService.create({ repository: boards, access }),
-    service: BoardService.create({ repository: boards, access }),
+    service: BoardService.create({
+      repository: boards,
+      access,
+      dataFrom: createDashboardTestDataFrom({ repository: boards, access }),
+    }),
   };
 }
 

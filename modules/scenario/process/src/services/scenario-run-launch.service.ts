@@ -92,6 +92,7 @@ export class ScenarioRunLaunchService {
         throw error;
       });
 
+    const { models } = input;
     const prefetch = await this.steps.prefetchExecution({
       context: {
         projectId: input.projectId,
@@ -101,6 +102,7 @@ export class ScenarioRunLaunchService {
         parameters: resolved.parameters,
         secretParameters: resolved.secretParameters,
       },
+      ...(models ? { plan: models } : {}),
       target: input.target,
     });
 
@@ -128,6 +130,8 @@ export class ScenarioRunLaunchService {
       scenarioVersion: resolved.scenarioVersion,
       actor: input.actor,
       resolvedModels: prefetch.resolvedModels,
+      // Recorded as the plan's picks, so the executing child resolves the same models.
+      ...(models ? { simulatorModel: models.simulatorModel, judgeModel: models.judgeModel } : {}),
       ...(input.keepData ? { keepData: true } : {}),
     });
 

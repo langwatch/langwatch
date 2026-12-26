@@ -6,6 +6,7 @@ import type {
   FullyLoadedOrganization,
   Organization,
   OrganizationFounding,
+  SignUpMembership,
   OrganizationIntent,
   OrganizationUser,
   OrganizationUserRole,
@@ -102,6 +103,8 @@ export interface AuditLogFilters {
    * page deep-link pattern; pairs with `targetKind` for type safety.
    */
   targetId?: string;
+  /** Rows that record a look into this owner's personal project, however many each covers. */
+  lookedInto?: Readonly<{ projectId: string; ownerUserId: string }>;
 }
 
 /** Enriched audit log entry: the contract's row, which both twins produce. */
@@ -334,6 +337,9 @@ export abstract class OrganizationMembershipRepository {
     toMs: number;
     followUntilMs: number;
   }): Promise<OrganizationFounding[]>;
+
+  /** The person's enabled memberships with each organization's sign-up answers. */
+  abstract findSignUpMemberships(userId: string): Promise<SignUpMembership[]>;
 
   /** The organization's oldest membership with its name; empty where it has none. */
   abstract findRepresentatives(

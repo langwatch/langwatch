@@ -198,8 +198,18 @@ export class MemoryAuthSessionRepository implements AuthSessionRepository {
     );
   }
 
-  async deleteAllForUser({ userId }: { userId: string }): Promise<number> {
-    return this.remove((session) => session.userId === userId);
+  async deleteAllForUser({
+    userId,
+    createdUntil,
+  }: {
+    userId: string;
+    createdUntil?: Instant | undefined;
+  }): Promise<number> {
+    return this.remove(
+      (session) =>
+        session.userId === userId &&
+        !(createdUntil && Temporal.Instant.compare(instantOf(session.createdAt), createdUntil) > 0),
+    );
   }
 
   async deleteById({ id }: { id: string }): Promise<number> {

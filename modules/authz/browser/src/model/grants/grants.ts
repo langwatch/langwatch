@@ -4,7 +4,7 @@
  * a role the reader plainly cannot hand on. specs/rbac/roles-and-access-ui.feature
  */
 
-import { permissionSatisfiedBy } from "@langwatch/authorization";
+import { permissionSatisfiedBy, PERSONAL_PROJECTS_VIEW_PERMISSION } from "@langwatch/authorization";
 import {
   builtinRolePermissions,
   type BuiltInRoleId,
@@ -65,7 +65,10 @@ export function rolePermissionsAt({
   return [...builtinRolePermissions(builtIn.id)];
 }
 
-/** The permissions the reader lacks to hand on, `manage` implying its actions. */
+/**
+ * The permissions the reader lacks to hand on, `manage` implying its actions. Looking inside
+ * personal projects is never one: an admin gives it without holding it (ADR-272).
+ */
 export function permissionsBeyondReader({
   requested,
   held,
@@ -76,7 +79,9 @@ export function permissionsBeyondReader({
   const granted = new Set(held);
 
   return requested.filter(
-    (permission) => !permissionSatisfiedBy({ granted, requested: permission }),
+    (permission) =>
+      permission !== PERSONAL_PROJECTS_VIEW_PERMISSION &&
+      !permissionSatisfiedBy({ granted, requested: permission }),
   );
 }
 

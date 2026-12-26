@@ -84,6 +84,7 @@ export function piiRedactionSpendFact({
   costNanoUsd,
   free,
   occurredAt,
+  onlineEvaluation,
 }: {
   key: Uint8Array;
   organizationId: string;
@@ -96,6 +97,7 @@ export function piiRedactionSpendFact({
   costNanoUsd?: number | undefined;
   free: boolean;
   occurredAt: number;
+  onlineEvaluation?: PiiRedactionSpendPricedEventData["onlineEvaluation"];
 }): PiiRedactionSpendPricedEventData {
   const characters = batchCharactersOf(texts);
   return {
@@ -115,5 +117,6 @@ export function piiRedactionSpendFact({
         (total, durationMs) => total + piiRedactionCostNanoUsd({ durationMs }),
         0,
       ),
+    ...(onlineEvaluation ? { onlineEvaluation } : {}),
   };
 }

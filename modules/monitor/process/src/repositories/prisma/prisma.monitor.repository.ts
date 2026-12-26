@@ -18,6 +18,8 @@ import {
   MonitorNotFoundError,
   type MonitorEndRule,
   type MonitorMatchPlan,
+  type MonitorModelCount,
+  type MonitorModelSettings,
   type MonitorUsageCount,
   monitorEndRuleSchema,
   monitorEndsOnArrival,
@@ -32,7 +34,9 @@ import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
+import { countMonitorsByOwnModel } from "../../rules/monitor-model-count.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
+import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 
 /** A write that named a row this project does not hold, said by name. */
@@ -67,7 +71,11 @@ const guardrailSelect = {
 } as const;
 
 /** Switching a monitor on or off by hand replaces a pause it recorded itself. */
-const NOT_AUTO_PAUSED = { autoPausedAt: null, autoPausedReason: null } as const;
+const NOT_AUTO_PAUSED = {
+  autoPausedAt: null,
+  autoPausedReason: null,
+  autoPausedCause: null,
+} as const;
 
 function clearedWhenSwitched(enabled: boolean | undefined) {
   return enabled === undefined ? {} : NOT_AUTO_PAUSED;
@@ -133,13 +141,7 @@ function queryColumns(input: {
   };
 }
 
-/** The marks a write sets: the system-created mark cleared, preconditions after the query set. */
-function writtenMarks(input: { systemCreated?: false; preconditionsAfterQuery?: true }) {
-  return {
-    ...(input.systemCreated === false ? { systemCreated: false } : {}),
-    ...(input.preconditionsAfterQuery ? { preconditionsAfterQuery: true } : {}),
-  };
-}
+type MonitorModelRow = MonitorModelSettings & { projectId: string };
 
 /** The monitor delegate, plus the raw read the batch clock makes across projects. */
 export type PrismaMonitorDatabase = Pick<PrismaClient, "monitor" | "$queryRaw">;
@@ -185,6 +187,23 @@ export class PrismaMonitorRepository
     });
 
     return rows.map(mapMonitorWithEvaluator).toSorted(compareMonitorsForList);
+  }
+
+  async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    const rows = await this.database.$queryRaw<MonitorModelRow[]>`
+      SELECT m."projectId", m."parameters",
+        CASE WHEN e."id" IS NOT NULL
+          THEN jsonb_build_object('type', e."type", 'config', e."config") END AS "evaluator"
+      FROM "Monitor" m
+      LEFT JOIN "Evaluator" e ON e."id" = m."evaluatorId"
+      WHERE ARRAY[m."parameters"->>'model', m."parameters"->>'embeddings_model']
+        && ${[...models]}::text[]
+      ${skipTenantCheck({
+        // Staff count every project's saved use of a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return countMonitorsByOwnModel({ rows, models });
   }
 
   /** Reads raw pages until `limit` schedules are readable: a skipped one never ends paging. */
@@ -281,6 +300,14 @@ export class PrismaMonitorRepository
     return row ? mapMonitorWithEvaluator(row) : undefined;
   }
 
+  async findByExperiment(input: { projectId: string; experimentId: string }): Promise<Monitor[]> {
+    const row = await this.prisma.monitor.findUnique({
+      where: { projectId: input.projectId, experimentId: input.experimentId },
+    });
+
+    return row ? [mapMonitor(row)] : [];
+  }
+
   async findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]> {
     const row = await this.prisma.monitor.findUnique({
       where: { projectId_slug: { projectId: input.projectId, slug: input.slug } },
@@ -335,6 +362,7 @@ export class PrismaMonitorRepository
     revision: Instant;
     pausedAt: Instant;
     reason: string;
+    cause: string | null;
   }): Promise<boolean> {
     const { count } = await this.prisma.monitor.updateMany({
       where: {
@@ -347,6 +375,7 @@ export class PrismaMonitorRepository
         enabled: false,
         autoPausedAt: toDate(input.pausedAt),
         autoPausedReason: input.reason,
+        autoPausedCause: input.cause,
       },
     });
     return count === 1;
@@ -484,12 +513,28 @@ export class PrismaMonitorRepository
     return count === 1;
   }
 
+  async clearCapped(input: {
+    id: string;
+    projectId: string;
+    revision: Instant;
+    until: Instant;
+  }): Promise<boolean> {
+    const { id, projectId } = input;
+    const revision = toDate(input.revision);
+    const { count } = await this.prisma.monitor.updateMany({
+      where: { id, projectId, updatedAt: revision, cappedUntil: toDate(input.until) },
+      data: { cappedUntil: null, updatedAt: revision },
+    });
+    return count === 1;
+  }
+
   async update(
     input: MonitorUpdateInput & {
       mappings: MonitorMappingState | null;
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      evaluatorSince?: Instant;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
       read?: MonitorRead;
@@ -518,7 +563,7 @@ export class PrismaMonitorRepository
             : {}),
           ...(input.evaluatorLabel !== undefined ? { evaluatorLabel: input.evaluatorLabel } : {}),
           ...(input.actorId !== undefined ? { updatedById: input.actorId } : {}),
-          ...writtenMarks(input),
+          ...markColumnsOf(input),
           ...queryColumns(input),
         },
       }),
@@ -553,6 +598,7 @@ export class PrismaMonitorRepository
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      read?: MonitorRead;
     },
   ): Promise<Monitor> {
     // The same values on both branches: an experiment republished is the same
@@ -570,8 +616,18 @@ export class PrismaMonitorRepository
       ...clearedWhenSwitched(input.enabled),
     };
 
+    const where = { experimentId: input.experimentId, projectId: input.projectId };
+    const { read } = input;
+    if (read) {
+      const asRead = { query: read.query, updatedAt: toDate(read.revision) };
+      const updated = await whenPresent(input.experimentId, () =>
+        this.prisma.monitor.update({ where: { ...where, ...asRead }, data: configuration }),
+      );
+      return mapMonitor(updated);
+    }
+
     const row = await this.prisma.monitor.upsert({
-      where: { experimentId: input.experimentId, projectId: input.projectId },
+      where,
       update: configuration,
       create: {
         ...configuration,

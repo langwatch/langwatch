@@ -18,6 +18,7 @@ const emptyReport: DispatchReport = {
   retried: [],
   dead: [],
   released: [],
+  refused: [],
   fenced: [],
 };
 const waitOptions = { timeout: 2_000, interval: 5 };

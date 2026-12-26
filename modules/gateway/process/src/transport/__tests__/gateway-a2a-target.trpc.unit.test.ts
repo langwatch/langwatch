@@ -96,6 +96,7 @@ const PROJECT: AuthzScopeRef = {
   id: "p1",
   teamId: TEAM_ID,
   organizationId: ORG_ID,
+  isPersonal: false,
 };
 const ORGANIZATION: AuthzScopeRef = { type: "organization", id: ORG_ID };
 const VIRTUAL_KEY_MANAGER = ALL_PERMISSIONS.filter((permission) =>

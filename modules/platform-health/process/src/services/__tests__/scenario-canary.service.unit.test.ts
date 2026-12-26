@@ -80,6 +80,7 @@ function canary({
   });
   const service = ScenarioCanaryService.create({
     peers: { scenarios, suites: suiteApi },
+    model: "anthropic/claude-haiku-4-5",
     clock: fakeClock(),
   });
   return { service, launchRun };

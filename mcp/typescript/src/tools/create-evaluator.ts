@@ -12,6 +12,7 @@ export async function handleCreateEvaluator(params: {
   type?: "evaluator" | "code" | "workflow";
   config: Record<string, unknown>;
   workflowId?: string;
+  failOn?: string[];
 }): Promise<string> {
   const result = await apiCreateEvaluator(params);
 

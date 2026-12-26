@@ -88,6 +88,10 @@ class TestTraces extends AutomationSettlementTraceRepository {
     return unavailable();
   }
 
+  hideRestrictedContent(): never {
+    return unavailable();
+  }
+
   deriveEvents(input: {
     projectId: string;
     traceId: string;

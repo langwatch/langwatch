@@ -87,6 +87,18 @@ describe("SessionCallbackEvidenceChannel", () => {
     });
   });
 
+  it("answers the session this request minted only for the person it was minted for", () => {
+    const channel = SessionCallbackEvidenceChannel.create();
+    return channel.runWithScope(async () => {
+      expect(channel.findMintedSessionTokens({ userId: "sam" })).toEqual([]);
+
+      channel.recordMintedSession({ userId: "sam", token: "token-1" });
+
+      expect(channel.findMintedSessionTokens({ userId: "sam" })).toEqual(["token-1"]);
+      expect(channel.findMintedSessionTokens({ userId: "mia" })).toEqual([]);
+    });
+  });
+
   it("finds nothing outside a request scope", () => {
     const channel = SessionCallbackEvidenceChannel.create();
     channel.recordAuthenticatedSsoAccount({

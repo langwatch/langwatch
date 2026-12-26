@@ -35,6 +35,8 @@
     "@langwatch/data-privacy-contract": "workspace:*",
     "@langwatch/data-retention-contract": "workspace:*",
     "@langwatch/dataset-contract": "workspace:*",
+    "@langwatch/egress": "workspace:*",
+    "@langwatch/entitlement-contract": "workspace:*",
     "@langwatch/evaluation-contract": "workspace:*",
     "@langwatch/evaluator-contract": "workspace:*",
     "@langwatch/eventing": "workspace:*",
@@ -60,6 +62,8 @@
     "@langwatch/project-contract": "workspace:*",
     "@langwatch/redis-client": "workspace:*",
     "@langwatch/secrets": "workspace:*",
+    "@langwatch/stored-object-contract": "workspace:*",
+    "@langwatch/task": "workspace:*",
     "@langwatch/time": "workspace:*",
     "@langwatch/topic-contract": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
@@ -88,6 +92,8 @@
     "@langwatch/user-contract": "workspace:*",
     "@opentelemetry/api": "catalog:",
     "@opentelemetry/sdk-trace": "catalog:",
+    "@types/js-yaml": "catalog:",
+    "js-yaml": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

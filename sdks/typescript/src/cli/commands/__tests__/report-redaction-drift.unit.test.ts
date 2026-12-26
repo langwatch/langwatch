@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
  * code agents audit on GitHub is what scrubs their report. This test fails
  * when the canonical package changed without copy-types.sh regenerating it.
  */
-const MIRRORED_FILES = ["markers.ts", "secrets.ts", "sessionReport.ts"] as const;
+const MIRRORED_FILES = ["jsonEscapes.ts", "markers.ts", "secrets.ts", "sessionReport.ts"] as const;
 
 const generatedDir = join(__dirname, "../../../internal/generated/redaction");
 const canonicalDir = join(__dirname, "../../../../../../packages/redaction/src");

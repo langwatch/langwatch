@@ -4,7 +4,11 @@ import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { pMapLimited } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
+import {
+  type Monitor,
+  MONITOR_QUERY_REFUSED_CAUSE,
+  type MonitorApi,
+} from "@langwatch/monitor-contract";
 import type { OpsApi } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -18,6 +22,7 @@ import {
 import type { Instant } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 
+import type { StaffAccessLogFunctionReadsService } from "../features/logs/services/staff-access-log-function-reads.service.ts";
 import type { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
 import {
   maskedEvaluatorId,
@@ -35,6 +40,7 @@ import { isoText } from "../rules/staff-access.rules.ts";
 import type { StaffAccessActivityFunctionReadsService } from "./staff-access-activity-function-reads.service.ts";
 import type { StaffAccessBillingFunctionReadsService } from "./staff-access-billing-function-reads.service.ts";
 import type { StaffAccessDigestFunctionService } from "./staff-access-digest-function.service.ts";
+import type { StaffAccessErasureFunctionService } from "./staff-access-erasure-function.service.ts";
 import type { StaffAccessExperimentFunctionReadsService } from "./staff-access-experiment-function-reads.service.ts";
 import type { StaffAccessExperimentReplayFunctionService } from "./staff-access-experiment-replay-function.service.ts";
 import type { StaffAccessLangyFunctionReadsService } from "./staff-access-langy-function-reads.service.ts";
@@ -67,8 +73,10 @@ type ReadsDeps = Readonly<{
   billing: Pick<StaffAccessBillingFunctionReadsService, "reads">;
   experiments: Pick<StaffAccessExperimentFunctionReadsService, "reads">;
   experimentReplay: Pick<StaffAccessExperimentReplayFunctionService, "reads">;
+  erasures: Pick<StaffAccessErasureFunctionService, "reads">;
   observability: Pick<StaffAccessObservabilityFunctionReadsService, "reads">;
   platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
+  logs: Pick<StaffAccessLogFunctionReadsService, "reads">;
   providers: Pick<StaffAccessProviderFunctionReadsService, "reads">;
   topics: Pick<StaffAccessTopicFunctionReadsService, "reads">;
   onlineEvaluationMove: Pick<StaffAccessOnlineEvaluationMoveReadsService, "reads">;
@@ -103,8 +111,10 @@ export class StaffAccessFunctionReadsService {
       ...deps.billing.reads,
       ...deps.experiments.reads,
       ...deps.experimentReplay.reads,
+      ...deps.erasures.reads,
       ...deps.observability.reads,
       ...deps.platformTraces.reads,
+      ...deps.logs.reads,
       ...deps.providers.reads,
       ...deps.topics.reads,
       ...deps.onlineEvaluationMove.reads,
@@ -362,6 +372,7 @@ export class StaffAccessFunctionReadsService {
           enabled: monitor.enabled,
           createdById: monitor.createdById ?? null,
           autoPausedAtMs: monitor.autoPausedAt ? monitor.autoPausedAt.getTime() : null,
+          autoPausedCause: monitor.autoPausedCause ?? null,
         },
       ]),
     );
@@ -448,13 +459,14 @@ type MonitorState = Readonly<{
   enabled: boolean;
   createdById: string | null;
   autoPausedAtMs: number | null;
+  autoPausedCause: string | null;
 }>;
 
 /** Who created the monitor, and when and why it stopped running: paused itself, or turned off. */
 function monitorStateOf(monitor: MonitorState | undefined): {
   createdByUserId: string | null;
   disabledAt: string | null;
-  disabledReasonCode: "error_rate" | "manual" | null;
+  disabledReasonCode: "error_rate" | "query_refused" | "manual" | null;
 } {
   if (!monitor) return { createdByUserId: null, disabledAt: null, disabledReasonCode: null };
   const createdByUserId = monitor.createdById;
@@ -463,5 +475,10 @@ function monitorStateOf(monitor: MonitorState | undefined): {
     return { createdByUserId, disabledAt: null, disabledReasonCode: "manual" };
   }
   const disabledAt = isoOfMs(monitor.autoPausedAtMs);
-  return { createdByUserId, disabledAt, disabledReasonCode: "error_rate" };
+  const isRefused = monitor.autoPausedCause === MONITOR_QUERY_REFUSED_CAUSE;
+  return {
+    createdByUserId,
+    disabledAt,
+    disabledReasonCode: isRefused ? "query_refused" : "error_rate",
+  };
 }

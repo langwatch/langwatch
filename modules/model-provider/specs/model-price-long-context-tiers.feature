@@ -62,7 +62,7 @@ Feature: A long prompt is priced at the model's long-context rates
     @unit
     Scenario: The committed catalogue prices Claude Haiku 5.5's long context
       Given the committed catalogue
-      Then Claude Haiku 5.5 carries a tier above 100,000 prompt tokens at five times its base rates
+      Then Claude Haiku 5.5's cost rule carries the long-context tier of its entry, above its base rates
 
   Rule: A sum of calls is priced by each call's prompt, never by the sum
 

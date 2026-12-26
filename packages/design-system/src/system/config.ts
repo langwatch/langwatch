@@ -1013,10 +1013,9 @@ export const designSystemConfig = defineConfig({
           root: {
             borderRadius: "xl",
             transition: "all 0.2s ease-in-out",
-            // The card tint at half strength, blurred: the ground's colour shows through and
-            // every card blends with it, as home's did.
+            // The card tint at half strength: the ground's colour shows through and every card
+            // blends with it, as home's did. No blur: a page of cards is a page of blur layers.
             background: "bg.card/50",
-            backdropFilter: "blur(12px)",
             borderColor: "border.card",
             // Clip children to the rounded border. Square child paints —
             // table row hover/selection/tints, header bands, code blocks —

@@ -43,6 +43,10 @@ const instantEvalJudgeSpendPricedEventDataSchemaDefinition = z.object({
   billedAs: z.literal("model_call").optional(),
   /** The gateway key that made the call, so its budgets are charged (ADR-270). */
   virtualKeyId: z.string().min(1).optional(),
+  /** The online evaluation the call was made for, whose day its row is charged to (ADR-275). */
+  onlineEvaluation: z
+    .object({ id: z.string().min(1), name: z.string(), backfillId: z.string().optional() })
+    .optional(),
   /** The free budget hold standing for this spend, which its spend row releases once it counts. */
   holdId: z.string().min(1).optional(),
 });

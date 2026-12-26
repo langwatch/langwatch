@@ -110,10 +110,25 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @integration
     Scenario: An evaluation without runs this week waits for traces
-      Given an evaluation that has not run this week
+      Given an evaluation created this week that has not run
       When the viewer opens the online evaluations list
       Then its last seven days read "Waiting for traces" and "0 judged", without a graph
       And its cost a day reads "None"
+
+    @integration
+    Scenario: An older evaluation without runs this week says it had no results
+      Given an evaluation that is on, was created last month and has not run this week
+      When the viewer opens the online evaluations list
+      Then its last seven days read "No results in the last 7 days"
+
+    @integration
+    Scenario: An evaluation whose traces stopped coming says since when
+      Given an evaluation that is on and last ran 3 days ago
+      When the viewer opens the online evaluations list
+      Then the day of its last run reads under its week as "No results since"
+      And its Results tab says the same, whatever window is shown and when it only skipped traces
+      And it goes by its last run of the last year, never by the window a viewer or a link picked
+      But an evaluation that ran 2 hours ago, is paused or runs on a schedule says nothing
 
     @integration
     Scenario: An evaluation that is not running says so instead of waiting for traces
@@ -129,6 +144,22 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then its last seven days read "All 12 conversations skipped"
       And its Results tab reads "All 12 conversations skipped" too
+
+    @integration
+    Scenario: An evaluation that judged nothing because traces arrived too late says so
+      Given an evaluation that has not run this week
+      And 120 traces of the project arrived more than 3 days after they ran
+      When the viewer opens the online evaluations list
+      Then its last seven days read "120 traces in this project arrived more than 3 days after they ran, so they weren't judged on arrival"
+      And an evaluation with no late traces still reads "Waiting for traces"
+
+    @integration
+    Scenario: The Results tab says how many traces arrived too late to be judged
+      Given 120 traces of the project arrived more than 3 days after they ran within the window
+      When the viewer opens an evaluation's Results tab
+      Then it reads "120 traces in this project arrived more than 3 days after they ran, so they weren't judged on arrival"
+      And it says so whether or not the evaluation judged anything in the window
+      And nothing is said when no trace arrived too late
 
     @integration
     Scenario: An evaluation whose runs all errored says so instead of waiting for traces
@@ -150,6 +181,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then its last seven days read "All 12 conversations skipped" over "nothing to judge", without a graph
 
     @unit
+    Scenario: A skip reads by the code it was stored with, whatever its text says
+      Given a skip stored with the code "nothing_to_judge" and a sentence that does not name it
+      When the viewer reads it in the list, among the reasons and among the latest results
+      Then each reads "nothing to judge"
+      And a skip whose stored code has no plain words reads by its text
+
+    @unit
     Scenario: A skip for a missing field names the field
       Given an evaluation whose 8 runs this week were all skipped because the traces have no expected output
       When the viewer opens the online evaluations list
@@ -160,6 +198,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an evaluation whose 3 runs this week were all skipped with "The trace had no output to judge."
       When the viewer opens the online evaluations list
       Then its last seven days read, in one line, "All 3 traces skipped: The trace had no output to judge"
+
+    @unit
+    Scenario: A skip for a spent cap or budget names the cap or the budget
+      Given an evaluation whose 3 runs this week were all skipped because the budget "Company AI" is spent
+      When the viewer opens the online evaluations list
+      Then its last seven days read "All 3 traces skipped: the budget \"Company AI\" is spent"
 
     @unit
     Scenario: A skip code the list does not know reads as skipped without a reason
@@ -199,16 +243,16 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then the headline reads "No verdict or score"
 
     @integration
-    Scenario: A capped evaluation reads as capped until tomorrow
-      Given an evaluation that reached its daily cap and runs again at midnight
+    Scenario: A stopped evaluation reads as stopped until tomorrow
+      Given an evaluation its daily cap or a budget stopped, that runs again at midnight
       When the viewer opens the online evaluations list
-      Then its row reads "Capped until tomorrow"
+      Then its row reads "Stopped until tomorrow"
 
     @integration
     Scenario: A guardrail never reads as capped
       Given a guardrail whose row carries a cap that has not passed
       When the viewer opens the online evaluations list
-      Then its row shows no cap, because a guardrail's runs never count toward the daily cap
+      Then its row shows no cap, because no cap or budget stops a guardrail
 
     @integration
     Scenario: A built-in check that follows fixed rules shows Code as its engine
@@ -267,7 +311,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     @integration @regression
     Scenario: The list opens with the evaluation just saved
       Given the list was already read, and is not on screen
-      When the viewer turns on a template, or saves an evaluation in the editor
+      When the viewer saves an evaluation in the editor
       Then the list is read again before it opens, so the new evaluation is in it
       And a read that fails does not fail the save
 
@@ -444,7 +488,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens its Results tab
       Then the pass rate, runs and cost show above the chart
       And the chart marks the bar where version 8 started
-      And each version has its own row with its runs, result and cost
+      And under "By evaluator version" each version has its own row with its runs, result and cost
 
     @integration
     Scenario: A scored evaluation shows how its scores spread
@@ -476,6 +520,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given a deterministic evaluation where a match fails, which matched 17 of 850 traces in the window
       When the viewer opens its Results tab
       Then the headline reads "Matched", "17" and "of 850 traces, 2%"
+      And the pass rate its chart draws reads "Pass rate", "98%" and "17 of 850 failed" beside it
       And the cost reads "$0.00"
 
     @unit
@@ -510,7 +555,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A category or topic evaluation reads each version as its split
       Given a topic clustering evaluation whose version grouped conversations into "Refund requests" (40%), "Billing" (40%) and "Other" (20%)
       When the viewer opens its Results tab
-      Then its version row in "By version" reads "2 topics, largest Refund requests (40%)" over a bar split into every share, "Other" included
+      Then its version row in "By evaluator version" reads "2 topics, largest Refund requests (40%)" over a bar split into every share, "Other" included
       And it never reads a bare "Refund requests 40%"
 
     @integration
@@ -560,6 +605,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then a trace evaluation's links open exactly the window
       And a conversation evaluation's reach back over its quiet period and one more hour
       And a batch evaluation's reach back over the span its batches read
+      And a link that reaches back still counts only the results run inside the window
 
     @integration
     Scenario: A conversation-level evaluation names conversations in its failure reasons
@@ -659,6 +705,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer resumes it from the list
       Then it reads as active with no automatic pause left
 
+    @integration
+    Scenario: A long name on the details page is cut beside the engine and level
+      Given an evaluation whose name is longer than the header
+      When the viewer opens its details page
+      Then the name is cut with "..." on the line of the link back, the engine and the level
+      And the status and Edit stay beside it
+
     @unit
     Scenario: The repeated hour when clocks go back reads as two points
       Given hourly results on the night the clocks go back in Amsterdam
@@ -673,10 +726,10 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then the evaluation's editor page opens, not the drawer
 
     @integration
-    Scenario: Edit on the details page opens an evaluation the editor cannot write in the drawer
-      Given a conversation-level evaluation
+    Scenario: Edit on the details page opens an evaluation set up before the editor there too
+      Given an evaluation without a query
       When the viewer clicks Edit on its details page
-      Then the online evaluation drawer opens for it
+      Then its editor page opens, not the drawer
 
     @integration
     Scenario: A legacy experiment-backed evaluation is edited in its workbench

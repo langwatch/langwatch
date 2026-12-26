@@ -1,6 +1,7 @@
-import { Text, VStack } from "@langwatch/design-system/primitives";
+import { HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { type GovernanceAgentRow } from "@langwatch/enterprise-governance-contract";
+import { Lock } from "lucide-react";
 import numeral from "numeral";
 
 import { formatLastActive } from "./agent-rows";
@@ -20,6 +21,10 @@ export const AGENT_NEVER_RUN = "This agent has registered but has never run.";
 /** What "No data" means in the environment column. */
 export const AGENT_ENVIRONMENT_UNDECLARED =
   "This agent has not declared which environment it runs in.";
+
+/** Why an agent's models are left out of its row (ADR-272). */
+export const AGENT_DETAILS_HIDDEN =
+  "This agent is in a personal project. Only its owner can see its details.";
 
 /**
  * Why an agent's spend is missing, which is not the same sentence for every
@@ -78,6 +83,32 @@ export function AgentValue({
     <Text textStyle="sm" fontWeight="medium">
       {value}
     </Text>
+  );
+}
+
+/**
+ * In place of what the reader may not see, in the audit log's words. Never "No data": the platform
+ * does have it, so the reader knows not to look for a gap in their set-up.
+ */
+export function AgentDetailsHidden() {
+  return (
+    <Tooltip content={AGENT_DETAILS_HIDDEN} showArrow positioning={{ placement: "top" }}>
+      <HStack
+        as="span"
+        display="inline-flex"
+        gap={1}
+        color="fg.muted"
+        cursor="help"
+        tabIndex={0}
+        role="note"
+        aria-label={`Details hidden. ${AGENT_DETAILS_HIDDEN}`}
+      >
+        <Lock size={12} aria-hidden />
+        <Text as="span" textStyle="sm">
+          Details hidden
+        </Text>
+      </HStack>
+    </Tooltip>
   );
 }
 

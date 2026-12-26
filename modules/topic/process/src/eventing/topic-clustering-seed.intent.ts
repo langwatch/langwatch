@@ -16,10 +16,7 @@ export function runTopicModelSeed(seeds: TopicClusteringSeeds): () => Promise<vo
     try {
       await seeds.seedTopicModelHistory();
     } catch (error) {
-      logger.error(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Topic model seed pass failed; the next wake retries",
-      );
+      logger.error({ error }, "Topic model seed pass failed; the next wake retries");
     }
   };
 }
@@ -31,7 +28,7 @@ export function runClusteringScheduleSeed(seeds: TopicClusteringSeeds): () => Pr
       await seeds.seedClusteringSchedules();
     } catch (error) {
       scheduleLogger.error(
-        { error: error instanceof Error ? error.message : String(error) },
+        { error },
         "Topic clustering schedule seed failed; the next wake retries",
       );
     }

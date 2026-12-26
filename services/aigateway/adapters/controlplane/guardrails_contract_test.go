@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
@@ -653,6 +654,15 @@ func TestControlPlaneSchemaAgreesOnTheWireShape(t *testing.T) {
 			t.Errorf("decision block mapped to %v", verdict.Action)
 		}
 	}
+	for _, reason := range []string{"", "guardrail did not answer in time"} {
+		verdict, err := verdictFor(guardrailCheckResponse{Decision: "allow", Reason: reason})
+		if err != nil {
+			t.Fatalf("allow with reason %q: %v", reason, err)
+		}
+		if verdict.Action != domain.GuardrailAllow || verdict.FailedOpen != (reason != "") || verdict.FailOpenReason != reason {
+			t.Errorf("allow with reason %q mapped to %+v", reason, verdict)
+		}
+	}
 	if _, err := verdictFor(guardrailCheckResponse{Decision: "approve"}); err == nil {
 		t.Error("a decision the control plane cannot emit must be treated as drift, not allowed")
 	}
@@ -679,6 +689,47 @@ func controlPlaneDecisions(t *testing.T, service string) []string {
 		t.Fatal("the GuardrailDecision union is empty")
 	}
 	return decisions
+}
+
+// A response check carries the request only when a guardrail reads it: the
+// request can be a whole conversation, sent twice for nothing otherwise.
+func TestEvaluatePostSendsTheRequestOnlyWhenItIsRead(t *testing.T) {
+	var sent guardrailCheckRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent = guardrailCheckRequest{}
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		_, _ = w.Write([]byte(`{"decision":"allow"}`))
+	}))
+	defer srv.Close()
+
+	signer, err := NewSigner("test-secret", "node-1")
+	require.NoError(t, err)
+	client := NewClient(ClientOptions{
+		BaseURL:    srv.URL,
+		Sign:       signer.Sign,
+		Verifier:   jwtverify.NewJWTVerifier("jwt-secret", ""),
+		HTTPClient: srv.Client(),
+	})
+	req := &domain.Request{Body: []byte(`{"messages":[{"role":"user","content":"hi"}],"tools":[{"name":"lookup"}]}`)}
+	resp := &domain.Response{Body: []byte(`{"choices":[{"message":{"content":"hello"}}]}`)}
+
+	for _, readsRequest := range []bool{true, false} {
+		t.Run(fmt.Sprintf("reads the request: %t", readsRequest), func(t *testing.T) {
+			bundle := &domain.Bundle{Config: domain.BundleConfig{
+				Guardrails: domain.GuardrailsConfig{
+					Post:                 []domain.GuardrailEntry{{ID: "guard_1", Evaluator: "tone"}},
+					ResponseReadsRequest: readsRequest,
+				},
+			}}
+			_, err := client.EvaluatePost(context.Background(), bundle, req, resp)
+			require.NoError(t, err)
+
+			require.Equal(t, "response", sent.Direction)
+			require.Equal(t, "hello", sent.Content.Output)
+			require.Equal(t, readsRequest, len(sent.Content.Messages) > 0)
+			require.Equal(t, readsRequest, len(sent.Content.Tools) > 0)
+		})
+	}
 }
 
 // The stream-chunk direction is the one that fails open by design, so a slow
@@ -735,6 +786,42 @@ func TestEvaluateChunkFailsOpenVisibly(t *testing.T) {
 		}
 	}
 	require.NotEmpty(t, stamped, "contract 7b requires the bypass on the span: %+v", spans[0].Attributes)
+}
+
+// @scenario "a guardrail that failed open is reported with its allow"
+func TestVerdictSaysWhichGuardrailsFailedOpen(t *testing.T) {
+	const allowed = `{"decision":"allow","reason":null,"policies_triggered":[],"failed_open":[{"id":"gr-1","reason":"no verdict in time"},{"id":"gr-2","reason":"archived"}]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(allowed))
+	}))
+	defer srv.Close()
+
+	signer, err := NewSigner("test-secret", "node-1")
+	require.NoError(t, err)
+	client := NewClient(ClientOptions{
+		BaseURL:    srv.URL,
+		Sign:       signer.Sign,
+		Verifier:   jwtverify.NewJWTVerifier("jwt-secret", ""),
+		HTTPClient: srv.Client(),
+	})
+	exporter := tracetest.NewInMemoryExporter()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	ctx, span := provider.Tracer("test").Start(context.Background(), "gateway.request")
+
+	pre, err := client.EvaluatePre(ctx, &domain.Bundle{}, &domain.Request{Body: []byte(`{"messages":[]}`)})
+	require.NoError(t, err)
+	chunk, err := client.EvaluateChunk(ctx, &domain.Bundle{}, &domain.Request{}, []byte("partial"))
+	require.NoError(t, err)
+	span.End()
+
+	for _, verdict := range []domain.GuardrailVerdict{pre, chunk} {
+		require.Equal(t, domain.GuardrailAllow, verdict.Action)
+		require.True(t, verdict.FailedOpen)
+		require.Equal(t, "gr-1: no verdict in time; gr-2: archived", verdict.FailOpenReason)
+	}
+	require.Contains(t, exporter.GetSpans()[0].Attributes,
+		attribute.String("langwatch.guardrail.stream_chunk_fail_open", chunk.FailOpenReason))
 }
 
 // A chunk the control plane actually cleared must not be reported as a bypass.

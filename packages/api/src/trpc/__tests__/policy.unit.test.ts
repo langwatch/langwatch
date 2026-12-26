@@ -35,6 +35,7 @@ type MockedMember = "getDecision" | "getProjectAnyDecision" | "checkScopeLineage
 function makePorts(
   options: {
     actorId?: string | undefined;
+    impersonatorId?: string;
     getDecision?: ReturnType<
       typeof vi.fn<(input: AuthzGetDecisionInput) => Promise<PermissionDecision>>
     >;
@@ -72,7 +73,15 @@ function makePorts(
   };
 
   return {
-    identity: { actor: () => (actorId ? { id: actorId } : undefined) },
+    identity: {
+      actor: () =>
+        actorId
+          ? {
+              id: actorId,
+              ...(options.impersonatorId ? { impersonatorId: options.impersonatorId } : {}),
+            }
+          : undefined,
+    },
     authorization: { forRequest: () => decisions },
     denials: {
       membershipDisabled: () => new Error("membership disabled"),
@@ -115,12 +124,28 @@ describe("createDeclaredAuthzMiddlewares", () => {
 
         expect(ports.decisions.getDecision).toHaveBeenCalledWith({
           userId: "alice",
+          impersonatorId: null,
           permission: "traces:view",
           scope: { tier: "project", id: "proj-1" },
         });
 
         expect(ctx.permissionChecked).toBe(true);
         expect(next).toHaveBeenCalled();
+      });
+
+      it("names the staff member acting as the person who asks", async () => {
+        const ports = makePorts({ impersonatorId: "staff" });
+        const checks = createDeclaredAuthzMiddlewares(ports);
+
+        await checks.permission({ permission: "traces:view" })({
+          ctx: ctxFor(),
+          input: { projectId: "proj-1" },
+          next: vi.fn(),
+        });
+
+        expect(ports.decisions.getDecision).toHaveBeenCalledWith(
+          expect.objectContaining({ userId: "alice", impersonatorId: "staff" }),
+        );
       });
     });
 
@@ -324,6 +349,7 @@ describe("createDeclaredAuthzMiddlewares", () => {
 
       expect(ports.decisions.getProjectAnyDecision).toHaveBeenCalledWith({
         userId: "alice",
+        impersonatorId: null,
         projectId: "proj-1",
         permissions: ["traces:view", "scenarios:view"],
       });

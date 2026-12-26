@@ -146,6 +146,12 @@ Feature: A pipeline's own event store
       When the pipeline finds its aggregates of the trace at its payload path
       Then only its own aggregate holding the trace's events is answered, once
 
+    @integration
+    Scenario: A find by trace also finds an event that names the trace in a list
+      Given a pipeline's own aggregates, whose events name their traces as a list
+      When the pipeline finds its aggregates of one of those traces at the list's payload path
+      Then the aggregates whose list holds the trace are answered, and no other
+
     @unit
     Scenario: A find by trace over an event log that cannot look one up is refused by name
       Given a pipeline's own event store over an event log that finds no aggregates by trace

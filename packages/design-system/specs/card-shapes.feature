@@ -62,6 +62,12 @@ Feature: Card, resource tile, load more and the one-line empty state
     And the menu is a separate control above the opener
 
   @integration
+  Scenario: A resource tile sets its title beside the icon
+    Given a resource tile with its title placed beside the icon and a tag
+    Then the title and the tag share the icon's row
+    And the title is written once
+
+  @integration
   Scenario: An appending list shows how far it has loaded
     Given a list that has loaded 50 of 212 runs
     Then it says so and offers Load more
@@ -128,3 +134,9 @@ Feature: Card, resource tile, load more and the one-line empty state
     Given a banded card per band tone, a panel-fill card and an image-frame card
     Then each band carries its subtle fill and foreground, the panel fill keeps the panel ground and the image frame is bg.subtle with the lg radius
     And a banded or image-frame card given an opener is refused
+
+  @integration
+  Scenario: A card shows its ground through a half-strength tint without blurring it
+    Given a card in the outline, elevated and showcase variants
+    Then each card renders no backdrop blur
+    And each card's tint is the card colour at half strength, in light and dark

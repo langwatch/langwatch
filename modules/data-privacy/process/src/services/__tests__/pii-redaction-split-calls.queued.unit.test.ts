@@ -106,6 +106,7 @@ describe("given a long evaluator text waiting for a slot", () => {
   });
 
   /** @scenario "A long check still waiting at the caller's deadline fails as a timeout" */
+  /** @scenario "A call that was never made gives its reservation back" */
   it("fails as a timeout, calling nothing, when the caller's deadline passes while it waits", async () => {
     const running = process.check(deadline.signal);
     await flush();
@@ -115,7 +116,7 @@ describe("given a long evaluator text waiting for a slot", () => {
     await process.free();
     await flush();
 
-    expect(outcome).toEqual({ kind: "failed", reason: "timeout", retried: false });
+    expect(outcome).toEqual({ kind: "failed", reason: "timeout", retried: false, unsent: true });
     expect(process.sent).toEqual([]);
     expect(process.breakers.admit("check")).toEqual({ kind: "call" });
   });
@@ -126,7 +127,12 @@ describe("given a long evaluator text waiting for a slot", () => {
 
     const outcome = await process.check(deadline.signal);
 
-    expect(outcome).toEqual({ kind: "failed", reason: "breaker_open", retried: false });
+    expect(outcome).toEqual({
+      kind: "failed",
+      reason: "breaker_open",
+      retried: false,
+      unsent: true,
+    });
     await process.free();
     await flush();
     expect(process.sent).toEqual([]);
@@ -139,7 +145,12 @@ describe("given a long evaluator text waiting for a slot", () => {
 
     process.breakers.open("check");
 
-    expect(await running).toEqual({ kind: "failed", reason: "breaker_open", retried: false });
+    expect(await running).toEqual({
+      kind: "failed",
+      reason: "breaker_open",
+      retried: false,
+      unsent: true,
+    });
     await process.free();
     await flush();
     expect(process.sent).toEqual([]);
@@ -156,7 +167,12 @@ describe("given a long evaluator text waiting for a slot", () => {
     const outcome = await process.check(deadline.signal);
     await flush();
 
-    expect(outcome).toEqual({ kind: "failed", reason: "breaker_open", retried: false });
+    expect(outcome).toEqual({
+      kind: "failed",
+      reason: "breaker_open",
+      retried: false,
+      callDurationsMs: [expect.any(Number)],
+    });
     expect(process.sent).toHaveLength(1);
   });
 
@@ -231,7 +247,7 @@ describe("given a long evaluator text waiting for a slot", () => {
     await process.free();
     await flush();
 
-    expect(outcome).toEqual({ kind: "failed", reason: "busy", retried: false });
+    expect(outcome).toEqual({ kind: "failed", reason: "busy", retried: false, unsent: true });
     expect(process.sent).toEqual([]);
     expect(process.breakers.admit("check")).toEqual({ kind: "call" });
   });

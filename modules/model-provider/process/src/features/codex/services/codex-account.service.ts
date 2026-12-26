@@ -149,13 +149,10 @@ export class CodexAccountService {
       json = await this.postForm(`${this.issuer}/oauth/token`, form);
     } catch (error) {
       if (isTerminalOAuthRejection(error)) {
-        logger.warn({ error: error.message }, "codex token refresh rejected by the issuer");
+        logger.warn({ error }, "codex token refresh rejected by the issuer");
         throw new CodexAuthError("refresh_rejected", "OpenAI session expired; sign in again");
       }
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "codex token refresh failed transiently",
-      );
+      logger.warn({ error }, "codex token refresh failed transiently");
       if (error instanceof CodexAuthError) throw error;
       // A raw fetch failure (DNS, timeout, reset) — wrap it so callers get
       // the same retryable HandledError shape as an issuer 5xx.

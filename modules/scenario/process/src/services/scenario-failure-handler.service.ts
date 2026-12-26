@@ -102,7 +102,7 @@ export class ScenarioFailureHandlerService {
             batchRunId,
             scenarioRunId,
             status,
-            error: error?.substring(0, 100),
+            errorLength: error?.length,
           },
           "Emitting failure events via event-sourcing",
         );

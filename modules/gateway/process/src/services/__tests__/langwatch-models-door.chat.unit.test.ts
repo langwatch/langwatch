@@ -102,6 +102,7 @@ function doorOver({
   answer = DECIDED,
   payers,
   isInstantRouted = false,
+  isEveryCallRouted = false,
   released = true,
 }: {
   /** release_langwatch_models_api for the organisation; a rejection is an unread release. */
@@ -109,6 +110,8 @@ function doorOver({
   answer?: InstantEvalJudgeCompletionAnswer;
   /** The project's routed Instant flag. */
   isInstantRouted?: boolean;
+  /** The project's every-call routed flag. */
+  isEveryCallRouted?: boolean;
   /** Billing's answer with credits released; absent, credits are not released. */
   payers?: ModelCallPayerRead;
 } = {}) {
@@ -124,7 +127,7 @@ function doorOver({
     judge: createApiFixture<InstantEvalJudgeApi>({ complete }),
     pii: createApiFixture<DataPrivacyApi>({}, "PII, never asked on chat"),
     payer,
-    isInstantRouted: async () => isInstantRouted,
+    isInstantRouted: async ({ isEveryCall }) => (isEveryCall ? isEveryCallRouted : isInstantRouted),
     isModelsApiReleased: async () => {
       if (released === "unread") throw new Error("flag store down");
       return released;
@@ -228,6 +231,15 @@ describe("the models door on chat completions", () => {
     await call("chat", chatBody({ model }));
 
     expect(asked().isInstantRouted).toBe(expected);
+  });
+
+  /** @scenario "Instant on chat honours the project's routed Instant flag" */
+  it("passes the every-call flag beside the routed one", async () => {
+    const { call, asked } = doorOver({ isEveryCallRouted: true });
+
+    await call("chat", chatBody({ model: "langwatch/instant-preview" }));
+
+    expect(asked()).toMatchObject({ isInstantRouted: false, isEveryCallRouted: true });
   });
 
   /** @scenario "A schema a decision can fill is answered by a decision in that schema" */
