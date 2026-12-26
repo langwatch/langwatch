@@ -1,5 +1,19 @@
 # Changelog
 
+## [3.6.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v3.5.0...typescript-sdk@v3.6.0) (2026-12-26)
+
+
+### Features
+
+* **instant:** let a guardrail ask the model of the same check run directly ([#11240](https://github.com/langwatch/langwatch/issues/11240)) ([45919cf](https://github.com/langwatch/langwatch/commit/45919cf8df6f8437d3e662f051f826d6c11648ee))
+
+
+### Bug Fixes
+
+* **evaluation:** a guardrail call never passes unjudged ([#11225](https://github.com/langwatch/langwatch/issues/11225)) ([d02d0fe](https://github.com/langwatch/langwatch/commit/d02d0fed392f2178e8b3426cd106ef1544b69246))
+* **langy:** grade holdout rows as overfitting checks and read the current refusal envelope ([#10842](https://github.com/langwatch/langwatch/issues/10842)) ([5b83840](https://github.com/langwatch/langwatch/commit/5b8384040bc5e0a68d4a161bd4fcb2b2e238004d))
+* **redaction:** find personal data in texts over 250,000 characters ([#11239](https://github.com/langwatch/langwatch/issues/11239)) ([b881b06](https://github.com/langwatch/langwatch/commit/b881b0679b90cbf79a78a01ad7ef49f8a7d24be8))
+
 ## [3.5.0](https://github.com/langwatch/langwatch/compare/typescript-sdk@v3.4.0...typescript-sdk@v3.5.0) (2026-12-25)
 
 `threadId` needs a LangWatch server that supports it. Other servers ignore it, and then a guardrail that sends only a `threadId` passes without checking anything. Always send the newest message in `data` too.
