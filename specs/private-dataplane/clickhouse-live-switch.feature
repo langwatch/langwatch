@@ -263,6 +263,13 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When the driver compares both servers
     Then the partition of those rows differs, though both count one row
 
+  # A query of one week alone reads the row of that week, so it must be there.
+  @integration
+  Scenario: An old row that a newer one in another week hides is compared as well
+    Given a trace with a row in each of two weeks on the old server
+    When the new server has the newer row alone
+    Then the week of the old row differs
+
   @integration
   Scenario: An evaluation with another result is a difference
     Given an evaluation that both servers hold at the same revision
@@ -546,6 +553,12 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When the driver only plans the move
     Then it says how long writes are expected to wait and how long they may
     And it writes nothing
+
+  @integration
+  Scenario: The estimate counts the partitions written in the last minutes
+    Given the organization wrote to one week, and another organization to another one
+    When the driver says how long writes would wait
+    Then it counts the comparison of the week the organization wrote to alone
 
   @integration
   Scenario: The last delta says how long the last copy takes

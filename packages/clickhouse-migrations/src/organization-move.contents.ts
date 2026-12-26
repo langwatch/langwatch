@@ -44,6 +44,11 @@ export interface ContentDifference {
   readonly replica: string;
 }
 
+/** A key can have a row in two weeks: each week shows its own, whatever is read beside it. */
+const EACH_PARTITION_ALONE: ClickHouseSettings = {
+  do_not_merge_across_partitions_select_final: 1,
+};
+
 /** Rows that end within a day of a full comparison are left out of it and of the ones after it. */
 const EXPIRY_MARGIN_MS = 24 * 3_600_000;
 
@@ -302,7 +307,7 @@ export class OrganizationMoveContents {
         partitions: [...(only ?? [])],
         expiry: Math.floor(this.expiryBoundMs / 1_000),
       },
-      settings,
+      settings: { ...EACH_PARTITION_ALONE, ...settings },
     });
   }
 }

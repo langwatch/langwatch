@@ -76,6 +76,23 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization's rows on two servers", 
     expect(await differencesOn("stored_spans")).toEqual([]);
   }, 60_000);
 
+  /** @scenario "An old row that a newer one in another week hides is compared as well" */
+  it("sees that the old row of a trace is missing, where a later week has a newer one", async () => {
+    const { shared, own } = harness;
+    const addTrace = ({ into, week }: { into: Client; week: number }) =>
+      into.command({
+        query: `INSERT INTO trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt)
+          SELECT 'project_a', 't1', at, at, at
+          FROM (SELECT fromUnixTimestamp64Milli(${at}) - toIntervalWeek({week:UInt8}) AS at)`,
+        query_params: { week },
+      });
+    for (const into of [shared, own]) await addTrace({ into, week: 0 });
+    expect(await differencesOn("trace_summaries")).toEqual([]);
+
+    await addTrace({ into: shared, week: 2 });
+    expect(await differencesOn("trace_summaries")).toEqual([{ sourceRows: 1, targetRows: 0 }]);
+  }, 60_000);
+
   /** @scenario "An evaluation with another result is a difference" */
   it.each([
     { what: "status", trace: "t1", other: { status: "error" } },

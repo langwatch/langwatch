@@ -684,26 +684,25 @@ export class OrganizationMove {
     const planMs = await timed(() =>
       copyOf({ kind: "last", tenantIds, window: windowFrom(since), only, written: changed }).plan(),
     );
+    // What the organization wrote to in these minutes it is likely to write to in the hold.
+    const seen = await partsSeenBy({ server: source, until: earlier(since) });
+    const partitions = await partitionsToCompare({
+      server: source,
+      tables: contents.tables,
+      changed,
+      compared: { seen, tenantIds, differing },
+      tenantIds,
+    });
     const compareMs = readsTarget
-      ? await timed(async () => {
-          // Whatever a merge wrote since counts here, so this names more than the hold compares.
-          const seen = await partsSeenBy({ server: source, until: since });
-          const partitions = await partitionsToCompare({
-            server: source,
-            tables: contents.tables,
-            changed,
-            compared: { seen, tenantIds, differing },
-            tenantIds,
-          });
-          return contents.differences({ tenantIds, partitions, withLimits: false });
-        })
+      ? await timed(() => contents.differences({ tenantIds, partitions, withLimits: false }))
       : 0;
+    const compared = [...partitions.values()].flat().length;
     // Without a delta: a table is counted here, and read, written and settled in the hold.
     const copyMs = Math.min(deltaMs, planMs * 3);
     const parts = {
       "closing the old server": CLOSE_EXPECTED_MS,
       [`copying ${only.length} tables`]: Math.round(copyMs),
-      "comparing every replica": Math.round(compareMs),
+      [`comparing every replica in ${compared} partitions`]: Math.round(compareMs),
     };
     return {
       expectedHoldMs: Object.values(parts).reduce((sum, ms) => sum + ms, 0),

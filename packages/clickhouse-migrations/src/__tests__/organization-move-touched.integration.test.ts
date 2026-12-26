@@ -237,6 +237,18 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move that is about to hold the writes"
     180_000,
   );
 
+  /** @scenario "The estimate counts the partitions written in the last minutes" */
+  it("expects the hold to compare the week that the organization writes to", async () => {
+    const { shared, said } = harness;
+    await harness.add({ into: shared, trace: "g1", tenant: "project_guest", hoursAgo: 24 * 60 });
+    await (await harness.driver({ direction: "out" })).run();
+
+    // A view writes each trace to a second table, so both have a week of each organization.
+    expect(said).toContainEqual(
+      expect.stringMatching(/^Writes are expected.*comparing every replica in 2 partitions/),
+    );
+  }, 180_000);
+
   /** @scenario "The last delta says how long the last copy takes" */
   it("counts the time of the last delta for the last copy", async () => {
     const driver = await harness.driver({
