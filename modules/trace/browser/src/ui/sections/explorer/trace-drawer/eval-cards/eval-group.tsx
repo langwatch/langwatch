@@ -2,6 +2,7 @@ import { VStack } from "@langwatch/design-system/primitives";
 
 import { EvalCard } from "./eval-card.tsx";
 import { EvalHistoryStack } from "./eval-history-stack.tsx";
+import { EvalReview } from "./eval-review.tsx";
 import type { EvalEntry, EvalRunHistoryEntry } from "./utils.ts";
 
 export function EvalGroup({
@@ -34,7 +35,11 @@ export function EvalGroup({
 
   return (
     <VStack align="stretch" gap={0}>
-      <EvalCard eval_={headWithHistory} onSelectSpan={onSelectSpan} />
+      <EvalCard
+        eval_={headWithHistory}
+        onSelectSpan={onSelectSpan}
+        footer={<EvalReview eval_={head} />}
+      />
       {history.length > 0 && <EvalHistoryStack entries={history} onSelectSpan={onSelectSpan} />}
     </VStack>
   );

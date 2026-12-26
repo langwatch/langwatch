@@ -54,10 +54,10 @@
       "path": "../../langy/client/tsconfig.build.json"
     },
     {
-      "path": "../../gateway/client/tsconfig.build.json"
+      "path": "../../../packages/handled-error/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/handled-error/tsconfig.build.json"
+      "path": "../../gateway/client/tsconfig.build.json"
     },
     {
       "path": "../../feature-flag/contract/tsconfig.build.json"
@@ -100,6 +100,9 @@
     },
     {
       "path": "../../../packages/api/tsconfig.build.json"
+    },
+    {
+      "path": "../../annotation/contract/tsconfig.build.json"
     },
     {
       "path": "../../analytics/filters/tsconfig.build.json"
