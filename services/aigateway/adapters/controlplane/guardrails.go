@@ -206,7 +206,12 @@ func verdictFor(result guardrailCheckResponse) (domain.GuardrailVerdict, error) 
 	case "modify":
 		return domain.GuardrailVerdict{Action: domain.GuardrailModify, Message: result.Reason}, nil
 	case "allow":
-		return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, nil
+		// Only an allow no guardrail granted has a reason: one that fails open and gave no verdict.
+		return domain.GuardrailVerdict{
+			Action:         domain.GuardrailAllow,
+			FailedOpen:     result.Reason != "",
+			FailOpenReason: result.Reason,
+		}, nil
 	}
 	// An unrecognized verdict means the two sides disagree about the wire
 	// shape. Surface it as an error so the caller's failure mode decides,

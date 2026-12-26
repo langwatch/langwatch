@@ -26,6 +26,11 @@ export class InstantEvalJudgeLegDeadlineService {
     return deadline;
   }
 
+  /** Whether the leg's own clock ran out, whatever the channel threw for it. */
+  get isTimedOut(): boolean {
+    return this.controller.signal.aborted;
+  }
+
   /** What the channel is handed: the leg's timeout, and the caller's stop when there is one. */
   signalWith(caller: AbortSignal | undefined): AbortSignal {
     const own = this.controller.signal;

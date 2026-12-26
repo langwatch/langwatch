@@ -9,8 +9,16 @@ const FAIL_CLOSED_GUARDRAILS: ReadonlySet<string> = new Set([PII_DETECTION_EVALU
 
 /**
  * Whether a guardrail whose evaluator errored answers `passed: true`. Most do, so a judge outage
- * does not block the caller's traffic; PII detection answers false (ADR-213, v4).
+ * does not block the caller's traffic; one that ran out of time does not, and neither does PII
+ * detection (ADR-213, v4).
  */
-export function guardrailPassesWhenUnrun({ evaluatorType }: { evaluatorType: string }): boolean {
-  return !FAIL_CLOSED_GUARDRAILS.has(evaluatorType);
+export function guardrailPassesWhenUnrun({
+  evaluatorType,
+  kind,
+}: {
+  evaluatorType: string;
+  /** Why the evaluator gave no verdict. */
+  kind: string;
+}): boolean {
+  return kind !== "evaluator_timeout" && !FAIL_CLOSED_GUARDRAILS.has(evaluatorType);
 }

@@ -193,6 +193,7 @@ const NEXT_STEPS: Partial<Record<InstantEvalJudgeSkipReason, string>> = {
     "No decision model is set up to judge this, or its model or Azure deployment name was not found. Check it in Settings > Model Providers.",
   classifier_rate_limited: "The decision model is rate limited. Wait a moment and retry.",
   classifier_provider_unavailable: "The decision model's provider is unavailable. Retry later.",
+  classifier_timed_out: "No model answered this guardrail check in time. Retry.",
   classifier_failed:
     "The classifier refused or could not read this text. Retry; if it keeps failing, pick another decision model in Settings > Model Providers.",
 };
