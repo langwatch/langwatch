@@ -414,6 +414,8 @@ function isInScope({
   record: EventRecord;
   scope: Exclude<ResolvedEventEraseScope, { kind: "aggregates" }>;
 }): boolean {
+  // An erase by id reads no payload, so a record whose payload cannot be parsed stops none.
+  if (scope.kind === "events") return scope.eventIds.includes(record.EventId);
   return isErasedBy({
     scope,
     eventId: record.EventId,
