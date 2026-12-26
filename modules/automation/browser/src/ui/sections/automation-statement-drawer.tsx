@@ -331,7 +331,7 @@ function StatementEditorBody({
             <Text textStyle="sm">Matches about {aboutWords(matchesPerDay)} a day.</Text>
             {shouldProposeValueShape({ plan, matchesPerDay }) && (
               <Text textStyle="xs" color="fg.muted" data-testid="statement-value-advice">
-                That is one message per match.
+                To alert on a rate instead, select it AS value.
               </Text>
             )}
           </VStack>

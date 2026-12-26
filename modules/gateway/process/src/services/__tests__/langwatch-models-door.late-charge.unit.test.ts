@@ -24,7 +24,7 @@ const PAYLOADS: Partial<Record<LangwatchModelsOperation, unknown>> = {
   systemone: {
     model: MODEL,
     text: "Thanks, have a great day!",
-    questions: [{ id: "polite", kind: "boolean", question: "Was the agent polite?" }],
+    questions: [{ id: "polite", kind: "yes_no", question: "Was the agent polite?" }],
   },
   decisions: {
     model: MODEL,
@@ -109,6 +109,8 @@ const stopped =
     });
   };
 
+type DoorCase = [string, Parameters<typeof answerOf>[0]];
+
 type Refusal = { error?: { code: string; message: string } };
 
 const errorOf = (answered: { body?: unknown } | undefined) => {
@@ -119,7 +121,7 @@ const errorOf = (answered: { body?: unknown } | undefined) => {
 
 describe("given a model that did not answer in time and may still be charged", () => {
   /** @scenario "A LangWatch model that did not answer in time never says nothing was charged" */
-  it.each<[string, Parameters<typeof answerOf>[0]]>([
+  it.each([
     ["a System One skip", { operation: "systemone", judge: skipped({ mayStillBeCharged: true }) }],
     ["a System One stop", { operation: "systemone", judge: stopped(0) }],
     ["a decisions skip", { operation: "decisions", judge: skipped({ mayStillBeCharged: true }) }],
@@ -147,17 +149,20 @@ describe("given a model that did not answer in time and may still be charged", (
         },
       },
     ],
-  ])("answers 503 that the call may still be charged for %s", async (_name, call) => {
-    const answered = await answerOf(call);
+  ] satisfies DoorCase[])(
+    "answers 503 that the call may still be charged for %s",
+    async (_name, call) => {
+      const answered = await answerOf(call);
 
-    expect(answered?.status).toBe(503);
-    expect(errorOf(answered).code).toBe("hosted_service_unavailable");
-    expect(errorOf(answered).message).toContain("may still be charged");
-    expect(errorOf(answered).message).not.toContain("nothing was charged");
-  });
+      expect(answered?.status).toBe(503);
+      expect(errorOf(answered).code).toBe("hosted_service_unavailable");
+      expect(errorOf(answered).message).toContain("may still be charged");
+      expect(errorOf(answered).message).not.toContain("nothing was charged");
+    },
+  );
 
   /** @scenario "A LangWatch model that did not answer in time never says nothing was charged" */
-  it.each<[string, Parameters<typeof answerOf>[0]]>([
+  it.each([
     [
       "a System One skip",
       { operation: "systemone", judge: skipped({ mayStillBeCharged: true, priceUsd: 0.002 }) },
@@ -177,15 +182,18 @@ describe("given a model that did not answer in time and may still be charged", (
         },
       },
     ],
-  ])("names what %s was charged so far, and that more may follow", async (_name, call) => {
-    const answered = await answerOf(call);
+  ] satisfies DoorCase[])(
+    "names what %s was charged so far, and that more may follow",
+    async (_name, call) => {
+      const answered = await answerOf(call);
 
-    expect(answered?.status).toBe(422);
-    expect(answered?.body).toMatchObject({ usage: { cost_usd: 0.002 } });
-    expect(errorOf(answered).code).toBe("model_call_incomplete");
-    expect(errorOf(answered).message).toContain("so far");
-    expect(errorOf(answered).message).toContain("may still be charged");
-  });
+      expect(answered?.status).toBe(422);
+      expect(answered?.body).toMatchObject({ usage: { cost_usd: 0.002 } });
+      expect(errorOf(answered).code).toBe("model_call_incomplete");
+      expect(errorOf(answered).message).toContain("so far");
+      expect(errorOf(answered).message).toContain("may still be charged");
+    },
+  );
 
   /** @scenario "A System One call that could not be answered and cost nothing can be retried" */
   it("still says nothing was charged when no model was left open", async () => {

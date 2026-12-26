@@ -9,7 +9,6 @@ import {
   InstantEvalJudgeStoppedError,
   instantEvalSkipped,
   isInstantEvalJudgeLlmKind,
-  isInstantEvalSpendBillable,
   type InstantEvalClassification,
   type InstantEvalJudgeCostCeiling,
   type InstantEvalJudgeRoutePricing,
@@ -34,7 +33,6 @@ import {
 import {
   instantEvalJudgeLongestTextOf,
   instantEvalJudgeSendWorstCaseNanoUsd,
-  instantEvalJudgeSpendAfterCall,
 } from "../rules/instant-eval-judge-route-cost.rules.ts";
 import {
   instantEvalJudgeLegsJoined,
@@ -45,16 +43,14 @@ import {
   type InstantEvalJudgeLeg as Leg,
   type InstantEvalJudgeRoutePlan,
 } from "../rules/instant-eval-judge-route.rules.ts";
-import {
-  InstantEvalJudgeBackendSendService,
-  type InstantEvalJudgeSendSpend,
-} from "./instant-eval-judge-backend-send.service.ts";
+import { InstantEvalJudgeBackendSendService } from "./instant-eval-judge-backend-send.service.ts";
 import { InstantEvalJudgeCeilingSendService } from "./instant-eval-judge-ceiling-send.service.ts";
 import { InstantEvalJudgeGatedLegsService } from "./instant-eval-judge-gated-legs.service.ts";
 import {
   InstantEvalJudgeGuardrailTriesService,
   type InstantEvalJudgeAsk,
 } from "./instant-eval-judge-guardrail-tries.service.ts";
+import { InstantEvalJudgeRouteSpendService } from "./instant-eval-judge-route-spend.service.ts";
 import type { InstantEvalScenarioLlmVerdictService } from "./instant-eval-scenario-llm-verdict.service.ts";
 
 export type InstantEvalJudgeRouteRunDeps = Readonly<{
@@ -99,13 +95,10 @@ export class InstantEvalJudgeRouteRunService {
   private readonly scenario: InstantEvalJudgeScenarioLeg | undefined;
   private readonly ceilingSend: InstantEvalJudgeCeilingSendService | undefined;
   private readonly backends: InstantEvalJudgeBackendSendService;
+  private readonly spend: InstantEvalJudgeRouteSpendService;
   private readonly tries: InstantEvalJudgeGuardrailTriesService;
   private readonly flags: string[] = [];
   private isTimedOut = false;
-  private mayStillBeCharged: true | undefined;
-  private inputTokens = 0;
-  private outputTokens = 0;
-  private costNanoUsd = 0;
 
   private constructor(input: InstantEvalJudgeRouteRunInput) {
     this.deps = input.deps;
@@ -119,6 +112,11 @@ export class InstantEvalJudgeRouteRunService {
     this.backends = InstantEvalJudgeBackendSendService.create({
       ...input.deps,
       ...input,
+      flag: (flag) => this.flags.push(flag),
+    });
+    this.spend = InstantEvalJudgeRouteSpendService.create({
+      pricing: input.deps.pricing,
+      logger,
       flag: (flag) => this.flags.push(flag),
     });
     this.ceilingSend = costCeiling
@@ -154,7 +152,7 @@ export class InstantEvalJudgeRouteRunService {
       const firstSend = await (first ?? this.firstLeg({ questions, comparedIds }));
       return await this.judgeLegs({ questions, firstSend });
     } catch (error) {
-      if (this.signal?.aborted && (this.isPaid() || this.mayStillBeCharged)) {
+      if (this.signal?.aborted && (this.isPaid() || this.spent().mayStillBeCharged)) {
         throw new InstantEvalJudgeStoppedError({ ...this.spent(), cause: error });
       }
       if (!this.isPaid()) throw error;
@@ -270,18 +268,18 @@ export class InstantEvalJudgeRouteRunService {
     first: InstantEvalJudgeAnsweredLeg;
   }): Promise<InstantEvalJudgement> {
     const { plan } = this;
-    const { escalateTo } = plan;
-    const unsure = instantEvalJudgeUnsureQuestionsOf({ plan, questions, answers: first.answers });
+    const { escalateTo, primary } = plan;
+    const { unsure, answeredBy } = instantEvalJudgeUnsureQuestionsOf({ plan, questions, first });
     if (!escalateTo || unsure.length === 0) return this.result({ questions, legs: [first] });
     if (!this.tries.isEscalationLeft) {
       this.flags.push("escalation_skipped");
       return this.result({ questions, legs: [first] });
     }
-    // The escalation's fallbacks never ask the primary again: it already answered or failed.
+    // The escalation's fallbacks never ask a backend again that already answered or failed.
     const second = await this.ask({
       backend: escalateTo,
       questions: unsure,
-      skip: [plan.primary],
+      skip: [primary, ...answeredBy],
       isAnswerKept: true,
     });
     const escalated = second.outcome === "answered" ? second.answers.size : 0;
@@ -365,7 +363,7 @@ export class InstantEvalJudgeRouteRunService {
     const { backend, questions, text, comparedIds } = input;
     // A scenario's LLM leg reads the judgement's one shared send, which holds its own worst case.
     if (!ceilingSend || (this.scenario && this.isLlm(backend)))
-      return this.backends.send({ ...input, paid: (spend) => void this.paid(spend) });
+      return this.backends.send({ ...input, paid: (spend) => void this.spend.bill(spend) });
     const { table, pricing } = this.deps;
     // A switched-off backend sends nothing, so it holds nothing: it fails as not configured.
     if (table.backends[backend]?.enabled === false) {
@@ -388,7 +386,7 @@ export class InstantEvalJudgeRouteRunService {
         this.backends.send({
           ...input,
           paid: (spend) => {
-            bill(this.paid(spend));
+            bill(this.spend.bill(spend));
             if (spend.isUsageUnread) unread();
           },
         }),
@@ -396,34 +394,6 @@ export class InstantEvalJudgeRouteRunService {
     if (sent.isHeld) return sent.value;
     this.flags.push(`cost_ceiling:${backend}`);
     return { outcome: "failed", reason: "query_cost_ceiling" };
-  }
-
-  /** Bills one send into the run's spend and answers what it cost us. */
-  private paid({ backend, inputTokens, outputTokens, ...sent }: InstantEvalJudgeSendSpend): number {
-    this.mayStillBeCharged ||= sent.mayStillBeCharged;
-    const before = this.costNanoUsd;
-    const after = instantEvalJudgeSpendAfterCall({
-      spend: {
-        inputTokens: this.inputTokens,
-        outputTokens: this.outputTokens,
-        costNanoUsd: before,
-      },
-      backend,
-      inputTokens,
-      outputTokens,
-      pricing: this.deps.pricing,
-    });
-    this.inputTokens = after.spend.inputTokens;
-    this.outputTokens = after.spend.outputTokens;
-    this.costNanoUsd = after.spend.costNanoUsd;
-    if (!after.isUnpriced) return this.costNanoUsd - before;
-    this.flags.push(`unpriced:${backend}`);
-    // Boot refuses a table with an unpriced reachable backend, so this is a bug, not a deploy slip.
-    this.logger.error(
-      { backend },
-      "Instant Evals router called a backend with no configured price",
-    );
-    return 0;
   }
 
   /**
@@ -472,14 +442,11 @@ export class InstantEvalJudgeRouteRunService {
   }
 
   private spent() {
-    const { inputTokens, outputTokens, costNanoUsd, mayStillBeCharged } = this;
-    const late = mayStillBeCharged ? { mayStillBeCharged } : {};
-    return { inputTokens, outputTokens, costNanoUsd, ...late };
+    return this.spend.spent();
   }
 
-  /** Whether a leg billed anything, input tokens or a cost for output alone. */
   private isPaid(): boolean {
-    return isInstantEvalSpendBillable(this.spent());
+    return this.spend.isPaid();
   }
 
   private routing({

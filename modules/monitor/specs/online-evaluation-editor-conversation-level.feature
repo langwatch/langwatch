@@ -68,6 +68,15 @@ Feature: Conversation level in the online evaluation editor
     And switching back to Conversation reads {{conversation}} again
     And a default question becomes the new level's default question
 
+  @integration
+  Scenario: The judge question follows a query written by hand for the new level
+    Given a trace-level evaluation whose query Simple cannot show in full and whose question reads {{output}}
+    When the member picks Conversation
+    Then the query and the question stay as written
+    When they write a query over conversations that Simple cannot show in full either, and it is accepted
+    Then the question reads {{conversation}}
+    And it does too when that query was written before the level was picked
+
   @unit
   Scenario: Changing the level rewrites the judge's messages too
     Given a judge written as messages that read {{input}} and {{output}}

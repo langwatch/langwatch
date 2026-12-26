@@ -77,6 +77,15 @@ const decides = (probability: number | "unanswered"): ProviderSend => ({
 });
 const refuses = (model: string): ProviderSend => ({ model, status: 503, tokens: [0, 0] });
 
+/** The escalation's own model answers when the decision model does not. */
+const standsInFor = (table: ReturnType<typeof billingRouteTable>) => ({
+  ...table,
+  backends: {
+    ...table.backends,
+    decision: { ...table.backends.decision!, fallbacks: ["medium"] },
+  },
+});
+
 interface PaidPath {
   readonly name: string;
   readonly sends: readonly ProviderSend[];
@@ -144,6 +153,13 @@ const PAID_PATHS: readonly PaidPath[] = [
     name: "a decision that ran past its time limit",
     sends: [{ ...decides(0.9), delayMs: 450 }, answers("small")],
     table: billingRouteTable({ escalates: true }),
+    run: ({ judge }) => judge.judge(call({ route: LLM_JUDGE })),
+    rows: 2,
+  },
+  {
+    name: "a late decision whose stand-in is the escalation's own model, asked once",
+    sends: [{ ...decides(0.9), delayMs: 450 }, answers("medium")],
+    table: standsInFor(billingRouteTable({ escalates: true })),
     run: ({ judge }) => judge.judge(call({ route: LLM_JUDGE })),
     rows: 2,
   },

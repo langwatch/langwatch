@@ -25,20 +25,32 @@ export function instantEvalJudgeComparedIdsOf({
   return new Set(compared.map(({ id }) => id));
 }
 
-/** The questions whose first answer is missing or under the threshold; none without a threshold. */
+/**
+ * The questions to escalate, and the backends that already answered one of them, which no
+ * fallback of the escalation asks again. An answer the escalation's own backend gave, standing in
+ * for the primary, is final: asking it again would pay twice for one model's answer.
+ */
 export function instantEvalJudgeUnsureQuestionsOf({
   plan: { escalateTo, threshold },
   questions,
-  answers,
+  first,
 }: {
   plan: Pick<InstantEvalJudgeRoutePlan, "escalateTo" | "threshold">;
   questions: readonly InstantEvalQuestion[];
-  answers: InstantEvalJudgeAnsweredLeg["answers"];
-}): InstantEvalQuestion[] {
-  if (escalateTo === undefined || threshold === undefined) return [];
-  return questions.filter(({ id }) =>
-    isUnsureAnswer({ sureness: answers.get(id)?.sureness ?? 0, threshold }),
-  );
+  first: InstantEvalJudgeAnsweredLeg;
+}): Readonly<{ unsure: readonly InstantEvalQuestion[]; answeredBy: readonly string[] }> {
+  if (escalateTo === undefined || threshold === undefined) return { unsure: [], answeredBy: [] };
+  const unsure: InstantEvalQuestion[] = [];
+  const answeredBy = new Set<string>();
+  for (const question of questions) {
+    const answer = first.answers.get(question.id);
+    const backend = answer && (answer.backend ?? first.backend);
+    if (backend === escalateTo) continue;
+    if (!isUnsureAnswer({ sureness: answer?.sureness ?? 0, threshold })) continue;
+    unsure.push(question);
+    if (backend) answeredBy.add(backend);
+  }
+  return { unsure, answeredBy: [...answeredBy] };
 }
 
 /** Of the legs that answered, at least one, the surest of this question; the first on a tie. */

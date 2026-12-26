@@ -30,6 +30,8 @@ import {
   type SavedEvaluatorResolution,
   type EvaluationWarmup,
   type EvaluatorCatalogue,
+  type EvaluatorTestInput,
+  type EvaluatorTestResult,
   type OnlineEvaluationBacktestInput,
   type OnlineEvaluationBacktestResult,
   type OnlineEvaluationTraceBacktestInput,
@@ -193,13 +195,14 @@ function draftTestsOf({
   traceBacktests,
 }: {
   tests: Pick<EvaluationDraftTests, "test" | "preview">;
-  backtests: Pick<EvaluationDraftTests, "backtest">;
+  backtests: Pick<EvaluationDraftTests, "backtest" | "testRows">;
   traceBacktests: Pick<EvaluationTraceBacktestService, "backtest">;
 }): EvaluationDraftTests {
   return {
     test: (input) => tests.test(input),
     preview: (input) => tests.preview(input),
     backtest: (input) => backtests.backtest(input),
+    testRows: (input) => backtests.testRows(input),
     backtestOnTraces: (input) => traceBacktests.backtest(input),
   };
 }
@@ -243,6 +246,7 @@ function createUnavailableEvaluationInfrastructure(processName: string): Evaluat
       test: async () => unavailable("online evaluation test runtime"),
       preview: async () => unavailable("online evaluation test runtime"),
       backtest: async () => unavailable("online evaluation test runtime"),
+      testRows: async () => unavailable("online evaluation test runtime"),
       backtestOnTraces: async () => unavailable("online evaluation test runtime"),
     },
   };
@@ -319,6 +323,10 @@ interface EvaluationDraftTests {
     input: OnlineEvaluationBacktestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationBacktestResult>;
+  testRows(input: {
+    input: EvaluatorTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<EvaluatorTestResult>;
   backtestOnTraces(input: {
     input: OnlineEvaluationTraceBacktestInput;
     by: Readonly<{ id: string }>;
@@ -458,6 +466,7 @@ export class EvaluationModule implements EvaluationApiContract {
     dependencies,
     estimateCache,
     onlineResults,
+    batchWindows,
     members,
     commands,
     clustering,
@@ -473,6 +482,7 @@ export class EvaluationModule implements EvaluationApiContract {
     dependencies: EvaluationSetup["dependencies"];
     estimateCache: EvaluationRepositories["estimateCache"];
     onlineResults: EvaluationRepositories["onlineResults"];
+    batchWindows: EvaluationRepositories["batchWindows"];
     members: EvaluationInfrastructure;
     commands: EvaluationCommandDispatcherService | undefined;
     clustering: LangevalsClusteringService;
@@ -507,6 +517,7 @@ export class EvaluationModule implements EvaluationApiContract {
     });
     this.#onlineResults = OnlineEvaluationResultsService.create({
       repository: onlineResults,
+      windows: batchWindows,
       monitors: dependencies.monitors,
       traces: dependencies.traces,
       editorFlag: EvaluationEditorFlagService.create({
@@ -873,6 +884,7 @@ export class EvaluationModule implements EvaluationApiContract {
             runner,
             costs,
             traces: dependencies.traces,
+            execution,
           }),
           tests: draftTests,
           traceBacktests: EvaluationTraceBacktestService.create({
@@ -994,7 +1006,7 @@ export class EvaluationModule implements EvaluationApiContract {
     dependencies: EvaluationSetup["dependencies"];
     repositories: Pick<
       EvaluationRepositories,
-      "runs" | "monitorPerformance" | "estimateCache" | "onlineResults"
+      "runs" | "monitorPerformance" | "estimateCache" | "onlineResults" | "batchWindows"
     >;
     commands?: EvaluationCommandDispatcherService;
     /** Absent where a suite composes none; the app then holds no lifecycle pipeline. */
@@ -1040,6 +1052,7 @@ export class EvaluationModule implements EvaluationApiContract {
       dependencies,
       estimateCache: repositories.estimateCache,
       onlineResults: repositories.onlineResults,
+      batchWindows: repositories.batchWindows,
       members,
       commands,
       lifecycle,
@@ -1297,6 +1310,13 @@ export class EvaluationModule implements EvaluationApiContract {
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationBacktestResult> {
     return this.#draftTests.backtest({ input, by });
+  }
+
+  testEvaluator(options: {
+    input: EvaluatorTestInput;
+    by: Readonly<{ id: string }>;
+  }): Promise<EvaluatorTestResult> {
+    return this.#draftTests.testRows(options);
   }
 
   backtestOnlineEvaluationOnTraces(options: {

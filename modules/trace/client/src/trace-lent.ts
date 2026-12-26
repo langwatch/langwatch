@@ -179,7 +179,26 @@ export type EvaluatorTracesMappingProps = {
   disableExpansions?: boolean;
 };
 
+/** One row another screen holds, as text by value name: `input`, `output`, `expected_output`. */
+export type DatasetRowValues = Readonly<Record<string, string>>;
+
+/** What a caller hands trace's "Add to Dataset" drawer: traces to read, or rows it holds. */
+export type UiAddDatasetRecordDrawerProps = {
+  traceId?: string;
+  selectedTraceIds?: string[] | string;
+  /** The dataset to start on. */
+  datasetId?: string;
+  onSuccess?: () => void;
+  /** Set in the address when the rows come from `readRows`, which the address cannot hold. */
+  isFromRows?: boolean;
+  readRows?: () => readonly DatasetRowValues[];
+};
+
 const trace = uiTokens("trace");
+
+/** Trace's drawer another module opens, by token. */
+export const AddDatasetRecordDrawerToken =
+  trace.drawer<UiAddDatasetRecordDrawerProps>("addDatasetRecord");
 
 export const RenderInputOutputToken = trace.component<RenderInputOutputProps>("renderInputOutput");
 export const TraceIdPeekToken = trace.component<TraceIdPeekProps>("traceIdPeek");

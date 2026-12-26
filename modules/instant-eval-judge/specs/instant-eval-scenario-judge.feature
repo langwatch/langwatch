@@ -54,6 +54,21 @@ Feature: A scenario judgement answered by the judge router
     And a criterion at or over the threshold keeps the primary's answer
     And the escalation's call is the judge's own, unchanged
     And a verdict tool that does not list its criteria is sent as it came, so its criteria escalate
+    And the numbers are read from an object or from a JSON string of one
+
+  @unit
+  Scenario: A verdict tool's own field is never read as how sure the model is
+    Given a verdict tool that already has a field of the sureness field's name
+    When its call is sent on an LLM primary that escalates below a sureness threshold
+    Then the call is sent as it came, and what that field holds is not read
+    And its criteria escalate
+
+  @unit
+  Scenario: A backend that answered with its sureness is not sent the verdict call again
+    Given an LLM that is the fallback of the decision primary and of the escalation
+    When one criterion reaches it with its sureness asked, and a later one without
+    Then the second criterion is read from the first one's call, billed once
+    And the verdict still carries that call's reasoning
 
   @unit @regression
   Scenario: The shared verdict call is read in the scenario SDK's per-criterion shape

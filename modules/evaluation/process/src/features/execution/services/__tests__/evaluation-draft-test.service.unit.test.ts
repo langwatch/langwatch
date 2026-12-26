@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-test-it.feature
  * @see modules/evaluation/specs/online-evaluation-deterministic.feature
+ * @see modules/evaluation/specs/evaluator-test-on-rows.feature
  */
 import {
   LangWatchQLRateLimitedError,
@@ -602,7 +603,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       expect(result.traces[0]?.details).toBe(new OnlineEvaluationTestUnavailableError().message);
       expect(result.traces[1]?.details).toMatch(
-        /^The evaluator failed on this trace \(reference evaluation_\w+\)\.$/,
+        /^The evaluator failed \(reference evaluation_\w+\)\.$/,
       );
     });
 
@@ -621,7 +622,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
 
       expect(runs).toHaveLength(1);
       expect(result.traces.map((trace) => trace.status)).toEqual(["error", "processed"]);
-      expect(result.traces[0]?.details).toMatch(/^The evaluator failed on this trace/);
+      expect(result.traces[0]?.details).toMatch(/^The evaluator failed \(/);
     });
 
     /** @scenario A built-in judge reads the selected conversation transcript as written */
@@ -673,12 +674,12 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect(runs).toHaveLength(10);
       expect(aborted).toEqual(Object.keys(traces).slice(0, 10));
       expect(result.traces.slice(0, 10).map((trace) => trace.details)).toEqual(
-        Array(10).fill("The test ran out of time while this trace was being judged."),
+        Array(10).fill("The test ran out of time while this was being judged."),
       );
       expect(result.traces[10]).toMatchObject({
         traceId: "t11",
         status: "skipped",
-        details: "The test ran out of time before this trace was judged.",
+        details: "The test ran out of time before this was judged.",
       });
       expect(result.hasLateCosts).toBe(true);
     });
@@ -1006,6 +1007,31 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       expect((error as MonitorQueryInvalidError).issues).toEqual([
         expect.objectContaining({ code: "no_variables" }),
       ]);
+    });
+  });
+
+  describe("given a code evaluator whose code the member changed and did not save", () => {
+    /** @scenario "A test reads the edited code on traces too" */
+    it("runs the changed code on each trace the query matches", async () => {
+      const traces = {
+        "trace-a": { input: "hi", output: "hello" },
+        "trace-b": { input: "bye", output: "see you" },
+      };
+      const { service, runs } = harness({ traces });
+      const code = {
+        code: "class Code: ...",
+        inputs: [{ identifier: "input", type: "str" }],
+        outputs: [{ identifier: "passed", type: "bool" }],
+      };
+      const draft = {
+        evaluatorType: "code/evaluator-1",
+        evaluatorVersion: 3,
+        engine: { kind: "code" as const, source: "inline" as const },
+        code,
+      };
+      await service.test({ input: inputOf(draft), by: USER });
+
+      expect(runs.map((run) => run.unsavedCode)).toEqual([code, code]);
     });
   });
 
@@ -1524,7 +1550,7 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       const result = await service.test({ input: inputOf(TOPICS_DRAFT), by: USER });
 
       expect(result.traces[0]?.details).toBe(
-        "The test ran out of time while this trace was being judged.",
+        "The test ran out of time while this was being judged.",
       );
       expect(result.hasLateCosts).toBe(true);
       expect(costs).toEqual([]);
@@ -1610,6 +1636,36 @@ describe("given a draft that kept conditions from its earlier setup", () => {
     expect(unseen).toMatchObject({ traces: [], hasMore: true, checkedMatches: 200 });
     expect(await previewWith(manyOf(60, () => false))).not.toHaveProperty("checkedMatches");
     expect(await previewWith(manyOf(300, () => true))).not.toHaveProperty("checkedMatches");
+  });
+
+  /** @scenario "The kept conditions are checked on 200 matches at most" */
+  it("checks 200 traces when a statement that repeats its rows gave more", async () => {
+    const ids = Array.from(
+      { length: 301 },
+      (_, index) => `trace-${String(index).padStart(3, "0")}`,
+    );
+    const rows = Object.fromEntries(ids.map((id) => [id, { input: "hello", output: "" }]));
+    const [first = "", ...rest] = ids;
+    const keyRows = [...Array.from({ length: 100 }, () => first), ...rest];
+    const { service } = harness({ traces: rows, keyRows });
+
+    const preview = await service.preview({ input: { ...previewOf(), preconditions }, by: USER });
+
+    expect(preview).toMatchObject({ traces: [], hasMore: true, checkedMatches: 200 });
+  });
+
+  /** @scenario "Conditions no run can read list nothing, and no trace is read for them" */
+  it("lists nothing for the condition no trace meets", async () => {
+    const { service, runs } = harness({ traces });
+    const unmet: typeof preconditions = [
+      { field: "traces.error", rule: "is", value: "query_only" },
+    ];
+
+    const input = { ...previewOf(), preconditions: unmet };
+    expect((await service.preview({ input, by: USER })).traces).toEqual([]);
+    const tested = await service.test({ input: inputOf({ preconditions: unmet }), by: USER });
+    expect(tested.traces).toEqual([]);
+    expect(runs).toEqual([]);
   });
 
   /** @scenario "A batch is tested without the kept conditions, as it runs" */
