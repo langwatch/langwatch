@@ -228,6 +228,7 @@ Feature: The evaluator editor
     Then each condition reads in words under the query, such as Metadata channel is "web"
     And they cannot be changed here, but Edit opens the online evaluation's own editor
     And conditions that do not apply yet say "Not active yet"
+    And a stored condition that cannot be read says that nothing is judged
     But no conditions show for an online evaluation without any, or for a query of the member's own
 
   @integration

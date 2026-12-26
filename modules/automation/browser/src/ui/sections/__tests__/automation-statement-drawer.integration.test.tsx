@@ -217,7 +217,7 @@ describe("AutomationStatementDrawer", () => {
         ),
       );
       expect(screen.getByTestId("statement-value-advice")).toHaveTextContent(
-        "That is one message per match.",
+        "To alert on a rate instead, select it AS value.",
       );
     });
   });

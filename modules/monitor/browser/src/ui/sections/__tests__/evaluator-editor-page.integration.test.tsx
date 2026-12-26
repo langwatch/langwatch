@@ -976,6 +976,14 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     });
 
     /** @scenario "An online evaluation's conditions show under its query" */
+    it("says that nothing is judged when what is stored cannot be read", async () => {
+      await open({ preconditions: {}, preconditionsAfterQuery: true });
+      expect(await screen.findByTestId("only-when-note")).toHaveTextContent(
+        "Cannot be read, so nothing is judged",
+      );
+    });
+
+    /** @scenario "An online evaluation's conditions show under its query" */
     it("shows none for an online evaluation without any", async () => {
       await open({ preconditions: [] });
       await row("trace_1");

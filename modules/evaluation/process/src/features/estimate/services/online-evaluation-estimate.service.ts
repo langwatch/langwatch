@@ -23,10 +23,7 @@ import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { z } from "zod";
 
 import type { OnlineEvaluationEstimateCacheRepository } from "../../../repositories/online-evaluation-estimate-cache.repository.ts";
-import {
-  DRAFT_PRECONDITION_SCAN,
-  type EvaluationDraftPreconditionService,
-} from "../../execution/services/evaluation-draft-precondition.service.ts";
+import type { EvaluationDraftPreconditionService } from "../../execution/services/evaluation-draft-precondition.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import {
   engineReadsContent,
@@ -66,6 +63,7 @@ import {
   turnsPerConversation,
 } from "../rules/online-evaluation-estimate.rules.ts";
 import { OnlineEvaluationEstimateCacheService } from "./online-evaluation-estimate-cache.service.ts";
+import { OnlineEvaluationEstimateConditionsService } from "./online-evaluation-estimate-conditions.service.ts";
 import { OnlineEvaluationEstimateRatesService } from "./online-evaluation-estimate-rates.service.ts";
 import {
   type EstimateRun,
@@ -104,7 +102,6 @@ const countedSchema = z.object({
 });
 type Counted = z.infer<typeof countedSchema>;
 const trafficSchema = z.object({ count: z.number().min(0) });
-const metSchema = z.object({ met: z.number().min(0), checked: z.number().min(0) });
 const turnsSchema = z.object({ perConversation: z.number().min(1).nullable() });
 
 const sizedSchema = z.object({
@@ -128,6 +125,7 @@ export class OnlineEvaluationEstimateService {
   }
 
   readonly #cache: OnlineEvaluationEstimateCacheService;
+  readonly #conditions: OnlineEvaluationEstimateConditionsService;
   readonly #rates: OnlineEvaluationEstimateRatesService;
   readonly #reads: OnlineEvaluationEstimateReadService;
 
@@ -135,6 +133,11 @@ export class OnlineEvaluationEstimateService {
     this.#cache = OnlineEvaluationEstimateCacheService.create({ cache: deps.cache });
     this.#rates = OnlineEvaluationEstimateRatesService.create(deps);
     this.#reads = OnlineEvaluationEstimateReadService.create({ analytics: deps.analytics });
+    this.#conditions = OnlineEvaluationEstimateConditionsService.create({
+      preconditions: deps.preconditions,
+      cache: this.#cache,
+      reads: this.#reads,
+    });
   }
 
   /** The draft's daily figures, or the issues that keep it from being counted. */
@@ -205,7 +208,11 @@ export class OnlineEvaluationEstimateService {
     const matched = meetingConditions({
       matched: dailyOf({ count: counted.value.count, limit: ESTIMATE_MATCH_COUNT_LIMIT, days }),
       count: counted.value.count,
-      ...(await this.#metOf({ run, counted: counted.value, preconditions: input.preconditions })),
+      ...(await this.#conditions.countMet({
+        run,
+        counted: counted.value,
+        preconditions: input.preconditions,
+      })),
     });
     const calls = estimateCallsOf({ engine: input.engine, matched, sample: input.sample });
     const window = {
@@ -375,56 +382,6 @@ export class OnlineEvaluationEstimateService {
     };
     await this.#cache.save({ key, value, ttlSeconds: ESTIMATE_COUNT_TTL_SECONDS });
     return { value, cached: false };
-  }
-
-  /**
-   * How many of the first matches meet the draft's kept conditions: ids are random, so past the
-   * scan they stand for the rest. A batch item is judged without the conditions (ADR-274).
-   */
-  async #metOf({
-    run,
-    counted,
-    preconditions = [],
-  }: {
-    run: EstimateRun;
-    counted: Counted;
-    preconditions: OnlineEvaluationEstimateInput["preconditions"];
-  }): Promise<z.infer<typeof metSchema>> {
-    const isChecked = preconditions.length > 0 && run.judgedLevel !== "batch" && counted.count > 0;
-    if (!isChecked) return { met: 0, checked: 0 };
-    const key = estimateCacheKey([
-      "met",
-      run.projectId,
-      run.viewer,
-      `${run.level}:${run.view}`,
-      counted.days,
-      run.conditions,
-      preconditions,
-    ]);
-    const cached = metSchema.safeParse(await this.#cache.find(key));
-    if (cached.success) return cached.data;
-    const traceIds = await this.#reads.firstTraceIds({
-      run,
-      // A conversation answers by the trace it ends on, which its view's rows name.
-      sql:
-        run.view === "conversations"
-          ? matchStatement({ conditions: run.conditions, level: run.level, view: run.view })
-          : sampleStatement({ conditions: run.conditions, view: run.view }),
-      window: {
-        start: Temporal.Instant.from(counted.start),
-        end: Temporal.Instant.from(counted.end),
-      },
-      limit: DRAFT_PRECONDITION_SCAN,
-    });
-    const { ids, checked } = await this.deps.preconditions.pickInTime({
-      projectId: run.projectId,
-      preconditions,
-      protections: run.caller.protections,
-      traceIds,
-    });
-    const value = { met: ids.length, checked };
-    await this.#cache.save({ key, value, ttlSeconds: ESTIMATE_COUNT_TTL_SECONDS });
-    return value;
   }
 
   /**

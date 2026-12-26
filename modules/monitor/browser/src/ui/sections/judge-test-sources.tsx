@@ -112,7 +112,7 @@ function SharedConditions({ origin, isBatch }: { origin: EditOrigin; isBatch: bo
   const { id, name } = origin.monitor;
   return (
     <OnlyWhenSummary
-      conditions={kept.conditions}
+      kept={kept}
       apply={conditionsApplyOf({ origin, isBatch })}
       evaluationName={name}
       editHref={`/${projectSlug}/online-evaluations/${encodeURIComponent(id)}/edit`}

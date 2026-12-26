@@ -157,6 +157,10 @@ function matchedItemsOf(estimate: CostEstimate): MatchedItems | undefined {
   return isCounting ? "counting" : undefined;
 }
 
+function pricedAs(costPerCallUsd: number | null): TestEstimate {
+  return costPerCallUsd === null ? { isUnpriced: true } : { costPerCallUsd };
+}
+
 /** What the cost strip counted, as Test it reuses it: its match count and the engine's price. */
 function testEstimateOf({
   estimate,
@@ -170,7 +174,7 @@ function testEstimateOf({
   const isWholeCount = window.days === 7 && !matched.isAtLeast;
   return {
     ...(isWholeCount ? { matchedPerDay: matched.perDay } : {}),
-    ...(estimate.engine === engine && costPerCallUsd !== null ? { costPerCallUsd } : {}),
+    ...(estimate.engine === engine ? pricedAs(costPerCallUsd) : {}),
   };
 }
 
@@ -661,7 +665,7 @@ export function OnlineEvaluationEditor({
                 />
                 {hasKeptConditions(form.conditions) && (
                   <OnlyWhenConditions
-                    conditions={form.conditions.conditions}
+                    kept={form.conditions}
                     onChange={form.setConditions}
                     issue={issues.conditions}
                     apply={conditionsApplyOf({ origin, isBatch: what.isBatch })}

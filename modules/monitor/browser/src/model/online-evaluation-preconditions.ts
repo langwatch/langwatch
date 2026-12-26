@@ -12,6 +12,7 @@ import {
   type PreconditionRule,
 } from "@langwatch/analytics-contract";
 import { availableFilters, type FilterField } from "@langwatch/analytics-filters";
+import { QUERY_ONLY_PRECONDITION } from "@langwatch/monitor-contract";
 
 import type { EditOrigin } from "./online-evaluation-edit.ts";
 
@@ -24,7 +25,7 @@ export type KeptCondition = Readonly<{
   subkey?: string;
 }>;
 
-/** What the block holds: the stored `{}` of older rows is kept as is and shows no block. */
+/** What the block holds: a list, or the stored `{}` of older rows, kept as is until removed. */
 export type KeptConditions =
   | Readonly<{ kind: "list"; conditions: readonly KeptCondition[] }>
   | Readonly<{ kind: "stored"; value: Record<string, unknown> }>;
@@ -75,7 +76,8 @@ function isCheckable(condition: KeptCondition): condition is CheckedCondition {
 
 /**
  * The conditions a preview, a test, a backtest and the estimate check, as the saved evaluation
- * will: none at batch, which judges all it matched. One still being written is left out.
+ * will: none at batch, which judges all it matched. One still being written is left out. No run
+ * reads a stored `{}` as met, so it is sent as the condition no trace meets.
  */
 export function checkedConditionsOf({
   kept,
@@ -84,16 +86,15 @@ export function checkedConditionsOf({
   kept: KeptConditions;
   isBatch: boolean;
 }): CheckedCondition[] | undefined {
-  if (isBatch || kept.kind !== "list") return undefined;
+  if (isBatch) return undefined;
+  if (kept.kind === "stored") return [{ ...QUERY_ONLY_PRECONDITION }];
   const checked = kept.conditions.filter(isCheckable);
   return checked.length === 0 ? undefined : checked;
 }
 
 /** Whether the editor shows the Only when block: only while a kept condition is left. */
-export function hasKeptConditions(
-  kept: KeptConditions,
-): kept is Extract<KeptConditions, { kind: "list" }> {
-  return kept.kind === "list" && kept.conditions.length > 0;
+export function hasKeptConditions(kept: KeptConditions): boolean {
+  return kept.kind === "stored" || kept.conditions.length > 0;
 }
 
 const RULE_LABELS: Readonly<Record<PreconditionRule, string>> = {

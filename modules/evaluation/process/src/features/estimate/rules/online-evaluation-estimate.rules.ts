@@ -323,8 +323,8 @@ export function dailyOf({
 }
 
 /**
- * A daily figure cut to the share of checked matches that met the draft's kept conditions. With
- * none met and matches left unchecked, the figure is a lower bound.
+ * A daily figure cut to the share of checked matches that met the draft's kept conditions. A share
+ * scaled up is an estimate, never a floor; none met with matches left unchecked is one.
  */
 export function meetingConditions({
   matched,
@@ -339,10 +339,7 @@ export function meetingConditions({
 }): Readonly<{ perDay: number; isAtLeast: boolean }> {
   if (checked === 0) return matched;
   const isUnseen = met === 0 && checked < count;
-  return {
-    perDay: matched.perDay * (met / checked),
-    isAtLeast: matched.isAtLeast || isUnseen,
-  };
+  return { perDay: matched.perDay * (met / checked), isAtLeast: isUnseen };
 }
 
 /** Read beside the variables, never sent as text. */

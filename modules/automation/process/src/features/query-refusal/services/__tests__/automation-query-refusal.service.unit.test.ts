@@ -80,10 +80,16 @@ describe("AutomationQueryRefusalService", () => {
   });
 
   describe("given an automation that posts to Slack", () => {
+    const SLACK_TRIGGER = {
+      id: "trigger-1",
+      action: "SEND_SLACK_MESSAGE",
+      actionParams: { slackIntegrationId: "slack-1", slackChannelId: "channel-1" },
+    } as const;
+
     function slackRig(release: (move: SlackClaimMove) => void) {
       const activeAtRelease: (boolean | undefined)[] = [];
       const rig = rigAt({
-        triggers: [{ id: "trigger-1", action: "SEND_SLACK_MESSAGE" }],
+        triggers: [SLACK_TRIGGER],
         slackClaim: async (move) => {
           activeAtRelease.push(rig.rows.get("trigger-1")?.active);
           release(move);
@@ -112,7 +118,7 @@ describe("AutomationQueryRefusalService", () => {
     function overtakenRig(onClaimedAgain: (rows: Map<string, Trigger>) => void = () => {}) {
       const claim = { isHeld: true };
       const rig = rigAt({
-        triggers: [{ id: "trigger-1", action: "SEND_SLACK_MESSAGE" }],
+        triggers: [SLACK_TRIGGER],
         onChecked: (stored) => {
           const row = stored.get("trigger-1");
           if (rig.time.now > START && row) stored.set("trigger-1", { ...row, query: OTHER_QUERY });
