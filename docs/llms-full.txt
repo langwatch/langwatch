@@ -81367,7 +81367,17 @@ clickhouse:
 | Full        | `0 */12 * * *` (every 12h) | Complete database backup            |
 | Incremental | `0 * * * *` (every 1h)     | Only changes since the last backup  |
 
-A full backup is a complete copy of the data. Two a day kept for 7 days is about 15 copies, which can cost more than the disks. For a large install, run the full backup weekly (`0 5 * * 0`) and keep it for 21 days, which is about 3 copies. If you use the backup alerts, raise `staleAfterHours` for the full backup to match.
+A full backup is a complete copy of the data. Two a day kept for 7 days is about 15 copies, which can cost more than the disks. For a large install, run the full backup weekly and keep it for 21 days, which is about 3 copies:
+
+```yaml
+clickhouse:
+  backup:
+    retentionDays: 21
+    full:
+      schedule: "0 5 * * 0" # Sundays at 05:00
+```
+
+Set the lifecycle rule on the bucket's `clickhouse-backup/` prefix to 21 days too. With `retentionDays` left at 7, an incremental accepts a full backup for only 6 days, so incrementals fail every week from Saturday until Sunday's full backup finishes. If you use the backup alerts, raise `staleAfterHours` for the full backup to match.
 
 By default both run as Kubernetes CronJobs (`<release>-clickhouse-backup-full` and `<release>-clickhouse-backup-incremental`). Each job starts its own pod from the ClickHouse image and runs the backup against the first ClickHouse replica over the network. Each incremental is based on the newest backup since the newest full, so restoring it restores the whole chain.
 
@@ -90149,6 +90159,22 @@ done
 When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too: it keeps the flag on whatever Ops says.
 
 ## Breaking Changes
+
+### ClickHouse cold storage keeps new data on the local disk (Helm)
+
+This applies only with `clickhouse.cold.enabled: true`, which is off by default. New data used to go straight to S3. It now stays on the local disk until it is older than `clickhouse.cold.defaultTtlDays` (49 days by default), and then moves to S3. Data already on S3 stays there.
+
+Before you upgrade, grow the `data` PersistentVolumeClaim of each ClickHouse pod so it holds that many days. See [Storage sizing](/self-hosting/configuration/sizing-and-scaling#storage-sizing) for how much that is.
+
+If the disk can't grow, make ClickHouse move its largest parts to S3 early. With `0.2` it does so once less than 20% of the disk is free:
+
+```yaml
+clickhouse:
+  env:
+    TIERED_MOVE_FACTOR: "0.2"
+```
+
+Don't let the disk run full. Traces go to S3 again when 1 GB is left, but ClickHouse's system logs and its index of the files on S3 are on the same disk and don't respect that limit. Once they use up the last 1 GB, inserts can fail.
 
 ### Evaluator model calls refuse local addresses (Helm)
 

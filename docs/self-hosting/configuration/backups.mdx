@@ -113,7 +113,17 @@ clickhouse:
 | Full        | `0 */12 * * *` (every 12h) | Complete database backup            |
 | Incremental | `0 * * * *` (every 1h)     | Only changes since the last backup  |
 
-A full backup is a complete copy of the data. Two a day kept for 7 days is about 15 copies, which can cost more than the disks. For a large install, run the full backup weekly (`0 5 * * 0`) and keep it for 21 days, which is about 3 copies. If you use the backup alerts, raise `staleAfterHours` for the full backup to match.
+A full backup is a complete copy of the data. Two a day kept for 7 days is about 15 copies, which can cost more than the disks. For a large install, run the full backup weekly and keep it for 21 days, which is about 3 copies:
+
+```yaml
+clickhouse:
+  backup:
+    retentionDays: 21
+    full:
+      schedule: "0 5 * * 0" # Sundays at 05:00
+```
+
+Set the lifecycle rule on the bucket's `clickhouse-backup/` prefix to 21 days too. With `retentionDays` left at 7, an incremental accepts a full backup for only 6 days, so incrementals fail every week from Saturday until Sunday's full backup finishes. If you use the backup alerts, raise `staleAfterHours` for the full backup to match.
 
 By default both run as Kubernetes CronJobs (`<release>-clickhouse-backup-full` and `<release>-clickhouse-backup-incremental`). Each job starts its own pod from the ClickHouse image and runs the backup against the first ClickHouse replica over the network. Each incremental is based on the newest backup since the newest full, so restoring it restores the whole chain.
 
