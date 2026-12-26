@@ -256,9 +256,9 @@ const latestResultsSql = (runs: Omit<CountedRuns, "extras">): string => `
 `;
 
 /** One version's answered results in the order the seed hashes them; versions count from 1. */
-const reviewSampleSql = (late: string): string => `
+const reviewSampleSql = (runs: Omit<CountedRuns, "extras">): string => `
   SELECT EvaluationId, Passed, Score, Label
-  FROM (${countedRunsSql(late)})
+  FROM (${countedRunsSql(runs)})
   WHERE Counted AND Status = 'processed'
     AND ifNull(EvaluatorVersion, 0) = {version:UInt32}
     AND (Passed IS NOT NULL OR Score IS NOT NULL OR Label IS NOT NULL)
@@ -1103,10 +1103,11 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
     const rows = await this.read<ClickHouseReviewSampleRow>({
       tenantId: input.tenantId,
       monitorCount: 1,
-      query: reviewSampleSql(await this.lateColumns({ tenantId: input.tenantId })),
+      query: reviewSampleSql(await this.countedRuns({ query: input })),
       params: {
         monitorIds: [input.monitorId],
         conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+        ...batchSpanParams(input),
         start: clickHouseMomentOf(input.startMs),
         end: clickHouseMomentOf(input.endMs),
         version: input.version ?? 0,

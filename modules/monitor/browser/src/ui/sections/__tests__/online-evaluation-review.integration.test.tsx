@@ -42,7 +42,12 @@ type ReviewClient = {
   plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
+    listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationTopics: Query;
+    listOnlineEvaluationBatches: Query;
+    getOnlineEvaluationBackfill: Query;
+    startOnlineEvaluationBackfill: Mutation;
+    stopOnlineEvaluationBackfill: Mutation;
     listOnlineEvaluationLatestResults: Query;
     getEvaluationInputs: Query;
   };
@@ -104,7 +109,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         plan: { getActivePlan: { useQuery: () => answered(undefined) } },
         evaluations: {
           getOnlineEvaluationResults: { useQuery: () => answered(undefined) },
+          listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
           listOnlineEvaluationTopics: { useQuery: () => answered(undefined) },
+          listOnlineEvaluationBatches: { useQuery: () => answered(undefined) },
+          getOnlineEvaluationBackfill: { useQuery: () => answered(undefined) },
+          startOnlineEvaluationBackfill: mutation(() => undefined),
+          stopOnlineEvaluationBackfill: mutation(() => undefined),
           listOnlineEvaluationLatestResults: { useQuery: () => answered(undefined) },
           getEvaluationInputs: {
             useQuery: ({ evaluationId }) => answered({ input: `Question of ${evaluationId}` }),

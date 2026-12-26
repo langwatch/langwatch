@@ -323,6 +323,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
     const counted = countedRuns({
       runs,
       conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+      batchItems: input.batchItems,
     });
     return [...counted]
       .flatMap(({ evaluationId, traceId, status, evaluatorVersion = null, ...run }) => {
