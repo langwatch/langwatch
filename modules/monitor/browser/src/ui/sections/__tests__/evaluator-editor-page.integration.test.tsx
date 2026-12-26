@@ -26,7 +26,12 @@ type SentRow = {
   traceId?: string;
 };
 type TestInput = {
-  draft: { evaluatorType: string; settings: { prompt?: string }; code?: { code: string } };
+  draft: {
+    evaluatorType: string;
+    settings: { prompt?: string };
+    engine?: unknown;
+    code?: { code: string };
+  };
   rows: SentRow[];
 };
 
@@ -57,6 +62,9 @@ const store = vi.hoisted(() => ({
   versionsRead: "ready" as "ready" | "loading" | "failed",
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   templates: [] as unknown[],
+  corrections: [] as unknown[],
+  correctionsFail: false,
+  correctionsAsked: [] as unknown[],
   /** What the price read answers; none while undefined. */
   estimate: undefined as unknown,
   priced: [] as Record<string, unknown>[],
@@ -268,6 +276,20 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           } as never,
           "monitorApi.evaluators",
         ),
+        evaluationReviews: createApiFixture(
+          {
+            getCorrections: {
+              useQuery: (input: unknown, options: { enabled: boolean }) => {
+                if (!options.enabled) return read(undefined);
+                store.correctionsAsked.push(input);
+                return store.correctionsFail
+                  ? failedRead("corrections")
+                  : read({ examples: store.corrections });
+              },
+            },
+          } as never,
+          "monitorApi.evaluationReviews",
+        ),
         evaluations: createApiFixture(
           {
             availableEvaluators: { useQuery: () => read({ "presidio/pii_detection": {} }) },
@@ -341,6 +363,32 @@ const SAVED = {
   workflowId: null,
 };
 
+const EXAMPLE = {
+  annotationId: "annotation_1",
+  variables: { input: "Where is my order?", output: "Orders ship." },
+  expected: { passed: false },
+  note: "It does not say when.",
+};
+
+const correctionOf = (name: string) => ({
+  annotationId: `annotation_${name}`,
+  variables: { input: "Refund?", output: `Reply ${name}` },
+  expected: { passed: false },
+  note: `Why ${name}`,
+});
+
+/** Opens a saved judge that holds these examples. */
+function renderHolding(examples: readonly unknown[]) {
+  store.evaluator = { ...SAVED, engine: { ...SAVED.engine, examples } };
+  return renderSaved();
+}
+
+async function addCorrection(name: string) {
+  await user().click(await screen.findByTestId("add-from-reviews"));
+  await user().click(await screen.findByRole("checkbox", { name: new RegExp(`Reply ${name}`) }));
+  await user().click(screen.getByTestId("add-corrections"));
+}
+
 function monitorOf(overrides: Input = {}) {
   return {
     id: "monitor_1",
@@ -405,6 +453,9 @@ beforeEach(() => {
   store.versionsRead = "ready";
   store.versions = AT_V3;
   store.templates = [];
+  store.corrections = [];
+  store.correctionsFail = false;
+  store.correctionsAsked = [];
   store.estimate = undefined;
   store.priced = [];
   store.revision = savedAt(0);
@@ -418,6 +469,8 @@ const user = () => userEvent.setup({ pointerEventsCheck: 0 });
 const GRANTS = [
   "evaluations:view",
   "evaluations:manage",
+  "evaluations:update",
+  "traces:view",
   "cost:view",
   "evaluators:deploy",
   "datasets:create",
@@ -949,6 +1002,18 @@ describe("given a saved evaluator no online evaluation uses", () => {
     expect(summary).toHaveTextContent("Fail 1");
     await waitFor(() => expect(summary).toHaveTextContent(/\$0\.0008 · \d+\.\d s/));
     expect(store.writes).toEqual([]);
+  });
+
+  /** @scenario "Run judges the rows with the examples the evaluator learns from" */
+  it("judges every row with the examples the evaluator holds", async () => {
+    store.evaluator = { ...SAVED, engine: { ...SAVED.engine, examples: [EXAMPLE] } };
+    renderSaved();
+    await row("trace_1");
+    await setPrompt(`${PROMPT} Say why.`);
+    await run();
+    await answerIn("trace_1");
+    expect(lastTest().draft.settings.prompt).toBe(`${PROMPT} Say why.`);
+    expect(lastTest().draft.engine).toMatchObject({ examples: [EXAMPLE] });
   });
 
   /** @scenario "An answer shows what it was before the change" */
@@ -1540,5 +1605,122 @@ describe("given an evaluator the page cannot edit", () => {
       },
     ]);
     expect(screen.queryByTestId("judge-prompt")).not.toBeInTheDocument();
+  });
+});
+
+describe("given the examples a judge learns from", () => {
+  const examples = () => screen.findByTestId("judge-examples");
+
+  /** @scenario "A correction is added to the judge's examples" */
+  it("adds a ticked correction to the draft and tests with it", async () => {
+    store.corrections = [correctionOf("b"), correctionOf("a")];
+    renderSaved();
+    await row("trace_1");
+    expect(await examples()).toHaveTextContent("0 of 8");
+    await addCorrection("a");
+
+    expect(await examples()).toHaveTextContent("1 of 8");
+    expect(within(await examples()).getByTestId("review-example")).toHaveTextContent(
+      "Refund? Reply aShould be Fail. Why a",
+    );
+    await run();
+    await answerIn("trace_1");
+    expect(lastTest().draft.engine).toMatchObject({ examples: [correctionOf("a")] });
+    expect(store.writes).toEqual([]);
+
+    await user().click(screen.getByTestId("add-from-reviews"));
+    await screen.findByRole("checkbox", { name: /Reply b/ });
+    expect(screen.queryByRole("checkbox", { name: /Reply a/ })).not.toBeInTheDocument();
+  });
+
+  /** @scenario "Added and removed examples are saved as one version" */
+  it("sends what was added and removed in the version it writes", async () => {
+    store.corrections = [correctionOf("a")];
+    const { host } = renderHolding([EXAMPLE]);
+    await user().click(await screen.findByRole("button", { name: /Remove example/ }));
+    await addCorrection("a");
+    await setPrompt(`${PROMPT} Say why.`);
+    expect(store.asksToLeave()).toBe(true);
+    await save();
+    expect(await screen.findByTestId("examples-change")).toHaveTextContent(
+      "1 example added, 1 removed",
+    );
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(host.successes).toEqual([{ title: "Saved as v4" }]));
+    expect(written("evaluators.update")).toHaveLength(1);
+    expect(written("evaluators.update")[0]).toMatchObject({
+      config: { settings: { prompt: `${PROMPT} Say why.` } },
+      examples: { add: [correctionOf("a")], remove: ["annotation_1"] },
+    });
+  });
+
+  /** @scenario "An example the result type cannot answer leaves with the save" */
+  it("marks it, says the save removes it and drops it once saved", async () => {
+    renderHolding([EXAMPLE]);
+    expect(await examples()).not.toHaveTextContent("Not used");
+    await user().click(
+      within(screen.getByTestId("judge-body")).getByText("Score", { selector: "span" }),
+    );
+    expect(within(await examples()).getByTestId("review-example")).toHaveTextContent(
+      "Not used with this result type",
+    );
+    await save();
+    expect(await screen.findByTestId("examples-change")).toHaveTextContent("1 example removed");
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(screen.queryByTestId("judge-examples")).not.toBeInTheDocument());
+    expect(written("evaluators.update")[0]).toMatchObject({
+      examples: { add: [], remove: ["annotation_1"] },
+    });
+  });
+
+  /** @scenario "A judge takes no more examples than it can hold" */
+  it("stops at 8 until one is removed", async () => {
+    store.corrections = [correctionOf("a"), correctionOf("b")];
+    renderHolding(Array.from({ length: 7 }, (_, index) => correctionOf(`held${index}`)));
+    await user().click(await screen.findByTestId("add-from-reviews"));
+    await user().click(await screen.findByRole("checkbox", { name: /Reply a/ }));
+    expect(screen.getByRole("checkbox", { name: /Reply b/ })).toBeDisabled();
+    await user().click(screen.getByTestId("add-corrections"));
+    expect(await examples()).toHaveTextContent("8 of 8");
+    await waitFor(() => expect(screen.getByTestId("add-from-reviews")).toBeDisabled());
+    await user().click(screen.getByRole("button", { name: /Remove example.*held0/ }));
+    expect(screen.getByTestId("add-from-reviews")).toBeEnabled();
+  });
+
+  /** @scenario "Examples are not shown where there are none to use" */
+  it("shows no Examples on a new evaluator, or on a saved one with nothing to add", async () => {
+    store.corrections = [correctionOf("a")];
+    const page = renderNew();
+    await screen.findByTestId("judge-body");
+    expect(screen.queryByTestId("judge-examples")).not.toBeInTheDocument();
+    page.unmount();
+
+    store.corrections = [];
+    renderSaved();
+    await screen.findByTestId("judge-body");
+    expect(screen.queryByTestId("judge-examples")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "Corrections are read only for a member who can add them" */
+  it.each(["evaluations:update", "traces:view"])("asks for none without %s", async (missing) => {
+    store.corrections = [correctionOf("a")];
+    store.evaluator = { ...SAVED, engine: { ...SAVED.engine, examples: [EXAMPLE] } };
+    renderPage(
+      { evaluatorId: "evaluator_1" },
+      GRANTS.filter((grant) => grant !== missing),
+    );
+    expect(await examples()).toHaveTextContent("Orders ship.");
+    expect(screen.queryByTestId("add-from-reviews")).not.toBeInTheDocument();
+    expect(store.correctionsAsked).toEqual([]);
+  });
+
+  /** @scenario "Corrections that cannot be read offer a retry" */
+  it("says they could not be read and reads them again", async () => {
+    store.correctionsFail = true;
+    renderSaved();
+    await user().click(
+      within(await examples()).getByRole("button", { name: "Couldn't read the reviews. Retry" }),
+    );
+    expect(store.retried).toEqual(["corrections"]);
   });
 });

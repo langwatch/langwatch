@@ -244,6 +244,9 @@ const REDACTED_SCALAR_FIELDS_BY_ACTION: Record<string, readonly string[]> = {
   "privateModelEndpoint.update": ["addresses", "port"],
   // A message preview is built from trace text; only one refused before it runs leaves a row.
   "automation.previewMatchedEmail": ["matches"],
+  // An example of a judge quotes the trace it was made from.
+  "evaluators.create": ["examples"],
+  "evaluators.update": ["examples"],
   // A Playground run carries the member's own text: keep what ran, not what it read.
   "langwatchModelsPlayground.run": ["text", "question", "criteria"],
 };

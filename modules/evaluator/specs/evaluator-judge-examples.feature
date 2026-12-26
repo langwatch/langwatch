@@ -61,6 +61,26 @@ Feature: A judge learns from the results people corrected
     Then the judge still holds the example
 
   @unit
+  Scenario: A save changes the judge and its examples in one version
+    Given the judge holds an example
+    When a person saves another prompt, adds an example and removes the one it held
+    Then one new version holds the prompt and the added example alone
+
+  @unit
+  Scenario: A save keeps an example added since the judge was opened
+    Given a person opened the judge before another added an example to it
+    When they save an example of their own
+    Then the judge holds both
+
+  @unit
+  Scenario: A save past the limit, or with an answer the judge cannot give, is refused whole
+    Given the judge holds 8 examples
+    When a person saves another prompt and one more example
+    Then it is refused, saying a judge holds at most 8, and the prompt is unchanged
+    And a save that turns the 8 into another result type takes examples of that type
+    And an example the changed judge cannot answer is refused
+
+  @unit
   Scenario: Examples the judge can no longer answer are dropped
     Given a category judge holding an example for each of two labels
     When a person renames one label

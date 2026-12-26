@@ -133,7 +133,7 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
       );
     }
 
-    return rows.map((annotation) => structuredClone(annotation));
+    return rows.slice(0, parsed.limit).map((annotation) => structuredClone(annotation));
   }
 
   #matchesListFilter(annotation: Annotation, input: ListAnnotationsInput): boolean {
@@ -146,6 +146,8 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
     if (input.startDate && annotation.createdAt < input.startDate) return false;
 
     if (input.endDate && annotation.createdAt > input.endDate) return false;
+
+    if (input.isCorrection && !annotation.correction) return false;
 
     return true;
   }

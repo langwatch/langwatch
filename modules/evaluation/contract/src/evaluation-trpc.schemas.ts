@@ -566,6 +566,8 @@ const onlineEvaluationEstimateEngineSchemaDefinition = z
     reasons: decisionDraftReasonsSchema
       .optional()
       .describe("The reasons a Decision model picks from when the check fails."),
+    /** The bytes the judge's examples add to every call (ADR-283). */
+    examplesBytes: z.number().int().min(0).max(10_000_000).optional(),
   })
   .strict()
   .refine(

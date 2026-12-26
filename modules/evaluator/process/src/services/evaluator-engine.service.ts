@@ -2,6 +2,7 @@ import {
   decisionAsksCheckOf,
   decisionAsksOf,
   deriveEvaluatorEngine,
+  EvaluatorExamplesUnavailableError,
   isJudgeEngine,
   judgeAnswersOf,
   judgeExamplesOf,
@@ -14,12 +15,15 @@ import {
   type EvaluatorEngine,
   type EvaluatorJudgeEngine,
   type JudgeExample,
+  type JudgeExamplesChange,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
+
+import { withChangedExamples } from "../rules/evaluator-example.rules.ts";
 
 const logger = createLogger("langwatch:evaluator:engine");
 
@@ -28,6 +32,16 @@ export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor
 type Dependencies = {
   flags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
+};
+
+type EngineSave = {
+  evaluatorId: string;
+  projectId: string;
+  type: string;
+  config: unknown;
+  stored?: EvaluatorEngine | null;
+  failOn?: readonly string[] | null | undefined;
+  decisionAsks?: DecisionAsks | null | undefined;
 };
 
 function failOnRefused(message: string): ValidationError {
@@ -71,14 +85,25 @@ export class EvaluatorEngineService {
    * the stored answers that are still the judge's own; null or empty clears them. `decisionAsks`
    * follows the same rule for a decision model judge's questions and reasons (ADR-240).
    */
-  async forSave(input: {
-    projectId: string;
-    type: string;
-    config: unknown;
-    stored?: EvaluatorEngine | null;
-    failOn?: readonly string[] | null;
-    decisionAsks?: DecisionAsks | null;
+  async forSave({
+    examples,
+    ...saved
+  }: EngineSave & {
+    /** What the save changes of the examples; the others are kept while it can answer them. */
+    examples?: JudgeExamplesChange | undefined;
   }): Promise<{ engine?: EvaluatorEngine | null }> {
+    if (!examples) return this.#engineOf(saved);
+    const { evaluatorId, stored = null, type, config } = saved;
+    const changed = withChangedExamples({ evaluatorId, stored, type, config, change: examples });
+    const recorded = await this.#engineOf({ ...saved, ...changed });
+    const isChanged = examples.add.length + examples.remove.length > 0;
+    if (isChanged && recorded.engine === undefined) {
+      throw new EvaluatorExamplesUnavailableError(evaluatorId);
+    }
+    return recorded;
+  }
+
+  async #engineOf(input: EngineSave): Promise<{ engine?: EvaluatorEngine | null }> {
     const derived = deriveEvaluatorEngine({
       type: input.type,
       config: input.config,
@@ -167,11 +192,7 @@ export class EvaluatorEngineService {
     failOn,
     asks,
   }: {
-    input: {
-      stored?: EvaluatorEngine | null;
-      failOn?: readonly string[] | null;
-      decisionAsks?: DecisionAsks | null;
-    };
+    input: Pick<EngineSave, "stored" | "failOn" | "decisionAsks">;
     recording: boolean;
     failOn: readonly string[] | undefined;
     asks: DecisionAsks | undefined;

@@ -161,6 +161,7 @@ import { OnlineEvaluationResultsService } from "../features/results/services/onl
 import { EvaluationCorrectionService } from "../features/review/services/evaluation-correction.service.ts";
 import { EvaluationExampleFollowService } from "../features/review/services/evaluation-example-follow.service.ts";
 import { EvaluationReviewBatchService } from "../features/review/services/evaluation-review-batch.service.ts";
+import { EvaluatorCorrectionListService } from "../features/review/services/evaluator-correction-list.service.ts";
 import type { EvaluationRepositories } from "../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../repositories/evaluation.repository.ts";
 import { CONVERSATION_MARK_LOOKBACK_DAYS } from "../rules/evaluation-conversation.rules.ts";
@@ -468,6 +469,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #onlineResults: OnlineEvaluationResultsService;
   readonly #reviewBatches: EvaluationReviewBatchService;
   readonly #corrections: EvaluationCorrectionService;
+  readonly #correctionLists: EvaluatorCorrectionListService;
   readonly #exampleFollow: EvaluationExampleFollowService;
   readonly #executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
   readonly #eventing: EvaluationProcessingStoresAdapter;
@@ -581,6 +583,13 @@ export class EvaluationModule implements EvaluationApiContract {
       users: dependencies.users,
       batches: this.#reviewBatches,
       examples: this.#exampleFollow,
+      editorFlag,
+    });
+    this.#correctionLists = EvaluatorCorrectionListService.create({
+      runs: service,
+      annotations: dependencies.annotations,
+      monitors: dependencies.monitors,
+      traces: dependencies.traces,
       editorFlag,
     });
     this.#lifecycle = lifecycle;
@@ -1254,6 +1263,7 @@ export class EvaluationModule implements EvaluationApiContract {
   /** The review door's two halves (ADR-283); no peer calls them, so neither is on the contract. */
   reviewBatches = (): EvaluationReviewBatchService => this.#reviewBatches;
   corrections = (): EvaluationCorrectionService => this.#corrections;
+  correctionLists = (): EvaluatorCorrectionListService => this.#correctionLists;
   getOnlineEvaluationResults: EvaluationApiContract["getOnlineEvaluationResults"] = (input, by) =>
     this.#onlineResults.getResults(input, by);
   listOnlineEvaluationLatestResults: EvaluationApiContract["listOnlineEvaluationLatestResults"] = (

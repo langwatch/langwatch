@@ -513,25 +513,26 @@ Answers at `/api/monitors/estimate`, `/api/v1/monitors/estimate`; also, undocume
 
 ```typescript
 // Body: onlineEvaluationEstimateInputSchema.omit({ projectId: true, preconditions: true }) (inline, src/transport/online-evaluation-estimate.rest.ts:35)
-type Response = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:720
+type Response = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:722
 ```
 
 ## tRPC transport
 
 ### `evaluationReviews`
 
-Contract `../contract/src/evaluation-review.trpc.ts:23`, router `src/transport/evaluation-review.trpc.ts:48`.
+Contract `../contract/src/evaluation-review.trpc.ts:25`, router `src/transport/evaluation-review.trpc.ts:53`.
 
-| Procedure                         | Kind     | Gate                                                 | Input                            | Output                     |
-| --------------------------------- | -------- | ---------------------------------------------------- | -------------------------------- | -------------------------- |
-| `evaluationReviews.getResult`     | query    | Permission `evaluations:view and traces:view`        | `reviewResultInputSchema`        | `reviewResultSchema`       |
-| `evaluationReviews.correct`       | mutation | Permission `annotations:create and evaluations:view` | `correctResultInputSchema`       | `correctedResultSchema`    |
-| `evaluationReviews.addExample`    | mutation | Permission `evaluations:update and traces:view`      | `addReviewExampleInputSchema`    | `reviewExamplesHeldSchema` |
-| `evaluationReviews.removeExample` | mutation | Permission `evaluations:update`                      | `removeReviewExampleInputSchema` | `reviewExamplesHeldSchema` |
-| `evaluationReviews.getReviews`    | query    | Permission `evaluations:view`                        | `evaluationReviewsInputSchema`   | `evaluationReviewsSchema`  |
-| `evaluationReviews.startBatch`    | mutation | Permission `evaluations:update`                      | `evaluationReviewsInputSchema`   | `startedReviewBatchSchema` |
-| `evaluationReviews.agree`         | mutation | Permission `annotations:create and evaluations:view` | `agreeWithResultInputSchema`     | `reviewCountsSchema`       |
-| `evaluationReviews.finishBatch`   | mutation | Permission `evaluations:update`                      | `reviewBatchInputSchema`         | `reviewCountsSchema`       |
+| Procedure                          | Kind     | Gate                                                 | Input                             | Output                       |
+| ---------------------------------- | -------- | ---------------------------------------------------- | --------------------------------- | ---------------------------- |
+| `evaluationReviews.getResult`      | query    | Permission `evaluations:view and traces:view`        | `reviewResultInputSchema`         | `reviewResultSchema`         |
+| `evaluationReviews.correct`        | mutation | Permission `annotations:create and evaluations:view` | `correctResultInputSchema`        | `correctedResultSchema`      |
+| `evaluationReviews.addExample`     | mutation | Permission `evaluations:update and traces:view`      | `addReviewExampleInputSchema`     | `reviewExamplesHeldSchema`   |
+| `evaluationReviews.removeExample`  | mutation | Permission `evaluations:update`                      | `removeReviewExampleInputSchema`  | `reviewExamplesHeldSchema`   |
+| `evaluationReviews.getCorrections` | query    | Permission `evaluations:update and traces:view`      | `evaluatorCorrectionsInputSchema` | `evaluatorCorrectionsSchema` |
+| `evaluationReviews.getReviews`     | query    | Permission `evaluations:view`                        | `evaluationReviewsInputSchema`    | `evaluationReviewsSchema`    |
+| `evaluationReviews.startBatch`     | mutation | Permission `evaluations:update`                      | `evaluationReviewsInputSchema`    | `startedReviewBatchSchema`   |
+| `evaluationReviews.agree`          | mutation | Permission `annotations:create and evaluations:view` | `agreeWithResultInputSchema`      | `reviewCountsSchema`         |
+| `evaluationReviews.finishBatch`    | mutation | Permission `evaluations:update`                      | `reviewBatchInputSchema`          | `reviewCountsSchema`         |
 
 ```typescript
 // evaluationReviews.getResult
@@ -565,7 +566,7 @@ interface Input {
   projectId: string;
   annotationId: string;
 }
-// Output: reviewExamplesHeldSchema, ../contract/src/evaluation-review.schemas.ts:164
+// Output: reviewExamplesHeldSchema, ../contract/src/evaluation-review.schemas.ts:184
 interface Output {
   count: number;
   max: number;
@@ -580,26 +581,46 @@ interface Input {
   monitorId: string;
   annotationId: string;
 }
-type Output = z.infer<typeof reviewExamplesHeldSchema>; // ../contract/src/evaluation-review.schemas.ts:164
+type Output = z.infer<typeof reviewExamplesHeldSchema>; // ../contract/src/evaluation-review.schemas.ts:184
+
+// evaluationReviews.getCorrections
+// Input: evaluatorCorrectionsInputSchema, ../contract/src/evaluation-review.schemas.ts:159
+interface Input {
+  projectId: string;
+  evaluatorId: string;
+}
+// Output: evaluatorCorrectionsSchema, ../contract/src/evaluation-review.schemas.ts:168
+interface Output {
+  examples: {
+    annotationId: string;
+    variables: Record<string, string>;
+    expected: {
+      passed?: boolean;
+      label?: string;
+      score?: number;
+    };
+    note: string;
+  }[];
+}
 
 // evaluationReviews.getReviews
-// Input: evaluationReviewsInputSchema, ../contract/src/evaluation-review.schemas.ts:175
+// Input: evaluationReviewsInputSchema, ../contract/src/evaluation-review.schemas.ts:195
 interface Input {
   projectId: string;
   monitorId: string;
 }
-type Output = z.infer<typeof evaluationReviewsSchema>; // ../contract/src/evaluation-review.schemas.ts:264
+type Output = z.infer<typeof evaluationReviewsSchema>; // ../contract/src/evaluation-review.schemas.ts:284
 
 // evaluationReviews.startBatch
-type Input = z.infer<typeof evaluationReviewsInputSchema>; // ../contract/src/evaluation-review.schemas.ts:175
-// Output: startedReviewBatchSchema, ../contract/src/evaluation-review.schemas.ts:296
+type Input = z.infer<typeof evaluationReviewsInputSchema>; // ../contract/src/evaluation-review.schemas.ts:195
+// Output: startedReviewBatchSchema, ../contract/src/evaluation-review.schemas.ts:316
 interface Output {
   batchId: string;
   size: number;
 }
 
 // evaluationReviews.agree
-// Input: agreeWithResultInputSchema, ../contract/src/evaluation-review.schemas.ts:288
+// Input: agreeWithResultInputSchema, ../contract/src/evaluation-review.schemas.ts:308
 interface Input {
   projectId: string;
   batchId: string;
@@ -607,7 +628,7 @@ interface Input {
   ownCorrectionId: string | null;
   otherCorrectionId: string | null;
 }
-// Output: reviewCountsSchema, ../contract/src/evaluation-review.schemas.ts:204
+// Output: reviewCountsSchema, ../contract/src/evaluation-review.schemas.ts:224
 interface Output {
   size: number;
   reviewed: number;
@@ -617,12 +638,12 @@ interface Output {
 }
 
 // evaluationReviews.finishBatch
-// Input: reviewBatchInputSchema, ../contract/src/evaluation-review.schemas.ts:272
+// Input: reviewBatchInputSchema, ../contract/src/evaluation-review.schemas.ts:292
 interface Input {
   projectId: string;
   batchId: string;
 }
-type Output = z.infer<typeof reviewCountsSchema>; // ../contract/src/evaluation-review.schemas.ts:204
+type Output = z.infer<typeof reviewCountsSchema>; // ../contract/src/evaluation-review.schemas.ts:224
 ```
 
 ### `evaluations`
@@ -733,8 +754,8 @@ type Output =
   | null;
 
 // evaluations.estimateOnlineEvaluationCost
-type Input = z.infer<typeof onlineEvaluationEstimateInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:657
-type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:720
+type Input = z.infer<typeof onlineEvaluationEstimateInputSchema>; // ../contract/src/evaluation-trpc.schemas.ts:659
+type Output = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:722
 
 // evaluations.listOnlineEvaluationSummaries
 // Input: onlineEvaluationSummariesInputSchema, ../contract/src/evaluation.performance.ts:176
@@ -920,8 +941,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:441`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:442`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:442`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:443`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:46` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:47` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:48` |

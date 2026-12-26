@@ -31,7 +31,7 @@ export const Checkbox = React.forwardRef<
       <ChakraCheckbox.Control borderColor={!rest.checked ? rest.borderColor : undefined}>
         {icon ?? <ChakraCheckbox.Indicator />}
       </ChakraCheckbox.Control>
-      {children != null && <ChakraCheckbox.Label>{children}</ChakraCheckbox.Label>}
+      {children != null && <ChakraCheckbox.Label minWidth={0}>{children}</ChakraCheckbox.Label>}
     </ChakraCheckbox.Root>
   );
 });

@@ -157,7 +157,9 @@ export type ReviewExampleRow = Readonly<{
   note: string;
 }>;
 
-export function exampleRowsOf(examples: EvaluationReviews["examples"]): ReviewExampleRow[] {
+export function exampleRowsOf(
+  examples: Readonly<EvaluationReviews["examples"]>,
+): ReviewExampleRow[] {
   return examples.map(({ annotationId, variables, expected, note }) => ({
     annotationId,
     text: Object.values(variables).join(" ").replace(/\s+/g, " ").trim(),

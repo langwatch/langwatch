@@ -502,6 +502,29 @@ describe("given an open batch", () => {
     expect(calls.finishBatch).toHaveBeenCalledWith({ projectId: "proj-1", batchId: "batch_1" });
   });
 
+  /** @scenario A result far down a long batch opens in view */
+  it("scrolls to the result a person opens from a row far down, and not before", async () => {
+    const scrolledTo: Element[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      scrolledTo.push(this);
+    };
+    held.reviews = reviews({ openBatch: openBatch({ size: 40 }) });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(scrolledTo).toEqual([]);
+
+    await userEvent.click(screen.getAllByTestId("review-item")[37]!);
+
+    const opened = screen.getByTestId("review-opened");
+    expect(opened).toHaveTextContent("Question of eval_38");
+    expect(within(opened).getByText("Result 38")).toBeVisible();
+    const marked = screen
+      .getAllByTestId("review-item")
+      .flatMap((row, at) => (row.hasAttribute("data-selected") ? [at + 1] : []));
+    expect(marked).toEqual([38]);
+    expect(scrolledTo).toHaveLength(1);
+    expect(scrolledTo[0]).toContainElement(opened);
+  });
+
   /** @scenario A save that ends late leaves the open result alone */
   it("keeps the result a person opened while the review before it was saving", async () => {
     held.reviews = reviews({ openBatch: openBatch({ size: 5 }) });

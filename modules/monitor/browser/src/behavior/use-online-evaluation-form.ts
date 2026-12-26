@@ -4,6 +4,11 @@
  * evaluator version only when How to judge changed, as the query is not versioned with it.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import {
+  type JudgeExample,
+  type JudgeExamplesChange,
+  judgeExamplesOf,
+} from "@langwatch/evaluator-contract";
 import { TEMPLATE_DAILY_CAP_USD, type MonitorQueryLevel } from "@langwatch/monitor-contract";
 import {
   type BatchSchedule,
@@ -35,6 +40,7 @@ import {
 } from "@langwatch/monitor-contract/draft";
 import { useEffect, useRef, useState } from "react";
 
+import { examplesChangeOf, sentExamplesOf, withSavedExamples } from "../model/judge-examples.ts";
 import { useMonitorHost } from "../model/monitor-host.ts";
 import {
   asksPiiPriceOnSave,
@@ -132,6 +138,8 @@ export type OnlineEvaluationForm = Readonly<{
   /** Whether a save is writing, or waiting on the query check to write. */
   isSaving: boolean;
   write: JudgeWrite;
+  /** What a save changes of the examples of the evaluator it runs. */
+  examplesChange: JudgeExamplesChange;
   /** What Save would write, less the default model the form filled in by itself. */
   written: WrittenForm;
   /** What this visit's saves already wrote, part by part: a save can stop half way. */
@@ -370,11 +378,14 @@ function judgeSaveOf({
   start,
   variables,
   savedEvaluatorId,
+  writtenExamples,
 }: {
   judge: JudgeDraft;
   origin: EditOrigin | undefined;
   start: TemplateStart | undefined;
   variables: readonly string[];
+  /** The examples as the edit opened or last saved them: a refetch may bring another's. */
+  writtenExamples: readonly JudgeExample[];
   /** The evaluator an earlier save of this form created. */
   savedEvaluatorId: string | undefined;
 }) {
@@ -390,7 +401,7 @@ function judgeSaveOf({
     return { adopted, keepsEvaluator, write, savedWrite: undefined, isJudgeChanged: true };
   }
   const savedWrite = judgeWriteOf({
-    judge: origin.judge,
+    judge: { ...origin.judge, examples: writtenExamples },
     variables: codeInputsOf(origin.base),
     base: origin.base,
     evaluatorId: origin.evaluatorId,
@@ -428,6 +439,34 @@ function labelAfterJudge({
   const target = targetEvaluatorOf({ judge: next, origin });
   if (target === targetEvaluatorOf({ judge, origin })) return label;
   return target === origin?.evaluatorId ? labelOf(origin) : undefined;
+}
+
+/** The examples as the edit opened or last saved them; a save drops the ones it did not write. */
+function useWrittenExamples({
+  origin,
+  setSource,
+}: {
+  origin: EditOrigin | undefined;
+  setSource: (next: (held: JudgeSource) => JudgeSource) => void;
+}) {
+  const [writtenExamples, setWrittenExamples] = useState(origin?.judge.examples ?? []);
+  const settleExamples = ({
+    ok,
+    judge,
+    write,
+  }: {
+    ok: boolean;
+    judge: JudgeDraft;
+    write: JudgeWrite;
+  }) => {
+    if (!ok) return;
+    setWrittenExamples(judgeExamplesOf(write.engine));
+    setSource((held) => {
+      const kept = withSavedExamples({ judge: held.judge, saved: judge, write });
+      return kept === held.judge ? held : { ...held, judge: kept };
+    });
+  };
+  return { writtenExamples, settleExamples };
 }
 
 export function useOnlineEvaluationForm({
@@ -480,6 +519,7 @@ export function useOnlineEvaluationForm({
   // An edit whose version was appended and whose save then failed does not append a second one.
   const [appended, setAppended] = useState<AppendedVersion | undefined>(undefined);
   const [persisted, setPersisted] = useState<Partial<WrittenForm>>({});
+  const { writtenExamples, settleExamples } = useWrittenExamples({ origin, setSource });
   const savedEvaluatorId = savedEvaluator?.id;
 
   const api = useSaveApi();
@@ -506,11 +546,12 @@ export function useOnlineEvaluationForm({
     setJudge,
     enabled: judgeOnQuery.engine !== "specialised",
   });
-  const inputs = { origin, start, variables, savedEvaluatorId };
+  const inputs = { origin, start, variables, savedEvaluatorId, writtenExamples };
   const { adopted, keepsEvaluator, write, savedWrite, isJudgeChanged } = judgeSaveOf({
     ...inputs,
     judge,
   });
+  const examplesChange = examplesChangeOf({ from: appended?.write ?? savedWrite, to: write });
   const changeJudge = (next: JudgeDraft) => {
     setLabel(labelAfterJudge({ label, judge, next, origin }));
     setJudge(next);
@@ -552,6 +593,7 @@ export function useOnlineEvaluationForm({
     projectId,
     write,
     savedWrite,
+    examplesChange,
     isJudgeChanged,
     // Save asks for the price first wherever this is true, so reaching a write is the yes.
     confirms: needsPriceAnswer ? { confirmsPiiPrice: true } : {},
@@ -602,6 +644,7 @@ export function useOnlineEvaluationForm({
           savedEvaluator,
           onEvaluatorSaved: setSavedEvaluator,
         });
+    settleExamples({ ok, judge, write });
     setSaveState(ok ? { status: "idle" } : { status: "failed" });
     return ok;
   };
@@ -651,6 +694,7 @@ export function useOnlineEvaluationForm({
     save,
     saveState,
     write,
+    examplesChange,
     written,
     persisted,
   };
@@ -811,6 +855,8 @@ type SaveWriter = Readonly<{
   projectId: string;
   write: JudgeWrite;
   savedWrite: JudgeWrite | undefined;
+  /** What the next version of the kept evaluator changes of its examples. */
+  examplesChange: JudgeExamplesChange;
   isJudgeChanged: boolean;
   /** The yes to the PII price, given in the dialog Save opened. */
   confirms: Readonly<{ confirmsPiiPrice?: true }>;
@@ -985,6 +1031,7 @@ async function createEvaluatorOnce({
         type: write.type,
         config: write.config,
         ...judgeAnswersOf(write),
+        ...sentExamplesOf(examplesChangeOf({ from: savedEvaluator.write, to: write })),
       });
       return { id: savedEvaluator.id, write };
     } catch (error) {
@@ -1000,6 +1047,7 @@ async function createEvaluatorOnce({
       config: write.config,
       ...(write.failOn && !isDefaultFailOn(write) ? { failOn: write.failOn } : {}),
       ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
+      ...sentExamplesOf(examplesChangeOf({ from: undefined, to: write })),
       ...(writer.template ? { template: writer.template } : {}),
     });
     refreshEvaluatorsLeft({ allowance: writer.api.utils.evaluators.getCreationAllowance });
@@ -1070,6 +1118,7 @@ async function writeVersion({
       config: write.config,
       ...(message ? { commitMessage: message } : {}),
       ...judgeAnswersOf(write),
+      ...sentExamplesOf(writer.examplesChange),
     });
     void writer.api.utils.evaluators.listVersions.invalidate({
       projectId: writer.projectId,

@@ -537,6 +537,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           } as never,
           "monitorApi.evaluators",
         ),
+        evaluationReviews: createApiFixture(
+          { getCorrections: { useQuery: () => answered(undefined) } } as never,
+          "monitorApi.evaluationReviews",
+        ),
         evaluations: createApiFixture(
           {
             availableEvaluators: { useQuery: piiCatalogueRead },
@@ -683,6 +687,14 @@ const SAVED_JUDGE = {
   },
   engine: { kind: "llm_judge", resultType: "pass_fail", failOn: ["false"] },
   workflowId: null,
+};
+
+/** A corrected result the judge learns from. */
+const CORRECTED = {
+  annotationId: "annotation_1",
+  variables: { output: "Sure, whatever." },
+  expected: { passed: false },
+  note: "Dismissive.",
 };
 
 function savedMonitor(overrides: Record<string, unknown> = {}) {
@@ -1885,6 +1897,35 @@ describe("given Test it", () => {
     expect(screen.getByTestId("test-has-more")).toBeInTheDocument();
   });
 
+  /** @scenario "Test it judges with the examples the saved judge learns from" */
+  it("tests the draft with the examples the saved judge holds", async () => {
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    const monitor = savedMonitor({ evaluator: { ...SAVED_JUDGE, engine } });
+    store.saved = { kind: "found", monitor };
+    renderEdit();
+    await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+      draft: { engine: { kind: "llm_judge", examples: [CORRECTED] } },
+    });
+  });
+
+  /** @scenario "Test it judges with the examples as the member changed them" */
+  it("tests the draft without an example the member removed and has not saved", async () => {
+    const kept = { ...CORRECTED, annotationId: "annotation_2", variables: { output: "Kept." } };
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED, kept] };
+    const monitor = savedMonitor({ evaluator: { ...SAVED_JUDGE, engine } });
+    store.saved = { kind: "found", monitor };
+    renderEdit();
+    await user().click(await screen.findByRole("button", { name: /Remove example.*whatever/ }));
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    const [sent] = wrote("evaluations.testOnlineEvaluation");
+    expect(sent).toHaveProperty("draft.engine.examples", [kept]);
+    expect(wrote("evaluators.update")).toEqual([]);
+  });
+
   /** @scenario "A judge call that errored is counted apart from the fails" */
   it("counts an errored judge call apart from the fails", async () => {
     const errored = {
@@ -3061,6 +3102,37 @@ ORDER BY StartTime DESC`;
       query: UNFILTERED,
     });
     expect(host.successes).toEqual([{ title: "Saved as v3" }]);
+  });
+
+  /** @scenario "A changed set of examples saves a new version" */
+  it("asks to save a version that says which example was removed", async () => {
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    const monitor = savedMonitor({ evaluator: { ...SAVED_JUDGE, engine } });
+    store.saved = { kind: "found", monitor };
+    renderEdit();
+    await user().click(await screen.findByRole("button", { name: /Remove example/ }));
+    await save();
+    expect(await screen.findByTestId("examples-change")).toHaveTextContent("1 example removed");
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    expect(wrote("evaluators.update")[0]).toMatchObject({
+      examples: { add: [], remove: ["annotation_1"] },
+    });
+  });
+
+  /** @scenario "An example added elsewhere stays when the evaluation is saved" */
+  it("says nothing of an example a refetch brought", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    await screen.findByTestId("judge-prompt");
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    const monitor = savedMonitor({ evaluator: { ...SAVED_JUDGE, engine } });
+    store.saved = { kind: "found", monitor };
+    await setPrompt("Is {{output}} polite and short?");
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+    await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    expect(wrote("evaluators.update")[0]).not.toHaveProperty("examples");
   });
 
   /** @scenario "A member who cannot deploy evaluators saves a version without moving the label" */

@@ -10,6 +10,9 @@ import {
   judgeOfEvaluator,
   PII_ENTITY_CHOICES,
 } from "@langwatch/monitor-contract/draft";
+
+import { exampleRowsOf, type ReviewExampleRow } from "./online-evaluation-review.ts";
+
 export type VersionChangeStatus = "added" | "removed" | "changed";
 
 export type VersionChange = Readonly<{
@@ -31,6 +34,9 @@ export type EvaluatorVersionSnapshot = Readonly<{
   engine?: unknown;
   workflowId?: string | null;
 }>;
+
+/** How much of an example's judged text a comparison shows. */
+const EXAMPLE_TEXT_SHOWN = 300;
 
 const RESULT_LABELS = { pass_fail: "Pass or fail", score: "Score", category: "Category" } as const;
 const ROLE_LABELS = { system: "System", user: "User", assistant: "Assistant" } as const;
@@ -79,6 +85,17 @@ function promptFieldText(judge: JudgeDraft): string {
   return judge.messages
     .map(({ role, content }) => `${ROLE_LABELS[role]}:\n${content}`)
     .join("\n\n");
+}
+
+/** An example as compared: the start of what was judged, then the answer and the note. */
+function exampleFieldText({
+  text,
+  expected,
+  note,
+}: Omit<ReviewExampleRow, "annotationId">): string {
+  const judged =
+    text.length > EXAMPLE_TEXT_SHOWN ? `${text.slice(0, EXAMPLE_TEXT_SHOWN)}...` : text;
+  return [judged, [`Should be ${expected}`, note].filter(Boolean).join(". ")].join("\n");
 }
 
 /** Each part of a judge a reader compares, as words; absent when the version does not have it. */
@@ -144,6 +161,13 @@ function fieldsOf(
       text: judge.reasons.join(", "),
     });
   }
+  exampleRowsOf([...judge.examples]).forEach(({ annotationId, ...example }) => {
+    fields.set(`example:${annotationId}`, {
+      label: "Example",
+      kind: "text",
+      text: exampleFieldText(example),
+    });
+  });
   return fields;
 }
 

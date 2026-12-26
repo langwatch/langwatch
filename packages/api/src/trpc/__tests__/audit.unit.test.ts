@@ -1253,6 +1253,19 @@ describe("callerTraceContext", () => {
   });
 });
 
+describe("given a save of a judge with examples in the audit trail", () => {
+  it("keeps the judge and not the examples, which quote traces", () => {
+    const input = {
+      projectId: "project-1",
+      name: "Polite",
+      examples: { add: [{ variables: { input: "I'm Ada Lovelace" } }], remove: [] },
+    };
+    for (const action of ["evaluators.create", "evaluators.update"]) {
+      expect(redactAuditArgs({ input, action })).toEqual({ ...input, examples: "[redacted]" });
+    }
+  });
+});
+
 describe("given a Models Playground run in the audit trail", () => {
   /** @scenario "A run's text never reaches the audit trail" */
   it("keeps the project, model and mode but not the text, question or what to check", () => {

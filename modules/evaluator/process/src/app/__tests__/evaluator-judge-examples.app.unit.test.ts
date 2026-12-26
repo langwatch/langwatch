@@ -222,6 +222,70 @@ describe("Feature: A judge learns from the results people corrected", () => {
       });
     });
 
+    describe("when a save changes its examples too", () => {
+      const NEW_PROMPT = "Return false when the reply is unkind";
+      const save = ({
+        app,
+        config = boolean(NEW_PROMPT),
+        add: added = [],
+        remove = [],
+      }: {
+        app: App;
+        config?: Record<string, unknown>;
+        add?: JudgeExample[];
+        remove?: string[];
+      }) =>
+        app.update({
+          id: evaluatorId,
+          projectId,
+          data: { config },
+          examples: { add: added, remove },
+          caller: ada,
+        });
+
+      /** @scenario A save changes the judge and its examples in one version */
+      it("writes one version with the prompt and the examples left", async () => {
+        const app = await judgeHolding({ examples: [example()] });
+        const added = example({ annotationId: "annotation-2" });
+
+        await save({ app, add: [added], remove: ["annotation-1"] });
+
+        const { versions } = await app.listVersions({ projectId, evaluatorId });
+        expect(versions).toHaveLength(3);
+        expect(versions[0]?.config).toMatchObject({ settings: { prompt: NEW_PROMPT } });
+        expect(judgeExamplesOf(versions[0]?.engine)).toEqual([added]);
+      });
+
+      /** @scenario A save keeps an example added since the judge was opened */
+      it("keeps the one another person added meanwhile", async () => {
+        const app = await judgeHolding();
+        await add(app, example());
+
+        await save({ app, add: [example({ annotationId: "annotation-2" })] });
+
+        expect(await idsHeldBy(app)).toEqual(["annotation-1", "annotation-2"]);
+      });
+
+      /** @scenario A save past the limit, or with an answer the judge cannot give, is refused whole */
+      it("refuses one more than it holds, and one it cannot answer", async () => {
+        const app = await judgeHolding({ examples: numbered(JUDGE_EXAMPLES_MAX) });
+        const labelled = example({ annotationId: "labelled", expected: { label: "rude" } });
+
+        await expect(
+          save({ app, add: [example({ annotationId: "one-more" })] }),
+        ).rejects.toMatchObject({ code: "evaluator_examples_full" });
+        await expect(
+          save({ app, add: [labelled], remove: ["annotation-0"] }),
+        ).rejects.toMatchObject({ code: "evaluator_examples_unavailable" });
+        expect(await app.getById({ id: evaluatorId, projectId })).toMatchObject({
+          config: { settings: { prompt: PROMPT } },
+        });
+
+        await save({ app, config: category(["polite", "rude"]), add: [labelled] });
+        expect(await idsHeldBy(app)).toEqual(["labelled"]);
+      });
+    });
+
     describe("when it is copied into another project and pushed again", () => {
       /** @scenario A copy into another project carries no examples */
       it("leaves its examples behind, and the copy keeps its own", async () => {
@@ -398,10 +462,17 @@ describe("Feature: A judge learns from the results people corrected", () => {
     /** @scenario A project with online evaluations off takes no examples */
     it("refuses the example", async () => {
       const app = await judgeHolding({ editorFlag: false });
+      const save = {
+        id: evaluatorId,
+        projectId,
+        data: { config: boolean() },
+        examples: { add: [example()], remove: [] },
+        caller: ada,
+      };
 
-      await expect(add(app, example())).rejects.toMatchObject({
-        code: "evaluator_examples_unavailable",
-      });
+      for (const refused of [add(app, example()), app.update(save)]) {
+        await expect(refused).rejects.toMatchObject({ code: "evaluator_examples_unavailable" });
+      }
     });
   });
 });

@@ -27,6 +27,7 @@ export function SaveEvaluatorDialog({
   labels,
   pendingLabels,
   variables,
+  examplesWords,
   editedQueries,
   canMoveLabels,
   isSaving,
@@ -44,6 +45,8 @@ export function SaveEvaluatorDialog({
   pendingLabels: readonly string[];
   /** What the changed evaluator reads. */
   variables: readonly string[];
+  /** What the save changes of the judge's examples; empty when nothing. */
+  examplesWords: string;
   /** The variables of each query this save changes too, by online evaluation. */
   editedQueries: Readonly<Record<string, readonly string[]>>;
   /** Whether the member holds `evaluators:deploy`. */
@@ -91,6 +94,11 @@ export function SaveEvaluatorDialog({
             data-testid="version-message"
           />
         </Field.Root>
+        {examplesWords && (
+          <Text textStyle="sm" data-testid="examples-change">
+            {examplesWords}
+          </Text>
+        )}
         {isVersionsUnread && (
           <Text textStyle="sm" color="fg.error" role="alert" data-testid="versions-unread">
             Couldn't read the evaluator's versions.

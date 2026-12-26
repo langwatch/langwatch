@@ -16,7 +16,6 @@ import {
   upsertEvaluationRunCommandSchema,
   type EvaluationExecutionResult,
   type EvaluationRunData,
-  type TraceEvaluationData,
   type EvaluationRunLookup,
   type EvaluatorOutcomeCount,
   type EvaluatorOutcomeCountQuery,
@@ -34,6 +33,7 @@ import {
   type EvaluationOutcomePage,
   type EvaluationOutcomesQuery,
   type EvaluationInputs,
+  type TraceEvaluationData,
   OFFLOADED_INPUTS_MARKER_KEY,
   readStoredEvaluationInputs,
 } from "@langwatch/evaluation-contract";
@@ -142,11 +142,22 @@ export class EvaluationService {
 
   async resolveRunInputs(input: EvaluationRunLookup): Promise<Record<string, unknown>> {
     const run = await this.findRunByEvaluationId(input);
-    if (run === null || run.inputs === null) return {};
+    return this.readStoredInputs({ tenantId: input.tenantId, inputs: run?.inputs });
+  }
+
+  /** Stored inputs with the offloaded ones read back; none where there is nothing to read. */
+  async readStoredInputs({
+    tenantId,
+    inputs: stored,
+  }: {
+    tenantId: string;
+    inputs: Record<string, unknown> | null | undefined;
+  }): Promise<Record<string, unknown>> {
+    if (!stored) return {};
     // A batch item read that failed is thrown, so the job retries rather than writing no inputs.
     const inputs = await this.options.inputResolution.resolveInputsForBackgroundJob({
-      tenantId: input.tenantId,
-      inputs: run.inputs,
+      tenantId,
+      inputs: stored,
     });
 
     // An offload that could not be read back is gone, not a set of variables.

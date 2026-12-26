@@ -11,6 +11,8 @@ import {
   correctResultInputSchema,
   evaluationReviewsInputSchema,
   evaluationReviewsSchema,
+  evaluatorCorrectionsInputSchema,
+  evaluatorCorrectionsSchema,
   removeReviewExampleInputSchema,
   reviewBatchInputSchema,
   reviewCountsSchema,
@@ -39,6 +41,11 @@ export const evaluationReviewTrpc = defineTrpcContract("evaluationReviews")
   .mutation("removeExample")
   .withInput(removeReviewExampleInputSchema)
   .withOutput(reviewExamplesHeldSchema)
+
+  /** What people corrected of an evaluator's results, to pick examples from in its editor. */
+  .query("getCorrections")
+  .withInput(evaluatorCorrectionsInputSchema)
+  .withOutput(evaluatorCorrectionsSchema)
 
   // An example follows its correction in the worker, so these events make the listed ones stale.
   // Named as text: annotation's contract depends on user's, and so on this one.

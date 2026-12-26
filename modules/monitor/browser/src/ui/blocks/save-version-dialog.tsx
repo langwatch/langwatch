@@ -13,6 +13,7 @@ export function SaveVersionDialog({
   open,
   onClose,
   nextVersion,
+  examplesWords,
   label,
   canMoveLabel,
   isSaving,
@@ -22,6 +23,8 @@ export function SaveVersionDialog({
   onClose: () => void;
   /** The number the new version gets; null while the versions are still loading. */
   nextVersion: number | null;
+  /** What the save changes of the judge's examples; empty when nothing. */
+  examplesWords: string;
   /** The label the evaluation follows, if any. */
   label: string | undefined;
   /** Whether the member may move a label (`evaluators:deploy`); without it the label stays. */
@@ -63,6 +66,11 @@ export function SaveVersionDialog({
             data-testid="version-message"
           />
         </Field.Root>
+        {examplesWords && (
+          <Text textStyle="sm" data-testid="examples-change">
+            {examplesWords}
+          </Text>
+        )}
         {label && canMoveLabel && (
           <Checkbox
             checked={moveLabel}

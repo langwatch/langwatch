@@ -28,9 +28,11 @@ import type {
   OnlineEvaluationResultsRepository,
   OnlineEvaluationReviewSampleQuery,
 } from "../../../../repositories/online-evaluation-results.repository.ts";
+import type { EvaluationService } from "../../../../services/evaluation.service.ts";
 import { EvaluationCorrectionService } from "../evaluation-correction.service.ts";
 import { EvaluationExampleFollowService } from "../evaluation-example-follow.service.ts";
 import { EvaluationReviewBatchService } from "../evaluation-review-batch.service.ts";
+import { EvaluatorCorrectionListService } from "../evaluator-correction-list.service.ts";
 
 export const PROJECT_ID = "project-review";
 export const MONITOR_ID = "monitor-review";
@@ -85,8 +87,11 @@ function annotationStore() {
     return found;
   };
   const api = createApiFixture<AnnotationApi>({
-    list: async ({ traceIds }) =>
-      stored.filter(({ traceId }) => traceIds?.includes(traceId)) as Annotation[],
+    list: async ({ traceIds, isCorrection, limit }) =>
+      (isCorrection
+        ? stored.filter(({ correction }) => correction).toReversed()
+        : stored.filter(({ traceId }) => traceIds?.includes(traceId))
+      ).slice(0, limit) as Annotation[],
     getById: async ({ id }) => byId(id) as Annotation,
     createReview: async ({ actorId, comment, correction, anchorKind, anchorId, ...input }) => {
       const created: Annotated = {
@@ -167,6 +172,8 @@ export function setUpReviews({
       if (id !== MONITOR_ID) throw new MonitorNotFoundError(id);
       return monitor;
     },
+    findByEvaluator: async ({ evaluatorId }) =>
+      evaluatorId === monitor.evaluator?.id ? [{ id: MONITOR_ID, name: monitor.name }] : [],
   });
   const evaluators = createApiFixture<EvaluatorApi>({
     addJudgeExample: async ({ example }) => {
@@ -220,6 +227,16 @@ export function setUpReviews({
   });
   /** The stored results' reads fail while this is set. */
   const outage = { isOn: false };
+  const findRunsOfTraces: EvaluationService["findRunsOfTraces"] = async (read) => {
+    if (outage.isOn) throw new Error("The results could not be read");
+    return runs
+      .filter(({ traceId }) => traceId !== null && read.traceIds.includes(traceId))
+      .map(({ inputs, ...run }): TraceEvaluationData => ({
+        ...run,
+        ...(read.withInputs ? { inputs } : {}),
+        timestamps: { scheduledAt: null, startedAt: null, completedAt: null },
+      }));
+  };
   const batches = EvaluationReviewBatchService.create({
     batches: MemoryEvaluationReviewBatchRepository.create(),
     examples,
@@ -229,17 +246,7 @@ export function setUpReviews({
         return sample.slice(0, query.limit);
       },
     },
-    runs: {
-      findRunsOfTraces: async ({ traceIds }) => {
-        if (outage.isOn) throw new Error("The results could not be read");
-        return runs
-          .filter(({ traceId }) => traceId !== null && traceIds.includes(traceId))
-          .map(({ inputs: _inputs, ...run }): TraceEvaluationData => ({
-            ...run,
-            timestamps: { scheduledAt: null, startedAt: null, completedAt: null },
-          }));
-      },
-    },
+    runs: { findRunsOfTraces },
     windows: stored?.windows ?? MemoryEvaluationBatchWindowRepository.create(),
     monitors,
     evaluators,
@@ -264,9 +271,20 @@ export function setUpReviews({
     examples,
     editorFlag,
   });
+  const correctionLists = EvaluatorCorrectionListService.create({
+    runs: {
+      findRunsOfTraces,
+      readStoredInputs: async ({ inputs }) => inputs ?? {},
+    },
+    annotations: annotations.api,
+    monitors,
+    traces,
+    editorFlag,
+  });
   return {
     batches,
     corrections,
+    correctionLists,
     examples,
     annotations: annotations.stored,
     annotationApi: annotations.api,

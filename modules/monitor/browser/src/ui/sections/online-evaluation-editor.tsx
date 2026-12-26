@@ -47,6 +47,7 @@ import {
   useUpstreamEvaluationChoices,
 } from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
+import { examplesChangeWordsOf } from "../../model/judge-examples.ts";
 import { verdictReadingOf } from "../../model/judge-verdict.ts";
 import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
 import { testBatchLineOf } from "../../model/online-evaluation-batch-words.ts";
@@ -98,6 +99,17 @@ function failureNoticeOf(
 /** The notice a save ends on: the version it wrote, if it wrote one. */
 function savedTitleOf({ version }: { version: number | null }): string {
   return version === null ? "Online evaluation saved" : `Saved as v${version}`;
+}
+
+/** The evaluator an edit goes on writing to; none for a new one. */
+function keptEvaluatorIdOf({
+  form,
+  edit,
+}: {
+  form: OnlineEvaluationForm;
+  edit: EditContext | undefined;
+}): string | undefined {
+  return form.keepsEvaluator ? edit?.origin.evaluatorId : undefined;
 }
 
 /** The version of a picked evaluator that runs, and what picks another one. */
@@ -414,6 +426,7 @@ function VersionDialogs({
         open={isVersionOpen}
         onClose={onVersionClose}
         nextVersion={nextVersion}
+        examplesWords={examplesChangeWordsOf(form.examplesChange)}
         label={form.label}
         canMoveLabel={canMoveLabel}
         isSaving={form.isSaving}
@@ -692,6 +705,7 @@ export function OnlineEvaluationEditor({
                 <SectionRule />
                 <HowToJudgeSection
                   projectId={projectId}
+                  evaluatorId={keptEvaluatorIdOf({ form, edit })}
                   judge={form.judge}
                   onChange={form.setJudge}
                   defaultModel={form.defaultModel}

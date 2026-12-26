@@ -500,6 +500,26 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And each trace shows its verdict, and the panel counts the fails and the cost
 
   @integration
+  Scenario: Test it judges with the examples the saved judge learns from
+    Given a saved evaluation whose judge holds an example of a corrected result
+    When the member runs Test it
+    Then evaluations.testOnlineEvaluation is asked with the example, as a live run judges with it
+
+  @integration
+  Scenario: Test it judges with the examples as the member changed them
+    Given a saved evaluation whose judge holds two examples of corrected results
+    When the member removes one and runs Test it before saving
+    Then evaluations.testOnlineEvaluation is asked with the other example alone
+    And nothing is saved
+
+  @unit
+  Scenario: A test leaves out an example the draft can no longer answer
+    Given a saved category judge that holds an example for each of two categories
+    When the member removes one category
+    Then a test judges with the example of the other category alone
+    And a draft turned into a pass or fail judge is tested without both
+
+  @integration
   Scenario: A judge call that errored is counted apart from the fails
     Given Test it returned a failing trace and a trace whose judge call errored
     When the panel shows the result
@@ -994,6 +1014,37 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given two versions of a PII detection judge that differ only in a kept setting such as its language
     When the member compares the newer one
     Then the change shows as the stored settings before and after, not as nothing changed
+
+  @unit
+  Scenario: Compare shows the examples a version added and removed
+    Given two versions of a judge, the newer holding another example than the older
+    When the member compares the newer one
+    Then the added example and the removed one each show what was judged, the answer and the note
+
+  @unit
+  Scenario: A judge's examples count in its estimated cost
+    Given a judge that holds an example it can answer and one it cannot
+    Then the cost estimate is asked with the size of the first alone
+    And a judge without examples sends no size
+
+  @integration
+  Scenario: A changed set of examples saves a new version
+    Given a saved evaluation whose judge holds an example
+    When the member removes the example and presses Save changes
+    Then the save dialog says 1 example removed
+    And saving tells the evaluator which example was removed
+
+  @integration
+  Scenario: An example added elsewhere stays when the evaluation is saved
+    Given a saved evaluation open in the editor
+    When another person adds an example to its judge and the member saves a changed prompt
+    Then the save leaves that example alone
+
+  @integration
+  Scenario: A judge that becomes a new evaluator keeps its examples
+    Given an online evaluation whose evaluator was deleted, its judge holding an example
+    When the member saves it with a new evaluator
+    Then the new evaluator is written with the example Test it used
 
   @integration
   Scenario: Changing How to judge saves a new version with a message

@@ -116,7 +116,10 @@ const listAnnotationsInputSchemaDefinition = z
     projectId: annotationProjectIdSchema,
     traceIds: z.array(z.string().min(1)).optional(),
     anchor: annotationAnchorScopeSchema.default("all"),
+    /** The annotations that correct an evaluation result alone (ADR-283). */
+    isCorrection: z.literal(true).optional(),
     order: z.enum(["asc", "desc"]).optional(),
+    limit: z.number().int().min(1).max(500).optional(),
     startDate: z.date().optional(),
     endDate: z.date().optional(),
   })

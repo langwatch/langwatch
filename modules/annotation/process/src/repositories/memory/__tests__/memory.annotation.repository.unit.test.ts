@@ -51,6 +51,20 @@ describe("MemoryAnnotationRepository", () => {
     expect(await repository.findAll({ projectId: "project_2", anchor: "all" })).toEqual([]);
   });
 
+  it("lists the corrections alone, no more than asked", async () => {
+    const repository = MemoryAnnotationRepository.create();
+    await repository.create(annotationInput);
+    for (const id of ["correction_1", "correction_2"]) {
+      const anchor = { anchorKind: "evaluation" as const, anchorId: id };
+      await repository.create({ ...annotationInput, ...anchor, id, correction: { passed: false } });
+    }
+    const asked = { projectId: "project_1", anchor: "all", isCorrection: true } as const;
+
+    const corrections = await repository.findAll(asked);
+    expect(corrections.map(({ id }) => id)).toEqual(["correction_1", "correction_2"]);
+    expect(await repository.findAll({ ...asked, limit: 1 })).toHaveLength(1);
+  });
+
   it("does not update a row when its requested trace is different", async () => {
     const repository = MemoryAnnotationRepository.create();
     await repository.create(annotationInput);

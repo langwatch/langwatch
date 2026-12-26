@@ -132,6 +132,10 @@ export function monitorApiModule() {
           } as never,
           "monitorApi.evaluators",
         ),
+        evaluationReviews: createApiFixture(
+          { getCorrections: { useQuery: () => answered(undefined) } } as never,
+          "monitorApi.evaluationReviews",
+        ),
         evaluations: createApiFixture(
           {
             availableEvaluators: { useQuery: () => answered({ "presidio/pii_detection": {} }) },

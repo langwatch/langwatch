@@ -1577,6 +1577,21 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(analytics.counts().some((sql) => sql.includes(" IN (SELECT "))).toBe(true);
     });
 
+    /** @scenario "The examples a judge reads are priced" */
+    it("adds the examples once to a call of many turns", async () => {
+      const { service } = serviceOf({
+        analytics: analyticsOf({ matched: 1_400, turns: 4_200 }),
+        price: ({ promptTokens }) => promptTokens * 1e-6,
+      });
+      const engine = { kind: "llm_judge", model: "openai/gpt-5", examplesBytes: 2_000 } as const;
+      const estimate = validOf(
+        await service.estimate(inputOf({ level: "conversation", engine }), BY),
+      );
+      expect(estimate.pricing.tokensPerCall).toBe(
+        Math.ceil((4_000 * 3 + 2_000) / 4) + LLM_JUDGE_FRAMING_TOKENS,
+      );
+    });
+
     /** @scenario "A failed turns read sizes a conversation call as one trace" */
     it("sizes the call as one trace when the turns read fails", async () => {
       const analytics = analyticsOf({ turns: 4_200, failTurns: new Error("ClickHouse went away") });

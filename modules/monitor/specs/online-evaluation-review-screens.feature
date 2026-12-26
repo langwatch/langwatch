@@ -62,6 +62,14 @@ Feature: Reviewing an online evaluation's results on its page
     And Finish batch finishes it
 
   @integration
+  Scenario: A result far down a long batch opens in view
+    Given an open batch of 40 results
+    When a person clicks a row near its end
+    Then that result opens above the list with its number, and the page scrolls to it
+    And its row is marked as the open one
+    And opening Review alone scrolls nothing
+
+  @integration
   Scenario: A save that ends late leaves the open result alone
     Given a person who opened another result while a review was saving
     When the save ends
