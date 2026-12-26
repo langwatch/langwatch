@@ -342,6 +342,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the LLM's prompt and tool are the ones sent without the sureness field, and its answer stands
     And an LLM that answers for a decision primary that is down is asked, only for the kinds that escalate
     And a guardrail is asked wherever the same check run directly is
+    And an LLM that stands in for the primary and is the escalation itself is not asked, since its answer is final
     And a send's worst case counts the longer prompt only where the number is asked
 
   @unit
@@ -349,7 +350,9 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a decision primary that is down and an LLM that answers in its place, unsure
     When that LLM is also the escalation, or a fallback of an escalation that is down
     Then its answer is kept and it is neither asked nor billed a second time
-    And only an escalation that was asked and failed is named by the routing
+    And a fallback of the escalation is still asked the questions it did not answer
+    And the questions that fallback leaves out go to the next one, a decision model as an LLM
+    And no failed escalation is named when the escalation's own model already answered
 
   @unit
   Scenario: How sure an LLM says it is never reaches a verdict

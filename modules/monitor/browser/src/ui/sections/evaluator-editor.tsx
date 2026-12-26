@@ -386,6 +386,7 @@ export function EvaluatorEditor({
               start={start}
               held={test}
               changedIds={form.changedQueries.map(({ origin }) => origin.monitor.id)}
+              savedQueries={form.savedQueries}
               onQuery={shared.report}
               costPerCallUsd={host.hasPermission("cost:view") ? price.costPerCallUsd : undefined}
               isWide={isTestWide}

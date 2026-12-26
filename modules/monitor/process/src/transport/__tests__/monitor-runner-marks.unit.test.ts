@@ -47,6 +47,7 @@ describe("monitor runner marks", () => {
       "applyTemplates",
       "copy",
       "create",
+      "patch",
       "toggle",
       "update",
     ]);

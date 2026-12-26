@@ -53,6 +53,7 @@ const passed = async () => ({ status: "processed" as const, score: 1, passed: tr
 function executionOver(lost: string[] = []): EvaluationExecutionService {
   const read = { ...trace, privacy: { droppedCategories: lost } };
   return EvaluationExecutionService.create({
+    isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
@@ -87,7 +88,10 @@ function executionOver(lost: string[] = []): EvaluationExecutionService {
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -95,7 +99,6 @@ function executionOver(lost: string[] = []): EvaluationExecutionService {
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>({
       evaluatePiiOnModel: async () => ({
         kind: "answered",

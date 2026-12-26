@@ -1298,7 +1298,6 @@
               {
                 "group": "Quality Aspects",
                 "pages": [
-                  "api-reference/evaluators/lingua-language-detection",
                   "api-reference/evaluators/valid-format-evaluator",
                   "api-reference/evaluators/off-topic-evaluator",
                   "api-reference/evaluators/query-resolution"
@@ -1984,6 +1983,10 @@
     }
   },
   "redirects": [
+    {
+      "source": "/api-reference/evaluators/lingua-language-detection",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
     {
       "source": "/api-reference/traces/discover-what-the-trace-filter-fields-ho",
       "destination": "/api-reference/traces/discover-what-the-trace-filter-fields-hold"

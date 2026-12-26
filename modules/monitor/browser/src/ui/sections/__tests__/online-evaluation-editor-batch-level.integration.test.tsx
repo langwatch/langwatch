@@ -129,6 +129,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         monitors: createApiFixture(
           {
             getAllForProject: { useQuery: () => answered([]) },
+            rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
             describeQuery: {
               useQuery: (input: DescribeInput, options: { enabled: boolean }) => {
                 if (options.enabled) store.writes.push({ procedure: "describe", input });

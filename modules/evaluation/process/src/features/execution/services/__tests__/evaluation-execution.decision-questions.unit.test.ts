@@ -90,6 +90,7 @@ function buildService({
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const results = MemoryEvaluationInstantEvalResultsChannel.create();
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     media: judgeFiles(),
     traces: {
       readTracesWithSpans: vi.fn().mockResolvedValue([buildTrace()]),
@@ -115,7 +116,10 @@ function buildService({
       },
     },
     judges: { judge: judgeSpy, routedSearchCall: async () => ({ outcome: "unrouted" }) },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -123,7 +127,6 @@ function buildService({
     },
     monitorJudgments: EvaluationMonitorJudgmentsService.create({ results, flags }),
     projects,
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
       media: judgeFiles(),

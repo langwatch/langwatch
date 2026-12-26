@@ -247,6 +247,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       },
       create: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       update: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+      rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
       describeQuery: {
         useQuery: (input: { query: string }, options: { enabled: boolean }) => {
           if (!options.enabled)

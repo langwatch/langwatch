@@ -228,13 +228,73 @@ Feature: The evaluator editor
     But conditions that do not apply yet leave no row out
 
   @integration
+  Scenario: An online evaluation's conditions show under its query
+    Given an online evaluation with conditions under Only when
+    When the page opens
+    Then each condition reads in words under the query, such as Metadata channel is "web"
+    And they cannot be changed here, but Edit opens the online evaluation's own editor
+    And conditions that do not apply yet say "Not active yet"
+    And a stored condition that cannot be read says that nothing is judged
+    But no conditions show for an online evaluation without any, or for a query of the member's own
+
+  @unit @integration
+  Scenario: A list no run can read says that nothing is judged
+    Given an online evaluation whose stored list holds an unknown rule or an empty value
+    When the page opens
+    Then the conditions under its query say they cannot be read, so nothing is judged
+    And Test it lists no trace
+
+  @integration
   Scenario: Saving a changed query changes the online evaluation
     Given Test it reads an online evaluation's query
     When the member changes the query
     Then the query says saving also changes the online evaluation
     When the member saves
-    Then the online evaluation is saved with the new query and its other settings as they were
+    Then only the query is sent, so the online evaluation's other settings stay as they are
     And no evaluator version is written, as the judge did not change
+
+  @integration
+  Scenario: Edit with Langy changes the query an online evaluation shares
+    Given Test it reads an online evaluation's query
+    When the member asks Langy for a change and Langy answers a query the check accepts
+    Then Test it reads that query, with Keep and Undo under it
+    And the query says saving also changes the online evaluation
+    When the member presses Undo
+    Then the query is the online evaluation's again and nothing is left to save
+
+  @integration
+  Scenario: Saving keeps the query Langy changed
+    Given Langy changed the query under Test it
+    When the member saves without pressing Keep
+    Then the online evaluation gets Langy's query
+    And nothing is lit and Edit with Langy shows again
+
+  @integration
+  Scenario: A save under way does not end a change Langy makes after it
+    Given the member saves a changed query
+    When Langy changes the query before the save is done
+    Then Keep and Undo stay once it is done
+
+  @integration
+  Scenario: Langy's change outlives an open row and another source
+    Given Langy changed the query under Test it
+    When the member opens a row and goes back, or picks another source and comes back
+    Then Keep and Undo still show and Undo brings the query back
+    And a request Langy is still reading is applied once it answers
+
+  @integration
+  Scenario: A changed query is saved on the online evaluation as it was opened
+    Given Test it reads an online evaluation's query
+    When the member changes the query and saves, then changes it again and saves
+    Then the first save names the time the evaluation was last changed when it was opened
+    And the second names the time of the first
+
+  @integration
+  Scenario: A query changed elsewhere since it was opened is not saved over
+    Given another member saved the online evaluation after the page opened on it
+    When the member saves a changed query and a changed prompt
+    Then the save is refused because the online evaluation changed
+    And no evaluator version is written and the member's changes stay on the page
 
   @integration
   Scenario: A query of the member's own is never saved
@@ -317,6 +377,12 @@ Feature: The evaluator editor
     Given the version is written and moving the label fails
     When the member saves again
     Then the label is moved and no second version is written
+
+  @integration
+  Scenario: A query saved before the evaluator failed is not written again
+    Given the query is saved and writing the version fails
+    When the member saves again
+    Then only the version is written
 
   @integration
   Scenario: Leaving with a label left to move asks first

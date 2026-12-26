@@ -158,6 +158,19 @@ Feature: Monitor service boundary
     And every stored backend answers the same refusal
 
   @unit
+  Scenario: A change made on a monitor as it stands keeps what it does not name
+    Given a member changed only the query of an online evaluation they had opened
+    When the change is sent with the time the evaluation was last changed when they opened it
+    Then the query is written and the name, sampling and judge settings stay as they were
+
+  @unit
+  Scenario: A change made on a monitor another member changed since is refused
+    Given another member saved the online evaluation after it was opened
+    When the change is sent with the time the evaluation was last changed when it was opened
+    Then it is refused as monitor_changed and the other member's save stays as it is
+    And a save that lands between the read and the write of the change refuses it too
+
+  @unit
   Scenario: A monitor's platform link is built on the process's public base URL
     Given a process whose deployment named a public base URL
     When the monitor app builds a monitor's platform link

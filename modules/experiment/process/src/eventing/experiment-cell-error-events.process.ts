@@ -4,7 +4,7 @@
  * services, which is why they live here rather than private to either.
  */
 
-import { AVAILABLE_EVALUATORS, type EvaluatorTypes } from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
 import {
   type EvaluationV3Event,
   type CellEvaluatorConfig,
@@ -18,7 +18,7 @@ const NO_INPUTS_RESOLVED = "NoInputsResolved";
 
 /** What the row calls the evaluator that could not run. */
 const evaluatorDisplayName = (evaluator: CellEvaluatorConfig): string =>
-  AVAILABLE_EVALUATORS[evaluator.evaluatorType as EvaluatorTypes]?.name ?? evaluator.evaluatorType;
+  findEvaluatorDefinitions(evaluator.evaluatorType)[0]?.name ?? evaluator.evaluatorType;
 
 /** The error cell an evaluator that could not run reports for itself. */
 export const evaluatorErrorResult = ({

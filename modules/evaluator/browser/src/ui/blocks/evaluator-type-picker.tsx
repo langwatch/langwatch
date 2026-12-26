@@ -30,7 +30,6 @@ const evaluatorCategoryMap: Record<EvaluatorTypes, EvaluatorPickerCategory> = {
   "ragas/response_context_precision": "rag",
   "ragas/context_f1": "rag",
   "langevals/sentiment": "quality",
-  "lingua/language_detection": "quality",
   "ragas/summarization_score": "quality",
   "langevals/valid_format": "quality",
   "langevals/query_resolution": "quality",

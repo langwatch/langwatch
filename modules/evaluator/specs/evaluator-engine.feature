@@ -24,7 +24,7 @@ Feature: The engine an evaluator judges with
   Scenario: A built-in check that follows fixed rules reads as code, not a model
     Given a specialised engine naming "langevals/exact_match", "langevals/valid_format", "langevals/competitor_blocklist", "langevals/basic", "ragas/bleu_score", "ragas/rouge_score" or one of the "ragas/context_*" string checks
     Then it reads as running code
-    And a specialised engine naming "presidio/pii_detection" or "lingua/language_detection" still reads as a model
+    And a specialised engine naming "presidio/pii_detection" still reads as a model
     And inline and workflow code read as code, and every judge, agent or query engine does not
 
   @unit

@@ -51,6 +51,7 @@ async function executionOver({
   const langevalsCalls: Parameters<LangevalsEvaluatorService["evaluate"]>[0][] = [];
   const augmented: EvaluatorResultAugmentationInput[] = [];
   const deps: EvaluationExecutionDeps = {
+    isSaas: true,
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: unused("authz.authorizeInternal") },
     traces: {
@@ -76,7 +77,10 @@ async function executionOver({
       judge: unused("judges.judge"),
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -84,7 +88,6 @@ async function executionOver({
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
     privacy,
     media: judgeFiles(),
   };

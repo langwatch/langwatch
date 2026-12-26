@@ -14,6 +14,7 @@ import {
   type EvaluatorJudgeResultType,
   evaluatorJudgeResultTypeSchema,
   evaluatorsSchema,
+  isRetiredEvaluatorType,
 } from "@langwatch/evaluator-contract";
 import { INSTANT_EVAL_CLASSIFIER_LIMITS } from "@langwatch/instant-eval-judge-contract";
 import type { Named } from "@langwatch/module";
@@ -74,10 +75,10 @@ export const evaluationRunMappingsSchema: EvaluationRunMappingsSchema =
   evaluationRunMappingsSchemaDefinition;
 export type EvaluationRunMappings = z.infer<typeof evaluationRunMappingsSchema>;
 
-/** Which evaluator a re-score names: a built-in id, or a project's own. */
+/** Which evaluator a re-score names: a built-in id, a retired one or a project's own. */
 const evaluationRunEvaluatorTypeSchemaDefinition = z.union([
   evaluatorsSchema.keyof(),
-  z.string().refine((value) => value.startsWith("custom/")),
+  z.string().refine((value) => value.startsWith("custom/") || isRetiredEvaluatorType(value)),
 ]);
 export interface EvaluationRunEvaluatorTypeSchema extends Named<
   typeof evaluationRunEvaluatorTypeSchemaDefinition

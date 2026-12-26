@@ -50,13 +50,14 @@ export const TEST_CLICKHOUSE_IMAGE = "clickhouse/clickhouse-server:26.8.36.3";
 export const TEST_CLICKHOUSE_MAX_CONCURRENT_QUERIES = 100;
 
 /**
- * Test container tuning: memory cap, caches off, pools for container. Same
- * as haven applies (tools/thuishaven/domain/clickhouse.go).
+ * Test container tuning: memory cap, caches off, pools for container, as haven applies
+ * (tools/thuishaven/domain/clickhouse.go). Every migrated suite of a package shares one server,
+ * and at 1 GiB the organization copies ran out of memory in CI.
  */
 export const TEST_CLICKHOUSE_TUNING = {
   target: "/etc/clickhouse-server/config.d/zz-langwatch-test-tuning.xml",
   content: `<clickhouse>
-    <max_server_memory_usage>1073741824</max_server_memory_usage>
+    <max_server_memory_usage>2147483648</max_server_memory_usage>
     <mark_cache_size>67108864</mark_cache_size>
     <uncompressed_cache_size>0</uncompressed_cache_size>
     <mmap_cache_size>0</mmap_cache_size>
@@ -137,7 +138,7 @@ export function testClickHouseProfilePins(): {
  * the hash — so bumping this value is what forces new containers when tuning changes.
  */
 export const TEST_CLICKHOUSE_TUNING_LABEL = {
-  "langwatch.test.clickhouse-tuning": "v3",
+  "langwatch.test.clickhouse-tuning": "v4",
 };
 
 export interface TestClickHouseEndpoint {
