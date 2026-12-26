@@ -8,6 +8,8 @@ import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const stopAnswer: { resolve: () => void } = { resolve: () => undefined };
+/** Every stop the panel sent, as the server received it. */
+const stopsSent: { projectId: string; conversationId: string; turnId: string }[] = [];
 const invalidateMessages = vi.fn();
 
 vi.mock("../../../../behavior/langy-api.ts", () => ({
@@ -16,10 +18,12 @@ vi.mock("../../../../behavior/langy-api.ts", () => ({
     langy: {
       stopTurn: {
         useMutation: () => ({
-          mutateAsync: () =>
-            new Promise<{ stopped: boolean }>((resolve) => {
+          mutateAsync: (input: { projectId: string; conversationId: string; turnId: string }) => {
+            stopsSent.push(input);
+            return new Promise<{ stopped: boolean }>((resolve) => {
               stopAnswer.resolve = () => resolve({ stopped: true });
-            }),
+            });
+          },
         }),
       },
     },
@@ -28,6 +32,9 @@ vi.mock("../../../../behavior/langy-api.ts", () => ({
 
 const { useLangyStore } = await import("../../../../behavior/langy.store.ts");
 const { useLangyPanelStop } = await import("../panel/use-langy-panel-stop.ts");
+
+/** The open conversation's record has not been read, so it names no turn. */
+const NOTHING_READ = { readConversationId: null, isTurnInFlight: false, inFlightTurnId: null };
 
 function startStoppedTurn() {
   const store = useLangyStore.getState();
@@ -49,6 +56,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
   beforeEach(() => {
     useLangyStore.getState().resetForScope({});
     invalidateMessages.mockClear();
+    stopsSent.length = 0;
   });
   afterEach(() => useLangyStore.getState().resetForScope({}));
 
@@ -57,7 +65,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
     it("settles it to idle and clears its live lines", async () => {
       startStoppedTurn();
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({ projectId: "proj-1", fold: NOTHING_READ, stop: async () => {} }),
       );
 
       await pressStopAndAnswer(result.current, () => undefined);
@@ -72,7 +80,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
     it("leaves that turn's composer state and live lines untouched", async () => {
       startStoppedTurn();
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({ projectId: "proj-1", fold: NOTHING_READ, stop: async () => {} }),
       );
 
       await pressStopAndAnswer(result.current, () => {
@@ -95,7 +103,7 @@ describe("useLangyPanelStop settling a stopped turn", () => {
     it("does not settle the fresh send to idle", async () => {
       startStoppedTurn();
       const { result } = renderHook(() =>
-        useLangyPanelStop({ projectId: "proj-1", foldInFlightTurnId: null, stop: async () => {} }),
+        useLangyPanelStop({ projectId: "proj-1", fold: NOTHING_READ, stop: async () => {} }),
       );
 
       await pressStopAndAnswer(result.current, () => {
@@ -108,6 +116,31 @@ describe("useLangyPanelStop settling a stopped turn", () => {
       const after = useLangyStore.getState();
       expect(after.turnPhase).not.toBe("idle");
       expect(after.turnStatus).toBe("Sending");
+    });
+  });
+
+  describe("given a left first send's Stop failed in one project and the panel now names another", () => {
+    it("sends that Stop again to the project it was first sent from", async () => {
+      startStoppedTurn();
+      useLangyStore.setState({
+        leftTurnToStop: {
+          conversationId: "conv-team",
+          turnId: "turn-team",
+          projectId: "proj-1",
+          failed: true,
+        },
+      });
+      const { result } = renderHook(() =>
+        useLangyPanelStop({ projectId: "proj-2", fold: NOTHING_READ, stop: async () => {} }),
+      );
+
+      act(() => result.current());
+
+      expect(stopsSent).toContainEqual({
+        projectId: "proj-1",
+        conversationId: "conv-team",
+        turnId: "turn-team",
+      });
     });
   });
 });

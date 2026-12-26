@@ -199,6 +199,12 @@ export class LangyTurnStartService {
     }
 
     if (admission.kind === "replay") {
+      // A retry of a send into an existing conversation replays only that conversation's turn.
+      const elsewhere = admission.conversationId !== speculativeConversation.id;
+      if (!speculativeConversation.isNew && elsewhere) {
+        this.deps.metrics.count({ outcome: "mismatch" });
+        throw new LangyIdempotencyMismatchError();
+      }
       this.deps.metrics.count({ outcome: "replay" });
 
       return { conversationId: admission.conversationId, turnId: admission.turnId };

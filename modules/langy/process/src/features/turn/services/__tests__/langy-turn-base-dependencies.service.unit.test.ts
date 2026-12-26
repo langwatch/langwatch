@@ -563,6 +563,28 @@ describe("LangyTurnBaseDependenciesService continuing a team conversation", () =
     });
   });
 
+  describe("when a send asks for a private conversation but names the sender's own team chat", () => {
+    /** @scenario "A send meant as private is refused when it names a team conversation" */
+    it("refuses it, and nothing the person meant as private lands in the team chat", async () => {
+      const fixture = teamTurnFixture();
+
+      const refusal = await LangyTurnService.create(fixture.deps)
+        .startConversationTurn({
+          ...input,
+          requestedConversationId: "conversation-1",
+          visibility: "private",
+        })
+        .then(() => null)
+        .catch((error: unknown) => error);
+
+      expect(refusal).toMatchObject({ code: "langy_conversation_visibility_mismatch" });
+      expect(fixture.claim).not.toHaveBeenCalled();
+      expect(fixture.acceptTurn).not.toHaveBeenCalled();
+      expect(fixture.mintTeamTurnKey).not.toHaveBeenCalled();
+      expect(fixture.dispatch).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when the team conversation can no longer be read once the turn has it", () => {
     /** @scenario "A team turn whose conversation can no longer be read is refused" */
     it("refuses as not found, and nothing lands in it, not even as a private turn", async () => {

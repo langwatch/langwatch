@@ -11,6 +11,9 @@ const tips: Record<string, readonly string[]> = {
   langy_conversation_id_unadoptable: [
     "Retry with a different conversation id, or omit `conversationId` to let the server generate one",
   ],
+  langy_conversation_visibility_mismatch: [
+    "Private words never go into a team conversation; start a new private conversation and send them there",
+  ],
   langy_agent_not_configured: [
     "Self-hosted: enable the Langy agent in your deployment, then reload",
     "Local development: run `haven up +langy` and reload the api",
