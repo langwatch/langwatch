@@ -5,10 +5,13 @@
  * @see modules/evaluation/specs/online-evaluation-test-api.feature
  */
 import type { AnalyticsApi, LangWatchQLPassInput } from "@langwatch/analytics-contract";
+import { ConfirmationRequiredError } from "@langwatch/api";
 import {
   bindMiddlewareContext,
   canonicalErrorResponse,
   createRestRuntime,
+  recordProjectCredential,
+  type RestConfirmationGate,
 } from "@langwatch/api/rest";
 import { PermissionDeniedError, sealAuthorization } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -107,6 +110,7 @@ const evaluatorRow = ({ version = 3, ...overrides }: Record<string, unknown> = {
 const MONITORS = [
   buildMonitor({
     id: "angry",
+    name: "Angry customers",
     projectId: PROJECT,
     evaluatorId: "evaluator_1",
     checkType: JUDGE.evaluatorType,
@@ -210,6 +214,7 @@ async function mount({
   costPerCallUsd = null,
   budget = { decision: "allow" },
   stored = [],
+  key,
 }: {
   traces?: Record<string, string>;
   judge?: Judge;
@@ -220,6 +225,8 @@ async function mount({
   costPerCallUsd?: number | null;
   budget?: OnlineEvaluationBudgetCheck;
   stored?: EvaluationRunData[];
+  /** The key every request carries, and where its clicks are kept. */
+  key?: { isLangy: boolean; clicks: RestConfirmationGate };
 } = {}) {
   const statements: string[] = [];
   const judged: DraftRun[] = [];
@@ -301,6 +308,7 @@ async function mount({
   });
   const app = createApiFixture<EvaluationApi>({
     previewOnlineEvaluationForKey: (request) => tests.preview(request),
+    previewKeyTestSpending: (request) => tests.startOf(request),
     testOnlineEvaluationForKey: (request) => tests.test(request),
     backtestOnlineEvaluationForKey: (request) => tests.backtest(request),
     backtestOnlineEvaluationOnDatasetForKey: (request) => tests.backtestOnDataset(request),
@@ -308,8 +316,21 @@ async function mount({
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
     audit: { record: () => {} },
+    ...(key ? { confirmations: key.clicks } : {}),
     identity: {
-      authenticate: ({ permissions }) => {
+      authenticate: ({ permissions, request }) => {
+        if (key) {
+          recordProjectCredential(request, {
+            type: "apiKey",
+            apiKeyId: KEY,
+            userId: "user_1",
+            organizationId: "organization_1",
+            ingestSourceType: null,
+            ingestionTemplateId: null,
+            ...(key.isLangy ? { isLangySessionKey: true } : {}),
+            project: { id: PROJECT, slug: "project-one", teamId: "team_1" } as never,
+          });
+        }
         const permission = permissions.find((candidate) => candidate === denied);
         if (permission) {
           const scope = { type: "project" as const, id: PROJECT };
@@ -341,6 +362,16 @@ async function mount({
   };
   return { send, statements, judged, costs, versionsRead, stores };
 }
+
+const SPENT_BUDGET: OnlineEvaluationBudgetCheck = {
+  decision: "stop",
+  stop: {
+    budget: { kind: "budget", id: "budget_1", name: "Monthly AI", scope: "ORGANIZATION" },
+    limitUsd: 10,
+    spentUsd: 10,
+    resumesAt: null,
+  },
+};
 
 const DATASET_BODY = {
   datasetId: "dataset_1",
@@ -542,15 +573,7 @@ describe("POST /api/v1/monitors/test", () => {
   /** @scenario "A spent budget that blocks refuses the test" */
   it("refuses while a budget that blocks is spent, and names it", async () => {
     const { send, statements, judged } = await mount({
-      budget: {
-        decision: "stop",
-        stop: {
-          budget: { kind: "budget", id: "budget_1", name: "Monthly AI", scope: "ORGANIZATION" },
-          limitUsd: 10,
-          spentUsd: 10,
-          resumesAt: null,
-        },
-      },
+      budget: SPENT_BUDGET,
     });
 
     const { status, body } = await send("/test", { monitorId: "angry", limitUsd: 1 });
@@ -738,5 +761,131 @@ describe("what a key may do", () => {
 
     expect(answer.status).toBe(422);
     expect(JSON.stringify(answer.body)).toContain(reason);
+  });
+});
+
+/** The cards asked for, and a click on Yes for every card asked so far. */
+function clickableCards() {
+  const cards: Record<string, unknown>[] = [];
+  const asked: string[] = [];
+  const unspent = new Set<string>();
+  const clicks: RestConfirmationGate = {
+    confirm: async ({ resource, action, targets }) => {
+      const [target] = targets;
+      if (!target) throw new Error("The request names nothing to confirm");
+      if (unspent.delete(target.id)) return;
+      cards.push({ resource, action, name: await target.name(), ...target.starts });
+      asked.push(target.id);
+      throw new ConfirmationRequiredError({ message: "Click first.", resource, action });
+    },
+  };
+  return { cards, clicks, clickYes: () => asked.forEach((id) => unspent.add(id)) };
+}
+
+describe("given a key Langy works with", () => {
+  /** @scenario "Langy's test waits for a click that names the limit" */
+  it("judges only after a Yes, and once for each Yes", async () => {
+    const { cards, clicks, clickYes } = clickableCards();
+    const { send, judged } = await mount({ key: { isLangy: true, clicks } });
+    const body = { monitorId: "angry", limit: 10, limitUsd: 0.5 };
+
+    const refused = await send("/test", body);
+
+    expect(refused).toMatchObject({ status: 409, body: { code: "langy_confirmation_required" } });
+    expect(judged).toEqual([]);
+    expect(cards).toEqual([
+      {
+        resource: "online evaluation",
+        action: "test",
+        name: "Angry customers",
+        cost: "It judges at most 10 traces and stops at USD 0.5.",
+      },
+    ]);
+
+    clickYes();
+    expect((await send("/test", body)).status).toBe(200);
+    expect(judged).toHaveLength(2);
+    expect((await send("/test", body)).status).toBe(409);
+    expect(judged).toHaveLength(2);
+  });
+
+  /** @scenario "Langy's backtests wait for a click too" */
+  it.each([
+    [
+      "/backtest",
+      { monitorId: "angry", limitUsd: 1 },
+      { resource: "online evaluation", name: "Angry customers", most: "20 traces" },
+    ],
+    [
+      "/backtest/dataset",
+      { ...DATASET_BODY, evaluator: JUDGE, limit: 1 },
+      { resource: "evaluator", name: JUDGE.evaluatorType, most: "1 dataset row" },
+    ],
+  ])("asks before %s", async (path, body, { most, ...named }) => {
+    const { cards, clicks } = clickableCards();
+    const { send, judged } = await mount({ key: { isLangy: true, clicks } });
+
+    expect((await send(path, body)).status).toBe(409);
+    expect(judged).toEqual([]);
+    expect(cards).toEqual([
+      { ...named, action: "backtest", cost: `It judges at most ${most} and stops at USD 1.` },
+    ]);
+  });
+
+  /** @scenario "The card says when the limit cannot stop a run" */
+  it("says a workflow's cost cannot be read", async () => {
+    const { cards, clicks } = clickableCards();
+    const { send } = await mount({ key: { isLangy: true, clicks } });
+
+    await send("/test", { monitorId: "workflow", limitUsd: 1 });
+
+    expect(cards).toEqual([
+      expect.objectContaining({
+        cost: "It judges at most 5 traces. LangWatch cannot read its cost, so the limit of USD 1 cannot stop it.",
+      }),
+    ]);
+  });
+
+  /** @scenario "A paid run that would be refused shows no card" */
+  it.each([
+    ["without a limit", { monitorId: "angry" }, 422],
+    ["of an unknown evaluation", { monitorId: "elsewhere", limitUsd: 1 }, 404],
+    ["with a spent budget", { monitorId: "angry", limitUsd: 1 }, 402],
+  ])("refuses a test %s with no card", async (_which, body, status) => {
+    const { cards, clicks } = clickableCards();
+    const { send } = await mount({
+      key: { isLangy: true, clicks },
+      ...(status === 402 ? { budget: SPENT_BUDGET } : {}),
+    });
+
+    expect((await send("/test", body)).status).toBe(status);
+    expect(cards).toEqual([]);
+  });
+
+  /** @scenario "What costs nothing asks for no click" */
+  it("previews, and tests a check that calls no model, without a card", async () => {
+    const { cards, clicks } = clickableCards();
+    const { send } = await mount({
+      key: { isLangy: true, clicks },
+      judge: async () => ({ status: "processed", passed: true }),
+    });
+
+    const previewed = await send("/preview", { monitorId: "angry" });
+    const tested = await send("/test", {
+      query: SAVED_QUERY,
+      evaluator: { evaluatorType: "langevals/exact_match" },
+    });
+
+    expect([previewed.status, tested.status]).toEqual([200, 200]);
+    expect(cards).toEqual([]);
+  });
+
+  /** @scenario "Another key tests without a click" */
+  it("lets a person's own key test without a card", async () => {
+    const { cards, clicks } = clickableCards();
+    const { send } = await mount({ key: { isLangy: false, clicks } });
+
+    expect((await send("/test", { monitorId: "angry", limitUsd: 1 })).status).toBe(200);
+    expect(cards).toEqual([]);
   });
 });

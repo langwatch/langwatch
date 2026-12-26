@@ -8,6 +8,7 @@ import {
   defineRestRouter,
   documentedResponses,
   MANAGEMENT_API_VERSION,
+  type RestSpendingConfirmation,
 } from "@langwatch/api/rest";
 import {
   EvaluationApi,
@@ -19,8 +20,10 @@ import {
   onlineEvaluationRestPreviewSchema,
   onlineEvaluationRestTestInputSchema,
   onlineEvaluationRestTestResultSchema,
+  type OnlineEvaluationTestSpendingRequest,
 } from "@langwatch/evaluation-contract";
 
+import { testCostSentence } from "../rules/online-evaluation-test-spending.rules.ts";
 import { onlineEvaluationReaderCredential } from "./online-evaluation-estimate.rest.ts";
 
 const refusals = documentedResponses({
@@ -31,6 +34,28 @@ const refusals = documentedResponses({
 
 const SPENDING =
   "Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's, are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.";
+
+/**
+ * Asks the person before Langy's key starts a run that can cost money, with what it judges and
+ * its limit. A run that costs nothing, or that would be refused, asks nothing.
+ */
+function runSpends({
+  action,
+  body,
+}: {
+  action: "test" | "backtest";
+  body: Readonly<{ parse(input: unknown): OnlineEvaluationTestSpendingRequest["input"] }>;
+}): RestSpendingConfirmation<EvaluationApi> {
+  return {
+    resource: "online evaluation",
+    action,
+    starts: async ({ app, projectId, input }) => {
+      const start = await app.previewKeyTestSpending({ projectId, input: body.parse(input) });
+      if (!start.isPaid) return null;
+      return { resource: start.subject, name: start.name, cost: testCostSentence(start) };
+    },
+  };
+}
 
 export const onlineEvaluationTestRest = defineRestRouter(EvaluationApi)
   .withNamespace("monitors")
@@ -75,6 +100,7 @@ export const onlineEvaluationTestRest = defineRestRouter(EvaluationApi)
   .withInput(onlineEvaluationRestTestInputSchema)
   .withPermission(["evaluations:manage", "traces:view", "cost:view"])
   .spends()
+  .confirmsSpending(runSpends({ action: "test", body: onlineEvaluationRestTestInputSchema }))
   .runsCode()
   .withMiddlewareContext(onlineEvaluationReaderCredential)
   .withOutput(onlineEvaluationRestTestResultSchema)
@@ -98,6 +124,9 @@ export const onlineEvaluationTestRest = defineRestRouter(EvaluationApi)
   .withInput(onlineEvaluationRestBacktestInputSchema)
   .withPermission(["evaluations:manage", "traces:view", "cost:view"])
   .spends()
+  .confirmsSpending(
+    runSpends({ action: "backtest", body: onlineEvaluationRestBacktestInputSchema }),
+  )
   .runsCode()
   .withMiddlewareContext(onlineEvaluationReaderCredential)
   .withOutput(onlineEvaluationRestBacktestResultSchema)
@@ -121,6 +150,9 @@ export const onlineEvaluationTestRest = defineRestRouter(EvaluationApi)
   .withInput(onlineEvaluationRestDatasetBacktestInputSchema)
   .withPermission(["evaluations:manage", "datasets:view", "cost:view"])
   .spends()
+  .confirmsSpending(
+    runSpends({ action: "backtest", body: onlineEvaluationRestDatasetBacktestInputSchema }),
+  )
   .runsCode()
   .withMiddlewareContext(onlineEvaluationReaderCredential)
   .withOutput(onlineEvaluationRestDatasetBacktestResultSchema)

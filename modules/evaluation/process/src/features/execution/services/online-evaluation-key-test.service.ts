@@ -10,11 +10,13 @@ import {
   type OnlineEvaluationRestTestInput,
   type OnlineEvaluationRestTestResult,
   type OnlineEvaluationTestInput,
+  type OnlineEvaluationTestSpendingRequest,
+  type OnlineEvaluationTestStart,
   OnlineEvaluationTestUnavailableError,
 } from "@langwatch/evaluation-contract";
 import { canReadEvaluationContent } from "@langwatch/trace-contract";
 
-import type { ConfiguredJudge } from "../../../services/evaluation-configured-judge.service.ts";
+import { testCostIsReadable } from "../../../rules/online-evaluation-test-spending.rules.ts";
 import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type {
@@ -28,6 +30,7 @@ import type {
   OnlineEvaluationTestSpendingService,
 } from "./online-evaluation-test-spending.service.ts";
 import type {
+  OnlineEvaluationTestJudge,
   OnlineEvaluationTestScope,
   OnlineEvaluationTestSubject,
   OnlineEvaluationTestSubjectService,
@@ -182,6 +185,48 @@ export class OnlineEvaluationKeyTestService {
     return { ...result, ...(await this.spendingOf({ projectId, by, allowance })) };
   }
 
+  /** What a paid run would start, refused as the run would be. */
+  async startOf({
+    projectId,
+    input: { limitUsd, ...input },
+  }: OnlineEvaluationTestSpendingRequest): Promise<OnlineEvaluationTestStart> {
+    const isDataset = "datasetId" in input;
+    const { saved, judge } = await this.read({
+      projectId,
+      subject: input,
+      given: isDataset ? UNREAD_SCOPE : undefined,
+    });
+    const monitorId = saved?.id;
+    const limit = await this.deps.spending.limitOf({ projectId, monitorId, judge, limitUsd });
+    if (!limit.isPaid) return limit;
+    return {
+      ...limit,
+      ...(saved === undefined
+        ? { subject: "evaluator", name: judge.name }
+        : { subject: "online evaluation", name: saved.name }),
+      most: counted({ count: input.limit, noun: isDataset ? "dataset row" : "trace" }),
+      isCostReadable: testCostIsReadable(judge.resolved.evaluatorType),
+    };
+  }
+
+  /** What the request names, read in the order its refusals are answered. */
+  private async read({
+    projectId,
+    subject,
+    given,
+  }: {
+    projectId: string;
+    subject: OnlineEvaluationTestSubject;
+    given: OnlineEvaluationTestScope | undefined;
+  }) {
+    const { subjects } = this.deps;
+    await this.assertOn(projectId);
+    const [saved] = await subjects.findSaved({ projectId, subject });
+    const scope = given ?? subjects.scopeOf({ subject, saved });
+    const judge = await subjects.judgeOf({ projectId, subject, saved });
+    return { saved, scope, judge };
+  }
+
   /** Everything that can refuse a paid run, asked before any trace or row is read. */
   private async open({
     projectId,
@@ -199,11 +244,8 @@ export class OnlineEvaluationKeyTestService {
     /** A dataset's run reads no query, so none is needed or priced. */
     scope?: OnlineEvaluationTestScope;
   }): Promise<PaidRun> {
-    const { subjects, spending, runner } = this.deps;
-    await this.assertOn(projectId);
-    const [saved] = await subjects.findSaved({ projectId, subject });
-    const scope = given ?? subjects.scopeOf({ subject, saved });
-    const judge = await subjects.judgeOf({ projectId, subject, saved });
+    const { spending, runner } = this.deps;
+    const { saved, scope, judge } = await this.read({ projectId, subject, given });
     const allowance = await spending.allow({
       projectId,
       monitorId: saved?.id,
@@ -249,13 +291,17 @@ function namesJudge({ monitorId, evaluatorId, evaluator }: OnlineEvaluationTestS
   return monitorId !== undefined || evaluatorId !== undefined || evaluator !== undefined;
 }
 
+function counted({ count, noun }: { count: number; noun: string }): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
 /** The scope and the judge as the draft the page's services run. */
 function draftOf({
   scope,
   judge,
 }: {
   scope: OnlineEvaluationTestScope;
-  judge: ConfiguredJudge & Readonly<{ workflowId: string | null }>;
+  judge: OnlineEvaluationTestJudge;
 }): Draft {
   const { evaluatorType, evaluatorVersion } = judge.resolved;
   return {

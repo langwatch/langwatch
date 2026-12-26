@@ -6,7 +6,7 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { spaceTtlMerges } from "../managed-server.ttl-merges.ts";
+import { setManagedTableSettings } from "../managed-server.table-settings.ts";
 import { reconcileTTL } from "../ttl.reconciler.ts";
 
 describe("given a server with a table that has a TTL and one that has none", () => {
@@ -63,7 +63,15 @@ describe("given a server with a table that has a TTL and one that has none", () 
 
       expect(await settingsOf("expiring")).toContain("merge_with_ttl_timeout = 86400");
       expect(await settingsOf("kept")).not.toContain("merge_with_ttl_timeout");
-      expect(await spaceTtlMerges({ client, database })).toEqual([]);
+      expect(await setManagedTableSettings({ client, database })).toEqual([]);
+    });
+
+    /** @scenario "A managed server remembers a thousand deletes and updates of each table" */
+    it("keeps a thousand ended deletes and updates on every table", async () => {
+      await reconcileTTL({ connectionUrl: url, managed: true });
+
+      expect(await settingsOf("expiring")).toContain("finished_mutations_to_keep = 1000");
+      expect(await settingsOf("kept")).toContain("finished_mutations_to_keep = 1000");
     });
   });
 
@@ -73,6 +81,7 @@ describe("given a server with a table that has a TTL and one that has none", () 
       await reconcileTTL({ connectionUrl: url });
 
       expect(await settingsOf("expiring")).not.toContain("merge_with_ttl_timeout");
+      expect(await settingsOf("expiring")).not.toContain("finished_mutations_to_keep");
     });
   });
 });

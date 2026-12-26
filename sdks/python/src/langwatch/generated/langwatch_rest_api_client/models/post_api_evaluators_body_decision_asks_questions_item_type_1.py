@@ -22,7 +22,8 @@ class PostApiEvaluatorsBodyDecisionAsksQuestionsItemType1:
         id (str):
         kind (Literal['score']):
         instructions (str):
-        range_ (PostApiEvaluatorsBodyDecisionAsksQuestionsItemType1Range):
+        range_ (PostApiEvaluatorsBodyDecisionAsksQuestionsItemType1Range): The lowest and highest score: 2 to 10 whole
+            levels, such as 1 to 5.
     """
 
     id: str

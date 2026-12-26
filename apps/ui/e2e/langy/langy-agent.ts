@@ -197,12 +197,30 @@ function parseHandledStreamError(entry: {
   };
 }
 
+/**
+ * The commands whose answers a card leaves out: a shell line that chains `langwatch` calls draws
+ * one card, for one of them, while the agent read every answer.
+ */
+function commandsNotShown({ output, input }: { output: string; input: unknown }): string[] {
+  const command = (input as { command?: unknown } | undefined)?.command;
+  if (typeof command !== "string" || !output.startsWith('{"kind":')) return [];
+  const calls = command.match(/(?<=^|[;&|\n]\s*)langwatch [^;&|\n]+/g) ?? [];
+  return calls.length > 1 ? calls.map((call) => call.trim()) : [];
+}
+
 /** A cut tool output, noted for the judge (README.md "langy-agent.ts"). */
-function boundOutputForJudge(output: string): string {
+export function boundOutputForJudge({ output, input }: { output: string; input: unknown }): string {
   const capped = output.slice(0, 8192);
-  const cut = output.length > capped.length || capped.includes("more items truncated");
-  if (!cut) return capped;
-  return `${capped}\n\n[Display note: this tool output was reduced for display. The agent read the full payload, so data beyond what is shown here existed. A reply citing an item or a count that is not visible here is citing the reduced part, not fabricating.]`;
+  const chained = commandsNotShown({ output: capped, input });
+  const cut = output.length > capped.length || /more (items|keys) truncated/.test(capped);
+  if (!cut && chained.length === 0) return capped;
+  const note =
+    "this tool output was reduced for display. The agent read the full payload, so data beyond what is shown here existed. A reply citing an item or a count that is not visible here is citing the reduced part, not fabricating.";
+  const missing =
+    chained.length > 0
+      ? ` This line chains ${chained.length} commands and only one answer is shown. The agent read the answer of each one that ran: ${chained.join(" ; ")}`
+      : "";
+  return `${capped}\n\n[Display note: ${note}${missing}]`;
 }
 
 /** One settled tool call observed on the turn stream, as the panel showed it. */
@@ -214,8 +232,11 @@ export interface SettledToolCall {
   isError: boolean;
 }
 
-/** How long the harness listens to one turn's stream. */
-const TURN_STREAM_TIMEOUT_MS = 420_000;
+/**
+ * How long the harness listens to one turn's stream: an optimisation turn on a strong model
+ * runs past 7 min.
+ */
+const TURN_STREAM_TIMEOUT_MS = 1_500_000;
 
 /** A turn's reply, and how the turn arrived at it. */
 interface TurnText {
@@ -234,6 +255,19 @@ interface TurnStreamState {
   streamError: string | null;
   streamErrorCode: string | null;
   sawTerminal: boolean;
+}
+
+/** The state one turn's stream is read into, before its first frame. */
+export function newTurnStreamState(): TurnStreamState {
+  return {
+    assistantText: "",
+    textAfterLastTool: "",
+    sawTool: false,
+    toolSeq: 0,
+    streamError: null,
+    streamErrorCode: null,
+    sawTerminal: false,
+  };
 }
 
 interface TurnStreamCallbacks {
@@ -266,6 +300,16 @@ function applySayToolEntry({
   if (toolEvent) onToolFrame?.(toolEvent);
 }
 
+/** Ends the passage in progress: it belongs in front of the call or page that comes next. */
+function closePassage({
+  state,
+  onNarration,
+}: { state: TurnStreamState } & Pick<TurnStreamCallbacks, "onNarration">): void {
+  if (state.textAfterLastTool.trim() !== "") onNarration?.(state.textAfterLastTool);
+  state.textAfterLastTool = "";
+  state.sawTool = true;
+}
+
 /** A settled-or-started tool call entry (README.md "langy-agent.ts"). */
 function applyToolEntry({
   entry,
@@ -278,10 +322,7 @@ function applyToolEntry({
   TurnStreamCallbacks,
   "onNarration" | "onSettledTool" | "onToolFrame"
 >): void {
-  // The passage running when this call started belongs in front of it.
-  if (state.textAfterLastTool.trim() !== "") onNarration?.(state.textAfterLastTool);
-  state.textAfterLastTool = "";
-  state.sawTool = true;
+  closePassage({ state, onNarration });
   const toolEvent = toolEventOf({ entry, turnId });
   if (toolEvent) onToolFrame?.(toolEvent);
   if (entry.phase !== "end") return;
@@ -336,6 +377,7 @@ function applyTurnStreamEntry({
     applyErrorEntry({ entry, state });
   }
   if (entry.type === "navigate" && typeof entry.href === "string") {
+    closePassage({ state, onNarration });
     onNavigate?.(entry.href);
   }
   if (entry.type === "ui" && typeof entry.actionId === "string" && typeof entry.kind === "string") {
@@ -347,7 +389,7 @@ function applyTurnStreamEntry({
 }
 
 /** One raw SSE frame's `data:` lines, folded into `state` (README.md "langy-agent.ts"). */
-function parseTurnStreamFrame({
+export function parseTurnStreamFrame({
   rawFrame,
   turnId,
   state,
@@ -418,15 +460,7 @@ async function streamTurnText({
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = "";
-  const state: TurnStreamState = {
-    assistantText: "",
-    textAfterLastTool: "",
-    sawTool: false,
-    toolSeq: 0,
-    streamError: null,
-    streamErrorCode: null,
-    sawTerminal: false,
-  };
+  const state = newTurnStreamState();
   const parseFrame = (rawFrame: string) =>
     parseTurnStreamFrame({
       rawFrame,
@@ -452,7 +486,11 @@ async function streamTurnText({
   }
   buf += decoder.decode();
   if (buf.trim()) parseFrame(buf);
+  return turnTextOf(state);
+}
 
+/** The reply a finished stream left, or why it left none. */
+export function turnTextOf(state: TurnStreamState): TurnText {
   if (state.streamError) {
     const errorText: string = state.streamError;
     const message = `Langy turn error: ${errorText}`;
@@ -494,7 +532,20 @@ function sayTextOf(input: unknown): string | null {
 }
 
 /** One thing a turn did, in the order it did it. */
-type TurnSegment = { kind: "text"; narration: string } | { kind: "tool"; call: SettledToolCall };
+export type TurnSegment =
+  | { kind: "text"; narration: string }
+  | { kind: "tool"; call: SettledToolCall };
+
+/** A navigate instruction as the call the judge reads (README.md "langy-agent.ts"). */
+export function navigationCall({ href, seq }: { href: string; seq: number }): SettledToolCall {
+  return {
+    id: `navigate-${seq}`,
+    name: "browser_navigated",
+    input: { href },
+    output: `The user's browser opened ${href}`,
+    isError: false,
+  };
+}
 
 /** The tool-result message for a batch, mirroring the server's own 8KB
  * canonical output bound (README.md "langy-agent.ts" for why it states
@@ -509,7 +560,7 @@ function pushToolResultMessage(messages: ModelMessage[], batch: SettledToolCall[
       toolName: call.name,
       output: {
         type: call.isError ? ("error-text" as const) : ("text" as const),
-        value: boundOutputForJudge(call.output),
+        value: boundOutputForJudge(call),
       },
     })),
   });
@@ -520,7 +571,7 @@ function pushToolResultMessage(messages: ModelMessage[], batch: SettledToolCall[
  * it ran, interleaved the way it happened. See README.md "langy-agent.ts"
  * for why passages ride WITH their calls rather than as replies of their own.
  */
-function turnMessages({
+export function turnMessages({
   segments,
   text,
   hasEndedOnText,
@@ -681,15 +732,17 @@ export function makeLangyAdapter(
       if (opened) await adapterWithState.onConversationCreated?.(conversationId);
 
       const segments: TurnSegment[] = [];
-      const settledTools: SettledToolCall[] = [];
       const { text, hasEndedOnText } = await streamTurnText({
         cookie,
         params: { projectId: CONFIG.PROJECT_ID, conversationId, turnId },
-        onNavigate: (href) => state.navigateHrefs.push(href),
+        onNavigate: (href) => {
+          state.navigateHrefs.push(href);
+          const call = navigationCall({ href, seq: state.navigateHrefs.length });
+          segments.push({ kind: "tool", call });
+        },
         onNarration: (narration) => segments.push({ kind: "text", narration }),
         onToolFrame: (event) => state.toolEvents.push(event),
         onSettledTool: (call) => {
-          settledTools.push(call);
           segments.push({ kind: "tool", call });
           const command = (call.input as { command?: unknown } | null)?.command;
           if (typeof command === "string" && command) {
@@ -704,7 +757,7 @@ export function makeLangyAdapter(
         onUiAction: (entry) => adapterWithState.onUiAction?.(entry),
       });
       queuedParts = null;
-      if (settledTools.length === 0) {
+      if (!segments.some((segment) => segment.kind === "tool")) {
         return { role: "assistant", content: text };
       }
       return turnMessages({ segments, text, hasEndedOnText });

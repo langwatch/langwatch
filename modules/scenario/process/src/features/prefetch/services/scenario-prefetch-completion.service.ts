@@ -136,9 +136,9 @@ export class ScenarioPrefetchCompletionService {
       runKey = await input.runKey;
     } catch (error) {
       // A starter who lacks what the target needs is refused before the run, not partway in.
-      if (error instanceof ApiKeyPermissionDeniedError)
-        return { success: false, error: error.message };
-      throw error;
+      if (!(error instanceof ApiKeyPermissionDeniedError)) throw error;
+      logger.warn({ projectId: input.context.projectId, error }, "Run key refused to its starter");
+      return { success: false, error: error.message };
     }
     if (runKey === undefined) throw new Error("A scenario run key was not minted");
 

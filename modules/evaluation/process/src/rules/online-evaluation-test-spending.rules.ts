@@ -3,6 +3,7 @@
  * the limit left out reads. Pure.
  * @see modules/evaluation/specs/online-evaluation-test-api.feature
  */
+import type { OnlineEvaluationPaidTest } from "@langwatch/evaluation-contract";
 import type { EvaluatorEngine, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import type { TopicWindowClusteringResult } from "@langwatch/topic-contract";
 
@@ -38,8 +39,24 @@ export function testCanCostMoney({
   evaluatorType: string;
   engine: EvaluatorEngine | null;
 }): boolean {
-  if (evaluatorType.startsWith("custom/") || evaluatorType.startsWith("code/")) return true;
+  if (!testCostIsReadable(evaluatorType)) return true;
   return !checkCallsNoModel(evaluatorType) && paysJudge(engine);
+}
+
+/** Whether LangWatch reads what a call cost; a workflow and custom code spend on their own. */
+export function testCostIsReadable(evaluatorType: string): boolean {
+  return !evaluatorType.startsWith("custom/") && !evaluatorType.startsWith("code/");
+}
+
+/** What the card a person says yes to tells of a run's cost: how much it judges, and its limit. */
+export function testCostSentence({
+  most,
+  limitUsd,
+  isCostReadable,
+}: Pick<OnlineEvaluationPaidTest, "most" | "limitUsd" | "isCostReadable">): string {
+  return isCostReadable
+    ? `It judges at most ${most} and stops at USD ${limitUsd}.`
+    : `It judges at most ${most}. LangWatch cannot read its cost, so the limit of USD ${limitUsd} cannot stop it.`;
 }
 
 /** What a judge call cost. A row skipped without a cost asked no judge. */

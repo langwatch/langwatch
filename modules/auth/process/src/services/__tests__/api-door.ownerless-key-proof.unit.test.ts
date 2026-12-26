@@ -59,6 +59,10 @@ const tokens = new Map<string, ResolvedApiKeyCredential>([
   ["sk-lw-legacy-deleted", { type: "legacyProjectKey", project: DELETED_PROJECT }],
   ["sk-lw-ownerless-deleted", { ...projectKey("key-deleted"), project: DELETED_PROJECT }],
   ["sk-lw-unattended-run", { ...projectKey("key-run"), isUnattendedRunKey: true }],
+  [
+    "sk-lw-langy-team",
+    { ...projectKey("key-team"), isUnattendedRunKey: true, isLangyTeamKey: true },
+  ],
 ]);
 
 const refuseEverything = () => Promise.reject(new Error("this read asks nothing of it"));
@@ -234,6 +238,21 @@ describe("a trace search with a key created on main", () => {
     it("answers 403 permission_denied rather than failing", async () => {
       const { response, internal, ran } = await search({
         authorization: "Bearer sk-lw-unattended-run",
+        "x-project-id": "project-1",
+      });
+
+      expect(response.status).toBe(403);
+      expect(await response.text()).toContain("permission_denied");
+      expect(internal).toEqual([]);
+      expect(ran).toEqual([]);
+    });
+  });
+
+  describe("given the key of a Langy team conversation", () => {
+    /** @scenario "The key of a Langy team conversation is refused a trace read cleanly" */
+    it("answers 403 and reads nothing", async () => {
+      const { response, internal, ran } = await search({
+        authorization: "Bearer sk-lw-langy-team",
         "x-project-id": "project-1",
       });
 
