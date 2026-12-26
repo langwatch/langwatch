@@ -1,7 +1,7 @@
 /** @see specs/upgrade/upgrade-stuck-states-gate.feature */
-import { createErrorHandler } from "@langwatch/api";
+import { createErrorHandler, setLedgerCurrent } from "@langwatch/api";
 import { Hono } from "hono";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { upgradeGateComponent, type UpgradeGateVerdict } from "../upgrade-gate.ts";
 
@@ -19,6 +19,9 @@ async function statusOfMissingTableRead(): Promise<number> {
 }
 
 describe("a read of a missing table while the api's gate asks", () => {
+  // Whether the ledger is current is one value for the whole worker, which other test files set.
+  beforeEach(() => setLedgerCurrent({ current: false }));
+
   /** @scenario "A missing table on a ledger that says current is not reported as upgrading" */
   it("answers 503 until the gate admits, 500 while admitted, and 503 again after stop", async () => {
     let verdict: UpgradeGateVerdict = {
