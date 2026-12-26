@@ -9,6 +9,7 @@ export const INGESTION_PULL_EVENT_TYPES = {
   DISABLED: "lw.obs.ingestion_pull.disabled",
   RUN_COMPLETED: "lw.obs.ingestion_pull.run_completed",
   RUN_FAILED: "lw.obs.ingestion_pull.run_failed",
+  RUN_SKIPPED: "lw.obs.ingestion_pull.run_skipped",
   AGENTS_LISTING_REQUESTED: "lw.obs.ingestion_pull.agents_listing_requested",
   AGENTS_LISTED: "lw.obs.ingestion_pull.agents_listed",
   AGENTS_LISTING_REFUSED: "lw.obs.ingestion_pull.agents_listing_refused",
@@ -22,6 +23,7 @@ export const INGESTION_PULL_EVENT_VERSIONS = {
   DISABLED: "2026-07-17",
   RUN_COMPLETED: "2026-07-17",
   RUN_FAILED: "2026-07-17",
+  RUN_SKIPPED: "2026-12-23",
   AGENTS_LISTING_REQUESTED: "2026-09-09",
   AGENTS_LISTED: "2026-09-09",
   AGENTS_LISTING_REFUSED: "2026-09-09",
@@ -167,6 +169,16 @@ export interface IngestionPullRunFailedEventDataSchema extends Named<
 > {}
 export const ingestionPullRunFailedEventDataSchema: IngestionPullRunFailedEventDataSchema =
   ingestionPullRunFailedEventDataSchemaDefinition;
+/** A run that asked the provider nothing (ADR-209); it is no part of the source's history. */
+const ingestionPullRunSkippedEventDataSchemaDefinition = sourceEnvelopeSchema.safeExtend({
+  runId: z.string().min(1),
+  scheduledFor: z.number(),
+});
+export interface IngestionPullRunSkippedEventDataSchema extends Named<
+  typeof ingestionPullRunSkippedEventDataSchemaDefinition
+> {}
+export const ingestionPullRunSkippedEventDataSchema: IngestionPullRunSkippedEventDataSchema =
+  ingestionPullRunSkippedEventDataSchemaDefinition;
 
 /** One ask: a redelivery of one press carries the id it was minted with. */
 const listingEnvelopeSchema = sourceEnvelopeSchema.safeExtend({ requestId: z.string().min(1) });
@@ -224,6 +236,11 @@ export const ingestionPullRunFailedEventSchema = event.safeExtend({
   version: z.literal(INGESTION_PULL_EVENT_VERSIONS.RUN_FAILED),
   data: ingestionPullRunFailedEventDataSchema,
 });
+export const ingestionPullRunSkippedEventSchema = event.safeExtend({
+  type: z.literal(INGESTION_PULL_EVENT_TYPES.RUN_SKIPPED),
+  version: z.literal(INGESTION_PULL_EVENT_VERSIONS.RUN_SKIPPED),
+  data: ingestionPullRunSkippedEventDataSchema,
+});
 
 export const ingestionPullAgentsListingRequestedEventSchema = event.safeExtend({
   type: z.literal(INGESTION_PULL_EVENT_TYPES.AGENTS_LISTING_REQUESTED),
@@ -261,6 +278,7 @@ const ingestionPullProcessingEventSchemaDefinition = z.discriminatedUnion("type"
   ingestionPullDisabledEventSchema,
   ingestionPullRunCompletedEventSchema,
   ingestionPullRunFailedEventSchema,
+  ingestionPullRunSkippedEventSchema,
   ingestionPullAgentsListingRequestedEventSchema,
   ingestionPullAgentsListedEventSchema,
   ingestionPullAgentsListingRefusedEventSchema,
@@ -282,6 +300,9 @@ export type IngestionPullRunCompletedEventData = z.infer<
   typeof ingestionPullRunCompletedEventDataSchema
 >;
 export type IngestionPullRunFailedEventData = z.infer<typeof ingestionPullRunFailedEventDataSchema>;
+export type IngestionPullRunSkippedEventData = z.infer<
+  typeof ingestionPullRunSkippedEventDataSchema
+>;
 export type IngestionPullAgentsListingRequestedEventData = z.infer<
   typeof ingestionPullAgentsListingRequestedEventDataSchema
 >;

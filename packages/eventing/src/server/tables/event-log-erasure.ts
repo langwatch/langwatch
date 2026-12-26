@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { ValidationError } from "../../services/errorHandling.ts";
 import type { EventLogRetentionClient } from "./event-log-retention.ts";
 import { EVENT_TABLES } from "./event-table-declarations.ts";
@@ -8,6 +10,10 @@ const EVENT_LOG_ID_INDEX_TABLE = EVENT_TABLES[1].table;
 export const EVENT_LOG_ERASURE_MAX_AGGREGATES = 1000;
 /** The most event ids one erase statement names: they travel as one query parameter. */
 const EVENT_IDS_PER_ERASE = 1000;
+
+const eventCountRowsSchema = z.array(
+  z.object({ aggregateId: z.string(), total: z.union([z.string(), z.number()]) }),
+);
 
 /**
  * Erases the stored events of named aggregates on one tenant for a GDPR request (ADR-217); other
@@ -60,6 +66,44 @@ export class EventLogErasure {
       settings: { mutations_sync: 2 },
     });
     return [EVENT_LOG_TABLE, EVENT_LOG_ID_INDEX_TABLE];
+  }
+
+  /**
+   * Per aggregate that still has any, its stored events and id index rows: what an erase left or
+   * missed. The index counts too, since its delete runs second and can fail alone.
+   */
+  async countEvents({
+    tenantId,
+    aggregateType,
+    aggregateIds,
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    aggregateIds: readonly string[];
+  }): Promise<Map<string, number>> {
+    if (aggregateIds.length === 0) return new Map();
+    assertErasable({ tenantId, aggregateType, aggregateIds });
+    const tables = (await this.holdsIdIndex({ tenantId }))
+      ? [EVENT_LOG_TABLE, EVENT_LOG_ID_INDEX_TABLE]
+      : [EVENT_LOG_TABLE];
+    const totals = new Map<string, number>();
+    for (const table of tables) {
+      const { rows } = await this.client.query({
+        tenantId,
+        table,
+        kind: "read",
+        // ID_BOUND_SKIP: a row left behind can be of any age.
+        sql:
+          `SELECT AggregateId AS aggregateId, count() AS total FROM ${table} ` +
+          "WHERE TenantId = {tenantId:String} AND AggregateType = {aggregateType:String} " +
+          "AND AggregateId IN {aggregateIds:Array(String)} GROUP BY AggregateId",
+        params: { tenantId, aggregateType, aggregateIds: [...aggregateIds] },
+      });
+      for (const { aggregateId, total } of eventCountRowsSchema.parse(rows)) {
+        totals.set(aggregateId, (totals.get(aggregateId) ?? 0) + Number(total));
+      }
+    }
+    return totals;
   }
 
   /**

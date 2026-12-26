@@ -3,7 +3,11 @@
  * The span half lives in `otlp-span-pii-redaction.service.ts`, which composes this one.
  */
 
-import type { PiiLevel, ResolvedDataPrivacy } from "@langwatch/data-privacy-contract";
+import type {
+  PiiLevel,
+  PiiReadAround,
+  ResolvedDataPrivacy,
+} from "@langwatch/data-privacy-contract";
 import type { TenantId } from "@langwatch/eventing";
 import {
   isHeldOutIdentifierAttribute,
@@ -26,6 +30,7 @@ import {
   budgetUsedAfter,
   storedTextOf,
 } from "../rules/pii-redaction-budget.rules.ts";
+import { PiiCheckStoppedError } from "./pii-redaction-model.service.ts";
 import type {
   OtlpSpanPiiRedactionServiceDependencies,
   PiiAnalysisItem,
@@ -182,6 +187,7 @@ export class OtlpRecordPiiRedactionService {
         exceptPatterns: lambda.exceptPatterns,
         projectId: tenantId,
         effectivePiiLevel: native.level,
+        readAround: lambda.readAround,
         scope: piiModelScopeOf(native.policy.pii),
       });
     }
@@ -201,6 +207,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns?: readonly string[];
       projectId?: string | undefined;
       effectivePiiLevel?: PiiLevel | undefined;
+      readAround?: PiiReadAround | undefined;
       levelUnresolved?: true | undefined;
       scope?: PiiModelScope;
     },
@@ -211,6 +218,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns: lambda?.exceptPatterns,
       projectId: lambda?.projectId,
       effectivePiiLevel: lambda?.effectivePiiLevel,
+      readAround: lambda?.readAround,
       levelUnresolved: lambda?.levelUnresolved,
     });
     if (redaction.kind === "skip_redaction") {
@@ -278,6 +286,7 @@ export class OtlpRecordPiiRedactionService {
         exceptPatterns: lambda.exceptPatterns,
         projectId: tenantId,
         effectivePiiLevel: native.level,
+        readAround: lambda.readAround,
         scope: piiModelScopeOf(native.policy.pii),
       });
     }
@@ -316,6 +325,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns?: readonly string[];
       projectId?: string | undefined;
       effectivePiiLevel?: PiiLevel | undefined;
+      readAround?: PiiReadAround | undefined;
       levelUnresolved?: true | undefined;
       scope?: PiiModelScope;
     },
@@ -326,6 +336,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns: lambda?.exceptPatterns,
       projectId: lambda?.projectId,
       effectivePiiLevel: lambda?.effectivePiiLevel,
+      readAround: lambda?.readAround,
       levelUnresolved: lambda?.levelUnresolved,
     });
     if (redaction.kind === "skip_redaction") {
@@ -419,10 +430,18 @@ export class OtlpRecordPiiRedactionService {
       return;
     }
 
-    const results = await this.policy.clearBatch(
-      batch.items,
-      recordKey === undefined ? options : { ...options, recordKey },
-    );
+    this.policy.countAroundPatterns(batch.items, options);
+    let results: (string | null)[];
+    try {
+      results = await this.policy.clearBatch(
+        batch.items,
+        recordKey === undefined ? options : { ...options, recordKey },
+      );
+    } catch (error) {
+      // Stopped on purpose: the record is stored with the native floor.
+      if (error instanceof PiiCheckStoppedError) return;
+      throw error;
+    }
 
     batch.writes.forEach((write, index) => {
       write(results[index] ?? null);

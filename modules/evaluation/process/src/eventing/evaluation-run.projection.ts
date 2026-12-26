@@ -14,14 +14,17 @@ import {
   evaluationStartedEventSchema,
   deriveVerdictPassed,
   deriveVerdictScore,
+  isAuditEvaluationReport,
   redactedText,
 } from "@langwatch/evaluation-contract";
 import {
+  type FoldProjectionOptions,
   type FoldProjectionStore,
   AbstractFoldProjection,
   type FoldEventHandlers,
 } from "@langwatch/eventing";
 
+import { holdsLaterReport } from "../rules/evaluation-reported-again.rules.ts";
 import { isFinishedRunStatus } from "../rules/evaluation-stuck-run.rules.ts";
 
 /** The result columns a terminal event carries; an event written before them records none. */
@@ -85,7 +88,13 @@ export class EvaluationRunFoldProjection
   readonly name = "evaluationRun";
   readonly version = EVALUATION_PROJECTION_VERSIONS.STATE;
   readonly store: FoldProjectionStore<EvaluationRunData>;
-  readonly options = { eventOrdering: "acceptedAt" } as const;
+  override options: FoldProjectionOptions = {
+    eventOrdering: "acceptedAt",
+    // An evaluation reported again keeps one idempotency key, and its latest result.
+    lastCopyWins: true,
+    // evaluation_runs is what customers and automations read, so no audit gets a row (ADR-245).
+    enqueue: { filter: (event) => !isAuditEvaluationReport(event) },
+  };
 
   protected readonly events = evaluationRunEvents;
 
@@ -131,6 +140,11 @@ export class EvaluationRunFoldProjection
       evaluatorVersion: null,
       ...resultColumnsOf({}),
     };
+  }
+
+  /** A replay hands over what the enqueue filter declines: an audit leaves the run alone. */
+  override apply(state: EvaluationRunData, event: { type: string }): EvaluationRunData {
+    return isAuditEvaluationReport(event) ? state : super.apply(state, event);
   }
 
   handleEvaluationScheduled(
@@ -202,6 +216,7 @@ export class EvaluationRunFoldProjection
     event: EvaluationReportedEvent,
     state: EvaluationRunData,
   ): EvaluationRunData {
+    if (holdsLaterReport({ run: state, reportedAt: event.occurredAt })) return state;
     return {
       ...state,
       evaluationId: event.data.evaluationId,

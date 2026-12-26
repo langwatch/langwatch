@@ -29,6 +29,7 @@ import {
   EVALUATOR_STEP,
   MONITOR_STEP,
   REDIS_DB_INDEX,
+  LANGUAGE_DETECTION_TYPE,
   PII_TYPE,
   LICENCE_ANSWER_KEPT_MS,
   LICENCE_KEYS,
@@ -90,10 +91,12 @@ describe.skipIf(!liveStoresConfigured)(
         const unexplained = first.report.items.filter((item) => {
           const engine = item.engine;
           const engineExplained =
-            engine !== null &&
-            (engine.outcome === "left"
-              ? engineLeftReasons.includes(engine.reason ?? "")
-              : Boolean(engine.after?.engineKind));
+            item.checkTypeBefore === LANGUAGE_DETECTION_TYPE
+              ? engine === null
+              : engine !== null &&
+                (engine.outcome === "left"
+                  ? engineLeftReasons.includes(engine.reason ?? "")
+                  : Boolean(engine.after?.engineKind));
           const queryExplained =
             item.query.outcome === "left"
               ? queryLeftReasons.includes(item.query.reason ?? "")
@@ -101,6 +104,11 @@ describe.skipIf(!liveStoresConfigured)(
           return !engineExplained || !queryExplained || !item.enabled;
         });
         expect(unexplained.map((item) => item.checkTypeBefore)).toEqual([]);
+        expect(
+          first.report.items.filter((item) => item.checkTypeBefore === LANGUAGE_DETECTION_TYPE),
+        ).toMatchObject([
+          { checkTypeAfter: LANGUAGE_DETECTION_TYPE, enabled: true, query: { outcome: "mapped" } },
+        ]);
         const judges = first.report.items.filter(
           (item) => item.checkTypeBefore === "langevals/llm_boolean",
         );

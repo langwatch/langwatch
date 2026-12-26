@@ -119,7 +119,9 @@ generate/api-client:
 		--custom-template-path openapi-templates \
 		--overwrite
 	@test -d .tmp/api-client/lang_watch_api_client || { echo "The generator produced no client; keeping the committed one."; exit 1; }
-	@echo "Replacing the old API client..."
+	@echo "Checking that the client reads what its types say..."
+	@python3 scripts/spec-for-python-generator.py --check-client .tmp/api-client/lang_watch_api_client
+	@echo "Replacing the API client in the SDK..."
 	@rm -rf src/langwatch/generated/langwatch_rest_api_client.new
 	@cp -R .tmp/api-client/lang_watch_api_client src/langwatch/generated/langwatch_rest_api_client.new
 	@rm -rf src/langwatch/generated/langwatch_rest_api_client

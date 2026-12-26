@@ -18,7 +18,8 @@ import {
 import { WebSocket, WebSocketServer } from "ws";
 import type { z } from "zod";
 
-import { SurfaceUnverifiedError } from "./errors.ts";
+import { OpenSocketAccess } from "./access/open-socket-access.ts";
+import { ProjectInvalidCredentialsError, SurfaceUnverifiedError } from "./errors.ts";
 import type { ApiDoor, RestIdentity } from "./hosting/api-door.ts";
 import type { MiddlewareBinding } from "./hosting/transport-hosts.ts";
 import { ConnectUpgradeRouter, type UpgradeHandler } from "./ports.ts";
@@ -128,6 +129,8 @@ export type WebSocketCaller = Readonly<{
   actor: Actor | null;
   scope: AuthzDeclaredScopeId | null;
   credential: RestResolvedProjectCredential;
+  /** Asked before anything is sent: why the caller is let in no longer, or null while they are. */
+  findRefusal: () => Promise<Error | null>;
 }>;
 
 /** A module's own session key door, asked at upgrade as a REST route behind it asks it (E2). */
@@ -420,20 +423,36 @@ async function admitThroughDoor({
 }): Promise<Admission<WebSocketCaller>> {
   const asked = requestOf(request);
   recordRouteTemplate(asked, `GET ${path}`);
+  const question = {
+    request: asked,
+    permission: door.permission,
+    permissions: [door.permission],
+    ...(door.keyKinds ? { keyKinds: door.keyKinds } : {}),
+    ...(door.legacyKeyScopes ? { legacyKeyScopes: door.legacyKeyScopes } : {}),
+  };
   try {
-    const caller = await identity.authenticate({
-      request: asked,
-      permission: door.permission,
-      permissions: [door.permission],
-      ...(door.keyKinds ? { keyKinds: door.keyKinds } : {}),
-      ...(door.legacyKeyScopes ? { legacyKeyScopes: door.legacyKeyScopes } : {}),
-    });
+    const caller = await identity.authenticate(question);
     const credential = projectCredentialOfRequest(asked);
     // The door is told the admitted kinds; the protocol still refuses one it let through.
     if (door.keyKinds) assertKeyKind({ key: keyCredentialOf(credential), admitted: door.keyKinds });
     caller.markUsed?.();
+    const access = OpenSocketAccess.create({
+      path,
+      askAgain: async () => {
+        const { scope } = await identity.authenticate({ ...question, recheck: true });
+        // A key that names no project may reach another one by now; this socket serves the first.
+        if (scope?.id !== caller.scope?.id) throw new ProjectInvalidCredentialsError();
+      },
+    });
 
-    return { caller: { actor: caller.actor, scope: caller.scope, credential } };
+    return {
+      caller: {
+        actor: caller.actor,
+        scope: caller.scope,
+        credential,
+        findRefusal: () => access.findRefusal(),
+      },
+    };
   } catch (error) {
     return { failure: error instanceof Error ? error : new Error(String(error)) };
   }

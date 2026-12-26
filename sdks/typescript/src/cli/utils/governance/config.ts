@@ -461,3 +461,29 @@ export function clearConfig(): void {
 export function isLoggedIn(cfg: GovernanceConfig | null | undefined): boolean {
   return !!cfg && !!cfg.access_token;
 }
+
+const withoutTrailingSlash = (url: string): string => url.trim().replace(/\/+$/, "");
+
+/**
+ * The gateway saved beside `endpoint`'s control plane, or undefined: never the Cloud seed, and
+ * never a gateway saved for another endpoint, so a key aimed elsewhere by the environment is
+ * not sent to the login's gateway (specs/typescript-sdk/cli-models-commands.feature).
+ */
+export function savedGatewayUrl({ endpoint }: { endpoint: string }): string | undefined {
+  const p = configPath();
+  if (!fs.existsSync(p)) return undefined;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(p, "utf8")) as {
+      gateway_url?: unknown;
+      control_plane_url?: unknown;
+    };
+    if (typeof parsed.gateway_url !== "string" || parsed.gateway_url.trim() === "")
+      return undefined;
+    if (typeof parsed.control_plane_url !== "string") return undefined;
+    return withoutTrailingSlash(parsed.control_plane_url) === withoutTrailingSlash(endpoint)
+      ? parsed.gateway_url
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}

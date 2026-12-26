@@ -274,7 +274,7 @@ Feature: A read bounded below on evaluation_metrics.OccurredAt deduplicates only
     Given the two projects
     When each such view is read over the hour three times per project, one view at a time
     Then the 300-day project's median peak memory is at most 1.5 times the 30-day one's, once above 16 MiB
-    And a debt that also waives memory may peak higher, but fails as stale, asking to waive rows read only, once its peak stays within 1.1 times the 30-day one's, the run-to-run noise
+    And a debt that also waives memory may peak higher, but fails as stale, asking to waive rows read only, once the 300-day project's peak is at most 16 MiB, the query's fixed cost
 
   @integration
   Scenario: Over 90 days a keyed or joined twin takes no more memory than its plain view, within noise

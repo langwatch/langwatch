@@ -102,6 +102,23 @@ export type TracePreviewHoverCardProps = {
   children: ReactNode;
 };
 
+/** What a screen hands trace's list row: one trace drawn as the Trace Explorer lists it. */
+export type TraceListRowProps = {
+  traceId: string;
+  /** Approximate trace time (ms epoch), a partition-pruning hint for the row's read. */
+  occurredAtMs?: number;
+  /** Quiet words before the row's age, such as how many turns the conversation has. */
+  note?: string;
+  /** Text shown as the input in place of the trace's own, such as the last user message. */
+  input?: string;
+  /** The part of the trace the screen matched, shown in place of its input and output. */
+  match?: { label: string; text: string };
+  /** The view of the trace the row's name opens; the trace itself when absent. */
+  opens?: "trace" | "conversation";
+  /** What the screen puts at the row's end, such as a verdict or a Run button. */
+  trailing?: ReactNode;
+};
+
 /** A trace field a mapping row reads, as dataset's mapping editor names it (restated, §10.1). */
 type TraceMappingSource =
   | "trace_id"
@@ -179,3 +196,4 @@ export const ConversationThreadToken =
   trace.component<ConversationThreadProps>("conversationThread");
 export const TracePreviewHoverCardToken =
   trace.component<TracePreviewHoverCardProps>("tracePreviewHoverCard");
+export const TraceListRowToken = trace.component<TraceListRowProps>("traceListRow");

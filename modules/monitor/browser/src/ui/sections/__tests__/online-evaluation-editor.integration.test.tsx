@@ -1,3 +1,4 @@
+import { LwqlQueryEditorToken, type LwqlQueryEditorProps } from "@langwatch/analytics-client";
 /**
  * @vitest-environment jsdom
  *
@@ -14,19 +15,26 @@ import {
 } from "@langwatch/browser-host/capabilities";
 import { uiDeclarations } from "@langwatch/browser-host/declarations";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import {
   OnlineEvaluationFollowUpActionsToken,
   type OnlineEvaluationFollowUpActionsProps,
 } from "@langwatch/monitor-client";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { toZonedDateTime } from "@langwatch/time";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
-import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
+import {
+  FakeMonitorHost,
+  MONITOR_TEST_LENDERS,
+  langyAsks,
+  renderWithMonitorHost,
+} from "../../../testing.tsx";
 import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 
@@ -112,8 +120,11 @@ const AFTER_TASK_RESOLVED_EXPRESSION = {
   ],
 };
 
-/** The statement a new evaluation starts from, and one with a condition added. */
-const START = "SELECT TraceId,\n  CapturedInput AS input,\n  CapturedOutput AS output\nFROM traces";
+/** A statement with no condition, the one a new evaluation starts from, and a filtered one. */
+const UNFILTERED =
+  "SELECT TraceId,\n  CapturedInput AS input,\n  CapturedOutput AS output\nFROM traces";
+const LIVE_APPLICATION = applicationTrafficConditionOf("trace");
+const START = `${UNFILTERED}\nWHERE ${LIVE_APPLICATION}`;
 const FILTERED = `SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE ${CHANNEL_CONDITION}`;
 
 const store = vi.hoisted(() => ({
@@ -121,16 +132,25 @@ const store = vi.hoisted(() => ({
   evaluatorIds: 0,
   monitorCreateFailures: 0,
   assignLabelFailures: 0,
+  /** Procedures whose next call fails, once each. */
+  failNext: [] as string[],
   test: { kind: "answer" } as
     | { kind: "answer"; result?: unknown }
     | { kind: "fail"; message: string },
   preview: undefined as unknown,
   previewFails: false,
+  hasImages: false,
+  allowance: undefined as unknown,
+  hasUnsavedChanges: (): boolean => false,
   previewRetries: 0,
   previewed: [] as unknown[],
   decision: { kind: "ready", own: [] as { value: string; label: string }[], hosted: true } as
     | { kind: "ready"; own: { value: string; label: string }[]; hosted: boolean }
     | { kind: "fail" },
+  /** The project's model providers, or a failed read of them. */
+  providers: [{ provider: "openai", enabled: true }] as
+    | { provider: string; enabled: boolean }[]
+    | "fail",
   saved: { kind: "none" } as
     | { kind: "none" }
     | { kind: "loading" }
@@ -148,6 +168,9 @@ const store = vi.hoisted(() => ({
   describePendingFor: undefined as string | undefined,
   /** Statements describe refuses. */
   describeRefusedFor: undefined as string | undefined,
+  /** Holds each test call until its trace is released, when set. */
+  heldTests: undefined as Map<string, () => void> | undefined,
+  describeRefusedAt: undefined as { line: number; column: number } | undefined,
   /** The list's summaries the edit screen reads the prompt cache share from. */
   promptCacheShares: {} as Record<string, number | null>,
   summariesAsked: 0,
@@ -155,13 +178,28 @@ const store = vi.hoisted(() => ({
   piiLevel: "DISABLED" as "DISABLED" | "ESSENTIAL" | "STRICT" | "fail",
   /** Why the PII model cannot run here, as the evaluator catalogue says it. */
   piiUnavailable: undefined as
-    | { reason: string; howToEnable: string; upgrade?: boolean }
+    | {
+        reason: string;
+        howToEnable: string;
+        upgrade?: boolean;
+        link?: { label: string; href: string };
+      }
     | undefined,
   turnOnRefusal: undefined as unknown,
   invalidated: [] as string[],
+  allowanceReads: [] as { input: unknown; filters: unknown }[],
+  /** Holds the project's default model back, as a slow read does. */
+  isDefaultModelPending: false,
   listReads: [] as { filters: unknown }[],
   listReadFails: false,
 }));
+
+/** Fails a procedure the test listed in `failNext`, once. */
+const throwWhenFailing = vi.hoisted(() => (procedure: string) => {
+  if (!store.failNext.includes(procedure)) return;
+  store.failNext = store.failNext.filter((failing) => failing !== procedure);
+  throw new Error("write_failed");
+});
 
 /** The selections between SELECT and FROM. */
 function selectionsOf(select: string): PlanInput["selections"] {
@@ -174,6 +212,9 @@ function selectionsOf(select: string): PlanInput["selections"] {
 
 /** The conditions describe draws for the WHERE these tests write. */
 function conditionsOf(where: string | undefined) {
+  if (where === LIVE_APPLICATION) {
+    return [{ text: LIVE_APPLICATION, expression: { kind: "column" as const, name: where } }];
+  }
   if (where === AFTER_TASK_RESOLVED) {
     return [{ text: AFTER_TASK_RESOLVED, expression: AFTER_TASK_RESOLVED_EXPRESSION }];
   }
@@ -228,7 +269,14 @@ function describeAnswerOf(query: string): { pending: true } | { pending: false; 
       pending: false,
       data: {
         valid: false,
-        issues: [{ field: "query", code: "query_unknown", message: "Unknown column." }],
+        issues: [
+          {
+            field: "query",
+            code: "query_unknown",
+            message: "Unknown column.",
+            ...(store.describeRefusedAt ? { at: store.describeRefusedAt } : {}),
+          },
+        ],
       },
     };
   }
@@ -272,6 +320,17 @@ function answeredRead(data: unknown, isError = false) {
   return { data, isLoading: false, isFetching: false, isError, error: null, refetch: () => {} };
 }
 
+/** A test call's answer, narrowed to the traces it named, once its trace is released. */
+async function answerTest(input: Record<string, unknown>): Promise<unknown> {
+  const only = input.traceIds as string[] | undefined;
+  const held = store.heldTests;
+  if (held) await new Promise<void>((resolve) => held.set(only?.[0] ?? "", resolve));
+  if (store.test.kind === "fail") throw new Error(store.test.message);
+  const result = store.test.result as { traces: { traceId: string }[] };
+  if (!only) return result;
+  return { ...result, traces: result.traces.filter(({ traceId }) => only.includes(traceId)) };
+}
+
 /** The evaluator catalogue as the PII body reads it: whether the PII model runs here. */
 function piiCatalogueRead(_input: unknown, options: { enabled: boolean }) {
   if (!options.enabled) return answeredRead(undefined);
@@ -308,6 +367,35 @@ function dataPrivacyFixture() {
   );
 }
 
+/** One dataset whose columns match none of the query's variables. */
+vi.mock("@langwatch/dataset-client", () => ({
+  datasetClient: createApiFixture(
+    {
+      dataset: createApiFixture(
+        {
+          getAll: {
+            useQuery: () => ({
+              data: [{ id: "dataset_1", name: "Support QA", columnTypes: [{ name: "question" }] }],
+              isLoading: false,
+              isError: false,
+              refetch: () => Promise.resolve(),
+            }),
+          },
+        } as never,
+        "datasetClient.dataset",
+      ),
+    } as never,
+    "datasetClient",
+  ),
+}));
+
+/** What the image check reads, which the preview refuses without a variable; else undefined. */
+function imagesAnswerOf(query: string): { traces: { traceId: string }[] } | undefined {
+  if (!query.includes("media_refs")) return undefined;
+  const isRead = store.hasImages && /TraceId, .+ AS \w+ FROM/.test(query);
+  return { traces: isRead ? [{ traceId: "trace_1" }] : [] };
+}
+
 /** The list's cache read again after a save, which can fail. */
 async function readListAgain(_input: unknown, filters: unknown): Promise<void> {
   store.listReads.push({ filters });
@@ -320,6 +408,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     useMutation: () => ({
       mutateAsync: async (input: Record<string, unknown>) => {
         store.writes.push({ procedure, input });
+        throwWhenFailing(procedure);
         return answer(input);
       },
     }),
@@ -349,7 +438,16 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             getAllForProject: { invalidate: readListAgain },
             getById: invalidate,
           },
-          evaluators: { listVersions: invalidate },
+          evaluators: {
+            listVersions: invalidate,
+            getAll: invalidate,
+            getCreationAllowance: {
+              invalidate: (input: unknown, filters: unknown) => {
+                store.allowanceReads.push({ input, filters });
+                return Promise.resolve();
+              },
+            },
+          },
           dataPrivacy: Object.fromEntries(
             ["getPiiRedactionLevel", "getSnapshot", "getOrganizationSnapshot"].map((read) => [
               read,
@@ -422,7 +520,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               }
               return {};
             }),
+            getCreationAllowance: { useQuery: () => answered(store.allowance) },
             listVersions: { useQuery: () => answered(store.versions) },
+            getAll: {
+              useQuery: () =>
+                answered([{ id: "evaluator_safety", name: "Unsafe content", type: "code" }]),
+            },
           } as never,
           "monitorApi.evaluators",
         ),
@@ -447,19 +550,30 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 return answered(store.estimate);
               },
             },
-            testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", (input) => {
-              if (store.test.kind === "fail") throw new Error(store.test.message);
-              const result = store.test.result as { traces: { traceId: string }[] };
-              const only = input.traceIds as string[] | undefined;
-              if (!only) return result;
-              return {
-                ...result,
-                traces: result.traces.filter((trace) => only.includes(trace.traceId)),
-              };
-            }),
+            testOnlineEvaluation: mutation("evaluations.testOnlineEvaluation", answerTest),
+            backtestOnlineEvaluation: mutation("evaluations.backtestOnlineEvaluation", () => ({
+              rows: [],
+              rowCount: 0,
+              agreement: { matched: 0, compared: 0 },
+              totalCostUsd: 0,
+              hasLateCosts: false,
+            })),
+            backtestOnlineEvaluationOnTraces: mutation(
+              "evaluations.backtestOnlineEvaluationOnTraces",
+              () => ({
+                window: { from: "2026-12-15T00:00:00Z", to: "2026-12-22T00:00:00Z" },
+                rows: [],
+                hasMore: false,
+                agreement: { matched: 0, compared: 0 },
+                totalCostUsd: 0,
+                hasLateCosts: false,
+              }),
+            ),
             previewOnlineEvaluationTest: {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);
+                const images = imagesAnswerOf((input as { query: string }).query);
+                if (images) return answered(images);
                 store.previewed.push(input);
                 if (store.previewFails) {
                   return {
@@ -484,6 +598,16 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 ? { ...refetching("modelProvider.listDecisionModelsForProject"), isError: true }
                 : answered(store.decision.own),
           },
+          getResolvedDefault: {
+            useQuery: () => answered(store.isDefaultModelPending ? undefined : null),
+          },
+          listAllForProjectForFrontend: {
+            useQuery: () => ({
+              ...refetching("modelProvider.listAllForProjectForFrontend"),
+              data: store.providers,
+              isError: store.providers === "fail",
+            }),
+          },
         } as never,
         instantEval: {
           access: {
@@ -493,11 +617,19 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 : answered({ hostedReleased: store.decision.hosted }),
           },
         } as never,
+        traces: { getFieldNames: { useQuery: () => answered(undefined) } } as never,
       },
       "monitorApi",
     ),
   };
 });
+
+vi.mock("@langwatch/browser-host/unsaved-changes-guard", () => ({
+  UnsavedChangesGuard: ({ hasUnsavedChanges }: { hasUnsavedChanges: () => boolean }) => {
+    store.hasUnsavedChanges = hasUnsavedChanges;
+    return null;
+  },
+}));
 
 const TEST_RESULT = {
   window: { from: "2026-12-06T00:00:00Z", to: "2026-12-13T00:00:00Z" },
@@ -546,7 +678,7 @@ function savedMonitor(overrides: Record<string, unknown> = {}) {
     id: "monitor_1",
     name: "Polite answers",
     checkType: "langevals/llm_boolean",
-    query: START,
+    query: UNFILTERED,
     level: "trace",
     executionMode: "ON_MESSAGE",
     evaluatorId: "evaluator_saved",
@@ -560,17 +692,39 @@ function savedMonitor(overrides: Record<string, unknown> = {}) {
   };
 }
 
+const SAVED_CODE =
+  'class Code:\n    def __call__(self, output: str = None):\n        return {"passed": True}\n';
+
+/** A saved Code evaluation, whose evaluator is at version 1. */
+function savedCodeMonitor() {
+  return savedMonitor({
+    checkType: "code/evaluator_saved",
+    evaluatorLabel: "production",
+    evaluator: {
+      ...SAVED_JUDGE,
+      type: "code",
+      version: 1,
+      config: { code: SAVED_CODE, inputs: [{ identifier: "output", type: "str" }] },
+      engine: null,
+    },
+  });
+}
+
 beforeEach(() => {
   store.writes = [];
   store.evaluatorIds = 0;
   store.monitorCreateFailures = 0;
   store.assignLabelFailures = 0;
+  store.failNext = [];
   store.test = { kind: "answer", result: TEST_RESULT };
   store.preview = undefined;
   store.previewFails = false;
+  store.hasImages = false;
+  store.allowance = undefined;
   store.previewRetries = 0;
   store.previewed = [];
   store.decision = { kind: "ready", own: [], hosted: true };
+  store.providers = [{ provider: "openai", enabled: true }];
   store.saved = { kind: "none" };
   store.versions = { versions: [], labels: [], availableLabels: [] };
   store.estimated = [];
@@ -583,11 +737,15 @@ beforeEach(() => {
   store.promptCacheShares = {};
   store.describePendingFor = undefined;
   store.describeRefusedFor = undefined;
+  store.heldTests = undefined;
+  store.describeRefusedAt = undefined;
   store.summariesAsked = 0;
   store.piiLevel = "DISABLED";
   store.piiUnavailable = undefined;
   store.turnOnRefusal = undefined;
   store.invalidated = [];
+  store.allowanceReads = [];
+  store.isDefaultModelPending = false;
   store.listReads = [];
   store.listReadFails = false;
 });
@@ -623,7 +781,10 @@ async function pickEngine(kind: string) {
   await user().click(screen.getByTestId(`engine-${kind}`));
 }
 
+/** Types the name, opening the field with Edit when the name shows as the title. */
 async function name(text: string) {
+  const edit = screen.queryByTestId("edit-evaluation-name");
+  if (edit) await user().click(edit);
   fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: text } });
 }
 
@@ -641,8 +802,8 @@ async function save() {
   await user().click(screen.getByTestId("save-evaluation"));
 }
 
-function setPrompt(text: string) {
-  fireEvent.change(screen.getByTestId("judge-prompt"), { target: { value: text } });
+async function setPrompt(text: string) {
+  fireEvent.change(await screen.findByTestId("judge-prompt"), { target: { value: text } });
 }
 
 describe("given a new online evaluation", () => {
@@ -673,12 +834,52 @@ describe("given a new online evaluation", () => {
     expect(answer("false")).toHaveAttribute("aria-pressed", "true");
   });
 
+  /** @scenario "The editor starts an LLM judge on a model the project can call" */
+  it("starts on an Anthropic model when that is the project's only provider", async () => {
+    store.providers = [{ provider: "anthropic", enabled: true }];
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    expect(screen.getByTestId("llm-model")).toHaveTextContent(/^anthropic\//);
+
+    await save();
+    await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      config: { settings: { model: expect.stringMatching(/^anthropic\//) } },
+    });
+  });
+
+  /** @scenario "The editor asks for a model provider when the project has none" */
+  it("says to add a provider and saves nothing when the project has none", async () => {
+    store.providers = [];
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    expect(screen.getByTestId("llm-model-none")).toHaveTextContent("Model providers");
+
+    await save();
+    expect(screen.getByText("Pick a model for the LLM judge.")).toBeInTheDocument();
+    expect(store.writes).toEqual([]);
+  });
+
+  /** @scenario "The project's models that fail to load can be retried" */
+  it("offers Retry and names no model when the project's models fail to load", async () => {
+    store.providers = "fail";
+    renderNew();
+    await pickEngine("llm_judge");
+    const failed = screen.getByTestId("llm-model-failed");
+    expect(screen.queryByTestId("llm-model")).not.toBeInTheDocument();
+
+    await user().click(within(failed).getByRole("button", { name: "Retry" }));
+    expect(store.refetched).toContain("modelProvider.listAllForProjectForFrontend");
+  });
+
   /** @scenario "Marking answers sets what counts as a fail" */
   it("marks the answers clicked as failing", async () => {
     renderNew();
     await pickEngine("llm_judge");
     await pickResultType("Category");
-    setPrompt("Which one is {{output}}? Answer with one of: resolved, escalated, wrong_info");
+    await setPrompt("Which one is {{output}}? Answer with one of: resolved, escalated, wrong_info");
     await user().click(screen.getByTestId("propose-answers"));
     await user().click(answer("escalated"));
     await user().click(answer("wrong_info"));
@@ -693,7 +894,7 @@ describe("given a new online evaluation", () => {
     await name("Outcome");
     await pickEngine("llm_judge");
     await pickResultType("Category");
-    setPrompt("Which one is {{output}}? Answer with one of: resolved, escalated");
+    await setPrompt("Which one is {{output}}? Answer with one of: resolved, escalated");
     await user().click(screen.getByTestId("propose-answers"));
     await user().click(answer("resolved"));
     await user().click(answer("escalated"));
@@ -707,7 +908,7 @@ describe("given a new online evaluation", () => {
     renderNew();
     await pickEngine("llm_judge");
     await pickResultType("Category");
-    setPrompt("Read {{output}}. Answer with one of: resolved, escalated, wrong_info");
+    await setPrompt("Read {{output}}. Answer with one of: resolved, escalated, wrong_info");
     const propose = screen.getByTestId("propose-answers");
     expect(propose).toHaveTextContent("resolved, escalated, wrong_info");
     await user().click(propose);
@@ -731,7 +932,7 @@ describe("given a new online evaluation", () => {
     renderNew();
     await name("Grounded");
     await pickEngine("llm_judge");
-    setPrompt("Is {{output}} grounded in {{context}}?");
+    await setPrompt("Is {{output}} grounded in {{context}}?");
     await save();
     expect(store.writes).toEqual([]);
     expect(
@@ -739,43 +940,22 @@ describe("given a new online evaluation", () => {
     ).toBeInTheDocument();
   });
 
-  /** @scenario "A decision model judge asks extra questions and reads a reason on fail" */
-  it("saves the question and the reason as the evaluator's decision asks", async () => {
+  /** @scenario "A decision model judge asks only the question in its prompt" */
+  it("offers no extra questions and no reasons on fail", async () => {
     store.decision = {
       kind: "ready",
       own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
       hosted: false,
     };
     renderNew();
-    await name("Order status");
     await pickEngine("decision");
-    fireEvent.change(screen.getByLabelText("Decision model"), {
-      target: { value: "openai/decisions:gpt-6-luna" },
-    });
-    await user().click(screen.getByRole("button", { name: /Add question/ }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Question 1" }), {
-      target: { value: "Did the agent ask for the order number?" },
-    });
-    await user().click(screen.getByRole("button", { name: /Add reason/ }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Reason 1" }), {
-      target: { value: "wrong_order_status" },
-    });
-    await save();
-
-    await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
-    expect(wrote("evaluators.create")[0]).toMatchObject({
-      decisionAsks: {
-        questions: [
-          {
-            id: "question_1",
-            kind: "boolean",
-            instructions: "Did the agent ask for the order number?",
-          },
-        ],
-        reasons: { options: [{ name: "wrong_order_status", description: "" }], askWhen: "fail" },
-      },
-      config: { settings: { model: "openai/decisions:gpt-6-luna" } },
-    });
+    await user().click(screen.getByRole("combobox", { name: "Model" }));
+    await user().click(await screen.findByRole("option", { name: /GPT-6 Luna decisions/ }));
+    const engine = screen.getByTestId("how-to-judge");
+    expect(within(engine).queryByRole("button", { name: /Add question/ })).toBeNull();
+    expect(within(engine).queryByRole("button", { name: /Add reason/ })).toBeNull();
+    expect(engine).not.toHaveTextContent("Also ask");
+    expect(engine).not.toHaveTextContent("Reasons on fail");
   });
 
   /** @scenario "A decision model judge without decision models says where to add one" */
@@ -806,9 +986,10 @@ describe("given a new online evaluation", () => {
     renderEdit();
 
     expect(screen.queryByTestId("no-decision-models")).not.toBeInTheDocument();
-    const select = screen.getByLabelText("Decision model") as HTMLSelectElement;
-    expect(select.value).toBe("typesafe/decisions:jev-1.14.0");
-    expect(select.selectedOptions[0]?.textContent).toBe("Model no longer offered");
+    const engine = within(screen.getByTestId("how-to-judge"));
+    const picker = engine.getByRole("combobox", { name: "Model" });
+    expect(picker).toHaveTextContent("Model no longer offered");
+    expect(picker).not.toHaveTextContent("jev-1.14.0");
   });
 
   /** @scenario "The decision models that fail to load can be retried" */
@@ -829,6 +1010,171 @@ describe("given a new online evaluation", () => {
     expect(store.refetched).toEqual(["modelProvider.listDecisionModelsForProject"]);
   });
 
+  /** @scenario "The prompt is written in the prompt editor the Prompts page uses" */
+  it("hands the lent prompt editor the query's input and output", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    const prompt = await screen.findByTestId("judge-prompt");
+    expect(prompt).toHaveAttribute("data-variables", "input,output");
+    expect(prompt).toHaveAccessibleName("Prompt");
+  });
+
+  /** @scenario "An LLM judge's prompt has a small switch in its corner to write messages instead" */
+  it("switches the prompt to messages, with the prompt as the system message", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await setPrompt("You check politeness.");
+    const toggle = await screen.findByTestId("editing-mode-switch");
+    expect(toggle).toHaveTextContent("Prompt");
+    await user().click(toggle);
+
+    const messages = await screen.findByTestId("judge-messages");
+    expect(messages).toHaveAttribute("data-variables", "input,output");
+    expect(screen.getByLabelText("system message")).toHaveValue("You check politeness.");
+    await user().click(screen.getByTestId("add-user-message"));
+    expect(screen.getByLabelText("user message")).toHaveValue("");
+  });
+
+  /** @scenario "An LLM judge written as messages saves them and opens with them" */
+  it("saves the messages with their text as the prompt", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await setPrompt("You check politeness.");
+    await user().click(await screen.findByTestId("editing-mode-switch"));
+    await user().click(await screen.findByTestId("add-user-message"));
+    fireEvent.change(screen.getByLabelText("user message"), {
+      target: { value: "Is {{output}} polite?" },
+    });
+    await save();
+
+    await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      config: {
+        settings: {
+          prompt: "You check politeness.\n\nIs {{output}} polite?",
+          messages: [
+            { role: "system", content: "You check politeness." },
+            { role: "user", content: "Is {{output}} polite?" },
+          ],
+        },
+      },
+    });
+  });
+
+  /** @scenario "Switching an LLM judge back to a single prompt saves only the prompt" */
+  it("saves the system message as the prompt and no messages", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await user().click(await screen.findByTestId("editing-mode-switch"));
+    fireEvent.change(await screen.findByLabelText("system message"), {
+      target: { value: "Is {{output}} polite?" },
+    });
+    await user().click(screen.getByTestId("add-user-message"));
+    fireEvent.change(screen.getByLabelText("user message"), { target: { value: "{{input}}" } });
+    await user().click(await screen.findByTestId("editing-mode-switch"));
+    expect(await screen.findByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+    await save();
+
+    await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+    const settings = (wrote("evaluators.create")[0]!.config as { settings: object }).settings;
+    expect(settings).toMatchObject({ prompt: "Is {{output}} polite?" });
+    expect(settings).not.toHaveProperty("messages");
+  });
+
+  /** @scenario "A decision model judge takes a single question, so messages are off" */
+  it("turns the switch off and says why", async () => {
+    store.decision = {
+      kind: "ready",
+      own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
+      hosted: false,
+    };
+    renderNew();
+    await pickEngine("decision");
+    const toggle = await screen.findByTestId("editing-mode-switch");
+    expect(toggle).toBeDisabled();
+    expect(toggle).toHaveAttribute("title", expect.stringContaining("decision model reads one"));
+  });
+
+  /** @scenario "A message reading a variable the query does not select is refused" */
+  it("refuses a message reading {{context}}", async () => {
+    renderNew();
+    await name("Grounded");
+    await pickEngine("llm_judge");
+    await user().click(await screen.findByTestId("editing-mode-switch"));
+    await user().click(await screen.findByTestId("add-user-message"));
+    fireEvent.change(screen.getByLabelText("user message"), {
+      target: { value: "Is {{output}} grounded in {{context}}?" },
+    });
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(
+      screen.getByText("The prompt reads {{context}}, which the query does not select."),
+    ).toBeInTheDocument();
+  });
+
+  /** @scenario "An empty message is refused" */
+  it("asks to write or remove an empty message", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await user().click(await screen.findByTestId("editing-mode-switch"));
+    await user().click(await screen.findByTestId("add-user-message"));
+    await save();
+    expect(store.writes).toEqual([]);
+    expect(screen.getByText("Write each message, or remove the empty one.")).toBeInTheDocument();
+  });
+
+  /** @scenario "Renaming a variable renames it in the judge's prompt" */
+  it("rewrites {{output}} to {{answer}} when the query renames output", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await setPrompt("Is {{output}} polite? Read {{input}} too.");
+    await user().click(screen.getByText("Query", { selector: "span" }));
+    const typeQuery = async (value: string) => {
+      fireEvent.change(screen.getByTestId("query-statement"), { target: { value } });
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+      });
+    };
+    await typeQuery("SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces");
+    await typeQuery("SELECT TraceId, CapturedInput AS input, CapturedOutput AS answer FROM traces");
+
+    const prompt = (await screen.findByTestId("judge-prompt")) as HTMLTextAreaElement;
+    await waitFor(() => expect(prompt.value).toBe("Is {{answer}} polite? Read {{input}} too."));
+    expect(prompt).toHaveAttribute("data-variables", "input,answer");
+  });
+
+  /** @scenario "Code that already uses a variable's name for something else says so" */
+  it("keeps the code and says the new name is taken when a rename meets a name in use", async () => {
+    renderNew();
+    await pickEngine("code");
+    const code =
+      "class Code:\n    def __call__(self, input, output):\n        answer = output.strip()\n        return {}\n";
+    fireEvent.change(await screen.findByTestId("judge-code"), { target: { value: code } });
+    await user().click(screen.getByText("Query", { selector: "span" }));
+    fireEvent.change(screen.getByTestId("query-statement"), {
+      target: {
+        value: "SELECT TraceId, CapturedInput AS input, CapturedOutput AS answer FROM traces",
+      },
+    });
+
+    const notice = await screen.findByTestId("code-inputs-differ", undefined, { timeout: 2_000 });
+    expect(notice).toHaveTextContent(
+      "The code already uses the name answer for something else. Rename the variable, or change that name in the code.",
+    );
+    expect(within(notice).queryByRole("button", { name: "Take those variables" })).toBeNull();
+    expect(screen.getByTestId("judge-code")).toHaveValue(code);
+  });
+
+  /** @scenario "Code is written in the workflow code editor" */
+  it("hands the lent code editor the query's variables as its inputs", async () => {
+    renderNew();
+    await pickEngine("code");
+    expect(await screen.findByTestId("judge-code")).toHaveAttribute("data-inputs", "input,output");
+  });
+
   /** @scenario "Code takes the variables from What to evaluate by name" */
   it("starts code on the query's own variables and saves them as its inputs", async () => {
     renderNew();
@@ -843,12 +1189,9 @@ describe("given a new online evaluation", () => {
       await new Promise((resolve) => setTimeout(resolve, 600));
     });
     await pickEngine("code");
-    expect((screen.getByTestId("judge-code") as HTMLTextAreaElement).value).toContain(
+    expect(((await screen.findByTestId("judge-code")) as HTMLTextAreaElement).value).toContain(
       "def __call__(self, question: str = None, answer: str = None)",
     );
-    const hint = screen.getByText(/takes the variables by name/);
-    expect(hint.textContent).toContain("What to evaluate passes question, answer.");
-    expect(hint.textContent).not.toContain("{{");
     await save();
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("evaluators.create")[0]).toMatchObject({
@@ -867,7 +1210,7 @@ describe("given a new online evaluation", () => {
   it("points out code that takes other parameters and offers to take the variables", async () => {
     renderNew();
     await pickEngine("code");
-    fireEvent.change(screen.getByTestId("judge-code"), {
+    fireEvent.change(await screen.findByTestId("judge-code"), {
       target: { value: "class Code:\n    def __call__(self, question: str):\n        return {}\n" },
     });
     expect(screen.getByTestId("code-inputs-differ")).toHaveTextContent(
@@ -878,15 +1221,18 @@ describe("given a new online evaluation", () => {
   });
 
   /** @scenario "The judge's prompt and answers say what to do in plain words" */
-  it("says where the variables go in the prompt and what clicking an answer does", async () => {
+  it("shows no helper line under the prompt, the answers or the range", async () => {
     renderNew();
     await pickEngine("llm_judge");
     const engine = screen.getByTestId("how-to-judge");
-    expect(engine).toHaveTextContent(
-      "Put {{input}}, {{output}} in the prompt where the judge should read them.",
-    );
-    expect(engine).toHaveTextContent("Click an answer to switch it between pass and fail.");
-    expect(engine).not.toHaveTextContent("query's variables");
+    await setPrompt("Is {{output}} polite?");
+    for (const words of ["where the judge should read", "nothing to judge", "Click an answer"]) {
+      expect(engine).not.toHaveTextContent(words);
+    }
+    await pickResultType("Score");
+    expect(engine).not.toHaveTextContent("never fails");
+    await pickEngine("query");
+    expect(engine).not.toHaveTextContent("true or 1 reads as Matched");
   });
 
   /** @scenario "The cost strip prices the engine How to judge picked" */
@@ -912,6 +1258,7 @@ describe("given an estimate before an engine is picked", () => {
       window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
       traces: { perDay: 100, isAtLeast: false },
       matched: { perDay: 100, isAtLeast: false },
+      matchedUnit: "trace",
       calls: { perDay: 100, isAtLeast: false },
       costPerCallUsd: 0.0004,
       costPerDayUsd: 0.04,
@@ -944,6 +1291,7 @@ describe("given a priced model", () => {
       window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
       traces: { perDay: 100, isAtLeast: false },
       matched: { perDay: 100, isAtLeast: false },
+      matchedUnit: "trace",
       calls: { perDay: 100, isAtLeast: false },
       costPerCallUsd: 0.0004,
       costPerDayUsd: 0.04,
@@ -953,19 +1301,135 @@ describe("given a priced model", () => {
     };
     renderNew();
     await pickEngine("decision");
+    await user().click(await screen.findByRole("combobox", { name: "Model" }));
+    await user().click(await screen.findByRole("option", { name: /LangWatch Instant/ }));
     expect(
       await screen.findByText("$0.40 per 1,000", undefined, { timeout: 3000 }),
     ).toBeInTheDocument();
   });
 
-  /** @scenario "The answers read as coloured chips next to a Skip chip" */
-  it("shows the failing answer in red, the passing one in green and a Skip chip", async () => {
+  /** @scenario "The answers read as coloured chips" */
+  /** @scenario "An LLM judge passes or fails and fails on false by default" */
+  it("reads Pass in green and Fail in red, with no line on skipping", async () => {
     renderNew();
     await pickEngine("llm_judge");
-    expect(screen.getByTestId("answer-false")).toHaveTextContent("false");
-    expect(screen.getByTestId("answer-skip")).toHaveTextContent("Skip");
+    expect(screen.getByTestId("answer-true")).toHaveTextContent(/^Pass$/);
+    expect(screen.getByTestId("answer-false")).toHaveTextContent(/^Fail$/);
+    expect(screen.queryByTestId("answer-skip")).toBeNull();
+    expect(screen.getByTestId("how-to-judge")).not.toHaveTextContent("skipped");
     expect(answer("false")).toHaveAttribute("aria-pressed", "true");
     expect(answer("true")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  /** @scenario "A judge that fails on true reads True and False, so no red answer says Pass" */
+  it("reads True and False once a true answer is the fail", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(answer("true"));
+    await user().click(answer("false"));
+    expect(screen.getByTestId("answer-true")).toHaveTextContent(/^True$/);
+    expect(screen.getByTestId("answer-false")).toHaveTextContent(/^False$/);
+    expect(answer("true")).toHaveAttribute("aria-pressed", "true");
+    expect(answer("false")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  /** @scenario "A decision model is picked from the picker the other models use" */
+  it("names the picked decision model in full, and says what each one is in the list", async () => {
+    store.decision = {
+      kind: "ready",
+      own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
+      hosted: true,
+    };
+    renderNew();
+    await pickEngine("decision");
+    const picker = await screen.findByRole("combobox", { name: "Model" });
+    await user().click(picker);
+    const hosted = await screen.findByRole("option", { name: /LangWatch Instant \(preview\)/ });
+    expect(within(hosted).getByTestId("model-option-subtitle")).not.toBeEmptyDOMElement();
+    await user().click(hosted);
+    expect(picker).toHaveTextContent("LangWatch Instant (preview)");
+    expect(picker.querySelector("svg, img")).not.toBeNull();
+  });
+
+  /** @scenario "A variable the prompt never names is marked on its own row" */
+  it("marks the variable the prompt does not name, on its row alone", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await setPrompt("Is {{output}} polite?");
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+    expect(await screen.findByTestId("variable-note-input")).toHaveTextContent("Not in the prompt");
+    expect(screen.queryByTestId("variable-note-output")).toBeNull();
+  });
+});
+
+describe("given an LLM judge whose model has no price (10986)", () => {
+  const estimateOf = (pricing: { basis: string; tokensPerCall: number | null }) => ({
+    valid: true,
+    window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
+    traces: { perDay: 100, isAtLeast: false },
+    matched: { perDay: 100, isAtLeast: false },
+    calls: { perDay: 100, isAtLeast: false },
+    costPerCallUsd: pricing.basis === "unpriced" ? null : 0.0004,
+    costPerDayUsd: pricing.basis === "unpriced" ? null : 0.04,
+    pricing: { ...pricing, sizedFrom: "sample" },
+    countedAt: "2026-12-08T00:00:00Z",
+    isCached: false,
+  });
+
+  /** @scenario "The daily cap says it cannot count a judge model with no price" */
+  it("says under a set cap that the cap cannot count the model", async () => {
+    store.estimate = estimateOf({ basis: "unpriced", tokensPerCall: 900 });
+    renderNew();
+    await pickEngine("llm_judge");
+    await waitFor(() =>
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("LLM judge's model"),
+    );
+    const cap = screen.getByTestId("daily-cap");
+    expect(cap).toHaveValue("1");
+    expect(screen.getByTestId("daily-cap-unpriced")).toBeVisible();
+
+    await user().clear(cap);
+    expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
+
+    await user().type(cap, "2");
+    expect(await screen.findByTestId("daily-cap-unpriced")).toHaveTextContent(
+      "This model has no price, so the cap can't count it",
+    );
+  });
+
+  /** @scenario "The daily cap says it cannot count a judge model with no price" */
+  it("says nothing under the cap for a priced model or an unsized call", async () => {
+    store.estimate = estimateOf({ basis: "model_rate", tokensPerCall: 900 });
+    const priced = renderNew();
+    await pickEngine("llm_judge");
+    expect(screen.getByTestId("daily-cap")).toHaveValue("1");
+    await waitFor(() =>
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("LLM judge's model"),
+    );
+    expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
+    priced.unmount();
+
+    store.estimate = estimateOf({ basis: "unpriced", tokensPerCall: null });
+    renderNew();
+    await pickEngine("llm_judge");
+    expect(screen.getByTestId("daily-cap")).toHaveValue("1");
+    await waitFor(() =>
+      expect(screen.getByTestId("cost-strip-note")).toHaveTextContent("LLM judge's model"),
+    );
+    expect(screen.queryByTestId("daily-cap-unpriced")).toBeNull();
+  });
+});
+
+describe("given a new evaluation's default scope", () => {
+  /** @scenario "The cost estimate and Test it use the default scope" */
+  it("asks the estimate, lists the traces and tests with the live application condition", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await waitFor(() => expect(store.estimated.at(-1)).toMatchObject({ query: START }));
+    await waitFor(() => expect(store.previewed.at(-1)).toMatchObject({ query: START }));
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(1));
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({ draft: { query: START } });
   });
 });
 
@@ -980,6 +1444,7 @@ describe("given Test it", () => {
     expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
       projectId: "proj-1",
       limit: 5,
+      window: { days: 7 },
       draft: {
         level: "trace",
         query: START,
@@ -1071,23 +1536,7 @@ describe("given Test it", () => {
 
   /** @scenario "Code is tested at the version the editor shows" */
   it("tests saved code at the version its label shows", async () => {
-    store.saved = {
-      kind: "found",
-      monitor: savedMonitor({
-        checkType: "code/evaluator_saved",
-        evaluatorLabel: "production",
-        evaluator: {
-          ...SAVED_JUDGE,
-          type: "code",
-          version: 1,
-          config: {
-            code: 'class Code:\n    def __call__(self, output: str = None):\n        return {"passed": True}\n',
-            inputs: [{ identifier: "output", type: "str" }],
-          },
-          engine: null,
-        },
-      }),
-    };
+    store.saved = { kind: "found", monitor: savedCodeMonitor() };
     renderEdit();
     await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
     await user().click(screen.getByTestId("run-test"));
@@ -1114,7 +1563,7 @@ describe("given Test it", () => {
     await pickEngine("llm_judge");
     await user().click(screen.getByTestId("run-test"));
     await screen.findByTestId("test-rows");
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await waitFor(() => expect(screen.queryByTestId("test-rows")).not.toBeInTheDocument());
     await user().click(screen.getByTestId("run-test"));
     expect(await screen.findByTestId("test-rows")).toBeInTheDocument();
@@ -1146,7 +1595,8 @@ describe("given Test it", () => {
   });
 
   /** @scenario "Test it lists the matching traces before anything runs" */
-  it("lists each matching trace with its input and reply before a run", async () => {
+  /** @scenario "Test it lists traces as the Trace Explorer draws them" */
+  it("lists each matching trace as the trace list row before a run", async () => {
     store.preview = {
       window: TEST_RESULT.window,
       traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
@@ -1156,11 +1606,351 @@ describe("given Test it", () => {
     await pickEngine("llm_judge");
 
     const rows = await screen.findByTestId("test-rows");
-    expect(within(rows).getByTestId("test-row-trace_1")).toHaveTextContent("Where is my order?");
-    expect(within(rows).getByTestId("test-row-trace_1")).toHaveTextContent("It ships tomorrow.");
+    expect(await within(rows).findByTestId("trace-list-row-trace_1")).toBeInTheDocument();
+    expect(within(rows).getByTestId("trace-list-row-trace_2")).toBeInTheDocument();
+    expect(within(rows).queryByTestId("trace-list-match-trace_1")).toBeNull();
+    expect(within(rows).getByTestId("trace-list-row-trace_1")).toHaveAttribute(
+      "data-opens",
+      "trace",
+    );
+    expect(screen.getByTestId("run-test")).toHaveTextContent("Test it");
+    expect(within(rows).getByTestId("test-run-trace_1")).toBeInTheDocument();
     expect(within(rows).queryAllByTestId("test-verdict")).toHaveLength(0);
-    expect(store.previewed.at(-1)).toMatchObject({ projectId: "proj-1", query: START, limit: 5 });
+    expect(store.previewed.at(-1)).toMatchObject({
+      projectId: "proj-1",
+      query: START,
+      window: { days: 7 },
+      limit: 5,
+    });
     expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(0);
+  });
+
+  /** @scenario "Test it says the judge reads text only when a listed trace holds an image" */
+  it("says the judge reads text only, only when a listed trace holds an image", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+    };
+    const view = renderNew();
+    await pickEngine("llm_judge");
+    await screen.findByTestId("test-rows");
+    expect(screen.queryByTestId("test-unread-images")).toBeNull();
+    view.unmount();
+
+    store.hasImages = true;
+    renderNew();
+    await pickEngine("llm_judge");
+    expect(await screen.findByTestId("test-unread-images")).toHaveTextContent(
+      "Some of these traces hold images. The judge reads text only.",
+    );
+  });
+
+  /** @scenario "A new online evaluation says how many evaluators the plan has left" */
+  it("says how many evaluators are left on a capped plan, only for a new evaluation", async () => {
+    const uncapped = renderNew();
+    expect(screen.queryByTestId("evaluators-left")).toBeNull();
+    uncapped.unmount();
+
+    store.allowance = { capped: true, used: 2, max: 3 };
+    const capped = renderNew();
+    expect(screen.getByTestId("evaluators-left")).toHaveTextContent("1 of 3 evaluators left");
+    capped.unmount();
+    expect(store.allowanceReads).toEqual([]);
+
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    expect(await screen.findByTestId("save-evaluation")).toHaveTextContent("Save changes");
+    expect(screen.queryByTestId("evaluators-left")).toBeNull();
+  });
+
+  /** @scenario "Creating an evaluation counts it against the evaluators left" */
+  it("reads the evaluators left again once a save created one", async () => {
+    store.monitorCreateFailures = 1;
+    const { host } = renderNew();
+    await pickEngine("llm_judge");
+    await name("Tone");
+    await save();
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(store.allowanceReads).toEqual([{ input: undefined, filters: { refetchType: "all" } }]);
+  });
+
+  /** @scenario "Test it says the judge reads text only when a listed trace holds an image" */
+  it("takes the image line away when the member switches to a code judge", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+    };
+    store.hasImages = true;
+    renderNew();
+    await pickEngine("llm_judge");
+    await screen.findByTestId("test-unread-images");
+    await pickEngine("code");
+    expect(screen.queryByTestId("test-unread-images")).toBeNull();
+  });
+
+  /** @scenario "Leaving the editor with nothing changed asks nothing" */
+  it("counts no change when the default model arrives after a click", async () => {
+    const settings = { model: "", prompt: "Is {{output}} polite?" };
+    const evaluator = { ...SAVED_JUDGE, config: { ...SAVED_JUDGE.config, settings } };
+    store.saved = { kind: "found", monitor: savedMonitor({ evaluator }) };
+    store.isDefaultModelPending = true;
+    renderEdit();
+    await user().click(await screen.findByTestId("backtest-tab"));
+    expect(screen.getByTestId("llm-model-loading")).toBeInTheDocument();
+    expect(store.hasUnsavedChanges()).toBe(false);
+
+    store.isDefaultModelPending = false;
+    await name("Tone");
+    expect(screen.queryByTestId("llm-model-loading")).toBeNull();
+    expect(store.hasUnsavedChanges()).toBe(true);
+    await name("Polite answers");
+    expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
+  /** @scenario "Leaving the editor with unsaved changes asks first" */
+  /** @scenario "Leaving the editor with nothing changed asks nothing" */
+  it("counts as unsaved only what the member changed, and nothing once saved", async () => {
+    renderNew();
+    await user().click(screen.getByTestId("plain-level"));
+    await user().click(screen.getByTestId("backtest-tab"));
+    expect(store.hasUnsavedChanges()).toBe(false);
+
+    await name("Tone");
+    expect(store.hasUnsavedChanges()).toBe(true);
+    await name("");
+    expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
+  /** @scenario "Leaving the editor with nothing changed asks nothing" */
+  it("goes to the list after a save without counting anything as unsaved", async () => {
+    const { host } = renderNew();
+    await pickEngine("llm_judge");
+    await name("Tone");
+    await user().click(screen.getByTestId("save-evaluation"));
+    await waitFor(() => expect(host.navigations).toEqual(["/web-app/online-evaluations"]));
+    expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
+  /** @scenario "Test it reads the range the member picks" */
+  it("lists and runs over the picked range, and over a custom start and end", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("test-range"));
+    await user().click(await screen.findByText("Last 24 hours"));
+    await waitFor(() => expect(store.previewed.at(-1)).toMatchObject({ window: { days: 1 } }));
+
+    await user().click(screen.getByTestId("test-range"));
+    fireEvent.change(await screen.findByLabelText("Start date"), {
+      target: { value: "2026-12-01T00:00" },
+    });
+    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2026-12-05T00:00" } });
+    const custom = {
+      from: toZonedDateTime("2026-12-01T00:00").toInstant().toString(),
+      to: toZonedDateTime("2026-12-05T00:00").toInstant().toString(),
+    };
+    await waitFor(() => expect(store.previewed.at(-1)).toMatchObject({ window: custom }));
+    expect(screen.getByTestId("test-range")).toHaveTextContent("1 Dec to 5 Dec");
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() =>
+      expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({ window: custom }),
+    );
+  });
+
+  /** @scenario "A custom range that cannot be read says why" */
+  it("blocks the run and reads nothing for a range that ends before it starts", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("test-range"));
+    fireEvent.change(await screen.findByLabelText("End date"), {
+      target: { value: "2020-01-01T00:00" },
+    });
+    const listed = store.previewed.length;
+
+    expect(await screen.findByTestId("test-blocked")).toHaveTextContent(
+      "The start date must be before the end date.",
+    );
+    expect(screen.getByTestId("run-test")).toBeDisabled();
+    expect(store.previewed).toHaveLength(listed);
+  });
+
+  /** @scenario "Test it runs on as many examples as the member picks" */
+  /** @scenario "Test it says how many matched and what a run is expected to cost" */
+  it("runs 50 listed traces a few to a request, each judged once", async () => {
+    const traces = Array.from({ length: 50 }, (_, index) => ({
+      traceId: `trace_${index}`,
+      variables: { input: `question ${index}` },
+    }));
+    const verdict = TEST_RESULT.traces[0];
+    store.preview = { window: TEST_RESULT.window, traces, hasMore: true, cutToDays: null };
+    store.test = {
+      kind: "answer",
+      result: { ...TEST_RESULT, traces: traces.map((trace) => ({ ...verdict, ...trace })) },
+    };
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
+      traces: { perDay: 200, isAtLeast: false },
+      matched: { perDay: 180, isAtLeast: false },
+      calls: { perDay: 180, isAtLeast: false },
+      costPerCallUsd: 0.0004,
+      costPerDayUsd: 0.07,
+      pricing: { basis: "model_rate", tokensPerCall: 900, sizedFrom: "sample" },
+      countedAt: "2026-12-13T00:00:00Z",
+      isCached: false,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().selectOptions(screen.getByTestId("test-count"), "50");
+    await waitFor(() => expect(store.previewed.at(-1)).toMatchObject({ limit: 50 }));
+    await waitFor(
+      () =>
+        expect(screen.getByTestId("test-plan")).toHaveTextContent(
+          "Latest 50 of about 1,260 · about $0.02 to run",
+        ),
+      { timeout: 3_000 },
+    );
+    await user().click(screen.getByTestId("run-test"));
+
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(10));
+    const named = wrote("evaluations.testOnlineEvaluation").flatMap(
+      (input) => input.traceIds as string[],
+    );
+    expect(new Set(named).size).toBe(50);
+    expect(named).toHaveLength(50);
+    await waitFor(() => expect(screen.getAllByTestId("test-verdict")).toHaveLength(50));
+  });
+
+  /** @scenario "Listed traces that did not run are counted" */
+  it("counts a listed trace the run left out beside the verdicts", async () => {
+    const listed = [...TEST_RESULT.traces, { traceId: "trace_gone", variables: { input: "Hi" } }];
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: listed.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+      cutToDays: 14,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    expect(await screen.findByTestId("test-range-cut")).toHaveTextContent(
+      "This project keeps traces for 14 days, so older ones are not read.",
+    );
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() =>
+      expect(screen.getByTestId("test-summary")).toHaveTextContent("1 failed · 1 did not run"),
+    );
+  });
+
+  /** @scenario "Test runs every listed trace side by side" */
+  it("runs each listed trace in its own call and keeps the list while they run", async () => {
+    store.preview = {
+      window: TEST_RESULT.window,
+      traces: TEST_RESULT.traces.map(({ traceId, variables }) => ({ traceId, variables })),
+      hasMore: false,
+    };
+    renderNew();
+    await pickEngine("llm_judge");
+    await screen.findByTestId("test-run-trace_1");
+    const held = new Map<string, () => void>();
+    store.heldTests = held;
+    await user().click(screen.getByTestId("run-test"));
+
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).toHaveLength(2));
+    const row = (id: string) => within(screen.getByTestId(`test-trace-${id}`));
+    expect(row("trace_1").getByTestId("test-running-trace_1")).toBeInTheDocument();
+    expect(row("trace_2").getByTestId("test-running-trace_2")).toBeInTheDocument();
+    expect(
+      wrote("evaluations.testOnlineEvaluation")
+        .map((input) => (input as { traceIds: string[] }).traceIds.join(","))
+        .toSorted((a, b) => a.localeCompare(b)),
+    ).toEqual(["trace_1", "trace_2"]);
+
+    held.get("trace_2")?.();
+    expect(await row("trace_2").findByTestId("test-verdict")).toHaveTextContent("fail");
+    expect(row("trace_1").getByTestId("test-running-trace_1")).toBeInTheDocument();
+    held.get("trace_1")?.();
+    expect(await row("trace_1").findByTestId("test-verdict")).toHaveTextContent("pass");
+  });
+
+  /** @scenario "A skipped row says why on hover" */
+  it("says in plain words why a skipped row has no verdict", async () => {
+    const skipped = {
+      ...TEST_RESULT.traces[0],
+      status: "skipped",
+      passed: null,
+      details: "Skipped: nothing_to_judge",
+    };
+    store.test = { kind: "answer", result: { ...TEST_RESULT, traces: [skipped] } };
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("run-test"));
+
+    await screen.findByTestId("trace-list-row-trace_1");
+    const why = screen.getByTestId("test-skip-why-trace_1");
+    await user().hover(why);
+    expect(
+      await screen.findByText(
+        "The judge had nothing to read: the variables it reads were empty.",
+        undefined,
+        { timeout: 2_000 },
+      ),
+    ).toBeInTheDocument();
+  });
+
+  /** @scenario "A verdict the member disagrees with goes to Langy with a note" */
+  it("sends the disagreed verdict, the prompt and the note to Langy", async () => {
+    langyAsks.length = 0;
+    renderNew();
+    await pickEngine("llm_judge");
+    await setPrompt("Is {{output}} polite and short?");
+    await user().click(screen.getByTestId("run-test"));
+    await user().click(await screen.findByTestId("test-disagree-trace_2"));
+
+    const feedback = await screen.findByTestId("test-feedback");
+    await user().type(within(feedback).getByRole("textbox"), "It was polite.");
+    await user().click(within(feedback).getByTestId("test-feedback-ask"));
+    await waitFor(() => expect(langyAsks).toHaveLength(1));
+    const question = (langyAsks[0] as { question: string }).question;
+    expect(question).toContain("Is {{output}} polite and short?");
+    expect(question).toContain("- trace trace_2: the judge said fail");
+    expect(question).toContain("What I expected: It was polite.");
+  });
+
+  /** @scenario "Langy is asked about what the judge runs on" */
+  it("sends the code a Code judge runs, not a prompt it never reads", async () => {
+    langyAsks.length = 0;
+    store.saved = { kind: "found", monitor: savedCodeMonitor() };
+    renderEdit();
+    await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
+    await user().click(screen.getByTestId("run-test"));
+    await user().click(await screen.findByTestId("test-disagree-trace_2"));
+
+    const feedback = await screen.findByTestId("test-feedback");
+    expect(feedback).toHaveTextContent("Langy suggests how to change the code.");
+    await user().click(within(feedback).getByTestId("test-feedback-ask"));
+    await waitFor(() => expect(langyAsks).toHaveLength(1));
+    const question = (langyAsks[0] as { question: string }).question;
+    expect(question).toContain(SAVED_CODE);
+    expect(question).not.toContain("{{output}}");
+  });
+
+  /** @scenario "Backtest says what it still needs before it can run" */
+  it("opens Backtest and names what it needs before Run backtest turns on", async () => {
+    renderNew();
+    await pickEngine("llm_judge");
+    await user().click(screen.getByTestId("backtest-tab"));
+    await user().click(await screen.findByText("Dataset"));
+
+    expect(await screen.findByTestId("backtest-waiting")).toHaveTextContent(
+      "Pick a dataset to run the judge on.",
+    );
+    expect(screen.getByTestId("run-backtest")).toBeDisabled();
+    await user().selectOptions(screen.getByTestId("backtest-dataset"), "dataset_1");
+    expect(screen.getByTestId("backtest-waiting")).toHaveTextContent(
+      "Point {{input}}, {{output}} at a column.",
+    );
+    expect(screen.getByTestId("run-backtest")).toBeDisabled();
   });
 
   /** @scenario "Test it says when it cannot list the matching traces and offers Retry" */
@@ -1277,6 +2067,25 @@ describe("given Save on a new evaluation", () => {
     expect(host.navigations).toEqual(["/web-app/online-evaluations"]);
   });
 
+  /** @scenario "A new evaluation starts with a daily cap of 1 USD" */
+  it("starts a blank evaluation with a visible 1 USD cap and sends it", async () => {
+    renderNew();
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    expect(screen.getByLabelText("Daily cap")).toHaveValue("1");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ dailyCapUsd: 1 });
+  });
+
+  /** @scenario "A new evaluation starts with a daily cap of 1 USD" */
+  it("opens a saved evaluation without a cap with none", () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ dailyCapUsd: null }) };
+    renderEdit();
+    expect(screen.getByLabelText("Daily cap")).toHaveValue("");
+  });
+
   /** @scenario "The list opens with the evaluation just saved" */
   it.each([
     ["is read again", false],
@@ -1319,25 +2128,32 @@ describe("given Save on a new evaluation", () => {
   });
 
   /** @scenario "Deterministic says why it is off where checks do not run every minute" */
-  it("says why Deterministic is off", () => {
+  it("says why Deterministic is off", async () => {
     renderNew();
     expect(screen.getByTestId("engine-query")).toBeDisabled();
-    expect(screen.getByTestId("engine-note")).toHaveTextContent(
-      "Deterministic needs checks that run every minute, which this project does not have.",
-    );
+    const why =
+      "Deterministic needs checks that run every minute, which this project does not have.";
+    const tile = screen.getByRole("group", { name: `Deterministic. ${why}` });
+    expect(tile).toHaveAttribute("tabindex", "0");
+    await user().hover(screen.getByTestId("engine-hint-query"));
+    expect(
+      await screen.findByText(
+        "Deterministic needs checks that run every minute, which this project does not have.",
+      ),
+    ).toBeInTheDocument();
   });
 
-  /** @scenario "Specialised model opens the form for ready-made evaluators" */
-  it("opens the drawer from Specialised model and says where those evaluators are set up", async () => {
+  /** @scenario "Specialised model lists the project's evaluators" */
+  it("lists the project's evaluators from Specialised model and opens no drawer", async () => {
     const view = renderNew({ editorEnabled: true });
-    const note = screen.getByTestId("engine-note");
-    expect(note).toHaveTextContent(
-      "Specialised model opens the form for ready-made evaluators, such as RAG checks and content safety.",
-    );
-    expect(note).not.toHaveTextContent(/cannot be set up/);
+    await user().hover(screen.getByTestId("engine-hint-specialised"));
+    expect(
+      await screen.findByText("Ready-made evaluators, such as RAG checks and content safety."),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("engine-picker")).not.toHaveTextContent(/cannot be set up/);
     await user().click(screen.getByTestId("engine-specialised"));
-    expect(view.host.overlays).toEqual([{ drawer: "onlineEvaluation" }]);
-    expect(screen.getByTestId("engine-empty")).toHaveTextContent("Pick how to judge");
+    expect(screen.getByTestId("saved-evaluators")).toHaveTextContent("Unsafe content");
+    expect(view.host.overlays).toEqual([]);
   });
 
   /** @scenario "The editor has no Cancel button" */
@@ -1354,6 +2170,41 @@ describe("given Save on a new evaluation", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByText("Name this evaluation.")).toBeInTheDocument();
+  });
+
+  /** @scenario "A new evaluation with no name opens on the name field" */
+  it("opens on the name field and marks it when saved without a name", async () => {
+    renderNew();
+    const field = screen.getByTestId("evaluation-name");
+    expect(field).toHaveAttribute("placeholder", "Name this evaluation");
+    expect(screen.queryByTestId("edit-evaluation-name")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    await pickEngine("llm_judge");
+    await save();
+    expect(screen.getByTestId("evaluation-name")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  /** @scenario "A new evaluation with no name opens on the name field" */
+  it("keeps the name field while the member types the first name", async () => {
+    renderNew();
+    await user().type(screen.getByTestId("evaluation-name"), "Tone");
+    const field = screen.getByTestId("evaluation-name");
+    expect(field).toHaveValue("Tone");
+    expect(field).toHaveFocus();
+    await user().keyboard("{Enter}");
+    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Tone");
+  });
+
+  /** @scenario "A new evaluation is on from its first save" */
+  it("turns the evaluation on with its first save", async () => {
+    renderNew();
+    expect(screen.getByTestId("save-evaluation")).toHaveTextContent("Turn on");
+    await name("Polite answers");
+    await pickEngine("llm_judge");
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]?.["enabled"] ?? true).toBe(true);
   });
 
   /** @scenario "Save while the query is still being checked waits and then saves" */
@@ -1400,7 +2251,7 @@ describe("given Save on a new evaluation", () => {
     renderNew();
     await name("Polite answers");
     await pickEngine("llm_judge");
-    setPrompt("Is {{output}} polite?");
+    await setPrompt("Is {{output}} polite?");
     store.describePendingFor = "AS question";
     await user().click(screen.getByText("Query", { selector: "span" }));
     fireEvent.change(screen.getByTestId("query-statement"), {
@@ -1482,7 +2333,7 @@ describe("given a new evaluation whose first save half failed", () => {
     await save();
     await waitFor(() => expect(host.failures).toHaveLength(1));
 
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(2));
     expect(wrote("evaluators.create")).toHaveLength(1);
@@ -1492,34 +2343,6 @@ describe("given a new evaluation whose first save half failed", () => {
       config: { settings: { prompt: "Is {{output}} polite and short?" } },
     });
     expect(wrote("monitors.create")[1]).toMatchObject({ evaluatorId: "evaluator_1" });
-  });
-
-  /** @scenario "Retrying a save after removing every extra question clears them on the saved evaluator" */
-  it("clears the decision asks the first save wrote when the retry has none", async () => {
-    store.decision = {
-      kind: "ready",
-      own: [{ value: "openai/decisions:gpt-6-luna", label: "GPT-6 Luna decisions" }],
-      hosted: false,
-    };
-    store.monitorCreateFailures = 1;
-    const { host } = renderNew();
-    await name("Order status");
-    await pickEngine("decision");
-    fireEvent.change(screen.getByLabelText("Decision model"), {
-      target: { value: "openai/decisions:gpt-6-luna" },
-    });
-    await user().click(screen.getByRole("button", { name: /Add question/ }));
-    fireEvent.change(screen.getByRole("textbox", { name: "Question 1" }), {
-      target: { value: "Did the agent ask for the order number?" },
-    });
-    await save();
-    await waitFor(() => expect(host.failures).toHaveLength(1));
-
-    await user().click(screen.getByRole("button", { name: "Remove question 1" }));
-    await save();
-    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(2));
-    expect(wrote("evaluators.update")).toHaveLength(1);
-    expect(wrote("evaluators.update")[0]).toMatchObject({ id: "evaluator_1", decisionAsks: null });
   });
 });
 
@@ -1560,12 +2383,71 @@ describe("given a saved online evaluation", () => {
   it("fills in the name, statement, prompt, sample and cap", async () => {
     store.saved = { kind: "found", monitor: savedMonitor() };
     renderEdit();
-    expect(screen.getByTestId("evaluation-name")).toHaveValue("Polite answers");
-    expect(screen.getByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
+    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Polite answers");
+    expect(await screen.findByTestId("judge-prompt")).toHaveValue("Is {{output}} polite?");
     expect(screen.getByTestId("sample-percent")).toHaveValue("25");
     expect(screen.getByLabelText("Daily cap")).toHaveValue("10");
     await user().click(screen.getByText("Query", { selector: "span" }));
-    expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(START);
+    expect((screen.getByTestId("query-statement") as HTMLTextAreaElement).value).toBe(UNFILTERED);
+  });
+
+  /** @scenario "An existing evaluation keeps the statement it was saved with" */
+  it("shows no live application condition and saves the statement without one", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    const sentence = screen.getByTestId("plain-words-sentence");
+    expect(sentence).toHaveTextContent("Every trace, the judge reads the input and the output.");
+    expect(sentence).not.toHaveTextContent("live application");
+
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({ query: UNFILTERED });
+  });
+
+  /** @scenario "The name is the page title, with an Edit button" */
+  it("shows the name as the title, edits it behind Edit, and has no Cancel", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Polite answers");
+    expect(screen.queryByTestId("evaluation-name")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+    expect(screen.getByTestId("open-history")).toBeInTheDocument();
+    expect(screen.getByTestId("save-evaluation")).toHaveTextContent("Save changes");
+    await user().click(screen.getByTestId("edit-evaluation-name"));
+    const field = screen.getByTestId("evaluation-name");
+    expect(field).toHaveValue("Polite answers");
+    fireEvent.change(field, { target: { value: "Kind answers" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(screen.queryByTestId("evaluation-name")).toBeNull();
+    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Kind answers");
+  });
+
+  /** @scenario "The daily cap sits right after the estimated cost" */
+  it("shows the daily cap on the cost strip after the estimated cost, not in the form", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    const strip = within(screen.getByTestId("cost-strip"));
+    const cap = strip.getByLabelText("Daily cap");
+    expect(cap).toHaveValue("10");
+    const { DOCUMENT_POSITION_FOLLOWING: AFTER } = Node;
+    expect(strip.getByText("Estimated cost").compareDocumentPosition(cap) & AFTER).toBeTruthy();
+    expect(cap.compareDocumentPosition(strip.getByTestId("cost-strip-note")) & AFTER).toBeTruthy();
+    expect(within(screen.getByTestId("when-it-runs")).queryByLabelText("Daily cap")).toBeNull();
+  });
+
+  /** @scenario "Closing the level settings changes nothing behind them" */
+  it("lets no click through the open level settings, then closes them", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    const tile = screen.getByTestId("engine-code");
+    await user().click(screen.getByTestId("plain-level"));
+    await screen.findByTestId("level-settings");
+    await waitFor(() => expect(document.body).toHaveStyle({ pointerEvents: "none" }));
+    await expect(userEvent.setup().click(tile)).rejects.toThrow(/pointer-events/);
+
+    fireEvent.keyDown(screen.getByTestId("level-settings"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("level-settings")).toBeNull());
+    await waitFor(() => expect(document.body).not.toHaveStyle({ pointerEvents: "none" }));
   });
 
   /** @scenario "The daily cap says what happens when it is reached" */
@@ -1633,44 +2515,6 @@ describe("given a saved online evaluation", () => {
     );
   });
 
-  /** @scenario "An evaluation the editor cannot write back whole is not edited here" */
-  it("says why and offers the drawer for no query and a guardrail", async () => {
-    const cases = [{ query: null }, { executionMode: "AS_GUARDRAIL" }];
-    for (const overrides of cases) {
-      store.saved = { kind: "found", monitor: savedMonitor(overrides) };
-      const view = renderEdit();
-      expect(screen.getByTestId("edit-not-here")).toHaveTextContent(
-        "This online evaluation cannot be edited here.",
-      );
-      expect(screen.queryByTestId("how-to-judge")).not.toBeInTheDocument();
-      await user().click(screen.getByRole("button", { name: "Open the drawer" }));
-      expect(view.host.overlays.at(-1)).toEqual({
-        drawer: "onlineEvaluation",
-        params: { monitorId: "monitor_1" },
-      });
-      view.unmount();
-    }
-  });
-
-  /** @scenario "A judge the editor cannot read shows How to judge as read only" */
-  it("shows a workflow judge read only and saves only the evaluation", async () => {
-    store.saved = {
-      kind: "found",
-      monitor: savedMonitor({
-        checkType: "custom/wf_1",
-        evaluator: { ...SAVED_JUDGE, type: "workflow", config: {}, workflowId: "wf_1" },
-      }),
-    };
-    renderEdit();
-    expect(screen.getByTestId("judge-read-only")).toHaveTextContent(
-      "How to judge cannot be edited here.",
-    );
-    await save();
-    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
-    expect(wrote("evaluators.update")).toEqual([]);
-    expect(wrote("monitors.update")[0]).toMatchObject({ checkType: "custom/wf_1" });
-  });
-
   /** @scenario "Changing How to judge saves a new version with a message" */
   it("asks for a message and saves v3 with it, keeping the conditions and mappings", async () => {
     store.saved = { kind: "found", monitor: savedMonitor() };
@@ -1693,7 +2537,7 @@ describe("given a saved online evaluation", () => {
       availableLabels: [],
     };
     const { host } = renderEdit();
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     const dialog = await screen.findByTestId("save-version-dialog");
     expect(dialog).toHaveTextContent("Save as v3");
@@ -1712,7 +2556,7 @@ describe("given a saved online evaluation", () => {
       id: "monitor_1",
       preconditions: [],
       mappings: { mapping: { output: { source: "output" } }, expansions: [] },
-      query: START,
+      query: UNFILTERED,
     });
     expect(host.successes).toEqual([{ title: "Saved as v3" }]);
   });
@@ -1727,7 +2571,7 @@ describe("given a saved online evaluation", () => {
         grants: new Set(["evaluations:view", "evaluations:manage", "cost:view"]),
       }),
     );
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     await screen.findByTestId("save-version-dialog");
     expect(screen.queryByTestId("move-label")).not.toBeInTheDocument();
@@ -1746,9 +2590,9 @@ describe("given a saved online evaluation", () => {
     };
     renderNew({ grants: new Set(["evaluations:view", "evaluations:manage"]) });
     await pickEngine("decision");
-    const picker = await screen.findByLabelText("Decision model");
-    expect(picker).toHaveTextContent("GPT-6 Luna decisions");
-    expect(picker).not.toHaveTextContent("LangWatch Instant");
+    await user().click(await screen.findByRole("combobox", { name: "Model" }));
+    expect(await screen.findByRole("option", { name: /GPT-6 Luna decisions/ })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: /LangWatch Instant/ })).toBeNull();
   });
 
   /** @scenario "Saving a How to judge change keeps the evaluator's own name" */
@@ -1761,7 +2605,7 @@ describe("given a saved online evaluation", () => {
       }),
     };
     renderEdit();
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     await screen.findByTestId("save-version-dialog");
     await user().click(screen.getByTestId("save-version"));
@@ -1774,7 +2618,7 @@ describe("given a saved online evaluation", () => {
   it("writes null decision asks so the new version does not inherit the latest ones", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
     renderEdit();
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     await screen.findByTestId("save-version-dialog");
     await user().click(screen.getByTestId("save-version"));
@@ -1795,7 +2639,7 @@ describe("given a saved online evaluation", () => {
       availableLabels: ["production"],
     };
     renderEdit();
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     await screen.findByTestId("save-version-dialog");
     expect(screen.getByTestId("move-label")).toHaveTextContent("Move production to");
@@ -1810,6 +2654,7 @@ describe("given a saved online evaluation", () => {
   });
 
   /** @scenario "A label move that fails keeps the save open and retries only the move" */
+  /** @scenario "Leaving the editor with unsaved changes asks first" */
   it("reports the failed move, then moves the label without a second version", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
     store.versions = {
@@ -1819,22 +2664,191 @@ describe("given a saved online evaluation", () => {
     };
     store.assignLabelFailures = 1;
     const { host } = renderEdit();
-    setPrompt("Is {{output}} polite and short?");
+    await setPrompt("Is {{output}} polite and short?");
     await save();
     await screen.findByTestId("save-version-dialog");
     await user().click(screen.getByTestId("save-version"));
     await waitFor(() => expect(host.failures).toHaveLength(1));
-    expect(host.failures[0]?.fallbackTitle).toBe("Couldn't move production to v3");
-    expect(wrote("monitors.update")).toEqual([]);
+    expect(host.failures[0]?.title).toBe(
+      "Couldn't move production to v3, so the new judge is not in use. Save again to finish.",
+    );
     expect(host.successes).toEqual([]);
+    expect(store.hasUnsavedChanges()).toBe(true);
 
     // The dialog stays open on a failed move, so the retry is made in it. A click on the page's
     // own Save lands outside the dialog and starts closing it.
     await waitFor(() => expect(screen.getByTestId("save-version")).toBeEnabled());
     await user().click(screen.getByTestId("save-version"));
-    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    await waitFor(() => expect(host.successes).toEqual([{ title: "Saved as v3" }]));
     expect(wrote("evaluators.update")).toHaveLength(1);
     expect(wrote("evaluators.assignLabel").map((input) => input.version)).toEqual([3, 3]);
+    expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
+  describe("when a save changes the query's judge", () => {
+    const written = () => store.writes.map((write) => write.procedure);
+    const PRODUCTION = {
+      versions: [],
+      labels: [{ label: "production", version: 2 }],
+      availableLabels: ["production"],
+    };
+
+    async function saveNewJudge() {
+      const { host } = renderEdit();
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      await screen.findByTestId("save-version-dialog");
+      await user().click(screen.getByTestId("save-version"));
+      return host;
+    }
+
+    async function saveAgain() {
+      await waitFor(() => expect(screen.getByTestId("save-version")).toBeEnabled());
+      await user().click(screen.getByTestId("save-version"));
+    }
+
+    /** @scenario "An evaluation on the latest version is saved before its new judge" */
+    it("updates the evaluation, then writes the version", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.successes).toHaveLength(1));
+      expect(written()).toEqual(["monitors.update", "evaluators.update"]);
+    });
+
+    /** @scenario "An evaluation on the latest version is saved before its new judge" */
+    it("does the same for a label that points at no version, then moves the label", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
+      store.versions = { ...PRODUCTION, labels: [] };
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.successes).toHaveLength(1));
+      expect(written()).toEqual(["monitors.update", "evaluators.update", "evaluators.assignLabel"]);
+    });
+
+    /** @scenario "A label move that fails on a judge already running says only that" */
+    it("does not say the judge is unused, and Save again still moves the label", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
+      store.versions = { ...PRODUCTION, labels: [] };
+      store.assignLabelFailures = 1;
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.title).toBe("Couldn't move production to v3. Save again to finish.");
+
+      // The evaluator refetches with the version just written, so its judge is the saved one now.
+      const settings = {
+        ...SAVED_JUDGE.config.settings,
+        prompt: "Is {{output}} polite and short?",
+      };
+      store.saved = {
+        kind: "found",
+        monitor: savedMonitor({
+          evaluatorLabel: "production",
+          evaluator: { ...SAVED_JUDGE, config: { ...SAVED_JUDGE.config, settings } },
+        }),
+      };
+      await saveAgain();
+      await waitFor(() => expect(host.successes).toEqual([{ title: "Saved as v3" }]));
+      expect(wrote("evaluators.update")).toHaveLength(1);
+      expect(wrote("evaluators.assignLabel").map((input) => input.version)).toEqual([3, 3]);
+    });
+
+    /** @scenario "A failed move of a label picked in the same save says which judge runs" */
+    it("says the new judge is not in use when latest was swapped for an assigned label", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      store.versions = PRODUCTION;
+      store.assignLabelFailures = 1;
+      const { host } = renderEdit();
+      await user().click(screen.getByTestId("open-history"));
+      await user().click(await screen.findByTestId("pin-version-open"));
+      await user().click(within(screen.getByTestId("pin-version")).getByRole("combobox"));
+      await user().click(await screen.findByRole("option", { name: /production/ }));
+      const history = screen.getByTestId("version-history");
+      await user().click(within(history).getAllByRole("button", { name: "Close" })[0]!);
+      await waitFor(() => expect(screen.queryByTestId("version-history")).toBeNull());
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      await screen.findByTestId("save-version-dialog");
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.title).toBe(
+        "Couldn't move production to v3, so the new judge is not in use. Save again to finish.",
+      );
+    });
+
+    /** @scenario "An evaluation on a label moves the label last" */
+    it("writes the version, updates the evaluation, then moves the label", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
+      store.versions = PRODUCTION;
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.successes).toHaveLength(1));
+      expect(written()).toEqual(["evaluators.update", "monitors.update", "evaluators.assignLabel"]);
+    });
+
+    /** @scenario "A judge that could not be saved says so, and Save again writes it" */
+    it("says the judge was not saved, stays open and writes one version on the retry", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      store.failNext = ["evaluators.update"];
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.title).toBe(
+        "The evaluation was saved, but the judge was not saved. Save again to finish.",
+      );
+      expect(host.successes).toEqual([]);
+
+      await saveAgain();
+      await waitFor(() => expect(host.successes).toEqual([{ title: "Saved as v3" }]));
+      expect(written()).toEqual([
+        "monitors.update",
+        "evaluators.update",
+        "monitors.update",
+        "evaluators.update",
+      ]);
+    });
+
+    /** @scenario "A save that stopped half way counts from what it stored" */
+    it("counts putting the old name back as a change once the new one is stored", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      store.failNext = ["evaluators.update"];
+      const { host } = renderEdit();
+      await screen.findByTestId("save-evaluation");
+      await name("Kind answers");
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      await user().click(await screen.findByTestId("save-version"));
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(store.hasUnsavedChanges()).toBe(true);
+      await user().keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByTestId("save-version-dialog")).toBeNull());
+
+      await setPrompt("Is {{output}} polite?");
+      expect(store.hasUnsavedChanges()).toBe(false);
+      await name("Polite answers");
+      expect(store.hasUnsavedChanges()).toBe(true);
+    });
+
+    /** @scenario "An evaluation that could not be saved leaves its judge alone" */
+    it("writes no version when the evaluation on the latest version fails to save", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor() };
+      store.failNext = ["monitors.update"];
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.fallbackTitle).toBe("Couldn't save the online evaluation");
+      expect(written()).toEqual(["monitors.update"]);
+    });
+
+    /** @scenario "An evaluation on a label that fails to save keeps the version it wrote" */
+    it("leaves the label where it is and reuses the version on the retry", async () => {
+      store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
+      store.versions = PRODUCTION;
+      store.failNext = ["monitors.update"];
+      const host = await saveNewJudge();
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(written()).toEqual(["evaluators.update", "monitors.update"]);
+
+      await saveAgain();
+      await waitFor(() => expect(host.successes).toEqual([{ title: "Saved as v3" }]));
+      expect(wrote("evaluators.update")).toHaveLength(1);
+      expect(wrote("evaluators.assignLabel")).toMatchObject([{ version: 3 }]);
+    });
   });
 
   /** @scenario "An edit that leaves How to judge alone keeps the evaluation's stored settings" */
@@ -1845,7 +2859,7 @@ describe("given a saved online evaluation", () => {
     };
     renderEdit();
     await waitFor(() =>
-      expect(screen.getByTestId("evaluation-name")).toHaveValue("Polite answers"),
+      expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Polite answers"),
     );
     await name("Polite replies");
     await save();
@@ -1878,12 +2892,14 @@ describe("given a saved online evaluation", () => {
     renderNew();
     const row = screen.getByTestId("follow-up-actions");
     for (const box of within(row).getAllByRole("checkbox")) expect(box).toBeDisabled();
-    expect(row).toHaveTextContent("Follow-up actions cannot be set up here yet.");
+    expect(row).toHaveTextContent("These cannot be set up here yet.");
+    expect(row).toHaveTextContent(/^Follow-up/);
+    expect(row).not.toHaveTextContent("Follow-up actions");
   });
 
   /** @scenario "Uses version picks the label the evaluation follows" */
-  it("saves the label picked under Uses version", async () => {
-    store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
+  it("saves the label pinned from History", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
     store.versions = {
       versions: [],
       labels: [
@@ -1893,7 +2909,10 @@ describe("given a saved online evaluation", () => {
       availableLabels: ["production", "staging"],
     };
     renderEdit();
-    await user().click(within(screen.getByTestId("when-it-runs")).getByRole("combobox"));
+    expect(screen.queryByTestId("uses-version")).toBeNull();
+    await user().click(screen.getByTestId("open-history"));
+    await user().click(await screen.findByTestId("pin-version-open"));
+    await user().click(within(screen.getByTestId("pin-version")).getByRole("combobox"));
     await user().click(await screen.findByRole("option", { name: /staging/ }));
     await save();
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
@@ -1964,10 +2983,6 @@ describe("given the micro-batch is on for the project", () => {
     }
     expect(screen.getByTestId("engine-query")).toHaveTextContent("Deterministic");
     expect(screen.getByTestId("engine-query")).not.toHaveTextContent(/soon/i);
-    expect(screen.getByTestId("engine-note")).toHaveTextContent(
-      "Specialised model opens the form for ready-made evaluators",
-    );
-    expect(screen.getByTestId("engine-note")).not.toHaveTextContent("Deterministic");
   });
 
   /** @scenario "Deterministic over the default query asks for a true or false column" */
@@ -1978,7 +2993,7 @@ describe("given the micro-batch is on for the project", () => {
     await user().click(screen.getByText("Plain words", { selector: "span" }));
     const sentence = screen.getByTestId("plain-words-sentence");
     expect(sentence).toHaveTextContent(
-      "Every trace needs a true or false column to be matched, such as a condition AS matched.",
+      "Every trace from your live application, not tests or simulations, needs a true or false column to be matched, such as a condition AS matched.",
     );
     expect(sentence).not.toHaveTextContent("CapturedInput");
 
@@ -1991,7 +3006,7 @@ describe("given the micro-batch is on for the project", () => {
     await user().click(screen.getByText("Score", { selector: "span" }));
     await user().click(screen.getByText("Plain words", { selector: "span" }));
     expect(screen.getByTestId("plain-words-sentence")).toHaveTextContent(
-      "Every trace needs a number column to be scored, such as a count AS score.",
+      "Every trace from your live application, not tests or simulations, needs a number column to be scored, such as a count AS score.",
     );
   });
 
@@ -2331,7 +3346,7 @@ describe("given the micro-batch is on for the project", () => {
         },
       };
       renderEdit();
-      setPrompt("Is {{output}} polite and short?");
+      await setPrompt("Is {{output}} polite and short?");
       await save();
       await screen.findByTestId("save-version-dialog");
       await user().click(screen.getByTestId("save-version"));
@@ -2339,7 +3354,7 @@ describe("given the micro-batch is on for the project", () => {
       await user().keyboard("{Escape}");
       await waitFor(() => expect(screen.queryByTestId("save-version-dialog")).toBeNull());
 
-      setPrompt("Is {{output}} polite, short and kind?");
+      await setPrompt("Is {{output}} polite, short and kind?");
       await save();
       expect(await screen.findByTestId("save-version-dialog")).toBeInTheDocument();
     });
@@ -2353,17 +3368,18 @@ describe("given the micro-batch is on for the project", () => {
         `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_SCORED_LOW}`,
       );
       await user().click(screen.getByText("Variables", { selector: "span" }));
-      expect(await screen.findByTestId("variables-row-upstream_result")).toHaveTextContent(
-        "Task resolved",
+      expect(await screen.findByTestId("variables-upstream")).toHaveTextContent(
+        "From Task resolved",
       );
+      expect(screen.getByTestId("variable-name-upstream_result")).toBeInTheDocument();
       await pickEngine("llm_judge");
-      setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
+      await setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
 
       await writeStatement(
         `SELECT TraceId, CapturedOutput AS output FROM traces WHERE ${TASK_NEVER_JUDGED}`,
       );
       await user().click(screen.getByText("Variables", { selector: "span" }));
-      await waitFor(() => expect(screen.queryByTestId("variables-row-upstream_result")).toBeNull());
+      await waitFor(() => expect(screen.queryByTestId("variables-upstream")).toBeNull());
       await save();
       expect(await screen.findByText(/which the query does not select/)).toHaveTextContent(
         "upstream_result",
@@ -2386,7 +3402,7 @@ describe("given the micro-batch is on for the project", () => {
         `SELECT TraceId, CapturedInput AS input, CapturedOutput AS output FROM traces WHERE ${AFTER_TASK_RESOLVED}`,
       );
       await pickEngine("llm_judge");
-      setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
+      await setPrompt("Task resolved said {{upstream_result}}. Why, given {{output}}?");
       await save();
 
       await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
@@ -2399,18 +3415,26 @@ describe("given the micro-batch is on for the project", () => {
 function lendFollowUps({
   refuses,
   blocked = false,
+  editorEnabled = false,
   until,
 }: {
   refuses: boolean;
   blocked?: boolean;
+  editorEnabled?: boolean;
   until?: Promise<void>;
 }) {
   const saves: { monitorId: string; name: string }[] = [];
-  const shown: { showIssues: boolean } = { showIssues: false };
+  const shown: {
+    showIssues: boolean;
+    answers?: OnlineEvaluationFollowUpActionsProps["answers"];
+    setChanged?: OnlineEvaluationFollowUpActionsProps["onChangedChange"];
+  } = { showIssues: false };
   function LentRow({
     registerSave,
     onBlockedChange,
+    onChangedChange,
     showIssues,
+    answers,
   }: OnlineEvaluationFollowUpActionsProps) {
     registerSave(async (saved) => {
       saves.push(saved);
@@ -2418,6 +3442,8 @@ function lendFollowUps({
       if (refuses) throw new Error("refused");
     });
     shown.showIssues = showIssues;
+    shown.answers = answers;
+    shown.setChanged = onChangedChange;
     useEffect(() => onBlockedChange(blocked), [onBlockedChange]);
     return <span>the lent follow-up actions</span>;
   }
@@ -2427,6 +3453,7 @@ function lendFollowUps({
       navigate: () => void 0,
     }),
     declarations: uiDeclarations([
+      ...MONITOR_TEST_LENDERS,
       {
         name: "automation",
         installation: {
@@ -2445,7 +3472,7 @@ function lendFollowUps({
     <UiHostServicesContextProvider value={services}>
       <NewOnlineEvaluationScreen />
     </UiHostServicesContextProvider>,
-    new FakeMonitorHost({ grants: EDITOR_GRANTS }),
+    new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled }),
   );
   return { ...rendered, saves, shown };
 }
@@ -2468,12 +3495,42 @@ describe("given a peer lends the follow-up actions row", () => {
     expect(host.navigations).toEqual([]);
   });
 
+  /** @scenario "A ticked follow-up action that is not saved counts as an unsaved change" */
+  it("asks before leaving while the lent row holds a change, and not once it is gone", async () => {
+    const { shown } = lendFollowUps({ refuses: false });
+    await screen.findByText("the lent follow-up actions");
+    expect(store.hasUnsavedChanges()).toBe(false);
+
+    act(() => shown.setChanged?.(true));
+    expect(store.hasUnsavedChanges()).toBe(true);
+    act(() => shown.setChanged?.(false));
+    expect(store.hasUnsavedChanges()).toBe(false);
+  });
+
+  /** @scenario "The follow-up actions follow what the judge answers with" */
+  it("tells the lent row whether results carry a score or a pass or fail", async () => {
+    const { shown } = lendFollowUps({ refuses: false, editorEnabled: true });
+    await screen.findByText("the lent follow-up actions");
+    await pickEngine("llm_judge");
+    expect(shown.answers).toBe("verdict");
+    await pickResultType("Score");
+    expect(shown.answers).toBe("score");
+    await pickEngine("query");
+    expect(shown.answers).toBe("verdict");
+    await user().click(screen.getByText("Score", { selector: "span" }));
+    expect(shown.answers).toBe("score");
+    for (const engine of ["pii", "code"]) {
+      await pickEngine(engine);
+      expect(shown.answers).toBeUndefined();
+    }
+  });
+
   /** @scenario "A lent row replaces the disabled follow-up actions" */
   it("draws the lent row in place of the disabled actions", async () => {
     lendFollowUps({ refuses: false });
     const row = screen.getByTestId("follow-up-actions");
     expect(await within(row).findByText("the lent follow-up actions")).toBeInTheDocument();
-    expect(row).not.toHaveTextContent("Follow-up actions cannot be set up here yet.");
+    expect(row).not.toHaveTextContent("These cannot be set up here yet.");
   });
 
   it("runs the lent save with the new evaluation's id and name, then returns to the list", async () => {
@@ -2595,7 +3652,7 @@ describe("given PII detection", () => {
       { error: store.turnOnRefusal, fallbackTitle: "Couldn't turn on PII redaction" },
     ]);
     expect(host.navigations).toEqual([]);
-    expect(screen.getByTestId("evaluation-name")).toHaveValue("Personal data");
+    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Personal data");
     expect(screen.getByTestId("pii-body")).toBeInTheDocument();
   });
 
@@ -2673,6 +3730,26 @@ describe("given PII detection", () => {
     expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
   });
 
+  /** @scenario "An organization with no payer for PII checks is sent to accept the price" */
+  it("says the checks are paid, links to Data privacy, and Save writes nothing", async () => {
+    store.piiUnavailable = {
+      reason: "PII checks are a paid feature on this plan.",
+      howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
+      link: { label: "Open Data privacy", href: "/settings/data-privacy" },
+    };
+    renderNew();
+    await name("Personal data");
+    await pickEngine("pii");
+
+    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent("a paid feature on this plan.");
+    expect(screen.getByRole("link", { name: "Open Data privacy" })).toHaveAttribute(
+      "href",
+      "/settings/data-privacy",
+    );
+    await save();
+    expect(store.writes).toEqual([]);
+  });
+
   /** @scenario "An organization without a plan for the PII model is told to upgrade" */
   it("says a paid plan is needed and Save writes nothing", async () => {
     store.piiUnavailable = {
@@ -2688,6 +3765,138 @@ describe("given PII detection", () => {
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
+  });
+});
+
+describe("given a saved LLM judge written as messages", () => {
+  /** @scenario "An LLM judge written as messages saves them and opens with them" */
+  it("opens How to judge on its messages", async () => {
+    const messages = [
+      { role: "system", content: "You check politeness." },
+      { role: "user", content: "Is {{output}} polite?" },
+    ];
+    const evaluator = {
+      ...SAVED_JUDGE,
+      config: {
+        ...SAVED_JUDGE.config,
+        settings: { model: "openai/gpt-5", prompt: "joined", messages },
+      },
+    };
+    store.saved = { kind: "found", monitor: savedMonitor({ evaluator }) };
+    renderEdit();
+
+    expect(await screen.findByTestId("judge-messages")).toBeInTheDocument();
+    expect(screen.getByTestId("editing-mode-switch")).toHaveTextContent("Messages");
+    expect(screen.getByLabelText("user message")).toHaveValue("Is {{output}} polite?");
+  });
+});
+
+/** Analytics' LangWatchQL editor as it lends it: a field that keeps the props it was drawn with. */
+function renderWithLentQueryEditor() {
+  const drawn: { props: LwqlQueryEditorProps | undefined } = { props: undefined };
+  function LentEditor(props: LwqlQueryEditorProps) {
+    drawn.props = props;
+    return (
+      <textarea
+        data-testid="lent-query-editor"
+        aria-invalid={props.invalid}
+        value={props.value}
+        onChange={(event) => props.onChange(event.target.value)}
+      />
+    );
+  }
+  const services: UiHostServices = {
+    ...createUiHostServicesFromHost({
+      route: () => ({ params: {}, query: {} }),
+      navigate: () => void 0,
+    }),
+    declarations: uiDeclarations([
+      {
+        name: "analytics",
+        installation: {
+          capabilities: {},
+          lends: [{ token: LwqlQueryEditorToken, load: async () => ({ default: LentEditor }) }],
+        },
+      },
+    ]),
+  };
+  renderWithMonitorHost(
+    <UiHostServicesContextProvider value={services}>
+      <NewOnlineEvaluationScreen />
+    </UiHostServicesContextProvider>,
+    new FakeMonitorHost({ grants: EDITOR_GRANTS }),
+  );
+  return drawn;
+}
+
+const openQueryTab = () => user().click(screen.getByText("Query", { selector: "span" }));
+
+/** A pick lands before the next click, however slow the machine is. */
+const isPicked = (name: string) =>
+  waitFor(() => expect(screen.getByRole("radio", { name })).toBeChecked(), { timeout: 5000 });
+
+describe("given analytics lends its LangWatchQL editor", () => {
+  /** @scenario "The Query editor completes from the project schema" */
+  it("edits the statement in the lent editor for this project", async () => {
+    const drawn = renderWithLentQueryEditor();
+    await openQueryTab();
+    const editor = await screen.findByTestId("lent-query-editor");
+
+    expect(screen.queryByTestId("query-statement")).toBeNull();
+    expect(drawn.props?.projectId).toBe("proj-1");
+    expect(editor).toHaveValue(START);
+    fireEvent.change(editor, { target: { value: FILTERED } });
+    expect(await screen.findByTestId("lent-query-editor")).toHaveValue(FILTERED);
+  });
+
+  /** @scenario "At batch level the Query editor offers the window bounds" */
+  it("offers the period parameters only at batch level", async () => {
+    const drawn = renderWithLentQueryEditor();
+    await openQueryTab();
+    await screen.findByTestId("lent-query-editor");
+    expect(drawn.props?.parameters).toEqual([]);
+
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+    await isPicked("Variables");
+    await user().click(within(screen.getByTestId("level-picker")).getByText("Batch"));
+    await isPicked("Batch");
+    await openQueryTab();
+    await isPicked("Query");
+    await screen.findByTestId("lent-query-editor", undefined, { timeout: 5000 });
+
+    expect(drawn.props?.parameters?.map((parameter) => parameter.name)).toEqual([
+      "dashboard_context_period_start",
+      "dashboard_context_period_end",
+    ]);
+    expect(drawn.props?.parameters?.every((parameter) => parameter.reserved)).toBe(true);
+  });
+
+  /** @scenario "A refused query marks its place in the Query editor" */
+  it("marks the editor invalid and draws the refusal at its line and column", async () => {
+    const drawn = renderWithLentQueryEditor();
+    store.describeRefusedFor = "Foo";
+    store.describeRefusedAt = { line: 1, column: 8 };
+    await openQueryTab();
+    fireEvent.change(await screen.findByTestId("lent-query-editor"), {
+      target: { value: "SELECT Foo FROM traces" },
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("lent-query-editor")).toHaveAttribute("aria-invalid", "true"),
+    );
+    expect(drawn.props?.markers).toEqual([{ message: "Unknown column.", line: 1, column: 8 }]);
+    expect(drawn.props?.ariaDescribedBy).toBeTruthy();
+  });
+});
+
+describe("given no module lends the LangWatchQL editor", () => {
+  /** @scenario "Without the lent editor the Query tab keeps the code box" */
+  it("edits the statement in the code box", async () => {
+    renderNew();
+    await openQueryTab();
+
+    expect(screen.getByTestId("query-statement")).toHaveValue(START);
+    expect(screen.queryByTestId("lent-query-editor")).toBeNull();
   });
 });
 
@@ -2790,6 +3999,27 @@ describe("given conditions kept from an earlier setup", () => {
       "Fill in every condition under Only when, or remove it.",
     );
     expect(wrote("monitors.update")).toHaveLength(0);
+  });
+
+  /** @scenario "A kept condition on a field no longer offered stops the save until it is removed" */
+  it("shows the condition, names it when the save is refused, and saves once it is removed", async () => {
+    const TRACE_NAME = { field: "traces.name", rule: "not_contains", value: "health" };
+    store.saved = { kind: "found", monitor: savedMonitor({ preconditions: [TRACE_NAME, REFUND] }) };
+    renderEdit();
+    expect(onlyWhen().getByLabelText("Condition 1 field")).toHaveDisplayValue("Trace Name");
+    expect(onlyWhen().getByLabelText("Condition 1 value")).toHaveValue("health");
+    await save();
+    const refusal =
+      "Trace Name can no longer be used under Only when. Remove that condition to save.";
+    expect(await onlyWhen().findByText(refusal)).toBeInTheDocument();
+    expect(onlyWhen().getByLabelText("Condition 1 field")).toHaveAttribute("aria-invalid", "true");
+    expect(onlyWhen().getByLabelText("Condition 1 field")).toHaveAccessibleDescription(refusal);
+    expect(wrote("monitors.update")).toHaveLength(0);
+
+    await user().click(onlyWhen().getByRole("button", { name: "Remove condition 1" }));
+    await save();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]?.preconditions).toEqual([REFUND]);
   });
 
   /** @scenario "A kept condition may match a single space" */

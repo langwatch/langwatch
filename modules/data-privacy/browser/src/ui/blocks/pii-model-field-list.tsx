@@ -20,13 +20,19 @@ export const PII_FIELDS_CUSTOM_FLOOR_NOTE =
 export function PiiModelFieldList({
   fields,
   level,
+  readsAroundPatterns,
   onChange,
 }: {
   fields: string[];
   level: "strict" | "custom";
+  /** The rule reads only around its patterns, so no field means they are looked for everywhere. */
+  readsAroundPatterns: boolean;
   onChange: (fields: string[]) => void;
 }) {
   const floorNote = level === "custom" ? PII_FIELDS_CUSTOM_FLOOR_NOTE : PII_FIELDS_FLOOR_NOTE;
+  const allTextNote = readsAroundPatterns
+    ? "With no fields, deep detection looks for the patterns below in all text."
+    : "With no fields, deep detection reads all text.";
   const names = validPiiFields(fields).length;
 
   return (
@@ -67,7 +73,7 @@ export function PiiModelFieldList({
         </Text>
       )}
       <Text fontSize="xs" color="fg.muted" data-testid="pii-fields-note">
-        {names > 0 ? floorNote : "With no fields, deep detection reads all text."}
+        {names > 0 ? floorNote : allTextNote}
       </Text>
     </VStack>
   );

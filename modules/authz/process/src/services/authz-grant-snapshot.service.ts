@@ -1,4 +1,5 @@
 import {
+  type AuthzAsker,
   type AuthzPrincipalRef,
   type AuthzScopeRef,
   type CollectedGrants,
@@ -11,6 +12,8 @@ import type { AuthzCollectorService } from "./authz-collector.service.ts";
 
 const MAX_CACHE_ENTRIES = 10_000;
 const DEFAULT_CACHE_MAX_AGE_MS = 30_000;
+
+const UNCAPPED: Omit<AuthzAsker, "grants"> = { ownerGrants: null, keyOrigin: null };
 
 type CacheEntry = {
   epoch: number;
@@ -74,21 +77,19 @@ export class AuthzGrantSnapshotService {
     principal: AuthzPrincipalRef;
     organizationId: string;
     ceiling?: boolean;
-  }): Promise<{ grants: CollectedGrants; ownerGrants: CollectedGrants | null }> {
+  }): Promise<AuthzAsker> {
     const epoch = await this.findServingEpoch({ principal, organizationId });
     const collect =
       epoch === null
         ? this.onePassCollect({ organizationId })
         : (subject: AuthzPrincipalRef) =>
             this.collectAtEpoch({ principal: subject, organizationId, epoch });
-    const [grants, ownerGrants] = await Promise.all([
+    const [grants, owner] = await Promise.all([
       collect(principal),
-      ceiling
-        ? this.findOwnerPrincipal({ principal }).then((owner) => (owner ? collect(owner) : null))
-        : Promise.resolve(null),
+      ceiling ? this.collectOwner({ principal, collect }) : UNCAPPED,
     ]);
 
-    return { grants, ownerGrants };
+    return { grants, ...owner };
   }
 
   async findResourceGrantsFor(scope: AuthzScopeRef): Promise<readonly ResourceGrant[] | undefined> {
@@ -171,18 +172,21 @@ export class AuthzGrantSnapshotService {
       this.collector.collectGrants({ principal: subject, organizationId, reader });
   }
 
-  private async findOwnerPrincipal({
+  private async collectOwner({
     principal,
+    collect,
   }: {
     principal: AuthzPrincipalRef;
-  }): Promise<AuthzPrincipalRef | null> {
-    if (principal.type !== "apiKey") {
-      return null;
-    }
+    collect: (subject: AuthzPrincipalRef) => Promise<CollectedGrants>;
+  }): Promise<Omit<AuthzAsker, "grants">> {
+    if (principal.type !== "apiKey") return UNCAPPED;
 
-    const owner = await this.collector.findApiKeyOwner({ apiKeyId: principal.id });
+    const keyOrigin = await this.collector.findApiKeyOwner({ apiKeyId: principal.id });
+    const ownerGrants = keyOrigin?.userId
+      ? await collect({ type: "user", id: keyOrigin.userId })
+      : null;
 
-    return owner?.userId ? { type: "user", id: owner.userId } : null;
+    return { ownerGrants, keyOrigin };
   }
 
   private pruneCache(): void {

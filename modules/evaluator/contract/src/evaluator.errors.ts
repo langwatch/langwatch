@@ -1,4 +1,4 @@
-import { HandledError, NotFoundError } from "@langwatch/handled-error";
+import { HandledError, NotFoundError, remediation } from "@langwatch/handled-error";
 
 export class EvaluatorNotFoundError extends NotFoundError {
   declare readonly code: "evaluator_not_found";
@@ -296,6 +296,23 @@ export class EvaluatorTemplateNotFoundError extends NotFoundError {
   }
 }
 
+/** A proposal asked for in a project without the online evaluations editor. ADR-265. */
+export class EvaluatorTemplatesNotEnabledError extends HandledError {
+  declare readonly code: "evaluator_templates_not_enabled";
+  constructor() {
+    super(
+      "evaluator_templates_not_enabled",
+      "Proposing an evaluation is not available for this project.",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...remediation("evaluator_templates_not_enabled"),
+      },
+    );
+    this.name = "EvaluatorTemplatesNotEnabledError";
+  }
+}
+
 /** A module caller asked for an evaluator id another evaluator already holds. ADR-266. */
 export class EvaluatorIdTakenError extends HandledError {
   declare readonly code: "evaluator_id_taken";
@@ -308,3 +325,24 @@ export class EvaluatorIdTakenError extends HandledError {
     this.name = "EvaluatorIdTakenError";
   }
 }
+
+/**
+ * The `error_type` each LangWatch engine names a failed run with, set where the run failed. A
+ * reader files a failure by these, never by the message a customer's own code wrote.
+ */
+
+/** The error types a code engine run records, one per way it can fail (ADR-242). */
+export const CODE_ENGINE_ERROR_TYPES = {
+  variableMissing: "CodeVariableMissing",
+  syntax: "CodeSyntaxError",
+  timeout: "CodeTimeout",
+  raised: "CodeRaised",
+  resultInvalid: "CodeResultInvalid",
+  engineFailed: "CodeEngineFailed",
+} as const;
+
+/** A code evaluator's failed run outside the code engine. */
+export const CODE_EVALUATOR_ERROR_TYPE = "CODE_EVALUATOR_ERROR";
+
+/** A workflow evaluator's failed run. */
+export const WORKFLOW_ERROR_TYPE = "WORKFLOW_ERROR";

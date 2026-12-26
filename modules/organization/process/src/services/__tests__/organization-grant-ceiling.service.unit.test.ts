@@ -3,6 +3,7 @@
  * The organization doors' pre-write ceiling: what it asks authz, and what it refuses unasked.
  * @see specs/rbac/grants-rest-api.feature
  * @see specs/licensing/billing-only-invite.feature
+ * @see specs/ai-gateway/governance/personal-project-privacy.feature
  */
 import { BILLING_PERMISSIONS, type AuthzApi } from "@langwatch/authz-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -64,6 +65,35 @@ describe("given a grant naming a custom role", () => {
       }),
     ).rejects.toMatchObject({ code: "custom_role_not_assignable" });
     expect(findPermissionsBeyondCaller).not.toHaveBeenCalled();
+  });
+});
+
+describe("given a role that looks inside personal projects", () => {
+  const looksInside = {
+    role: "CUSTOM",
+    customRoleId: "role-overseer",
+    scopeType: "ORGANIZATION",
+    scopeId: ORGANIZATION_ID,
+  } as const;
+  const caller = { type: "user", id: "admin" } as const;
+
+  /** @scenario PP28e The right goes to a person, on the whole organisation */
+  it("tells who gives it to a group that only a person can have it", async () => {
+    const { service, findRolePermissions, findPermissionsBeyondCaller } = ceiling({
+      missing: ["personalProjects:view"],
+    });
+    findRolePermissions.mockResolvedValue([
+      { id: "role-overseer", name: "Overseer", permissions: ["personalProjects:view"] },
+    ]);
+    const asked = { organizationId: ORGANIZATION_ID, caller, grants: [looksInside] };
+
+    await expect(service.assertWithinCaller({ ...asked, isForGroup: true })).rejects.toMatchObject({
+      code: "personal_project_right_people_only",
+    });
+    expect(findPermissionsBeyondCaller).not.toHaveBeenCalled();
+    await expect(service.assertWithinCaller(asked)).rejects.toMatchObject({
+      code: "grant_exceeds_caller_permissions",
+    });
   });
 });
 
