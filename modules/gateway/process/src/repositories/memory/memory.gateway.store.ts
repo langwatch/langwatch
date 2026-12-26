@@ -84,6 +84,7 @@ type Tables = {
   virtualKeys: Map<string, GatewayVirtualKeyRecord>;
   connectColumns: Map<string, MemoryGatewayConnectColumns>;
   providerCredentials: Map<string, VirtualKeyProviderCredentialKeys>;
+  guardrails: Map<string, GatewayGuardrailResource>;
 };
 
 /**
@@ -103,7 +104,7 @@ export class MemoryGatewayStore {
   connectColumns = new Map<string, MemoryGatewayConnectColumns>();
   /** A key's own provider credential by key id, held in clear as a cipher would open it. */
   providerCredentials = new Map<string, VirtualKeyProviderCredentialKeys>();
-  readonly guardrails = new Map<string, GatewayGuardrailResource>();
+  guardrails = new Map<string, GatewayGuardrailResource>();
   /** The audit trail, oldest first; the audit twin appends and a test reads it back. */
   readonly auditEntries: AppendGatewayAuditInput[] = [];
   readonly groups: readonly MemoryGatewayGroup[];
@@ -143,6 +144,7 @@ export class MemoryGatewayStore {
       virtualKeys: new Map(this.virtualKeys),
       connectColumns: new Map(this.connectColumns),
       providerCredentials: new Map(this.providerCredentials),
+      guardrails: new Map(this.guardrails),
     };
     const auditEntriesBefore = this.auditEntries.length;
     try {
@@ -153,6 +155,7 @@ export class MemoryGatewayStore {
       this.virtualKeys = before.virtualKeys;
       this.connectColumns = before.connectColumns;
       this.providerCredentials = before.providerCredentials;
+      this.guardrails = before.guardrails;
       this.auditEntries.splice(auditEntriesBefore);
       throw error;
     }
