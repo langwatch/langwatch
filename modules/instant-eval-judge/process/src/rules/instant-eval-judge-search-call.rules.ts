@@ -21,11 +21,15 @@ import {
   instantEvalJudgeGateInputOf,
   instantEvalJudgeGateQuestionOf,
 } from "./instant-eval-judge-gate.rules.ts";
-import { instantEvalJudgeSendWorstCaseNanoUsd } from "./instant-eval-judge-route-cost.rules.ts";
+import {
+  instantEvalJudgeLongestTextOf,
+  instantEvalJudgeSendWorstCaseNanoUsd,
+} from "./instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeKindGroupsOf } from "./instant-eval-judge-route-merge.rules.ts";
 import {
   instantEvalJudgeRoutePlanOf,
   type InstantEvalJudgeRoutePlan,
+  isInstantEvalJudgeFirstSendCompared,
   usableEntryOf,
 } from "./instant-eval-judge-route.rules.ts";
 
@@ -139,9 +143,19 @@ function instantEvalJudgeSearchCeilingNanoUsd({
   questions: readonly InstantEvalQuestion[];
 }): number {
   const { job } = plan;
-  const longest = plan.text.length > plan.fullText.length ? plan.text : plan.fullText;
+  const longest = instantEvalJudgeLongestTextOf(plan);
   // A switched-off backend sends nothing, so it holds nothing, as the route run reads it.
-  const worstCase = (backend: string, asked: readonly InstantEvalQuestion[], on = longest) =>
+  const worstCase = ({
+    backend,
+    asked = questions,
+    on = longest,
+    comparedIds,
+  }: {
+    backend: string;
+    asked?: readonly InstantEvalQuestion[];
+    on?: string;
+    comparedIds?: ReadonlySet<string> | undefined;
+  }) =>
     table.backends[backend]?.enabled === false
       ? 0
       : instantEvalJudgeSendWorstCaseNanoUsd({
@@ -151,6 +165,7 @@ function instantEvalJudgeSearchCeilingNanoUsd({
           job,
           text: on,
           questions: asked,
+          comparedIds,
         });
   const repeats = plan.gate ? 2 : 1;
   let total = 0;
@@ -159,13 +174,18 @@ function instantEvalJudgeSearchCeilingNanoUsd({
     for (const question of questions) {
       const asked = instantEvalJudgeGateQuestionOf({ name: gate.question, id: question.id });
       const on = instantEvalJudgeGateInputOf({ job, task: question.instructions, text });
-      total += worstCase(gate.backend, [asked], on);
+      total += worstCase({ backend: gate.backend, asked: [asked], on });
     }
   }
+  // Only the first sends are compared, so only they carry the longer sureness prompt.
+  const allIds = isInstantEvalJudgeFirstSendCompared(plan)
+    ? new Set(questions.map(({ id }) => id))
+    : undefined;
   for (const member of [plan.primary, plan.pairWith, plan.escalateTo]) {
     if (member === undefined) continue;
+    const comparedIds = member === plan.escalateTo ? undefined : allIds;
     for (const backend of [member, ...(plan.fallbacks[member] ?? [])]) {
-      total += repeats * worstCase(backend, questions);
+      total += repeats * worstCase({ backend, comparedIds });
     }
   }
   return total;

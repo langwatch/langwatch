@@ -28,9 +28,12 @@ export type InstantEvalJudgeAsk = Readonly<{
   next?: string | undefined;
   /** The ask beside this one keeps a guardrail's one retry, so this one has its full time. */
   isRetryHeld?: boolean;
+  /** An unsure answer stands when this gives none, so a guardrail leaves the time to return it. */
+  isAnswerKept?: boolean;
 }>;
 
 export class InstantEvalJudgeGuardrailTriesService {
+  private readonly startedAt = performance.now();
   private asked: InstantEvalJudgeTriesState = "none";
 
   private constructor(private readonly input: InstantEvalJudgeGuardrailTriesInput) {}
@@ -52,6 +55,11 @@ export class InstantEvalJudgeGuardrailTriesService {
     return !this.isGuardrail || this.asked !== "retried";
   }
 
+  /** Whether an unsure answer may still be escalated: a retry and time are left for it. */
+  get isEscalationLeft(): boolean {
+    return this.isRetryLeft && (this.escalationLimitMs ?? 1) > 0;
+  }
+
   /** Takes over what a first send shared with other kinds has asked. */
   resume(state: InstantEvalJudgeTriesState): void {
     this.asked = state;
@@ -67,7 +75,9 @@ export class InstantEvalJudgeGuardrailTriesService {
    * The backends to ask in turn, each with the most its send may take. It ends when a guardrail's
    * retry is spent; a first try is short only while a retry of another model is free for it.
    */
-  *turnsOf(ask: InstantEvalJudgeAsk): Generator<{ candidate: string; limitMs?: number }> {
+  *turnsOf(
+    ask: InstantEvalJudgeAsk,
+  ): Generator<{ candidate: string; limitMs: number | undefined }> {
     const candidates = ask.isRetryHeld ? [ask.backend] : this.candidatesOf(ask);
     const later = ask.isRetryHeld ? [] : this.laterOf(ask);
     let isFirst = ask.isFirstTry ?? false;
@@ -79,12 +89,29 @@ export class InstantEvalJudgeGuardrailTriesService {
         else if (this.asked === "none") this.asked = "first";
         isFirst = false;
       }
-      const limitMs = this.shortLimitMs;
       const isAnotherLeft = [...candidates.slice(at + 1), ...later].some(
         (name) => name !== candidate && this.isOn(name),
       );
-      yield { candidate, ...(isAnotherLeft && limitMs !== undefined ? { limitMs } : {}) };
+      yield { candidate, limitMs: this.limitOf({ ask, isAnotherLeft }) };
     }
+  }
+
+  private limitOf({
+    ask,
+    isAnotherLeft,
+  }: {
+    ask: InstantEvalJudgeAsk;
+    isAnotherLeft: boolean;
+  }): number | undefined {
+    const firstLimitMs = isAnotherLeft ? this.shortLimitMs : undefined;
+    return firstLimitMs ?? (ask.isAnswerKept ? this.escalationLimitMs : undefined);
+  }
+
+  /** What is left for a guardrail's escalation; whole ms, as a timeout signal takes no less. */
+  private get escalationLimitMs(): number | undefined {
+    if (!this.isGuardrail) return undefined;
+    const elapsedMs = performance.now() - this.startedAt;
+    return Math.floor(GUARDRAIL_JUDGE_LIMITS.escalateByMs - elapsedMs);
   }
 
   /** A guardrail's gate's limit: its part of the first try's time, so the retry keeps its own. */

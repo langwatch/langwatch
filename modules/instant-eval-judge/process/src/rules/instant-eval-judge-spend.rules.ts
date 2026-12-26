@@ -26,7 +26,7 @@ const KEYED_REQUEST_ID_PREFIX = "instantevaljudge_";
 /**
  * A redelivered evaluation the hosted classifier answers again lands on its retry key's one row.
  * A routed call, or one with no key, mints a fresh id: its providers charge every attempt, so
- * every attempt has a row (ADR-190 decision 19).
+ * every attempt has a row (ADR-190 decision 20).
  */
 export function instantEvalJudgeSpendRequestId({
   requestKey,

@@ -220,6 +220,7 @@ type acceptedLog struct {
 
 var acceptedLogs = []acceptedLog{
 	{"TwilioTunnel: cloudflared exited", "no cloudflared in the lab", false},
+	{`"processName":"billingFixedNotice"`, "the notice asks Stripe, which refuses the lab's made-up key", false},
 	{"UpgradeInProgressError", "expected 503 upgrade_in_progress while steps run", true},
 }
 

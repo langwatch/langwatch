@@ -22,6 +22,19 @@ Feature: A LangWatchQL statement is parsed after each pause in typing
     Then the statement is beyond words and not editable in words
 
   @integration
+  Scenario: A statement typed after one beyond words stays beyond words until it is parsed
+    Given an accepted statement that is beyond words
+    When I write a statement the printer can print back
+    Then it stays beyond words while describe checks it
+    And it is editable in words once describe accepts it
+
+  @integration
+  Scenario: A statement the printer starts to print back opens in words
+    Given an accepted statement that is beyond words
+    When the printer changes, so the same parse now prints it back
+    Then the statement is editable in words without another parse
+
+  @integration
   Scenario: A refused statement keeps the last parse that was accepted
     Given an accepted statement
     When I write a statement describe refuses

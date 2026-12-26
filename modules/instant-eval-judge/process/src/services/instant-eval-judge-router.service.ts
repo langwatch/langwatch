@@ -19,6 +19,7 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 
+import { instantEvalJudgeComparedIdsOf } from "../rules/instant-eval-judge-compared.rules.ts";
 import {
   instantEvalJudgeClassifierCostOf,
   instantEvalJudgeClassifierWorstCaseNanoUsd,
@@ -128,9 +129,20 @@ export class InstantEvalJudgeRouterService {
     const firstSends = runs.map((run, at) => {
       // A gated plan sends nothing first: its gate picks the backend that is asked.
       if (leads[at] !== at || plans[at]!.gate) return undefined;
-      return run.firstLeg(
-        groups.filter((_, other) => leads[other] === at).flatMap((g) => g.questions),
+      const shared = groups.flatMap(({ questions }, other) =>
+        leads[other] === at
+          ? [
+              {
+                questions,
+                compared: instantEvalJudgeComparedIdsOf({ plan: plans[other]!, questions }),
+              },
+            ]
+          : [],
       );
+      return run.firstLeg({
+        questions: shared.flatMap(({ questions }) => questions),
+        comparedIds: new Set(shared.flatMap(({ compared }) => [...compared])),
+      });
     });
     return groups.map(async ({ kind, questions }, at) => {
       const first = firstSends[leads[at]!];

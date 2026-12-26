@@ -102,12 +102,15 @@ function routerOver({
   llm,
   table = llmTable(),
   decide = () => instantEvalSkipped("classifier_provider_unavailable"),
+  waitMs = 0,
 }: {
   llm: (
     request: InstantEvalLlmJudgeRequest,
     signal?: AbortSignal,
   ) => InstantEvalLlmJudgeAnswer | Promise<InstantEvalLlmJudgeAnswer>;
   table?: InstantEvalJudgeRouteTable;
+  /** How long each send waits on the rate limiter. */
+  waitMs?: number;
   decide?: (
     model: string,
     signal?: AbortSignal,
@@ -123,7 +126,7 @@ function routerOver({
     classifier: undefined,
     hostedDecisions,
     llmJudge,
-    limiter: MemoryInstantEvalRateLimiter.create(),
+    limiter: MemoryInstantEvalRateLimiter.create({ waitMs }),
     logger: { error: vi.fn(), warn: vi.fn() },
   });
   const classify = (route: InstantEvalJudgeRouteRequest, signal?: AbortSignal) =>
@@ -139,21 +142,21 @@ function routerOver({
   return { classify, asked, decided };
 }
 
-describe("InstantEvalJudgeRouterService on a guardrail check", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    // The native timeout signal keeps real time, so the fake clock drives a stand-in.
-    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
-      const limit = new AbortController();
-      setTimeout(() => limit.abort(new DOMException("timed out", "TimeoutError")), ms);
-      return limit.signal;
-    });
+beforeEach(() => {
+  vi.useFakeTimers();
+  // The native timeout signal keeps real time, so the fake clock drives a stand-in.
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const limit = new AbortController();
+    setTimeout(() => limit.abort(new DOMException("timed out", "TimeoutError")), ms);
+    return limit.signal;
   });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
+describe("InstantEvalJudgeRouterService on a guardrail check", () => {
   describe("when the first model answers", () => {
     /** @scenario "A guardrail asks the model of the same check run directly" */
     it("asks the direct check's model and answers alike", async () => {
@@ -451,5 +454,120 @@ describe("InstantEvalJudgeRouterService on a guardrail check", () => {
       stop.abort(new DOMException("stopped", "AbortError"));
       await expect(outcome).resolves.toBeInstanceOf(Error);
     });
+  });
+});
+
+describe("InstantEvalJudgeRouterService on a guardrail with an unsure first answer", () => {
+  describe("when the first model answers but is unsure", () => {
+    const entry = { primary: "llm-a", escalateTo: "llm-b", threshold: 0.6 };
+    const unsure: InstantEvalLlmJudgeAnswer = { ...answered, statedPercent: 60 };
+    const kept = { verdicts: [{ questionId: "q", probability: 1 }] };
+
+    /** @scenario "A guardrail escalates an unsure first answer, and keeps it when the escalation gives none" */
+    it("takes the escalation's answer", async () => {
+      const { classify, asked } = routerOver({
+        llm: ({ model }) => (model === "llm-model-a" ? unsure : { ...answered, verdict: false }),
+        table: llmTable({ fallbacks: [], entry }),
+      });
+
+      await expect(classify(GUARDRAIL)).resolves.toMatchObject({
+        verdicts: [{ questionId: "q", probability: 0 }],
+        inputTokens: 2_000,
+      });
+      expect(asked()).toEqual([
+        ["llm-model-a", 5_000],
+        ["llm-model-b", 9_000],
+      ]);
+    });
+
+    /** @scenario "A guardrail escalates an unsure first answer, and keeps it when the escalation gives none" */
+    it("keeps the first answer when the escalation has given none 9 seconds in", async () => {
+      const { classify, asked } = routerOver({
+        llm: (request) =>
+          request.model === "llm-model-a" ? after(3_000, unsure) : timesOut(request),
+        table: llmTable({ fallbacks: [], entry }),
+      });
+
+      const judgement = classify(GUARDRAIL);
+      await vi.advanceTimersByTimeAsync(9_000);
+
+      const answer = await judgement;
+      expect(answer).toMatchObject({ ...kept, inputTokens: 1_000 });
+      expect(answer).not.toHaveProperty("skippedReason");
+      expect(answer.routing?.flags).toContain("escalation_failed");
+      expect(asked()).toEqual([
+        ["llm-model-a", 5_000],
+        ["llm-model-b", 6_000],
+      ]);
+    });
+
+    /** @scenario "A guardrail escalates an unsure first answer, and keeps it when the escalation gives none" */
+    it("limits an escalation with a fallback of its own, and asks no third model", async () => {
+      const { classify, asked } = routerOver({
+        llm: ({ model }) => (model === "llm-model-a" ? unsure : unavailable),
+        table: llmTable({ fallbacks: [], fallbacksOfB: ["llm-c"], entry }),
+      });
+
+      await expect(classify(GUARDRAIL)).resolves.toMatchObject(kept);
+      expect(asked()).toEqual([
+        ["llm-model-a", 5_000],
+        ["llm-model-b", 9_000],
+      ]);
+    });
+
+    /** @scenario "A guardrail escalates an unsure first answer, and keeps it when the escalation gives none" */
+    it("keeps the first answer without asking when no time is left for the escalation", async () => {
+      const { classify, asked } = routerOver({
+        llm: () => after(9_500, unsure),
+        table: llmTable({ fallbacks: [], entry }),
+      });
+
+      const judgement = classify(GUARDRAIL);
+      await vi.advanceTimersByTimeAsync(9_500);
+
+      const answer = await judgement;
+      expect(answer).toMatchObject(kept);
+      expect(answer.routing?.flags).toContain("escalation_skipped");
+      expect(asked()).toHaveLength(1);
+    });
+
+    /** @scenario "A guardrail escalates an unsure first answer, and keeps it when the escalation gives none" */
+    it("counts the wait on the rate limiter in the escalation's 9 seconds", async () => {
+      const { classify, asked } = routerOver({
+        llm: (request) => (request.model === "llm-model-a" ? unsure : timesOut(request)),
+        table: llmTable({ fallbacks: [], entry }),
+        waitMs: 4_000,
+      });
+
+      const judgement = classify(GUARDRAIL);
+      await vi.advanceTimersByTimeAsync(9_000);
+
+      await expect(judgement).resolves.toMatchObject(kept);
+      expect(asked()).toEqual([
+        ["llm-model-a", 1_000],
+        ["llm-model-b", 1_000],
+      ]);
+    });
+
+    /** @scenario "A guardrail escalates an unsure first answer, and keeps it when the escalation gives none" */
+    it.each(["llm-b", "decision-a"])(
+      "keeps the first answer when %s is still waiting on the rate limiter 9 seconds in",
+      async (escalateTo) => {
+        const { classify, asked, decided } = routerOver({
+          llm: () => unsure,
+          table: llmTable({ fallbacks: [], entry: { ...entry, escalateTo } }),
+          waitMs: 4_900,
+        });
+
+        const judgement = classify(GUARDRAIL);
+        await vi.advanceTimersByTimeAsync(9_000);
+
+        const answer = await judgement;
+        expect(answer).toMatchObject(kept);
+        expect(answer.routing?.flags).toContain("escalation_failed");
+        expect(asked()).toHaveLength(1);
+        expect(decided()).toHaveLength(0);
+      },
+    );
   });
 });

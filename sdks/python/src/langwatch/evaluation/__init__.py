@@ -168,7 +168,9 @@ def evaluate(
             "presidio/pii_detection", which answer passed=False. An answer from LangWatch that says passed=False is kept, whatever
             a retry meets, and so is the refusal of a thread the API key may not read.
         thread_id: A guardrail whose evaluator reads the conversation is given this thread's
-            stored turns. The API key needs traces:view.
+            stored turns. The API key needs traces:view. Also send the newest message in data.
+            Evaluators that read the whole conversation need the full list, newest turn
+            included, as data["conversation"], which replaces the stored turns.
 
     Returns:
         EvaluationResultModel with status, passed, score, details, label, and cost
@@ -253,7 +255,9 @@ async def async_evaluate(
             "presidio/pii_detection", which answer passed=False. An answer from LangWatch that says passed=False is kept, whatever
             a retry meets, and so is the refusal of a thread the API key may not read.
         thread_id: A guardrail whose evaluator reads the conversation is given this thread's
-            stored turns. The API key needs traces:view.
+            stored turns. The API key needs traces:view. Also send the newest message in data.
+            Evaluators that read the whole conversation need the full list, newest turn
+            included, as data["conversation"], which replaces the stored turns.
 
     Returns:
         EvaluationResultModel with status, passed, score, details, label, and cost

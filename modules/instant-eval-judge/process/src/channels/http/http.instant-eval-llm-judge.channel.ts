@@ -155,6 +155,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       question,
       text,
       timeoutMs,
+      asksSureness,
       reasoningEffort,
       maxOutputTokens,
       onLateUsage,
@@ -167,7 +168,12 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       text,
       budgetTokens: instantEvalLlmContentBudgetTokensOf(wire),
     });
-    const prompt = instantEvalLlmJudgePromptOf({ job, question, text: fitted.text });
+    const prompt = instantEvalLlmJudgePromptOf({
+      job,
+      question,
+      text: fitted.text,
+      ...(asksSureness ? { asksSureness } : {}),
+    });
     const body = instantEvalLlmJudgeBodyOf({
       wire,
       model,
@@ -188,7 +194,14 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       );
       return { outcome: "skipped", reason: "classifier_failed", inputTokens, outputTokens };
     }
-    return { outcome: "answered", ...reading.value, inputTokens, outputTokens };
+    const { statedPercent } = reading;
+    return {
+      outcome: "answered",
+      ...reading.value,
+      ...(statedPercent === undefined ? {} : { statedPercent }),
+      inputTokens,
+      outputTokens,
+    };
   }
 
   async call(

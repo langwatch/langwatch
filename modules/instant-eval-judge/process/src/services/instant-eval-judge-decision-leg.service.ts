@@ -59,6 +59,7 @@ export class InstantEvalJudgeDecisionLegService {
     kind,
     model,
     timeoutMs,
+    limitMs,
     questions,
     text,
   }: {
@@ -66,10 +67,12 @@ export class InstantEvalJudgeDecisionLegService {
     kind: "jev" | "decisions";
     model: string | undefined;
     timeoutMs: number;
+    /** The most the send may take, its wait on the limiter included. */
+    limitMs?: number | undefined;
     questions: readonly InstantEvalQuestion[];
     text: string | undefined;
   }): Promise<Leg> {
-    const deadline = InstantEvalJudgeLegDeadlineService.create(timeoutMs);
+    const deadline = InstantEvalJudgeLegDeadlineService.create({ timeoutMs, limitMs });
     try {
       return await this.answer({ backend, kind, model, questions, deadline, text });
     } catch (error) {
@@ -126,7 +129,7 @@ export class InstantEvalJudgeDecisionLegService {
   /**
    * The decision model's judgement, or undefined when this install holds no channel for it. Each
    * send waits on the limiter (the hosted classifier's own bucket, a per-kind tenant share for
-   * Decisions) on the caller's stop alone, with the leg's clock paused meanwhile.
+   * Decisions) with the leg's clock paused; the caller's stop or a guardrail's limit ends the wait.
    */
   private async call({
     backend,

@@ -24,6 +24,7 @@ import {
   type InstantEvalJudgeRoutedAnswer,
 } from "../rules/instant-eval-judge-route.rules.ts";
 import { findInstantEvalLlmVerdicts } from "../rules/instant-eval-judge-sureness.rules.ts";
+import { instantEvalLlmSurenessOf } from "../rules/instant-eval-llm-sureness.rules.ts";
 
 type InstantEvalJudgeLlmCall = Pick<
   InstantEvalLlmJudgeRequest,
@@ -45,12 +46,23 @@ type InstantEvalJudgeLlmLegInput = Readonly<{
   /** The full trace: an LLM leg never reads a shorter view. */
   text: string;
   signal: AbortSignal | undefined;
+  /** The most one send may take, its wait on the limiter included. */
+  limitMs?: number | undefined;
   logger: Pick<Logger, "error">;
   /** Bills one answer's tokens into the run's spend; `isUsageUnread` when none came back. */
   paid: (spend: { inputTokens: number; outputTokens: number; isUsageUnread?: boolean }) => void;
   /** Told the tokens of a send given up on, once they are known. */
   onLateUsage?: InstantEvalLlmLateUsage | undefined;
 }>;
+
+/** A send whose limit ran out while it waited on the limiter: nothing was sent or billed. */
+const WAITED_TOO_LONG: InstantEvalLlmJudgeAnswer = {
+  outcome: "skipped",
+  reason: "classifier_provider_unavailable",
+  isTimedOut: true,
+  inputTokens: 0,
+  outputTokens: 0,
+};
 
 export class InstantEvalJudgeLlmLegService {
   private constructor(private readonly input: InstantEvalJudgeLlmLegInput) {}
@@ -59,15 +71,22 @@ export class InstantEvalJudgeLlmLegService {
     return new InstantEvalJudgeLlmLegService(input);
   }
 
-  /** Each question's answer, taken as sure. */
+  /**
+   * Each question's answer. A question in `comparedIds` is also asked how sure the model is, and
+   * reads as unsure when it did not say; any other answer is compared with nothing, so it is sure.
+   */
   async ask({
     call,
     questions,
+    comparedIds,
   }: {
     call: InstantEvalJudgeLlmCall;
     questions: readonly InstantEvalQuestion[];
+    comparedIds?: ReadonlySet<string> | undefined;
   }): Promise<InstantEvalJudgeLlmLegAnswers> {
-    const sends = questions.map((question) => this.askOne({ call, question }));
+    const sends = questions.map((question) =>
+      this.askOne({ call, question, asksSureness: comparedIds?.has(question.id) === true }),
+    );
     // Every send settles before a stop is rethrown, so an answer landing after it is billed too.
     await Promise.allSettled(sends);
     const sent = await Promise.all(sends);
@@ -81,8 +100,13 @@ export class InstantEvalJudgeLlmLegService {
       }
       const question = questions[at]!;
       const [verdict] = findInstantEvalLlmVerdicts({ question, value: answer });
-      if (verdict) answers.set(question.id, { verdict, sureness: 1 });
-      else reason = "classifier_failed";
+      if (!verdict) {
+        reason = "classifier_failed";
+        return;
+      }
+      const isCompared = comparedIds?.has(question.id) === true;
+      const sureness = isCompared ? instantEvalLlmSurenessOf(answer.statedPercent) : 1;
+      answers.set(question.id, { verdict, sureness });
     });
     return { answers, reason, ...(isTimedOut ? { isTimedOut } : {}) };
   }
@@ -91,11 +115,15 @@ export class InstantEvalJudgeLlmLegService {
   private async askOne({
     call,
     question,
+    asksSureness,
   }: {
     call: InstantEvalJudgeLlmCall;
     question: InstantEvalQuestion;
+    asksSureness: boolean;
   }): Promise<InstantEvalLlmJudgeAnswer> {
-    const { llmJudge, limiter, projectId, job, text, signal, onLateUsage } = this.input;
+    const { llmJudge, limiter, projectId, job, text, signal, limitMs, onLateUsage } = this.input;
+    const limit = limitMs === undefined ? undefined : AbortSignal.timeout(limitMs);
+    const startedAt = performance.now();
     try {
       const permit = instantEvalJudgeLegPermitOf({
         projectId,
@@ -103,9 +131,20 @@ export class InstantEvalJudgeLlmLegService {
         text,
         questions: [question],
       });
-      await limiter.acquire(permit, signal);
+      const stops = [signal, limit].filter((stop) => stop !== undefined);
+      await limiter.acquire(permit, stops.length > 0 ? AbortSignal.any(stops) : undefined);
+      const leftMs = Math.floor((limitMs ?? Infinity) - (performance.now() - startedAt));
+      if (leftMs <= 0) return WAITED_TOO_LONG;
       const answer = await llmJudge.judge(
-        { ...call, job, question, text, ...(onLateUsage ? { onLateUsage } : {}) },
+        {
+          ...call,
+          timeoutMs: Math.min(call.timeoutMs, leftMs),
+          job,
+          question,
+          text,
+          ...(asksSureness ? { asksSureness } : {}),
+          ...(onLateUsage ? { onLateUsage } : {}),
+        },
         ...(signal ? [signal] : []),
       );
       const { inputTokens, outputTokens } = answer;
@@ -114,6 +153,7 @@ export class InstantEvalJudgeLlmLegService {
       return answer;
     } catch (error) {
       if (signal?.aborted) throw error;
+      if (limit?.aborted) return WAITED_TOO_LONG;
       this.input.logger.error({ wire: call.wire, error }, "Instant Evals LLM judge leg threw");
       return { outcome: "skipped", reason: "classifier_failed", inputTokens: 0, outputTokens: 0 };
     }
