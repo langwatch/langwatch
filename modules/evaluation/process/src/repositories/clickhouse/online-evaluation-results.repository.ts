@@ -1190,7 +1190,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         {
           tenantId,
           monitorCount,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to load online evaluation results",
       );

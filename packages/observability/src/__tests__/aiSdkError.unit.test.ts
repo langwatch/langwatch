@@ -146,6 +146,10 @@ const SHAPES: [string, Error][] = [
   ["in a list of reasons", Object.assign(new Error("Failed"), { reasons: [apiCallError()] })],
   ["in an aggregate", new AggregateError([apiCallError(), new Error(MARKER)], "all failed")],
   [
+    "in a map and a set",
+    Object.assign(new Error(MARKER), { failures: new Map([["topic", new Set([apiCallError()])]]) }),
+  ],
+  [
     "in a plain field, beside an empty one",
     Object.assign(new Error(MARKER), { meta: { none: undefined, inner: [retried()] } }),
   ],

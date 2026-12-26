@@ -49,10 +49,7 @@ export class RedisAnomalyRateTrackerRepository extends AnomalyRateTrackerReposit
       );
       await pipe.exec();
     } catch (err) {
-      logger.debug(
-        { tenantId, err: err instanceof Error ? err.message : String(err) },
-        "TenantRateTracker.record failed (non-fatal)",
-      );
+      logger.debug({ tenantId, err }, "TenantRateTracker.record failed (non-fatal)");
     }
   }
 
@@ -131,10 +128,7 @@ export class RedisAnomalyRateTrackerRepository extends AnomalyRateTrackerReposit
 
       return Number.isFinite(baseline) ? baseline : null;
     } catch (err) {
-      logger.debug(
-        { tenantId, err: err instanceof Error ? err.message : String(err) },
-        "TenantRateTracker.findCachedBaseline failed (non-fatal)",
-      );
+      logger.debug({ tenantId, err }, "TenantRateTracker.findCachedBaseline failed (non-fatal)");
       return null;
     }
   }
@@ -155,7 +149,7 @@ export class RedisAnomalyRateTrackerRepository extends AnomalyRateTrackerReposit
       logger.debug(
         {
           tenantId: input.tenantId,
-          err: err instanceof Error ? err.message : String(err),
+          err,
         },
         "TenantRateTracker.setCachedBaseline failed (non-fatal)",
       );
@@ -179,10 +173,7 @@ export class RedisAnomalyRateTrackerRepository extends AnomalyRateTrackerReposit
         );
       }
     } catch (err) {
-      logger.debug(
-        { key, err: err instanceof Error ? err.message : String(err) },
-        "TenantRateTracker.perMinuteSeries trim failed (non-fatal)",
-      );
+      logger.debug({ key, err }, "TenantRateTracker.perMinuteSeries trim failed (non-fatal)");
     }
   }
 }

@@ -273,7 +273,7 @@ export class EvaluatorEngineService {
       });
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read whether the project records evaluator engines; recording none",
       );
       return false;

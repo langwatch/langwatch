@@ -134,7 +134,7 @@ describe("JudgeTraceHandoffChannel", () => {
 
       await expect(handoff.pin(RUN_TRACE)).resolves.toEqual({
         ok: false,
-        error: "channel closed",
+        error: "the message could not be sent to the worker",
       });
       await expect(handoff.read({ traceId: RUN_TRACE, signal: undefined })).resolves.toEqual({
         status: 504,

@@ -721,7 +721,7 @@ export class UpgradeRunnerService {
     try {
       await hints({ path: UPGRADE_READ_HINT_PATH, runId, phase, release, outcome });
     } catch (error) {
-      log.warn("upgrade read hint not published", { runId, phase, error: describeError(error) });
+      log.warn("upgrade read hint not published", { runId, phase, error });
     }
   }
 

@@ -46,10 +46,7 @@ export function runMicrobatchPrune({
         before: scheduledFor - DISPATCHED_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "The micro-batch clock's outbox retention failed",
-      );
+      logger.warn({ error }, "The micro-batch clock's outbox retention failed");
     }
   };
 }
