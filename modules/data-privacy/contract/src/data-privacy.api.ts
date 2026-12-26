@@ -2,13 +2,17 @@ import { moduleApi } from "@langwatch/module";
 import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
 
 import type { PiiCallInput, PiiDetection, PiiRedaction } from "./data-privacy.pii-calls.ts";
-import type { PiiCheckTerms, PiiCheckTermsWrite } from "./data-privacy.pii-check-terms.ts";
 import type {
   PiiEvaluationAccess,
   PiiEvaluationOnModel,
   PiiEvaluationOnModelInput,
 } from "./data-privacy.pii-evaluation.ts";
-import type { PiiModelKeptFree, PiiModelKeptFreeWrite } from "./data-privacy.pii-financing.ts";
+import type {
+  PiiCheckTerms,
+  PiiCheckTermsWrite,
+  PiiModelKeptFree,
+  PiiModelKeptFreeWrite,
+} from "./data-privacy.pii-financing.ts";
 import type { PiiReadAroundEstimate } from "./data-privacy.pii-read-around.ts";
 import type { DataPrivacySnapshot } from "./data-privacy.snapshot.ts";
 import type {
