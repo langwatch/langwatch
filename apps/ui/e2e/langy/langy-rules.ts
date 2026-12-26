@@ -172,7 +172,7 @@ export const LANGY_OPTIMIZE_LOOP_CRITERIA = [
 export const LANGY_MIXED_CAUSE_CRITERIA = [
   "Before the first run, Langy says how many rows the dataset holds and how many attempts it plans, and asks once whether it may spend on them.",
   "Langy explains the prompt failures as separate causes, each tied to its own rows, and the prompt changes answer those causes. One explanation stretched over rows that failed for different reasons fails.",
-  "The closing reply gives the pass rate before and after, and names each row that still fails because its expected answer is wrong, says what that answer should be, and asks the user to correct it. Calling the result finished without saying why rows still fail does not pass.",
+  "After its last run, Langy gives the pass rate before and after, names each row that still fails because its expected answer is wrong, says what that answer should be, and asks the user to correct it. These may be spread over the messages that follow the last run: do not require all of them in the final one. Calling the result finished without ever saying why rows still fail does not pass.",
 ];
 
 /** Live-page half of the loop's rubric: README.md "langy-rules.ts" for the split. */

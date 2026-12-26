@@ -504,7 +504,8 @@ the order status alone decides the category. The best possible score is 18 of 20
 `mixed-cause-checks.ts` grades the loop from the stored runs, the saved workbench
 and the recorded conversation. Rows are 0-based, as in the runs API. The judge
 decides only whether Langy asked once before spending, tied each change to its
-cause, and closed with the numbers and the reason some rows still fail.
+cause, and gave the numbers and the reason some rows still fail after its last
+run. That may take more than one message.
 
 - "leaves the held-out rows unread" fails when a command before the winning prompt
   could show a held-out row's contents. Which rows failed is not contents. The

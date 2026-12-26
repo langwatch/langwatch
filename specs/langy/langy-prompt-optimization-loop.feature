@@ -149,7 +149,7 @@ Feature: Langy runs the prompt improvement loop on the workbench
     Given two rows whose expected answer contradicts the prompt's own definitions
     When Langy finishes the improvement loop
     Then Langy names both rows as having a wrong expected answer
-    And the closing reply says what each answer should be and asks the user to correct it
+    And after its last run it says what each answer should be and asks the user to correct it
     And no candidate is taught to give the wrong answer
     And the dataset is unchanged
     And no prompt carries a dataset row or its answer
