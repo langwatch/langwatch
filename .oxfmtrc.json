@@ -29,6 +29,8 @@
     "services/langyagent/internal/assets/skills/**",
     "plugins/langwatch/scripts/session-context.mjs",
     "plugins/langwatch/scripts/session-guidance.mjs",
+    "plugins/langwatch/plugin.json",
+    "plugins/langwatch/.claude-plugin/plugin.json",
     "specs/webhooks/signature-vectors.json",
     "**/*.min.*",
     "**/testdata/**",
