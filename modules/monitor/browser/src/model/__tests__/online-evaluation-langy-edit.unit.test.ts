@@ -13,6 +13,8 @@ import {
   litLinesOf,
   litPartsOf,
   matchedWordsOf,
+  removedPartsOf,
+  removedWordsOf,
   saysInWords,
 } from "../online-evaluation-langy-edit.ts";
 import { conditionWords, isFieldInScope } from "../online-evaluation-query-words.ts";
@@ -69,7 +71,38 @@ describe("litPartsOf()", () => {
   });
 });
 
+describe("removedPartsOf()", () => {
+  const cost = { text: "TotalCost > 1", kind: "trace_field" } as const;
+  const custom = { text: "length(CapturedInput) > 9", kind: "custom" } as const;
+  const both = { conditions: [cost, custom], variables: [] };
+  const none = { conditions: [], variables: [] };
+  const wordsOf = (removed: ReturnType<typeof removedPartsOf>) =>
+    removed && removedWordsOf({ removed, nameOf: () => undefined });
+
+  /** @scenario "A condition Langy only took out is named under the query" */
+  it("says a removed condition in words, and one without words as its SQL", () => {
+    const removed = removedPartsOf({
+      before: { statement: BEFORE, parts: both },
+      after: { statement: BEFORE, parts: none },
+    });
+    expect(wordsOf(removed)).toBe("Removed: Cost > $1, length(CapturedInput) > 9");
+  });
+
+  /** @scenario "A condition Langy only took out is named under the query" */
+  it("says the removed line when no condition was read from the statement", () => {
+    const after = { statement: BEFORE, parts: none };
+    const statement = `${BEFORE}\nLIMIT 10`;
+    expect(wordsOf(removedPartsOf({ before: { statement, parts: undefined }, after }))).toBe(
+      "Removed: LIMIT 10",
+    );
+    expect(
+      removedPartsOf({ before: { statement: BEFORE, parts: undefined }, after }),
+    ).toBeUndefined();
+  });
+});
+
 describe("matchedWordsOf()", () => {
+  /** @scenario "How many match shows beside Keep and Undo" */
   it.each([
     [
       { perDay: 1200, isAtLeast: false },
@@ -86,6 +119,14 @@ describe("matchedWordsOf()", () => {
     [
       { perDay: 0.3, isAtLeast: false },
       { amount: "Under 1 trace a day", rest: "matches" },
+    ],
+    [
+      { perDay: 0, isAtLeast: true },
+      { amount: "None of the traces checked", rest: "match" },
+    ],
+    [
+      { perDay: 0.3, isAtLeast: true },
+      { amount: "Some traces", rest: "match" },
     ],
     [
       { perDay: 0, isAtLeast: false },

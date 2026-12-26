@@ -353,7 +353,7 @@ export function JudgeTestPanel({
             variables={variables}
             isShown={source === monitorSourceOf(origin.monitor.id)}
             isSharedChanged={changedIds.includes(origin.monitor.id)}
-            savedRevision={savedQueries[origin.monitor.id]?.revision}
+            saved={savedQueries[origin.monitor.id]}
             onQuery={onQuery}
           >
             {drawRows}

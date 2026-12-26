@@ -213,7 +213,7 @@ const SUMMARY_STATES: typeof APPLY_NOTES = {
   batch: "Not used at Batch level",
 };
 
-/** The state of a stored condition no run can read, which no trace meets. */
+/** The state of stored conditions no run can read, which no trace meets. */
 const UNREADABLE_STATES: typeof APPLY_NOTES = {
   ...SUMMARY_STATES,
   applied: "Cannot be read, so nothing is judged",
@@ -222,17 +222,20 @@ const UNREADABLE_STATES: typeof APPLY_NOTES = {
 /** The same conditions where only the query can change, with the way to the editor they are in. */
 export function OnlyWhenSummary({
   kept,
+  isUnreadable,
   apply,
   evaluationName,
   editHref,
 }: {
   kept: KeptConditions;
+  /** Whether no run can read what is stored, though some of it may read in words here. */
+  isUnreadable: boolean;
   apply: ConditionsApply;
   evaluationName: string;
   editHref: string;
 }) {
   const conditions = kept.kind === "list" ? kept.conditions : [];
-  const state = (kept.kind === "list" ? SUMMARY_STATES : UNREADABLE_STATES)[apply];
+  const state = (isUnreadable ? UNREADABLE_STATES : SUMMARY_STATES)[apply];
   return (
     <Box as="section" aria-label="Only when" marginTop={2} data-testid="only-when-summary">
       <HStack gap={2} minHeight="28px">

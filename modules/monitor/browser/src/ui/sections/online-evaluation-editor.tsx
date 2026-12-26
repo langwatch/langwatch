@@ -19,6 +19,7 @@ import { scrollToFirstIssue } from "../../behavior/scroll-to-first-issue.ts";
 import { useEvaluatorSharers } from "../../behavior/use-evaluator-sharers.ts";
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
 import { useEvaluatorsLeft, type EvaluatorsLeft } from "../../behavior/use-evaluators-left.ts";
+import { useLangyEdit } from "../../behavior/use-langy-edit.ts";
 import { useListedImages } from "../../behavior/use-listed-images.ts";
 import { useMissingConversationIds } from "../../behavior/use-missing-conversation-ids.ts";
 import {
@@ -535,6 +536,7 @@ export function OnlineEvaluationEditor({
     initialEndRule: origin?.monitor.endRule,
     initialSchedule: origin?.monitor.schedule,
   });
+  const langy = useLangyEdit({ what, firstTab: "plain" });
   const evaluatorsLeft = useEvaluatorsLeft({ projectId, enabled: !origin });
   const followUps = useFollowUpSave();
   const hasFollowUps = useHasLentFollowUpActions();
@@ -662,6 +664,7 @@ export function OnlineEvaluationEditor({
                   endRuleIssues={form.issues.endRule}
                   unreadNames={unreadVariablesOf({ judge: form.judge, variables: form.variables })}
                   matched={matchedItemsOf(estimate)}
+                  langy={langy}
                 />
                 {hasKeptConditions(form.conditions) && (
                   <OnlyWhenConditions

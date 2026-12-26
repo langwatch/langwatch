@@ -96,7 +96,7 @@ type SavedEvaluatorResult = Readonly<{
 
 type Failed = (failure: { error: unknown; fallbackTitle: string; title?: string }) => void;
 
-type WrittenQuery = Readonly<{ fields: string; revision: Revision }>;
+type WrittenQuery = Readonly<{ fields: string; query: string; revision: Revision }>;
 
 /** What earlier saves of this visit wrote, part by part. */
 type Written = Readonly<{
@@ -151,7 +151,7 @@ async function saveQuery({
       changes: fields,
     });
     void api.utils.monitors.getById.invalidate({ projectId, id });
-    return { fields: JSON.stringify(fields), revision: updatedAt };
+    return { fields: JSON.stringify(fields), query: fields.query, revision: updatedAt };
   } catch (error) {
     onFailed({ error, fallbackTitle: `Couldn't save the query of ${name}` });
     return undefined;

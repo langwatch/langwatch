@@ -5,6 +5,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature
  */
 import {
+  findPreconditionRunProblems,
   PRECONDITION_FIELD_RULES,
   PRECONDITION_OFFERED_FIELDS,
   PRECONDITION_RULES,
@@ -62,6 +63,16 @@ export function conditionsApplyOf({
   return origin?.monitor.preconditionsAfterQuery === true ? "applied" : "not_yet";
 }
 
+/**
+ * Whether no run can read what is stored, so nothing is judged once the conditions apply: a value
+ * that is no list, or a list with an element no run can apply.
+ */
+export function areConditionsUnreadable(origin: EditOrigin): boolean {
+  const stored: unknown = origin.monitor.preconditions;
+  if (stored === null || stored === undefined) return false;
+  return !Array.isArray(stored) || findPreconditionRunProblems(stored).length > 0;
+}
+
 /** A kept condition the check of a live run can read. */
 export type CheckedCondition = KeptCondition &
   Readonly<{ field: PreconditionField; rule: PreconditionRule }>;
@@ -76,19 +87,21 @@ function isCheckable(condition: KeptCondition): condition is CheckedCondition {
 
 /**
  * The conditions a preview, a test, a backtest and the estimate check, as the saved evaluation
- * will: none at batch, which judges all it matched. One still being written is left out. No run
- * reads a stored `{}` as met, so it is sent as the condition no trace meets.
+ * will: none at batch, which judges all it matched. One still being written is left out. What no
+ * run can read, such as a stored `{}`, is sent as the condition no trace meets.
  */
 export function checkedConditionsOf({
   kept,
   isBatch,
+  isUnreadable = kept.kind === "stored",
 }: {
   kept: KeptConditions;
   isBatch: boolean;
+  isUnreadable?: boolean;
 }): CheckedCondition[] | undefined {
   if (isBatch) return undefined;
-  if (kept.kind === "stored") return [{ ...QUERY_ONLY_PRECONDITION }];
-  const checked = kept.conditions.filter(isCheckable);
+  if (isUnreadable) return [{ ...QUERY_ONLY_PRECONDITION }];
+  const checked = kept.kind === "list" ? kept.conditions.filter(isCheckable) : [];
   return checked.length === 0 ? undefined : checked;
 }
 

@@ -37,6 +37,19 @@ Feature: Edit with Langy in the online evaluation editor
     And when Langy says no statement can ask for it, the answer is unchanged because it cannot
 
   @unit
+  Scenario: Spacing inside quoted text is part of what a statement asks
+    Given a statement whose condition holds a quoted value with two spaces
+    When Langy answers the same statement with one space there
+    Then the answer is the new statement
+    And a statement that differs only in line breaks still counts as the same
+
+  @unit
+  Scenario: A batch is read as the view its own FROM names
+    Given a batch over traces that names conversations in a value, a comment or a nested query
+    When Langy is asked to change the statement
+    Then its instructions keep the statement on traces and the bounds of its window
+
+  @unit
   Scenario: Langy reads the project's own names
     Given span names, metadata keys and online evaluations the project has
     When Langy is asked to change the statement
@@ -124,12 +137,21 @@ Feature: Edit with Langy in the online evaluation editor
     Given Langy changed the statement
     When the member edits the statement
     Then Keep and Undo go away and nothing is lit
+    And the tab Langy's statement opened stays open
+    And typing Langy's statement back does not bring Keep and Undo back
 
-  @integration
+  @unit @integration
+  Scenario: A condition Langy only took out is named under the query
+    When Langy's statement leaves out a condition and adds nothing
+    Then the row with Keep and Undo says which condition was removed
+    And a removed line that is no condition is said as written
+
+  @unit @integration
   Scenario: How many match shows beside Keep and Undo
     Given the cost estimate counted the new statement
     Then the row says how many conversations or traces a day match
     And while it counts, the row says it is counting
+    And when only some matches were checked and none counted, it says none of those checked match
 
   @integration
   Scenario: A statement that fails the check is not applied and says why

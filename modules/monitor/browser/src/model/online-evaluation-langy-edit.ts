@@ -4,8 +4,10 @@
  * @see modules/monitor/specs/online-evaluation-editor-edit-with-langy.feature
  */
 import {
+  conditionLabel,
   conditionWords,
   type EditorLevel,
+  type QueryCondition,
   type QueryParts,
   type QueryVariable,
 } from "./online-evaluation-query-words.ts";
@@ -68,6 +70,46 @@ export function litLinesOf({
   });
 }
 
+/** What a statement no longer has: its conditions, or the lines when no condition went. */
+export type RemovedParts = Readonly<{
+  conditions: readonly QueryCondition[];
+  lines: readonly string[];
+}>;
+
+/** What the member's statement had and Langy's does not; undefined when nothing went. */
+export function removedPartsOf({
+  before,
+  after,
+}: {
+  /** The member's statement, without parts when they were never read from it. */
+  before: Readonly<{ statement: string; parts: QueryParts | undefined }>;
+  after: Readonly<{ statement: string; parts: QueryParts }>;
+}): RemovedParts | undefined {
+  const kept = new Set(after.parts.conditions.map(({ text }) => text));
+  const conditions = (before.parts?.conditions ?? []).filter(({ text }) => !kept.has(text));
+  if (conditions.length > 0) return { conditions, lines: [] };
+  const had = before.statement.split("\n");
+  const lines = litLinesOf({ before: [after.statement], after: before.statement }).map((line) =>
+    comparableLine(had[line - 1] ?? ""),
+  );
+  return lines.length > 0 ? { conditions, lines } : undefined;
+}
+
+/** "Removed: Cost > $1", a condition without words as its SQL. */
+export function removedWordsOf({
+  removed,
+  nameOf,
+}: {
+  removed: RemovedParts;
+  /** The name of the evaluation a condition reads. */
+  nameOf: (id: string) => string | undefined;
+}): string {
+  const conditions = removed.conditions.map((condition) =>
+    conditionWords(condition) ? conditionLabel(condition, nameOf) : condition.text,
+  );
+  return `Removed: ${[...conditions, ...removed.lines].join(", ")}`;
+}
+
 /** How many items match a day; "counting" while they are counted. */
 export type MatchedItems = Readonly<{ perDay: number; isAtLeast: boolean }> | "counting";
 
@@ -84,6 +126,11 @@ export function matchedWordsOf({
   if (matched === undefined) return { rest: "Langy changed the query" };
   if (matched === "counting") return { rest: `Counting ${level}s` };
   const { perDay, isAtLeast } = matched;
+  // Some matches were never checked against the conditions, so under one a day says nothing exact.
+  if (isAtLeast && perDay === 0) {
+    return { amount: `None of the ${level}s checked`, rest: "match" };
+  }
+  if (isAtLeast && perDay < 1) return { amount: `Some ${level}s`, rest: "match" };
   if (perDay === 0) return { amount: `No ${level}s`, rest: "match" };
   if (perDay < 1) return { amount: `Under 1 ${level} a day`, rest: "matches" };
   const count = COUNT.format(perDay);

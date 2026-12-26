@@ -3,21 +3,23 @@
  * Edit with Langy in the editor, over a describe that answers as the server.
  * @see modules/monitor/specs/online-evaluation-editor-edit-with-langy.feature
  */
-import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
-import { deriveMonitorMatchPlan, type MonitorQueryRewrite } from "@langwatch/monitor-contract";
+import {
+  APPLICATION_TRAFFIC_WORDS,
+  applicationTrafficConditionOf,
+} from "@langwatch/evaluator-contract";
+import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useEffect, useRef, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
+import { releaseAnswers, useRewriteDouble } from "./rewrite-query.fixture.ts";
 
 type PlanInput = Parameters<typeof deriveMonitorMatchPlan>[0];
 type DescribeInput = { level: "trace" | "thread" | "conversation" | "batch"; query: string };
-type Answer = MonitorQueryRewrite | { error: unknown };
 
 const store = vi.hoisted(() => ({
   writes: [] as { procedure: string; input: Record<string, unknown> }[],
@@ -69,41 +71,6 @@ function describeStatement({ level, query }: DescribeInput) {
   };
 }
 
-/** monitors.rewriteQuery as TanStack Query runs it: no answer reaches an unmounted caller. */
-function useRewriteDouble() {
-  const [state, setState] = useState<{ data?: unknown; error?: unknown; isPending: boolean }>({
-    isPending: false,
-  });
-  const isMounted = useRef(false);
-  useEffect(() => {
-    isMounted.current = true;
-    return () => {
-      isMounted.current = false;
-    };
-  }, []);
-  return {
-    ...state,
-    isError: state.error !== undefined,
-    reset: () => setState({ isPending: false }),
-    mutate: (input: Record<string, unknown>, options: { onSuccess: (answer: unknown) => void }) => {
-      store.writes.push({ procedure: "monitors.rewriteQuery", input });
-      const release = () => {
-        if (!isMounted.current) return;
-        const answer = store.answer as Answer;
-        if ("error" in answer) {
-          setState({ isPending: false, error: answer.error });
-          return;
-        }
-        setState({ isPending: false, data: answer });
-        options.onSuccess(answer);
-      };
-      if (!store.held) return release();
-      setState({ isPending: true });
-      store.held.push(release);
-    },
-  };
-}
-
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const invalidate = { invalidate: () => Promise.resolve() };
   const mutation = (procedure: string, answer: unknown) => ({
@@ -136,7 +103,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               useQuery: (input: DescribeInput, options: { enabled: boolean }) =>
                 answered(options.enabled ? describeStatement(input) : undefined),
             },
-            rewriteQuery: { useMutation: useRewriteDouble },
+            rewriteQuery: { useMutation: () => useRewriteDouble(store) },
             create: mutation("monitors.create", { id: "monitor_new" }),
             update: mutation("monitors.update", {}),
           } as never,
@@ -259,12 +226,7 @@ function asked() {
     .map(({ input }) => input);
 }
 
-/** Lets Langy's held answers land. */
-async function release() {
-  await act(async () => {
-    for (const answer of store.held ?? []) answer();
-  });
-}
+const release = () => releaseAnswers(store);
 
 function litLines() {
   const lines = document.querySelectorAll('[data-code-line][data-tone="purple"]');
@@ -281,6 +243,7 @@ describe("given a new online evaluation", () => {
       const added = await screen.findByTestId("plain-condition-1");
       expect(added).toHaveTextContent("$1");
       expect(added).toHaveAttribute("data-lit");
+      expect(screen.queryByTestId("langy-removed")).toBeNull();
       expect(screen.getByTestId("plain-condition-0")).not.toHaveAttribute("data-lit");
       expect(screen.getByTestId("langy-keep")).toBeInTheDocument();
       expect(screen.getByTestId("langy-undo")).toBeInTheDocument();
@@ -383,6 +346,48 @@ describe("given a new online evaluation", () => {
       expect(litLines()).toEqual([]);
       expect(statementBox()).toHaveValue(`${REWRITTEN}0`);
       expect(screen.getByTestId("edit-with-langy")).not.toHaveFocus();
+    });
+
+    /** @scenario "Typing over Langy's statement keeps it" */
+    it("does not bring Keep and Undo back when the member types the same text again", async () => {
+      renderNew();
+      await openTab("Query");
+      await ask();
+      await screen.findByTestId("langy-changed");
+
+      fireEvent.change(statementBox(), { target: { value: `${REWRITTEN}0` } });
+      fireEvent.change(statementBox(), { target: { value: REWRITTEN } });
+
+      expect(statementBox()).toHaveValue(REWRITTEN);
+      expect(screen.queryByTestId("langy-changed")).toBeNull();
+      expect(litLines()).toEqual([]);
+    });
+
+    /** @scenario "Typing over Langy's statement keeps it" */
+    it("stays on the Query tab Langy's statement opened", async () => {
+      store.answer = { outcome: "rewritten", query: BEYOND };
+      renderNew();
+      await ask();
+      await waitFor(() => expect(statementBox()).toHaveValue(BEYOND));
+
+      fireEvent.change(statementBox(), { target: { value: `${BEYOND}0` } });
+
+      expect(statementBox()).toHaveValue(`${BEYOND}0`);
+      expect(screen.queryByTestId("langy-changed")).toBeNull();
+    });
+
+    /** @scenario "A condition Langy only took out is named under the query" */
+    it.each(["Simple", "Query"])("names the removed condition, from %s", async (tab) => {
+      store.answer = { outcome: "rewritten", query: START.split("\nWHERE")[0] };
+      renderNew();
+      await openTab(tab);
+      await ask();
+
+      expect(await screen.findByTestId("langy-removed")).toHaveTextContent(
+        `Removed: ${APPLICATION_TRAFFIC_WORDS}`,
+      );
+      await user().click(screen.getByTestId("langy-undo"));
+      expect(screen.queryByTestId("langy-removed")).toBeNull();
     });
 
     /** @scenario "How many match shows beside Keep and Undo" */

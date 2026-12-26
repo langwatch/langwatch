@@ -6,15 +6,16 @@
  * @see modules/monitor/specs/evaluator-editor.feature
  */
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
-import { deriveMonitorMatchPlan, type MonitorQueryRewrite } from "@langwatch/monitor-contract";
+import { deriveMonitorMatchPlan, MonitorChangedError } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import { EvaluatorEditorPage } from "../evaluator-editor-page.tsx";
+import { releaseAnswers, useRewriteDouble } from "./rewrite-query.fixture.ts";
 
 type Input = Record<string, unknown>;
 type SentRow = {
@@ -53,6 +54,13 @@ const store = vi.hoisted(() => ({
   versionsRead: "ready" as "ready" | "loading" | "failed",
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   templates: [] as unknown[],
+  /** When the stored online evaluation was last changed, which a patch must name. */
+  revision: "",
+  rewrite: {
+    writes: [] as { procedure: string; input: Record<string, unknown> }[],
+    answer: undefined as unknown,
+    held: undefined as (() => void)[] | undefined,
+  },
 }));
 
 vi.mock("@langwatch/browser-host/unsaved-changes-guard", () => ({
@@ -211,23 +219,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                   : read(undefined),
             },
             templateSpanNames: { useQuery: () => read({ names: [] }) },
-            rewriteQuery: {
-              useMutation: () => ({
-                isPending: false,
-                isError: false,
-                mutate: (
-                  input: Input,
-                  { onSuccess }: { onSuccess: (answer: MonitorQueryRewrite) => void },
-                ) => {
-                  store.writes.push({ procedure: "monitors.rewriteQuery", input });
-                  onSuccess({ outcome: "rewritten", query: FILTERED });
-                },
-              }),
-            },
-            patch: mutation("monitors.patch", (input) => ({
-              id: input.id,
-              updatedAt: savedAt(store.writes.length),
-            })),
+            rewriteQuery: { useMutation: () => useRewriteDouble(store.rewrite) },
+            patch: mutation("monitors.patch", (input) => {
+              if (input.revision !== store.revision)
+                throw new MonitorChangedError(String(input.id));
+              store.revision = savedAt(store.writes.length);
+              return { id: input.id, updatedAt: store.revision };
+            }),
           } as never,
           "monitorApi.monitors",
         ),
@@ -370,6 +368,10 @@ beforeEach(() => {
   store.versionsRead = "ready";
   store.versions = AT_V3;
   store.templates = [];
+  store.revision = savedAt(0);
+  store.rewrite.writes = [];
+  store.rewrite.answer = { outcome: "rewritten", query: FILTERED };
+  store.rewrite.held = undefined;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -445,6 +447,12 @@ async function openRow(id: string) {
 async function writeStatement(statement: string) {
   await user().click(await screen.findByText("Query", { selector: "span" }));
   fireEvent.change(screen.getByTestId("query-statement"), { target: { value: statement } });
+}
+
+async function askLangy() {
+  await user().click(await screen.findByTestId("edit-with-langy"));
+  await user().type(screen.getByTestId("langy-request"), "only support");
+  await user().click(screen.getByTestId("langy-ask"));
 }
 
 async function save() {
@@ -983,6 +991,20 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
       );
     });
 
+    /** @scenario "A list no run can read says that nothing is judged" */
+    it.each([
+      ["an unknown rule", { field: "input", rule: "sounds_like", value: "order" }],
+      ["an empty value", { field: "input", rule: "contains", value: "" }],
+    ])("says that nothing is judged for a list with %s", async (_case, unread) => {
+      await open({ preconditions: [...CONDITIONS, unread], preconditionsAfterQuery: true });
+      expect(await screen.findByTestId("only-when-note")).toHaveTextContent(
+        "Cannot be read, so nothing is judged",
+      );
+      expect(store.previewed.at(-1)?.preconditions).toEqual([
+        { field: "traces.error", rule: "is", value: "query_only" },
+      ]);
+    });
+
     /** @scenario "An online evaluation's conditions show under its query" */
     it("shows none for an online evaluation without any", async () => {
       await open({ preconditions: [] });
@@ -1028,10 +1050,8 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
   it("applies Langy's query to what Save writes, and Undo takes it out again", async () => {
     renderSaved();
     await row("trace_1");
-    await user().click(await screen.findByTestId("edit-with-langy"));
-    await user().type(screen.getByTestId("langy-request"), "only support");
-    await user().click(screen.getByTestId("langy-ask"));
-    expect(written("monitors.rewriteQuery")).toEqual([
+    await askLangy();
+    expect(store.rewrite.writes.map(({ input }) => input)).toEqual([
       expect.objectContaining({ query: STATEMENT, level: "trace", request: "only support" }),
     ]);
     expect(await screen.findByTestId("shared-query-changed")).toBeInTheDocument();
@@ -1049,9 +1069,7 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
   it("ends Keep and Undo once the query is saved", async () => {
     renderSaved();
     await row("trace_1");
-    await user().click(await screen.findByTestId("edit-with-langy"));
-    await user().type(screen.getByTestId("langy-request"), "only support");
-    await user().click(screen.getByTestId("langy-ask"));
+    await askLangy();
     await screen.findByTestId("shared-query-changed");
     await save();
     await waitFor(() => expect(written("monitors.patch")).toHaveLength(1));
@@ -1059,6 +1077,80 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     expect(await screen.findByTestId("edit-with-langy")).toBeInTheDocument();
     expect(screen.queryByTestId("langy-changed")).not.toBeInTheDocument();
     expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "A save under way does not end a change Langy makes after it" */
+  it("keeps Keep and Undo when an earlier query finishes saving", async () => {
+    let finish: () => void = () => undefined;
+    renderSaved();
+    await row("trace_1");
+    await writeStatement(`${STATEMENT}\nWHERE TraceName = 'sales'`);
+    store.writesUntil = new Promise<void>((resolve) => {
+      finish = () => resolve();
+    });
+    await save();
+    await askLangy();
+    await screen.findByTestId("langy-changed");
+
+    await act(async () => finish());
+
+    await waitFor(() => expect(store.revision).not.toBe(savedAt(0)));
+    await waitFor(() => expect(screen.getByTestId("save-evaluator")).toBeEnabled());
+    expect(screen.getByTestId("langy-changed")).toBeInTheDocument();
+    expect(screen.getByTestId("query-statement")).toHaveValue(FILTERED);
+  });
+
+  describe("when the query is hidden after Langy was asked", () => {
+    const hideAndShow = [
+      [
+        "a row opens and closes",
+        async () => {
+          const details = await openRow("trace_1");
+          return async () => {
+            await user().click(details.getByRole("button", { name: "Back to the rows" }));
+          };
+        },
+      ],
+      [
+        "another source is picked and left",
+        async () => {
+          await pickSource("Traces");
+          return () => pickSource("Support answers");
+        },
+      ],
+    ] as const;
+
+    /** @scenario "Langy's change outlives an open row and another source" */
+    it.each(hideAndShow)("still undoes Langy's change after %s", async (_case, hide) => {
+      renderSaved();
+      await row("trace_1");
+      await askLangy();
+      await screen.findByTestId("langy-changed");
+
+      const show = await hide();
+      await show();
+
+      await user().click(await screen.findByTestId("langy-undo"));
+      await waitFor(() =>
+        expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument(),
+      );
+      expect(screen.getByTestId("edit-with-langy")).toBeInTheDocument();
+    });
+
+    /** @scenario "Langy's change outlives an open row and another source" */
+    it.each(hideAndShow)("applies an answer that came after %s", async (_case, hide) => {
+      store.rewrite.held = [];
+      renderSaved();
+      await row("trace_1");
+      await askLangy();
+
+      const show = await hide();
+      await releaseAnswers(store.rewrite);
+      await show();
+
+      expect(await screen.findByTestId("langy-changed")).toBeInTheDocument();
+      expect(await screen.findByTestId("shared-query-changed")).toBeInTheDocument();
+    });
   });
 
   /** @scenario "A changed query is saved on the online evaluation as it was opened" */
@@ -1082,7 +1174,22 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
 
   /** @scenario "A query changed elsewhere since it was opened is not saved over" */
   it("says the save failed, writes no evaluator and keeps the change on the page", async () => {
-    store.failNext = ["monitors.patch"];
+    const { host } = renderSaved();
+    await row("trace_1");
+    store.revision = savedAt(30);
+    await setPrompt(`${PROMPT} Say why.`);
+    await writeStatement(FILTERED);
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(host.failures[0]?.error).toMatchObject({ code: "monitor_changed" });
+    expect(written("evaluators.update")).toEqual([]);
+    expect(screen.getByTestId("shared-query-changed")).toBeInTheDocument();
+  });
+
+  /** @scenario "A query saved before the evaluator failed is not written again" */
+  it("writes only the version on the next Save", async () => {
+    store.failNext = ["evaluators.update"];
     const { host } = renderSaved();
     await row("trace_1");
     await setPrompt(`${PROMPT} Say why.`);
@@ -1090,8 +1197,12 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     await save();
     await user().click(await screen.findByTestId("save-version"));
     await waitFor(() => expect(host.failures).toHaveLength(1));
-    expect(written("evaluators.update")).toEqual([]);
-    expect(screen.getByTestId("shared-query-changed")).toBeInTheDocument();
+    expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument();
+
+    await waitFor(() => expect(screen.getByTestId("save-version")).toBeEnabled());
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(written("evaluators.update")).toHaveLength(2));
+    expect(written("monitors.patch")).toHaveLength(1);
   });
 
   /** @scenario "Saving a changed judge writes a version" */

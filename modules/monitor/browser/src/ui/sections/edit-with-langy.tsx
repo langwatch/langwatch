@@ -16,13 +16,18 @@ import {
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { MONITOR_QUERY_REQUEST_MAX, type MonitorQueryRewrite } from "@langwatch/monitor-contract";
 import { Sparkles, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
 
-import { useRewriteQuery, type LangyEdit } from "../../behavior/use-langy-edit.ts";
+import type { LangyEdit } from "../../behavior/use-langy-edit.ts";
+import type { LangyRequest } from "../../behavior/use-langy-request.ts";
 import { useProjectFields } from "../../behavior/use-project-fields.ts";
+import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { canAskAgain } from "../../model/langy-retry.ts";
-import { matchedWordsOf, type MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
+import {
+  matchedWordsOf,
+  removedWordsOf,
+  type MatchedItems,
+} from "../../model/online-evaluation-langy-edit.ts";
 
 /** The most names of each kind sent with a request, and the longest one, as the server takes. */
 const SENT_NAMES = 200;
@@ -40,11 +45,6 @@ const UNCHANGED_WORDS = {
 } as const;
 
 const MOVED_WORDS = "The query changed while Langy was reading it. Ask again.";
-
-/** Moves the focus to what the member's own press just opened, so the keyboard goes on there. */
-function focusOnMount(element: HTMLElement | null): void {
-  element?.focus();
-}
 
 function LangyIcon() {
   return (
@@ -85,77 +85,32 @@ function UnappliedAnswer({
 }
 
 /** The failed ask with its retry, or why the answer was not applied. */
-function AskOutcome({
-  rewrite,
-  hasMoved,
-  onRetry,
-}: {
-  rewrite: ReturnType<typeof useRewriteQuery>;
-  hasMoved: boolean;
-  onRetry: () => void;
-}) {
-  if (rewrite.isPending) return null;
-  if (!rewrite.isError) return <UnappliedAnswer answer={rewrite.data} hasMoved={hasMoved} />;
-  return (
-    <HandledErrorAlert error={rewrite.error} {...(canAskAgain(rewrite.error) ? { onRetry } : {})} />
-  );
+function AskOutcome({ request, onRetry }: { request: LangyRequest; onRetry: () => void }) {
+  const { isReading, error, answer, hasMoved } = request;
+  if (isReading) return null;
+  if (error === undefined) return <UnappliedAnswer answer={answer} hasMoved={hasMoved} />;
+  return <HandledErrorAlert error={error} {...(canAskAgain(error) ? { onRetry } : {})} />;
 }
 
 /** The request, and what came of it while it was not applied. */
 function AskLangy({
+  edit,
   what,
   projectId,
-  onRewritten,
-  onClose,
 }: {
+  edit: LangyEdit;
   what: WhatToEvaluate;
   projectId: string;
-  onRewritten: (statement: string) => void;
-  onClose: () => void;
 }) {
   const projectFields = useProjectFields({ projectId });
-  const rewrite = useRewriteQuery();
-  const [text, setText] = useState("");
-  const [hasMoved, setHasMoved] = useState(false);
-  // The answer lands on the statement and tab as they are then, not as they were when asked.
-  const latest = useRef({ statement: what.statement, onRewritten });
-  useEffect(() => {
-    latest.current = { statement: what.statement, onRewritten };
-  });
-
-  const request = text.trim();
+  const { request } = edit;
   const items = what.level === "conversation" ? "conversations" : "traces";
-  const canAsk = request.length > 0 && what.statement.trim().length > 0;
-
-  const edit = (next: string) => {
-    setText(next);
-    setHasMoved(false);
-    if (rewrite.isError || rewrite.data) rewrite.reset();
-  };
-
-  const ask = () => {
-    if (rewrite.isPending || !canAsk) return;
-    setHasMoved(false);
-    const asked = what.statement;
-    rewrite.mutate(
-      {
-        projectId,
-        level: what.savedLevel,
-        query: what.sentStatement,
-        ...(what.isBatch ? { schedule: what.schedule } : {}),
-        request,
-        spanNames: sentNamesOf(projectFields.spanNames),
-        metadataKeys: sentNamesOf(projectFields.metadataKeys),
-      },
-      {
-        onSuccess: (answer) => {
-          if (answer.outcome !== "rewritten") return;
-          if (latest.current.statement === asked) latest.current.onRewritten(answer.query);
-          else setHasMoved(true);
-        },
-      },
-    );
-  };
+  const ask = () =>
+    request.ask({
+      projectId,
+      spanNames: sentNamesOf(projectFields.spanNames),
+      metadataKeys: sentNamesOf(projectFields.metadataKeys),
+    });
 
   return (
     <VStack align="stretch" gap={2}>
@@ -171,7 +126,7 @@ function AskLangy({
       >
         <LangyIcon />
         <Input
-          ref={focusOnMount}
+          ref={edit.takeFocus}
           variant="flushed"
           size="sm"
           flex={1}
@@ -182,53 +137,57 @@ function AskLangy({
           aria-label="Ask Langy"
           placeholder={`Say which ${items} you want`}
           maxLength={MONITOR_QUERY_REQUEST_MAX}
-          value={text}
-          readOnly={rewrite.isPending}
-          onChange={(event) => edit(event.target.value)}
+          value={request.text}
+          readOnly={request.isReading}
+          onChange={(event) => request.write(event.target.value)}
           onKeyDown={(event) => {
             // Enter also picks a word in an input method; only a finished one asks.
             if (event.key === "Enter" && !event.nativeEvent.isComposing) {
               event.preventDefault();
               ask();
             }
-            if (event.key === "Escape") onClose();
+            if (event.key === "Escape") edit.close();
           }}
           data-testid="langy-request"
         />
         <Button
           size="xs"
           colorPalette="purple"
-          disabled={!canAsk}
-          loading={rewrite.isPending}
+          disabled={!request.canAsk}
+          loading={request.isReading}
           loadingText="Reading"
           onClick={ask}
           data-testid="langy-ask"
         >
           Ask
         </Button>
-        <IconButton size="xs" variant="ghost" aria-label="Close Edit with Langy" onClick={onClose}>
+        <IconButton
+          size="xs"
+          variant="ghost"
+          aria-label="Close Edit with Langy"
+          onClick={edit.close}
+        >
           <X size={14} />
         </IconButton>
       </HStack>
       <Box aria-live="polite">
-        <AskOutcome rewrite={rewrite} hasMoved={hasMoved} onRetry={ask} />
+        <AskOutcome request={request} onRetry={ask} />
       </Box>
     </VStack>
   );
 }
 
-/** How many match Langy's statement, with Keep and Undo. */
+/** How many match Langy's statement and what it took out, with Keep and Undo. */
 function LangyChanged({
+  edit,
   what,
   matched,
-  onKeep,
-  onUndo,
 }: {
+  edit: LangyEdit;
   what: WhatToEvaluate;
   matched: MatchedItems | undefined;
-  onKeep: () => void;
-  onUndo: () => void;
 }) {
+  const { nameOf } = useUpstreamEvaluations();
   const { amount, rest } = matchedWordsOf({ matched, level: what.level });
   return (
     <HStack gap={2} minHeight={8} data-testid="langy-changed">
@@ -240,16 +199,21 @@ function LangyChanged({
           </Text>
         )}
         {amount ? ` ${rest}` : rest}
+        {edit.removed && (
+          <Text as="span" display="block" overflowWrap="anywhere" data-testid="langy-removed">
+            {removedWordsOf({ removed: edit.removed, nameOf })}
+          </Text>
+        )}
       </Text>
-      <Button size="xs" variant="ghost" onClick={onUndo} data-testid="langy-undo">
+      <Button size="xs" variant="ghost" onClick={edit.undo} data-testid="langy-undo">
         Undo
       </Button>
       <Button
-        ref={focusOnMount}
+        ref={edit.takeFocus}
         size="xs"
         variant="outline"
         colorPalette="purple"
-        onClick={onKeep}
+        onClick={edit.keep}
         data-testid="langy-keep"
       >
         Keep
@@ -271,16 +235,14 @@ export function EditWithLangy({
   matched?: MatchedItems | undefined;
 }) {
   if (edit.stage === "asking") {
-    return (
-      <AskLangy what={what} projectId={projectId} onRewritten={edit.apply} onClose={edit.close} />
-    );
+    return <AskLangy edit={edit} what={what} projectId={projectId} />;
   }
   if (edit.stage === "changed") {
-    return <LangyChanged what={what} matched={matched} onKeep={edit.keep} onUndo={edit.undo} />;
+    return <LangyChanged edit={edit} what={what} matched={matched} />;
   }
   return (
     <Button
-      ref={edit.isReturning ? focusOnMount : undefined}
+      ref={edit.takeFocus}
       alignSelf="flex-start"
       size="xs"
       variant="ghost"

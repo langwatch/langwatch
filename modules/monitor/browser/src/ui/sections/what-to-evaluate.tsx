@@ -8,7 +8,7 @@ import { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
 import type { ComponentProps } from "react";
 
 import { lentQueryInput } from "../../behavior/lent-query-editor.tsx";
-import { useLangyEdit } from "../../behavior/use-langy-edit.ts";
+import type { LangyEdit } from "../../behavior/use-langy-edit.ts";
 import { useProjectFields } from "../../behavior/use-project-fields.ts";
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
@@ -112,7 +112,7 @@ export function WhatToEvaluateSection({
   endRuleIssues,
   unreadNames,
   matched,
-  savedRevision,
+  langy,
   renderFrame = numberedFrame,
 }: {
   /** What the tabs and the open one are drawn in; absent, the editor's first section. */
@@ -126,8 +126,8 @@ export function WhatToEvaluateSection({
   endRuleIssues?: EndRuleIssues | undefined;
   /** How many items the statement matches a day, shown beside what Langy changed. */
   matched?: MatchedItems | undefined;
-  /** When the page last saved the statement, on a page that stays open after a save. */
-  savedRevision?: string | undefined;
+  /** Edit with Langy and the tab open, held where the statement is: this section may unmount. */
+  langy: LangyEdit;
 }) {
   const host = useMonitorHost();
   const isMicrobatchOn = host.isEditorEnabled() === true;
@@ -136,7 +136,6 @@ export function WhatToEvaluateSection({
   const { nameOf } = useUpstreamEvaluations();
   const upstreamNames = isUpstream ? upstreamIds.map((id) => nameOf(id) ?? id) : [];
   const projectId = host.scope().projectId;
-  const langy = useLangyEdit({ what, firstTab: "plain", savedRevision });
   const canEditWithLangy = isMicrobatchOn && host.hasPermission("evaluations:manage");
   const renderInput = lentQueryInput({
     projectId,

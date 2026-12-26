@@ -9,6 +9,11 @@ import { useEffect, useState, type ComponentProps, type ReactNode } from "react"
 
 import { useDatasetRows, type DatasetPicks } from "../../behavior/use-dataset-rows.ts";
 import { sharedQueryOf, type SharedQuery } from "../../behavior/use-evaluator-form.ts";
+import {
+  useLangyEdit,
+  type LangyEdit,
+  type SavedStatement,
+} from "../../behavior/use-langy-edit.ts";
 import type { BacktestDataset } from "../../behavior/use-online-evaluation-backtest.ts";
 import { type QueryRows, type RowsStatus, useQueryRows } from "../../behavior/use-query-rows.ts";
 import {
@@ -25,6 +30,7 @@ import {
   unreadVariablesOf,
 } from "../../model/online-evaluation-judge.ts";
 import {
+  areConditionsUnreadable,
   conditionsApplyOf,
   hasKeptConditions,
   keptConditionsOf,
@@ -108,11 +114,13 @@ function QueryField({ name, query }: { name: string; query: QueryRows }) {
 function SharedConditions({ origin, isBatch }: { origin: EditOrigin; isBatch: boolean }) {
   const { projectSlug } = useMonitorHost().scope();
   const kept = keptConditionsOf(origin);
-  if (!hasKeptConditions(kept)) return null;
+  const isUnreadable = areConditionsUnreadable(origin);
+  if (!hasKeptConditions(kept) && !isUnreadable) return null;
   const { id, name } = origin.monitor;
   return (
     <OnlyWhenSummary
       kept={kept}
+      isUnreadable={isUnreadable}
       apply={conditionsApplyOf({ origin, isBatch })}
       evaluationName={name}
       editHref={`/${projectSlug}/online-evaluations/${encodeURIComponent(id)}/edit`}
@@ -127,7 +135,7 @@ function QueryCard({
   judge,
   start,
   isSharedChanged,
-  savedRevision,
+  langy,
 }: {
   projectId: string;
   /** The online evaluation whose query it is; absent for the member's own. */
@@ -136,7 +144,7 @@ function QueryCard({
   judge: JudgeDraft;
   start: TemplateStart | undefined;
   isSharedChanged: boolean;
-  savedRevision: string | undefined;
+  langy: LangyEdit;
 }) {
   const { what } = query;
   return (
@@ -157,7 +165,7 @@ function QueryCard({
           judge,
           variables: what.parts.variables.map(({ name }) => name),
         })}
-        savedRevision={savedRevision}
+        langy={langy}
         renderFrame={queryFrame}
       />
       {origin && <SharedConditions origin={origin} isBatch={what.isBatch} />}
@@ -171,8 +179,9 @@ function QueryCard({
 }
 
 /**
- * The rows a query matches. It stays mounted while another source shows, so an edited query is
- * kept; an online evaluation's own is reported up, as Save writes it back.
+ * The rows a query matches. It stays mounted while another source or a row shows, so an edited
+ * query and Langy's change to it are kept; an online evaluation's own is reported up, as Save
+ * writes it back.
  */
 export function QuerySource({
   projectId,
@@ -184,7 +193,7 @@ export function QuerySource({
   variables,
   isShown,
   isSharedChanged = false,
-  savedRevision,
+  saved,
   onQuery,
   children,
 }: {
@@ -199,14 +208,15 @@ export function QuerySource({
   variables: readonly string[];
   isShown: boolean;
   isSharedChanged?: boolean;
-  /** When this page last saved the online evaluation's query; absent while it did not. */
-  savedRevision?: string | undefined;
+  /** The online evaluation's query as this page last saved it; absent while it did not. */
+  saved?: SavedStatement | undefined;
   onQuery?: (query: SharedQuery) => void;
   children: (view: RowsView) => ReactNode;
 }) {
   const query = useQueryRows({ projectId, origin, start, own, variables, isShown });
   const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
   const { what, picks } = query;
+  const langy = useLangyEdit({ what, firstTab: "plain", saved });
   const [opened] = useState(() => origin && sharedQueryOf({ origin, what }));
   useEffect(() => {
     if (origin) onQuery?.(sharedQueryOf({ origin, what, opened }));
@@ -241,7 +251,7 @@ export function QuerySource({
             judge={judge}
             start={start}
             isSharedChanged={isSharedChanged}
-            savedRevision={savedRevision}
+            langy={langy}
           />
         ),
         columnSource: (name) => <QueryField name={name} query={query} />,
