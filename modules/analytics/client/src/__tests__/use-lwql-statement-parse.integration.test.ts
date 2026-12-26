@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LWQL_DESCRIBE_DEBOUNCE_MS,
   useLwqlStatementParse,
+  useLwqlStatementParseOf,
+  type HeldLwqlStatement,
   type LwqlDescribeResult,
   type LwqlStatementAnswer,
 } from "../use-lwql-statement-parse.ts";
@@ -234,5 +236,73 @@ describe("Feature: A LangWatchQL statement is parsed after each pause in typing"
     expect(result.current.parsed).toEqual({ words: printed });
     expect(result.current.isEditableInWords).toBe(true);
     expect(result.current.check).toEqual({ status: "valid" });
+  });
+
+  /** @scenario "Typing back to a statement printed from words shows its words at once" */
+  it("shows a printed statement's words again when it is typed back before the parse", () => {
+    const double = describer();
+    const { result } = renderParse({ describe: double });
+    const printed = "SELECT TraceId FROM traces WHERE Name = 'c'";
+
+    act(() => result.current.editParsed({ parsed: { words: printed }, statement: printed }));
+    act(() => result.current.writeStatement(`${printed} `));
+    expect(result.current.parsed).toEqual({ words: DEFAULT });
+    act(() => result.current.writeStatement(printed));
+
+    expect(result.current.parsed).toEqual({ words: printed });
+    expect(result.current.isEditableInWords).toBe(true);
+  });
+
+  describe("given a statement the caller holds", () => {
+    function renderHeld({
+      held,
+      describe: double,
+    }: {
+      held: HeldLwqlStatement<Parsed>;
+      describe: ReturnType<typeof describer>;
+    }) {
+      return renderHook(
+        (props: { held: HeldLwqlStatement<Parsed> }) =>
+          useLwqlStatementParseOf<Parsed>({
+            held: props.held,
+            undrawn: { words: "" },
+            useDescribe: double.useDescribe,
+            printsBack: ({ statement, parsed }) => parsed.words === statement,
+          }),
+        { initialProps: { held } },
+      );
+    }
+
+    /** @scenario "A statement replaced by its holder is parsed like a typed one" */
+    it("keeps the last accepted words until describe accepts the new statement", () => {
+      const double = describer();
+      double.answers.set(SAVED, accept(SAVED));
+      double.answers.set(DEFAULT, accept(DEFAULT));
+      const { result, rerender } = renderHeld({ held: { statement: SAVED }, describe: double });
+
+      rerender({ held: { statement: DEFAULT } });
+      expect(result.current.statement).toBe(DEFAULT);
+      expect(result.current.parsed).toEqual({ words: SAVED });
+      expect(result.current.isConfirmed).toBe(false);
+
+      pause();
+      expect(result.current.parsed).toEqual({ words: DEFAULT });
+      expect(result.current.accepted).toEqual({ words: DEFAULT });
+      expect(result.current.isConfirmed).toBe(true);
+    });
+
+    /** @scenario "Words printed by the holder show at once" */
+    it("draws a statement printed from outside before describe answers", () => {
+      const double = describer();
+      double.answers.set(SAVED, accept(SAVED));
+      const { result, rerender } = renderHeld({ held: { statement: SAVED }, describe: double });
+
+      rerender({ held: { statement: DEFAULT, print: { parsed: { words: DEFAULT } } } });
+
+      expect(result.current.parsed).toEqual({ words: DEFAULT });
+      expect(result.current.isEditableInWords).toBe(true);
+      expect(result.current.check).toEqual({ status: "valid" });
+      expect(result.current.isConfirmed).toBe(false);
+    });
   });
 });

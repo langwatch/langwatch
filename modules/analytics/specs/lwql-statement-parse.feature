@@ -65,3 +65,21 @@ Feature: A LangWatchQL statement is parsed after each pause in typing
     Given a statement that starts with a blank line and an indent
     When describe refuses it with an issue on its first line
     Then the issue points at the line and column the editor shows
+
+  @integration
+  Scenario: Typing back to a statement printed from words shows its words at once
+    Given a statement printed by an edit in words
+    When I type past it and back again before describe answers
+    Then the words show what I had printed
+
+  @integration
+  Scenario: A statement replaced by its holder is parsed like a typed one
+    Given a screen that holds the statement itself
+    When it replaces the statement
+    Then the words stay on the last accepted parse until describe accepts the new one
+
+  @integration
+  Scenario: Words printed by the holder show at once
+    Given a screen that holds the statement itself
+    When it replaces the statement with one printed from words
+    Then those words are drawn before describe answers
