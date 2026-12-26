@@ -1531,7 +1531,7 @@ func geminiPassthroughHandler(deps RouterDeps) http.HandlerFunc {
 				return
 			}
 			setMetaHeaders(w, result.Meta)
-			writeSSE(r.Context(), w, result.Iterator)
+			writeGeminiSSE(r.Context(), w, result.Iterator)
 			return
 		}
 
@@ -2204,6 +2204,16 @@ type sseErrorDetail struct {
 }
 
 func writeSSE(ctx context.Context, w http.ResponseWriter, iter domain.StreamIterator) {
+	writeEventStream(ctx, w, iter, false)
+}
+
+// writeGeminiSSE is writeSSE for /v1beta. A mid-stream failure is a bare
+// JSON error line so @google/genai raises ApiError, matching Google's wire.
+func writeGeminiSSE(ctx context.Context, w http.ResponseWriter, iter domain.StreamIterator) {
+	writeEventStream(ctx, w, iter, true)
+}
+
+func writeEventStream(ctx context.Context, w http.ResponseWriter, iter domain.StreamIterator, geminiJSON bool) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -2235,19 +2245,17 @@ func writeSSE(ctx context.Context, w http.ResponseWriter, iter domain.StreamIter
 	}
 
 	if err := iter.Err(); err != nil {
-		_, _ = w.Write(sseErrorPrefix)
-		_, _ = w.Write(streamErrorFrame(err))
-		_, _ = w.Write(sseDoubleNL)
+		writeStreamTerminator(w, err, geminiJSON)
 		if flusher != nil {
 			flusher.Flush()
 		}
 	}
 
-	if !raw && iter.Usage().TotalTokens == 0 {
+	if !raw && !geminiJSON && iter.Usage().TotalTokens == 0 {
 		_, _ = w.Write(sseUsageWarnComment)
 	}
 
-	if !raw {
+	if !raw && !geminiJSON {
 		_, _ = w.Write(sseDone)
 	}
 	if flusher != nil {
@@ -2255,6 +2263,75 @@ func writeSSE(ctx context.Context, w http.ResponseWriter, iter domain.StreamIter
 	}
 
 	_ = iter.Close()
+}
+
+func writeStreamTerminator(w http.ResponseWriter, err error, geminiJSON bool) {
+	if geminiJSON {
+		_, _ = w.Write(geminiStreamErrorLine(err))
+		return
+	}
+	_, _ = w.Write(sseErrorPrefix)
+	_, _ = w.Write(streamErrorFrame(err))
+	_, _ = w.Write(sseDoubleNL)
+}
+
+type geminiErrorLine struct {
+	Error geminiErrorBody `json:"error"`
+}
+
+type geminiErrorBody struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Status  string `json:"status"`
+}
+
+// geminiStreamErrorLine is Google's mid-stream error: a JSON object on its
+// own line starting with {"error":, not an SSE event: error frame.
+func geminiStreamErrorLine(err error) []byte {
+	var ue *domain.UpstreamError
+	if errors.As(err, &ue) && len(ue.Body) > 0 {
+		trimmed := bytes.TrimSpace(ue.Body)
+		if sonic.Valid(trimmed) && bytes.HasPrefix(trimmed, []byte(`{"error":`)) {
+			return jsonLine(trimmed)
+		}
+	}
+
+	msg := err.Error()
+	code := http.StatusInternalServerError
+	status := "UNKNOWN"
+	var e herr.E
+	if errors.As(err, &e) {
+		msg = string(e.Code)
+		if text, ok := e.Meta["message"].(string); ok && text != "" {
+			msg = text
+		}
+	}
+	if ue != nil {
+		if ue.Message != "" {
+			msg = ue.Message
+		}
+		if ue.StatusCode != 0 {
+			code = ue.StatusCode
+		}
+	}
+
+	line, marshalErr := sonic.Marshal(geminiErrorLine{
+		Error: geminiErrorBody{Code: code, Message: msg, Status: status},
+	})
+	if marshalErr != nil {
+		return []byte(`{"error":{"code":500,"message":"stream failed","status":"UNKNOWN"}}` + "\n")
+	}
+	return jsonLine(line)
+}
+
+func jsonLine(b []byte) []byte {
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		return b
+	}
+	out := make([]byte, len(b)+1)
+	copy(out, b)
+	out[len(b)] = '\n'
+	return out
 }
 
 // writeError sends a herr directly to the client. For unexpected (non-herr)
