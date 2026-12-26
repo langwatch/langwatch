@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:105`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:116`; nothing else in this package is public.
 
 #### `executeCode`
 
@@ -24,7 +24,7 @@ executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult>
 
 #### `executeNative`
 
-Runs a native evaluator through the NLP engine.
+Runs a native evaluator. An exact check the code engine cannot run here answers an error of type `EXACT_CHECK_ENGINE_UNAVAILABLE`; an engine that fails otherwise throws.
 
 ```typescript
 executeNative(input: NativeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
