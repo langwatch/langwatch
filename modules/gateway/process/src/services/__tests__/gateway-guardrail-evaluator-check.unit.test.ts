@@ -434,7 +434,7 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
     });
 
     const answer = check();
-    await vi.advanceTimersByTimeAsync(800);
+    await vi.advanceTimersByTimeAsync(12_000);
 
     await expect(answer).resolves.toMatchObject(expected);
   });
@@ -492,7 +492,7 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
       direction: "request",
       content: { messages: "hello" },
     });
-    await vi.advanceTimersByTimeAsync(800);
+    await vi.advanceTimersByTimeAsync(12_000);
 
     await expect(answer).resolves.toMatchObject({
       verdict: { decision: "block", policies_triggered: ["pii"] },

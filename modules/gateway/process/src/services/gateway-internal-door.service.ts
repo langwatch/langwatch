@@ -237,6 +237,16 @@ export class GatewayInternalDoorService {
         },
         "guardrail check did not allow the request",
       );
+    } else if (verdict.reason) {
+      logger.warn(
+        {
+          vkId: parsed.data.vk_id,
+          projectId: parsed.data.project_id,
+          direction: parsed.data.direction,
+          reason: verdict.reason,
+        },
+        "guardrail let the request through without a verdict",
+      );
     }
     return answer(verdict);
   }

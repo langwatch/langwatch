@@ -10,7 +10,7 @@
 
 - A `GatewayGuardrail` row named an evaluator, and the check looked for that evaluator's enabled monitor with execution mode "As a Guardrail" to learn what to run. Setting up a guardrail took two screens, and disabling the monitor stopped the guardrail.
 - The online evaluations editor works with evaluators, versions and labels. It has no execution mode to set.
-- A guardrail holds a request open: 800 milliseconds before the model call, 5 seconds after it, 15 seconds for PII Detection, 50 milliseconds on a stream chunk (`specs/ai-gateway/guardrails.feature`). A judge on a language model takes seconds, so on a request it runs out of time on most calls.
+- A guardrail holds a request open: at most 12 seconds before the model call and 12 after it ([ADR-190](./190-instant-evals-routed-judgement-is-priced-from-summed-call-cost.md)), 15 for PII Detection, 50 milliseconds on a stream chunk (`specs/ai-gateway/guardrails.feature`). A judge on a language model takes seconds on every call, and the caller waits for all of them.
 - `EvaluationApi.checkGuardrail` already runs an evaluator inline with a deadline and records its cost. The guardrail API for customers uses the same operation.
 
 ## Decision
@@ -27,7 +27,7 @@
 
 - Rejected: a label and variables on the virtual key's attachment. The same guardrail on five keys would then hold five copies, and moving one label would mean editing five keys.
 - Rejected: moving existing rows to the new form. A monitor's settings can differ from its evaluator's, so the move could change what a live key blocks.
-- Rejected: LLM judges with a longer limit. Every caller of the key would wait seconds for the first token.
+- Rejected: LLM judges within the same limit. Every caller of the key would wait seconds for the first token.
 
 ## Consequences
 

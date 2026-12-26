@@ -252,10 +252,11 @@ func verdictFor(result guardrailCheckResponse) (domain.GuardrailVerdict, error) 
 	case "modify":
 		return domain.GuardrailVerdict{Action: domain.GuardrailModify, Message: result.Reason}, nil
 	case "allow":
+		reason := failOpenReason(result)
 		return domain.GuardrailVerdict{
 			Action:         domain.GuardrailAllow,
-			FailedOpen:     len(result.FailedOpen) > 0,
-			FailOpenReason: failOpenReason(result.FailedOpen),
+			FailedOpen:     reason != "",
+			FailOpenReason: reason,
 		}, nil
 	}
 	// An unrecognized verdict means the two sides disagree about the wire
@@ -265,10 +266,14 @@ func verdictFor(result guardrailCheckResponse) (domain.GuardrailVerdict, error) 
 		fmt.Errorf("guardrail check returned unknown decision %q", result.Decision)
 }
 
-// failOpenReason names each guardrail that failed open with why, for the span.
-func failOpenReason(failed []guardrailFailedOpen) string {
-	reasons := make([]string, 0, len(failed))
-	for _, f := range failed {
+// failOpenReason names each guardrail that failed open with why, for the span. It is empty on an
+// allow every guardrail granted. A control plane that names none gives the reason alone.
+func failOpenReason(result guardrailCheckResponse) string {
+	if len(result.FailedOpen) == 0 {
+		return result.Reason
+	}
+	reasons := make([]string, 0, len(result.FailedOpen))
+	for _, f := range result.FailedOpen {
 		reasons = append(reasons, f.ID+": "+f.Reason)
 	}
 	return strings.Join(reasons, "; ")

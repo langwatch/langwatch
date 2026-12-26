@@ -105,6 +105,7 @@ func Guardrail(pre GuardrailPreFunc, post GuardrailPostFunc, chunk GuardrailChun
 					chunk:  chunk,
 					bundle: call.Bundle,
 					req:    call.Request,
+					logger: logger,
 				}, nil
 			}
 		},
@@ -205,7 +206,10 @@ type guardrailStreamWrapper struct {
 	chunk   GuardrailChunkFunc
 	bundle  *domain.Bundle
 	req     *domain.Request
+	logger  *zap.Logger
 	blocked bool
+	// failedOpen is set by the first chunk let through without a verdict.
+	failedOpen bool
 }
 
 func (w *guardrailStreamWrapper) Next(ctx context.Context) bool {
@@ -221,7 +225,25 @@ func (w *guardrailStreamWrapper) Next(ctx context.Context) bool {
 		_ = w.inner.Close()
 		return false
 	}
+	if err == nil && verdict.FailedOpen {
+		err = errors.New(verdict.FailOpenReason)
+	}
+	if err != nil {
+		w.recordFailOpen(ctx, err)
+	}
 	return true
+}
+
+// recordFailOpen reports the stream's first unjudged chunk in the log and on
+// the span. Once per stream: a slow evaluator would otherwise log every chunk.
+func (w *guardrailStreamWrapper) recordFailOpen(ctx context.Context, cause error) {
+	if w.failedOpen {
+		return
+	}
+	w.failedOpen = true
+	w.logger.Warn("guardrail_fail_open",
+		zap.String("direction", "stream_chunk"), zap.String("cause", logsafe.Cause(cause)))
+	recordGuardrailDegradation(ctx, "stream_chunk", cause)
 }
 
 func (w *guardrailStreamWrapper) Chunk() []byte       { return w.inner.Chunk() }

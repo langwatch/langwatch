@@ -76,11 +76,11 @@ export const GUARDRAIL_MOMENT: Record<GatewayGuardrailDirection, { label: string
   {
     PRE: {
       label: "Before the model call",
-      help: "Checks the request before it reaches the model. The check has 0.8 seconds, or 15 for PII detection.",
+      help: "Checks the request before it reaches the model. The check has 12 seconds, or 15 for PII detection.",
     },
     POST: {
       label: "After the model call",
-      help: "Checks the reply before the caller gets it. The check has 5 seconds, or 15 for PII detection. Streamed replies are not checked here.",
+      help: "Checks the reply before the caller gets it. The check has 12 seconds, or 15 for PII detection. Streamed replies are not checked here.",
     },
     STREAM_CHUNK: {
       label: "On each streamed chunk",

@@ -18,6 +18,7 @@ import type {
   GatewayGuardrailDirection,
   GuardrailWireDirection,
 } from "@langwatch/gateway-contract";
+import { GUARDRAIL_JUDGE_LIMITS } from "@langwatch/instant-eval-judge-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
@@ -46,15 +47,16 @@ import {
 const logger = createLogger("langwatch:gateway:guardrail-evaluation");
 
 /**
- * How long a guardrail has (guardrails.feature, "latency budget"). PII detection takes seconds
- * (ADR-213). The data plane waits 16 s, so these limits decide; it cancels a chunk after 50 ms.
+ * How long a guardrail has (guardrails.feature, "latency budget"), its retry included. PII
+ * detection has longer (ADR-213). The data plane waits 16 s, so these limits decide; it cancels a
+ * chunk after 50 ms.
  */
 const GUARDRAIL_LIMITS_MS: Record<
   GuardrailWireDirection,
   Readonly<{ usual: number; pii: number }> | undefined
 > = {
-  request: { usual: 800, pii: 15_000 },
-  response: { usual: 5_000, pii: 15_000 },
+  request: { usual: GUARDRAIL_JUDGE_LIMITS.totalMs, pii: 15_000 },
+  response: { usual: GUARDRAIL_JUDGE_LIMITS.totalMs, pii: 15_000 },
   stream_chunk: undefined,
 };
 const DEADLINE_PASSED = Symbol("guardrail deadline passed");
@@ -262,7 +264,11 @@ export class GatewayGuardrailEvaluationService {
         ? { status: "deadline_exceeded" }
         : {
             status: "evaluated",
-            verdict: { ...ALLOW, failed_open: verdicts.flatMap((verdict) => verdict.failed_open) },
+            verdict: {
+              ...ALLOW,
+              reason: joinedReasons(verdicts) || null,
+              failed_open: verdicts.flatMap((verdict) => verdict.failed_open),
+            },
           };
     }
 
@@ -270,11 +276,7 @@ export class GatewayGuardrailEvaluationService {
       status: "evaluated",
       verdict: {
         decision: "block",
-        reason:
-          blocked
-            .map((verdict) => verdict.reason)
-            .filter(Boolean)
-            .join("; ") || null,
+        reason: joinedReasons(blocked) || null,
         modified_content: null,
         policies_triggered: blocked.flatMap((verdict) => verdict.policies_triggered),
         failed_open: [],
@@ -350,7 +352,7 @@ export class GatewayGuardrailEvaluationService {
   }): GuardrailOutcome {
     if (signal.reason === SIBLING_BLOCKED) return ALLOW;
     if (by === "deadline" || signal.reason === DEADLINE_PASSED) {
-      return noVerdictOf({ guardrail, reason: "guardrail had no verdict in time" });
+      return noVerdictOf({ guardrail, reason: "guardrail did not answer in time" });
     }
 
     return guardrailFailureVerdict({ guardrail, reason: "guardrail check was cancelled" });
@@ -370,6 +372,10 @@ export class GatewayGuardrailEvaluationService {
 
     return guardrailVerdictOf({ guardrail, result });
   }
+}
+
+function joinedReasons(verdicts: readonly GuardrailCheckVerdict[]): string {
+  return verdicts.flatMap(({ reason }) => (reason ? [reason] : [])).join("; ");
 }
 
 /** Nothing is wrong with the call itself, so a fail-closed caller may send it again. */

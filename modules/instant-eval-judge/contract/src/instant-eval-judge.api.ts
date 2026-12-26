@@ -247,8 +247,6 @@ export interface InstantEvalRoutedSearchCallInput {
   readonly questions: readonly InstantEvalQuestion[];
   /** Absent, `yes_no`. An install with no hosted classifier always reads it as `every_call`. */
   readonly coverage?: InstantEvalRoutedCoverage;
-  /** The call is a guardrail check, sent on `GUARDRAIL_ROUTE`. */
-  readonly isGuardrail?: boolean;
 }
 
 /**
@@ -429,6 +427,8 @@ export const INSTANT_EVAL_SKIP_REASONS = [
   "classifier_key_invalid",
   // An own decision model's provider is down or answered unreadably; retry later (ADR-182).
   "classifier_provider_unavailable",
+  // A guardrail check ran out of its time before any backend answered (ADR-190 decision 18).
+  "classifier_timed_out",
   // A query's or run page's cost ceiling had no room for this send's worst case: nothing sent.
   "query_cost_ceiling",
 ] as const;
@@ -460,6 +460,8 @@ export interface InstantEvalJudgement {
   /** One per question asked, in the order asked. Empty when skipped. */
   readonly verdicts: readonly InstantEvalVerdict[];
   readonly skippedReason?: InstantEvalSkipReason;
+  /** Set on a routed skip when a model asked for it ran out of its time. */
+  readonly isTimedOut?: true;
   /** Input tokens the classifier billed for. Zero for a skip. */
   readonly inputTokens: number;
   /**
