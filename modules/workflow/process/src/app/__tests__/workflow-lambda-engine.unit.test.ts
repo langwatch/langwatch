@@ -14,7 +14,7 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { SecretApi } from "@langwatch/secret-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { StudioServerEvent } from "@langwatch/workflow-contract";
+import { type StudioServerEvent } from "@langwatch/workflow-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpWorkflowChannels } from "../../channels/http/http.workflow.channels.ts";
@@ -157,6 +157,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -194,6 +195,32 @@ describe("a deployment that describes its per-project fleet", () => {
     });
     expect(received).toContainEqual(expect.objectContaining({ type: "is_alive_response" }));
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("a project whose function is still being updated", () => {
+  /** @scenario "A guardrail answers while its project's function is being updated" */
+  it("runs LangWatch's own program at the shared address and asks AWS nothing", async () => {
+    vi.spyOn(lambda.RecordingLambdaClient.prototype, "send").mockReturnValue(
+      new Promise(() => void 0),
+    );
+    fetchMock.mockResolvedValue(Response.json({ status: "success", result: { passed: true } }));
+    const app = await appWith({ fleetSecret: JSON.stringify(fleet) });
+
+    const answer = await app.executeFixedProgramSync({
+      projectId: "project_1",
+      program: {
+        name: "langevals/basic",
+        config: { code: "class Code: ...", inputs: [], outputs: [] },
+        data: {},
+        timeoutMs: 10_000,
+      },
+    });
+
+    expect(answer).toMatchObject({ status: "success", result: { passed: true } });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://engine.test:5561/go/studio/execute_sync");
+    expect(lambda.sent).toEqual([]);
   });
 });
 

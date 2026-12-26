@@ -6,11 +6,19 @@ import {
   type GuardrailCheckOutcome,
   type RunEvaluatorInput,
 } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  evaluatorFailureLogFieldsOf,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
 
 import { billedCostOf } from "../../../rules/evaluation-execution-result.rules.ts";
+import {
+  codeGotNoTurn,
+  exactCheckGotNoAnswer,
+  exactCheckTimedOut,
+} from "../../../rules/evaluation-guardrail.rules.ts";
 import { guardrailMappedVariablesOf } from "../../../rules/guardrail-mapped-variables.rules.ts";
 import { untilAborted } from "./evaluation-until-aborted.service.ts";
 
@@ -19,6 +27,8 @@ const logger = createLogger("langwatch:evaluation:guardrail-check");
 /** Mirrors evaluations-legacy.rest.ts, so guardrail costs share the ledger's id prefix. */
 const COST_KSUID_PREFIX = "cost";
 const DEADLINE_PASSED = Symbol("guardrail deadline passed");
+/** Nothing is wrong with the call, so a caller refused for it is told to send it again. */
+const NO_ANSWER: GuardrailCheckOutcome = { status: "stopped", by: "deadline" };
 
 type GuardrailRunner = {
   runEvaluation(input: RunEvaluatorInput): Promise<SingleEvaluationResult>;
@@ -80,12 +90,38 @@ export class EvaluationGuardrailCheckService {
           verdictEngine: input.verdictEngine,
         }),
       });
+      if (exactCheckTimedOut({ evaluatorType: input.evaluatorType, result })) return NO_ANSWER;
+      if (codeGotNoTurn(result)) {
+        logger.warn(
+          {
+            projectId: input.projectId,
+            guardrailId: input.guardrail.id,
+            evaluatorType: input.evaluatorType,
+          },
+          "guardrail check found too many code runs in progress",
+        );
+        return NO_ANSWER;
+      }
       void this.recordCost({ input, result });
 
       return { status: "evaluated", result };
     } catch (error) {
       if (signal.aborted) return stopped();
-      throw error;
+      if (!exactCheckGotNoAnswer({ evaluatorType: input.evaluatorType, error })) throw error;
+      logger.warn(
+        {
+          ...evaluatorFailureLogFieldsOf({
+            error,
+            projectId: input.projectId,
+            evaluatorId: input.evaluatorId ?? undefined,
+            evaluatorType: input.evaluatorType,
+            engine: { kind: "code" },
+          }),
+          guardrailId: input.guardrail.id,
+        },
+        "guardrail check got no answer from the code engine",
+      );
+      return NO_ANSWER;
     } finally {
       clearTimeout(timer);
     }

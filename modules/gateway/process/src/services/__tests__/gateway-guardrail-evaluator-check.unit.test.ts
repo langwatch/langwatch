@@ -3,10 +3,10 @@
  * Checking a call with a guardrail that names its evaluator and label itself.
  * @see modules/gateway/specs/gateway-guardrail-evaluators.feature
  */
-import type {
-  EvaluationApi,
-  GuardrailCheckInput,
-  GuardrailCheckOutcome,
+import {
+  type EvaluationApi,
+  type GuardrailCheckInput,
+  type GuardrailCheckOutcome,
 } from "@langwatch/evaluation-contract";
 import type { GatewayGuardrailResource } from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
@@ -430,6 +430,27 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
 
     expect(ran).toMatchObject([{ data: { input: "", output: REPLY.output } }]);
   });
+
+  /** @scenario "A guardrail whose check got no answer follows its failure mode" */
+  it.each([
+    ["FAIL_CLOSED", { status: "deadline_exceeded" }],
+    [
+      "FAIL_OPEN",
+      { status: "evaluated", verdict: { decision: "allow", failed_open: [{ id: "gr-1" }] } },
+    ],
+  ] as const)(
+    "has no verdict from a check that got no answer, %s",
+    async (failureMode, expected) => {
+      const { check, ran } = checkerOf({
+        evaluator: { versions: [builtIn("langevals/basic")] },
+        guardrail: { failureMode },
+        outcome: { status: "stopped", by: "deadline" },
+      });
+
+      await expect(check()).resolves.toMatchObject(expected);
+      expect(ran).toMatchObject([{ evaluatorType: "langevals/basic" }]);
+    },
+  );
 
   /** @scenario "A slow evaluator follows the guardrail's failure mode" */
   it.each([

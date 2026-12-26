@@ -522,10 +522,6 @@
       },
       "skips": {
         "online": "a trace carries no expected contexts, so an online evaluation has nothing to compare with"
-      },
-      "gap": {
-        "reason": "the metric runs only in the Python service",
-        "closes": "the RAGAS metrics run on the LangWatch judge"
       }
     },
     {
@@ -543,10 +539,6 @@
       },
       "skips": {
         "online": "a trace carries no expected contexts, so an online evaluation has nothing to compare with"
-      },
-      "gap": {
-        "reason": "the metric runs only in the Python service",
-        "closes": "the RAGAS metrics run on the LangWatch judge"
       }
     },
     {
@@ -564,10 +556,6 @@
       },
       "skips": {
         "online": "a trace carries no expected contexts, so an online evaluation has nothing to compare with"
-      },
-      "gap": {
-        "reason": "the metric runs only in the Python service",
-        "closes": "the RAGAS metrics run on the LangWatch judge"
       }
     },
     {

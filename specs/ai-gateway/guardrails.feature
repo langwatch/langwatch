@@ -206,6 +206,14 @@ Feature: Guardrails wrap every gateway dispatch
       And the guardrail fails by its failure mode
 
     @unit
+    Scenario: a guardrail whose code found no free slot follows its failure mode
+      Given a guardrail that runs a code or workflow evaluator
+      When too many code runs are in progress and its code gets no turn
+      Then the check gives no verdict
+      And a guardrail that fails closed answers a retryable 503, not a block
+      And one that fails open lets the call through, listed as failed open
+
+    @unit
     Scenario: a guardrail check answers by its deadline even when the evaluator ignores the abort
       Given a guardrail's evaluator that never answers and ignores its abort signal
       When the evaluation module's guardrail check reaches its deadline

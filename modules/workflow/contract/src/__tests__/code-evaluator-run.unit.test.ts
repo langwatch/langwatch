@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { EvaluatorCodeService } from "../evaluator-code.service.ts";
+import { codeEvaluatorWorkflowOf } from "../code-evaluator-run.ts";
 
-const dsl = EvaluatorCodeService.buildDsl({
+const dsl = codeEvaluatorWorkflowOf({
   name: "My Evaluator",
   workflowId: "code_evaluator_test",
   config: {

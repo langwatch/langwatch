@@ -1,8 +1,8 @@
 /**
  * @vitest-environment node
  * The program of each exact check against the verdict langevals gave on the same input (ADR-287).
- * services/langevals/evaluators/langevals/tests/test_exact_check_programs.py checks the recorded
- * verdicts, and runs the programs that need a library, beside the real evaluators.
+ * test_exact_check_programs.py and test_context_check_programs.py in services/langevals check the
+ * recorded verdicts, and run the programs that need a library, beside the real evaluators.
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
 import { spawnSync } from "node:child_process";
@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 
 import { isExactCheckType } from "../code-evaluator.ts";
 import { exactCheckProgramOf } from "../exact-checks.ts";
+import contextPrograms from "./fixtures/context-check-programs.json" with { type: "json" };
 import recorded from "./fixtures/exact-check-verdicts.json" with { type: "json" };
 
 /** Runs each program as the sandbox does: `Code()(**inputs)`, its error named by its class. */
@@ -53,7 +54,20 @@ function programOf({
   return program.config.code;
 }
 
-const cases = recorded.map((entry) => ({ ...entry, written: programOf(entry) }));
+type Recorded = Readonly<{
+  name: string;
+  evaluatorType: string;
+  settings: Record<string, unknown>;
+  data: Record<string, unknown>;
+  /** The program that needs a library, for a case Python alone cannot run. */
+  program?: string | undefined;
+  langevals: Record<string, unknown>;
+}>;
+const recordedCases: readonly Recorded[] = recorded;
+const cases = recordedCases.map((entry) => ({
+  ...entry,
+  written: programOf(entry),
+}));
 
 describe("given the verdicts recorded from langevals", () => {
   describe("when each program is written from its settings", () => {
@@ -66,7 +80,7 @@ describe("given the verdicts recorded from langevals", () => {
         stdin: JSON.stringify(runnable.map(({ written, data }) => ({ program: written, data }))),
       });
 
-      expect(runnable.length).toBeGreaterThan(70);
+      expect(runnable.length).toBeGreaterThan(80);
       expect(answers).toEqual(runnable.map(({ langevals }) => langevals));
     });
 
@@ -75,6 +89,18 @@ describe("given the verdicts recorded from langevals", () => {
       "writes the recorded program for $name",
       ({ written, program }) => {
         expect(written).toBe(program);
+      },
+    );
+
+    /** @scenario "Each recorded langevals verdict has the program that gave the same one" */
+    it.each(Object.entries(contextPrograms))(
+      "writes the recorded program for %s",
+      (key, program) => {
+        const [evaluatorType = "", distance] = key.split(" ");
+
+        expect(programOf({ evaluatorType, settings: { distance_measure: distance } })).toBe(
+          program,
+        );
       },
     );
   });

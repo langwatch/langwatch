@@ -3,7 +3,11 @@
  * Spec: specs/ai-gateway/guardrails.feature (latency budget, parallel guardrails)
  */
 import type { EvaluationCostRecord, RunEvaluatorInput } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  CODE_ENGINE_ERROR_TYPES,
+  type SingleEvaluationResult,
+  WORKFLOW_ERROR_TYPE,
+} from "@langwatch/evaluator-contract";
 import { instantEvalSkipped } from "@langwatch/instant-eval-judge-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -72,6 +76,33 @@ describe("EvaluationGuardrailCheckService", () => {
       expect(runEvaluation).toHaveBeenCalledWith(
         expect.objectContaining({ answerWithinMs: 12_000 }),
       );
+    });
+  });
+
+  describe("when the evaluator's code finds no free slot", () => {
+    const busy = { status: "error", details: "try again", traceback: [] } as const;
+
+    /** @scenario "a guardrail whose code found no free slot follows its failure mode" */
+    it.each([
+      ["code/evaluator_1", { ...busy, error_type: CODE_ENGINE_ERROR_TYPES.busy }],
+      ["workflow", { ...busy, error_type: WORKFLOW_ERROR_TYPE, reason: "evaluator_busy" }],
+    ])("answers a %s evaluator as not run, so the call can be sent again", async (type, result) => {
+      const { service, recordCost } = serviceRunning(async () => result);
+
+      await expect(service.check({ ...checkInput, evaluatorType: type })).resolves.toEqual({
+        status: "stopped",
+        by: "deadline",
+      });
+      expect(recordCost).not.toHaveBeenCalled();
+    });
+
+    it("keeps another failure of the code as its result", async () => {
+      const result = { ...busy, error_type: CODE_ENGINE_ERROR_TYPES.raised };
+      const { service } = serviceRunning(async () => result);
+
+      await expect(
+        service.check({ ...checkInput, evaluatorType: "code/evaluator_1" }),
+      ).resolves.toEqual({ status: "evaluated", result });
     });
   });
 

@@ -90,6 +90,7 @@ import {
   type CausedEvaluationResult,
 } from "../rules/evaluation-failure-cause.rules.ts";
 import {
+  exactCheckTimedOut,
   guardrailPassesWhenSkipped,
   guardrailPassesWhenUnrun,
 } from "../rules/evaluation-guardrail.rules.ts";
@@ -1300,6 +1301,7 @@ async function runAndReport({
 
   const ran = await settledRun({
     runEval,
+    evaluatorType: checkType,
     wait,
     failed: (error) =>
       failedRunResult({
@@ -1453,21 +1455,27 @@ async function published({
 
 /**
  * The run, retried once on a timeout while the caller still waits (a retry nobody reads is a
- * second paid judge call), or STOPPED when the request was cut under it.
+ * second paid judge call), or STOPPED when the request was cut under it. An exact check is not
+ * retried: the same rule on the same texts takes as long again (ADR-287).
  */
 async function settledRun({
   runEval,
+  evaluatorType,
   wait: { signal, callerWaiting },
   failed,
 }: {
   runEval: () => Promise<SingleEvaluationResult>;
+  evaluatorType: string;
   wait: EvaluationWait;
   failed: (error: unknown) => SingleEvaluationResult;
 }): Promise<SingleEvaluationResult | typeof STOPPED> {
   try {
     const first = await runEval();
 
-    const isRetried = timedOut(first) && !hasSpentItsTries(first);
+    const isRetried =
+      timedOut(first) &&
+      !hasSpentItsTries(first) &&
+      !exactCheckTimedOut({ evaluatorType, result: first });
     return isRetried && !signal.aborted && callerWaiting() ? await runEval() : first;
   } catch (error) {
     return stoppedByCut({ signal, error }) ? STOPPED : failed(error);
