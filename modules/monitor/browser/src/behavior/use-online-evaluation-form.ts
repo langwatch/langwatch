@@ -272,9 +272,8 @@ function useJudgeOverQuery({
     level: what.variablesLevel,
     variables: what.isRead ? variables : undefined,
   };
-  const { level } = selection;
   const named =
-    rename === undefined ? heldSource : sourceWithNewName({ source: heldSource, rename, level });
+    rename === undefined ? heldSource : sourceWithNewName({ source: heldSource, rename });
   const source = sourceOverQuery({ source: named, selection });
   if (source !== heldSource) setSource(source);
   const shown = judgeOverSelection({ source, selection });
@@ -285,17 +284,9 @@ function useJudgeOverQuery({
 }
 
 /** A renamed variable read under its new name by the words and the code. */
-function sourceWithNewName({
-  source,
-  rename,
-  level,
-}: {
-  source: JudgeSource;
-  rename: VariableRename;
-  level: QuerySelection["level"];
-}) {
+function sourceWithNewName({ source, rename }: { source: JudgeSource; rename: VariableRename }) {
   const code = codeWithRename({ code: source.judge.code, rename });
-  return { ...sourceWithRename({ source, rename, level }), judge: { ...source.judge, code } };
+  return { ...sourceWithRename({ source, rename }), judge: { ...source.judge, code } };
 }
 
 /**
