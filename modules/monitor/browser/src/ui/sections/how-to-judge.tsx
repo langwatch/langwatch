@@ -32,7 +32,7 @@ import {
 } from "../../behavior/use-pii-redaction.ts";
 import { decisionModelRowsOf, decisionModelsListedOf } from "../../model/decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import { namesInUseOf } from "../../model/online-evaluation-code-names.ts";
+import { codeParametersOf, namesInUseOf } from "../../model/online-evaluation-code-names.ts";
 import { withQueryColumnFor } from "../../model/online-evaluation-deterministic.ts";
 import {
   codeForVariables,
@@ -49,7 +49,7 @@ import {
   type JudgePromptMode,
 } from "../../model/online-evaluation-judge.ts";
 import type { OwnInputs } from "../../model/online-evaluation-own-inputs.ts";
-import { EnginePicker } from "../blocks/engine-picker.tsx";
+import { type EngineKind, EnginePicker } from "../blocks/engine-picker.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
 import { OwnInputsNote } from "../blocks/own-inputs-note.tsx";
 import { PiiJudgeBody } from "../blocks/pii-judge-body.tsx";
@@ -122,7 +122,7 @@ function DecisionModelField({
       )}
       {models.status === "ready" && listed.length > 0 && (
         <HStack gap={2} flexWrap="wrap">
-          <Box flex="1 1 240px" minWidth="200px" maxWidth="320px">
+          <Box flex="1 1 300px" minWidth="200px" maxWidth="380px">
             <ProviderModelSelector
               model={judge.decisionModel}
               query={{ data: decisionModelRowsOf(listed), isLoading: false }}
@@ -176,9 +176,9 @@ function LlmModelField({
       <HStack gap={2} flexWrap="wrap">
         {(defaultModel.status === "settled" || defaultModel.status === "none") && (
           <Box
-            flex="1 1 180px"
+            flex="1 1 280px"
             minWidth={defaultModel.status === "none" ? "264px" : "180px"}
-            maxWidth="264px"
+            maxWidth="380px"
           >
             <Lent
               of={ModelSelectorToken}
@@ -225,6 +225,7 @@ function JudgeBody({
   defaultModel: DefaultJudgeModel;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
+  /** The names the prompt completes after {{. */
   variables: readonly string[];
   issues: readonly JudgeIssue[];
   modelPrice?: string | undefined;
@@ -304,21 +305,15 @@ const CODE_OUTPUTS = [
   { identifier: "details", type: "str" },
 ];
 
-/** The parameters the code's entry line takes, read back from the code. */
-function codeParametersOf(code: string): string[] {
-  const line = /def __call__\(([\s\S]*?)\)/.exec(code)?.[1] ?? "";
-  return line
-    .split(",")
-    .map((part) => part.trim().split(/[:=\s]/)[0] ?? "")
-    .filter((name) => name.length > 0 && name !== "self");
-}
-
 function CodeBody({
   judge,
   onChange,
   variables,
   error,
+  hasQuery,
 }: {
+  /** Whether a query passes the variables, which the code may then not take. */
+  hasQuery: boolean;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
   variables: readonly string[];
@@ -351,7 +346,7 @@ function CodeBody({
         </Box>
         {error && <Field.ErrorText id={errorId}>{error}</Field.ErrorText>}
       </RowField>
-      {!isInStep && variables.length > 0 && (
+      {hasQuery && !isInStep && variables.length > 0 && (
         <Alert.Root status="info" size="sm" data-testid="code-inputs-differ">
           <Alert.Indicator />
           <Alert.Content>
@@ -447,7 +442,17 @@ export function HowToJudgeSection({
   defaultModel,
   ownInputs,
   isBatch = false,
+  standalone,
 }: {
+  /** Set where the judge is edited with no query before it, on an evaluator's own page. */
+  standalone?:
+    | Readonly<{
+        engines: readonly EngineKind[];
+        /** Names the prompt completes beside the ones it already reads. */
+        offered: readonly string[];
+        onOpenSpecialised: () => void;
+      }>
+    | undefined;
   projectId: string;
   /** Where the model a new LLM judge starts on stands. */
   defaultModel: DefaultJudgeModel;
@@ -462,8 +467,8 @@ export function HowToJudgeSection({
   issues: readonly JudgeIssue[];
   /** Why the evaluator the evaluation runs is not edited in this form, when it is not. */
   savedNote?: string | undefined;
-  /** The version Specialised model runs of the evaluator picked. */
-  uses: UsesVersion;
+  /** The version Specialised model runs of the evaluator picked, where it is an engine here. */
+  uses?: UsesVersion | undefined;
   /** What the picked model costs per 1,000 judged traces, once the strip has priced it. */
   modelPrice?: string | undefined;
 }) {
@@ -471,13 +476,15 @@ export function HowToJudgeSection({
   const host = useMonitorHost();
   const isMicrobatchEnabled = host.isEditorEnabled() === true;
   return (
-    <EditorSection number={2} title="How to judge" testId="how-to-judge">
+    <EditorSection number={standalone ? undefined : 2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>
         {ownInputs && <OwnInputsNote reads={ownInputs.reads} />}
         <EnginePicker
           value={judge.engine}
           isMicrobatchEnabled={isMicrobatchEnabled}
           isBatch={isBatch}
+          engines={standalone?.engines}
+          onOpenSpecialised={standalone?.onOpenSpecialised}
           onChange={(engine) => onChange(withEngine({ judge, engine, variables }))}
         />
         {!judge.engine && (
@@ -501,7 +508,7 @@ export function HowToJudgeSection({
             projectId={projectId}
             judge={judge}
             onChange={onChange}
-            variables={variables}
+            variables={[...new Set([...variables, ...(standalone?.offered ?? [])])]}
             issues={issues}
             modelPrice={modelPrice}
             defaultModel={defaultModel}
@@ -523,7 +530,7 @@ export function HowToJudgeSection({
             error={issueOf(issues, "pii")}
           />
         )}
-        {judge.engine === "specialised" && (
+        {judge.engine === "specialised" && uses && (
           <SavedEvaluatorJudge
             projectId={projectId}
             projectSlug={host.scope().projectSlug ?? ""}
@@ -542,9 +549,10 @@ export function HowToJudgeSection({
             onChange={onChange}
             variables={variables}
             error={issueOf(issues, "code")}
+            hasQuery={standalone === undefined}
           />
         )}
-        {variables.length === 0 && readsVariables(judge) && (
+        {!standalone && variables.length === 0 && readsVariables(judge) && (
           <Text textStyle="xs" color="fg.muted" data-testid="nothing-read">
             Nothing reaches the judge yet. Add a variable in What to evaluate.
           </Text>

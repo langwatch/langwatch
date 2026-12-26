@@ -159,19 +159,27 @@ type Entry = Readonly<{
   bodyEnd: number;
 }>;
 
-/** The parameters between the parentheses opened at `openIndex`, and the token closing them. */
+/**
+ * The parameters between the parentheses opened at `openIndex`, and the token closing them. Only
+ * the first name after a comma is one: the rest is its type and its default.
+ */
 function parametersFrom({ tokens, openIndex }: { tokens: readonly Token[]; openIndex: number }) {
   const outside = tokens[openIndex]?.open ?? "";
   const parameters: Parameter[] = [];
-  for (let index = openIndex + 1; index < tokens.length; index += 1) {
-    const token = tokens[index];
-    if (token === undefined) break;
+  let isDeclaring = true;
+  let isInLambda = false;
+  for (const [offset, token] of tokens.slice(openIndex + 1).entries()) {
     if (token.text === ")" && token.open === outside) return { parameters, close: token };
-    const before = tokens[index - 1]?.text ?? "";
-    const isDeclared = token.open === `${outside}(` && ["(", ",", "*"].includes(before);
-    if (token.kind !== "name" || !isDeclared) continue;
-    const isKeywordRest = before === "*" && tokens[index - 2]?.text === "*";
-    parameters.push({ name: token.text, at: token.at, isKeywordRest });
+    if (token.open !== `${outside}(`) continue;
+    if (token.text === "lambda") isInLambda = true;
+    else if (token.text === ":") isInLambda = false;
+    else if (token.text === ",") isDeclaring = !isInLambda;
+    else if (token.kind === "name" && isDeclaring) {
+      const [first, second] = tokens.slice(openIndex + offset - 1, openIndex + offset + 1);
+      const isKeywordRest = first?.text === "*" && second?.text === "*";
+      parameters.push({ name: token.text, at: token.at, isKeywordRest });
+      isDeclaring = false;
+    }
   }
   return undefined;
 }
@@ -185,15 +193,14 @@ function lineOf({ code, at }: { code: string; at: number }) {
   return { start, indent, isFirst };
 }
 
-/** The code's one `__call__`; undefined when it has none, or several. */
+/** The `__call__` of the first class that has one, which is the one the runner calls. */
 function entryOf(code: string): Entry | undefined {
   const tokens = tokensOf(code).filter((token) => token.kind !== "comment");
-  const found = tokens.flatMap((token, index) =>
-    token.text === "__call__" && tokens[index - 1]?.text === "def" ? [index] : [],
+  const index = tokens.findIndex(
+    (token, at) => token.text === "__call__" && tokens[at - 1]?.text === "def",
   );
-  const [index] = found;
-  const opening = index === undefined ? undefined : tokens[index + 1];
-  if (index === undefined || found.length > 1 || opening?.text !== "(") return undefined;
+  const opening = tokens[index + 1];
+  if (index === -1 || opening?.text !== "(") return undefined;
   const signature = parametersFrom({ tokens, openIndex: index + 1 });
   if (signature === undefined) return undefined;
   const { indent } = lineOf({ code, at: tokens[index]?.at ?? 0 });
@@ -325,6 +332,24 @@ export function namesInUseOf({
   return variables.filter(
     (name) => !taken.has(name) && used.has(name) && isNamedOtherwise({ code, name }),
   );
+}
+
+/** The variables the code's `__call__` takes, in order; empty for code this cannot follow. */
+export function codeParametersOf(code: string): string[] {
+  const parameters = entryOf(code)?.parameters ?? [];
+  return parameters
+    .filter(({ name, isKeywordRest }) => name !== "self" && !isKeywordRest)
+    .map(({ name }) => name);
+}
+
+/** Whether the code's `__call__` and what it takes can be read. */
+export function isCallFollowed(code: string): boolean {
+  return entryOf(code) !== undefined;
+}
+
+/** Whether the code's `__call__` takes any variable by name, through `**kwargs`. */
+export function takesAnyVariable(code: string): boolean {
+  return entryOf(code)?.parameters.some(({ isKeywordRest }) => isKeywordRest) === true;
 }
 
 const PYTHON_RESERVED: ReadonlySet<string> = new Set(

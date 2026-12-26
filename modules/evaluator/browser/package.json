@@ -41,6 +41,7 @@
     "@langwatch/instant-eval-judge-contract": "workspace:*",
     "@langwatch/model-provider-client": "workspace:*",
     "@langwatch/model-provider-contract": "workspace:*",
+    "@langwatch/monitor-client": "workspace:*",
     "@langwatch/monitor-contract": "workspace:*",
     "@langwatch/observability": "workspace:*",
     "@langwatch/project-contract": "workspace:*",

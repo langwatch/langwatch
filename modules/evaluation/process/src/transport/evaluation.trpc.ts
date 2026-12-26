@@ -41,6 +41,16 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
       app.backtestOnlineEvaluation({ input, by: { id: actor.id } }),
     )
 
+    /**
+     * `evaluations:manage` is what saving code asks, as the draft's code runs in the same sandbox.
+     * `traces:view` on top: the files of the trace a row names are read as the member.
+     */
+    .procedure("testEvaluator")
+    .spends()
+    .runsCode()
+    .withPermission(["evaluations:manage", "traces:view"])
+    .handle(({ app, input, actor }) => app.testEvaluator({ input, by: { id: actor.id } }))
+
     // The test's own gate: the past traces are read as the member, through their protections.
     .procedure("backtestOnlineEvaluationOnTraces")
     .spends()

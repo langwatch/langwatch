@@ -124,7 +124,6 @@ const DRAFT = {
     engine: { kind: "llm_judge" as const, resultType: "pass_fail" as const },
   },
   level: "trace" as const,
-  savedCodeEvaluatorId: undefined,
 };
 
 const REFUND_QA = {

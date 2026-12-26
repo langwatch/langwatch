@@ -10,6 +10,8 @@ import {
   evaluationInputsInputSchema,
   evaluationInputsSchema,
   evaluationProjectScopeSchema,
+  evaluatorTestInputSchema,
+  evaluatorTestResultSchema,
   onlineEvaluationBacktestInputSchema,
   onlineEvaluationBacktestResultSchema,
   onlineEvaluationTestInputSchema,
@@ -92,6 +94,15 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .mutation("backtestOnlineEvaluation")
   .withInput(onlineEvaluationBacktestInputSchema)
   .withOutput(onlineEvaluationBacktestResultSchema)
+
+  /**
+   * Runs an unsaved evaluator on rows the member typed, edited or picked, and compares each verdict
+   * with the row's expected answer. Reports nothing; each call's cost is an EVALUATION_TEST cost
+   * row.
+   */
+  .mutation("testEvaluator")
+  .withInput(evaluatorTestInputSchema)
+  .withOutput(evaluatorTestResultSchema)
 
   /**
    * Runs an unsaved online evaluation on the latest traces its query matched over a window, and
