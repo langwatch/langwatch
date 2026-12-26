@@ -5089,7 +5089,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       this.assertPredefinedEventPayload(rawBody);
       return body;
     } catch (error) {
-      logger.warn({ error, body: rawBody, projectId }, "invalid event received");
+      logger.warn({ error, projectId }, "invalid event received");
       this.reportError(error);
       throw new TrackedEventInvalidError(this.describeValidationError(error));
     }

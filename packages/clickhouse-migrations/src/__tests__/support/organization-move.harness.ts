@@ -135,6 +135,8 @@ export class MoveHarness {
     const server = new URL(shared.url);
     server.pathname = "/";
     const admin = createClient({ url: server.toString() });
+    // A server counts what its allocator still keeps of earlier suites as used.
+    await admin.command({ query: "SYSTEM JEMALLOC PURGE" });
     const access = {
       address: await nativeAddressOf(admin),
       secure: false,

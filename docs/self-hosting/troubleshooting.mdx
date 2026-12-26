@@ -146,7 +146,7 @@ The subchart auto-tunes internal memory limits based on this value.
 ### Evaluations service OOM kills
 
 The evaluations service runs a pool of workers, and each worker that serves a
-local-model evaluator (PII detection, language detection) loads its own copy of
+local-model evaluator (PII detection) loads its own copy of
 that model, around 2.1Gi per worker. Its memory is therefore set by how many
 workers it runs, and the chart sizes the pool from `langevals.resources`: ask
 for less CPU and you get a smaller pool and a smaller footprint.

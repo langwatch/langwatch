@@ -52,6 +52,7 @@ function buildService({ flag = async () => true }: { flag?: () => Promise<boolea
     },
   });
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     media: judgeFiles(),
     traces: createApiFixture<TraceApi>({
       readTracesWithSpans: async () => [buildTrace()],
@@ -82,7 +83,10 @@ function buildService({ flag = async () => true }: { flag?: () => Promise<boolea
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -93,7 +97,6 @@ function buildService({ flag = async () => true }: { flag?: () => Promise<boolea
       flags,
     }),
     projects,
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     editorFlag: EvaluationEditorFlagService.create({ flags, projects }),
   });

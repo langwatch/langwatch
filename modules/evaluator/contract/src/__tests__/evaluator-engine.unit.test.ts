@@ -346,9 +346,6 @@ describe("Feature: The engine an evaluator judges with", () => {
       expect(engineRunsCode({ kind: "specialised", evaluatorType: "presidio/pii_detection" })).toBe(
         false,
       );
-      expect(
-        engineRunsCode({ kind: "specialised", evaluatorType: "lingua/language_detection" }),
-      ).toBe(false);
       expect(engineRunsCode({ kind: "code", source: "inline" })).toBe(true);
       expect(engineRunsCode({ kind: "code", source: "workflow" })).toBe(true);
       expect(engineRunsCode({ kind: "llm_judge", resultType: "pass_fail" })).toBe(false);

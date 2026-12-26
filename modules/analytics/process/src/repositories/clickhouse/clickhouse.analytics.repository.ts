@@ -245,7 +245,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
           tenantId: projectId,
           scope: tenantScopeKey({ authorization: query.authorization, reads: "analytics" }),
           table: query.table,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to execute Analytics timeseries query",
       );
@@ -290,7 +290,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       this.logger.warn(
         {
           tenantId: input.projectId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to execute topDocuments query",
       );
@@ -327,7 +327,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       this.logger.warn(
         {
           tenantId: input.projectId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to execute feedbacks query",
       );
@@ -371,7 +371,7 @@ export class ClickHouseAnalyticsRepository extends AnalyticsRepository {
       this.logger.warn(
         {
           tenantId: input.projectId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to execute feedbacks page query",
       );

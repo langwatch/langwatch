@@ -75,7 +75,7 @@ export class PaymentRecoveryMailService {
           {
             organizationId,
             userId: recipient.userId,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Payment recovery email refused for one recipient",
         );

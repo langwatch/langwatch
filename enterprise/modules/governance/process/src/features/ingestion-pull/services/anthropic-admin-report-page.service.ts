@@ -80,7 +80,7 @@ export class AnthropicAdminReportPageService {
         {
           adapter: ANTHROPIC_ADMIN_ADAPTER_ID,
           report: config.report,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "anthropic admin fetch failed; leaving the cursor where it was",
       );

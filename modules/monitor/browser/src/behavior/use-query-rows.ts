@@ -10,6 +10,7 @@ import type { JudgeTestWork } from "../model/judge-test-work.ts";
 import { useMonitorHost } from "../model/monitor-host.ts";
 import type { EditOrigin } from "../model/online-evaluation-edit.ts";
 import {
+  areConditionsUnreadable,
   checkedConditionsOf,
   conditionsApplyOf,
   keptConditionsOf,
@@ -65,8 +66,9 @@ function useNamedFields({
 
 /** The online evaluation's conditions a match must also meet, once they apply to its runs. */
 function conditionsOf({ origin, isBatch }: { origin: EditOrigin | undefined; isBatch: boolean }) {
-  if (conditionsApplyOf({ origin, isBatch }) !== "applied") return undefined;
-  return checkedConditionsOf({ kept: keptConditionsOf(origin), isBatch });
+  if (!origin || conditionsApplyOf({ origin, isBatch }) !== "applied") return undefined;
+  const isUnreadable = areConditionsUnreadable(origin);
+  return checkedConditionsOf({ kept: keptConditionsOf(origin), isBatch, isUnreadable });
 }
 
 function emptyWordsOf({
@@ -77,7 +79,7 @@ function emptyWordsOf({
 }: {
   hasNoConversationIds: boolean;
   level: string;
-  /** Whether a match must also meet the online evaluation's conditions, which do not show here. */
+  /** Whether a match must also meet the online evaluation's conditions. */
   hasConditions: boolean;
   checkedMatches: number | undefined;
 }): string {

@@ -470,6 +470,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                   ? { ...refetching("monitors.getAllForProject"), isError: true }
                   : answered(options.enabled ? store.projectMonitors : undefined),
             },
+            rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
             describeQuery: {
               useQuery: (input: { query: string }, options: { enabled: boolean }) => {
                 if (!options.enabled) return answered(undefined);

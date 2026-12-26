@@ -58,10 +58,7 @@ export class EvaluationBatchSettleService {
         await this.reportMonitor({ windows: group, isOn, nowMs });
       }
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "The batch clock could not read the windows to record as settled",
-      );
+      logger.warn({ error }, "The batch clock could not read the windows to record as settled");
     }
   }
 
@@ -93,7 +90,7 @@ export class EvaluationBatchSettleService {
       }
     } catch (error) {
       logger.warn(
-        { ...key, error: error instanceof Error ? error.message : String(error) },
+        { ...key, error },
         "A settled batch window could not be recorded; the next tick tries again",
       );
     }

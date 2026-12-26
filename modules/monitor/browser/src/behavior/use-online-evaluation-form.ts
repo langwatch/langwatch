@@ -114,6 +114,8 @@ export type OnlineEvaluationForm = Readonly<{
   hasAttempted: boolean;
   /** Whether a save writes a version of the evaluator it runs; always true for a new evaluation. */
   isJudgeChanged: boolean;
+  /** Whether Save keeps the saved evaluator this one started from, creating none. */
+  reusesEvaluator: boolean;
   /** Whether an edit goes on running the evaluator it was saved with; false for a new one. */
   keepsEvaluator: boolean;
   save: (version?: SaveVersionInput) => Promise<boolean>;
@@ -538,6 +540,7 @@ export function useOnlineEvaluationForm({
   // The server's refusal is shown on the query but never blocks a save: saving again rechecks it.
   const issues = withRefusal({ formIssues, refusal });
 
+  const reused = reusedEvaluatorOf(origin ? undefined : start);
   const writer: Omit<SaveWriter, "onWritten"> = {
     projectId,
     write,
@@ -558,7 +561,7 @@ export function useOnlineEvaluationForm({
     label,
     conditions,
     template: start?.ref,
-    reused: reusedEvaluatorOf(origin ? undefined : start),
+    reused,
     api,
     onSaved,
     onFailed: refusal.onFailed,
@@ -632,6 +635,7 @@ export function useOnlineEvaluationForm({
     isSaving: isBusy,
     hasAttempted,
     isJudgeChanged,
+    reusesEvaluator: keptEvaluatorOf({ write, reused, savedEvaluator }) !== undefined,
     keepsEvaluator,
     save,
     saveState,
@@ -807,6 +811,20 @@ function reusedEvaluatorOf(start: TemplateStart | undefined): WrittenEvaluator |
   return { id: evaluatorId, write: judgeWriteOf({ judge: start.judge, variables, base }) };
 }
 
+/** The reused evaluator while Save would keep it: its judge as saved and none written yet. */
+function keptEvaluatorOf({
+  write,
+  reused,
+  savedEvaluator,
+}: {
+  write: JudgeWrite;
+  reused: WrittenEvaluator | undefined;
+  savedEvaluator: WrittenEvaluator | undefined;
+}): WrittenEvaluator | undefined {
+  if (savedEvaluator || !reused) return undefined;
+  return isSameJudge(write, reused.write) ? reused : undefined;
+}
+
 /** A version an edit appended, kept until the whole edit is saved. */
 type AppendedVersion = Readonly<{ write: JudgeWrite; version: number | null }>;
 
@@ -827,7 +845,7 @@ type SaveEditInput = Readonly<{
  * The online evaluation's stored settings, written back while How to judge is unchanged; a new
  * judge carries its own, so settings matching the old one would be refused as never used.
  */
-export function settingsOf({
+function settingsOf({
   monitor,
   isJudgeKept,
 }: {
@@ -876,9 +894,8 @@ async function createEvaluatorOnce({
 }): Promise<WrittenEvaluator | undefined> {
   const { write, adopted } = writer;
   if (adopted) return { id: adopted.id, write };
-  if (!savedEvaluator && writer.reused && isSameJudge(write, writer.reused.write)) {
-    return writer.reused;
-  }
+  const kept = keptEvaluatorOf({ write, reused: writer.reused, savedEvaluator });
+  if (kept) return kept;
   if (savedEvaluator) {
     if (isSameJudge(write, savedEvaluator.write)) return savedEvaluator;
     try {
