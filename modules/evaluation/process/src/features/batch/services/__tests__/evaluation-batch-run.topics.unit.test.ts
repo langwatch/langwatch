@@ -133,7 +133,7 @@ describe("a topic clustering window", () => {
         },
       },
       confirmedOrganization: { allowsUnattendedSpend: async () => confirmed },
-      lateTraces: { judge: async () => undefined },
+      lateTraces: { judge: async () => undefined, judgeRefused: async () => undefined },
       topics,
       models: {
         findModelToCall: async ({ featureKey }) => {

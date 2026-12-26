@@ -62,6 +62,12 @@ Feature: Card, resource tile, load more and the one-line empty state
     And the menu is a separate control above the opener
 
   @integration
+  Scenario: A resource tile sets its title beside the icon
+    Given a resource tile with its title placed beside the icon and a tag
+    Then the title and the tag share the icon's row
+    And the title is written once
+
+  @integration
   Scenario: An appending list shows how far it has loaded
     Given a list that has loaded 50 of 212 runs
     Then it says so and offers Load more

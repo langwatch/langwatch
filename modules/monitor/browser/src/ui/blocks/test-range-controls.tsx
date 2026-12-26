@@ -27,6 +27,37 @@ export type TestRangeControlsProps = Readonly<{
   noun: string;
 }>;
 
+/** How many examples one run takes. */
+export function TestCountSelect({
+  count,
+  onChange,
+  noun,
+}: {
+  count: TestCount;
+  onChange: (count: TestCount) => void;
+  noun: string;
+}) {
+  return (
+    <NativeSelect.Root size="xs" width="auto">
+      <NativeSelect.Field
+        aria-label="How many to run on"
+        bg="bg.panel"
+        height={6}
+        value={String(count)}
+        onChange={(event) => onChange(testCountOf({ value: event.target.value, fallback: count }))}
+        data-testid="test-count"
+      >
+        {TEST_COUNTS.map((option) => (
+          <option key={option} value={option}>
+            {option} {noun}
+          </option>
+        ))}
+      </NativeSelect.Field>
+      <NativeSelect.Indicator />
+    </NativeSelect.Root>
+  );
+}
+
 export function TestRangeControls({
   range,
   onRangeChange,
@@ -52,25 +83,7 @@ export function TestRangeControls({
         triggerProps={{ bg: "bg.panel", "data-testid": "test-range" }}
       />
       {count !== undefined && (
-        <NativeSelect.Root size="xs" width="auto">
-          <NativeSelect.Field
-            aria-label="How many to run on"
-            bg="bg.panel"
-            height={6}
-            value={String(count)}
-            onChange={(event) =>
-              onCountChange(testCountOf({ value: event.target.value, fallback: count }))
-            }
-            data-testid="test-count"
-          >
-            {TEST_COUNTS.map((option) => (
-              <option key={option} value={option}>
-                {option} {noun}
-              </option>
-            ))}
-          </NativeSelect.Field>
-          <NativeSelect.Indicator />
-        </NativeSelect.Root>
+        <TestCountSelect count={count} onChange={onCountChange} noun={noun} />
       )}
     </HStack>
   );

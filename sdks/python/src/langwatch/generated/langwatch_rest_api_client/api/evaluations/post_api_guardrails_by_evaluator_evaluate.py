@@ -192,8 +192,9 @@ def sync_detailed(
     on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
     evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
     `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
-    or failed evaluator answers `passed: true`, except PII detection. PII detection that is not paid for
-    is skipped with `passed: true` either way, and its text goes through unchecked.
+    or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
+    ran out of time, which answer `passed: false`. PII detection that is not paid for is skipped with
+    `passed: true` either way, and its text goes through unchecked.
 
     Args:
         evaluator (str):
@@ -245,8 +246,9 @@ def sync(
     on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
     evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
     `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
-    or failed evaluator answers `passed: true`, except PII detection. PII detection that is not paid for
-    is skipped with `passed: true` either way, and its text goes through unchecked.
+    or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
+    ran out of time, which answer `passed: false`. PII detection that is not paid for is skipped with
+    `passed: true` either way, and its text goes through unchecked.
 
     Args:
         evaluator (str):
@@ -292,8 +294,9 @@ async def asyncio_detailed(
     on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
     evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
     `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
-    or failed evaluator answers `passed: true`, except PII detection. PII detection that is not paid for
-    is skipped with `passed: true` either way, and its text goes through unchecked.
+    or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
+    ran out of time, which answer `passed: false`. PII detection that is not paid for is skipped with
+    `passed: true` either way, and its text goes through unchecked.
 
     Args:
         evaluator (str):
@@ -343,8 +346,9 @@ async def asyncio(
     on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
     evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
     `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
-    or failed evaluator answers `passed: true`, except PII detection. PII detection that is not paid for
-    is skipped with `passed: true` either way, and its text goes through unchecked.
+    or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
+    ran out of time, which answer `passed: false`. PII detection that is not paid for is skipped with
+    `passed: true` either way, and its text goes through unchecked.
 
     Args:
         evaluator (str):

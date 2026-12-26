@@ -163,7 +163,11 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         ...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
       });
       if (response.status === 200) {
-        const parsed: unknown = await response.json().catch(() => undefined);
+        const parsed: unknown = await response.json().catch((error: unknown) => {
+          // A body cut off by the caller's signal is its stop or a leg's timeout, not an answer.
+          if (signal?.aborted) throw error;
+          return undefined;
+        });
         return { kind: "answered", body: parsed };
       }
       const isBudgetExceeded =

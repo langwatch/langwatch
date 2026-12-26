@@ -5,6 +5,7 @@
  */
 import { VStack } from "@langwatch/design-system/primitives";
 import { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
+import type { ComponentProps } from "react";
 
 import { lentQueryInput } from "../../behavior/lent-query-editor.tsx";
 import { useLangyEdit } from "../../behavior/use-langy-edit.ts";
@@ -23,11 +24,19 @@ import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
 import { EditWithLangy } from "./edit-with-langy.tsx";
 
+type StatementTabs = ComponentProps<typeof StatementEditorTabs>;
+
 const TABS = [
   { value: "plain", label: "Simple", needsWholeStatement: true },
   { value: "variables", label: "Variables" },
   { value: "query", label: "Query" },
 ];
+
+const numberedFrame: NonNullable<StatementTabs["renderFrame"]> = ({ tabs, body }) => (
+  <EditorSection number={1} title="What to evaluate" testId="what-to-evaluate" actions={tabs}>
+    {body}
+  </EditorSection>
+);
 
 /** What the empty Query tab suggests writing at the level picked. */
 function emptyHintOf(level: EditorLevel): string {
@@ -103,7 +112,10 @@ export function WhatToEvaluateSection({
   endRuleIssues,
   unreadNames,
   matched,
+  renderFrame = numberedFrame,
 }: {
+  /** What the tabs and the open one are drawn in; absent, the editor's first section. */
+  renderFrame?: StatementTabs["renderFrame"];
   /** The variables the judge's prompt never names, marked on their rows. */
   unreadNames?: readonly string[];
   what: WhatToEvaluate;
@@ -178,16 +190,19 @@ export function WhatToEvaluateSection({
           />
         ),
       }}
-      renderFrame={({ tabs, body }) => (
-        <EditorSection number={1} title="What to evaluate" testId="what-to-evaluate" actions={tabs}>
-          <VStack align="stretch" gap={2}>
-            {body}
-            {canEditWithLangy && projectId && (
-              <EditWithLangy edit={langy} what={what} projectId={projectId} matched={matched} />
-            )}
-          </VStack>
-        </EditorSection>
-      )}
+      renderFrame={({ tabs, body }) =>
+        renderFrame({
+          tabs,
+          body: (
+            <VStack align="stretch" gap={2}>
+              {body}
+              {canEditWithLangy && projectId && (
+                <EditWithLangy edit={langy} what={what} projectId={projectId} matched={matched} />
+              )}
+            </VStack>
+          ),
+        })
+      }
     />
   );
 }

@@ -35,9 +35,13 @@ type InstantEvalJudgeGatedLegsInput = Readonly<{
     backend: string;
     questions: readonly InstantEvalQuestion[];
     skip: readonly string[];
+    isFirstTry?: boolean;
+    next?: string;
   }) => Promise<Leg>;
-  /** One backend alone, on a text of its own. */
-  askOne: (input: {
+  /** False once a guardrail has asked its one retry; always true for any other run. */
+  isRetryLeft: () => boolean;
+  /** The gate alone, on a text of its own; a branch is always asked after it. */
+  askGate: (input: {
     backend: string;
     questions: readonly InstantEvalQuestion[];
     text: string;
@@ -98,7 +102,7 @@ export class InstantEvalJudgeGatedLegsService {
         task: this.input.taskOf(question),
         text: plan.fullText,
       });
-      return this.input.askOne({ backend: gate.backend, questions: [asked], text });
+      return this.input.askGate({ backend: gate.backend, questions: [asked], text });
     });
     await Promise.allSettled(sends);
     const rated = await Promise.all(sends);
@@ -153,10 +157,16 @@ export class InstantEvalJudgeGatedLegsService {
     failedFlag: string;
   }): Promise<{ own?: Leg; other?: Leg }> {
     if (questions.length === 0) return {};
-    const own = await this.input.ask({ backend, questions, skip: [other] });
+    const own = await this.input.ask({
+      backend,
+      questions,
+      skip: [other],
+      isFirstTry: true,
+      next: other,
+    });
     const left =
       own.outcome === "failed" ? questions : questions.filter((q) => !own.answers.has(q.id));
-    if (left.length === 0) return { own };
+    if (left.length === 0 || !this.input.isRetryLeft()) return { own };
     this.input.flag(failedFlag);
     const asked = await this.input.ask({ backend: other, questions: left, skip: [backend] });
     return { own, other: asked };
