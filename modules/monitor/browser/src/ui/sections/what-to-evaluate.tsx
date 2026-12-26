@@ -170,10 +170,7 @@ export function WhatToEvaluateSection({
       isBeyondWords={what.isBeyondWords}
       onRetry={what.retry}
       notices={
-        !isTestOnly &&
-        what.isMicrobatch &&
-        what.isConfirmed &&
-        !isUpstream && <MicrobatchNotice />
+        !isTestOnly && what.isMicrobatch && what.isConfirmed && !isUpstream && <MicrobatchNotice />
       }
       query={{
         statement: what.statement,

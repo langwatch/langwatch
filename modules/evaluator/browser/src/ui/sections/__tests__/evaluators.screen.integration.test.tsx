@@ -299,10 +299,7 @@ describe("given the evaluator editor's pages", () => {
       { id: "m1", name: "Chat", evaluatorId: "eval_judge", executionMode: "ON_MESSAGE" },
       { id: "m2", name: "Block", evaluatorId: "eval_judge", executionMode: "AS_GUARDRAIL" },
     ];
-    renderWithEvaluatorHost(
-      <EvaluatorsScreen />,
-      new FakeEvaluatorHost({ editorEnabled: true }),
-    );
+    renderWithEvaluatorHost(<EvaluatorsScreen />, new FakeEvaluatorHost({ editorEnabled: true }));
     const card = screen.getByTestId("evaluator-card-eval_judge");
     expect(card.querySelector("[data-engine=llm_judge]")).not.toBeNull();
     for (const text of ["v3", "Is the reply polite?", "Online evaluation", "Guardrail"]) {
@@ -314,10 +311,7 @@ describe("given the evaluator editor's pages", () => {
     }
     cleanup();
 
-    renderWithEvaluatorHost(
-      <EvaluatorsScreen />,
-      new FakeEvaluatorHost({ editorEnabled: false }),
-    );
+    renderWithEvaluatorHost(<EvaluatorsScreen />, new FakeEvaluatorHost({ editorEnabled: false }));
     const before = screen.getByTestId("evaluator-card-eval_judge");
     expect(before.querySelector("[data-engine]")).toBeNull();
     expect(screen.getByText(/reusable scoring functions/)).toBeInTheDocument();

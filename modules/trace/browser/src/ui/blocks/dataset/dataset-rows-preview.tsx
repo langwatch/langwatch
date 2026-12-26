@@ -34,7 +34,9 @@ export function DatasetRowsPreview({
   // The table's row contract is `isSelected`; entries keep the `selected` the submit filters by.
   const previewRows = rowData.map((row) => ({ ...row, isSelected: !!row.selected }));
   const changeRow = (rowIndex: number, change: Record<string, unknown>) =>
-    onRowDataChange(rowData.map((row, index) => (index === rowIndex ? { ...row, ...change } : row)));
+    onRowDataChange(
+      rowData.map((row, index) => (index === rowIndex ? { ...row, ...change } : row)),
+    );
 
   return (
     <VStack align="start" width="full" minWidth={0} height="full">

@@ -82,9 +82,12 @@ function renderDrawer(readRows?: () => readonly DatasetRowValues[]) {
   );
 }
 
-const addRow = async () => userEvent.click(await screen.findByRole("button", { name: /Add 1 row/ }));
+const addRow = async () =>
+  userEvent.click(await screen.findByRole("button", { name: /Add 1 row/ }));
 const entriesAdded = () =>
-  (harness.createRecord.mock.calls[0]?.[0] as { entries: Record<string, unknown>[] }).entries;
+  harness.createRecord.mock.calls.flatMap(
+    ([input]) => (input as { entries: Record<string, unknown>[] }).entries,
+  );
 
 beforeEach(() => {
   vi.clearAllMocks();

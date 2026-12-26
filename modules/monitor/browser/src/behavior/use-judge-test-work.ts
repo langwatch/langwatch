@@ -85,8 +85,7 @@ export function useJudgeTestWork({ evaluatorId }: { evaluatorId: string | undefi
       };
     },
     /** Hands everything to the page of the evaluator just created. */
-    handTo: (createdId: string) =>
-      handTestWork({ evaluatorId: createdId, work: latest.current }),
+    handTo: (createdId: string) => handTestWork({ evaluatorId: createdId, work: latest.current }),
   };
 }
 

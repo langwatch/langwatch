@@ -70,7 +70,7 @@ export function RowValuesMapping({
                       setPicks((held) => ({ ...held, [column]: event.target.value }))
                     }
                   >
-                    <option value="" />
+                    <option value="">Leave empty</option>
                     {names.map((name) => (
                       <option key={name} value={name}>
                         {name}

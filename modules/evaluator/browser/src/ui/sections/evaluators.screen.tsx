@@ -14,7 +14,7 @@ import { useCallback, useState } from "react";
 
 import { evaluatorApi } from "../../behavior/evaluator-api.ts";
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
-import { evaluatorUseCountsOf } from "../../model/evaluator-card-facts.ts";
+import { useEvaluatorUses } from "../../behavior/use-evaluator-uses.ts";
 import { useEvaluatorHost } from "../../model/evaluator-host.ts";
 import { EvaluatorDeleteDialog } from "../blocks/evaluator-delete-dialog.tsx";
 import { EvaluatorGridCard } from "../blocks/evaluator-grid-card.tsx";
@@ -55,12 +55,7 @@ export default function EvaluatorsScreen() {
     { enabled: !!projectId },
   );
 
-  const usesQuery = evaluatorApi.monitors.getAllForProject.useQuery(
-    { projectId: projectId ?? "" },
-    { enabled: hasPage && !!projectId },
-  );
-  const usesOf = (evaluatorId: string) =>
-    hasPage ? evaluatorUseCountsOf({ monitors: usesQuery.data ?? [], evaluatorId }) : undefined;
+  const usesOf = useEvaluatorUses({ projectId, isEnabled: hasPage });
 
   const syncFromSource = evaluatorClient.evaluators.syncFromSource.useMutation({
     onSuccess: (_result, variables) => {

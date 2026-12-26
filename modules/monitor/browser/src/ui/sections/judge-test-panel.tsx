@@ -37,7 +37,7 @@ import {
   TYPED_SOURCE,
 } from "../../model/judge-test-source.ts";
 import { type VerdictReading, verdictReadingOf } from "../../model/judge-verdict.ts";
-import { useMonitorHost } from "../../model/monitor-host.ts";
+import { type MonitorHostApi, useMonitorHost } from "../../model/monitor-host.ts";
 import type { EditOrigin } from "../../model/online-evaluation-edit.ts";
 import type { JudgeDraft, JudgeWrite } from "../../model/online-evaluation-judge.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
@@ -146,6 +146,28 @@ function planWordsOf({
   return cost === "" ? rows : `${rows} · ${cost} to run`;
 }
 
+/** Opens the row's trace; undefined on a row that is not from one. */
+function traceOpenerOf({ host, row }: { host: MonitorHostApi; row: JudgeTestRow }) {
+  const { traceId, conversationId } = row;
+  if (traceId === undefined) return;
+  const mode = conversationId === undefined ? {} : { mode: "conversation" };
+  return () => host.openOverlay({ drawer: "traceV2Details", params: { traceId, ...mode } });
+}
+
+/** Adds the row to a dataset; undefined for a member who may not. */
+function datasetAdderOf({
+  host,
+  row,
+  variables,
+}: {
+  host: MonitorHostApi;
+  row: JudgeTestRow;
+  variables: readonly string[];
+}) {
+  if (!host.hasPermission("datasets:create")) return;
+  return () => host.addToDataset([datasetValuesOf({ row, variables })]);
+}
+
 type JudgeTestPanelProps = Readonly<{
   projectId: string;
   judge: JudgeDraft;
@@ -208,17 +230,6 @@ export function JudgeTestPanel({
     setOpenRowId(undefined);
   };
   const isMounted = (key: string) => key === source || visited.includes(key);
-  const openTrace = ({ traceId, conversationId }: JudgeTestRow) =>
-    traceId === undefined
-      ? undefined
-      : () =>
-          host.openOverlay({
-            drawer: "traceV2Details",
-            params: {
-              traceId,
-              ...(conversationId === undefined ? {} : { mode: "conversation" }),
-            },
-          });
 
   const drawRows = (view: RowsView) => {
     const rows = withRowEdits({ rows: [...view.rows, ...rowEdits.added], edits: rowEdits.edits });
@@ -262,12 +273,8 @@ export function JudgeTestPanel({
             onStep={(by) => setOpenRowId(answered[openAt + by]?.row.id)}
             onClose={() => setOpenRowId(undefined)}
             onRun={() => run([opened.row])}
-            onOpenTrace={openTrace(opened.row)}
-            onAddToDataset={
-              host.hasPermission("datasets:create")
-                ? () => host.addToDataset([datasetValuesOf({ row: opened.row, variables })])
-                : undefined
-            }
+            onOpenTrace={traceOpenerOf({ host, row: opened.row })}
+            onAddToDataset={datasetAdderOf({ host, row: opened.row, variables })}
           />
         ) : (
           <RowsTable
