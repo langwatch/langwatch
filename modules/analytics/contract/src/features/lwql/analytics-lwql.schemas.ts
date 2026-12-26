@@ -75,6 +75,7 @@ export const langWatchQLKeyReachSchema: z.ZodType<LangWatchQLKeyReach> = z.discr
           .strict()
           .optional(),
         isLangySessionKey: z.boolean().optional(),
+        isLangyTeamKey: z.boolean().optional(),
         isStaffAccessKey: z.boolean().optional(),
         staffSpendApproved: z.boolean().optional(),
       })

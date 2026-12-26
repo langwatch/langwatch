@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * The turn outcome read stated once and run against the memory twin always, the Postgres one when
- * `LANGWATCH_TEST_DATABASE_URL` is named: owners joined, only failed calls, oldest first, capped.
+ * The turn outcome and running turn reads, stated once: the memory twin always runs them, the
+ * Postgres one when `LANGWATCH_TEST_DATABASE_URL` is named.
  * Spec: modules/langy/specs/langy-ops-turn-facts.feature
  */
 import { randomUUID } from "node:crypto";
@@ -33,6 +33,7 @@ type SeedConversation = {
   projectId: string;
   conversationId: string;
   userId: string;
+  currentTurnId?: string;
   origin?: "interactive" | "run";
   createdAt?: number;
   archivedAt?: number;
@@ -112,6 +113,7 @@ function stored<State>(state: State) {
 function conversationState({
   conversationId,
   userId,
+  currentTurnId,
   origin = "interactive",
   createdAt = DAY_ONE,
   archivedAt,
@@ -127,7 +129,7 @@ function conversationState({
     SharedById: null,
     MessageCount: 0,
     LastActivityAt: null,
-    CurrentTurnId: null,
+    CurrentTurnId: currentTurnId ?? null,
     LastError: null,
     LastModel: MODEL,
     Origin: origin,
@@ -189,6 +191,7 @@ function postgresBackend(url: string): Backend {
           TitleSource: "derived" as const,
           Status: "idle",
           LastModel: MODEL,
+          CurrentTurnId: each.currentTurnId ?? null,
           Origin: each.origin ?? "interactive",
           ArchivedAt: each.archivedAt ?? null,
           CreatedAt: each.createdAt ?? DAY_ONE,
@@ -315,6 +318,36 @@ describe.each(backends)("given Langy turns in the $name tier", ({ seeded }) => {
     const world = twoPeopleSeed();
     projectId = world.projectId;
     repository = await seeded(world.seed);
+  });
+
+  describe("when a conversation's running turn is read", () => {
+    /** @scenario "A team conversation's card shows on the turn running now" */
+    it("names it in its own project, and none once idle, archived or missing", async () => {
+      const run = randomUUID();
+      const project = `proj-running-${run}`;
+      const conversation = (name: string, more: Partial<SeedConversation> = {}) => ({
+        projectId: project,
+        conversationId: `${name}-${run}`,
+        userId: `ada-${run}`,
+        ...more,
+      });
+      const running = await seeded({
+        conversations: [
+          conversation("running", { currentTurnId: "turn_3" }),
+          conversation("idle"),
+          conversation("archived", { currentTurnId: "turn_3", archivedAt: DAY_ONE }),
+        ],
+        turns: [],
+      });
+      const turnOf = (name: string, projectId = project) =>
+        running.findCurrentTurnId({ projectId, conversationId: `${name}-${run}` });
+
+      await expect(turnOf("running")).resolves.toBe("turn_3");
+      await expect(turnOf("running", "proj-other")).resolves.toBeNull();
+      await expect(turnOf("idle")).resolves.toBeNull();
+      await expect(turnOf("archived")).resolves.toBeNull();
+      await expect(turnOf("missing")).resolves.toBeNull();
+    });
   });
 
   describe("when the outcomes of a window are read", () => {

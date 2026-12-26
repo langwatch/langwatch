@@ -81,6 +81,31 @@ Feature: Messages sent while Langy is working wait their turn
     Then their text and images are back in the composer
     But if I typed something new since, they wait in the queue for Send now instead
 
+  # The platform keeps a click the moment it is made, so taking the message out
+  # of the queue would leave the click counting for the next request.
+  @regression @unit
+  Scenario: A queued click offers no Edit and no Remove
+    Given I clicked a card while Langy works
+    When the click waits in the queue
+    Then it is shown as queued, with no Edit and no Remove
+    And after a turn that did not finish, it says my answer is saved, not that it was not sent
+
+  @integration
+  Scenario: A click whose follow-up is refused waits for Send now
+    Given a click on a card is being sent, as the follow-up turn or on its own
+    When that send fails before a turn starts
+    Then the click is back in the queue with its card, and Send now sends it
+    And words sent with it go back to the composer without the click
+    But while the panel retries the send itself, the click stays with the retry
+    And a message I send before that retry goes carries the click with it
+
+  @regression @integration
+  Scenario: Trying a failed turn again takes its click out of the queue
+    Given a click is back in the queue after its send failed
+    When I press Try again on the failed turn
+    Then the click goes with that turn and leaves the queue
+    But it comes back to the queue when that turn fails too
+
   @unit
   Scenario: A message sent while a stop settles waits for Send now
     Given I pressed Stop with nothing queued

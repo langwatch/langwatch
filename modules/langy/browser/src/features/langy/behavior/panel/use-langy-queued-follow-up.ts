@@ -66,10 +66,17 @@ function sendFollowUp({
 }): void {
   if (!projectId) return;
   const queue = useLangyMessageQueue.getState();
-  const followUp = langyFollowUpOf(queue.takeAll(conversationId));
+  const queued = queue.takeAll(conversationId);
+  const followUp = langyFollowUpOf(queued);
+  const wroteSome = queued.some(({ selection }) => !selection);
   queue.release(conversationId);
   if (!followUp.text) return;
-  void send(followUp.text, { askedFrom: "composer", images: followUp.images, keepDraft: true });
+  void send(followUp.text, {
+    // A click is not a question the person asked.
+    ...(wroteSome ? { askedFrom: "composer" as const } : {}),
+    queued,
+    keepDraft: true,
+  });
 }
 
 export function useLangyQueuedFollowUp({

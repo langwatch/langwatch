@@ -1,5 +1,5 @@
 /**
- * A route that removes or disables something runs for a Langy session key only once the person
+ * A route that removes or disables something runs for a key Langy works with only once the person
  * clicked Yes on a card for that record. The route declares the mark; the module that shows the
  * cards binds the gate. Other credentials pass. Spec: specs/langy/langy-delete-confirmation.feature
  */
@@ -138,8 +138,9 @@ export function assertConfirmationMark({
 }
 
 /**
- * The gate's question for one request, or nothing to ask: only a Langy session key on a marked
- * route is asked, and a mark whose `when` does not hold asks nothing.
+ * The gate's question for one request, or nothing to ask: only a key Langy works with, a person's
+ * or a team conversation's, is asked on a marked route, and a mark whose `when` does not hold asks
+ * nothing.
  * @throws {ConfirmationRequiredError} when the request cannot be confirmed at all
  */
 export async function confirmMarkedRequest<Api>({
@@ -171,7 +172,7 @@ export async function confirmMarkedRequest<Api>({
     throw new Error(`The ${credential} door recorded no key for a route that asks for a click`);
   }
   const key = keyCredentialOf(recorded);
-  if (key.kind !== "langy_session_key") return;
+  if (key.kind !== "langy_session_key" && !key.isLangyTeamKey) return;
 
   const fields = (input ?? {}) as Readonly<Record<string, unknown>>;
   if (mark.when && !mark.when(fields)) return;
