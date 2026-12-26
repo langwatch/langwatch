@@ -34,7 +34,9 @@ import {
   type EvaluatorModelCount,
   type EvaluatorPushToCopiesResult,
   type EvaluatorRelatedEntities,
+  type EvaluatorScope,
   type EvaluatorServerConfig,
+  type EvaluatorSpendingPreview,
   type EvaluatorResultAugmentationInput,
   type EvaluatorSyncFromSourceResult,
   type EvaluatorType,
@@ -68,6 +70,7 @@ import type { Trace } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
+import type { EvaluatorChannels } from "../channels/evaluator.channels.ts";
 import {
   buildEvaluatorWorkflowArchiveCascadePipeline,
   type EvaluatorWorkflowArchiveCascadePipeline,
@@ -90,6 +93,7 @@ import {
 } from "../services/evaluator-lifecycle-facts.service.ts";
 import { EvaluatorLinkedRowsService } from "../services/evaluator-linked-rows.service.ts";
 import { EvaluatorReplicationService } from "../services/evaluator-replication.service.ts";
+import { EvaluatorSpendingService } from "../services/evaluator-spending.service.ts";
 import { EvaluatorTemplateService } from "../services/evaluator-template.service.ts";
 import { EvaluatorVersionService } from "../services/evaluator-version.service.ts";
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
@@ -129,13 +133,16 @@ export interface EvaluatorGraph {
 type EvaluatorSetup = FeatureSetup<
   typeof EvaluatorModule.dependencies,
   EvaluatorServerConfig,
-  EvaluatorRepositories
+  EvaluatorRepositories,
+  EvaluatorChannels
 >;
 
 /** What the app is built from, once the setup has assembled it. */
 type EvaluatorAppParts = Readonly<{
   evaluators: EvaluatorRuntimeService;
   versions: EvaluatorVersionService;
+  /** What a change moves the online evaluations that are on to, asked before it runs. */
+  spending: EvaluatorSpendingService;
   modelProviders: ModelProviderApi;
   permissions: AuthzApi;
   graph: EvaluatorGraph;
@@ -186,7 +193,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
    * is this module's own seam, not a process member.
    */
   static createWithGraph(setup: EvaluatorSetup, graph: EvaluatorGraph): EvaluatorModule {
-    const { dependencies, repositories, config } = setup;
+    const { dependencies, repositories, config, channels } = setup;
     const engines = EvaluatorEngineService.create({
       flags: dependencies.flags,
       projects: dependencies.projects,
@@ -221,6 +228,11 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return new EvaluatorModule({
       evaluators,
       versions,
+      spending: EvaluatorSpendingService.create({
+        evaluators,
+        versions,
+        monitors: channels.monitors,
+      }),
       creationCaps,
       modelProviders: dependencies.modelProviders,
       permissions: dependencies.permissions,
@@ -381,6 +393,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorLabel> {
     return this.#dependencies.versions.assignLabel(input);
+  }
+
+  previewLabel(input: AssignEvaluatorLabelInput): Promise<EvaluatorSpendingPreview> {
+    return this.#dependencies.spending.previewLabel(input);
   }
 
   removeLabel(input: RemoveEvaluatorLabelInput): Promise<void> {
@@ -677,6 +693,12 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     }
 
     return this.#dependencies.evaluators.update(input);
+  }
+
+  previewUpdate(
+    input: EvaluatorScope & { config: EvaluatorConfig },
+  ): Promise<EvaluatorSpendingPreview> {
+    return this.#dependencies.spending.previewUpdate(input);
   }
 
   /** Pins a workflow evaluator to the version its workflow publishes now. */

@@ -4,6 +4,7 @@ import { defineProcessModule, type PublishedProcessModule } from "@langwatch/pro
 import { defineMigrationStep } from "@langwatch/upgrade/step";
 
 import { EvaluatorModule } from "./app/evaluator.app.ts";
+import { evaluatorChannels } from "./channels/evaluator-channels.registry.ts";
 import { evaluatorLifecycleEventing } from "./eventing/evaluator-lifecycle.pipeline.ts";
 import { evaluatorWorkflowArchiveCascadeEventing } from "./eventing/evaluator-workflow-archive-cascade.pipeline.ts";
 import { evaluatorRepositories } from "./repositories/evaluator-repositories.registry.ts";
@@ -18,6 +19,7 @@ export const evaluatorProcessModule: PublishedProcessModule<
   EvaluatorServerConfig
 > = defineProcessModule("evaluator")
   .withRepositories(evaluatorRepositories)
+  .withChannels(evaluatorChannels)
   .withApi(EvaluatorModule)
   .withTransports(createEvaluatorRest(), evaluatorTrpcTransport)
   .provideMiddlewareContext({ projectRequestContext: projectRequestContextOf })

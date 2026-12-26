@@ -29,7 +29,8 @@ import {
   type MonitorLevelInput,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
-  type MonitorPreviewEnableInput,
+  type MonitorRunningEvaluator,
+  type MonitorSpendingAsker,
   type MonitorSpendingPreview,
   type MonitorQueryDefaults,
   type MonitorQueryDescription,
@@ -57,6 +58,7 @@ import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
+import type { MonitorChannels } from "../channels/monitor.channels.ts";
 import {
   buildMonitorAutoPausePipeline,
   type MonitorAutoPausePipeline,
@@ -83,6 +85,7 @@ import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
 import { MonitorRetiredMoveService } from "../services/monitor-retired-move.service.ts";
 import { MonitorSaveService } from "../services/monitor-save.service.ts";
+import { MonitorSpendingEstimateService } from "../services/monitor-spending-estimate.service.ts";
 import { MonitorSpendingService } from "../services/monitor-spending.service.ts";
 import { MonitorTemplateService } from "../services/monitor-template.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
@@ -93,7 +96,8 @@ const MONITOR_KSUID_RESOURCE = "monitor";
 type MonitorSetup = FeatureSetup<
   typeof MonitorModule.dependencies,
   MonitorServerConfig,
-  MonitorRepositories
+  MonitorRepositories,
+  MonitorChannels
 >;
 
 export class MonitorModule implements MonitorApi {
@@ -138,11 +142,7 @@ export class MonitorModule implements MonitorApi {
   readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
   readonly #publicBaseUrl: string | undefined;
 
-  private constructor(
-    repositories: MonitorRepositories,
-    dependencies: MonitorSetup["dependencies"],
-    config: MonitorServerConfig,
-  ) {
+  private constructor({ repositories, dependencies, config, channels }: MonitorSetup) {
     const { publicBaseUrl } = config;
     this.#monitors = MonitorService.create({
       repository: repositories.monitors,
@@ -175,6 +175,10 @@ export class MonitorModule implements MonitorApi {
     this.#spending = MonitorSpendingService.create({
       monitors: this.#monitors,
       saves: this.#saves,
+      estimates: MonitorSpendingEstimateService.create({
+        evaluators: dependencies.evaluators,
+        estimates: channels.estimates,
+      }),
       isEnabled: (projectId) => this.#queries.isEnabled(projectId),
     });
     const holds = MonitorMoveHoldService.create({
@@ -230,7 +234,7 @@ export class MonitorModule implements MonitorApi {
   }
 
   static create(setup: MonitorSetup): MonitorModule {
-    return new MonitorModule(setup.repositories, setup.dependencies, setup.config);
+    return new MonitorModule(setup);
   }
 
   /** monitor_lifecycle's senders, once the pipeline registers in this process. */
@@ -307,6 +311,13 @@ export class MonitorModule implements MonitorApi {
     return this.#monitors.findByEvaluator(input);
   }
 
+  findRunningByEvaluator(input: {
+    projectId: string;
+    evaluatorId: string;
+  }): Promise<MonitorRunningEvaluator[]> {
+    return this.#monitors.findRunningByEvaluator(input);
+  }
+
   getById(input: MonitorIdInput): Promise<MonitorWithEvaluator> {
     return this.#monitors.getById(input);
   }
@@ -332,8 +343,11 @@ export class MonitorModule implements MonitorApi {
     return this.#saves.create(input);
   }
 
-  previewCreate(input: MonitorCreateInput): Promise<MonitorSpendingPreview> {
-    return this.#spending.previewCreate(input);
+  previewCreate(
+    input: MonitorCreateInput,
+    by: MonitorSpendingAsker,
+  ): Promise<MonitorSpendingPreview> {
+    return this.#spending.previewCreate(input, by);
   }
 
   update(input: MonitorUpdateInput): Promise<Monitor> {
@@ -344,8 +358,15 @@ export class MonitorModule implements MonitorApi {
     return this.#saves.patch(input);
   }
 
-  previewEnable(input: MonitorPreviewEnableInput): Promise<MonitorSpendingPreview> {
-    return this.#spending.previewEnable(input);
+  previewPatch(
+    input: MonitorPatchInput,
+    by: MonitorSpendingAsker,
+  ): Promise<MonitorSpendingPreview> {
+    return this.#spending.previewPatch(input, by);
+  }
+
+  previewEnable(input: MonitorIdInput, by: MonitorSpendingAsker): Promise<MonitorSpendingPreview> {
+    return this.#spending.previewEnable(input, by);
   }
 
   /**

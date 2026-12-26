@@ -1,9 +1,10 @@
 Feature: Langy asks before it switches on something that spends
   When Langy creates an online evaluation, turns templates on or enables one that is off, the
-  organization starts paying for what it judges. The platform runs that request only after the
-  person clicked Yes on a card for exactly that request, in the same conversation. It is the card
-  that specs/langy/langy-delete-confirmation.feature shows before a delete, with the same rules: a
-  typed "yes" never counts, one click covers one request, and other keys are not asked.
+  organization starts paying for what it judges. When Langy changes one that is on so that it can
+  cost more, the organization pays more. The platform runs such a request only after the person
+  clicked Yes on a card for exactly that request, in the same conversation. It is the card that
+  specs/langy/langy-delete-confirmation.feature shows before a delete, with the same rules: a typed
+  "yes" never counts, one click covers one request, and other keys are not asked.
 
   Background:
     Given a conversation whose Langy key is bound to it
@@ -12,7 +13,7 @@ Feature: Langy asks before it switches on something that spends
   Scenario: Creating an online evaluation waits for a click
     When Langy creates an online evaluation "Angry customers" with a daily limit of 5 USD
     Then the request is refused with langy_confirmation_required
-    And a card asks "Create monitor "Angry customers"? It stops at USD 5 a day." with the options Yes and No
+    And a card asks "Create online evaluation "Angry customers"? It stops at $5 a day." with the options Yes and No
     And nothing is created
 
   @unit
@@ -111,8 +112,9 @@ Feature: Langy asks before it switches on something that spends
   @unit
   Scenario: A change that starts nothing asks for no click
     When Langy renames an online evaluation that is off
+    And Langy raises the daily limit of one that is off
     And Langy enables one that is already on
-    Then both requests run
+    Then all three requests run
     And no card is shown
 
   @unit
@@ -152,3 +154,88 @@ Feature: Langy asks before it switches on something that spends
     When the staff gate is told about the request
     Then it is told that the route spends
     And it is not told that the request removes or disables a record
+
+  @unit
+  Scenario: The card shows what it costs a day when that was just estimated
+    Given Langy estimated the cost of this query, evaluator and share in the last 5 minutes
+    When Langy creates the online evaluation, or enables one saved with the same content
+    Then the card says "About $2.40 a day. It stops at $5 a day."
+    And a count that stopped at its limit reads "At least $2.40 a day."
+
+  @unit
+  Scenario: The card shows no price that was estimated for something else
+    Given Langy estimated the cost of an online evaluation
+    When Langy creates one with another query, another judge model, another share or kept conditions
+    Then the card shows the daily limit and no price
+
+  @unit
+  Scenario: The card shows no price when none is known
+    Given nothing estimated this online evaluation, or its cost could not be read
+    When Langy creates it
+    Then the card shows the daily limit and no price
+    And no query runs to work the price out
+
+  @unit
+  Scenario: A click still counts when the price it showed is no longer known
+    Given the person clicked Yes on a card that showed a price
+    And that price is no longer cached
+    When Langy sends the same request
+    Then the request runs
+
+  @unit
+  Scenario Outline: Raising the cost of an online evaluation that is on waits for a click
+    Given an online evaluation that is on, with a daily limit of 1 USD and 10% of traces checked
+    When Langy <change>
+    Then the request is refused with langy_confirmation_required
+    And a card asks "<question> for online evaluation "Angry customers"?" with the options Yes and No
+    And nothing is changed
+
+    Examples:
+      | change                             | question                                                |
+      | sets the daily limit to 5 USD      | Raise the daily limit from $1 to $5                     |
+      | removes the daily limit            | Remove the daily limit of $1                            |
+      | checks 50% of traces               | Raise the share of traces checked from 10% to 50%       |
+      | picks another evaluator            | Change the evaluator                                    |
+      | sets another judge model           | Change the judge model from openai/gpt-5-mini to openai/gpt-5.5 |
+      | saves another query                | Change the query                                        |
+
+  @unit
+  Scenario: One card names every change one update makes
+    When Langy raises the daily limit and changes the query of one that is on, in one update
+    Then one card names both changes
+
+  @unit
+  Scenario: Lowering the cost of an online evaluation that is on asks for no click
+    When Langy lowers its daily limit, sets a first one, checks fewer traces or renames it
+    Or Langy saves the settings it already has
+    Then the requests run
+    And no card is shown
+
+  @unit
+  Scenario: Moving an online evaluation from manual runs to live traffic waits for a click
+    Given an online evaluation that is on and only runs by hand
+    When Langy sets it to run on live traffic
+    Then a card asks whether to enable it
+
+  @unit
+  Scenario: Changing the model of an evaluator that runs waits for a click
+    Given an online evaluation that is on runs the newest version of the evaluator "Angry judge"
+    When Langy saves the evaluator with another model
+    Then the request is refused with langy_confirmation_required
+    And a card asks "Change the judge model from openai/gpt-5-mini to openai/gpt-5.5 for evaluator "Angry judge"?"
+    And the card says how many online evaluations that are on use it
+    And the evaluator keeps its model
+
+  @unit
+  Scenario: Pointing a deploy label at a version on another model waits for a click
+    Given an online evaluation that is on runs the version labelled production
+    When Langy points production at a version on another model
+    Then the request is refused with langy_confirmation_required
+    And a card names both models
+
+  @unit
+  Scenario: Changing an evaluator that nothing runs asks for no click
+    When Langy changes the model of an evaluator that no online evaluation that is on uses
+    Or Langy changes only the name or the prompt of one that is used
+    Then the requests run
+    And no card is shown

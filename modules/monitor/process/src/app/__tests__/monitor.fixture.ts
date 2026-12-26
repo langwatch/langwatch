@@ -22,6 +22,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
+import type { MonitorChannels } from "../../channels/monitor.channels.ts";
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
 import type { MonitorRepositories } from "../../repositories/monitor.repositories.ts";
 import { MonitorModule } from "../monitor.app.ts";
@@ -194,6 +195,8 @@ export function createMonitorTestApp(
     /** Describes a statement; absent, every describe refuses by name. */
     analytics?: AnalyticsApi;
     modelProviders?: ModelProviderApi;
+    /** What an estimate quoted a moment ago; nothing when absent. */
+    estimates?: MonitorChannels["estimates"];
   }> = {},
 ): MonitorModule {
   const evaluators = input.evaluators ?? new FakeMonitorEvaluators();
@@ -203,6 +206,9 @@ export function createMonitorTestApp(
 
   return MonitorModule.create({
     repositories: input.repositories ?? createMonitorTestRepositories(),
+    channels: {
+      estimates: input.estimates ?? { findCachedOnlineEvaluationCosts: async () => [] },
+    },
     config: {
       publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test",
       isSaas: input.isSaas ?? false,

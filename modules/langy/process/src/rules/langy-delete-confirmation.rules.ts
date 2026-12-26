@@ -9,7 +9,7 @@ import { QUESTION_WAIT_BUDGET_MS } from "@langwatch/langy-contract";
 import type { UserWaitConfirm, UserWaitQuestion } from "./langy-local-user-wait-record.rules.ts";
 
 /** What a card says of a request that starts something that spends, beside its name. */
-export type CardStart = Omit<RestSpendingStart, "name" | "resource">;
+export type CardStart = Omit<RestSpendingStart, "name" | "resource" | "action">;
 
 /** How long one Yes click stays unspent. */
 export const CONFIRM_GRANT_TTL_SECONDS = 5 * 60;
@@ -89,8 +89,9 @@ export function confirmationCard({
     { id: NO_OPTION_ID, label: starts ? "No, don't" : "No, keep it" },
   ];
   const record = namedRecord({ resource, name, id: starts ? starts.recordId : id });
-  const cost = starts?.cost ? ` ${starts.cost}` : "";
-  const question = `${capitalized(action)} ${record}?${cost}`;
+  const asked = starts?.change ? `${starts.change} for ${record}` : `${action} ${record}`;
+  const costs = [starts?.estimate, starts?.cost].filter((sentence) => sentence !== undefined);
+  const question = [`${capitalized(asked)}?`, ...costs].join(" ");
 
   return {
     question: {

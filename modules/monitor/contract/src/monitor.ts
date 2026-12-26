@@ -441,18 +441,37 @@ export interface MonitorPatchInputSchema extends Named<typeof monitorPatchInputS
 export const monitorPatchInputSchema: MonitorPatchInputSchema = monitorPatchInputSchemaDefinition;
 export type MonitorPatchInput = z.infer<typeof monitorPatchInputSchema>;
 
-/** Enabling a monitor alone, or with the changes one patch sends beside it. */
-export type MonitorPreviewEnableInput = Pick<MonitorPatchInput, "id" | "projectId"> & {
-  changes?: MonitorPatchInput["changes"] | undefined;
-};
+/** Who is asked before the write: only what they were quoted themselves is shown to them. */
+export type MonitorSpendingAsker = Readonly<{ askerId: string | null }>;
 
-/** What a write would switch on, for whoever asks before it runs. */
+/** One way a change lets a monitor that is on cost more. */
+export type MonitorSpendingChange = Readonly<
+  | { kind: "daily_cap"; fromUsd: number; toUsd: number | null }
+  | { kind: "sample"; of: "traces" | "conversations"; from: number; to: number }
+  | { kind: "evaluator" }
+  /** An empty name is a judge that names no model. */
+  | { kind: "model"; from: string; to: string }
+  | { kind: "query" }
+>;
+
+/** What a write would switch on, or let cost more, for whoever asks before it runs. */
 export type MonitorSpendingPreview = Readonly<{
   name: string;
-  /** False when the write switches nothing on. */
+  /** Whether the write switches it on. */
   starts: boolean;
+  /** What the write raises or replaces on one that is already on; empty when it switches it on. */
+  changes: readonly MonitorSpendingChange[];
   /** The daily cap the runs are really held to, in USD; null when none stops them (ADR-275). */
   dailyCapUsd: number | null;
+  /** What it costs a day, when an estimate of exactly this content is still cached (ADR-243). */
+  estimated: Readonly<{ costPerDayUsd: number; isAtLeast: boolean }> | null;
+}>;
+
+/** A monitor that is on, by the evaluator label it runs; no label is the newest version. */
+export type MonitorRunningEvaluator = Readonly<{
+  id: string;
+  name: string;
+  evaluatorLabel: string | null;
 }>;
 
 /** A check as a caller proposed it, before the monitor holding it is written. */

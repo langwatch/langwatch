@@ -1,0 +1,123 @@
+/**
+ * Which part of a patch lets an online evaluation that is on cost more. Pure.
+ * Spec: specs/langy/langy-spending-confirmation.feature
+ */
+import {
+  monitorQueryLevelOf,
+  savedModelOfMonitor,
+  storedMonitorLevel,
+  type MonitorExecutionMode,
+  type MonitorPatchInput,
+  type MonitorSpendingChange,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
+
+type Changes = MonitorPatchInput["changes"];
+
+/** Whether it judges anything by itself: one that only runs by hand spends nothing while on. */
+export function runsByItself({
+  enabled,
+  executionMode,
+}: {
+  enabled: boolean;
+  executionMode: MonitorExecutionMode;
+}): boolean {
+  return enabled && executionMode !== "MANUALLY";
+}
+
+/** Whether the patch switches it on, or moves one that is on from manual runs to its own. */
+export function switchesOn({
+  monitor,
+  changes,
+}: {
+  monitor: Pick<MonitorWithEvaluator, "enabled" | "executionMode">;
+  changes: Changes;
+}): boolean {
+  if (!monitor.enabled) return changes.enabled === true;
+  const after = {
+    enabled: changes.enabled ?? true,
+    executionMode: changes.executionMode ?? monitor.executionMode,
+  };
+  return !runsByItself(monitor) && runsByItself(after);
+}
+
+/**
+ * What the patch raises or replaces, as the card names it. A cap counts as it is enforced, so
+ * `caps` are those the runs are really held to, before and after.
+ */
+export function spendingChangesOf({
+  monitor,
+  changes,
+  caps,
+}: {
+  monitor: MonitorWithEvaluator;
+  changes: Changes;
+  caps: Readonly<{ before: number | null; after: number | null }>;
+}): MonitorSpendingChange[] {
+  return [
+    ...capChange(caps),
+    ...sampleChange({ monitor, changes }),
+    ...judgeChange({ monitor, changes }),
+    ...(changesQuery({ monitor, changes }) ? [{ kind: "query" as const }] : []),
+  ];
+}
+
+function capChange({
+  before,
+  after,
+}: {
+  before: number | null;
+  after: number | null;
+}): MonitorSpendingChange[] {
+  if (before === null || (after !== null && after <= before)) return [];
+  return [{ kind: "daily_cap", fromUsd: before, toUsd: after }];
+}
+
+function sampleChange({
+  monitor,
+  changes,
+}: {
+  monitor: MonitorWithEvaluator;
+  changes: Changes;
+}): MonitorSpendingChange[] {
+  const { sample = monitor.sample, level = monitor.level } = changes;
+  if (sample <= monitor.sample) return [];
+  const of = monitorQueryLevelOf(level) === "conversation" ? "conversations" : "traces";
+  return [{ kind: "sample", of, from: monitor.sample, to: sample }];
+}
+
+/** Another evaluator, or the same one on a model the monitor itself names. */
+function judgeChange({
+  monitor,
+  changes,
+}: {
+  monitor: MonitorWithEvaluator;
+  changes: Changes;
+}): MonitorSpendingChange[] {
+  const { evaluatorId, evaluatorLabel, checkType, parameters } = changes;
+  const isAnother =
+    (evaluatorId !== undefined && evaluatorId !== monitor.evaluatorId) ||
+    (evaluatorLabel !== undefined && evaluatorLabel !== (monitor.evaluatorLabel ?? null)) ||
+    (checkType !== undefined && checkType !== monitor.checkType);
+  if (isAnother) return [{ kind: "evaluator" }];
+  if (parameters === undefined) return [];
+
+  const from = savedModelOfMonitor(monitor);
+  const to = savedModelOfMonitor({ evaluator: monitor.evaluator, parameters });
+  return from === to ? [] : [{ kind: "model", from, to }];
+}
+
+/** A level reads other records with the same words, so a new one is a new query. */
+function changesQuery({
+  monitor,
+  changes,
+}: {
+  monitor: MonitorWithEvaluator;
+  changes: Changes;
+}): boolean {
+  const { query, level } = changes;
+  if (query !== undefined && (query?.trim() ?? null) !== (monitor.query?.trim() ?? null)) {
+    return true;
+  }
+  return level !== undefined && storedMonitorLevel(level) !== monitor.level;
+}

@@ -8,6 +8,7 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderResolution, ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { MonitorRunningEvaluator } from "@langwatch/monitor-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -84,6 +85,8 @@ export function createEvaluatorTestApp(
     editorFlag?: boolean;
     flags?: FeatureFlagApi;
     privacy?: Partial<DataPrivacyApi>;
+    /** The online evaluations that are on and run each evaluator; none unless given. */
+    running?: readonly MonitorRunningEvaluator[];
   }> = {},
 ): Readonly<{
   app: EvaluatorModule;
@@ -110,6 +113,7 @@ export function createEvaluatorTestApp(
   const app = EvaluatorModule.createWithGraph(
     {
       repositories: { evaluators: repository },
+      channels: { monitors: { findRunningByEvaluator: async () => [...(input.running ?? [])] } },
       dependencies: {
         permissions,
         auditLog:

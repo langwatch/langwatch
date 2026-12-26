@@ -82,6 +82,15 @@ export type EvaluatorUpdateInput = {
   decisionAsks?: DecisionAsks | null;
 };
 
+/** What a change of an evaluator does to the online evaluations that are on, before it runs. */
+export type EvaluatorSpendingPreview = Readonly<{
+  name: string;
+  /** The model that judges, before and after; empty where the settings name none. */
+  model: Readonly<{ from: string; to: string }>;
+  /** How many online evaluations that are on would run the new model; 0 asks nothing. */
+  runningCount: number;
+}>;
+
 /** What an exact check needs beyond its data to run in the project's code sandbox (ADR-287). */
 export type ExactCheckRun = Readonly<{
   projectId: string;
@@ -200,6 +209,10 @@ export interface EvaluatorApi {
   createWithDefaults(input: EvaluatorCreateInput): Promise<Evaluator>;
   /** Updates an evaluator, refusing a code evaluator that carries no program. */
   update(input: EvaluatorUpdateInput): Promise<Evaluator>;
+  /** What saving this config would move the online evaluations that are on to. */
+  previewUpdate(
+    input: EvaluatorScope & { config: EvaluatorConfig },
+  ): Promise<EvaluatorSpendingPreview>;
   /**
    * Pins a workflow evaluator to the version its workflow publishes now (`workflowVersionId`
    * names it), as a new evaluator version; a later publish leaves it there (ADR-269). Refused
@@ -235,6 +248,8 @@ export interface EvaluatorApi {
   assignLabel(
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorLabel>;
+  /** What {@link assignLabel} would move the online evaluations that run this label to. */
+  previewLabel(input: AssignEvaluatorLabelInput): Promise<EvaluatorSpendingPreview>;
   removeLabel(input: RemoveEvaluatorLabelInput): Promise<void>;
   /**
    * The evaluator at a label, or the latest when no label is given or it points nowhere (a

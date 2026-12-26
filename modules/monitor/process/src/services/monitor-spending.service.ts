@@ -1,23 +1,32 @@
 import type {
   MonitorCreateInput,
   MonitorExecutionMode,
-  MonitorPreviewEnableInput,
+  MonitorIdInput,
+  MonitorPatchInput,
+  MonitorSpendingAsker,
   MonitorSpendingPreview,
+  MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 
+import { spendingChangesOf, switchesOn } from "../rules/monitor-spending-change.rules.ts";
 import type { MonitorSaveService } from "./monitor-save.service.ts";
+import type {
+  MonitorSpendingEstimateService,
+  PricedMonitor,
+} from "./monitor-spending-estimate.service.ts";
 import type { MonitorService } from "./monitor.service.ts";
 
 type MonitorSpendingServiceOptions = Readonly<{
   monitors: Pick<MonitorService, "getById">;
   saves: Pick<MonitorSaveService, "assertCreatable" | "assertPatchable">;
+  estimates: Pick<MonitorSpendingEstimateService, "lastEstimate">;
   /** Whether release_online_evaluations_editor is on for the project. */
   isEnabled: (projectId: string) => Promise<boolean>;
 }>;
 
 /**
- * What a write would switch on, read before it runs: a write that would be refused is refused here.
- * Spec: specs/langy/langy-spending-confirmation.feature
+ * What a write would switch on or let cost more, read before it runs: a write that would be refused
+ * is refused here. Spec: specs/langy/langy-spending-confirmation.feature
  */
 export class MonitorSpendingService {
   static create(options: MonitorSpendingServiceOptions): MonitorSpendingService {
@@ -26,28 +35,75 @@ export class MonitorSpendingService {
 
   private constructor(private readonly options: MonitorSpendingServiceOptions) {}
 
-  async previewCreate(input: MonitorCreateInput): Promise<MonitorSpendingPreview> {
+  async previewCreate(
+    input: MonitorCreateInput,
+    by: MonitorSpendingAsker,
+  ): Promise<MonitorSpendingPreview> {
     await this.options.saves.assertCreatable(input);
     return {
       name: input.name,
       starts: input.enabled !== false,
+      changes: [],
       dailyCapUsd: await this.enforcedCapOf(input),
+      estimated: await this.options.estimates.lastEstimate({
+        monitor: {
+          ...input,
+          level: input.level ?? "trace",
+          evaluatorId: input.evaluatorId ?? null,
+        },
+        by,
+      }),
     };
   }
 
-  async previewEnable(input: MonitorPreviewEnableInput): Promise<MonitorSpendingPreview> {
+  async previewEnable(
+    input: MonitorIdInput,
+    by: MonitorSpendingAsker,
+  ): Promise<MonitorSpendingPreview> {
+    const monitor = await this.options.monitors.getById(input);
+    return this.preview({ monitor, changes: { enabled: true }, by });
+  }
+
+  async previewPatch(
+    input: MonitorPatchInput,
+    by: MonitorSpendingAsker,
+  ): Promise<MonitorSpendingPreview> {
     const { id, projectId, changes } = input;
-    const monitor = await this.options.monitors.getById({ id, projectId });
-    if (monitor.enabled) return { name: monitor.name, starts: false, dailyCapUsd: null };
-    if (changes) await this.options.saves.assertPatchable({ id, projectId, changes });
+    const preview = await this.preview({
+      monitor: await this.options.monitors.getById({ id, projectId }),
+      changes,
+      by,
+    });
+    if (preview.starts || preview.changes.length > 0) {
+      await this.options.saves.assertPatchable(input);
+    }
+    return preview;
+  }
+
+  private async preview({
+    monitor,
+    changes,
+    by,
+  }: {
+    monitor: MonitorWithEvaluator;
+    changes: MonitorPatchInput["changes"];
+    by: MonitorSpendingAsker;
+  }): Promise<MonitorSpendingPreview> {
+    const after = monitorAfter({ monitor, changes });
+    const starts = switchesOn({ monitor, changes });
+    const caps = {
+      before: await this.enforcedCapOf(monitor),
+      after: await this.enforcedCapOf(after),
+    };
+    const staysOn = monitor.enabled && changes.enabled !== false;
+    const raised = staysOn && !starts ? spendingChangesOf({ monitor, changes, caps }) : [];
+    const isAsked = starts || raised.length > 0;
     return {
       name: monitor.name,
-      starts: true,
-      dailyCapUsd: await this.enforcedCapOf({
-        projectId,
-        executionMode: changes?.executionMode ?? monitor.executionMode,
-        dailyCapUsd: changes?.dailyCapUsd === undefined ? monitor.dailyCapUsd : changes.dailyCapUsd,
-      }),
+      starts,
+      changes: raised,
+      dailyCapUsd: caps.after,
+      estimated: isAsked ? await this.options.estimates.lastEstimate({ monitor: after, by }) : null,
     };
   }
 
@@ -67,4 +123,28 @@ export class MonitorSpendingService {
     if (!dailyCapUsd || executionMode !== "ON_MESSAGE") return null;
     return (await this.options.isEnabled(projectId)) ? dailyCapUsd : null;
   }
+}
+
+/** What the monitor holds once the patch is saved: a field the patch leaves out stays. */
+function monitorAfter({
+  monitor,
+  changes,
+}: {
+  monitor: MonitorWithEvaluator;
+  changes: MonitorPatchInput["changes"];
+}): PricedMonitor & Pick<MonitorWithEvaluator, "dailyCapUsd"> {
+  const kept = <Value>(change: Value | undefined, saved: Value): Value =>
+    change === undefined ? saved : change;
+  return {
+    projectId: monitor.projectId,
+    executionMode: kept(changes.executionMode, monitor.executionMode),
+    level: kept<string>(changes.level, monitor.level),
+    sample: kept(changes.sample, monitor.sample),
+    query: kept(changes.query, monitor.query),
+    preconditions: kept(changes.preconditions, monitor.preconditions),
+    parameters: kept(changes.parameters, monitor.parameters),
+    evaluatorId: kept(changes.evaluatorId, monitor.evaluatorId),
+    evaluatorLabel: kept(changes.evaluatorLabel, monitor.evaluatorLabel),
+    dailyCapUsd: kept(changes.dailyCapUsd, monitor.dailyCapUsd),
+  };
 }

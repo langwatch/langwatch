@@ -11,6 +11,7 @@ import {
   projectRequestContext,
   requestValidationErrorFrom,
   type RestDoorCredential,
+  type RestSpendingConfirmation,
   type RestTransportDeclaration,
 } from "@langwatch/api/rest";
 import {
@@ -25,7 +26,9 @@ import {
   evaluatorWireSchema,
   EvaluatorNotFoundError,
   EvaluatorTypeImmutableError,
+  type Evaluator,
   type EvaluatorCaller,
+  type EvaluatorConfig,
   type EvaluatorWithFields,
   isJudgeEngine,
   recordedEvaluatorEngineSchema,
@@ -42,6 +45,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
+import { modelChangeWords, runningSentence } from "../rules/evaluator-spending-card.rules.ts";
 import { evaluatorCallerOf } from "../rules/evaluator-version-caller.rules.ts";
 
 const logger = createLogger("langwatch:api:evaluators");
@@ -130,14 +134,90 @@ async function createEvaluator(params: {
   });
 }
 
+type UpdateInput = z.infer<typeof evaluatorIdParamsSchema> &
+  z.infer<typeof updateEvaluatorInputSchema>;
+
 /**
- * Applies a partial change, keeping every field the caller did not mention.
- * The evaluator type is fixed at creation: changing it would make every result
- * already stored under it mean something else.
+ * The config an update saves: the fields sent over the saved ones. The evaluator type is fixed at
+ * creation: changing it would make every result already stored under it mean something else.
  */
+function updatedConfigOf({
+  existing,
+  config,
+  input,
+}: {
+  existing: Evaluator;
+  config: Record<string, unknown>;
+  input: UpdateInput;
+}): EvaluatorConfig {
+  const existingConfig = (existing.config as Record<string, unknown> | null) ?? {};
+  const existingType = existingConfig.evaluatorType;
+  const changesType =
+    config.evaluatorType !== void 0 &&
+    typeof existingType === "string" &&
+    config.evaluatorType !== existingType;
+  if (changesType) throw new EvaluatorTypeImmutableError(existingType);
+
+  const updated = { ...existingConfig, ...config };
+  const checked = updatedEvaluatorConfigSchema.safeParse({ config: updated });
+  if (!checked.success) {
+    throw requestValidationErrorFrom({ target: "json", error: checked.error, input });
+  }
+  return updated;
+}
+
+/** Asks when an update moves online evaluations that are on to another model. */
+const updateSpends: RestSpendingConfirmation<EvaluatorApi> = {
+  resource: "evaluator",
+  action: "change",
+  starts: async ({ app, projectId, input: fields }) => {
+    const input = {
+      ...updateEvaluatorInputSchema.parse(fields),
+      ...evaluatorIdParamsSchema.parse(fields),
+    };
+    const { id, config } = input;
+    const existing = config && (await app.findById({ id, projectId }));
+    if (!config || !existing) return null;
+
+    const preview = await app.previewUpdate({
+      id,
+      projectId,
+      config: updatedConfigOf({ existing, config, input }),
+    });
+    if (preview.runningCount === 0) return null;
+    const { name, model } = preview;
+    return {
+      name,
+      recordId: id,
+      change: modelChangeWords(model),
+      cost: runningSentence(preview),
+    };
+  },
+};
+
+/** Asks when a deploy label moves online evaluations that are on to another model. */
+const labelSpends: RestSpendingConfirmation<EvaluatorApi> = {
+  resource: "evaluator",
+  action: "change",
+  starts: async ({ app, projectId, input }) => {
+    const { evaluatorId, label } = evaluatorLabelRestParamsSchema.parse(input);
+    const { version } = evaluatorLabelRestBodySchema.parse(input);
+    const preview = await app.previewLabel({ projectId, evaluatorId, label, version });
+    if (preview.runningCount === 0) return null;
+    const { name, model } = preview;
+    return {
+      name,
+      recordId: evaluatorId,
+      change: modelChangeWords({ ...model, label }),
+      cost: runningSentence(preview),
+    };
+  },
+};
+
+/** Applies a partial change, keeping every field the caller did not mention. */
 async function updateEvaluator(params: {
   app: EvaluatorApi;
-  input: z.infer<typeof evaluatorIdParamsSchema> & z.infer<typeof updateEvaluatorInputSchema>;
+  input: UpdateInput;
   project: ProjectContext;
   projectId: string;
   caller: EvaluatorCaller;
@@ -148,23 +228,10 @@ async function updateEvaluator(params: {
   const existing = await app.findById({ id: input.id, projectId });
   if (!existing) throw new EvaluatorNotFoundError(input.id);
 
-  const existingConfig = (existing.config as Record<string, unknown> | null) ?? {};
-  const existingType = existingConfig.evaluatorType;
-  const changesType =
-    input.config?.evaluatorType !== void 0 &&
-    typeof existingType === "string" &&
-    input.config.evaluatorType !== existingType;
-
-  if (changesType) throw new EvaluatorTypeImmutableError(existingType as string);
-
-  const data: { name?: string; config?: Record<string, unknown> } = {};
+  const data: { name?: string; config?: EvaluatorConfig } = {};
   if (input.name !== void 0) data.name = input.name;
   if (input.config !== void 0) {
-    data.config = { ...existingConfig, ...input.config };
-    const checked = updatedEvaluatorConfigSchema.safeParse({ config: data.config });
-    if (!checked.success) {
-      throw requestValidationErrorFrom({ target: "json", error: checked.error, input });
-    }
+    data.config = updatedConfigOf({ existing, config: input.config, input });
   }
 
   const updated = await app.update({
@@ -309,6 +376,7 @@ export function createEvaluatorRest(): Readonly<{
       // Live monitors run the evaluator's current config, so changing it changes what they spend.
       .spends()
       .runsCode()
+      .confirmsSpending(updateSpends)
       .withOutput(evaluatorWireSchema)
       .withDocs({
         description: "Update an existing evaluator",
@@ -377,6 +445,9 @@ export function createEvaluatorRest(): Readonly<{
       .withInput(evaluatorLabelRestBodySchema)
       .withCredential("project", { key: true })
       .withPermission("evaluators:deploy")
+      // Online evaluations that run the label run the version it points at.
+      .spends()
+      .confirmsSpending(labelSpends)
       .withOutput(evaluatorLabelResponseSchema)
       .withDocs({
         description: "Point a deploy label, such as production, at one of the evaluator's versions",

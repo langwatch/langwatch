@@ -1182,6 +1182,10 @@ export class EvaluationModule implements EvaluationApiContract {
     input,
     by,
   ) => this.#estimates.estimate(input, by);
+  findCachedOnlineEvaluationCosts: EvaluationApiContract["findCachedOnlineEvaluationCosts"] = (
+    input,
+    by,
+  ) => this.#estimates.findLastPrices(input, by);
   listOnlineEvaluationSummaries: EvaluationApiContract["listOnlineEvaluationSummaries"] = (
     input,
     by,

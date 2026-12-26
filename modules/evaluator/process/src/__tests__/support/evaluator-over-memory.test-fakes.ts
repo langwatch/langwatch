@@ -48,6 +48,7 @@ export function evaluatorOverMemory({
   return EvaluatorModule.createWithGraph(
     {
       repositories: { evaluators: MemoryEvaluatorRepository.create() },
+      channels: { monitors: { findRunningByEvaluator: async () => [] } },
       dependencies: {
         permissions: createApiFixture<AuthzApi>({
           hasPermission: async () => true,

@@ -10,6 +10,7 @@ import {
 } from "@langwatch/analytics-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import {
+  EvaluationApi,
   onlineEvaluationEstimateAsksOf,
   type OnlineEvaluationEstimateInput,
 } from "@langwatch/evaluation-contract";
@@ -465,6 +466,7 @@ function bootMonitors(descriptions: Record<string, LangWatchQLStatementDescripti
           isEnabled: async (flagKey) => flagKey === "release_online_evaluations_editor",
         }),
       }),
+      testPeer({ token: EvaluationApi, instance: createApiFixture<EvaluationApi>() }),
       testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
       testPeer({
         token: ProjectApi,
@@ -1925,6 +1927,77 @@ describe("given a draft that kept conditions from its earlier setup", () => {
     );
 
     expect(estimate.matched.perDay).toBe(200);
+  });
+});
+
+describe("when the last price of a draft is read back", () => {
+  const priced = {
+    level: "trace",
+    sample: 0.5,
+    engine: { kind: "llm_judge", model: "openai/gpt-5" },
+  } as const;
+  const asker = { askerId: BY.id };
+
+  /** @scenario "The last price is found again for exactly the same draft" */
+  it("answers what the same person was quoted, and counts nothing", async () => {
+    const analytics = analyticsOf();
+    const { service } = serviceOf({ analytics, price: () => 0.001 });
+    const estimate = validOf(await service.estimate(inputOf(priced), BY));
+    const passes = analytics.passes.length;
+
+    const spaced = inputOf({ ...priced, query: `${inputOf().query}  `, preconditions: [] });
+
+    expect(estimate.costPerDayUsd).toBeGreaterThan(0);
+    await expect(service.findLastPrices(spaced, asker)).resolves.toEqual([
+      { costPerDayUsd: estimate.costPerDayUsd, isAtLeast: false },
+    ]);
+    expect(analytics.passes).toHaveLength(passes);
+  });
+
+  /** @scenario "The last price is not found for any other draft" */
+  it.each<[string, Partial<OnlineEvaluationEstimateInput>]>([
+    ["query", { query: "SELECT * FROM traces WHERE Attributes['team'] = 'sales'" }],
+    ["level", { level: "conversation" }],
+    ["share", { sample: 1 }],
+    ["judge model", { engine: { kind: "llm_judge", model: "openai/gpt-5-mini" } }],
+    ["prompt", { engine: { ...priced.engine, prompt: "Is it polite?" } }],
+    ["kept condition", { preconditions: [{ field: "input", rule: "contains", value: "order" }] }],
+    ["project", { projectId: "project_2" }],
+  ])("answers nothing for another %s", async (_part, other) => {
+    const { service } = serviceOf({ price: () => 0.001 });
+    await service.estimate(inputOf(priced), BY);
+
+    await expect(service.findLastPrices(inputOf({ ...priced, ...other }), asker)).resolves.toEqual(
+      [],
+    );
+  });
+
+  /** @scenario "The last price is only shown to who was quoted it" */
+  it("answers a key's owner, and no other person", async () => {
+    const { service } = serviceOf({ price: () => 0.001 });
+    const credential = {
+      kind: "apiKey",
+      apiKeyId: "key_1",
+      userId: "user_1",
+      organizationId: "organization_1",
+      projectId: "project_1",
+      teamId: "team_1",
+    } as const;
+    await service.estimate(inputOf(priced), { credential });
+
+    await expect(service.findLastPrices(inputOf(priced), asker)).resolves.toHaveLength(1);
+    await expect(service.findLastPrices(inputOf(priced), { askerId: "user_2" })).resolves.toEqual(
+      [],
+    );
+  });
+
+  /** @scenario "A draft that could not be priced leaves no last price" */
+  it("answers nothing for an evaluator that has no price", async () => {
+    const { service } = serviceOf();
+    const unpriced = inputOf({ engine: { kind: "specialised" } });
+    await service.estimate(unpriced, BY);
+
+    await expect(service.findLastPrices(unpriced, asker)).resolves.toEqual([]);
   });
 });
 
