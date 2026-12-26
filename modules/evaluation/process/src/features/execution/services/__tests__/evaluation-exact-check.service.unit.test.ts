@@ -1,3 +1,4 @@
+import type { GuardrailCheckDirection } from "@langwatch/evaluation-contract";
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
@@ -38,11 +39,13 @@ function exactCheck({
   evaluatorType = "langevals/exact_match",
   data = DATA,
   isGuardrail = false,
+  guardrailDirection,
 }: {
   answer?: () => SingleEvaluationResult;
   evaluatorType?: ExactCheckType;
   data?: Record<string, unknown>;
   isGuardrail?: boolean;
+  guardrailDirection?: GuardrailCheckDirection;
 } = {}) {
   const { logger, lines } = createTestLogger();
   const codeRuns: NativeEvaluatorExecutionInput[] = [];
@@ -77,6 +80,7 @@ function exactCheck({
       droppedCategories: [],
       onlineEvaluation: undefined,
       isGuardrail,
+      guardrailDirection,
     });
   return { run, codeRuns, langevalsRuns, recorded, lines };
 }
@@ -95,6 +99,7 @@ describe("given a code engine that runs the program", () => {
           projectId: "project-1",
           settings: SETTINGS,
           timeoutMs: 30_000,
+          isGuardrail: false,
           signal: undefined,
         },
       },
@@ -160,10 +165,69 @@ describe("given a code engine that runs the program", () => {
   });
 });
 
+describe("given a check of retrieved contexts", () => {
+  const contexts = [{ document_id: "doc-1", content: "Returns within 30 days." }, ""];
+
+  /** @scenario "Contexts reach the program as the list of texts langevals reads" */
+  it.each(["ragas/context_precision", "ragas/context_recall", "ragas/context_f1"] as const)(
+    "sends %s the texts of both lists",
+    async (evaluatorType) => {
+      const { run, codeRuns, langevalsRuns } = exactCheck({
+        evaluatorType,
+        data: { contexts, expected_contexts: '["Returns within 30 days."]' },
+      });
+
+      await run();
+
+      expect(codeRuns).toMatchObject([
+        {
+          data: {
+            contexts: ["Returns within 30 days."],
+            expected_contexts: ["Returns within 30 days."],
+          },
+        },
+      ]);
+      expect(langevalsRuns).toEqual([]);
+    },
+  );
+
+  /** @scenario "Contexts reach the program as the list of texts langevals reads" */
+  it("refuses a list that is missing, and compares one that is empty", async () => {
+    const evaluatorType = "ragas/context_recall";
+    const missing = exactCheck({ evaluatorType, data: { contexts } });
+    const empty = exactCheck({ evaluatorType, data: { contexts, expected_contexts: [] } });
+
+    await expect(missing.run()).rejects.toMatchObject({ code: "evaluator_missing_field" });
+    expect(missing.codeRuns).toEqual([]);
+    await empty.run();
+    expect(empty.codeRuns).toMatchObject([{ data: { expected_contexts: [] } }]);
+  });
+});
+
+describe("given a guardrail", () => {
+  /** @scenario "A guardrail runs on the code engine within its own time" */
+  it.each(["request", "response", undefined] as const)(
+    "runs the program and stops it after 10 seconds, direction %s",
+    async (guardrailDirection) => {
+      const { run, codeRuns, langevalsRuns } = exactCheck({
+        isGuardrail: true,
+        guardrailDirection,
+      });
+
+      expect(await run()).toEqual(PASSED);
+      expect(codeRuns).toMatchObject([{ exactCheck: { timeoutMs: 10_000, isGuardrail: true } }]);
+      expect(langevalsRuns).toEqual([]);
+    },
+  );
+});
+
 describe("given a call langevals answers", () => {
-  /** @scenario "A guardrail call stays on langevals" */
-  it("does not ask the code engine for a guardrail", async () => {
-    const { run, codeRuns } = exactCheck({ isGuardrail: true });
+  /** @scenario "A streamed chunk stays on langevals" */
+  it("does not ask the code engine for a streamed chunk", async () => {
+    const { run, codeRuns } = exactCheck({
+      isGuardrail: true,
+      guardrailDirection: "stream_chunk",
+    });
 
     expect(await run()).toEqual(FROM_LANGEVALS);
     expect(codeRuns).toEqual([]);

@@ -1,4 +1,5 @@
 import type { AuthzPermission } from "@langwatch/authorization";
+import type { CodeEvaluatorConfig } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 
 import type { StudioClientEvent, StudioServerEvent } from "./studio-events.ts";
@@ -37,6 +38,14 @@ import type {
   WorkflowVersionHistoryMode,
   WorkflowWithVersion,
 } from "./workflow.ts";
+
+/** A program LangWatch wrote, the values it reads and when it is stopped (ADR-287). */
+export type FixedProgram = Readonly<{
+  name: string;
+  config: CodeEvaluatorConfig;
+  data: Readonly<Record<string, unknown>>;
+  timeoutMs: number;
+}>;
 
 export type WorkflowMappingFields = {
   inputFields: Field[];
@@ -274,6 +283,16 @@ export interface WorkflowApi {
     causalityDepth?: number;
     parentTrace?: { traceId: string; parentSpanId: string };
     timeoutMs?: number;
+    signal?: AbortSignal;
+  }): Promise<WorkflowRunAnswer>;
+  /**
+   * One program LangWatch wrote itself, on the shared engine where the deployment has one, so it
+   * never waits for the project's own function. The run is built from the program here, so no key,
+   * secret or other graph can be sent there (ADR-287).
+   */
+  executeFixedProgramSync(input: {
+    projectId: string;
+    program: FixedProgram;
     signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer>;
   /**

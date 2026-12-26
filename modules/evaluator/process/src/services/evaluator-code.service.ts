@@ -3,7 +3,6 @@ import {
   CODE_EVALUATOR_CHECK_PREFIX,
   CODE_EVALUATOR_ERROR_TYPE,
   codeEvaluatorConfigSchema,
-  codeEvaluatorOutputFields,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
   evaluatorFailureLogFieldsOf,
@@ -15,16 +14,11 @@ import { HandledError } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
 import {
   type WorkflowApi,
-  type Code,
-  type End,
-  type Entry,
-  type Field,
-  LATEST_SPEC_VERSION,
-  type StudioWorkflow,
   type StudioClientEvent,
   type WorkflowRunAnswer,
   WorkflowExecutionTimedOutError,
 } from "@langwatch/workflow-contract";
+import { codeEvaluatorWorkflowOf } from "@langwatch/workflow-contract/code-evaluator-run";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import {
@@ -38,17 +32,6 @@ import {
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 
 const defaultLogger = createLogger("langwatch:evaluators:code");
-
-const outputFields: Field[] = codeEvaluatorOutputFields.map((field) => ({
-  ...field,
-  type: field.type as Field["type"],
-}));
-
-const stripValues = (fields: CodeEvaluatorConfig["inputs"]): Field[] =>
-  fields.map(({ identifier, type }) => ({
-    identifier,
-    type: type as Field["type"],
-  }));
 
 /** The ksuid kinds a code evaluator run mints an ad hoc trace and workflow id under. */
 const TRACE_KSUID_KIND = "codeevaluatortrace";
@@ -201,7 +184,7 @@ export class EvaluatorCodeService {
       type: "execute_flow",
       payload: {
         trace_id: input.traceId ?? this.options.generateId(TRACE_KSUID_KIND),
-        workflow: EvaluatorCodeService.buildDsl({
+        workflow: codeEvaluatorWorkflowOf({
           name,
           config,
           workflowId: this.options.generateId(WORKFLOW_KSUID_KIND),
@@ -277,86 +260,5 @@ export class EvaluatorCodeService {
     }
 
     return coerced;
-  }
-
-  /** Builds the ephemeral entry-code-end workflow used by code evaluators. */
-  static buildDsl(input: {
-    name: string;
-    config: CodeEvaluatorConfig;
-    workflowId: string;
-    /** Asks the engine to stop the code sooner than its own ceiling; it never buys more time. */
-    timeoutMs?: number;
-  }): StudioWorkflow {
-    const entryNode = {
-      id: "entry",
-      type: "entry",
-      position: { x: 0, y: 0 },
-      data: {
-        name: "Entry",
-        outputs: stripValues(input.config.inputs),
-        entry_selection: "first",
-        train_size: 1,
-        test_size: 0,
-        seed: 42,
-      } as Entry,
-    };
-    const codeNode = {
-      id: "code_evaluator",
-      type: "code",
-      position: { x: 300, y: 0 },
-      data: {
-        name: input.name,
-        cls: "Code",
-        inputs: stripValues(input.config.inputs),
-        outputs: [],
-        parameters: [
-          { identifier: "code", type: "code", value: input.config.code },
-          ...(input.timeoutMs === undefined
-            ? []
-            : [{ identifier: "timeout_ms", type: "int", value: input.timeoutMs }]),
-        ],
-      } as Code,
-    };
-    const endNode = {
-      id: "end",
-      type: "end",
-      position: { x: 600, y: 0 },
-      data: {
-        name: "End",
-        behave_as: "evaluator",
-        inputs: stripValues(outputFields),
-      } as End,
-    };
-
-    return {
-      spec_version: LATEST_SPEC_VERSION,
-      workflow_id: input.workflowId,
-      name: input.name,
-      icon: "🧩",
-      description: "Code evaluator execution",
-      version: "1.0",
-      template_adapter: "default",
-      enable_tracing: true,
-      nodes: [entryNode, codeNode, endNode] as StudioWorkflow["nodes"],
-      edges: [
-        ...input.config.inputs.map(({ identifier }) => ({
-          id: `entry_to_code_${identifier}`,
-          source: "entry",
-          sourceHandle: `outputs.${identifier}`,
-          target: "code_evaluator",
-          targetHandle: `inputs.${identifier}`,
-          type: "default",
-        })),
-        ...outputFields.map(({ identifier }) => ({
-          id: `code_to_end_${identifier}`,
-          source: "code_evaluator",
-          sourceHandle: `outputs.${identifier}`,
-          target: "end",
-          targetHandle: `inputs.${identifier}`,
-          type: "default",
-        })),
-      ],
-      state: {},
-    };
   }
 }

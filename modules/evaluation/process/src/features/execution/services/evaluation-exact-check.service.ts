@@ -3,6 +3,7 @@ import {
   EvaluatorExecutionError,
   EvaluatorInputTooLargeError,
   EvaluatorMissingFieldError,
+  type GuardrailCheckDirection,
 } from "@langwatch/evaluation-contract";
 import {
   EXACT_CHECK_ENGINE_UNAVAILABLE,
@@ -19,11 +20,15 @@ import {
   WorkflowExecutionTimedOutError,
 } from "@langwatch/workflow-contract";
 
+import { throwIfCodeEngineBusy } from "../../../rules/evaluation-code-engine-busy.rules.ts";
+import { toLangevalsContexts } from "../../../rules/langevals-contexts.rules.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 import type { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 
 /** How long an exact check may run before the sandbox stops it. */
 const TIMEOUT_MS = 30_000;
+/** A guardrail's, under the 12 s the gateway gives the whole check. */
+const GUARDRAIL_TIMEOUT_MS = 10_000;
 /** What a synchronous caller is told to wait before asking an engine that is not up yet again. */
 const NOT_UP_YET_RETRY_AFTER_MS = 5_000;
 /** What an engine answers while it starts, and what AWS answers when it has no room for the run. */
@@ -40,9 +45,13 @@ type ExactCheckRunParams = {
   signal: AbortSignal | undefined;
   droppedCategories: string[];
   onlineEvaluation: OnlineEvaluationSpendReference | undefined;
-  /** A live agent waits on a guardrail, and the sandbox's start time is not measured yet. */
   isGuardrail: boolean;
+  /** The part of a call a gateway guardrail reads. */
+  guardrailDirection?: GuardrailCheckDirection | undefined;
 };
+
+/** The texts and the lists of texts a check may read, each by its field's name. */
+type ExactCheckFields = Record<string, string | string[]>;
 
 type EvaluationExactCheckDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "executeNative" | "augmentResult">;
@@ -52,8 +61,9 @@ type EvaluationExactCheckDeps = Readonly<{
 }>;
 
 /**
- * The exact checks, on the code engine (ADR-287). langevals answers a guardrail, and a server that
- * cannot run the program; any other failure keeps the retry rules evaluations have.
+ * The exact checks, on the code engine (ADR-287), guardrails included. langevals answers a streamed
+ * chunk, and a server that cannot run the program. Any other failure is thrown or is the result,
+ * so a guardrail without a verdict follows its failure mode (ADR-282).
  */
 export class EvaluationExactCheckService {
   static create(deps: EvaluationExactCheckDeps): EvaluationExactCheckService {
@@ -67,14 +77,17 @@ export class EvaluationExactCheckService {
   }
 
   async run(run: ExactCheckRunParams): Promise<SingleEvaluationResult> {
-    if (run.isGuardrail) return this.#runOnLangevals({ run, reason: "guardrail" });
+    // The gateway waits 50 ms for a chunk, less than a Python process takes to start.
+    if (run.guardrailDirection === "stream_chunk") {
+      return this.#runOnLangevals({ run, reason: "stream_chunk" });
+    }
 
     const { evaluatorType, data, settings, droppedCategories } = run;
-    const texts = textsOf(run);
-    if (evaluatorType === "langevals/valid_format" && !texts.output) {
+    const fields = fieldsOf(run);
+    if (evaluatorType === "langevals/valid_format" && !fields.output) {
       return { status: "skipped", details: "Output is empty" };
     }
-    const result = await this.#runOnCodeEngine({ run, texts });
+    const result = await this.#runOnCodeEngine({ run, fields });
     if (result.status === "error" && result.error_type === EXACT_CHECK_ENGINE_UNAVAILABLE) {
       return this.#runOnLangevals({ run, reason: result.details });
     }
@@ -90,12 +103,13 @@ export class EvaluationExactCheckService {
 
   async #runOnCodeEngine({
     run,
-    texts,
+    fields,
   }: {
     run: ExactCheckRunParams;
-    texts: Record<string, string>;
+    fields: ExactCheckFields;
   }): Promise<SingleEvaluationResult> {
-    const { evaluatorType, projectId, settings, signal } = run;
+    const { evaluatorType, projectId, settings, signal, isGuardrail } = run;
+    const timeoutMs = isGuardrail ? GUARDRAIL_TIMEOUT_MS : TIMEOUT_MS;
     const startedAt = performance.now();
     const record = (status: SingleEvaluationResult["status"]): void =>
       this.deps.telemetry?.record({
@@ -106,9 +120,10 @@ export class EvaluationExactCheckService {
     try {
       const result = await this.deps.evaluators.executeNative({
         evaluatorType,
-        data: texts,
-        exactCheck: { projectId, settings, timeoutMs: TIMEOUT_MS, signal },
+        data: fields,
+        exactCheck: { projectId, settings, timeoutMs, isGuardrail, signal },
       });
+      throwIfCodeEngineBusy({ result, evaluatorType });
       const isAnswer =
         result.status !== "error" || result.error_type !== EXACT_CHECK_ENGINE_UNAVAILABLE;
       if (isAnswer) record(result.status);
@@ -121,7 +136,7 @@ export class EvaluationExactCheckService {
   }
 
   async #runOnLangevals({
-    run: { isGuardrail: _isGuardrail, ...run },
+    run: { isGuardrail: _isGuardrail, guardrailDirection: _direction, ...run },
     reason,
   }: {
     run: ExactCheckRunParams;
@@ -145,24 +160,28 @@ export class EvaluationExactCheckService {
 }
 
 const TEXT_FIELDS = ["input", "output", "expected_output"] as const;
+const LIST_FIELDS = ["contexts", "expected_contexts"] as const;
 
 /**
- * The fields as the text langevals is sent. A required one with no value is refused, as langevals
- * refused it: two missing texts would be equal. An empty text is a value.
+ * The fields as langevals is sent them. A required one with no value is refused, as langevals
+ * refused it: two missing texts would be equal. An empty text or list is a value.
  */
-function textsOf({
+function fieldsOf({
   data,
   evaluator,
-}: Pick<ExactCheckRunParams, "data" | "evaluator">): Record<string, string> {
-  return Object.fromEntries(
-    TEXT_FIELDS.map((field) => {
-      const text = convertTo(data[field], "string");
-      if (text === undefined && evaluator.requiredFields.includes(field)) {
-        throw new EvaluatorMissingFieldError(field, evaluator.name);
-      }
-      return [field, text ?? ""];
-    }),
+}: Pick<ExactCheckRunParams, "data" | "evaluator">): ExactCheckFields {
+  const texts = TEXT_FIELDS.map((field) => [field, convertTo(data[field], "string")] as const);
+  const lists = LIST_FIELDS.filter((field) => evaluator.requiredFields.includes(field)).map(
+    (field) => [field, toLangevalsContexts(data[field])] as const,
   );
+  const missing = [...texts, ...lists].find(
+    ([field, value]) => value === undefined && evaluator.requiredFields.includes(field),
+  );
+  if (missing) throw new EvaluatorMissingFieldError(missing[0], evaluator.name);
+  return Object.fromEntries([
+    ...texts.map(([field, value]) => [field, value ?? ""]),
+    ...lists.map(([field, value]) => [field, value ?? []]),
+  ]);
 }
 
 /** An engine failure as the error a langevals failure gives, retried by the same rules. */

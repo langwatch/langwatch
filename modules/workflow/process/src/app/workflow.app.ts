@@ -39,6 +39,7 @@ import {
   type LLMConfig,
   type PublishWorkflowCommand,
   type RunWorkflowCommand,
+  type FixedProgram,
   type StudioClientEvent,
   type ExecuteSyncRelayEvent,
   type StudioServerEvent,
@@ -135,6 +136,7 @@ import { WorkflowEngineAttachmentLimitService } from "../services/workflow-engin
 import { WorkflowEnginePrivateEndpointsService } from "../services/workflow-engine-private-endpoints.service.ts";
 import { WorkflowEvaluationStopService } from "../services/workflow-evaluation-stop.service.ts";
 import { WorkflowExecuteSyncRelayService } from "../services/workflow-execute-sync-relay.service.ts";
+import { WorkflowFixedProgramService } from "../services/workflow-fixed-program.service.ts";
 import { WorkflowHttpSecretsService } from "../services/workflow-http-secrets.service.ts";
 import { WorkflowLinkedRowsService } from "../services/workflow-linked-rows.service.ts";
 import { WorkflowNlpExecutionService } from "../services/workflow-nlp-execution.service.ts";
@@ -316,6 +318,8 @@ interface WorkflowInfrastructure {
   executeSyncRelay: WorkflowExecuteSyncRelayService;
   /** Runs a peer's prepared event synchronously on the project's engine. */
   studioSync: WorkflowStudioSyncService;
+  /** LangWatch's own programs, off the project's function (ADR-287). */
+  fixedPrograms: WorkflowFixedProgramService;
   /** The ONE workflow graph service on this process. */
   workflows: WorkflowService;
   /** The dataset copies a Studio graph carries with it into another project. */
@@ -368,6 +372,8 @@ type WorkflowSetup = FeatureSetup<
 type WorkflowEngine = Readonly<{
   stream: WorkflowStudioStream;
   runtime: WorkflowNlpRuntime;
+  /** The deployment's shared engine beside a fleet, for LangWatch's own programs (ADR-287). */
+  sharedRuntime?: WorkflowNlpRuntime | undefined;
   fleet?: NlpLambdaFleet;
   /** A fleet is named, usable or not: main's `LANGWATCH_NLP_LAMBDA_CONFIG` presence test. */
   perProjectEngines: boolean;
@@ -408,6 +414,7 @@ function composeEngine(setup: WorkflowSetup): WorkflowEngine {
       staging,
       stagingConfig: { stagingThresholdBytes, stagingTtlSeconds },
     }),
+    sharedRuntime: engine.sharedRuntime,
     fleet: engine.fleet,
     perProjectEngines: true,
   };
@@ -589,6 +596,9 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       spend,
     });
 
+    const studioSync = WorkflowStudioSyncService.create({ runtime: nlpRuntime });
+    const { sharedRuntime } = engine;
+
     return new WorkflowModule({
       ...(engine.fleet ? { nlpLambdaFleet: engine.fleet } : {}),
       perProjectEngines: engine.perProjectEngines,
@@ -621,7 +631,12 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       }),
       publications: publicationsOf(setup.repositories.lineage),
       signals: WorkflowSignalsService.create(),
-      studioSync: WorkflowStudioSyncService.create({ runtime: nlpRuntime }),
+      studioSync,
+      fixedPrograms: WorkflowFixedProgramService.create({
+        shared: sharedRuntime && WorkflowStudioSyncService.create({ runtime: sharedRuntime }),
+        project: studioSync,
+        generateId: (kind) => generate(kind).toString(),
+      }),
       executeSyncRelay: WorkflowExecuteSyncRelayService.create({
         runtime: nlpRuntime,
         turnCeilingMs: relayTurnCeilingMs({ configured: setup.config.relayTurnCeilingMs }),
@@ -771,6 +786,15 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer> {
     return this.#infrastructure.studioSync.execute(input);
+  }
+
+  /** A program LangWatch wrote, on the engine that is up for every project (ADR-287). */
+  executeFixedProgramSync(input: {
+    projectId: string;
+    program: FixedProgram;
+    signal?: AbortSignal;
+  }): Promise<WorkflowRunAnswer> {
+    return this.#infrastructure.fixedPrograms.execute(input);
   }
 
   /** The evaluator-fields shape a peer's guard and run read off this workflow. */

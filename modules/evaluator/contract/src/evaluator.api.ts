@@ -88,6 +88,8 @@ export type ExactCheckRun = Readonly<{
   settings: Record<string, unknown> | undefined;
   /** How long the code may run before the sandbox stops it. */
   timeoutMs: number;
+  /** A guardrail holds a request open, so it never waits for the project's own function. */
+  isGuardrail?: boolean;
   signal?: AbortSignal | undefined;
 }>;
 

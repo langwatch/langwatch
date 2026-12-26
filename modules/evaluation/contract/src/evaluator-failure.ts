@@ -341,6 +341,7 @@ export function providerErrorTextOf({
 const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map([
   ...Object.values(CODE_ENGINE_ERROR_TYPES).map((type) => [type, "evaluator_error"] as const),
   [CODE_ENGINE_ERROR_TYPES.timeout, "evaluator_timeout"],
+  [CODE_ENGINE_ERROR_TYPES.busy, "evaluator_internal_error"],
   [CODE_EVALUATOR_ERROR_TYPE, "evaluator_error"],
   [WORKFLOW_ERROR_TYPE, "evaluator_error"],
   ["classifier_not_configured", "evaluator_model_disabled"],

@@ -256,9 +256,24 @@ To stop any single statement from a worker running too long, add `statement_time
 | Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](#background-work-and-a-busy-postgresql) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
-| Code, exact match, basic rule, blocklist or format evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB |
+| Code, exact match, basic rule, blocklist, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB |
 | Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
+
+### Exact checks used as guardrails
+
+A guardrail that runs an exact match, basic rule, blocklist, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, LangEvals runs these checks: the numbers and the limit below do not apply, and `langevals.replicaCount` is the setting to raise.
+
+The more code runs at once, the longer a check waits. On one CPU and 1 GiB:
+
+| Checks at once | Basic rule, typical and slowest 5% | SQL format, typical and slowest 5% |
+| -------------- | --------------------------------- | --------------------------------- |
+| 1              | 0.06 s, 0.07 s                    | 0.12 s, 0.14 s                    |
+| 8              | 0.7 s, 0.8 s                      | 1.3 s, 1.5 s                      |
+| 16             | 1.5 s, 2 s                        | 2.8 s, 3.7 s                      |
+| 32             | 3 s, 5 s                          | 5.5 s, 9 s                        |
+
+That is about 11 basic rules or 6 SQL checks a second for each CPU. A check is stopped after 10 seconds. The gateway then answers a `503` the caller can send again, or lets the request through if you set the guardrail to fail open. If your guarded traffic runs 8 or more checks at once, raise `langwatch_nlp.replicaCount` or give the service more CPU. Guardrails on streamed chunks do not use the NLP service.
 
 ### Horizontal Pod Autoscaler (HPA)
 
