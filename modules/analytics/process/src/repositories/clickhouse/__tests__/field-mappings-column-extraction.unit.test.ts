@@ -4,6 +4,7 @@ import {
   extractReferencedEvaluationColumns,
   extractReferencedSpanColumns,
   extractReferencedTraceColumns,
+  narrowMapColumnProjection,
   narrowSpanAttributesColumns,
   spanAttributesNarrowProjection,
 } from "../clickhouse.field-mappings.mapper.ts";
@@ -295,6 +296,52 @@ describe("narrowSpanAttributesColumns", () => {
         expressions: ["1=1"],
       });
       expect(result.has("SpanAttributes")).toBe(true);
+    });
+  });
+});
+
+describe("narrowMapColumnProjection", () => {
+  describe("when every Attributes use is keyed by a String query parameter", () => {
+    it("carries each parameterised key in the narrow map", () => {
+      const result = narrowMapColumnProjection({
+        column: "Attributes",
+        expressions: ["ts.Attributes[{meta_key:String}] IN ({meta_values:Array(String)})"],
+      });
+      expect(result).toBe("map({meta_key:String}, Attributes[{meta_key:String}]) AS Attributes");
+    });
+  });
+
+  describe("when literal and parameterised keys are mixed", () => {
+    it("carries both, each once", () => {
+      const result = narrowMapColumnProjection({
+        column: "Attributes",
+        expressions: [
+          "ts.Attributes['langwatch.origin'] = ''",
+          "ts.Attributes[{meta_key:String}] IN ({meta_values:Array(String)})",
+          "ts.Attributes[{meta_key:String}] != ''",
+        ],
+      });
+      expect(result).toBe(
+        "map('langwatch.origin', Attributes['langwatch.origin'], {meta_key:String}, Attributes[{meta_key:String}]) AS Attributes",
+      );
+    });
+  });
+
+  describe("when the map is also read whole or by a computed key", () => {
+    it("keeps the whole map for mapContains", () => {
+      const result = narrowMapColumnProjection({
+        column: "Attributes",
+        expressions: ["mapContains(ts.Attributes, {k:String}) AND ts.Attributes[{k:String}] != ''"],
+      });
+      expect(result).toBe("Attributes");
+    });
+
+    it("keeps the whole map for a key that is not a String parameter", () => {
+      const result = narrowMapColumnProjection({
+        column: "Attributes",
+        expressions: ["ts.Attributes[concat('metadata.', {k:String})] != ''"],
+      });
+      expect(result).toBe("Attributes");
     });
   });
 });

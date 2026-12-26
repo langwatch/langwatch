@@ -138,14 +138,14 @@ describe("narrowMapColumnProjection", () => {
     });
   });
 
-  describe("when a key is a query parameter", () => {
-    it("returns the bare column so the whole map is kept", () => {
+  describe("when a key is a String query parameter", () => {
+    it("carries the parameterised key in the narrow map", () => {
       expect(
         narrowMapColumnProjection({
           column: "Attributes",
           expressions: ["ts.Attributes[{p_key:String}] IN ({p:Array(String)})"],
         }),
-      ).toBe("Attributes");
+      ).toBe("map({p_key:String}, Attributes[{p_key:String}]) AS Attributes");
     });
   });
 
