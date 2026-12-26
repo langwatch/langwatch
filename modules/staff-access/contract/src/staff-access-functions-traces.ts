@@ -201,7 +201,7 @@ const failedRequestDefinition = z
   .object({
     requestId: z.string(),
     requestedAt: isoTime,
-    /** When a module, or the marking of the traces, last gave up. */
+    /** Since when it waits for a retry. */
     failedAt: isoTime.nullable(),
     /** How often it was retried before. */
     retries: z.number().int(),

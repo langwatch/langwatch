@@ -815,7 +815,7 @@ export type TraceErasureRepeatApi = Readonly<{
 export type FailedTraceErasure = Readonly<{
   requestId: string;
   requestedAt: number;
-  /** When a module, or the marking, last gave up. */
+  /** Since when it waits for a retry: the first time a module, or the marking, gave up. */
   failedAt: number | null;
   /** How often it was retried before. */
   retries: number;

@@ -55,6 +55,12 @@ export class TraceErasureFailedService implements FailedTraceErasureApi {
   }
 }
 
+function sinceLastRetry(
+  timeline: TraceErasureRequestRecord["timeline"],
+): TraceErasureRequestRecord["timeline"] {
+  return timeline.slice(timeline.findLastIndex(({ kind }) => kind === "retried") + 1);
+}
+
 function failedErasureOf(record: TraceErasureRequestRecord): FailedTraceErasure {
   const chunks = failedChunks({ progress: record.progress });
   const stopped = new Set(
@@ -64,7 +70,7 @@ function failedErasureOf(record: TraceErasureRequestRecord): FailedTraceErasure 
   return {
     requestId: record.requestId,
     requestedAt: record.requestedAt,
-    failedAt: record.timeline.findLast(({ kind }) => kind === "failed")?.at ?? null,
+    failedAt: sinceLastRetry(record.timeline).find(({ kind }) => kind === "failed")?.at ?? null,
     retries: nextRetryNumber({ timeline: record.timeline }) - 1,
     traceCount: record.traceCount,
     erasedTraceCount: record.erasedTraceCount,

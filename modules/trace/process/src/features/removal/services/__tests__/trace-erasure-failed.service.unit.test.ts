@@ -33,6 +33,7 @@ async function markingStopped() {
           { at: 20, kind: "failed", owner: "marking", detail: "read refused" },
           { at: 30, kind: "retried" },
           { at: 40, kind: "failed", owner: "marking", detail: "read refused" },
+          { at: 50, kind: "failed", owner: "evaluation", detail: "read refused" },
         ],
         progress: {
           [PROJECT]: {
@@ -58,7 +59,7 @@ async function markingStopped() {
 describe("TraceErasureFailedService", () => {
   describe("given a failed request whose traces were not all marked", () => {
     /** @scenario A request whose marking stopped is listed as failed without a module */
-    it("says the project's marking stopped, when it last failed and how often it was retried", async () => {
+    it("says the project's marking stopped, since when it waits and how often it was retried", async () => {
       const { failed } = await markingStopped();
 
       expect(await failed.findFailedErasures({ organizationId: ORG })).toEqual([
