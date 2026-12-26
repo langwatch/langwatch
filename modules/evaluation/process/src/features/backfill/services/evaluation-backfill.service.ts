@@ -130,7 +130,7 @@ export class EvaluationBackfillService {
     const storedTraces = await this.deps.traces.countTraceCandidates({ projectId, ...range });
     const { traces, checked } = await this.countedSample({ target, range, storedTraces });
     const found = checked.toJudge.length;
-    const meeting = await this.meetingConditions({ target, toJudge: checked.toJudge });
+    const meeting = await this.meetingConditions({ target, ...checked });
     const { count, precision, isOverLimit } = backfillToJudgeOf({
       found,
       ...meeting,
@@ -151,9 +151,7 @@ export class EvaluationBackfillService {
         sampled: traces.length,
         storedTraces,
       }),
-      mostlyJudgedByAnotherVersion:
-        meeting.met > 0 &&
-        checked.judgedByAnotherVersion * 2 * meeting.checked > meeting.met * found,
+      mostlyJudgedByAnotherVersion: meeting.judgedByAnotherVersion * 2 > meeting.met,
       paysJudge: pays,
       costPerCallUsd,
       estimatedCostUsd: costPerCallUsd === null ? null : costPerCallUsd * count,
@@ -285,31 +283,39 @@ export class EvaluationBackfillService {
         matched: sum((page) => page.matched),
         alreadyJudged: sum((page) => page.alreadyJudged),
         toJudge: pages.flatMap((page) => page.toJudge),
-        judgedByAnotherVersion: sum((page) => page.judgedByAnotherVersion),
+        judgedByAnotherVersion: pages.flatMap((page) => page.judgedByAnotherVersion),
       },
     };
   }
 
   /**
    * How many of the matches meet the conditions their runs check after the query, on an even
-   * share of them when they are many. The check reads what a run reads, not what the member may.
+   * share of them when they are many, and how many of those another version judged. The check
+   * reads what a run reads, not what the member may.
    */
   private async meetingConditions({
     target: { monitor },
     toJudge,
+    judgedByAnotherVersion,
   }: {
     target: BackfillTarget;
     toJudge: readonly TraceCandidate[];
-  }): Promise<{ met: number; checked: number }> {
+    judgedByAnotherVersion: readonly string[];
+  }): Promise<{ met: number; checked: number; judgedByAnotherVersion: number }> {
     const found = toJudge.length;
+    const all = {
+      met: found,
+      checked: found,
+      judgedByAnotherVersion: judgedByAnotherVersion.length,
+    };
     // As a run reads them once its query matched: without the mark a query's own save adds.
     const preconditions: unknown = withoutQueryOnlyPrecondition(monitor.preconditions);
     if (monitor.preconditionsAfterQuery !== true || preconditions == null) {
-      return { met: found, checked: found };
+      return all;
     }
     // An older row can hold another shape, which no run reads as met.
-    if (!Array.isArray(preconditions)) return { met: 0, checked: found };
-    if (preconditions.length === 0) return { met: found, checked: found };
+    if (!Array.isArray(preconditions)) return { met: 0, checked: found, judgedByAnotherVersion: 0 };
+    if (preconditions.length === 0) return all;
     const step = Math.max(1, found / DRAFT_PRECONDITION_SCAN);
     const traces = Array.from(
       { length: Math.min(found, DRAFT_PRECONDITION_SCAN) },
@@ -322,7 +328,12 @@ export class EvaluationBackfillService {
       traceIds: traces.map(({ traceId }) => traceId),
       occurredAtMs: new Map(traces.map(({ traceId, occurredAt }) => [traceId, occurredAt])),
     });
-    return { met: ids.length, checked };
+    const atOther = new Set(judgedByAnotherVersion);
+    return {
+      met: ids.length,
+      checked,
+      judgedByAnotherVersion: ids.filter((traceId) => atOther.has(traceId)).length,
+    };
   }
 
   private async judgeOf({ monitor }: BackfillTarget): Promise<Judge> {

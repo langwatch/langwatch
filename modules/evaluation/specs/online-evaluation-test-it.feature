@@ -117,6 +117,18 @@ Feature: Test an unsaved online evaluation on the project's own traces
     And a preview that checked every match, or found enough of them, says no such count
 
   @unit
+  Scenario: The kept conditions are checked on 200 matches at most
+    Given a query that repeats a trace's row, so its pages name 301 traces
+    When the member previews the draft with a kept condition none of them meets
+    Then the condition is checked on 200 traces and the preview says so
+
+  @unit
+  Scenario: Conditions no run can read list nothing, and no trace is read for them
+    Given a draft whose stored conditions no run can read, sent as a condition no trace meets
+    When the member previews and tests the draft
+    Then no trace is listed and no judge runs
+
+  @unit
   Scenario: A batch is tested without the kept conditions, as it runs
     When the member tests a batch-level draft with kept conditions
     Then every trace of its window the query matches is judged
