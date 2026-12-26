@@ -896,6 +896,12 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the list names the project, evaluation and one failed part, with no error text or trace ID
     And only evaluation is asked again, and the request reads done and is no longer listed
 
+  @integration
+  Scenario: Failed requests are listed oldest first
+    Given two erasure requests of the organization that read failed
+    When staff list the organization's failed requests
+    Then the one filed first comes first
+
   @unit
   Scenario: A request whose marking stopped is listed as failed without a module
     Given a failed request whose traces were not all marked

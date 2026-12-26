@@ -272,8 +272,8 @@ describe("the erasure ops functions", () => {
       expect(w.state.erasures.retries).toEqual([]);
     });
 
-    /** @scenario "platform.failed_erasures counts the requests it does not name" */
-    it("names the oldest 20 of 21 and counts them all", async () => {
+    /** @scenario "platform.failed_erasures names every failed request" */
+    it("names all 21 failed requests of one organization, in trace's order", async () => {
       const w = world();
       const failed = Array.from({ length: 21 }, (_, index) =>
         failedRequest({ requestId: `traceerasure_${index}` }),
@@ -283,9 +283,17 @@ describe("the erasure ops functions", () => {
 
       const { output } = await call();
 
-      expect(output).toMatchObject({ items: [{ requests: { total: 21, truncated: true } }] });
-      expect(output).toHaveProperty("items.0.requests.items.length", 20);
-      expect(output).toHaveProperty("items.0.requests.items.0.requestId", "traceerasure_0");
+      expect(output).toMatchObject({
+        items: [
+          {
+            requests: {
+              items: failed.map(({ requestId }) => ({ requestId })),
+              total: 21,
+              truncated: false,
+            },
+          },
+        ],
+      });
     });
   });
 

@@ -194,9 +194,6 @@ const repeatedRequestDefinition = z
   })
   .strict();
 
-/** The most failed requests one answer names per organization, oldest first. */
-export const STAFF_ACCESS_FAILED_ERASURES_LISTED = 20;
-
 const failedRequestDefinition = z
   .object({
     requestId: z.string(),
@@ -225,7 +222,7 @@ const failedRequestDefinition = z
 const organizationFailuresDefinition = z
   .object({
     organizationId: z.string(),
-    /** `total` counts every request that reads failed, also those not named. */
+    /** Every request that reads failed, oldest first. */
     requests: staffAccessPageSchema(failedRequestDefinition),
   })
   .strict();
@@ -236,8 +233,8 @@ export const STAFF_ACCESS_ERASURE_FUNCTIONS = {
     scope: "platform",
     answers:
       "Which erasure requests read Failed, with the projects, the modules that could not erase " +
-      `and how many parts, and how often each was retried. The oldest ${STAFF_ACCESS_FAILED_ERASURES_LISTED} ` +
-      "per organization are named, and all are counted. No trace ID, person or error text. " +
+      "and how many parts, and how often each was retried, oldest first. No trace ID, person or " +
+      "error text. " +
       SCAN_PAGES,
     input: z.object({ ...pageInput }).strict(),
     output: staffAccessPageSchema(organizationFailuresDefinition),
@@ -249,7 +246,8 @@ export const STAFF_ACCESS_ERASURE_FUNCTIONS = {
     answers:
       "Does what Retry does on the Data deletion page: the modules that failed erase the failed " +
       "parts again, and the request's record shows the retry. Answers how many parts are retried, " +
-      "zero when the request is not failed. platform.failed_erasures names the requests.",
+      "zero when the request is not failed. A project whose marking stopped goes on from there and " +
+      "counts as one part. platform.failed_erasures names the requests.",
     input: z.object({ requestId: z.string().min(1).max(200) }).strict(),
     output: z.object({ requestId: z.string(), retriedParts: z.number().int() }).strict(),
   }),

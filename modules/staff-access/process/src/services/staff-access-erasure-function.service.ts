@@ -6,13 +6,11 @@
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import {
-  STAFF_ACCESS_FAILED_ERASURES_LISTED,
   StaffFunctionNotFoundError,
   type STAFF_ACCESS_ERASURE_FUNCTIONS,
   type StaffAccessFunctionInput,
   type StaffAccessFunctionOutput,
 } from "@langwatch/staff-access-contract";
-import { Temporal } from "@langwatch/time";
 import {
   type FailedTraceErasure,
   type TraceApi,
@@ -20,13 +18,13 @@ import {
 } from "@langwatch/trace-contract";
 
 import {
+  isoOfMs,
   pageInputOf,
   scanPageOf,
   type StaffAccessCalledFunctionRuns,
   type StaffAccessFunctionCall,
   type StaffAccessPage,
 } from "../rules/staff-access-function.rules.ts";
-import { isoText } from "../rules/staff-access.rules.ts";
 
 type Leftovers = StaffAccessFunctionOutput<"platform.erasure_leftovers">;
 type Failures = StaffAccessFunctionOutput<"platform.failed_erasures">;
@@ -132,12 +130,7 @@ export class StaffAccessErasureFunctionService {
     if (failed.length === 0) return null;
     return {
       organizationId,
-      requests: {
-        items: failed.slice(0, STAFF_ACCESS_FAILED_ERASURES_LISTED).map(failedRequestOf),
-        total: failed.length,
-        truncated: failed.length > STAFF_ACCESS_FAILED_ERASURES_LISTED,
-        nextCursor: null,
-      },
+      requests: wholeList(failed.map(failedRequestOf)),
     };
   }
 
@@ -168,11 +161,10 @@ export class StaffAccessErasureFunctionService {
 function failedRequestOf(
   failed: FailedTraceErasure,
 ): Failures["items"][number]["requests"]["items"][number] {
-  const textOf = (at: number) => isoText(Temporal.Instant.fromEpochMilliseconds(at));
   return {
     requestId: failed.requestId,
-    requestedAt: textOf(failed.requestedAt),
-    failedAt: failed.failedAt === null ? null : textOf(failed.failedAt),
+    requestedAt: isoOfMs(failed.requestedAt),
+    failedAt: failed.failedAt === null ? null : isoOfMs(failed.failedAt),
     retries: failed.retries,
     traces: failed.traceCount,
     erasedTraces: failed.erasedTraceCount,

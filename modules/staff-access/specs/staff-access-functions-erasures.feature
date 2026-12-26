@@ -67,10 +67,10 @@ Feature: Erasure ops functions
     And no request is retried
 
   @integration
-  Scenario: platform.failed_erasures counts the requests it does not name
+  Scenario: platform.failed_erasures names every failed request
     Given 21 erasure requests of ACME read failed
     When the agent calls "platform.failed_erasures"
-    Then it names the oldest 20 and counts 21
+    Then it names all 21, so each can be retried
 
   @integration
   Scenario: traces.retry_erasure retries the failed request after its audit row

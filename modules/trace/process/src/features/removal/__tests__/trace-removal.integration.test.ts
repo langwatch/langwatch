@@ -650,6 +650,23 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         expect((await recordOf(requestId)).status).toBe("done");
         expect(await listed()).toEqual([]);
       });
+
+      /** @scenario Failed requests are listed oldest first */
+      it("lists the request filed first before the one filed later", async () => {
+        const { deleteForever, faults, settle, failed } = compose();
+        const filed: string[] = [];
+        for (const seed of ["stuck-older", "stuck-newer"]) {
+          faults.owners.evaluation = TRACE_ERASURE_CHUNK_ATTEMPTS;
+          filed.push(await deleteForever(await seeded(seed)));
+          await settle();
+        }
+
+        const listed = await failed.findFailedErasures({ organizationId: ORG });
+
+        expect(listed.map(({ requestId }) => requestId).filter((id) => filed.includes(id))).toEqual(
+          filed,
+        );
+      });
     });
 
     describe("when evaluation's delete keeps failing through every retry", () => {
