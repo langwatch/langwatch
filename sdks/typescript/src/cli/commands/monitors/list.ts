@@ -37,12 +37,15 @@ const weekColumns = (summaries: MonitorResultsSummaries, monitorId: string) => {
   };
 };
 
-/** The listing with each monitor's last seven days under `results`. */
-const withResults = (monitors: MonitorListRow[], summaries: MonitorResultsSummaries) =>
-  monitors.map((monitor) => ({
-    ...monitor,
-    results: summaries.evaluations.find(({ monitorId }) => monitorId === monitor.id) ?? null,
-  }));
+/** The listing with each monitor's last seven days under `results`, and what the key hides. */
+const withResults = (monitors: MonitorListRow[], summaries: MonitorResultsSummaries) => {
+  const { costHidden, contentHidden } = summaries;
+  const hidden = { ...(costHidden && { costHidden }), ...(contentHidden && { contentHidden }) };
+  return monitors.map((monitor) => {
+    const summary = summaries.evaluations.find(({ monitorId }) => monitorId === monitor.id);
+    return { ...monitor, results: summary ? { ...summary, ...hidden } : null };
+  });
+};
 
 const printMonitors = (monitors: MonitorListRow[], summaries?: MonitorResultsSummaries): void => {
   console.log();

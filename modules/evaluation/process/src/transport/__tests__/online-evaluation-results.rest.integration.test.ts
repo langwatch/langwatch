@@ -10,7 +10,15 @@ import {
   createRestRuntime,
 } from "@langwatch/api/rest";
 import { PermissionDeniedError } from "@langwatch/authorization";
-import type { EvaluationApi, EvaluationRunData } from "@langwatch/evaluation-contract";
+import type {
+  EvaluationApi,
+  EvaluationRunData,
+  OnlineEvaluationBatches,
+  OnlineEvaluationLatestResults,
+  OnlineEvaluationResults,
+  OnlineEvaluationSummaries,
+  OnlineEvaluationTopics,
+} from "@langwatch/evaluation-contract";
 import {
   type MonitorApi,
   MonitorNotFoundError,
@@ -50,6 +58,13 @@ const CREDENTIAL = {
   projectId: PROJECT,
   teamId: "team_1",
 } as const;
+
+/** The fields the tests read, over every answer of these routes. */
+type AnswerBody = Pick<OnlineEvaluationResults, "totals" | "contentHidden" | "costHidden"> &
+  Pick<OnlineEvaluationSummaries, "evaluations"> &
+  Pick<OnlineEvaluationLatestResults, "results"> &
+  Pick<OnlineEvaluationBatches, "batches"> &
+  Pick<OnlineEvaluationTopics, "totalItems" | "topics"> & { code: string };
 
 const SEES_ALL: Protections = {
   canSeeCosts: true,
@@ -105,12 +120,14 @@ async function mount({
   editorOn = true,
   permitted = true,
   batchWindow = false,
+  batchError,
 }: {
   runs?: EvaluationRunData[];
   protections?: Protections;
   editorOn?: boolean;
   permitted?: boolean;
   batchWindow?: boolean;
+  batchError?: string;
 } = {}) {
   const repositories = MemoryEvaluationRepositories.create();
   for (const data of runs) await repositories.runs.upsert({ tenantId: PROJECT, data });
@@ -124,6 +141,18 @@ async function mount({
       nowMs: NOW_MS,
     });
   }
+  if (batchError !== undefined) {
+    await repositories.batchWindows.finish({
+      projectId: PROJECT,
+      monitorId: "judge",
+      periodEndMs: NOW_MS - HOUR_MS,
+      status: "failed",
+      matched: 4,
+      sent: 1,
+      error: batchError,
+      nowMs: NOW_MS,
+    });
+  }
   const listed = [monitor("judge"), monitor("quiet")];
   const monitors = createApiFixture<MonitorApi>({
     list: async () => listed,
@@ -134,14 +163,15 @@ async function mount({
     },
   });
   const editorFlag = { isOnStrictly: async () => editorOn };
+  const readers = OnlineEvaluationReaderService.create({
+    analytics: createApiFixture<AnalyticsApi>({}),
+    traces: createApiFixture<TraceApi>({ resolveApiKeyProtections: async () => protections }),
+  });
   const results = OnlineEvaluationResultsService.create({
     repository: repositories.onlineResults,
     windows: repositories.batchWindows,
     monitors,
-    readers: OnlineEvaluationReaderService.create({
-      analytics: createApiFixture<AnalyticsApi>({}),
-      traces: createApiFixture<TraceApi>({ resolveApiKeyProtections: async () => protections }),
-    }),
+    readers,
     traces: createApiFixture<TraceApi>({
       findTraceHeadlines: async () => [],
       countLateTraces: async ({ since }) => since.map(() => 0),
@@ -152,13 +182,14 @@ async function mount({
     windows: repositories.batchWindows,
     results: repositories.onlineResults,
     monitors,
+    readers,
     editorFlag,
   });
   const app = createApiFixture<EvaluationApi>({
     listOnlineEvaluationSummaries: (input, by) => results.listSummaries(input, by),
     getOnlineEvaluationResults: (input, by) => results.getResults(input, by),
     listOnlineEvaluationLatestResults: (input, by) => results.listLatestResults(input, by),
-    listOnlineEvaluationBatches: (input) => batches.listBatches(input),
+    listOnlineEvaluationBatches: (input, by) => batches.listBatches(input, by),
     listOnlineEvaluationTopics: (input) => results.listTopics(input),
   });
   const runtime = createRestRuntime({
@@ -186,7 +217,7 @@ async function mount({
   });
   return async (path: string) => {
     const response = await hono.fetch(new Request(`http://api.test/api/v1/monitors${path}`));
-    return { status: response.status, body: await response.json() };
+    return { status: response.status, body: (await response.json()) as AnswerBody };
   };
 }
 
@@ -211,6 +242,24 @@ describe("GET /api/v1/monitors/results/summary", () => {
     ]);
     expect(body).not.toHaveProperty("contentHidden");
     expect(body).not.toHaveProperty("costHidden");
+  });
+
+  /** @scenario "The summary of every evaluation says what the key may not see" */
+  it("counts the runs, and says that the cost and the text are hidden", async () => {
+    const skipped = run({ id: "skipped", status: "skipped", details: "The trace has no answer." });
+    const get = await mount({
+      runs: [{ ...skipped, costUsd: 0.4 }],
+      protections: { ...SEES_ALL, canSeeCosts: false, canSeeCapturedOutput: false },
+    });
+
+    const { body } = await get("/results/summary");
+
+    expect(body).toMatchObject({ contentHidden: true, costHidden: true });
+    expect(body.evaluations[0]).toMatchObject({
+      totals: { skipped: 1, costUsd: null },
+      topSkipReason: null,
+    });
+    expect(JSON.stringify(body)).not.toContain("The trace has no answer.");
   });
 });
 
@@ -274,12 +323,14 @@ describe("GET /api/v1/monitors/:id/results", () => {
     ["days=7&start=1&end=2", "Send days, or start and end, not both."],
     ["start=1", "Send end with start, or send days instead."],
     ["start=2&end=1", "The window ends before it starts. Send an end after start."],
+    ["start=8640000000000001&end=8640000000000002", "10413791999999"],
   ])("refuses ?%s", async (query, reason) => {
     const get = await mount();
 
     const { status, body } = await get(`/judge/results?${query}`);
 
     expect(status).toBe(422);
+    expect(body.code).toBe("validation_error");
     expect(JSON.stringify(body)).toContain(reason);
   });
 
@@ -290,7 +341,7 @@ describe("GET /api/v1/monitors/:id/results", () => {
     const { status, body } = await get("/unknown/results");
 
     expect(status).toBe(404);
-    expect(JSON.stringify(body)).toContain("monitor_not_found");
+    expect(body.code).toBe("monitor_not_found");
   });
 });
 
@@ -342,6 +393,26 @@ describe("GET /api/v1/monitors/:id/batches", () => {
       ],
     });
   });
+
+  /** @scenario "A key that may not read captured content reads a failed batch without its error" */
+  it("answers a failed batch's error only to a key that may read captured content", async () => {
+    const batchError = "The query matched a customer's name.";
+    const failed = { status: "failed", matched: 4, sent: 1 };
+
+    const seen = await (await mount({ batchWindow: true, batchError }))("/judge/batches");
+    const hidden = await (
+      await mount({
+        batchWindow: true,
+        batchError,
+        protections: { ...SEES_ALL, canSeeCapturedOutput: false },
+      })
+    )("/judge/batches");
+
+    expect(seen.body.batches).toEqual([expect.objectContaining({ ...failed, error: batchError })]);
+    expect(seen.body).not.toHaveProperty("contentHidden");
+    expect(hidden.body.batches).toEqual([expect.objectContaining({ ...failed, error: null })]);
+    expect(hidden.body.contentHidden).toBe(true);
+  });
 });
 
 describe("GET /api/v1/monitors/:id/topics", () => {
@@ -374,6 +445,7 @@ describe("every results route", () => {
     const { status, body } = await get(route);
 
     expect(status).toBe(403);
+    expect(body.code).toBe("permission_denied");
     expect(JSON.stringify(body)).toContain("evaluations:view");
   });
 
@@ -384,6 +456,6 @@ describe("every results route", () => {
     const { status, body } = await get(route);
 
     expect(status).toBe(403);
-    expect(JSON.stringify(body)).toContain("online_evaluations_editor_not_enabled");
+    expect(body.code).toBe("online_evaluations_editor_not_enabled");
   });
 });

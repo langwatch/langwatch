@@ -27,6 +27,11 @@ const CONTENT_ROUTES = [
   "GET insights.getApiInsightsById",
   "GET instant-evals.listInstantEvalRunResults",
   "GET instant-evals.sampleInstantEvalRun",
+  "GET monitors.getApiMonitorsByMonitorIdBatches",
+  "GET monitors.getApiMonitorsByMonitorIdResults",
+  "GET monitors.getApiMonitorsByMonitorIdResultsLatest",
+  "GET monitors.getApiMonitorsByMonitorIdTopics",
+  "GET monitors.getApiMonitorsResultsSummary",
   "GET stored-objects.getStoredObject",
   "POST query.postApiV1Query",
 ];

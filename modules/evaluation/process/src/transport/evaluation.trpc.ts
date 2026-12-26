@@ -125,10 +125,10 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
       app.listOnlineEvaluationLatestResults(input, { id: actor.id }),
     )
 
-    /** Counts and statuses of each window, never a trace's content. */
+    /** Counts and statuses; error text only for a caller who may read captured content. */
     .procedure("listOnlineEvaluationBatches")
     .withPermission("evaluations:view")
-    .handle(({ app, input }) => app.listOnlineEvaluationBatches(input))
+    .handle(({ app, input, actor }) => app.listOnlineEvaluationBatches(input, { id: actor.id }))
 
     /** Counts and progress; its amounts read null without `cost:view`. */
     .procedure("getOnlineEvaluationBackfill")

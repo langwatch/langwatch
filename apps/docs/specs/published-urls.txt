@@ -464,9 +464,14 @@
 /api-reference/monitors/delete-monitors
 /api-reference/monitors/get-monitors
 /api-reference/monitors/get-the-default-query
+/api-reference/monitors/list-a-batch-evaluation-s-batches
+/api-reference/monitors/list-an-online-evaluation-s-latest-results
 /api-reference/monitors/list-monitors
 /api-reference/monitors/list-template-span-names
 /api-reference/monitors/overview
+/api-reference/monitors/read-a-topic-evaluation-s-topics
+/api-reference/monitors/read-an-online-evaluation-s-results
+/api-reference/monitors/read-every-online-evaluation-s-week
 /api-reference/monitors/turn-on-templates
 /api-reference/monitors/update-monitors
 /api-reference/organization

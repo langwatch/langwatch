@@ -195,9 +195,10 @@ export interface MonitorTopics {
     name: string;
     items: number;
     share: number;
-    resolved: { share: number; judged: number } | null;
+    resolved: { share: number; passed: number; judged: number } | null;
   }[];
   outcome: { monitorId: string; name: string } | null;
+  outcomes: { monitorId: string; name: string }[];
 }
 
 /** One read of an online evaluation, with the query parameters that are set. */
@@ -253,8 +254,11 @@ export async function getMonitorBatches({
 }: {
   id: string;
   limit?: number;
-}): Promise<{ batches: MonitorBatch[] }> {
-  return readOfMonitor({ id, read: "batches", params }) as Promise<{ batches: MonitorBatch[] }>;
+}): Promise<{ batches: MonitorBatch[]; contentHidden?: true }> {
+  return readOfMonitor({ id, read: "batches", params }) as Promise<{
+    batches: MonitorBatch[];
+    contentHidden?: true;
+  }>;
 }
 
 export async function getMonitorTopics({

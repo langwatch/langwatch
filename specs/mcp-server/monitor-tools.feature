@@ -119,7 +119,7 @@ Feature: MCP online evaluation tools
   @unit
   Scenario: Agent reads what an online evaluation answered
     When the agent calls platform_get_monitor_results with an id
-    Then the answer has its result, runs, cost, versions and why results failed over the last 7 days
+    Then the answer has its result, runs, cost, versions and most frequent errors over the last 7 days
     And it names the call that lists the failed results
 
   @unit
@@ -137,6 +137,17 @@ Feature: MCP online evaluation tools
   Scenario: Agent reads the batches and the topics
     When the agent calls platform_get_monitor_results with view "batches", then "topics"
     Then the answers list each period and each topic with its counts
+
+  @unit
+  Scenario: Agent reads topics by an outcome that judged none of the items
+    When the agent calls platform_get_monitor_results with view "topics" and an outcomeMonitorId that judged none of them
+    Then it is refused, naming the ids that can be sent
+
+  @unit
+  Scenario: Agent reads the batches with a key that hides content
+    Given an API key the project hides captured content from
+    When the agent calls platform_get_monitor_results with view "batches"
+    Then each batch is listed without its error text, and the answer says the text is hidden
 
   @unit
   Scenario: Agent reads results with a parameter the view does not take

@@ -157,6 +157,27 @@ describe("monitorResultsCommand()", () => {
     expect((result as Result).data.next).toEqual(["langwatch trace get trace_1"]);
   });
 
+  /** @scenario Stored text cannot control the terminal */
+  it("replaces control characters in the table and keeps the JSON as stored", async () => {
+    const stored = { ...FAILED, label: "rude\u001b[2K", details: "Never\rconfirmed\u001b[1A it." };
+    platform({
+      "/api/v1/monitors/monitor_1/results/latest": { results: [stored] },
+      "/api/v1/monitors/monitor_1/results": {
+        ...RESULTS,
+        failureReasons: [{ status: "error", message: "Timed\u001b[2K out.", count: 2 }],
+      },
+    });
+
+    const latest = await monitorResultsCommand("monitor_1", { latest: true });
+    const text = printed(latest) + printed(await monitorResultsCommand("monitor_1"));
+
+    expect(text).toContain("Never confirmed\uFFFD[1A it.");
+    expect(text).toContain("Timed\uFFFD[2K out.");
+    expect(text).not.toContain("\r");
+    expect(text).not.toContain("\u001b");
+    expect((latest as Result).data.results).toEqual([stored]);
+  });
+
   /** @scenario Read results with a key that hides content and cost */
   it("says what the key hides", async () => {
     const { failureReasons: _reasons, ...rest } = RESULTS;
@@ -208,6 +229,27 @@ describe("listMonitorsCommand()", () => {
     ]);
     expect(printed(result)).toContain("60% passed (6 of 10)");
   });
+
+  /** @scenario The listing's JSON says which results are hidden from the key */
+  it("names the hidden cost and text in each row's results", async () => {
+    const totals = { ...TOTALS, costUsd: null };
+    const summary = { monitorId: "monitor_1", metric: "pass_rate", totals };
+    platform({
+      "/api/v1/monitors/results/summary": {
+        window: WINDOW,
+        evaluations: [summary],
+        costHidden: true,
+        contentHidden: true,
+      },
+    });
+
+    const result = await listMonitorsCommand({ results: true });
+
+    expect((result as unknown as { data: unknown[] }).data).toEqual([
+      { ...MONITOR, results: { ...summary, costHidden: true, contentHidden: true } },
+    ]);
+    expect(printed(result)).toContain("hidden");
+  });
 });
 
 describe("monitorBatchesCommand()", () => {
@@ -236,6 +278,25 @@ describe("monitorBatchesCommand()", () => {
     expect(lastRequest().search).toBe("?limit=5");
     expect(printed(result)).toContain("38 of 40");
     expect((result as Result).data.batches).toEqual([batch]);
+    expect((result as Result).data).not.toHaveProperty("contentHidden");
+  });
+
+  /** @scenario List the batches with a key that hides content */
+  it("says the error text is hidden", async () => {
+    const batch = { periodStart: WINDOW.start, periodEnd: WINDOW.end, status: "failed" };
+    const counts = { matched: 4, sent: 1, judged: 0, capped: 0, skipped: 0, failed: 0 };
+    platform({
+      "/api/v1/monitors/monitor_1/batches": {
+        monitorId: "monitor_1",
+        batches: [{ ...batch, ...counts, error: null }],
+        contentHidden: true,
+      },
+    });
+
+    const result = await monitorBatchesCommand("monitor_1");
+
+    expect(printed(result)).toContain("hides captured content from this API key");
+    expect((result as Result).data.contentHidden).toBe(true);
   });
 
   /** @scenario List the batches of an evaluation that has none */
@@ -275,7 +336,54 @@ describe("monitorTopicsCommand()", () => {
     expect(lastRequest().search).toBe("?days=7&outcomeMonitorId=monitor_2");
     expect(text).toContain("Refunds");
     expect(text).toContain("75%");
-    expect(text).toContain("40% of 10");
+    expect(text).toContain("40% (4 of 10)");
     expect(text).toContain("Solved (monitor_2)");
+  });
+
+  /** @scenario An outcome that judged none of the items is refused */
+  it("names the evaluations that can be used instead", async () => {
+    const solved = { monitorId: "monitor_2", name: "Solved", sharedItems: 10 };
+    platform({
+      "/api/v1/monitors/monitor_1/topics": {
+        monitorId: "monitor_1",
+        totalItems: 1,
+        conversationItems: 1,
+        topics: [{ name: "Refunds", items: 1, share: 1, resolved: null }],
+        outcome: solved,
+        outcomes: [solved],
+      },
+    });
+    await applyOutputContext(resolveOutputOptions({ output: "json" }, {}));
+
+    await expect(monitorTopicsCommand("monitor_1", { outcome: "Solvd" })).rejects.toThrow(
+      ProcessExitError,
+    );
+
+    const printedJson = vi.mocked(console.log).mock.calls.map((line) => String(line[0]));
+    await applyOutputContext(resolveOutputOptions({}, {}));
+    expect(printedJson.join("\n")).toContain("validation_error");
+    expect(printedJson.join("\n")).toContain("monitor_2 (Solved)");
+  });
+
+  /** @scenario No topics in the period suggests a longer one, once */
+  it.each([
+    ["7", "langwatch monitor topics monitor_1 --days 30"],
+    ["30", "langwatch monitor get monitor_1"],
+    ["90", "langwatch monitor get monitor_1"],
+  ])("after %s days without topics says to run %s", async (days, command) => {
+    platform({
+      "/api/v1/monitors/monitor_1/topics": {
+        monitorId: "monitor_1",
+        totalItems: 0,
+        conversationItems: 0,
+        topics: [],
+        outcome: null,
+        outcomes: [],
+      },
+    });
+
+    const result = await monitorTopicsCommand("monitor_1", { days });
+
+    expect((result as Result).data.next).toEqual([command]);
   });
 });

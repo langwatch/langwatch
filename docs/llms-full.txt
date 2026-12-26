@@ -44247,7 +44247,7 @@ langwatch monitor results <monitorId> --days 30
 langwatch monitor results <monitorId> --failed
 ```
 
-`list --results` adds each evaluation's result, runs and cost over the last 7 days. `results` reads one evaluation: the pass rate, mean score or labels, the runs, the cost, each evaluator version and the most frequent reasons results failed or were skipped. `--failed` lists the newest results that failed or ended with an error, each with its trace id and the judge's explanation. `--latest` lists the newest results of any kind.
+`list --results` adds each evaluation's result, runs and cost over the last 7 days. `results` reads one evaluation: the pass rate, mean score or labels, the runs, the cost, each evaluator version, and the most frequent errors and skips. `--failed` lists the newest results that failed or ended with an error, each with its trace id and the judge's explanation. `--latest` lists the newest results of any kind.
 
 | To read | CLI | `view` of `platform_get_monitor_results` | REST API |
 |---------|-----|--------|----------|
@@ -44258,9 +44258,13 @@ langwatch monitor results <monitorId> --failed
 | Topics of a topic clustering evaluation | `monitor topics` | `topics` | `GET /api/v1/monitors/{monitorId}/topics` |
 | Every evaluation's last 7 days | `monitor list --results` | `platform_list_monitors` with `results` | `GET /api/v1/monitors/results/summary` |
 
+`--outcome` on `monitor topics` names the evaluation whose pass counts as resolved. The command refuses an evaluation that judged none of the items, and lists the ones you can use.
+
+The project needs the new online evaluations editor. Without it these commands answer 403: use **View analytics** in the row menu of the [Online Evaluations page](/evaluations/online-evaluation/setup-monitors) instead.
+
 The API key needs `evaluations:view`. It reads what the Results tab shows, with two limits that the answer names when they apply:
 
-- **Text**: when the project's privacy rules hide captured content from the key, the judge's explanations, error text and reasons are left out, and `contentHidden` is true. Counts, verdicts, scores and labels stay.
+- **Text**: when the project's privacy rules hide captured content from the key, the judge's explanations, error text and skip reasons are left out, and `contentHidden` is true. Counts, verdicts, scores and labels stay.
 - **Cost**: a key without `cost:view` reads no cost, and `costHidden` is true.
 
 ## Levels
@@ -50405,7 +50409,7 @@ langwatch monitor results <id> --failed
 
 `check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges.
 
-`results` shows the pass rate or score, the runs, the cost and why results failed, and `--failed` lists the traces that failed. `batches` and `topics` read a batch-level and a topic clustering evaluation. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
+`results` shows the pass rate or score, the runs, the cost and the most frequent errors and skips. For the verdicts that failed, use `--failed`: it lists each failed result with its trace and the judge's explanation. `batches` and `topics` read a batch-level and a topic clustering evaluation. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ### Model provider credentials
 
@@ -54833,7 +54837,7 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_delete_evaluator` | Delete a saved evaluator |
 | `platform_list_monitors` | List the online evaluations, with the result, runs and cost of the last 7 days when `results` is true |
 | `platform_get_monitor` | Get an online evaluation with its evaluator, level, query and sampling |
-| `platform_get_monitor_results` | Read what an online evaluation answered: its result, runs, cost and why results failed, the newest or failed results with their traces, its batches, or its topics |
+| `platform_get_monitor_results` | Read what an online evaluation answered: its result, runs, cost and most frequent errors, the newest or failed results with their traces, its batches, or its topics |
 | `platform_check_monitor_query` | Check a query before saving it: the issues, the variables it gives the evaluator and about how much it matched |
 | `platform_create_monitor` | Create an online evaluation at trace, conversation or batch level, with your query or the default one. The answer says what it judges. See [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp) |
 | `platform_update_monitor` | Change the query, the level, the evaluator or the limits of an online evaluation, or enable or disable it |
@@ -91422,7 +91426,9 @@ For an online evaluation:
    langwatch monitor results <monitorId> --latest --format json
    ```
 
-   No result yet means it is still waiting, or the query matches nothing: say which.
+   An empty list does not say why. The trace may still be waiting, sampling may have left it out, or the query may not match it. Read `sample` with `langwatch monitor get <monitorId>` and run `langwatch monitor check-query` before you name a cause.
+
+   The project needs the new online evaluations editor. Without it the command answers 403: confirm that a real result appears in Online Evaluations analytics instead.
 
 For a guardrail:
 
@@ -91439,7 +91445,7 @@ langwatch monitor results <monitorId> --days 7 --format json
 langwatch monitor results <monitorId> --failed --format json
 ```
 
-`results` has the pass rate or score, the runs, the cost, each evaluator version and `failureReasons`. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
+`results` has the pass rate or score, the runs, the cost, each evaluator version, and `failureReasons`: the most frequent errors and skips. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
 
 `contentHidden` or `costHidden` in the answer means this API key may not see the text or the cost. Tell the user, and do not report a hidden cost as zero.
 
@@ -95260,7 +95266,9 @@ For an online evaluation:
    langwatch monitor results <monitorId> --latest --format json
    ```
 
-   No result yet means it is still waiting, or the query matches nothing: say which.
+   An empty list does not say why. The trace may still be waiting, sampling may have left it out, or the query may not match it. Read `sample` with `langwatch monitor get <monitorId>` and run `langwatch monitor check-query` before you name a cause.
+
+   The project needs the new online evaluations editor. Without it the command answers 403: confirm that a real result appears in Online Evaluations analytics instead.
 
 For a guardrail:
 
@@ -95277,7 +95285,7 @@ langwatch monitor results <monitorId> --days 7 --format json
 langwatch monitor results <monitorId> --failed --format json
 ```
 
-`results` has the pass rate or score, the runs, the cost, each evaluator version and `failureReasons`. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
+`results` has the pass rate or score, the runs, the cost, each evaluator version, and `failureReasons`: the most frequent errors and skips. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
 
 `contentHidden` or `costHidden` in the answer means this API key may not see the text or the cost. Tell the user, and do not report a hidden cost as zero.
 

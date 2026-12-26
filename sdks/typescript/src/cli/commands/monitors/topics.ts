@@ -2,16 +2,35 @@ import chalk from "chalk";
 
 import type { MonitorTopics } from "@/client-sdk/services/monitors";
 
-import { formatTable } from "../../utils/formatting";
+import { formatTable, sanitizeTerminalText } from "../../utils/formatting";
 import type { CommandResult } from "../../utils/output";
 import type { MonitorRow } from "./findMonitor";
 import { readMonitor, readWholeNumber } from "./monitorRead";
+import { refusal } from "./queryFlags";
 import { nextLines } from "./resultLines";
 
 const DEFAULT_DAYS = 7;
 const MAX_DAYS = 400;
+/** The longer period to try when a shorter one has no topics. */
+const LONGER_DAYS = 30;
 
 const percent = (share: number): string => `${Math.round(share * 100)}%`;
+
+/** Refuses an outcome that judged none of the items: the server answers another one's share. */
+const refuseUnreadOutcome = ({
+  asked,
+  answer: { topics, outcome, outcomes },
+}: {
+  asked: string | undefined;
+  answer: MonitorTopics;
+}): void => {
+  if (asked === undefined || topics.length === 0 || outcome?.monitorId === asked) return;
+  const usable = outcomes.map(({ monitorId, name }) => `${monitorId} (${name})`).join(", ");
+  throw refusal(
+    `--outcome "${asked}" judged none of these items. ${usable ? `Pass one of these ids: ${usable}` : "Leave it out: no other online evaluation judged them"}`,
+    ["outcome"],
+  );
+};
 
 /** The topics a topic evaluation put its items in, largest first, with the share resolved. */
 export const monitorTopicsCommand = async (
@@ -23,14 +42,19 @@ export const monitorTopicsCommand = async (
   const { monitor, answer } = await readMonitor<MonitorRow, MonitorTopics>({
     reference,
     what: "topics",
-    read: ({ service, monitor: { id } }) =>
-      service.getTopics(id, { days, outcomeMonitorId: options.outcome }),
+    read: async ({ service, monitor: { id } }) => {
+      const read = await service.getTopics({ id, days, outcomeMonitorId: options.outcome });
+      refuseUnreadOutcome({ asked: options.outcome, answer: read });
+      return read;
+    },
   });
   const { topics, outcome, totalItems } = answer;
+  const nextWithoutTopics =
+    days < LONGER_DAYS
+      ? `langwatch monitor topics ${monitor.id} --days ${LONGER_DAYS}`
+      : `langwatch monitor get ${monitor.id}`;
   const next = [
-    topics.length > 0
-      ? `langwatch monitor results ${monitor.id} --latest`
-      : `langwatch monitor topics ${monitor.id} --days 30`,
+    topics.length > 0 ? `langwatch monitor results ${monitor.id} --latest` : nextWithoutTopics,
   ];
   return {
     data: { monitor: { id: monitor.id, name: monitor.name }, days, ...answer, next },
@@ -42,16 +66,20 @@ export const monitorTopicsCommand = async (
         console.log(`  ${chalk.gray(`${totalItems} items, the last ${days} days`)}`);
         formatTable({
           data: topics.map(({ name, items, share, resolved }) => ({
-            Topic: name,
+            Topic: sanitizeTerminalText(name),
             Items: String(items),
             Share: percent(share),
-            Resolved: resolved ? `${percent(resolved.share)} of ${resolved.judged}` : "",
+            Resolved: resolved
+              ? `${percent(resolved.share)} (${resolved.passed} of ${resolved.judged})`
+              : "",
           })),
           headers: ["Topic", "Items", "Share", "Resolved"],
           colorMap: { Topic: chalk.cyan },
         });
         if (outcome) {
-          console.log(`  ${chalk.gray("Resolved reads")} ${outcome.name} (${outcome.monitorId})`);
+          console.log(
+            `  ${chalk.gray("Resolved reads")} ${sanitizeTerminalText(outcome.name)} (${outcome.monitorId})`,
+          );
         }
       }
       for (const line of nextLines(next)) console.log(line);
