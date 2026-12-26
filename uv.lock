@@ -2993,7 +2993,7 @@ wheels = [
 
 [[package]]
 name = "langwatch"
-version = "2.3.0"
+version = "2.4.0"
 source = { editable = "sdks/python" }
 dependencies = [
     { name = "attrs" },
