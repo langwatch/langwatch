@@ -423,6 +423,35 @@ describe("ExperimentRunPlanService.buildPlan", () => {
     });
   });
 
+  describe("given a run naming one column of a workbench with comparisons", () => {
+    const comparedWorkbench = {
+      targets: [promptTarget, workflowTarget, { ...promptTarget, id: "target_c" }, columnJudge()],
+      evaluators: [judge()],
+    };
+    const cellsNaming = (targetId: string) =>
+      planOf(
+        requestWith({
+          ...comparedWorkbench,
+          scope: { type: "target-rows", targetIds: [targetId], rowIndices: [0] },
+        }),
+      ).cells.map((cell) => [cell.phase, cell.targetId]);
+
+    /** @scenario "Running one candidate keeps the comparison's other columns" */
+    it("runs the comparisons that column is in, with the other column they read", () => {
+      expect(cellsNaming("target_b")).toEqual([
+        [1, "target_a"],
+        [1, "target_b"],
+        [2, "target_a"],
+        [2, "column_judge"],
+      ]);
+    });
+
+    /** @scenario "Running a column no comparison judges leaves the verdicts alone" */
+    it("judges no comparison the column is not in", () => {
+      expect(cellsNaming("target_c")).toEqual([[1, "target_c"]]);
+    });
+  });
+
   describe("given outputs reused from an earlier run", () => {
     /** @scenario "A run scoped to some rows plans only those rows" */
     it("runs no target whose output a scoped comparison reuses, and keeps the seeds", () => {

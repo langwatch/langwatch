@@ -3,7 +3,7 @@
 // @see specs/experiments-v3/run-board-snapshot.feature
 import { describe, expect, it } from "vitest";
 
-import type { TargetConfig } from "../../../experiment-workbench.ts";
+import type { EvaluatorConfig, TargetConfig } from "../../../experiment-workbench.ts";
 import type { BoardResults } from "../build-execution-request.ts";
 import { planBoardCarryOver } from "../build-execution-request.ts";
 import type { CarriedOverCell, ExecutionScope } from "../types.ts";
@@ -329,5 +329,44 @@ describe("given a board holding a verdict of an evaluator that was removed", () 
         carried.flatMap((cell) => cell.evaluatorResults.map((verdict) => verdict.evaluatorId)),
       ).toEqual(["exact", "exact"]);
     });
+  });
+});
+
+describe("given a comparison that judged two columns", () => {
+  const comparison = { variants: ["target-A", "target-B"] };
+  const verdict = { status: "processed", label: "target-A" };
+  const chip = { id: "judge", comparison } as EvaluatorConfig;
+  const column = { id: "judge-column", type: "evaluator", comparison } as TargetConfig;
+  const third = { ...TARGETS[0]!, id: "target-C" };
+  const carriedVerdicts = (targetId: string) =>
+    planBoardCarryOver({
+      targets: [...TARGETS, third, column],
+      evaluators: [chip],
+      scope: { type: "target", targetId },
+      datasetRows: ROWS,
+      results: {
+        targetOutputs: { "target-A": ["A one", "A two"], "target-B": ["B one", "B two"] },
+        evaluatorResults: {
+          "target-A": { judge: [verdict, verdict] },
+          "judge-column": { "judge-column": [verdict, verdict] },
+        },
+      } as Partial<BoardResults>,
+    }).flatMap(({ targetId: carriedFor, evaluatorResults }) =>
+      evaluatorResults.map(({ evaluatorId }) => `${carriedFor}:${evaluatorId}`),
+    );
+
+  /** @scenario "A verdict the run judges again is not carried from the board" */
+  it.each(["target-A", "target-B"])("leaves its verdicts to a run of %s", (targetId) => {
+    expect(carriedVerdicts(targetId)).toEqual([]);
+  });
+
+  /** @scenario "Running a column no comparison judges leaves the verdicts alone" */
+  it("carries both verdicts through a run of a column it does not judge", () => {
+    expect(carriedVerdicts("target-C").toSorted()).toEqual([
+      "judge-column:judge-column",
+      "judge-column:judge-column",
+      "target-A:judge",
+      "target-A:judge",
+    ]);
   });
 });

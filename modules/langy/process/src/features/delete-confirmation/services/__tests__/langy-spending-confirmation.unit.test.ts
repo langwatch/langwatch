@@ -103,6 +103,22 @@ describe("given Langy asks to create something that spends", () => {
     expect(langy.started).toEqual([]);
   });
 
+  /** @scenario "Langy asks before spending in a team conversation too" */
+  it("asks a team conversation's key, which no person owns, and runs it once after a Yes", async () => {
+    await langy.bindKey("team", "turn_1");
+
+    const refused = await langy.createEvaluator(ANGRY, "team");
+
+    expect(refused).toMatchObject({ status: 409, body: { code: "langy_confirmation_required" } });
+    expect(langy.started).toHaveLength(1);
+    expect(langy.created).toEqual([]);
+
+    await langy.answerNewest("Yes, create");
+
+    expect((await langy.createEvaluator(ANGRY, "team")).status).toBe(200);
+    expect(langy.created).toEqual(["Angry customers"]);
+  });
+
   /** @scenario "Other keys switch things on without a click" */
   it("runs a person's own key with no card", async () => {
     expect((await langy.createEvaluator(ANGRY, "personal")).status).toBe(200);

@@ -98,6 +98,14 @@ Feature: Langy asks before it switches on something that spends
     Then the card asks whether to disable it, and says nothing about a daily limit
 
   @unit
+  Scenario: Langy asks before spending in a team conversation too
+    Given a team conversation, whose key no person owns
+    When Langy creates an online evaluation
+    Then the request is refused with langy_confirmation_required
+    And a card is shown in that conversation
+    And once a person clicks Yes, the same create runs
+
+  @unit
   Scenario: Other keys switch things on without a click
     When a person's own API key creates an online evaluation, turns templates on and enables one
     Then all three requests run

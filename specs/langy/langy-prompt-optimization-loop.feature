@@ -44,17 +44,21 @@ Feature: Langy runs the prompt improvement loop on the workbench
     And a change with no named pattern does not happen
 
   @e2e
-  Scenario: Langy diagnoses each consistently failing row from its trace before the first edit
+  Scenario: Langy diagnoses every failing row from its trace before the first edit
     When Langy has read the failing rows
-    Then Langy posts one line per consistently failing row naming where the answer went wrong, the owning layer and the trace id
+    Then Langy posts one line for every failing row outside the holdout, naming where the answer went wrong, the owning layer and the trace id
+    And a row that failed on only some runs says so in its line
+    And holdout rows set aside unread get no line and are checked, not fixed
     And this diagnosis reaches the user before any prompt edit
-    And the hypothesis cites those lines
+    And the hypothesis names the rows it explains
 
   @e2e
   Scenario: Langy runs a subset before the full dataset
-    When Langy tests a new prompt draft
-    Then the first run covers the failing rows or a small subset
+    Given a dataset of more than 25 rows
+    When Langy scores the baseline or tests a new prompt draft
+    Then the first run covers the failing rows or about 10 rows
     And the full dataset runs only after the subset improves
+    And a dataset of 25 rows or fewer may run whole from the start
 
   @e2e
   Scenario: Langy runs the loop without asking permission to continue
@@ -97,7 +101,7 @@ Feature: Langy runs the prompt improvement loop on the workbench
   Scenario: Langy stops when attempts stop beating the best candidate
     When several attempts in a row fail to beat the best candidate and no new hypothesis is worth a run
     Then Langy stops and reports what it tried
-    And it offers the reader the choice of publishing the best draft or carrying on
+    And it asks one question, whether to publish the best draft or keep it as a draft
 
   @e2e
   Scenario: Langy stops once it spends the attempts budget it set
@@ -109,6 +113,7 @@ Feature: Langy runs the prompt improvement loop on the workbench
   @e2e
   Scenario: A wrong golden answer is reported as a dataset problem, not prompt-fitted around
     Given a dataset row whose expected answer is wrong
+    And a finished run in which that row failed
     When Langy reads that row's failure
     Then Langy reports the golden answer as the problem
     And does not rewrite the prompt to reproduce the wrong answer

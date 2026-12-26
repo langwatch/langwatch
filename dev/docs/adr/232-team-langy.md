@@ -121,6 +121,11 @@ Each decision carries one label, or none:
      answers a team turn as a conversation that does not exist. This holds for a team turn, a
      project schedule's run and the scope's saved session
      ([ADR-233](./233-one-saved-langy-session-per-scope.md)) alike.
+   - **Each team conversation holds its own key.** The key is bound to the conversation it was made
+     for, so a delete it asks for shows its confirmation card in that conversation. The key is told
+     apart by its own row (a reserved name on a system-managed key no person owns), so one whose
+     conversation is no longer known is refused, never let through. A workflow run's key is a
+     different kind with no panel to ask in, and is not asked.
 9. **Every message in a team conversation names its author.** Two or more members can post in
    the same conversation; messages queue while Langy is busy. Typing @ suggests team members only,
    and the person mentioned is notified.
@@ -408,7 +413,7 @@ team chats; this record would then be amended.
   - once team Langy replaces `isShared`, the Langy views return no conversation at all, team or
     private. No LWQL path can then bypass membership, and nothing is less private than today;
   - querying one's own team conversations through LWQL waits on a reader-aware view (question 4).
-- The team key is a run key no person owns (`mintRunKey` with no user, `modules/api-key`). Its
+- The team key is a held key no person owns (`createHeld` with no user, `modules/api-key`). Its
   exact permission set also defines membership, so it is decided once for both.
 - A worker keeps the LangWatch key it started with, so the key's role (`person`, `read_only` or
   `team`, never the key) is part of the worker manager's reuse signature: a team or read-only

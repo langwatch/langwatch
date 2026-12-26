@@ -184,6 +184,20 @@ describe("replicating an experiment", () => {
     });
   });
 
+  describe("given a workbench saved without an id", () => {
+    /** @scenario "A workbench saved without an id gets an experiment id" */
+    it("names the new row as an experiment", async () => {
+      const t = await boot();
+      try {
+        const saved = await t.seed({ state: bareState() });
+
+        expect(saved.experimentId).toMatch(/^experiment_/);
+      } finally {
+        await t.runtime.stop();
+      }
+    });
+  });
+
   describe("given a replicated experiment", () => {
     /** @scenario "Saving a replicated experiment leaves the original untouched" */
     it("changes the copy and not the original", async () => {

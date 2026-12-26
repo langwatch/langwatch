@@ -7,6 +7,7 @@
 import {
   AGENT_SANDBOX_API_KEY_NAME,
   LANGY_SESSION_API_KEY_NAME,
+  LANGY_TEAM_API_KEY_NAME,
   WORKFLOW_RUN_API_KEY_NAME,
 } from "@langwatch/api-key-contract";
 import { EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
@@ -89,7 +90,7 @@ describe("given the API-key module's eventing declaration", () => {
         {} as never,
       );
 
-      expect(revokeExpiredByName).toHaveBeenCalledTimes(3);
+      expect(revokeExpiredByName).toHaveBeenCalledTimes(4);
       expect(revokeExpiredByName.mock.calls[0]![0]).toMatchObject({
         name: AGENT_SANDBOX_API_KEY_NAME,
       });
@@ -98,6 +99,10 @@ describe("given the API-key module's eventing declaration", () => {
       });
       expect(revokeExpiredByName.mock.calls[2]![0]).toMatchObject({
         name: LANGY_SESSION_API_KEY_NAME,
+      });
+      expect(revokeExpiredByName.mock.calls[3]![0]).toMatchObject({
+        name: LANGY_TEAM_API_KEY_NAME,
+        systemManagedOnly: true,
       });
     });
 

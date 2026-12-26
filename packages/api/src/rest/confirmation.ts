@@ -1,7 +1,7 @@
 /**
- * A route that removes something, or starts something that spends, runs for a Langy key only after
- * a Yes on its card. The route declares the mark; the module that shows cards binds the gate.
- * Specs: specs/langy/langy-delete-confirmation.feature, langy-spending-confirmation.feature
+ * A route that removes something, or starts something that spends, runs for a key Langy works with
+ * only after a Yes on its card. The route declares the mark; the module that shows cards binds the
+ * gate. Other credentials pass. Specs: specs/langy/langy-{delete,spending}-confirmation.feature
  */
 import type { AuthzDeclaredScopeId } from "@langwatch/authorization";
 
@@ -189,8 +189,8 @@ export function assertCardWords({
 type ConfirmationQuestion = Pick<RestConfirmationRequest, "resource" | "action" | "targets">;
 
 /**
- * The gate's question for one request, or nothing to ask: only a Langy session key on a marked
- * route is asked, and a mark that does not hold for the request asks nothing.
+ * The gate's question for one request, or nothing to ask: only a key Langy works with, a person's
+ * or a team conversation's, is asked, and a mark that does not hold for the request asks nothing.
  * @throws {ConfirmationRequiredError} when the request cannot be confirmed at all
  */
 export async function confirmMarkedRequest<Api>({
@@ -224,7 +224,7 @@ export async function confirmMarkedRequest<Api>({
     throw new Error(`The ${credential} door recorded no key for a route that asks for a click`);
   }
   const key = keyCredentialOf(recorded);
-  if (key.kind !== "langy_session_key") return;
+  if (key.kind !== "langy_session_key" && !key.isLangyTeamKey) return;
 
   const fields = (input ?? {}) as Readonly<Record<string, unknown>>;
   const projectId = scope?.tier === "project" ? scope.id : keyProjectOf(recorded);
