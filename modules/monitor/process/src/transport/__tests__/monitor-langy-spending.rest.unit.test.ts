@@ -3,12 +3,12 @@
  * What `/api/monitors` asks a Langy key before it switches an online evaluation on.
  * @see specs/langy/langy-spending-confirmation.feature
  */
-import type { AnalyticsApi } from "@langwatch/analytics-contract";
+import type { AnalyticsApi, LangWatchQLCondition } from "@langwatch/analytics-contract";
 import { ConfirmationRequiredError } from "@langwatch/api";
 import type { RestConfirmationGate } from "@langwatch/api/rest";
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
-import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { monitorPeriodConditionsOf, type MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -72,11 +72,27 @@ const clickYes = () => {
 };
 const shown = (): Card[] => cards.map(({ id: _id, ...card }) => card);
 
+/** The bounds a batch statement sets on its window, as analytics describes them. */
+const windowBounds: LangWatchQLCondition[] = [
+  ["greaterOrEquals", "dashboard_context_period_start"] as const,
+  ["less", "dashboard_context_period_end"] as const,
+].map(([name, parameter]) => ({
+  text: `${name}(OccurredAt, {${parameter}:DateTime64(3)})`,
+  expression: {
+    kind: "call",
+    name,
+    arguments: [
+      { kind: "column", name: "OccurredAt" },
+      { kind: "parameter", name: parameter, type: "DateTime64(3)" },
+    ],
+  },
+}));
+
 const analytics = createApiFixture<AnalyticsApi>({
   describeLangWatchQLStatement: async ({ sql }) => ({
     valid: true,
     view: /\bFROM\s+conversations\b/.test(sql) ? "conversations" : "traces",
-    conditions: [],
+    conditions: sql.includes("dashboard_context_period_start") ? windowBounds : [],
     selections: ["TraceId", "ConversationId", ...sql.matchAll(/\bAS\s+(\w+)/g)].map((found) => {
       const alias = typeof found === "string" ? null : found[1]!;
       return { text: alias ? `... AS ${alias}` : String(found), alias, appFunction: null };
@@ -540,8 +556,9 @@ describe("given a Langy key that changes one that is on", () => {
   /** @scenario "A schedule that runs more often waits for a click" */
   it("asks before a batch runs hourly, with no price", async () => {
     const schedule = { cron: "0 0 * * *", timezone: "UTC" };
+    const query = [running.query, ...monitorPeriodConditionsOf("trace")].join(" AND ");
     const api = mountRunning({
-      seed: [{ ...running, level: "batch", schedule }],
+      seed: [{ ...running, level: "batch", query, schedule }],
       estimates: async () => [{ costPerDayUsd: 2, isAtLeast: false }],
     });
 

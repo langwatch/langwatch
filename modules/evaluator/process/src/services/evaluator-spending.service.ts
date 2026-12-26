@@ -20,6 +20,9 @@ type EvaluatorSpendingServiceOptions = Readonly<{
   monitors: Pick<MonitorApi, "findRunningByEvaluator">;
 }>;
 
+/** An evaluator as a save would leave it, whose settings are read as sent. */
+type ComparedEvaluator = Omit<Evaluator, "config"> & Readonly<{ config: unknown }>;
+
 /**
  * What the online evaluations that are on would run once an evaluator changes, read before it
  * does: another model, or one more question. Spec: specs/langy/langy-spending-confirmation.feature
@@ -86,8 +89,8 @@ export class EvaluatorSpendingService {
     after,
     isReached,
   }: {
-    before: Evaluator;
-    after: Evaluator;
+    before: ComparedEvaluator;
+    after: ComparedEvaluator;
     isReached: (monitor: MonitorRunningEvaluator) => boolean;
   }): Promise<EvaluatorSpendingPreview> {
     const model = { from: judgeModelOf(before), to: judgeModelOf(after) };
@@ -119,8 +122,8 @@ function addedAsksOf({
   before,
   after,
 }: {
-  before: Evaluator;
-  after: Evaluator;
+  before: ComparedEvaluator;
+  after: ComparedEvaluator;
 }): EvaluatorSpendingPreview["added"] {
   const { questions: saved = [], reasons: savedReasons } = decisionAsksOf(before.engine);
   const { questions = [], reasons } = decisionAsksOf(after.engine);
@@ -132,6 +135,6 @@ function addedAsksOf({
 }
 
 /** The model the judge answers with; empty when its settings name none. */
-function judgeModelOf({ type, config }: Pick<Evaluator, "type" | "config">): string {
+function judgeModelOf({ type, config }: Pick<ComparedEvaluator, "type" | "config">): string {
   return evaluatorModelsOf({ type, config })[0] ?? "";
 }

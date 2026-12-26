@@ -1954,8 +1954,7 @@ describe("when the last price of a draft is read back", () => {
     expect(analytics.passes).toHaveLength(passes);
   });
 
-  /** @scenario "The last price is not found for any other draft" */
-  it.each<[string, Partial<OnlineEvaluationEstimateInput>]>([
+  const otherDrafts: [string, Partial<OnlineEvaluationEstimateInput>][] = [
     ["query", { query: "SELECT * FROM traces WHERE Attributes['team'] = 'sales'" }],
     ["level", { level: "conversation" }],
     ["share", { sample: 1 }],
@@ -1963,7 +1962,10 @@ describe("when the last price of a draft is read back", () => {
     ["prompt", { engine: { ...priced.engine, prompt: "Is it polite?" } }],
     ["kept condition", { preconditions: [{ field: "input", rule: "contains", value: "order" }] }],
     ["project", { projectId: "project_2" }],
-  ])("answers nothing for another %s", async (_part, other) => {
+  ];
+
+  /** @scenario "The last price is not found for any other draft" */
+  it.each(otherDrafts)("answers nothing for another %s", async (_part, other) => {
     const { service } = serviceOf({ price: () => 0.001 });
     await service.estimate(inputOf(priced), BY);
 
