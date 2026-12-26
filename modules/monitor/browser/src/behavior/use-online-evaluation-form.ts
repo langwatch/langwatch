@@ -30,6 +30,7 @@ import {
   judgeRunOf,
   codeInputsOf,
   judgeWriteOf,
+  newEvaluatorOf,
   withLevelPrompt,
   withPromptOverLevel,
   type JudgeDraft,
@@ -899,10 +900,7 @@ async function createEvaluatorOnce({
     const created = await writer.api.createEvaluator.mutateAsync({
       projectId: writer.projectId,
       name: writer.fields.name,
-      type: write.type,
-      config: write.config,
-      ...(write.failOn && !isDefaultFailOn(write) ? { failOn: write.failOn } : {}),
-      ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
+      ...newEvaluatorOf(write),
       ...(writer.template ? { template: writer.template } : {}),
     });
     refreshEvaluatorsLeft({ allowance: writer.api.utils.evaluators.getCreationAllowance });
@@ -1141,13 +1139,4 @@ async function saveEdit(input: SaveEditInput): Promise<boolean> {
   input.onAppended(undefined);
   await writer.onSaved({ monitorId: saved.monitor.id, isNew: false, version });
   return true;
-}
-
-/** A pass/fail judge failing on `false` is what every judge reads with none stored. */
-export function isDefaultFailOn(write: JudgeWrite): boolean {
-  return write.evaluatorType === "langevals/llm_boolean" && sameJson(write.failOn, ["false"]);
-}
-
-function sameJson(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 }

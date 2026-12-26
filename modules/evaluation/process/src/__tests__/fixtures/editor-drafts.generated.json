@@ -1,0 +1,750 @@
+[
+  {
+    "kind": "a pass/fail LLM judge",
+    "draft": {
+      "evaluatorType": "langevals/llm_boolean",
+      "settings": {
+        "model": "openai/gpt-6-luna",
+        "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}"
+      },
+      "engine": {
+        "kind": "llm_judge",
+        "resultType": "pass_fail",
+        "failOn": [
+          "false"
+        ]
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "evaluator",
+      "config": {
+        "evaluatorType": "langevals/llm_boolean",
+        "settings": {
+          "model": "openai/gpt-6-luna",
+          "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}"
+        }
+      }
+    }
+  },
+  {
+    "kind": "an LLM judge on messages",
+    "draft": {
+      "evaluatorType": "langevals/llm_boolean",
+      "settings": {
+        "model": "openai/gpt-6-luna",
+        "prompt": "Was {{output}} polite?",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Was {{output}} polite?"
+          }
+        ]
+      },
+      "engine": {
+        "kind": "llm_judge",
+        "resultType": "pass_fail",
+        "failOn": [
+          "false"
+        ]
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "evaluator",
+      "config": {
+        "evaluatorType": "langevals/llm_boolean",
+        "settings": {
+          "model": "openai/gpt-6-luna",
+          "prompt": "Was {{output}} polite?",
+          "messages": [
+            {
+              "role": "user",
+              "content": "Was {{output}} polite?"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "kind": "an LLM judge failing on true",
+    "draft": {
+      "evaluatorType": "langevals/llm_boolean",
+      "settings": {
+        "model": "openai/gpt-6-luna",
+        "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}"
+      },
+      "engine": {
+        "kind": "llm_judge",
+        "resultType": "pass_fail",
+        "failOn": [
+          "true"
+        ]
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "evaluator",
+      "config": {
+        "evaluatorType": "langevals/llm_boolean",
+        "settings": {
+          "model": "openai/gpt-6-luna",
+          "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}"
+        }
+      },
+      "failOn": [
+        "true"
+      ]
+    }
+  },
+  {
+    "kind": "a score LLM judge",
+    "draft": {
+      "evaluatorType": "langevals/llm_score",
+      "settings": {
+        "model": "openai/gpt-6-luna",
+        "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+        "min": 1,
+        "max": 5
+      },
+      "engine": {
+        "kind": "llm_judge",
+        "resultType": "score"
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "evaluator",
+      "config": {
+        "evaluatorType": "langevals/llm_score",
+        "settings": {
+          "model": "openai/gpt-6-luna",
+          "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+          "min": 1,
+          "max": 5
+        }
+      }
+    }
+  },
+  {
+    "kind": "a category LLM judge",
+    "draft": {
+      "evaluatorType": "langevals/llm_category",
+      "settings": {
+        "model": "openai/gpt-6-luna",
+        "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+        "categories": [
+          {
+            "name": "refund",
+            "description": "Asks for money back"
+          },
+          {
+            "name": "other",
+            "description": ""
+          }
+        ]
+      },
+      "engine": {
+        "kind": "llm_judge",
+        "resultType": "category",
+        "failOn": []
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "evaluator",
+      "config": {
+        "evaluatorType": "langevals/llm_category",
+        "settings": {
+          "model": "openai/gpt-6-luna",
+          "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+          "categories": [
+            {
+              "name": "refund",
+              "description": "Asks for money back"
+            },
+            {
+              "name": "other",
+              "description": ""
+            }
+          ]
+        }
+      },
+      "failOn": []
+    }
+  },
+  {
+    "kind": "a pass/fail decision model",
+    "draft": {
+      "evaluatorType": "langevals/llm_boolean",
+      "settings": {
+        "model": "langwatch/instant-evals",
+        "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}"
+      },
+      "engine": {
+        "kind": "decision",
+        "resultType": "pass_fail",
+        "failOn": [
+          "false"
+        ]
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "evaluator",
+      "config": {
+        "evaluatorType": "langevals/llm_boolean",
+        "settings": {
+          "model": "langwatch/instant-evals",
+          "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}"
+        }
+      }
+    }
+  },
+  {
+    "kind": "a decision model with reasons",
+    "draft": {
+      "evaluatorType": "langevals/llm_boolean",
+      "settings": {
+        "model": "langwatch/instant-evals",
+        "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}"
+      },
+      "engine": {
+        "kind": "decision",
+        "resultType": "pass_fail",
+        "failOn": [
+          "false"
+        ],
+        "reasons": {
+          "options": [
+            {
+              "name": "rude",
+              "description": ""
+            }
+          ],
+          "askWhen": "fail"
+        }
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "evaluator",
+      "config": {
+        "evaluatorType": "langevals/llm_boolean",
+        "settings": {
+          "model": "langwatch/instant-evals",
+          "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}"
+        }
+      },
+      "decisionAsks": {
+        "reasons": {
+          "options": [
+            {
+              "name": "rude",
+              "description": ""
+            }
+          ],
+          "askWhen": "fail"
+        }
+      }
+    }
+  },
+  {
+    "kind": "a score decision model",
+    "draft": {
+      "evaluatorType": "langevals/llm_score",
+      "settings": {
+        "model": "langwatch/instant-evals",
+        "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+        "min": 1,
+        "max": 5
+      },
+      "engine": {
+        "kind": "decision",
+        "resultType": "score"
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "evaluator",
+      "config": {
+        "evaluatorType": "langevals/llm_score",
+        "settings": {
+          "model": "langwatch/instant-evals",
+          "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+          "min": 1,
+          "max": 5
+        }
+      }
+    }
+  },
+  {
+    "kind": "a category decision model",
+    "draft": {
+      "evaluatorType": "langevals/llm_category",
+      "settings": {
+        "model": "langwatch/instant-evals",
+        "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+        "categories": [
+          {
+            "name": "refund",
+            "description": "Asks for money back"
+          },
+          {
+            "name": "other",
+            "description": ""
+          }
+        ]
+      },
+      "engine": {
+        "kind": "decision",
+        "resultType": "category",
+        "failOn": [
+          "refund"
+        ]
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "evaluator",
+      "config": {
+        "evaluatorType": "langevals/llm_category",
+        "settings": {
+          "model": "langwatch/instant-evals",
+          "prompt": "Pass if the output answers what the input asks. Fail if it does not.\n\nInput:\n{{input}}\n\nOutput:\n{{output}}",
+          "categories": [
+            {
+              "name": "refund",
+              "description": "Asks for money back"
+            },
+            {
+              "name": "other",
+              "description": ""
+            }
+          ]
+        }
+      },
+      "failOn": [
+        "refund"
+      ]
+    }
+  },
+  {
+    "kind": "a code judge",
+    "draft": {
+      "evaluatorType": "code/",
+      "settings": {},
+      "engine": {
+        "kind": "code",
+        "source": "inline"
+      },
+      "code": {
+        "code": "class Code:\n    def __call__(self, input: str = None, output: str = None):\n        # Return any subset of: passed, score, label, details.\n        passed = len((output or \"\").strip()) > 0\n        return {\"passed\": passed, \"details\": \"The output is empty\" if not passed else \"\"}\n",
+        "inputs": [
+          {
+            "identifier": "input",
+            "type": "str"
+          },
+          {
+            "identifier": "output",
+            "type": "str"
+          }
+        ],
+        "outputs": [
+          {
+            "identifier": "details",
+            "type": "str"
+          },
+          {
+            "identifier": "passed",
+            "type": "bool"
+          },
+          {
+            "identifier": "score",
+            "type": "float"
+          },
+          {
+            "identifier": "label",
+            "type": "str"
+          }
+        ]
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "code",
+      "config": {
+        "code": "class Code:\n    def __call__(self, input: str = None, output: str = None):\n        # Return any subset of: passed, score, label, details.\n        passed = len((output or \"\").strip()) > 0\n        return {\"passed\": passed, \"details\": \"The output is empty\" if not passed else \"\"}\n",
+        "inputs": [
+          {
+            "identifier": "input",
+            "type": "str"
+          },
+          {
+            "identifier": "output",
+            "type": "str"
+          }
+        ],
+        "outputs": [
+          {
+            "identifier": "details",
+            "type": "str"
+          },
+          {
+            "identifier": "passed",
+            "type": "bool"
+          },
+          {
+            "identifier": "score",
+            "type": "float"
+          },
+          {
+            "identifier": "label",
+            "type": "str"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "kind": "a deterministic judge",
+    "draft": {
+      "evaluatorType": "langwatch/query",
+      "settings": {
+        "resultType": "matched",
+        "column": "matched",
+        "failOnMatch": true
+      },
+      "engine": {
+        "kind": "query",
+        "resultType": "matched",
+        "column": "matched",
+        "failOnMatch": true
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "evaluator",
+      "config": {
+        "evaluatorType": "langwatch/query",
+        "settings": {
+          "resultType": "matched",
+          "column": "matched",
+          "failOnMatch": true
+        }
+      }
+    }
+  },
+  {
+    "kind": "PII detection",
+    "draft": {
+      "evaluatorType": "presidio/pii_detection",
+      "settings": {
+        "entities": {
+          "person": true,
+          "location": true,
+          "email_address": true,
+          "phone_number": true,
+          "credit_card": true,
+          "iban_code": true,
+          "ip_address": true,
+          "crypto": true,
+          "medical_license": true,
+          "us_ssn": false,
+          "us_passport": false,
+          "us_driver_license": false,
+          "us_itin": false,
+          "us_bank_number": false,
+          "uk_nhs": false,
+          "sg_nric_fin": false,
+          "au_abn": false,
+          "au_acn": false,
+          "au_tfn": false,
+          "au_medicare": false,
+          "in_pan": false,
+          "in_aadhaar": true,
+          "in_vehicle_registration": false,
+          "in_voter": false,
+          "in_passport": false,
+          "br_cpf": true,
+          "ar_cuit": true,
+          "br_pis": true,
+          "ca_sin": true,
+          "cl_rut": true,
+          "mx_curp": true,
+          "mx_rfc": true,
+          "es_nif": true,
+          "es_nie": true,
+          "pt_cc": true,
+          "fr_nir": true,
+          "fr_nif": true,
+          "nl_bsn": true,
+          "be_nrn": true,
+          "pl_pesel": true,
+          "pl_nip": true,
+          "se_personnummer": true,
+          "no_fnr": true,
+          "fi_personal_identity_code": true,
+          "is_kennitala": true,
+          "ee_lt_personal_code": true,
+          "lv_personal_code": true,
+          "cz_sk_birth_number": true,
+          "ro_cnp": true,
+          "si_emso": true,
+          "rs_jmbg": true,
+          "it_fiscal_code": true,
+          "ie_pps": true,
+          "uk_nino": true,
+          "ch_ahv": true,
+          "cn_ric": true,
+          "hk_hkid": true,
+          "tw_national_id": true,
+          "jp_my_number": true,
+          "kr_rrn": true,
+          "my_nric": true,
+          "th_tnin": true,
+          "pk_cnic": true,
+          "lk_nic": true,
+          "tr_tckn": true,
+          "ae_emirates_id": true,
+          "za_id": true,
+          "ru_snils": true
+        },
+        "min_threshold": 0.5
+      },
+      "engine": {
+        "kind": "specialised",
+        "evaluatorType": "presidio/pii_detection"
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "evaluator",
+      "config": {
+        "evaluatorType": "presidio/pii_detection",
+        "settings": {
+          "entities": {
+            "person": true,
+            "location": true,
+            "email_address": true,
+            "phone_number": true,
+            "credit_card": true,
+            "iban_code": true,
+            "ip_address": true,
+            "crypto": true,
+            "medical_license": true,
+            "us_ssn": false,
+            "us_passport": false,
+            "us_driver_license": false,
+            "us_itin": false,
+            "us_bank_number": false,
+            "uk_nhs": false,
+            "sg_nric_fin": false,
+            "au_abn": false,
+            "au_acn": false,
+            "au_tfn": false,
+            "au_medicare": false,
+            "in_pan": false,
+            "in_aadhaar": true,
+            "in_vehicle_registration": false,
+            "in_voter": false,
+            "in_passport": false,
+            "br_cpf": true,
+            "ar_cuit": true,
+            "br_pis": true,
+            "ca_sin": true,
+            "cl_rut": true,
+            "mx_curp": true,
+            "mx_rfc": true,
+            "es_nif": true,
+            "es_nie": true,
+            "pt_cc": true,
+            "fr_nir": true,
+            "fr_nif": true,
+            "nl_bsn": true,
+            "be_nrn": true,
+            "pl_pesel": true,
+            "pl_nip": true,
+            "se_personnummer": true,
+            "no_fnr": true,
+            "fi_personal_identity_code": true,
+            "is_kennitala": true,
+            "ee_lt_personal_code": true,
+            "lv_personal_code": true,
+            "cz_sk_birth_number": true,
+            "ro_cnp": true,
+            "si_emso": true,
+            "rs_jmbg": true,
+            "it_fiscal_code": true,
+            "ie_pps": true,
+            "uk_nino": true,
+            "ch_ahv": true,
+            "cn_ric": true,
+            "hk_hkid": true,
+            "tw_national_id": true,
+            "jp_my_number": true,
+            "kr_rrn": true,
+            "my_nric": true,
+            "th_tnin": true,
+            "pk_cnic": true,
+            "lk_nic": true,
+            "tr_tckn": true,
+            "ae_emirates_id": true,
+            "za_id": true,
+            "ru_snils": true
+          },
+          "min_threshold": 0.5
+        }
+      }
+    }
+  },
+  {
+    "kind": "topic clustering",
+    "draft": {
+      "evaluatorType": "langwatch/topic_clustering",
+      "settings": {},
+      "engine": {
+        "kind": "specialised",
+        "evaluatorType": "langwatch/topic_clustering"
+      },
+      "level": "batch",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "evaluator",
+      "config": {
+        "evaluatorType": "langwatch/topic_clustering",
+        "settings": {}
+      }
+    }
+  },
+  {
+    "kind": "a built-in evaluator",
+    "draft": {
+      "evaluatorType": "langevals/exact_match",
+      "settings": {},
+      "engine": {
+        "kind": "specialised",
+        "evaluatorType": "langevals/exact_match"
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "evaluator",
+      "config": {
+        "evaluatorType": "langevals/exact_match",
+        "settings": {}
+      }
+    }
+  },
+  {
+    "kind": "a saved code evaluator",
+    "draft": {
+      "evaluatorType": "code/evaluator-saved",
+      "settings": {},
+      "engine": {
+        "kind": "code",
+        "source": "inline"
+      },
+      "code": {
+        "code": "class Code:\n    def __call__(self, input: str = None, output: str = None):\n        # Return any subset of: passed, score, label, details.\n        passed = len((output or \"\").strip()) > 0\n        return {\"passed\": passed, \"details\": \"The output is empty\" if not passed else \"\"}\n",
+        "inputs": [
+          {
+            "identifier": "input",
+            "type": "str"
+          },
+          {
+            "identifier": "output",
+            "type": "str"
+          }
+        ],
+        "outputs": [
+          {
+            "identifier": "details",
+            "type": "str"
+          },
+          {
+            "identifier": "passed",
+            "type": "bool"
+          },
+          {
+            "identifier": "score",
+            "type": "float"
+          },
+          {
+            "identifier": "label",
+            "type": "str"
+          }
+        ]
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "code",
+      "config": {
+        "code": "class Code:\n    def __call__(self, input: str = None, output: str = None):\n        # Return any subset of: passed, score, label, details.\n        passed = len((output or \"\").strip()) > 0\n        return {\"passed\": passed, \"details\": \"The output is empty\" if not passed else \"\"}\n",
+        "inputs": [
+          {
+            "identifier": "input",
+            "type": "str"
+          },
+          {
+            "identifier": "output",
+            "type": "str"
+          }
+        ],
+        "outputs": [
+          {
+            "identifier": "details",
+            "type": "str"
+          },
+          {
+            "identifier": "passed",
+            "type": "bool"
+          },
+          {
+            "identifier": "score",
+            "type": "float"
+          },
+          {
+            "identifier": "label",
+            "type": "str"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "kind": "a saved workflow evaluator",
+    "draft": {
+      "evaluatorType": "custom/workflow-1",
+      "settings": {},
+      "engine": {
+        "kind": "code",
+        "source": "workflow"
+      },
+      "level": "trace",
+      "query": "SELECT TraceId, ComputedInput AS input, ComputedOutput AS output FROM traces"
+    },
+    "evaluator": {
+      "type": "workflow",
+      "config": {},
+      "workflowId": "workflow-1"
+    }
+  }
+]

@@ -7,6 +7,8 @@ import type {
   OnlineEvaluationBacktestRun,
   OnlineEvaluationBacktestRunStartInput,
 } from "@langwatch/evaluation-contract";
+import { judgeAsSaved } from "@langwatch/evaluator-contract";
+import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import { format, Temporal, toDate } from "@langwatch/time";
 
 import {
@@ -88,19 +90,17 @@ function inKeyOrder(_key: string, value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1)));
 }
 
-/** What makes two drafts judge alike. */
+/** What makes two drafts judge alike: the level, the query, and the judge a save would write. */
 function judgeKeyOf({
   level,
   query,
-  evaluatorType,
-  settings = {},
-  engine = null,
+  ...judge
 }: Pick<
   OnlineEvaluationBacktestRunStartInput["draft"],
-  "level" | "query" | "evaluatorType" | "settings" | "engine"
+  "level" | "query" | "evaluatorType" | "settings" | "engine" | "code"
 >): string {
-  const failOn = engine && "failOn" in engine ? (engine.failOn ?? []) : [];
-  return JSON.stringify([level, query.trim(), evaluatorType, settings, failOn], inKeyOrder);
+  const asSaved = judgeAsSaved({ ...judge, isDecisionModel: isDecisionModelId });
+  return JSON.stringify([level, query.trim(), asSaved], inKeyOrder);
 }
 
 /** "Backtest started 24 Dec, 14:02", and whether another draft than the one shown was judged. */

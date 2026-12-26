@@ -74,6 +74,12 @@ Feature: A long backtest runs in the background from the editor
     Then the run found is headed as a backtest of another draft, with when it started
     And a run on the draft in the editor is headed with only when it started
 
+  @unit
+  Scenario: A background backtest of a judge saved since is not another draft's
+    Given a member ran a background backtest on a new evaluation with any kind of judge
+    When they save the evaluation and open it again
+    Then the run is headed with only when it started
+
   @integration
   Scenario: A background backtest stays on screen when it ends
     Given a background backtest that ends while the pane is open

@@ -13,6 +13,8 @@ import {
   type EvaluatorEngine,
   type EvaluatorJudgeResultType,
   type EvaluatorTemplateJudge,
+  isDefaultFailOn,
+  isJudgeEngine,
   judgeAnswersOf,
   judgeFailOnCheckOf,
   PII_DETECTION_EVALUATOR,
@@ -1192,6 +1194,23 @@ function topicsWriteOf(baseConfig: Record<string, unknown>): JudgeWrite {
     evaluatorType,
     settings,
     engine: { kind: "specialised", evaluatorType },
+  };
+}
+
+/** What creating an evaluator from a draft sends; the default failing answers go unnamed. */
+export function newEvaluatorOf({ type, config, failOn, decisionAsks, engine }: JudgeWrite): Pick<
+  JudgeWrite,
+  "type" | "config"
+> & {
+  failOn?: string[];
+  decisionAsks?: NonNullable<JudgeWrite["decisionAsks"]>;
+} {
+  const isDefault = isJudgeEngine(engine) && isDefaultFailOn(engine);
+  return {
+    type,
+    config,
+    ...(failOn && !isDefault ? { failOn } : {}),
+    ...(decisionAsks ? { decisionAsks } : {}),
   };
 }
 

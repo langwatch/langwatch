@@ -2,6 +2,13 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { onlineEvaluationBacktestInputSchema } from "@langwatch/evaluation-contract";
+import {
+  codeEvaluatorConfigSchema,
+  evaluatorTypeAliasOfVersion,
+  judgeAsSaved,
+  type NamedJudge,
+} from "@langwatch/evaluator-contract";
+import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { z } from "zod";
 
@@ -27,31 +34,28 @@ export const evaluationBacktestDefinitionSchema = z.object({
 });
 export type EvaluationBacktestDefinition = z.infer<typeof evaluationBacktestDefinitionSchema>;
 
-/** The answers an engine fails on; none listed reads as absent, as a save stores it. */
-function failOnOf(engine: EvaluationBacktestDefinition["draft"]["engine"]): readonly string[] {
-  return engine !== null && "failOn" in engine ? (engine.failOn ?? []) : [];
-}
-
 /** The two names of the conversation level read as one. */
 const levelOf = (level: string): string => (level === "thread" ? "conversation" : level);
 
-function judgesAlike({
-  draft,
-  monitor: { checkType, evaluator, parameters },
-}: {
-  draft: EvaluationBacktestDefinition["draft"];
-  monitor: MonitorWithEvaluator;
-}): boolean {
-  // A workflow is saved under one check type and tested as `custom/<workflowId>`.
-  const isWorkflow = checkType === "workflow" && draft.evaluatorType.startsWith("custom/");
-  if (!isWorkflow && draft.evaluatorType !== checkType) return false;
-  const saved = evaluator ? z.object({ settings: z.unknown() }).safeParse(evaluator.config) : null;
-  const settings = saved ? saved.data?.settings : parameters;
-  if (!isDeepStrictEqual(draft.settings, settings ?? {})) return false;
-  // Without a stored engine the saved evaluation's failing answers are not known.
-  return (
-    !evaluator?.engine || isDeepStrictEqual(failOnOf(draft.engine), failOnOf(evaluator.engine))
-  );
+/** The judge of a saved evaluation, named as a draft names it. */
+function judgeOf({ checkType, evaluator, parameters }: MonitorWithEvaluator): NamedJudge {
+  if (!evaluator) return { evaluatorType: checkType, settings: parameters };
+  const { type, config, engine, workflowId } = evaluator;
+  const alias = evaluatorTypeAliasOfVersion({
+    type,
+    config,
+    engine,
+    evaluatorId: evaluator.id,
+    workflowId,
+  });
+  const { settings, code, inputs, outputs } = z.looseObject({}).catch({}).parse(config);
+  const program = codeEvaluatorConfigSchema.safeParse({ code, inputs, outputs });
+  return {
+    evaluatorType: alias.kind === "alias" ? alias.evaluatorType : checkType,
+    settings,
+    engine,
+    ...(program.success ? { code: program.data } : {}),
+  };
 }
 
 /** Whether an evaluation was saved from this draft: the same query, level and judge. */
@@ -62,11 +66,13 @@ export function isDraftSavedAs({
   draft: EvaluationBacktestDefinition["draft"];
   monitor: MonitorWithEvaluator;
 }): boolean {
+  const asSaved = (judge: NamedJudge) =>
+    judgeAsSaved({ ...judge, isDecisionModel: isDecisionModelId });
   return (
     // A save trims the statement the draft was sent with.
     draft.query.trim() === monitor.query?.trim() &&
     levelOf(draft.level) === levelOf(monitor.level) &&
-    judgesAlike({ draft, monitor })
+    isDeepStrictEqual(asSaved(draft), asSaved(judgeOf(monitor)))
   );
 }
 

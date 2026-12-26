@@ -696,6 +696,7 @@ const backtestRunSchemaDefinition = z.object({
       evaluatorType: draftShape.evaluatorType,
       settings: draftShape.settings,
       engine: draftShape.engine,
+      code: draftShape.code,
     })
     .nullable(),
   source: z.enum(["dataset", "traces"]),

@@ -198,8 +198,8 @@ const isoOf = (epochMs: number): string =>
 
 function draftViewOf(definition: StoredBacktestRun["state"]["definition"]) {
   if (definition === null) return null;
-  const { level, query, evaluatorType, settings, engine } = definition.draft;
-  return { level, query, evaluatorType, settings, engine };
+  const { level, query, evaluatorType, settings, engine, code } = definition.draft;
+  return { level, query, evaluatorType, settings, engine, ...(code ? { code } : {}) };
 }
 
 function viewOf({

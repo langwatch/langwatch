@@ -175,6 +175,14 @@ Feature: A long backtest of an unsaved online evaluation runs in the background
     And no other member finds it, and a run started after the save is left out
 
   @unit
+  Scenario: A run on any kind of judge is found after its evaluation is saved
+    Given a member started a background backtest on a new evaluation with each kind of judge
+    And its failing answers and other settings are the ones the editor starts with
+    When they save the evaluation and open it again within a day
+    Then the run is found
+    And an evaluation saved with another kind of judge does not find it
+
+  @unit
   Scenario: A saved evaluation does not show the run of another draft on the same query
     Given a member started a background backtest on a new evaluation and left it unsaved
     When they save another new evaluation with the same query and another prompt, judge or level
