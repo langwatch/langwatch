@@ -1337,12 +1337,17 @@ describe("given a draft that kept conditions from its earlier setup", () => {
     expect(estimate.matched).toEqual({ perDay: 100, isAtLeast: false });
   });
 
-  /** @scenario "An estimate scaled by the kept conditions is no floor" */
-  it("says no at least once a share is scaled, and says it when none was met", async () => {
+  /** @scenario "An estimate scaled by the kept conditions is a minimum only when the count was" */
+  it("keeps at least from a count that stopped at its limit, and says it when none was met", async () => {
     const capped = { matched: 1_000_001, sampleRows };
     const { service } = serviceOf({ analytics: analyticsOf(capped), inputs });
     const estimate = validOf(await service.estimate(inputOf({ preconditions }), BY));
-    expect(estimate.matched).toEqual({ perDay: 1_000_000 / 7 / 2, isAtLeast: false });
+    expect(estimate.matched).toEqual({ perDay: 1_000_000 / 7 / 2, isAtLeast: true });
+    expect(estimate.calls.isAtLeast).toBe(true);
+
+    const exact = serviceOf({ analytics: analyticsOf({ matched: 1_000_000, sampleRows }), inputs });
+    const whole = validOf(await exact.service.estimate(inputOf({ preconditions }), BY));
+    expect(whole.matched).toEqual({ perDay: 1_000_000 / 7 / 2, isAtLeast: false });
 
     const none = serviceOf({ analytics: analyticsOf(capped), inputs: {} });
     const unseen = validOf(await none.service.estimate(inputOf({ preconditions }), BY));
@@ -1373,6 +1378,14 @@ describe("given a draft that kept conditions from its earlier setup", () => {
 
     expect(estimate.matched).toEqual({ perDay: 0, isAtLeast: false });
     expect(analytics.passes.some(({ pass }) => pass.kind === "keys")).toBe(false);
+
+    const capped = serviceOf({
+      analytics: analyticsOf({ matched: 1_000_001, sampleRows }),
+      inputs,
+    });
+    const none = validOf(await capped.service.estimate(inputOf({ preconditions: unmet }), BY));
+    expect(none.matched).toEqual({ perDay: 0, isAtLeast: false });
+    expect(none.calls).toMatchObject({ perDay: 0, isAtLeast: false });
   });
 
   /** @scenario "A batch's estimate leaves the kept conditions out, as it runs" */

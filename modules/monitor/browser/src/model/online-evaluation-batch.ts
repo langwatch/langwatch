@@ -481,7 +481,7 @@ export function batchItemOf(statement: string | undefined): EditorLevel {
 const FROM_TRACES = /\bfrom\s+traces(?!\w)/i;
 
 /** The item the statement's own FROM reads, undefined when it reads neither view. */
-function viewItemOf(statement: string): EditorLevel | undefined {
+export function viewItemOf(statement: string): EditorLevel | undefined {
   const outer = outerTextOf(statement);
   if (FROM_CONVERSATIONS.test(outer)) return "conversation";
   return FROM_TRACES.test(outer) ? "trace" : undefined;
