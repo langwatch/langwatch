@@ -681,26 +681,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/evaluators/templates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List evaluator templates
-         * @description List the evaluator templates that ship with LangWatch: what each one asks, the level and query it reads and how it judges. Turn them on with POST /api/monitors/templates/apply.
-         */
-        get: operations["getApiEvaluatorsTemplates"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/evaluators/{idOrSlug}": {
         parameters: {
             query?: never;
@@ -10410,77 +10390,6 @@ export interface operations {
                         /** Format: uri */
                         platformUrl: string;
                     };
-                };
-            };
-        };
-    };
-    getApiEvaluatorsTemplates: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Success */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        id: string;
-                        version: number;
-                        name: string;
-                        question: string;
-                        /** @enum {string} */
-                        level: "trace" | "conversation";
-                        useCases: ("support" | "voice" | "knowledge" | "copilot" | "financial" | "workflow" | "coding" | "sales")[];
-                        security: boolean;
-                        searchWords: string[];
-                        query: string;
-                        span: {
-                            /** @constant */
-                            kind: "tool";
-                            example: string;
-                        } | null;
-                        judge: {
-                            /** @constant */
-                            engine: "llm_judge";
-                            /** @enum {string} */
-                            resultType: "pass_fail" | "score" | "category";
-                            prompt: string;
-                            categories?: {
-                                name: string;
-                                description: string;
-                            }[];
-                            failOn?: string[];
-                        } | {
-                            /** @constant */
-                            engine: "decision";
-                            /** @enum {string} */
-                            resultType: "pass_fail" | "score" | "category";
-                            prompt: string;
-                            categories?: {
-                                name: string;
-                                description: string;
-                            }[];
-                            failOn?: string[];
-                            reasons?: string[];
-                        } | {
-                            /** @constant */
-                            engine: "code";
-                            code: string;
-                        } | {
-                            /** @constant */
-                            engine: "query";
-                            /** @enum {string} */
-                            resultType: "matched" | "score";
-                            column: string;
-                            failOnMatch: boolean;
-                        };
-                    }[];
                 };
             };
         };
