@@ -39,8 +39,9 @@ export type SavedMonitor = Pick<
   | "dailyCapUsd"
   | "evaluatorLabel"
   | "parameters"
-  | "updatedAt"
 > & {
+  /** The read's ISO timestamp, sent back so a save made elsewhere since is not written over. */
+  updatedAt: string;
   evaluator: Readonly<{
     id: string;
     name: string;

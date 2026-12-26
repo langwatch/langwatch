@@ -142,7 +142,7 @@ async function saveQuery({
   written: WrittenQuery | undefined;
 }): Promise<WrittenQuery | undefined> {
   const { id, name } = origin.monitor;
-  const isReadSince = !written || revision.getTime() > written.revision.getTime();
+  const isReadSince = !written || revision > written.revision;
   try {
     const { updatedAt } = await api.patchMonitor.mutateAsync({
       projectId,

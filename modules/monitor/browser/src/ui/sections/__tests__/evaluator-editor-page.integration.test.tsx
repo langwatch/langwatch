@@ -116,7 +116,7 @@ vi.mock("@langwatch/dataset-client", () => ({
 }));
 
 /** When an online evaluation was last changed: later with each write. */
-const savedAt = (writes: number) => new Date(Date.UTC(2026, 11, 20, 10, writes));
+const savedAt = (writes: number) => `2026-12-20T10:${String(writes).padStart(2, "0")}:00.000Z`;
 
 /** Describe as the server answers the statements these tests write. */
 function describeStatement(query: string) {
