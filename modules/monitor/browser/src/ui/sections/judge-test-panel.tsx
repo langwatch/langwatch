@@ -14,6 +14,7 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
+import { isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
 import { Maximize2, Minimize2, Play } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
@@ -25,7 +26,7 @@ import { useBacktestDatasets } from "../../behavior/use-online-evaluation-backte
 import { judgeTestDraftOf } from "../../behavior/use-online-evaluation-test.ts";
 import {
   datasetValuesOf,
-  isEmptyRow,
+  isRunnableRow,
   type JudgeTestRow,
   sentRowOf,
   withRowEdits,
@@ -223,6 +224,8 @@ export function JudgeTestPanel({
   const rowEdits = held.rowsOf(source);
   const draft = judgeTestDraftOf(write);
   const reading = verdictReadingOf(judge);
+  const readsFiles = isLlmJudgeEvaluator(draft.evaluatorType);
+  const isRunnable = (row: JudgeTestRow) => isRunnableRow({ row, variables, readsFiles });
 
   const pick = (next: string) => {
     held.pick(next);
@@ -238,7 +241,7 @@ export function JudgeTestPanel({
       answer: test.answerOf({ draft, sent: sentRowOf({ row, variables }) }),
       isRunning: test.running.has(row.id),
     }));
-    const runnable = rows.filter((row) => !isEmptyRow({ row, variables }));
+    const runnable = rows.filter(isRunnable);
     const run = (only: readonly JudgeTestRow[]) =>
       void test.run({ draft, rows: only.map((row) => sentRowOf({ row, variables })) });
     const runAll = () => run(runnable);
@@ -269,11 +272,7 @@ export function JudgeTestPanel({
             total={answered.length}
             variables={variables}
             reading={reading}
-            runBlocked={
-              test.isRunning ||
-              blockedReason !== undefined ||
-              isEmptyRow({ row: opened.row, variables })
-            }
+            runBlocked={test.isRunning || blockedReason !== undefined || !isRunnable(opened.row)}
             onStep={(by) => setOpenRowId(answered[openAt + by]?.row.id)}
             onClose={() => setOpenRowId(undefined)}
             onRun={() => run([opened.row])}

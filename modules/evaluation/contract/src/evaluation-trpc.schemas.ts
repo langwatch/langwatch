@@ -387,6 +387,8 @@ const evaluatorTestInputSchemaDefinition = z
             expected: z.string().nullable().default(null),
             /** The trace the row was read from: an LLM judge also gets its files. */
             traceId: z.string().min(1).max(200).optional(),
+            /** The text a changed variable had in that trace, whose files stay with it. */
+            captured: z.record(z.string().min(1), z.string()).optional(),
           })
           .strict(),
       )

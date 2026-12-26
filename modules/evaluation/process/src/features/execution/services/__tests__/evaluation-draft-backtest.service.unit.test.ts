@@ -449,6 +449,17 @@ describe("Feature: Test an unsaved evaluator on rows", () => {
       ]);
     });
 
+    /** @scenario "A changed cell keeps the files of the text it had" */
+    it("hands the judge the text a changed variable had in the trace", async () => {
+      const { service, runs } = harness({ files: { "trace-a": media } });
+      const captured = { input: "Refund this?" };
+      const edited = { ...traced, variables: { input: "Refund it all?" }, captured };
+      await service.testRows({ input: testOf({ rows: [edited] }), by: USER });
+
+      expect(runs[0]?.traceMedia).toEqual({ ...media, capturedAs: captured });
+      expect(runs[0]?.data.data).toMatchObject({ input: "Refund it all?" });
+    });
+
     /** @scenario "A row read from a trace is judged with the trace's files" */
     it("reads no trace for an engine that takes no files", async () => {
       const { service, runs, fileReads } = harness({ files: { "trace-a": media } });

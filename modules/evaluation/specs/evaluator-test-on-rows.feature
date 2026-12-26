@@ -57,6 +57,13 @@ Feature: Test an unsaved evaluator on rows
     And a row that names no trace, or another engine, reads none
 
   @unit
+  Scenario: A changed cell keeps the files of the text it had
+    Given a row naming a trace whose input holds an image, with its input changed since
+    When the member tests an LLM judge on it
+    Then the judge gets the changed text with the image beside it
+    And a text typed over an input that was an image alone gets that image too
+
+  @unit
   Scenario: A trace whose files cannot be read fails its own row
     Given a row naming a trace that cannot be read, and a typed row
     When the member tests an LLM judge on both

@@ -66,6 +66,8 @@ type BacktestRowInput = Readonly<{
   expected: string;
   /** The trace the row was read from, whose files the judge gets; absent, there is none. */
   traceId?: string | undefined;
+  /** The text a changed variable had in that trace. */
+  captured?: Readonly<Record<string, string>> | undefined;
 }>;
 
 /** What every row of one run is judged with. */
@@ -168,11 +170,12 @@ export class EvaluationDraftBacktestService {
       userId: by.id,
       protections,
       signal,
-      inputs: given.map(({ id, variables, expected, traceId }) => ({
+      inputs: given.map(({ id, variables, expected, traceId, captured }) => ({
         rowId: id,
         variables,
         expected: expectedTextOf(expected),
         traceId,
+        captured,
       })),
     });
     return answerOf({ rows, protections });
@@ -215,10 +218,10 @@ export class EvaluationDraftBacktestService {
     for (let start = 0; start < inputs.length; start += DRAFT_TEST_CONCURRENCY) {
       const batch = inputs.slice(start, start + DRAFT_TEST_CONCURRENCY);
       const judged = await Promise.all(
-        batch.map(async ({ rowId, variables, expected, traceId }) => {
+        batch.map(async ({ rowId, variables, expected, traceId, captured }) => {
           const result = run.signal.aborted
             ? OUT_OF_TIME
-            : await this.judgeOne({ ...run, rowId, variables, traceId });
+            : await this.judgeOne({ ...run, rowId, variables, traceId, captured });
           const {
             traceId: _rowId,
             conversationId: _none,
@@ -253,10 +256,11 @@ export class EvaluationDraftBacktestService {
     rowId,
     variables,
     traceId,
+    captured,
   }: RowRun & Omit<BacktestRowInput, "expected">): Promise<SingleEvaluationResult> {
     const callFree = callFreeDraftResultOf({ engine: draft.engine, variables });
     if (callFree.kind === "answered") return callFree.result;
-    const run = this.traceMediaOf({ projectId, draft, traceId, protections })
+    const run = this.traceMediaOf({ projectId, draft, traceId, captured, protections })
       .then((traceMedia) =>
         this.deps.runner.runDraft({
           projectId,
@@ -294,10 +298,12 @@ export class EvaluationDraftBacktestService {
     projectId,
     draft,
     traceId,
+    captured,
     protections,
   }: Pick<RowRun, "projectId" | "draft" | "protections"> &
-    Pick<BacktestRowInput, "traceId">): Promise<JudgeTraceMedia | undefined> {
+    Pick<BacktestRowInput, "traceId" | "captured">): Promise<JudgeTraceMedia | undefined> {
     if (traceId === undefined || !isLlmJudgeEvaluator(draft.evaluatorType)) return undefined;
-    return this.deps.execution.readTraceMedia({ projectId, traceId, protections });
+    const media = await this.deps.execution.readTraceMedia({ projectId, traceId, protections });
+    return captured === undefined ? media : { ...media, capturedAs: captured };
   }
 }

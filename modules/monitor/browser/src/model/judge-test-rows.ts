@@ -17,6 +17,8 @@ export type JudgeTestRow = Readonly<{
   /** The trace it was read from, and at conversation level the conversation that trace ends. */
   traceId?: string | undefined;
   conversationId?: string | undefined;
+  /** The text its trace had for each variable the member changed. */
+  captured?: Readonly<Record<string, string>> | undefined;
   /** Whether the member added it, so it can be removed. */
   isTyped?: boolean;
 }>;
@@ -146,12 +148,33 @@ export function withRowEdits({
     const changed = Object.entries(edit.values ?? {}).filter(
       ([variable, text]) => text !== cellTextOf(valueOf({ row, variable })),
     );
+    const captured = capturedTextsOf({ row, variables: changed.map(([variable]) => variable) });
     return {
       ...row,
       values: { ...row.values, ...Object.fromEntries(changed) },
       expected: edit.expected ?? row.expected,
+      ...(captured === undefined ? {} : { captured }),
     };
   });
+}
+
+/**
+ * The text a trace's row had for each variable, by which the judge finds the files that go with
+ * it; none for a value that is no text, which holds its files itself.
+ */
+function capturedTextsOf({
+  row,
+  variables,
+}: {
+  row: JudgeTestRow;
+  variables: readonly string[];
+}): Record<string, string> | undefined {
+  if (row.traceId === undefined) return undefined;
+  const texts = variables.flatMap((variable) => {
+    const value = valueOf({ row, variable }) ?? (Object.hasOwn(row.values, variable) ? "" : null);
+    return typeof value === "string" ? [[variable, value] as const] : [];
+  });
+  return texts.length === 0 ? undefined : Object.fromEntries(texts);
 }
 
 /** A row's value for a variable, read as its own entry: one may be named "constructor". */
@@ -170,9 +193,40 @@ export function isEmptyRow({
   return variables.every((variable) => cellTextOf(valueOf({ row, variable })).trim() === "");
 }
 
+/** Whether a run names the row's trace: a conversation's row does not, as it holds many. */
+function namesTrace(row: JudgeTestRow): boolean {
+  return row.traceId !== undefined && row.conversationId === undefined;
+}
+
+/** Whether the row has the trace's own input or output, which may be files and no text. */
+function readsTraceSide({ row, variable }: { row: JudgeTestRow; variable: string }): boolean {
+  return (
+    namesTrace(row) &&
+    (variable === "input" || variable === "output") &&
+    valueOf({ row, variable }) !== undefined
+  );
+}
+
+/**
+ * Whether the judge can be run on a row: it holds a text or, for a judge that reads files, the
+ * input or output of a trace, whose text is empty when it was an image alone.
+ */
+export function isRunnableRow({
+  row,
+  variables,
+  readsFiles,
+}: {
+  row: JudgeTestRow;
+  variables: readonly string[];
+  readsFiles: boolean;
+}): boolean {
+  if (!isEmptyRow({ row, variables })) return true;
+  return readsFiles && variables.some((variable) => readsTraceSide({ row, variable }));
+}
+
 /**
  * The row as a run sends it: the variables the judge reads that have a value, and the trace it was
- * read from, whose files the judge also gets. A conversation's row names none, as it holds many.
+ * read from, whose files the judge also gets. An input that was files alone is sent as "".
  */
 export function sentRowOf({
   row,
@@ -182,16 +236,16 @@ export function sentRowOf({
   variables: readonly string[];
 }): EvaluatorTestInput["rows"][number] {
   const sent = variables.flatMap((variable) => {
-    const value = valueOf({ row, variable });
-    return value === undefined || value === null ? [] : [[variable, value]];
+    const value = valueOf({ row, variable }) ?? (readsTraceSide({ row, variable }) ? "" : null);
+    return value === null ? [] : [[variable, value]];
   });
+  const captured = Object.entries(row.captured ?? {}).filter(([name]) => variables.includes(name));
   return {
     id: row.id,
     variables: Object.fromEntries(sent) as Record<string, unknown>,
     expected: row.expected.trim() === "" ? null : row.expected.trim(),
-    ...(row.traceId === undefined || row.conversationId !== undefined
-      ? {}
-      : { traceId: row.traceId }),
+    ...(namesTrace(row) ? { traceId: row.traceId } : {}),
+    ...(namesTrace(row) && captured.length > 0 ? { captured: Object.fromEntries(captured) } : {}),
   };
 }
 

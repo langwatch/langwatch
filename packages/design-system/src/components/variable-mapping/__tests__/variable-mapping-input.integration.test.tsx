@@ -65,10 +65,9 @@ describe("VariableMappingInput", () => {
   describe("given the picker sits in an open popover", () => {
     /** @scenario "A field picker inside a popover opens its list above it" */
     it("draws its list above the popover", async () => {
-      const layer = { "data-testid": "popover-layer" };
       renderWithDesignSystem(
         <Popover.Root open>
-          <Popover.Content positionerProps={layer}>
+          <Popover.Content data-testid="popover">
             <VariableMappingInput availableSources={sources} />
           </Popover.Content>
         </Popover.Root>,
@@ -76,9 +75,12 @@ describe("VariableMappingInput", () => {
 
       await userEvent.click(await screen.findByRole("textbox"));
 
-      const layerOf = (testId: string) =>
-        Number(getComputedStyle(screen.getByTestId(testId)).zIndex);
-      expect(layerOf("mapping-dropdown")).toBeGreaterThan(layerOf("popover-layer"));
+      const layerOf = (element: Element | null) =>
+        element ? Number(getComputedStyle(element).zIndex) : Number.NaN;
+      // The popover's layer is on the element that positions its content.
+      expect(layerOf(screen.getByTestId("mapping-dropdown"))).toBeGreaterThan(
+        layerOf(screen.getByTestId("popover").parentElement),
+      );
     });
   });
 });

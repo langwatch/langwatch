@@ -119,6 +119,19 @@ Feature: The evaluator editor
     Then the row is sent with its trace, also after a cell was edited
     And a row of a conversation, a dataset or typed by hand names no trace
 
+  @unit
+  Scenario: A changed cell of a trace's row keeps the trace's files
+    Given a row read from a trace
+    When the member changes a cell
+    Then the row is sent with the text that cell had in the trace
+    And typing it back, or changing a row of no trace, sends none
+
+  @unit
+  Scenario: A trace that is an image alone can be judged
+    Given a row read from a trace whose input and output have no text
+    Then an LLM judge can be run on it and is sent both as empty
+    And another engine, a conversation's row and a typed row with no value cannot be run
+
   @integration
   Scenario: Code runs before it is saved
     Given a new evaluator with Code picked

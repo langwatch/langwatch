@@ -9,6 +9,7 @@ import {
   answerKeyOf,
   datasetValuesOf,
   expectedColumnOf,
+  isRunnableRow,
   type JudgeTestAnswer,
   type JudgeTestResultRow,
   type JudgeTestRow,
@@ -119,6 +120,36 @@ describe("given a row read from a trace", () => {
     expect(sent({ id: "typed-0", values: { input: "Hi" }, expected: "" })).not.toHaveProperty(
       "traceId",
     );
+  });
+
+  /** @scenario "A changed cell of a trace's row keeps the trace's files" */
+  it("sends the text a changed cell had, until it is typed back", () => {
+    const image: JudgeTestRow = { ...TRACED, values: { input: null, output: "Hello" } };
+    const editedTo = ({ row, texts }: { row: JudgeTestRow; texts: Record<string, string> }) =>
+      sent(withRowEdits({ rows: [row], edits: { [row.id]: { values: texts } } })[0]!);
+
+    expect(editedTo({ row: TRACED, texts: { output: "Bye", policy: "x" } })).toMatchObject({
+      variables: { input: "Hi", output: "Bye" },
+      captured: { output: "Hello" },
+    });
+    expect(editedTo({ row: image, texts: { input: "Read it" } }).captured).toEqual({ input: "" });
+    expect(editedTo({ row: TRACED, texts: { output: "Hello" } })).not.toHaveProperty("captured");
+    const { traceId: _none, ...typed } = TRACED;
+    expect(editedTo({ row: typed, texts: { output: "Bye" } })).not.toHaveProperty("captured");
+  });
+
+  /** @scenario "A trace that is an image alone can be judged" */
+  it("runs a judge that reads files on a trace with no text", () => {
+    const row: JudgeTestRow = { ...TRACED, values: { input: null, output: "" } };
+    const runnable = (changed: Partial<JudgeTestRow>, readsFiles = true) =>
+      isRunnableRow({ row: { ...row, ...changed }, variables: VARIABLES, readsFiles });
+
+    expect(runnable({})).toBe(true);
+    expect(sent(row).variables).toEqual({ input: "", output: "" });
+    expect(runnable({}, false)).toBe(false);
+    expect(runnable({ values: {} })).toBe(false);
+    expect(runnable({ traceId: undefined })).toBe(false);
+    expect(runnable({ conversationId: "conversation_1" })).toBe(false);
   });
 });
 
