@@ -61,6 +61,35 @@ Feature: The statement editor previews what an automation matches, before it is 
       When the member previews a query's matches
       Then the preview is refused before any query runs
 
+  Rule: An API key checks a query the same way
+
+    POST /api/v1/triggers/check-query answers what a save would say of the query and the ids of the
+    traces it recently matched, read as the key. It needs triggers:view and traces:view.
+
+    @unit
+    Scenario: A key checks a query and reads the traces it matched
+      Given a query on traces that matches 6 traces in the last 7 days
+      When a key checks it
+      Then the answer is valid with 5 trace ids and says there are more
+      And the query ran as the key and counted against the project's limit
+
+    @unit
+    Scenario: A query a save would refuse is answered with its issues
+      When a key checks a query that names another evaluation than the one it follows up on
+      Then the answer is not valid and has the issue a save would give
+      And no query runs
+
+    @unit
+    Scenario: A value alert checked over a key lists no traces
+      When a key checks a query that reads one value
+      Then the answer is valid, its kind is ALERT and it says why no traces are listed
+
+    @unit
+    Scenario: A checked query is answered over REST
+      When a key sends a query to POST /api/v1/triggers/check-query
+      Then the answer has what it reads, the time looked at and the trace ids
+      And an empty query is refused with 422
+
   Rule: The editor shows the matched traces before saving
 
     @integration

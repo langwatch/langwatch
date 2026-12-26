@@ -17,6 +17,7 @@ An online evaluation has a query that chooses what to judge, a level that says w
 | Create the online evaluation | `langwatch monitor create` | `platform_create_monitor` |
 | Read its results | `langwatch monitor results` | `platform_get_monitor_results` |
 | Change it | `langwatch monitor update` | `platform_update_monitor` |
+| Check the alert's query | `langwatch trigger check-query` | `platform_check_trigger_query` |
 | Add the alert | `langwatch trigger create` | `platform_create_trigger` |
 
 ## Judge conversations, step by step
@@ -74,7 +75,12 @@ langwatch monitor create "Request solved" --level conversation \
 <Step title="Add the alert">
 An automation on the results fires once for each conversation that failed. In `evaluations`, `EvaluatorId` holds the id of the monitor, not of the evaluator.
 
+`trigger check-query` checks the statement first and lists the newest traces it matched, without firing.
+
 ```bash
+langwatch trigger check-query --monitor-id <monitorId> \
+  --query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitorId>' AND Passed = 0"
+
 langwatch trigger create "Request not solved" \
   --monitor-id <monitorId> \
   --query "SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitorId>' AND Passed = 0" \

@@ -16,6 +16,8 @@ import {
   type ValueAlertRule,
   testFireResultSchema,
   triggerFirePageSchema,
+  type TriggerQueryCheck,
+  triggerQueryCheckSchema,
   triggerSchema,
 } from "./schemas/triggers.ts";
 
@@ -110,5 +112,14 @@ export async function listTriggerFires({
 export async function deleteTrigger(id: string): Promise<z.infer<typeof deletedTriggerSchema>> {
   return deletedTriggerSchema.parse(
     await makeRequest("DELETE", `/api/v1/triggers/${encodeURIComponent(id)}`),
+  );
+}
+
+export async function checkTriggerQuery(body: {
+  query: string;
+  monitorId?: string;
+}): Promise<TriggerQueryCheck> {
+  return triggerQueryCheckSchema.parse(
+    await makeRequest("POST", "/api/v1/triggers/check-query", body),
   );
 }

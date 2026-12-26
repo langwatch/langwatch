@@ -199,3 +199,13 @@ Feature: MCP online evaluation tools
   Scenario: Agent tests an evaluator on rows it sends
     When the agent calls platform_test_evaluator with an evaluator, rows and limitUsd
     Then the answer has each verdict beside its expected answer, how many match and the cost
+
+  @unit
+  Scenario: Agent checks a follow-up query before saving it
+    When the agent calls platform_check_trigger_query with a query and the evaluation it follows
+    Then the answer has the ids of the newest traces the query matched
+
+  @unit
+  Scenario: Agent checks a follow-up query that cannot be saved
+    When the agent calls platform_check_trigger_query with a query that does not parse
+    Then the call is an error with each issue and its place

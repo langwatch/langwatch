@@ -4903,6 +4903,25 @@ function registerTriggerCommands(program: Command): void {
 
   emitsResult(
     triggerCmd
+      .command("check-query")
+      .description(
+        "Check a query before saving a trigger with it: the issues, or the newest traces it matched in the last 7 days. Saves nothing and fires nothing",
+      )
+      .option("--query <sql>", "The LangWatchQL statement, as `trigger create --query` takes it")
+      .option("--query-file <path>", "Read the query from a file")
+      .option(
+        "--monitor-id <id>",
+        "The online evaluation the trigger follows up on; the query must read its results",
+      )
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (options: { query?: string; queryFile?: string; monitorId?: string }) => {
+      const { checkTriggerQueryCommand: impl } = await import("./commands/triggers/checkQuery.js");
+      return impl(options);
+    },
+  );
+
+  emitsResult(
+    triggerCmd
       .command("fires <id>")
       .description("What the trigger has done, newest first")
       .option("--limit <n>", "How many fires to read")

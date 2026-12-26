@@ -992,6 +992,7 @@
             "trigger update",
             "trigger enable",
             "trigger disable",
+            "trigger check-query",
             "trigger test-fire",
             "trigger fires",
             "trigger delete",
@@ -1007,6 +1008,7 @@
             "platform_get_trigger",
             "platform_create_trigger",
             "platform_update_trigger",
+            "platform_check_trigger_query",
             "platform_test_fire_trigger",
             "platform_list_trigger_fires",
             "platform_delete_trigger"

@@ -849,3 +849,39 @@ describe("platform_test_evaluator", () => {
     expect(text).toContain("Cost: 0.0008 USD (2 judge calls, limit 0.5 USD)");
   });
 });
+
+describe("platform_check_trigger_query", () => {
+  const CHECK = "POST /api/v1/triggers/check-query";
+  const query = "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0";
+
+  /** @scenario Agent checks a follow-up query before saving it */
+  it("answers the newest traces the query matched", async () => {
+    answers[CHECK] = () => ({
+      valid: true,
+      kind: "AUTOMATION",
+      subject: "evaluations",
+      selections: [],
+      matches: { traceIds: ["trace_1", "trace_2"], hasMore: true },
+      matchesUnavailable: null,
+    });
+
+    const { text } = await call("platform_check_trigger_query", { query, monitorId: "monitor_1" });
+
+    expect(bodyOf(CHECK)).toEqual({ query, monitorId: "monitor_1" });
+    expect(text).toContain("The query can be saved.");
+    expect(text).toContain("newest 2 it matched in the last 7 days, of more: trace_1, trace_2");
+  });
+
+  /** @scenario Agent checks a follow-up query that cannot be saved */
+  it("answers the issues as an error", async () => {
+    answers[CHECK] = () => ({
+      valid: false,
+      issues: [{ code: "PARSE", message: "Expected FROM", at: { line: 1, column: 8 } }],
+    });
+
+    const { text, isError } = await call("platform_check_trigger_query", { query });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("Expected FROM (line 1, column 8)");
+  });
+});

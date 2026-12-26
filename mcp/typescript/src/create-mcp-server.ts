@@ -2178,6 +2178,20 @@ function registerTriggerTools(server: McpServer): void {
   );
 
   server.tool(
+    "platform_check_trigger_query",
+    "Check a query before saving an automation with it: the issues a save would refuse it for, or the ids of the newest traces it matched in the last 7 days. Saves nothing and fires nothing.",
+    {
+      query: z.string().describe(TRIGGER_QUERY_DESCRIPTION),
+      monitorId: z.string().optional().describe(TRIGGER_MONITOR_ID_DESCRIPTION),
+    },
+    withToolLogging("platform_check_trigger_query", async (params) => {
+      requireApiKey();
+      const { handleCheckTriggerQuery } = await import("./tools/check-trigger-query.ts");
+      return handleCheckTriggerQuery(params);
+    }),
+  );
+
+  server.tool(
     "platform_list_trigger_fires",
     "What an automation has done, newest first. Metadata only — no message content. Answers with `nextCursor`; pass it back as `cursor` for the next page (null means there is none).",
     {

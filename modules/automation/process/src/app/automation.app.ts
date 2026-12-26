@@ -30,6 +30,8 @@ import {
   type AutomationApiPreviewQueryMatchesInput,
   type TriggerMatchPreview,
   type AutomationApiSaveFollowUpActionsInput,
+  type TriggerQueryCheck,
+  type TriggerQueryCheckRequest,
   type TriggerQueryDescription,
   type AutomationApiFireHistoryInput,
   type AutomationApiTriggerScope,
@@ -1450,6 +1452,11 @@ export class AutomationModule implements AutomationApi {
     member: AutomationAuthor,
   ): Promise<TriggerMatchPreview> {
     return this.#triggerMatchPreviews.preview({ ...input, userId: member.id });
+  }
+
+  /** A query checked and run as an API key: why a save refuses it, or what it recently matched. */
+  checkTriggerQueryForKey({ by, ...input }: TriggerQueryCheckRequest): Promise<TriggerQueryCheck> {
+    return this.#triggerMatchPreviews.check({ ...input, reader: by });
   }
 
   /** An online evaluation's live follow-up actions, redacted, oldest first. */

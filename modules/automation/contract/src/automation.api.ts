@@ -58,6 +58,8 @@ import type {
   TriggerFire,
   TriggerFireStats,
   TriggerMatchPreview,
+  TriggerQueryCheck,
+  TriggerQueryCheckRequest,
 } from "./trigger.queries.ts";
 import type { Trigger } from "./trigger.ts";
 import type { WebhookDeliveryRow } from "./webhook-delivery.ts";
@@ -155,6 +157,8 @@ export interface AutomationApi {
     input: AutomationApiPreviewQueryMatchesInput,
     member: AutomationAuthor,
   ): Promise<TriggerMatchPreview>;
+  /** A query checked and run as an API key: why a save refuses it, or what it recently matched. */
+  checkTriggerQueryForKey(request: TriggerQueryCheckRequest): Promise<TriggerQueryCheck>;
   /** An online evaluation's live follow-up actions, redacted, oldest first. */
   findFollowUpActions(input: { projectId: string; monitorId: string }): Promise<Trigger[]>;
   /** Replaces an evaluation's follow-up actions; one refused action writes nothing. */

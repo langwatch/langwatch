@@ -31,6 +31,16 @@ import {
 const NOW = Date.UTC(2026, 11, 24, 12);
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const TRACES_QUERY = "SELECT TraceId FROM traces WHERE TotalCost > 1";
+const KEY = {
+  credential: {
+    kind: "apiKey",
+    apiKeyId: "key-1",
+    userId: null,
+    organizationId: "organization-1",
+    projectId: PROJECT,
+    teamId: "team-1",
+  },
+} as const;
 const MEMBER: LangWatchQLRunCaller = {
   project: { id: PROJECT, lwqlKey: "key" },
   protections: { catalogue: { permissions: [] }, canSeeCapturedOutput: false },
@@ -71,6 +81,11 @@ function rig({
       calls.push(`caller:${userId}`);
       return MEMBER;
     },
+    resolveApiKeyRunCaller: async () => MEMBER.project,
+    resolveApiKeyProtections: async ({ credential }) => {
+      calls.push(`caller:${credential.kind === "apiKey" ? credential.apiKeyId : credential.kind}`);
+      return MEMBER.protections;
+    },
     assertLangWatchQLWithinBounds: async () => void calls.push("bounds"),
     executeLangWatchQLPass: async (input) => {
       calls.push("pass");
@@ -90,7 +105,9 @@ function rig({
   });
   const preview = (query: string) =>
     service.preview({ projectId: PROJECT, query, userId: "user-1" });
-  return { preview, passes, calls };
+  const check = (query: string, monitorId: string | null = null) =>
+    service.check({ projectId: PROJECT, query, monitorId, reader: KEY });
+  return { preview, check, passes, calls };
 }
 
 /** A description of a rows statement on traces, as the planner answers it. */
@@ -204,6 +221,48 @@ describe("TriggerMatchPreviewService", () => {
       const { preview, calls } = rig(described ? { describe: described } : {});
 
       expect(await preview(query)).toEqual({ status: "unavailable", reason });
+      expect(calls).toEqual([]);
+    });
+  });
+
+  describe("given an API key that checks a query", () => {
+    /** @scenario "A key checks a query and reads the traces it matched" */
+    it("answers five ids beside the plan, and runs as the key", async () => {
+      const describeQuery = vi.fn(describedAs());
+      const { check, calls } = rig({
+        describe: describeQuery,
+        rows: ["t1", "t2", "t3", "t4", "t5", "t6"],
+      });
+
+      expect(await check(TRACES_QUERY)).toMatchObject({
+        valid: true,
+        plan: { subject: "traces" },
+        matches: { status: "ready", traceIds: ["t1", "t2", "t3", "t4", "t5"], hasMore: true },
+      });
+      expect(describeQuery).toHaveBeenCalledWith(expect.objectContaining({ saver: KEY }));
+      expect(calls).toEqual(["caller:key-1", "bounds", "pass"]);
+    });
+
+    /** @scenario "A query a save would refuse is answered with its issues" */
+    it("answers the issues and runs nothing", async () => {
+      const { check, calls } = rig();
+
+      expect(await check(rowsQuery("mon-1"), "mon-2")).toMatchObject({
+        valid: false,
+        issues: [{ code: "monitor_mismatch" }],
+      });
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "A value alert checked over a key lists no traces" */
+    it("says a value lists no traces", async () => {
+      const { check, calls } = rig();
+
+      expect(await check(valueQuery("mon-1"), "mon-1")).toMatchObject({
+        valid: true,
+        plan: { shape: "value" },
+        matches: { status: "unavailable", reason: "value" },
+      });
       expect(calls).toEqual([]);
     });
   });
