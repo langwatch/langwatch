@@ -64,6 +64,7 @@ import {
   type ErasureRequestInput,
   type ErasureRequestList,
   type ErasureRetryResult,
+  type FailedTraceErasure,
   type TraceArchiveResult,
   type TraceErasureFiled,
   type TraceErasureInput,
@@ -459,6 +460,7 @@ import {
 import { TraceRemovalsStore } from "../features/removal/eventing/trace-removals.store.ts";
 import { TraceErasedIngestService } from "../features/removal/services/trace-erased-ingest.service.ts";
 import { TraceErasedWriteService } from "../features/removal/services/trace-erased-write.service.ts";
+import { TraceErasureFailedService } from "../features/removal/services/trace-erasure-failed.service.ts";
 import { TraceErasureJobService } from "../features/removal/services/trace-erasure-job.service.ts";
 import { TraceErasureMarkingService } from "../features/removal/services/trace-erasure-marking.service.ts";
 import { TraceErasureNotificationService } from "../features/removal/services/trace-erasure-notification.service.ts";
@@ -1117,6 +1119,7 @@ type TraceRemovalComposition = {
   removals: TraceRemovalService;
   erasure: TraceErasureService;
   repeats: TraceErasureRepeatService;
+  failed: TraceErasureFailedService;
   job: TraceErasureJobService;
   recovery: TraceErasureRecoveryService;
   marking: TraceErasureMarkingService;
@@ -1721,6 +1724,10 @@ export class TraceModule implements TraceApi, CollectorApp {
         storage: repositories.erasureStorage,
         commands,
       }),
+      failed: TraceErasureFailedService.create({
+        requests: repositories.erasureRequests,
+        recovery,
+      }),
       job: TraceErasureJobService.create({
         storage: repositories.erasureStorage,
         removals: repositories.removals,
@@ -1828,6 +1835,16 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   repeatErasures(input: TraceErasureRepeatInput): Promise<TraceErasureRepeatAnswer> {
     return this.#removalComposition().repeats.repeatErasures(input);
+  }
+
+  findFailedErasures(input: { organizationId: string }): Promise<FailedTraceErasure[]> {
+    return this.#removalComposition().failed.findFailedErasures(input);
+  }
+
+  retryFailedErasure(
+    input: ErasureRequestInput & { callerUserId: string },
+  ): Promise<ErasureRetryResult> {
+    return this.#removalComposition().failed.retryFailedErasure(input);
   }
 
   /** Sends each project's trace ids first seen this month, for the upgrade step. */

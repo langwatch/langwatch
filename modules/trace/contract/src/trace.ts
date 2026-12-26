@@ -810,3 +810,38 @@ export type TraceErasureRepeatApi = Readonly<{
   /** Requests still erasing, or failed, are left out: one finishes, the other has a retry. */
   repeatErasures(input: TraceErasureRepeatInput): Promise<TraceErasureRepeatAnswer>;
 }>;
+
+/** A failed erasure request as staff see it: ids, counts, module names and times (ADR-217 §9). */
+export type FailedTraceErasure = Readonly<{
+  requestId: string;
+  requestedAt: number;
+  /** Since when it waits for a retry: the first time a module, or the marking, gave up. */
+  failedAt: number | null;
+  /** How often it was retried before. */
+  retries: number;
+  traceCount: number;
+  erasedTraceCount: number;
+  /** The projects with a part that failed. */
+  projects: {
+    projectId: string;
+    /** Chunks some module gave up on. */
+    failedChunks: number;
+    /** The modules that gave up, in name order. */
+    failedOwners: string[];
+    /** True when marking the project's traces stopped before the last one. */
+    isMarkingStopped: boolean;
+  }[];
+}>;
+
+export type FailedTraceErasureApi = Readonly<{
+  /** The organization's requests that read Failed, oldest first. */
+  findFailedErasures(input: { organizationId: string }): Promise<FailedTraceErasure[]>;
+  /**
+   * The Retry of the Data deletion page, for staff: the caller's permission is not asked. Answers
+   * zero chunks when the request is not failed.
+   * @throws {TraceErasureRequestNotFoundError} for a request of another organization
+   */
+  retryFailedErasure(
+    input: ErasureRequestInput & { callerUserId: string },
+  ): Promise<ErasureRetryResult>;
+}>;

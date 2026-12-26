@@ -40,6 +40,7 @@ import type {
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
 import { chunkTraceIds, TRACE_ERASURE_KSUID_RESOURCE } from "../rules/trace-removal.rules.ts";
 import { TraceErasedWriteService } from "../services/trace-erased-write.service.ts";
+import { TraceErasureFailedService } from "../services/trace-erasure-failed.service.ts";
 import { TraceErasureRepeatService } from "../services/trace-erasure-repeat.service.ts";
 import { TraceRemovalService } from "../services/trace-removal.service.ts";
 import { TraceRemovalStorage } from "./support/trace-removal.clickhouse.ts";
@@ -185,6 +186,7 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
           storage: erasureStorage,
           commands,
         }),
+        failed: TraceErasureFailedService.create({ requests, recovery: harness.recovery }),
         settle: () => queue.drain({ rounds: ALL_RETRIES }),
       };
     }
@@ -608,6 +610,62 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         expect(await media.holdsBytes(own)).toBe(false);
         expect(await media.holdsBytes(shared)).toBe(true);
         expect((await recordOf(requestId)).status).toBe("done");
+      });
+    });
+
+    describe("when staff look for the request evaluation gave up on, and retry it", () => {
+      /** @scenario Staff find a failed request and retry it */
+      it("lists it without error text or trace ID, asks evaluation again and finishes", async () => {
+        const { deleteForever, recordOf, faults, settle, failed, askedOwners } = compose();
+        const traceIds = await seeded("evaluation-stuck-staff");
+        faults.owners.evaluation = TRACE_ERASURE_CHUNK_ATTEMPTS;
+        const requestId = await deleteForever(traceIds);
+        await settle();
+        const listed = async () =>
+          (await failed.findFailedErasures({ organizationId: ORG })).filter(
+            (request) => request.requestId === requestId,
+          );
+
+        const [found] = await listed();
+        expect(found).toMatchObject({
+          retries: 0,
+          traceCount: 1,
+          projects: [
+            {
+              projectId: SUPPORT,
+              failedChunks: 1,
+              failedOwners: ["evaluation"],
+              isMarkingStopped: false,
+            },
+          ],
+        });
+        expect(JSON.stringify(found)).not.toContain("refused the delete");
+        expect(JSON.stringify(found)).not.toContain(traceIds[0]);
+        const asked = askedOwners.length;
+
+        await failed.retryFailedErasure({ organizationId: ORG, requestId, callerUserId: ANA });
+        await settle();
+
+        expect(askedOwners.slice(asked)).toEqual(["evaluation"]);
+        expect((await recordOf(requestId)).status).toBe("done");
+        expect(await listed()).toEqual([]);
+      });
+
+      /** @scenario Failed requests are listed oldest first */
+      it("lists the request filed first before the one filed later", async () => {
+        const { deleteForever, faults, settle, failed } = compose();
+        const filed: string[] = [];
+        for (const seed of ["stuck-older", "stuck-newer"]) {
+          faults.owners.evaluation = TRACE_ERASURE_CHUNK_ATTEMPTS;
+          filed.push(await deleteForever(await seeded(seed)));
+          await settle();
+        }
+
+        const listed = await failed.findFailedErasures({ organizationId: ORG });
+
+        expect(listed.map(({ requestId }) => requestId).filter((id) => filed.includes(id))).toEqual(
+          filed,
+        );
       });
     });
 

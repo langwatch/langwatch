@@ -137,6 +137,19 @@ export class PrismaTraceErasureRequestRepository extends TraceErasureRequestRepo
       ...row,
     }));
   }
+
+  async findFailed({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<TraceErasureRequestRecord[]> {
+    const failed: TraceErasureStatus = "failed";
+    const rows = await this.prisma.traceErasureRequest.findMany({
+      where: { organizationId, status: failed },
+      orderBy: [{ requestedAt: "asc" }, { id: "asc" }],
+    });
+    return rows.map(recordOf);
+  }
 }
 
 function recordOf(row: Row): TraceErasureRequestRecord {

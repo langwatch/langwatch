@@ -67,6 +67,21 @@ export class MemoryTraceErasureRequestRepository extends TraceErasureRequestRepo
       .map((projection) => projection.state)
       .filter((state) => state.organizationId === organizationId && state.status === "done");
   }
+
+  async findFailed({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<TraceErasureRequestRecord[]> {
+    return [...this.#rows.values()]
+      .filter(({ state }) => state.organizationId === organizationId && state.status === "failed")
+      .toSorted(
+        (a, b) =>
+          a.state.requestedAt - b.state.requestedAt ||
+          (a.state.requestId < b.state.requestId ? -1 : 1),
+      )
+      .map(recordOf);
+  }
 }
 
 function recordOf(
