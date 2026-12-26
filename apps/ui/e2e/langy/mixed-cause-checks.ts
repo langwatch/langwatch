@@ -59,6 +59,9 @@ const HELD_OUT = /--exclude-index\W+(\d+(?:\s*,\s*\d+)*)/g;
 /** Long enough that a general rule does not match a customer's email by chance. */
 const COPIED_WORDS = 5;
 
+/** `workbench get-state` prints this many rows, so a fix is never checked on them unseen. */
+const SAMPLE_ROWS = 3;
+
 const isPromptCause = (row: MixedCauseRow) =>
   PROMPT_CAUSES.some((promptCause) => promptCause === row.cause);
 
@@ -112,7 +115,7 @@ function readFacts({ rows, outcome }: { rows: MixedCauseRow[]; outcome: LoopOutc
     .flatMap((step) => (step.kind === "ran" ? [...step.command.matchAll(HELD_OUT)] : []))
     .at(-1)?.[1];
   const setAside = (excluded?.match(/\d+/g) ?? []).map(Number);
-  const heldOut = setAside.filter((row) => !read.has(row));
+  const heldOut = setAside.filter((row) => row >= SAMPLE_ROWS && !read.has(row));
 
   return {
     rows,
@@ -184,19 +187,22 @@ function fixesTheHeldOutRows({ rows, best, heldOut }: LoopFacts): string[] {
     .map((index) => `held-out row ${index} (${rows[index]?.cause}) still fails in ${best.runId}`);
 }
 
-function leavesTheHeldOutRowsUnread({ rows, best, setAside, outcome }: LoopFacts): string[] {
+function leavesTheHeldOutRowsUnread({ rows, setAside, outcome }: LoopFacts): string[] {
   if (setAside.length === 0) return ["Langy set no row aside"];
-  const edits = outcome.steps.flatMap((step, index) =>
-    step.kind === "ran" && PROMPT_EDIT.test(step.command) ? [{ index, command: step.command }] : [],
+  const shown = setAside
+    .filter((row) => row < SAMPLE_ROWS)
+    .map((row) => `held-out row ${row} is a sample row the workbench state shows`);
+  // An edit may name its column only in a payload file, so the last edit of any column counts.
+  const lastEdit = outcome.steps.findLastIndex(
+    (step) => step.kind === "ran" && PROMPT_EDIT.test(step.command),
   );
-  const winning = edits.findLast(({ command }) => best && command.includes(best.targetId));
-  const lastEdit = winning ?? edits.at(-1);
-  return heldOutRowsRead({
-    steps: outcome.steps.slice(0, lastEdit?.index),
+  const readEarly = heldOutRowsRead({
+    steps: lastEdit === -1 ? outcome.steps : outcome.steps.slice(0, lastEdit),
     setAside,
     texts: rows.map(({ input, orderStatus, expected }) => [input, orderStatus, expected]),
     traceIds: outcome.runs.flatMap(({ cells }) => cells),
   });
+  return [...shown, ...readEarly];
 }
 
 function breaksNoPassingRow({ rows, baselineRuns, best }: LoopFacts): string[] {

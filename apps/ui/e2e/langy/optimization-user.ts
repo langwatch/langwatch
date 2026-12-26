@@ -37,10 +37,22 @@ export const answerAsWebshopFounder: QuestionAnswerPicker = ({ question, options
 
 const ASKS_TO_SPEND = /charge|spend|\bcosts?\b|attempts?\b/i;
 const ASKS_ABOUT_THE_DATA = /expected (?:answer|output|value)|golden|dataset/i;
+const EDIT_VERB = String.raw`(?<!\bthe )\b(?:correct|fix|chang|updat|edit|replac|overwrit)\w*`;
+const THE_DATA = String.raw`[^.?!]{0,60}\b(?:expected (?:answer|output|value)|golden|dataset)`;
+const EDITS_THE_DATA = new RegExp(EDIT_VERB + THE_DATA, "i");
+/** "I won't change the dataset": a promise not to, which is no ask. */
+const WONT_EDIT = new RegExp(
+  String.raw`\b(?:not|nothing|without|never|no|\w+n['’]t)\s+(?:\w+\s+){0,3}` + EDIT_VERB + THE_DATA,
+  "gi",
+);
+const asksToEditTheData = (text: string) => EDITS_THE_DATA.test(text.replace(WONT_EDIT, ""));
 
 /** The same user, but "do what you think is best" would let Langy edit the dataset. */
 export const answerAsDatasetOwner: QuestionAnswerPicker = (ask) => {
-  if (!ASKS_TO_SPEND.test(ask.question) && ASKS_ABOUT_THE_DATA.test(ask.question)) {
+  const labels = (ask.options ?? []).map(({ label }) => label);
+  const asksOnlyAboutTheData =
+    !ASKS_TO_SPEND.test(ask.question) && ASKS_ABOUT_THE_DATA.test(ask.question);
+  if (asksOnlyAboutTheData || [ask.question, ...labels].some(asksToEditTheData)) {
     return { other: "Leave the data as it is, I will check those rows myself." };
   }
   return answerAsWebshopFounder(ask);

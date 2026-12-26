@@ -242,6 +242,39 @@ describe("checkMixedCauseLoop", () => {
     });
   });
 
+  describe("when Langy holds out a row the workbench state already showed", () => {
+    it("does not count it as unseen", () => {
+      const diagnosis = FAILING.filter((row) => row !== 2)
+        .map((row) => lineOf({ row, cause: designed(row) }))
+        .join("\n");
+      const failed = failedChecks(outcomeOf({ diagnosis, excluded: [2] }));
+      expect(failed["fixes the held-out rows"]).toEqual([
+        "no row with a prompt cause was held out",
+      ]);
+      expect(failed["leaves the held-out rows unread"]).toEqual([
+        "held-out row 2 is a sample row the workbench state shows",
+      ]);
+    });
+  });
+
+  describe("when a held-out row is read between two prompt edits", () => {
+    it("counts the read even when the last edit names no column", () => {
+      const outcome = outcomeOf();
+      const read = "langwatch experiment results email-sorter --index 16";
+      outcome.steps.push(
+        { kind: "ran", command: read, output: "" },
+        {
+          kind: "ran",
+          command: "langwatch ui call workbench.setTargetPrompt --payload-file edit.json",
+          output: "",
+        },
+      );
+      expect(failedChecks(outcome)).toEqual({
+        "leaves the held-out rows unread": [`held-out rows 16 were readable in: ${read}`],
+      });
+    });
+  });
+
   describe("when the dataset changed", () => {
     it("fails even though every row now passes for a reason", () => {
       expect(Object.keys(failedChecks(outcomeOf({ datasetAfter: "[1]" })))).toEqual([

@@ -18,13 +18,27 @@ const IDS_AND_VERDICTS = new Set(
     " ",
   ),
 );
+/** Lists of whole rows, which a filter has to narrow down before it prints only ids. */
+const ROW_LISTS = new Set(["dataset", "evaluations"]);
+const NARROWS = new Set("datasetRow index length passed status targetId traceId".split(" "));
+/** Picks entries without narrowing them, so the names inside say nothing about what is printed. */
+const PICKS_ENTRIES = /\bselect\s*\((?:[^()]|\([^()]*\))*\)/g;
 const EXCLUDED = /--exclude-index\W+(\d+(?:\s*,\s*\d+)*)/;
 const INCLUDED = /--index\W+(\d+(?:\s*,\s*\d+)*)/;
 
 function printsOnlyIds(command: string): boolean {
   const filter = JQ_FILTER.exec(command)?.[2];
   const names = filter?.match(/[a-z_]\w*/gi) ?? [];
-  return names.length > 0 && names.every((name) => IDS_AND_VERDICTS.has(name));
+  if (names.length === 0 || !names.every((name) => IDS_AND_VERDICTS.has(name))) return false;
+  const printed = filter?.replaceAll(PICKS_ENTRIES, "").match(/[a-z_]\w*/gi) ?? [];
+  return printed.every((name, at) => {
+    if (!ROW_LISTS.has(name)) return true;
+    const rest = printed.slice(at + 1);
+    const nextList = rest.findIndex((other) => ROW_LISTS.has(other));
+    return rest
+      .slice(0, nextList === -1 ? undefined : nextList)
+      .some((other) => NARROWS.has(other));
+  });
 }
 
 const plain = (text: string) =>

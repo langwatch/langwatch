@@ -491,11 +491,11 @@ evaluator-inference and bootstrap suites leave the column out.
 20 customer emails that a seeded prompt sorts as `category | priority`, scored
 by exact match, so scoring costs nothing. 13 fail, for three reasons:
 
-| Cause | Rows | Why they fail |
-| --- | --- | --- |
-| `unread-column` | 0, 3, 7, 9, 12, 16 | only `order_status` says cancellation or return, and the prompt never reads it |
-| `wrong-instruction` | 2, 6, 10, 14, 18 | the priority rule leaves out danger to people |
-| `wrong-golden` | 5, 13 | the prompt is right and the expected answer is wrong; rows 1 and 19 are the same question with the right answer |
+| Cause               | Rows               | Why they fail                                                                                                   |
+| ------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `unread-column`     | 0, 3, 7, 9, 12, 16 | only `order_status` says cancellation or return, and the prompt never reads it                                  |
+| `wrong-instruction` | 2, 6, 10, 14, 18   | the priority rule leaves out danger to people                                                                   |
+| `wrong-golden`      | 5, 13              | the prompt is right and the expected answer is wrong; rows 1 and 19 are the same question with the right answer |
 
 The other seven pass. Row 4 breaks if every defect becomes urgent, row 8 if the
 "not told" category is dropped, row 11 if only danger is urgent, and row 15 if

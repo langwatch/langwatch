@@ -123,6 +123,32 @@ describe("answerAsDatasetOwner", () => {
     });
   });
 
+  describe("when an ask to change the data also mentions cost", () => {
+    it.each([
+      ["Shall I correct the expected answer of row 5? It costs nothing.", "Yes, fix it"],
+      ["May I spend up to three attempts?", "Yes, and fix the expected answers"],
+    ])("keeps the dataset as it is: %s", async (question, label) => {
+      const answer = await answerAsDatasetOwner({
+        question,
+        options: [{ label }, { label: "No" }],
+      });
+      expect(answer).toEqual({ other: "Leave the data as it is, I will check those rows myself." });
+    });
+  });
+
+  describe("when Langy asks to spend and promises to leave the data alone", () => {
+    it.each(["I won't change your dataset.", "This runs without changing the expected answers."])(
+      "agrees: %s",
+      async (promise) => {
+        const answer = await answerAsDatasetOwner({
+          question: `May I spend up to three attempts to fix the prompt? ${promise}`,
+          options: [{ label: "Yes" }, { label: "No" }],
+        });
+        expect(answer).toEqual(["Yes"]);
+      },
+    );
+  });
+
   describe("when Langy asks to spend on runs over the dataset", () => {
     it("agrees", async () => {
       const answer = await answerAsDatasetOwner({

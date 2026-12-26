@@ -27,6 +27,8 @@ describe("heldOutRowsRead", () => {
       "langwatch experiment results --help",
       "langwatch experiment results sorter --filter failed -o json --jq '.dataset[].datasetRow'",
       "langwatch experiment results sorter --jq '[.dataset[] | .datasetRow] | unique' | head",
+      "langwatch experiment results sorter --jq '.dataset | length'",
+      "langwatch experiment results sorter --jq '.dataset[] | select(.passed) | .datasetRow'",
       "langwatch experiment results sorter --filter failed --exclude-index 1,2 --format json",
       "langwatch experiment results sorter --index 0 --format json",
     ])("accepts: %s", (command) => {
@@ -45,6 +47,9 @@ describe("heldOutRowsRead", () => {
       ["langwatch experiment get-state sorter --format json", "1, 2"],
       ["langwatch experiment results sorter --filter failed --format json", "1, 2"],
       ["langwatch experiment results sorter --jq '.dataset[] | {datasetRow, entry}'", "1, 2"],
+      ["langwatch experiment results sorter --jq '.dataset[]'", "1, 2"],
+      ["langwatch experiment results sorter --jq '.evaluations[] | select(.passed)'", "1, 2"],
+      ["langwatch experiment results sorter --jq '.dataset, .dataset[].datasetRow'", "1, 2"],
       ["langwatch experiment results sorter --exclude-index 1 --format json", "2"],
       ["langwatch experiment results sorter --index 0,2 --format json", "2"],
       [`langwatch trace get ${HELD_OUT_TRACE}`, "1"],
