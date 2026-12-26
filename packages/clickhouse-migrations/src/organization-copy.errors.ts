@@ -36,3 +36,11 @@ export function redactedCopyFailure({
   const safe = secrets.reduce((text, secret) => text.replaceAll(secret, "<redacted>"), message);
   return new Error(`Copying ${table} failed: ${safe}`);
 }
+
+/** A statement of a copy did not end within the time its caller gives each one. */
+export class CopyCutShortError extends Error {
+  constructor({ table, withinMs }: { table: string; withinMs: number }) {
+    super(`an insert into ${table} did not end within ${withinMs / 1_000} s`);
+    this.name = "CopyCutShortError";
+  }
+}

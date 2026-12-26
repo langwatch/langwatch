@@ -54,6 +54,7 @@ export type {
   ClickHouseCloseableClient,
   ClickHouseConnectionServiceOptions,
   ClickHouseInstance,
+  MovingOrganizations,
 } from "./connection.ts";
 export {
   ClickHouseManagedClientService,
@@ -97,6 +98,23 @@ export { INSERT_FAILURE_MARK, isInsertFailure, markInsertFailure } from "./inser
 export type { RoutableStatementClient } from "./routingDriver.ts";
 export { PrivateTargetSchemaError, routingDriver } from "./routingDriver.ts";
 export type { PoolSizeSource, PoolSizingDecision, PoolSizingInput } from "./pool.ts";
+export {
+  ClickHouseWritesHeldError,
+  OrganizationMoveUnknownError,
+} from "./organizationMoveErrors.ts";
+export {
+  isMoveFenceRefusal,
+  isMoveNameOf,
+  MOVE_NAME_PREFIX,
+  moveNameOf,
+} from "./organizationMoveFence.ts";
+export type {
+  OrganizationMovePhase,
+  OrganizationMoveReport,
+  OrganizationMoveState,
+  StagedServer,
+} from "./organizationMoves.ts";
+export { OrganizationMoves } from "./organizationMoves.ts";
 export {
   DEFAULT_CLIENTS_PER_PROCESS,
   DEFAULT_SERVER_MAX_CONCURRENT_QUERIES,
@@ -213,6 +231,12 @@ export {
   type ClickHouseSchemaLockOptions,
 } from "./schema-lock.ts";
 
+export {
+  administeredRouteOf,
+  ADMIN_ROUTE_ENV_PREFIX,
+  AdminRouteUnusableError,
+  type AdministeredRoute,
+} from "./adminUrl.ts";
 export {
   MANAGED_SERVER_CLUSTER,
   MANAGED_SERVER_QUERY_SETTINGS,

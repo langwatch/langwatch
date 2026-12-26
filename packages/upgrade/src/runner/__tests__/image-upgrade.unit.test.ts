@@ -4,20 +4,37 @@
  * @see specs/upgrade/stepping.feature
  */
 import { type ClickHouseClient, ClickHouseError } from "@clickhouse/client";
+import type * as ClickHouseMigrations from "@langwatch/clickhouse-migrations";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  administeredTargetsOf,
   BUSY_READ_WAIT_MS,
   clickHouseRunOptions,
   clickhouseTargets,
+  imageReconcilers,
+  isHeldEarly,
   closingLines,
   PRIVATE_TARGET_WAIT_SECONDS,
   noClickHouseLine,
+  oneReleaseApplier,
   readClickHouseTargets,
   sqlReader,
   upcastStepsOf,
 } from "../image-upgrade.ts";
 import { upgradeOutcome } from "../upgrade-outcome.ts";
+
+const reconcileTTL = vi.hoisted(() => vi.fn());
+const provisionManagedAppUser = vi.hoisted(() => vi.fn());
+const runMigrations = vi.hoisted(() =>
+  vi.fn(async (_options: { connectionUrl: string; waitSeconds?: number }) => undefined),
+);
+vi.mock("@langwatch/clickhouse-migrations", async (importOriginal) => ({
+  ...(await importOriginal<typeof ClickHouseMigrations>()),
+  reconcileTTL,
+  provisionManagedAppUser,
+  runMigrations,
+}));
 
 /** A ClickHouse client whose every query fails with the server error given. */
 function failingClient({ code, type }: { code: string; type: string }) {
@@ -261,6 +278,175 @@ describe("clickHouseRunOptions()", () => {
       ["shared", "shared_cluster", undefined, true],
       ["org_1", "default", true, false],
       ["org_2", "shared_cluster", undefined, true],
+    ]);
+  });
+
+  /** @scenario "Tasks sign in to a managed server as its administrator" */
+  it("migrates a managed server as the administrator set for it", () => {
+    const admin = "https://admin:pw@managed:443/langwatch";
+    const { targets, config } = clickhouseTargets({
+      environment: {
+        CLICKHOUSE_URL: "http://shared:8123/langwatch",
+        CLICKHOUSE_URL__acme__org_1: "https://app:pw@managed:443/langwatch",
+        CLICKHOUSE_ADMIN_URL__acme__org_1: admin,
+        CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+      },
+    });
+
+    expect(targets.map(({ url }) => url)).toEqual(["http://shared:8123/langwatch", admin]);
+    expect(config.privateEndpoints).toMatchObject([
+      { url: admin, appUrl: "https://app:pw@managed:443/langwatch" },
+    ]);
+  });
+
+  /** @scenario "A server only the upgrade can reach has the full wait" */
+  it("holds a private server early only where a worker can catch it up", async () => {
+    const environment = {
+      CLICKHOUSE_URL: "http://shared:8123/langwatch",
+      CLICKHOUSE_URL__acme__org_1: "https://app:pw@managed:443/langwatch",
+      CLICKHOUSE_ADMIN_URL__acme__org_1: "https://admin:pw@managed:443/langwatch",
+      CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+      CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
+    };
+    const { targets } = clickhouseTargets({ environment });
+    const readTimeouts: Record<string, number | undefined> = {};
+
+    await readClickHouseTargets({
+      inputs: { environment },
+      connect: ({ url, requestTimeoutMs }) => {
+        readTimeouts[new URL(url).hostname] = requestTimeoutMs;
+        return { clickhouse: { queryRows: async () => [] }, close: async () => undefined };
+      },
+    });
+
+    expect(targets.map((target) => [target.name, isHeldEarly(target)])).toEqual([
+      ["shared", false],
+      ["private:org_1", false],
+      ["private:org_2", true],
+    ]);
+    expect(readTimeouts).toEqual({ shared: undefined, managed: undefined, own: 5_000 });
+  });
+
+  /** @scenario "A server only the upgrade can reach has the full wait" */
+  it("migrates the server only this run can reach with the wait of the shared one", async () => {
+    const environment = {
+      CLICKHOUSE_URL__acme__org_1: "https://app:pw@127.0.0.1:1/langwatch",
+      CLICKHOUSE_ADMIN_URL__acme__org_1: "https://admin:pw@127.0.0.1:1/langwatch",
+      CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+      CLICKHOUSE_URL__beta__org_2: "http://default:pw@127.0.0.1:1/own",
+      CLICKHOUSE_MIGRATE_WAIT_SECONDS: "180",
+    };
+    const applier = oneReleaseApplier({
+      inputs: {
+        environment,
+        databaseUrl: undefined,
+        postgres: { query: vi.fn() },
+        steps: [],
+        development: false,
+      },
+    });
+
+    await applier.catchUpClickHouse?.({
+      targets: new Set(["private:org_1", "private:org_2"]),
+      signal: new AbortController().signal,
+    });
+
+    expect(runMigrations.mock.calls.map(([{ waitSeconds }]) => waitSeconds)).toEqual([
+      180,
+      PRIVATE_TARGET_WAIT_SECONDS,
+    ]);
+  });
+
+  /** @scenario "Tasks sign in to a managed server as its administrator" */
+  it("makes the app's user on the managed server it administers and on no other", () => {
+    const routes = {
+      CLICKHOUSE_URL: "http://shared:8123/langwatch",
+      CLICKHOUSE_URL__acme__org_1: "https://app:pw@managed:443/langwatch",
+      CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+      CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
+    };
+    const administered = {
+      ...routes,
+      CLICKHOUSE_ADMIN_URL__acme__org_1: "https://admin:pw@managed:443/langwatch",
+    };
+    const targetsOf = (inputs: Parameters<typeof imageReconcilers>[0]["inputs"]) =>
+      imageReconcilers({ inputs }).map(({ name }) => name);
+
+    const ttls = ["clickhouse-ttl:shared", "clickhouse-ttl:private:org_1"];
+    const other = "clickhouse-ttl:private:org_2";
+    expect(targetsOf({ environment: administered })).toEqual([
+      ...ttls,
+      other,
+      "clickhouse-app-user:private:org_1",
+    ]);
+    expect(targetsOf({ environment: routes })).toEqual([...ttls, other]);
+    expect(targetsOf({ environment: { ...administered, BUILD_TIME: "1" } })).toEqual([]);
+    expect(targetsOf({ environment: routes, readOnlyTargets: new Set(["private:org_1"]) })).toEqual(
+      ["clickhouse-ttl:shared", other],
+    );
+    expect(administeredTargetsOf({ environment: administered })).toEqual(
+      new Set(["private:org_1"]),
+    );
+    expect(administeredTargetsOf({ environment: routes })).toEqual(new Set());
+  });
+
+  /** @scenario "Organizations that share one user of a managed server get it made once" */
+  it("makes the app's user once where two organizations have one URL", async () => {
+    const route = "https://app:pw@managed:443/langwatch";
+    const admin = "https://admin:pw@managed:443/langwatch";
+    const reconcilers = imageReconcilers({
+      inputs: {
+        environment: {
+          CLICKHOUSE_URL__acme__org_1: route,
+          CLICKHOUSE_ADMIN_URL__acme__org_1: admin,
+          CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+          CLICKHOUSE_URL__beta__org_2: route,
+          CLICKHOUSE_ADMIN_URL__beta__org_2: admin,
+          CLICKHOUSE_SERVER_KIND__beta__org_2: "managed",
+          CLICKHOUSE_URL__gamma__org_3: route.replace("app", "app_three"),
+          CLICKHOUSE_ADMIN_URL__gamma__org_3: admin,
+          CLICKHOUSE_SERVER_KIND__gamma__org_3: "managed",
+        },
+      },
+    });
+    const steps = reconcilers.filter(({ name }) => name.startsWith("clickhouse-app-user:"));
+    for (const step of steps) await step.run({ signal: new AbortController().signal });
+
+    expect(reconcilers.map(({ name }) => name)).toEqual([
+      "clickhouse-ttl:private:org_1",
+      "clickhouse-app-user:private:org_1",
+      "clickhouse-app-user:private:org_3",
+    ]);
+    expect(steps.map(({ target }) => target)).toEqual(["private:org_1", "private:org_3"]);
+    expect(provisionManagedAppUser.mock.calls).toEqual([
+      [{ adminUrl: admin, appUrl: route }],
+      [{ adminUrl: admin, appUrl: route.replace("app", "app_three") }],
+    ]);
+  });
+
+  /** @scenario "A managed server rewrites parts for expired rows once a day at most" */
+  /** @scenario "A self-run server keeps its own interval for expired rows" */
+  it("reconciles the TTLs of a managed server as managed and of no other", async () => {
+    const reconcilers = imageReconcilers({
+      inputs: {
+        environment: {
+          CLICKHOUSE_URL: "http://shared:8123/langwatch",
+          CLICKHOUSE_URL__acme__org_1: "https://managed:8443/langwatch",
+          CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
+          CLICKHOUSE_SERVER_KIND__acme__org_1: "managed",
+        },
+      },
+    });
+    for (const reconciler of reconcilers) {
+      await reconciler.run({ signal: new AbortController().signal });
+    }
+
+    expect(
+      reconcileTTL.mock.calls.map(([{ connectionUrl, managed }]) => [connectionUrl, managed]),
+    ).toEqual([
+      ["http://shared:8123/langwatch", false],
+      ["https://managed:8443/langwatch", true],
+      ["http://own:8123/langwatch", false],
     ]);
   });
 
