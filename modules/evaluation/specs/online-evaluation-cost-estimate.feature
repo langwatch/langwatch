@@ -53,11 +53,12 @@ Feature: Cost strip for a draft online evaluation
       And asking again reads no trace again
 
     @unit
-    Scenario: An estimate scaled by the kept conditions is no floor
-      Given the draft matches more than 1,000,000 traces and keeps a condition half of the checked ones meet
-      When the viewer asks for the estimate
-      Then the matched traces are half of the count, without "at least"
-      And when none of the checked ones meets it, the figure reads as at least 0
+    Scenario: An estimate scaled by the kept conditions is a minimum only when the count was
+      Given the draft keeps a condition half of the checked matches meet
+      When it matches more than 1,000,000 traces, so the count stopped there
+      Then the matched traces are at least half of 1,000,000
+      And of an exact count they are half of it, without "at least"
+      And when none of the checked ones meets it and others went unchecked, the figure is at least 0
 
     @unit
     Scenario: A conversation's estimate checks the conditions on the conversations it counts
@@ -71,6 +72,7 @@ Feature: Cost strip for a draft online evaluation
       Given a draft whose stored conditions no run can read, sent as a condition no trace meets
       When the viewer asks for the estimate
       Then it matches 0 traces a day, without "at least", and no trace is read
+      And it does too when the traces before the condition are more than the count's cap
 
     @unit
     Scenario: A batch's estimate leaves the kept conditions out, as it runs
