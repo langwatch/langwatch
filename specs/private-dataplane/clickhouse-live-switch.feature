@@ -318,6 +318,14 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then the driver opens the writes again, copies the table in full and holds once more
     And the new server has the sum once
 
+  # LangWatchQL allows one organization on a server and database, and replaces the row policies there.
+  @unit
+  Scenario: A route to another organization's server starts no move
+    Given the staged route of "org_1" names the server and database of another organization's route
+    When its move starts, or is only planned
+    Then it stops before it reaches a server, and names both variables
+    And it stops too where another organization's route cannot be read
+
   @integration
   Scenario: Two labels that begin alike keep their own ways
     Given a stopped move under the label "acme_eu" and another one under "acme"

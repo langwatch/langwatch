@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   resolveOrganizationCopyBackEndpoints,
   resolveOrganizationCopyEndpoints,
+  resolveOrganizationMoveEndpoints,
 } from "../organization-copy.config.ts";
 import {
   assertDistinctCopyServers,
@@ -42,6 +43,45 @@ describe("given a staged route for the organization", () => {
         },
       });
     });
+  });
+});
+
+describe("given a move while other organizations have routes of their own", () => {
+  const staged = "CLICKHOUSE_STAGED_URL__acme__org_1";
+  const resolve = (others: Record<string, string>) => () =>
+    resolveOrganizationMoveEndpoints({
+      source: { ...shared, [staged]: "https://u:p%40ss@own.invalid:8443/lw", ...others },
+      organizationId: "org_1",
+      label: "acme",
+      direction: "out",
+    });
+
+  /** @scenario "A route to another organization's server starts no move" */
+  it.each([
+    ["CLICKHOUSE_URL__globex__org_2", "https://other:pw@OWN.invalid:8443/lw"],
+    ["CLICKHOUSE_STAGED_URL__globex__org_2", "https://own.invalid:8443/lw?compress=1"],
+    ["CLICKHOUSE_URL__globex__org_2", "http://own.invalid:8123/lw"],
+  ])("refuses the server and database that %s names, as %s", (variable, url) => {
+    expect(resolve({ [variable]: url })).toThrow(
+      `${staged} names the same server and database as ${variable}: each organization needs its own`,
+    );
+  });
+
+  /** @scenario "A route to another organization's server starts no move" */
+  it("refuses to compare with a route it cannot read, and does not repeat its value", () => {
+    expect(resolve({ CLICKHOUSE_URL__globex__org_2: "s3cret" })).toThrow(
+      `CLICKHOUSE_URL__globex__org_2 is not a URL, so ${staged} cannot be compared with it`,
+    );
+  });
+
+  /** @scenario "A route to another organization's server starts no move" */
+  it("accepts another database or another host", () => {
+    const others = {
+      CLICKHOUSE_URL__globex__org_2: "https://own.invalid:8443/globex",
+      CLICKHOUSE_STAGED_URL__initech__org_3: "https://third.invalid:8443/lw",
+    };
+
+    expect(resolve(others)()).toMatchObject({ staged: { database: "lw" } });
   });
 });
 
