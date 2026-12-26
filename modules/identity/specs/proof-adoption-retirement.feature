@@ -89,8 +89,8 @@ Feature: Identity retires the ways in a proof's adoption removed
   @integration
   Scenario: On Postgres a person's sign-in methods are read oldest first
     Given a person identity has taken on, with an address, a password and a provider link
-    When a way in attached before all of them is written last
-    Then identity reads them in the order they were attached
+    When two ways in attached at one moment before all of them are written last
+    Then identity reads all of them in the order they were attached, and those two by id
 
   @integration
   Scenario: On Postgres an interrupted retirement leaves the account unconfirmed, and the retry finishes it

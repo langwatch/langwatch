@@ -56,6 +56,9 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
   const fold = IdentityStateFoldProjection.create({ store: projection });
   const run = `retire-${nanoid(6)}`;
   const userIds: string[] = [];
+  /** One second after the last, so no two ways in tie on when they were attached. */
+  let lastAttachedAt = Date.now() - 3_600_000;
+  const nextAttachedAt = () => new Date((lastAttachedAt += 1_000));
   const guards = IdentityGuardsService.create({
     heads: repositories.heads,
     users: repositories.users,
@@ -181,7 +184,7 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
         accountId: id,
         providerAccountId,
         state: "VERIFIED",
-        attachedAt: new Date(),
+        attachedAt: nextAttachedAt(),
       },
     });
   }
@@ -201,7 +204,7 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
         provider: "email",
         value: email,
         state: confirmed ? "VERIFIED" : "ATTACHED",
-        attachedAt: new Date(),
+        attachedAt: nextAttachedAt(),
       },
     });
     const userId = user.id;
@@ -309,20 +312,24 @@ describe.skipIf(!DB_URL)("given a signed-in person identity has taken on, on Pos
   /** @scenario "On Postgres a person's sign-in methods are read oldest first" */
   it("reads the ways in by when they were attached, whatever order they were written in", async () => {
     const { userId } = await takenOnPerson({ confirmed: false });
-    await prisma.identifier.create({
-      data: {
-        id: `${userId}-first`,
-        userId,
-        provider: "passkey",
-        state: "DETACHED",
-        attachedAt: new Date(0),
-      },
-    });
+    // Two attached at the same moment, before all the others: those two are read by id.
+    for (const name of ["first-b", "first-a"]) {
+      await prisma.identifier.create({
+        data: {
+          id: `${userId}-${name}`,
+          userId,
+          provider: "passkey",
+          state: "DETACHED",
+          attachedAt: new Date(0),
+        },
+      });
+    }
 
     const { identifiers } = await repositories.heads.findHeads({ userId });
 
     expect(Object.keys(identifiers)).toEqual([
-      `${userId}-first`,
+      `${userId}-first-a`,
+      `${userId}-first-b`,
       `${userId}-address`,
       `${userId}-password-idf`,
       `${userId}-github-idf`,
