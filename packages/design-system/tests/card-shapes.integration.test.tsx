@@ -502,6 +502,24 @@ describe("ResourceTile", () => {
     });
   });
 
+  describe("given its title placed beside the icon", () => {
+    /** @scenario "A resource tile sets its title beside the icon" */
+    it("puts the title and the tag on the icon's row, the title once", () => {
+      renderWithDesignSystem(
+        <ResourceTile
+          icon={<span data-testid="tile-icon" />}
+          title="Polite"
+          tag={<span>v3</span>}
+          titlePlacement="beside"
+          opener={createElement("button")}
+        />,
+      );
+      const row = found(screen.getByTestId("tile-icon").parentElement?.parentElement ?? null);
+      expect(row).toHaveTextContent("Politev3");
+      expect(screen.getAllByText("Polite")).toHaveLength(1);
+    });
+  });
+
   describe("given an opener that is not a native link or button", () => {
     /** @scenario "A resource tile accepts only a native opener and keeps its controls reachable" */
     it("refuses a div, and a bare button never submits an enclosing form", () => {

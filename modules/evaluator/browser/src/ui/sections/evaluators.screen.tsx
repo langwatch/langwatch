@@ -14,6 +14,7 @@ import { useCallback, useState } from "react";
 
 import { evaluatorApi } from "../../behavior/evaluator-api.ts";
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
+import { evaluatorUseCountsOf } from "../../model/evaluator-card-facts.ts";
 import { useEvaluatorHost } from "../../model/evaluator-host.ts";
 import { EvaluatorDeleteDialog } from "../blocks/evaluator-delete-dialog.tsx";
 import { EvaluatorGridCard } from "../blocks/evaluator-grid-card.tsx";
@@ -53,6 +54,13 @@ export default function EvaluatorsScreen() {
     { projectId: projectId ?? "" },
     { enabled: !!projectId },
   );
+
+  const usesQuery = evaluatorApi.monitors.getAllForProject.useQuery(
+    { projectId: projectId ?? "" },
+    { enabled: hasPage && !!projectId },
+  );
+  const usesOf = (evaluatorId: string) =>
+    hasPage ? evaluatorUseCountsOf({ monitors: usesQuery.data ?? [], evaluatorId }) : undefined;
 
   const syncFromSource = evaluatorClient.evaluators.syncFromSource.useMutation({
     onSuccess: (_result, variables) => {
@@ -192,10 +200,12 @@ export default function EvaluatorsScreen() {
       ) : (
         <PageLayout.Container>
           <VStack gap={6} width="full" align="start">
-            <Text color="fg.muted">
-              Evaluators are reusable scoring functions for experiments, online evaluations, and
-              guardrails.
-            </Text>
+            {!hasPage && (
+              <Text color="fg.muted">
+                Evaluators are reusable scoring functions for experiments, online evaluations, and
+                guardrails.
+              </Text>
+            )}
             <Grid templateColumns="repeat(auto-fill, minmax(300px, 1fr))" gap={4} width="full">
               {evaluatorsQuery.isLoading &&
                 Array.from({ length: 3 }).map((_, index) => (
@@ -205,6 +215,7 @@ export default function EvaluatorsScreen() {
                 <EvaluatorGridCard
                   key={evaluator.id}
                   evaluator={evaluator}
+                  uses={usesOf(evaluator.id)}
                   onClick={() => openEditor(evaluator)}
                   onEdit={() => openEditor(evaluator)}
                   onDelete={() => setEvaluatorToDelete({ id: evaluator.id, name: evaluator.name })}

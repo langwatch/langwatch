@@ -39,6 +39,24 @@ Feature: The evaluator page
     When the member opens an LLM judge
     Then the evaluator drawer opens, since the page asks for evaluations:manage
 
+  @unit
+  Scenario: A card shows its evaluator's engine and what it judges
+    Then a card draws the mark of the engine that judges
+    And it says the first line of the judge's prompt, else what the ready-made evaluator checks
+
+  @unit
+  Scenario: A card names what uses its evaluator
+    Given two online evaluations and a guardrail use an evaluator
+    Then its card says 2 online evaluations and Guardrail
+    And an evaluator with no use says nothing
+
+  @integration
+  Scenario: The list draws the engine cards with the editor on
+    Given release_online_evaluations_editor is on
+    Then each card shows the engine, the version, what is judged and what uses it
+    And its menu keeps every action
+    And with the editor off the list looks as before
+
   @integration
   Scenario: The page hands the address to the lent editor
     When /:project/evaluators/new?template=ID opens

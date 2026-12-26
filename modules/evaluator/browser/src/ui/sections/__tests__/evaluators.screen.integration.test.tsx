@@ -15,7 +15,12 @@ const { state } = vi.hoisted(() => ({
     evaluators: [] as Record<string, unknown>[],
     isLoading: false,
     related: { workflow: null as { id: string; name: string } | null },
-    monitors: [] as { id: string; name: string; evaluatorId: string | null }[],
+    monitors: [] as {
+      id: string;
+      name: string;
+      evaluatorId: string | null;
+      executionMode?: string;
+    }[],
     relatedLoading: false,
   },
 }));
@@ -282,6 +287,40 @@ describe("given the evaluator editor's pages", () => {
       },
     ]);
     expect([...created.navigations, ...opened.navigations]).toEqual([]);
+  });
+
+  /** @scenario "The list draws the engine cards with the editor on" */
+  it("shows the engine, the version, what is judged and what uses it", async () => {
+    const settings = { prompt: "Is the reply polite?\nReply: {{output}}" };
+    state.evaluators = [
+      { ...JUDGE, version: 3, config: { evaluatorType: "langevals/llm_boolean", settings } },
+    ];
+    state.monitors = [
+      { id: "m1", name: "Chat", evaluatorId: "eval_judge", executionMode: "ON_MESSAGE" },
+      { id: "m2", name: "Block", evaluatorId: "eval_judge", executionMode: "AS_GUARDRAIL" },
+    ];
+    renderWithEvaluatorHost(
+      <EvaluatorsScreen />,
+      new FakeEvaluatorHost({ editorEnabled: true }),
+    );
+    const card = screen.getByTestId("evaluator-card-eval_judge");
+    expect(card.querySelector("[data-engine=llm_judge]")).not.toBeNull();
+    for (const text of ["v3", "Is the reply polite?", "Online evaluation", "Guardrail"]) {
+      expect(within(card).getByText(text)).toBeInTheDocument();
+    }
+    await userEvent.click(within(card).getByRole("button", { name: "Actions for Polite" }));
+    for (const name of ["Edit", "Use via API", "Replicate to another project", "Delete"]) {
+      expect(await screen.findByRole("menuitem", { name })).toBeInTheDocument();
+    }
+    cleanup();
+
+    renderWithEvaluatorHost(
+      <EvaluatorsScreen />,
+      new FakeEvaluatorHost({ editorEnabled: false }),
+    );
+    const before = screen.getByTestId("evaluator-card-eval_judge");
+    expect(before.querySelector("[data-engine]")).toBeNull();
+    expect(screen.getByText(/reusable scoring functions/)).toBeInTheDocument();
   });
 
   /** @scenario "A member who only views evaluations gets the drawer" */

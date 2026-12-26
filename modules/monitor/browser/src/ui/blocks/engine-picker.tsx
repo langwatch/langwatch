@@ -2,9 +2,9 @@
  * The engine row of How to judge: seven compact tiles, each with its engine's colour. Every tile
  * says on hover or focus what its engine is good for, or why it cannot be picked here.
  */
+import { JudgeEngineMark } from "@langwatch/design-system/judge-engine-mark";
 import { Box, Button, Grid } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import { Brain, Code, ScanFace, Shapes, Shield, Sigma, Zap, type LucideIcon } from "lucide-react";
 import type { FocusEvent } from "react";
 
 import {
@@ -16,53 +16,12 @@ import {
 
 export type EngineKind = (typeof ENGINE_CHOICES)[number]["kind"];
 
-/** Each engine's icon, its chip fill and its icon colour. */
-const LOOKS: Readonly<Record<EngineKind, { icon: LucideIcon; fill: string; ink: string }>> = {
-  llm_judge: { icon: Brain, fill: "blue.muted", ink: "blue.fg" },
-  decision: { icon: Zap, fill: "teal.muted", ink: "teal.fg" },
-  code: { icon: Code, fill: "gray.muted", ink: "gray.fg" },
-  query: { icon: Sigma, fill: "orange.muted", ink: "orange.fg" },
-  pii: { icon: ScanFace, fill: "pink.muted", ink: "pink.fg" },
-  topics: { icon: Shapes, fill: "purple.muted", ink: "purple.fg" },
-  specialised: { icon: Shield, fill: "yellow.muted", ink: "yellow.fg" },
-};
-
 /** Equal tiles, except where a label's longest word needs more ("Deterministic"). */
 function tileColumnsOf(count: number) {
   return {
     base: `repeat(${Math.min(count, 4)}, minmax(min-content, 1fr))`,
     md: `repeat(${count}, minmax(min-content, 1fr))`,
   };
-}
-
-/** The rounded square an engine's icon sits in, in that engine's colour. */
-function EngineIcon({
-  kind,
-  size = 24,
-  dimmed = false,
-}: {
-  kind: EngineKind;
-  size?: number;
-  dimmed?: boolean;
-}) {
-  const { icon: Icon, fill, ink } = LOOKS[kind];
-  return (
-    <Box
-      opacity={dimmed ? 0.45 : 1}
-      as="span"
-      display="grid"
-      placeItems="center"
-      width={`${size}px`}
-      height={`${size}px`}
-      borderRadius="md"
-      flexShrink={0}
-      bg={fill}
-      color={ink}
-      aria-hidden
-    >
-      <Icon size={Math.round(size * 0.55)} />
-    </Box>
-  );
 }
 
 /**
@@ -156,7 +115,7 @@ export function EnginePicker({
             }}
             data-testid={`engine-${choice.kind}`}
           >
-            <EngineIcon kind={choice.kind} dimmed={!isOffered} />
+            <JudgeEngineMark kind={choice.kind} dimmed={!isOffered} />
             {choice.label}
           </Button>
         );
