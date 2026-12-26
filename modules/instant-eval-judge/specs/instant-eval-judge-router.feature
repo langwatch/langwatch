@@ -295,6 +295,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When that LLM is also the escalation, or a fallback of an escalation that is down
     Then its answer is kept and it is neither asked nor billed a second time
     And a fallback of the escalation is still asked the questions it did not answer
+    And the questions that fallback leaves out go to the next one, a decision model as an LLM
     And no failed escalation is named when the escalation's own model already answered
 
   @unit

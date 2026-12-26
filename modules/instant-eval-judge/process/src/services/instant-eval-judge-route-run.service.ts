@@ -309,7 +309,8 @@ export class InstantEvalJudgeRouteRunService {
 
   /**
    * A backend, then its enabled fallbacks, leaving out those in `skip`; the last failure otherwise.
-   * An LLM that answered only some questions leaves the rest to the next fallback.
+   * An LLM that answered only some questions leaves the rest to the next fallback, and so does any
+   * backend of an escalation, whose questions have no later leg to go to.
    */
   private async ask({
     questions,
@@ -320,7 +321,7 @@ export class InstantEvalJudgeRouteRunService {
     questions: readonly InstantEvalQuestion[];
     /** The questions whose answers the run compares; an escalation's are compared with nothing. */
     compared?: InstantEvalJudgeCompared;
-    /** The backend that already answered a question, which is not asked it again. */
+    /** An escalation's: the backend that already answered a question, not asked it again. */
     answeredBy?: ReadonlyMap<string, string>;
   }): Promise<Leg> {
     const { backend } = ask;
@@ -346,7 +347,7 @@ export class InstantEvalJudgeRouteRunService {
       }
       if (candidate !== backend) this.flags.push(`fallback:${backend}->${candidate}`);
       answered = instantEvalJudgeLegsJoined({ first: answered, next: leg });
-      const isRestLeft = this.isLlm(candidate);
+      const isRestLeft = answeredBy !== undefined || this.isLlm(candidate);
       pending = pending.filter(
         (question) => !leg.answers.has(question.id) && (isRestLeft || !asked.includes(question)),
       );
