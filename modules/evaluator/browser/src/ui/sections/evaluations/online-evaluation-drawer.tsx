@@ -860,8 +860,9 @@ function useSaveHold({
 }) {
   const [isPressed, setIsPressed] = useState(false);
   const keptVersion = keptVersionOf({ saved, selectedEvaluator, evaluatorLabel, isUnread });
-  const isLabelUnread =
-    isUnread && !keptVersion && [evaluatorLabel, saved?.evaluatorLabel].some(Boolean);
+  const isSameEvaluator = !!selectedEvaluator && saved?.evaluatorId === selectedEvaluator.id;
+  const savedLabel = isSameEvaluator ? saved.evaluatorLabel : undefined;
+  const isLabelUnread = isUnread && !keptVersion && [evaluatorLabel, savedLabel].some(Boolean);
   const isLoading = isSaving || (isLabelUnread && isReading);
   const isFailed = isLabelUnread && !isLoading;
   return {

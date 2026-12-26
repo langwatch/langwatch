@@ -267,6 +267,12 @@ Feature: PII detection runs only once someone switches it on with its price know
     Then it is saved without a question about the price
 
   @integration
+  Scenario: The previous drawer reads no label of an evaluator that was taken off
+    Given the previous drawer, an evaluation at a label and versions that could not be read
+    When the member removes its evaluator and saves
+    Then the drawer asks for an evaluator and does not read the versions again
+
+  @integration
   Scenario: The editor counts the gateway guardrails that name the evaluator
     Given an evaluation that is paused, and a gateway guardrail that names its evaluator itself
     When the member changes the judge to PII detection and saves the version
@@ -321,8 +327,9 @@ Feature: PII detection runs only once someone switches it on with its price know
   @integration
   Scenario: The evaluator page asks the price when it cannot read the gateway guardrails
     Given an evaluator, and gateway guardrails that could not be read or that the member may not see
-    When a member saves the first version of it that detects PII
+    When a member saves the first version of it that detects PII, or moves a label from another to it
     Then the price is asked before anything is written
+    And a version that detects PII like the ones it replaces asks no price
 
   @integration
   Scenario: The evaluator page asks no price where no evaluation starts PII detection

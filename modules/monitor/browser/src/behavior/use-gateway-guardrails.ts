@@ -21,18 +21,22 @@ export function useGatewayGuardrails({
     { enabled, retry: false },
   );
   return {
-    /** Whether a new version may start PII detection in one; assumed while they are not known. */
+    /** Whether a new version may start PII detection in one; asked of every use when not known. */
     mayStartPii: (version: NewVersion): boolean => {
-      if (!data) return version.isPii && !version.wasPii;
-      const guardrails = data
-        .filter(({ usesMonitor }) => !usesMonitor)
-        .map(({ id, evaluatorId, evaluatorLabel }) => ({
-          id,
-          evaluatorId,
-          evaluatorLabel,
-          enabled: true,
-        }));
-      return startsPiiIn({ ...version, monitors: guardrails }).length > 0;
+      const monitors = data
+        ? data.filter(({ usesMonitor }) => !usesMonitor).map((row) => ({ ...row, enabled: true }))
+        : everyUseOf(version);
+      return startsPiiIn({ ...version, monitors }).length > 0;
     },
   };
+}
+
+/** A guardrail at the latest version and one at each label this save moves. */
+function everyUseOf({ evaluatorId, movedLabels }: NewVersion) {
+  return [null, ...movedLabels].map((evaluatorLabel) => ({
+    id: evaluatorLabel ?? "latest",
+    evaluatorId,
+    evaluatorLabel,
+    enabled: true,
+  }));
 }

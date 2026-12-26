@@ -202,6 +202,20 @@ describe("given the previous drawer saves PII detection", () => {
       expect(error === null).toBe(read === "reading");
     });
 
+    /** @scenario "The previous drawer reads no label of an evaluator that was taken off" */
+    it("asks for an evaluator, not for its versions, once the evaluator is removed", async () => {
+      state.versionsRead = "failed";
+      state.mockMonitor = Object.assign(state.mockMonitor, { evaluatorLabel: "production" });
+      render(<OnlineEvaluationDrawer open monitorId="monitor-1" />, { wrapper: Wrapper });
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      await user.click(await screen.findByText("(Remove Selection)"));
+      await user.click(screen.getByTestId("online-evaluation-save"));
+
+      expect(await screen.findByText("Select an evaluator.")).toBeInTheDocument();
+      expect(readVersionsAgain).not.toHaveBeenCalled();
+      expect(mockUpdateMutate).not.toHaveBeenCalled();
+    });
+
     /** @scenario "The previous drawer saves a rename while the versions cannot be read" */
     it.each(["reading", "failed"] as const)("saves a rename while they are %s", async (read) => {
       state.versionsRead = read;
