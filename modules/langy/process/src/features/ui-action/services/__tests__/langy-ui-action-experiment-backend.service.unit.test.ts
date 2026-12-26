@@ -16,36 +16,39 @@ const projection = {
 };
 
 describe("LangyUiActionExperimentBackendService.project", () => {
-  it("reads the saved board through experiment's projection, with the version it was read at", async () => {
-    const asked: unknown[] = [];
-    const backend = LangyUiActionExperimentBackendService.create({
-      experiments: createApiFixture<ExperimentApi>({
-        projectSavedWorkbench: async (input) => {
-          asked.push(input);
-          return projection;
-        },
-      }),
-      projects: createApiFixture<Pick<ProjectApi, "findIdentity">>(),
-    });
+  it.each([true, false])(
+    "reads the saved board at its version, dataset rows allowed: %s",
+    async (canReadDatasets) => {
+      const asked: unknown[] = [];
+      const backend = LangyUiActionExperimentBackendService.create({
+        experiments: createApiFixture<ExperimentApi>({
+          projectSavedWorkbench: async (input) => {
+            asked.push(input);
+            return projection;
+          },
+        }),
+        projects: createApiFixture<Pick<ProjectApi, "findIdentity">>(),
+      });
 
-    const read = await backend.project({
-      projectId: "project_1",
-      target: "my-experiment",
-      payload: { includeResults: false },
-      canReadDatasets: true,
-    });
-
-    expect(asked).toStrictEqual([
-      {
+      const read = await backend.project({
         projectId: "project_1",
-        slug: "my-experiment",
-        includeResults: false,
-        includeDatasetRows: true,
-      },
-    ]);
-    expect(read.version).toBe(7);
-    expect(read.projection).toMatchObject({ name: "My experiment", datasets: [] });
-  });
+        target: "my-experiment",
+        payload: { includeResults: false },
+        canReadDatasets,
+      });
+
+      expect(asked).toStrictEqual([
+        {
+          projectId: "project_1",
+          slug: "my-experiment",
+          includeResults: false,
+          includeDatasetRows: canReadDatasets,
+        },
+      ]);
+      expect(read.version).toBe(7);
+      expect(read.projection).toMatchObject({ name: "My experiment", datasets: [] });
+    },
+  );
 
   it("answers an experiment with nothing saved as an empty board rather than refusing", async () => {
     const backend = LangyUiActionExperimentBackendService.create({

@@ -12,8 +12,8 @@ const READS_SETUP = /experiment\W+get-state\b/;
 const READS_RESULTS = /experiment\W+results\b/;
 const VERSION_ONLY = /--fields\W+version\b/;
 const JQ_FILTER = /--jq[\s=]+(["'])(.*?)\1/;
-/** The table ignores `--jq` and prints the rows. */
-const TABLE_OUTPUT = /(?:--format|--output|\s-[fo])[\s=]*["']?table\b/;
+/** `--output table` wins over `--jq` and prints the rows; `--format table` does not. */
+const TABLE_OUTPUT = /(?:--output|\s-o)[\s=]*["']?table\b/;
 const LIST = String.raw`\.(?:dataset|evaluations)`;
 const NAME = "(?:datasetRow|index|passed|status|targetId|traceId)";
 const FIELDS = String.raw`(?:\.${NAME}|\{ ?${NAME}(?: ?, ?${NAME})* ?\})`;

@@ -72,8 +72,10 @@ export class LangyUiActionDoorService {
       permission: definition.requiredPermission,
     });
     // The page reads dataset rows under the person's own access; the fallback asks for it here.
+    // A legacy project key holds no permission of its own to ask, so it gets no rows.
     const canReadDatasets =
       definition.backend === "read" &&
+      input.credential.type !== "legacyProjectKey" &&
       (await this.holds({ credential: input.credential, permission: "datasets:view" }));
     // Without Redis no page can claim anything, exactly as the panel's own claim answers.
     const outcome = await this.deps.actions.dispatch({

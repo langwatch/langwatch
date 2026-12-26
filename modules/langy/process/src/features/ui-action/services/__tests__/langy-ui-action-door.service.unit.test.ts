@@ -28,6 +28,7 @@ const SCOPED_KEY: RestResolvedProjectCredential = {
   ingestionTemplateId: null,
   project: PROJECT,
 };
+const LEGACY_KEY: RestResolvedProjectCredential = { type: "legacyProjectKey", project: PROJECT };
 
 function door(options: { caller?: LangyRestCaller; allowed?: boolean }) {
   return LangyUiActionDoorService.create({
@@ -85,9 +86,26 @@ describe("given the CLI's UI-action door", () => {
   describe("when it dispatches a read of the workbench", () => {
     /** @scenario "get-state leaves dataset rows out for a key that may not read datasets" */
     it.each([
-      { granted: ["experiments:view", "datasets:view"], canReadDatasets: true },
-      { granted: ["experiments:view"], canReadDatasets: false },
-    ])("tells the fallback whether $granted covers dataset rows", async (expected) => {
+      {
+        key: "a key for both",
+        credential: SCOPED_KEY,
+        granted: ["experiments:view", "datasets:view"],
+        canReadDatasets: true,
+      },
+      {
+        key: "a key for experiments alone",
+        credential: SCOPED_KEY,
+        granted: ["experiments:view"],
+        canReadDatasets: false,
+      },
+      {
+        key: "a legacy project key",
+        credential: LEGACY_KEY,
+        granted: [],
+        canReadDatasets: false,
+      },
+    ])("tells the fallback whether $key covers dataset rows", async (expected) => {
+      const granted: readonly string[] = expected.granted;
       const dispatched: unknown[] = [];
       const service = LangyUiActionDoorService.create({
         callers: {
@@ -95,7 +113,7 @@ describe("given the CLI's UI-action door", () => {
         },
         catalog: LangyUiActionCatalogService.create(),
         authz: createApiFixture<AuthzApi>({
-          hasApiKeyPermission: async ({ permission }) => expected.granted.includes(permission),
+          hasApiKeyPermission: async ({ permission }) => granted.includes(permission),
         }),
         actions: createApiFixture<LangyUiActionService>({
           dispatch: async (input) => {
@@ -111,9 +129,10 @@ describe("given the CLI's UI-action door", () => {
         }),
       });
 
-      await service.dispatch(
-        dispatch({ conversationId: "c", kind: "workbench.getState", payload: {} }),
-      );
+      await service.dispatch({
+        ...dispatch({ conversationId: "c", kind: "workbench.getState", payload: {} }),
+        credential: expected.credential,
+      });
 
       expect(dispatched).toMatchObject([{ canReadDatasets: expected.canReadDatasets }]);
     });
