@@ -81367,7 +81367,7 @@ clickhouse:
 | Full        | `0 */12 * * *` (every 12h) | Complete database backup            |
 | Incremental | `0 * * * *` (every 1h)     | Only changes since the last backup  |
 
-A full backup is a complete copy of the data. Two a day kept for 7 days is about 15 copies, which can cost more than the disks. For a large install, run the full backup weekly and keep it for 21 days, which is about 3 copies. If you use the backup alerts, raise `staleAfterHours` for the full backup to match.
+A full backup is a complete copy of the data. Two a day kept for 7 days is about 15 copies, which can cost more than the disks. For a large install, run the full backup weekly (`0 5 * * 0`) and keep it for 21 days, which is about 3 copies. If you use the backup alerts, raise `staleAfterHours` for the full backup to match.
 
 By default both run as Kubernetes CronJobs (`<release>-clickhouse-backup-full` and `<release>-clickhouse-backup-incremental`). Each job starts its own pod from the ClickHouse image and runs the backup against the first ClickHouse replica over the network. Each incremental is based on the newest backup since the newest full, so restoring it restores the whole chain.
 
@@ -83285,7 +83285,8 @@ Cold storage moves older data to S3. It is off by default, and we recommend leav
 If you still want it, set `clickhouse.cold.enabled: true`, plus `clickhouse.objectStorage.bucket` and its `region` or `endpoint`. Data older than `clickhouse.cold.defaultTtlDays` (49) then moves to S3. Keep it a multiple of 7, to match ClickHouse's weekly partitions, and size the local disk for the days before the move.
 
 <Warning>
-  Decide before the first start. ClickHouse refuses to switch an existing table to the cold storage policy. It also can't start once `clickhouse.cold.enabled` goes back to `false`, because the tables still use that policy. To stop the moves, raise `clickhouse.cold.defaultTtlDays` to `9999` instead.
+  Decide before the first start. ClickHouse refuses to switch an existing table to the cold storage policy. It also can't start once `clickhouse.cold.enabled` goes back to `false`, because the tables still use that policy. To stop moving data by age, raise `clickhouse.cold.defaultTtlDays` to `9999` instead.
+  Raise or remove any `CLICKHOUSE_COLD_STORAGE_<TABLE>_TTL_DAYS` you set too, since it takes precedence. Keep the bucket: data already on S3 stays there, and new data still goes there when the local disk is full.
 </Warning>
 
 ### PostgreSQL
@@ -85935,7 +85936,7 @@ Users, teams, projects, configurations, prompt versions. Managed via Prisma; mig
 <Card title="Data Plane" icon="chart-bar">
 **ClickHouse**
 
-All traces, spans, evaluations, experiments, analytics. Stored on local SSD. Auto-tuned via the clickhouse-serverless subchart.
+All traces, spans, evaluations, experiments, analytics. Stored on local SSD by default. Auto-tuned via the clickhouse-serverless subchart.
 
 </Card>
 <Card title="Queue & Storage" icon="layer-group">
@@ -86026,7 +86027,7 @@ The `clickhouse-serverless` subchart auto-tunes internal parameters from two inp
 
 The `langwatch/clickhouse-serverless` Docker image is a performance-tweaked ClickHouse build optimized for LangWatch's traffic patterns, high-throughput event ingestion with concurrent analytical queries.
 
-**Storage**: all data on local SSD, with native `BACKUP`/`RESTORE` to S3. Moving older data to S3 is [optional and off by default](/self-hosting/configuration/sizing-and-scaling#clickhouse-cold-storage-s3-optional).
+**Storage**: all data on local SSD by default, with native `BACKUP`/`RESTORE` to S3. Moving older data to S3 is [optional and off by default](/self-hosting/configuration/sizing-and-scaling#clickhouse-cold-storage-s3-optional).
 
 ### Redis
 

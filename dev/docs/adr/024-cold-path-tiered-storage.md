@@ -233,8 +233,8 @@ Other trade-offs:
 ## Consequences
 
 **Positive.** Tenants on the tiered deployment pay ~10× less per GB for
-data past the active window. Hot disks hold only the
-active window. ClickHouse owns the deletion path end-to-end; the
+data past the active window. Hot disks hold the
+active window, plus expired parts still waiting for their TTL move. ClickHouse owns the deletion path end-to-end; the
 application never issues `DELETE FROM`. Self-hosted installs without
 S3 keep working unchanged — retention enforces, cold is just inactive.
 
@@ -256,7 +256,7 @@ plays out over hours, but throttled — not as a thundering herd.
 | ---------------------------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------- |
 | Hot disk fills                                                         | New parts that do not fit go straight to cold                | Raise PVC size, or set `TIERED_MOVE_FACTOR` to spill earlier.     |
 | Hot disk past `keep_free_space_bytes`                                  | New parts go straight to cold                                | Raise PVC size, or shrink cold TTL.                               |
-| S3 unavailable                                                         | Cold reads fail; writes (always hot) unaffected              | CH retries; cache absorbs warm reads.                             |
+| S3 unavailable                                                         | Cold reads fail; so do writes if the hot disk is full        | CH retries; cache absorbs warm reads.                             |
 | Reconciler drops retention TTL                                         | Data lives past policy                                       | Re-emit invariant + regression test.                              |
 | Tables created without `local_primary`, then `cold.enabled=true` later | No-op; tiering doesn't apply retroactively                   | Detected at bootstrap; operator rebuilds tables.                  |
 

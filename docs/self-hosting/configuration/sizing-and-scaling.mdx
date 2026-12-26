@@ -339,7 +339,8 @@ Cold storage moves older data to S3. It is off by default, and we recommend leav
 If you still want it, set `clickhouse.cold.enabled: true`, plus `clickhouse.objectStorage.bucket` and its `region` or `endpoint`. Data older than `clickhouse.cold.defaultTtlDays` (49) then moves to S3. Keep it a multiple of 7, to match ClickHouse's weekly partitions, and size the local disk for the days before the move.
 
 <Warning>
-  Decide before the first start. ClickHouse refuses to switch an existing table to the cold storage policy. It also can't start once `clickhouse.cold.enabled` goes back to `false`, because the tables still use that policy. To stop the moves, raise `clickhouse.cold.defaultTtlDays` to `9999` instead.
+  Decide before the first start. ClickHouse refuses to switch an existing table to the cold storage policy. It also can't start once `clickhouse.cold.enabled` goes back to `false`, because the tables still use that policy. To stop moving data by age, raise `clickhouse.cold.defaultTtlDays` to `9999` instead.
+  Raise or remove any `CLICKHOUSE_COLD_STORAGE_<TABLE>_TTL_DAYS` you set too, since it takes precedence. Keep the bucket: data already on S3 stays there, and new data still goes there when the local disk is full.
 </Warning>
 
 ### PostgreSQL
