@@ -32,6 +32,7 @@ import {
 import {
   instantEvalJudgeLegsJoined,
   instantEvalRoutedVerdictsOf,
+  isInstantEvalJudgeFirstSendCompared,
   isInstantEvalJudgeLegAnswered,
   type InstantEvalJudgeAnsweredLeg,
   type InstantEvalJudgeFirstLeg,
@@ -138,7 +139,8 @@ export class InstantEvalJudgeRouteRunService {
       if (gate && escalateTo) return await this.judgeGated({ questions, gate, escalateTo });
       return await this.judgeLegs({
         questions,
-        firstSend: await (first ?? this.firstLeg(questions)),
+        firstSend: await (first ??
+          this.firstLeg({ questions, comparedIds: this.comparedIdsOf(questions) })),
       });
     } catch (error) {
       if (!this.isPaid()) throw error;
@@ -154,12 +156,27 @@ export class InstantEvalJudgeRouteRunService {
     }
   }
 
-  /** The plan's first send for these questions: the primary, or both legs of a pair at once. */
-  async firstLeg(questions: readonly InstantEvalQuestion[]): Promise<InstantEvalJudgeFirstLeg> {
+  /** These questions when the plan compares its first answers, for a send to ask how sure it is. */
+  comparedIdsOf(questions: readonly InstantEvalQuestion[]): ReadonlySet<string> {
+    const compared = isInstantEvalJudgeFirstSendCompared(this.plan) ? questions : [];
+    return new Set(compared.map(({ id }) => id));
+  }
+
+  /**
+   * The plan's first send for these questions: the primary, or both legs of a pair at once. A send
+   * shared by several kinds is told which questions their own plans compare.
+   */
+  async firstLeg({
+    questions,
+    comparedIds,
+  }: {
+    questions: readonly InstantEvalQuestion[];
+    comparedIds: ReadonlySet<string>;
+  }): Promise<InstantEvalJudgeFirstLeg> {
     const { primary, pairWith } = this.plan;
-    if (!pairWith) return { primary: await this.ask({ backend: primary, questions }) };
-    const a = this.ask({ backend: primary, questions, skip: [pairWith] });
-    const b = this.ask({ backend: pairWith, questions, skip: [primary] });
+    if (!pairWith) return { primary: await this.ask({ backend: primary, questions, comparedIds }) };
+    const a = this.ask({ backend: primary, questions, comparedIds, skip: [pairWith] });
+    const b = this.ask({ backend: pairWith, questions, comparedIds, skip: [primary] });
     // Both settle before a stop is rethrown, so a leg answering after the other stopped is billed.
     await Promise.allSettled([a, b]);
     return { primary: await a, pairWith: await b };
@@ -226,7 +243,8 @@ export class InstantEvalJudgeRouteRunService {
     if (first.outcome === "failed" || questions.some((q) => first.answers.has(q.id))) return first;
     const { primary } = this.plan;
     this.flags.push(`${primary}_failed:classifier_provider_unavailable`);
-    return this.ask({ backend: primary, questions, skip: [primary] });
+    const comparedIds = this.comparedIdsOf(questions);
+    return this.ask({ backend: primary, questions, comparedIds, skip: [primary] });
   }
 
   private async escalateUnsure({
@@ -286,10 +304,13 @@ export class InstantEvalJudgeRouteRunService {
   private async ask({
     backend,
     questions,
+    comparedIds,
     skip = [],
   }: {
     backend: string;
     questions: readonly InstantEvalQuestion[];
+    /** The questions whose answers the run compares; an escalation's are compared with nothing. */
+    comparedIds?: ReadonlySet<string>;
     skip?: readonly string[];
   }): Promise<Leg> {
     const candidates = [backend, ...(this.plan.fallbacks[backend] ?? [])].filter(
@@ -299,7 +320,11 @@ export class InstantEvalJudgeRouteRunService {
     let answered: InstantEvalJudgeAnsweredLeg | undefined;
     let pending = questions;
     for (const candidate of candidates) {
-      const leg = await this.askOne({ backend: candidate, questions: pending });
+      const leg = await this.askOne({
+        backend: candidate,
+        questions: pending,
+        ...(comparedIds ? { comparedIds } : {}),
+      });
       last = leg;
       if (leg.outcome === "failed") {
         this.flags.push(`${candidate}_failed:${leg.reason}`);
@@ -326,9 +351,10 @@ export class InstantEvalJudgeRouteRunService {
     questions: readonly InstantEvalQuestion[];
     /** A decision model's own text in place of the plan's view: the gate's framing of the case. */
     text?: string;
+    comparedIds?: ReadonlySet<string>;
   }): Promise<Leg> {
     const { ceilingSend } = this;
-    const { backend, questions, text } = input;
+    const { backend, questions, text, comparedIds } = input;
     // A scenario's LLM leg reads the judgement's one shared send, which holds its own worst case.
     if (!ceilingSend || (this.scenario && this.isLlm(backend)))
       return this.backends.send({ ...input, paid: (spend) => void this.paid(spend) });
@@ -344,6 +370,7 @@ export class InstantEvalJudgeRouteRunService {
       job: this.plan.job,
       text: text ?? this.longestPlanText(),
       questions,
+      comparedIds,
     });
     const sent = await ceilingSend.send({
       heldNanoUsd,

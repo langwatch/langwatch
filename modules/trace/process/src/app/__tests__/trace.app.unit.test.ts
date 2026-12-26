@@ -189,6 +189,7 @@ function harness(
         findTraceStartTimes: async () => [],
         countTracesByProject: async () => [],
         countLateTraces: async ({ since }) => since.map(() => 0),
+        findLateArrivals: async () => [],
         findTracePresence: async () => [],
       },
       read: read as TraceLegacyRead,

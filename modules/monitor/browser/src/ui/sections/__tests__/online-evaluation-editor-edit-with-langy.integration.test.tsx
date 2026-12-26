@@ -85,10 +85,7 @@ function useRewriteDouble() {
     ...state,
     isError: state.error !== undefined,
     reset: () => setState({ isPending: false }),
-    mutate: (
-      input: Record<string, unknown>,
-      options: { onSuccess: (answer: unknown) => void },
-    ) => {
+    mutate: (input: Record<string, unknown>, options: { onSuccess: (answer: unknown) => void }) => {
       store.writes.push({ procedure: "monitors.rewriteQuery", input });
       const release = () => {
         if (!isMounted.current) return;
@@ -196,6 +193,9 @@ const START = [
 const REWRITTEN = `${START}\n  AND TotalCost > 1`;
 /** A condition the sentence has no words for. */
 const BEYOND = `${START}\n  AND length(CapturedInput) > 100`;
+
+/** A statement that says more than the words can show, which closes Simple. */
+const GROUPED = `${START.split("\nWHERE")[0]}\nGROUP BY TraceId`;
 
 /** An estimate whose matches come to `perDay` a day. */
 function estimateMatching(perDay: number) {
@@ -326,7 +326,7 @@ describe("given a new online evaluation", () => {
     });
 
     /** @scenario "Undo brings back the statement and the tab" */
-    it("brings back Plain words and the member's statement", async () => {
+    it("brings back Simple and the member's statement", async () => {
       store.answer = { outcome: "rewritten", query: BEYOND };
       renderNew();
       await ask();
@@ -340,6 +340,20 @@ describe("given a new online evaluation", () => {
       expect(statementBox()).toHaveValue(START);
     });
 
+    /** @scenario "Undo brings back the statement and the tab" */
+    it("brings back Simple after a statement that closed it", async () => {
+      store.answer = { outcome: "rewritten", query: GROUPED };
+      renderNew();
+      await ask();
+      await waitFor(() => expect(statementBox()).toHaveValue(GROUPED));
+      expect(screen.getByRole("radio", { name: "Simple" })).toBeDisabled();
+
+      await user().click(screen.getByTestId("langy-undo"));
+
+      expect(await screen.findByTestId("plain-condition-0")).toBeInTheDocument();
+      expect(screen.getByRole("radio", { name: "Simple" })).toBeEnabled();
+    });
+
     /** @scenario "A change the words cannot say opens the Query tab" */
     it("opens Query for a condition without words, and lets the member go back", async () => {
       store.answer = { outcome: "rewritten", query: BEYOND };
@@ -349,7 +363,7 @@ describe("given a new online evaluation", () => {
       await waitFor(() => expect(statementBox()).toHaveValue(BEYOND));
       expect(litLines()).toEqual(["  AND length(CapturedInput) > 100"]);
 
-      await openTab("Plain words");
+      await openTab("Simple");
       expect(await screen.findByTestId("plain-condition-1")).toHaveAttribute("data-lit");
     });
 

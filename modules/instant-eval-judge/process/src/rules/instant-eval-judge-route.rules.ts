@@ -64,6 +64,18 @@ export interface InstantEvalJudgeRoutePlan {
 }
 
 /**
+ * Whether the run compares how sure the first send is: against the escalation threshold, or a
+ * pair's one answer against the other. A gate decides before any answer, so it compares none.
+ */
+export function isInstantEvalJudgeFirstSendCompared(
+  plan: Pick<InstantEvalJudgeRoutePlan, "gate" | "pairWith" | "escalateTo" | "threshold">,
+): boolean {
+  if (plan.gate) return false;
+  if (plan.pairWith !== undefined) return true;
+  return plan.escalateTo !== undefined && plan.threshold !== undefined;
+}
+
+/**
  * The plan for one routed call. Its questions share one kind, and a score or category kind is
  * one the table routes; the caller checked both.
  */
@@ -163,7 +175,9 @@ function planForView({
     wanted,
     bucket,
   });
-  const { mode, entry } = usableEntryOf({ slot: routeSlot, requested: modeRequested, table });
+  const usable = usableEntryOf({ slot: routeSlot, requested: modeRequested, table });
+  const { mode } = usable;
+  const entry = route.isGuardrail ? guardrailEntryOf({ entry: usable.entry, table }) : usable.entry;
   return {
     job: route.job,
     kind,
@@ -274,6 +288,34 @@ export function usableEntryOf({
     if (entry && isInstantEvalJudgeEntryEnabled({ entry, table })) return { mode, entry };
   }
   return { mode: "instant", entry: slot.instant };
+}
+
+/** A guardrail check's entry: the table's guardrail backend, else the slot's primary, alone. */
+function guardrailEntryOf({
+  entry,
+  table,
+}: {
+  entry: InstantEvalJudgeRouteEntry;
+  table: InstantEvalJudgeRouteTable;
+}): InstantEvalJudgeRouteEntry {
+  return { primary: table.guardrail?.backend ?? entry.primary };
+}
+
+/** The table's guardrail backend when it is switched on, then its enabled fallbacks. */
+export function instantEvalJudgeGuardrailBackendsOf(table: InstantEvalJudgeRouteTable): string[] {
+  return enabledWithFallbacksOf({ backend: table.guardrail?.backend, table });
+}
+
+function enabledWithFallbacksOf({
+  backend,
+  table,
+}: {
+  backend: string | undefined;
+  table: InstantEvalJudgeRouteTable;
+}): string[] {
+  if (backend === undefined) return [];
+  const own = table.backends[backend]?.enabled === true ? [backend] : [];
+  return [...own, ...instantEvalJudgeEnabledFallbacksOf({ backend, table })];
 }
 
 function fallbacksOf({
@@ -482,10 +524,7 @@ function instantEvalJudgeLimiterTenantOf({
 export function instantEvalJudgeScenarioDecisionBackendsOf(
   table: InstantEvalJudgeRouteTable,
 ): string[] {
-  const backend = table.scenarioDecision?.backend;
-  if (backend === undefined) return [];
-  const own = table.backends[backend]?.enabled === true ? [backend] : [];
-  return [...own, ...instantEvalJudgeEnabledFallbacksOf({ backend, table })];
+  return enabledWithFallbacksOf({ backend: table.scenarioDecision?.backend, table });
 }
 
 /** A leg's own timeout or the stop it caused, as the channels and the limiter throw it. */

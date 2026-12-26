@@ -7,8 +7,8 @@ import type {
   ReportEvaluationCommandData,
 } from "./evaluation-event.commands.ts";
 import type {
-  GuardrailConversation,
   GuardrailConversationInput,
+  GuardrailConversationReading,
 } from "./evaluation-guardrail-call.ts";
 import type {
   DatasetEvaluationRow,
@@ -82,7 +82,6 @@ import type {
 } from "./evaluation.responses.ts";
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
 import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
-import type { PiiDetectionOutcome, PiiDetectionRequest } from "./langevals-pii-detection.ts";
 import type {
   OnlineEvaluationBackfill,
   OnlineEvaluationBackfillPreview,
@@ -237,7 +236,9 @@ export interface EvaluationApi {
    */
   guardrailCallsFailClosed(input: Readonly<{ projectId: string }>): Promise<boolean>;
   /** The stored conversation a guardrail call names by `thread_id`, as its key may read it. */
-  readGuardrailConversation(input: GuardrailConversationInput): Promise<GuardrailConversation>;
+  readGuardrailConversation(
+    input: GuardrailConversationInput,
+  ): Promise<GuardrailConversationReading>;
   /** One saved evaluator, ready to run; throws when no evaluator answers to it. */
   resolveSavedEvaluator(input: SavedEvaluatorLookup): Promise<SavedEvaluatorResolution>;
   /** One monitor by slug, or null. */
@@ -261,8 +262,6 @@ export interface EvaluationApi {
   }): boolean;
   /** One topic-clustering call to langevals, staging an oversized body; aborts with the signal. */
   requestTopicClustering(input: TopicClusteringRequest): Promise<TopicClusteringOutcome>;
-  /** One Presidio batch through langevals: main's `/presidio/pii_detection/evaluate` call. */
-  detectPii(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 }
 
 export const EvaluationApi = moduleApi<EvaluationApi>()("evaluation");

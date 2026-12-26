@@ -82,7 +82,7 @@ Feature: Edit with Langy in the online evaluation editor
 
   @integration
   Scenario: Asking Langy lights the condition it added
-    Given a new online evaluation in Plain words
+    Given a new online evaluation in Simple
     When the member presses Edit with Langy, writes a request and presses Ask
     Then the sentence says the new condition, lit
     And the conditions that were there are not lit
@@ -107,16 +107,16 @@ Feature: Edit with Langy in the online evaluation editor
 
   @integration
   Scenario: Undo brings back the statement and the tab
-    Given Langy's statement opened the Query tab from Plain words
+    Given Langy's statement opened the Query tab from Simple
     When the member presses Undo
     Then the statement is the one the member had
-    And Plain words shows again
+    And Simple shows again, also when Langy's statement said more than the words can show
 
   @integration
   Scenario: A change the words cannot say opens the Query tab
     When Langy's statement holds a condition the sentence cannot say
     Then the Query tab opens with its line lit
-    And the member can still go back to Plain words
+    And the member can still go back to Simple
 
   @integration
   Scenario: Typing over Langy's statement keeps it

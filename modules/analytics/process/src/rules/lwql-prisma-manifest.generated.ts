@@ -810,6 +810,11 @@ export interface LwqlPrismaRows {
     readonly startedAt: "DateTime";
     readonly finishedAt: "DateTime?";
     readonly reportedAt: "DateTime?";
+    readonly lateReadAt: "DateTime?";
+    readonly lateItems: "String[]";
+    readonly lateAfterTraceId: "String?";
+    readonly lateSinceAt: "DateTime?";
+    readonly byConversation: "Boolean?";
   };
   readonly OnlineEvaluationBackfill: {
     readonly id: "String";
@@ -3637,6 +3642,16 @@ export interface LwqlPrismaRows {
     readonly heldTexts: "BigInt";
     readonly heldCalls: "BigInt";
     readonly oversizedBatches: "Int";
+    readonly freeCharacters: "BigInt";
+    readonly freeCostNanoUsd: "BigInt";
+    readonly updatedAt: "DateTime";
+  };
+  readonly PiiModelFinancing: {
+    readonly organizationId: "String";
+    readonly endedAt: "DateTime?";
+    readonly endedByUserId: "String?";
+    readonly keptFree: "Boolean";
+    readonly capNoticedMonth: "DateTime?";
     readonly updatedAt: "DateTime";
   };
 }

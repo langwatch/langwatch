@@ -87,11 +87,19 @@ export class AutomationSlackClaimService {
     let stored = await readOr(input.known);
     for (let pass = 0; pass < FOLLOW_PASSES; pass++) {
       await this.move({ before: claimed, after: stored ?? undefined });
+      await this.releaseMoved({ claimed, off: stored ?? input.known });
       const latest = await readOr(stored);
       if (isSameClaim(stored, latest)) return;
       if (stored !== null && isClaiming(stored)) claimed = stored;
       stored = latest;
     }
+  }
+
+  /** Releases the connection of a row that is off, when a save moved it there before the pause. */
+  private async releaseMoved({ claimed, off }: { claimed: Trigger; off: Trigger }): Promise<void> {
+    if (isClaiming(off)) return;
+    const wasOn: Trigger = { ...off, active: true, deleted: false };
+    if (!isSameClaim(claimed, wasOn)) await this.move({ before: wasOn, after: off });
   }
 }
 

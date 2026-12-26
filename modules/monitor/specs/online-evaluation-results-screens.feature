@@ -127,7 +127,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then the day of its last run reads under its week as "No results since"
       And its Results tab says the same, whatever window is shown and when it only skipped traces
-      And over an older window from a link it goes by the last run of this week, and names no day without one
+      And it goes by its last run of the last year, never by the window a viewer or a link picked
       But an evaluation that ran 2 hours ago, is paused or runs on a schedule says nothing
 
     @integration
@@ -513,6 +513,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given a deterministic evaluation where a match fails, which matched 17 of 850 traces in the window
       When the viewer opens its Results tab
       Then the headline reads "Matched", "17" and "of 850 traces, 2%"
+      And the pass rate its chart draws reads "Pass rate", "98%" and "17 of 850 failed" beside it
       And the cost reads "$0.00"
 
     @unit
@@ -718,10 +719,10 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then the evaluation's editor page opens, not the drawer
 
     @integration
-    Scenario: Edit on the details page opens an evaluation the editor cannot write in the drawer
-      Given a conversation-level evaluation
+    Scenario: Edit on the details page opens an evaluation set up before the editor there too
+      Given an evaluation without a query
       When the viewer clicks Edit on its details page
-      Then the online evaluation drawer opens for it
+      Then its editor page opens, not the drawer
 
     @integration
     Scenario: A legacy experiment-backed evaluation is edited in its workbench

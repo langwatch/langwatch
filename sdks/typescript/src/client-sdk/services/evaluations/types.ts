@@ -43,7 +43,11 @@ export type EvaluateOptions = {
   settings?: Record<string, unknown>;
   /** Whether to run as a guardrail (affects error handling) */
   asGuardrail?: boolean;
-  /** Gives a guardrail that reads the conversation this thread's stored turns (traces:view) */
+  /** Thread whose stored turns a guardrail judges. Needs a `traces:view` key and LangWatch 3.38.0
+   * or later with the new online evaluations editor on; others ignore it, so alone it can pass
+   * unjudged: also send the newest message in `data`. Evaluators that read the whole conversation
+   * need the full list, newest turn included, as `data.conversation`, which replaces stored turns.
+   */
   threadId?: string;
 };
 

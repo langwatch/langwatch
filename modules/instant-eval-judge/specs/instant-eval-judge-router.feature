@@ -84,7 +84,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a deployment with no hosted classifier key, whose route table never reaches it
     When a routed call is judged
     Then the router answers it from the backends it can reach
-    And a call with no route is still refused as not configured
+    And a call with no route is refused as not configured where the judge has no default route, as off Cloud
 
   @unit
   Scenario: A configured route table that names no hosted classifier never reaches it
@@ -92,7 +92,8 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And a configured route table whose routes, fallbacks and turn decision reach no hosted classifier backend
     When a routed call is judged, or a call with no route arrives
     Then the hosted classifier is never called
-    And the call with no route, or a question the table cannot route, is skipped as not configured
+    And the call with no route takes the search route, whatever it asks
+    And a kind the table names no slot for is skipped as not configured, and start logs it as an error
     And the judge still reports itself configured while the entry the router selects for some search slot can be called, and not configured when none can
 
   @unit
@@ -259,8 +260,46 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   Scenario: An unsure score or category answer escalates to the LLM leg
     Given a plan that escalates when an answer's sureness is below the threshold
     When a score is widely spread or has no distribution, or a category's top two options are close
-    Then the LLM answers with a score in the range or one offered label, taken as sure
+    Then the LLM answers with a score in the range or one offered label, compared with nothing and not asked how sure it is
     And when the LLM answers nothing readable the decision model's verdict is kept, flagged
+
+  @unit
+  Scenario: An unsure LLM primary escalates on how sure it says it is
+    Given a plan whose primary is an LLM and which escalates below a sureness threshold
+    When a yes-or-no, score or category question is judged
+    Then the same single call asks, after the reasoning and the answer, how likely the answer is right from 0 to 100
+    And its sureness is that number's distance above 50 over 50, so 50 or less is 0 and 100 is 1
+    And an answer under the threshold is judged by the escalation on the full text, with both calls billed
+    And an answer at or over the threshold is kept and the escalation is not called
+
+  @unit
+  Scenario: An LLM primary that does not say how sure it is escalates
+    Given a plan whose primary is an LLM and which escalates below a sureness threshold
+    When the number is missing, out of range or not a number
+    Then the answer has a sureness of 0 and escalates, with no error and no dropped answer
+    And when the escalation fails too, the primary's answer is kept, flagged
+
+  @unit
+  Scenario: Only an LLM answer the router compares is asked how sure it is
+    Given routes where an LLM answers alone, as the escalation, behind a gate or on a guardrail
+    When the call is judged
+    Then the LLM's prompt and tool are the ones sent without the sureness field, and its answer stands
+    And an LLM that answers for a decision primary that is down is asked, only for the kinds that escalate
+    And a send's worst case counts the longer prompt only where the number is asked
+
+  @unit
+  Scenario: How sure an LLM says it is never reaches a verdict
+    Given an LLM primary that says it is 70 percent sure and is kept
+    When the verdict is read
+    Then yes or no is still a probability of one or zero, a score its number and a category its label
+    And the stated number is in no field of the verdict
+
+  @unit
+  Scenario: A route table takes an LLM primary with an escalation and a threshold
+    Given a route table whose entry has an LLM primary, an escalation and a threshold
+    When the judge starts
+    Then the table is accepted and the entry routes
+    And a pair with an LLM backend is still refused
 
   @unit
   Scenario: Questions of several kinds in one call are routed per kind and merged in order
@@ -439,6 +478,12 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then it is still a product flag, off everywhere, that routes judged queries alone
     And its text says the routed Instant flag routes queries too
 
+  @unit
+  Scenario: Every Instant call has its own routing flag, off everywhere by default
+    Given the feature flag registry
+    When the every-call flag is read with no targeting rule, on LangWatch Cloud or self-hosted
+    Then it is off, so no score, category, mixed or guardrail call is routed until a rule turns it on
+
   # --- The routed search call: one read every caller asks before it sends the route ---
 
   @unit
@@ -459,13 +504,51 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When a call of yes or no questions asks whether it routes
     Then a disabled LLM never makes it route, and an enabled fallback LLM does
     And only the call's own bucket counts: a bucket with no enabled backend, fallback or escalation is unrouted
+    But with no hosted classifier it is routed while any bucket reaches an LLM, since the judge routes it anyway
     And a switched-off primary still routes to its enabled fallback or escalation, as the router asks them
 
   @unit
   Scenario: Score, category and mixed calls send no route
     Given a call with a score question, a category question, a mix of kinds, no question or more than 20
-    When it asks whether it routes
-    Then the answer is unrouted, so it keeps today's single classifier call
+    When it asks whether it routes as a yes or no call, on an install with a hosted classifier
+    Then the answer is unrouted, so it keeps the single classifier call
+
+  @unit
+  Scenario: Every kind of call routes when the caller asks for every call
+    Given a route table with score and category slots
+    When a score, a category, a mix of kinds or more than 20 questions asks whether it routes as every call
+    Then the answer is routed, at the summed worst case of each kind's own plan
+    And a mix routes when any of its kinds reaches an LLM
+    And no question, or a kind the table names no slot for, is still unrouted
+
+  @unit
+  Scenario: Every call routes where no hosted classifier can answer
+    Given a route table that names no hosted classifier
+    When any call asks whether it routes
+    Then the answer is routed whatever the caller's flags say, and says it is the only answer there is
+
+  @unit
+  Scenario: A routed guardrail asks one backend and never escalates
+    Given a route table whose slots gate, pair or escalate
+    When a guardrail check of any kind is planned
+    Then it asks the table's guardrail backend, or the slot's primary where the table names none
+    And only that backend's own fallbacks follow it
+    And its ceiling counts only those sends
+    And with no hosted classifier it stays a guardrail when that backend is off, and fails by its own mode
+
+  @unit
+  Scenario: A table's guardrail backend is checked at start
+    Given a route table that names a guardrail backend
+    When the table is read
+    Then an unknown backend is refused, naming it
+    And a known one no slot asks is still checked for a price and a key
+
+  @unit
+  Scenario: The deployed prices may set the rates of a routed run's maximum
+    Given route prices that name a rate per judged token and an amount per question
+    When a routed call is asked for
+    Then the answer carries those rates, and a run's maximum is made of them
+    And prices that name none keep the shipped token rate
 
   @unit
   Scenario: A routed call is held at its worst case
@@ -509,6 +592,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When any of them answer, at any price up to their worst case
     Then the whole plan's worst case was held before the first send
     And that hold is at least what the call is charged
+    And a call that names its own mode is held at that mode's backends
 
   @unit
   Scenario: A routed single call releases its hold when it fails or is skipped
@@ -674,18 +758,34 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
 
   @unit
   Scenario: A guardrail on LangWatch Instant sends no route
-    Given the routed Instant flag is on for the project's organization
+    Given the routed Instant flag is on for the project's organization and the every-call flag is off
     And a request or response guardrail whose judge is LangWatch Instant (preview)
     When the guardrail runs
     Then the judge call carries no route
-    And neither the flag nor the table is read, because a guardrail has 0.8 s or 5 s to answer
+    And the routed flag is not read, because it never routes a guardrail
+
+  @unit
+  Scenario: A guardrail sends the guardrail route with the every-call flag, or with no classifier
+    Given the every-call flag is on for the project's organization, or the table names no hosted classifier
+    When a guardrail runs on LangWatch Instant (preview) or on LangWatch Evals (preview)
+    Then the judge call carries the search route marked as a guardrail
+    And its own 0.8 s or 5 s limit still ends it
+    And with no hosted classifier no flag is read
+    And a table read that fails still sends the guardrail route, so no second model is asked
+
+  @unit
+  Scenario: With the every-call flag a score or category judge sends the search route
+    Given the every-call flag is on for the project's organization and the routed flag is off
+    When a score or category judge runs on LangWatch Instant (preview)
+    Then the table is asked about every call, and the judge call carries the "search" route
 
   @unit
   Scenario: With the routed Instant flag off a judge on LangWatch Instant sends no route
     Given the routed Instant flag is off for the project's organization
     When an LLM judge evaluation whose model is LangWatch Instant (preview) runs
     Then the judge call carries no route
-    And the table is not asked
+    But where the table names no hosted classifier it carries the "search" route, since it is routed anyway
+    And a flag that cannot be read is off, which changes nothing there
 
   @unit
   Scenario: A judge with a reason or other non-yes/no question keeps the single call

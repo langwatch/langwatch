@@ -67,6 +67,8 @@ import {
   type TraceArchiveResult,
   type TraceErasureFiled,
   type TraceErasureInput,
+  type TraceErasureRepeatAnswer,
+  type TraceErasureRepeatInput,
   type TraceRemovalStateAnswer,
   type TraceRemovalStateInput,
   type TraceRestoreResult,
@@ -174,6 +176,8 @@ import {
   type TraceAttributedValueComparison,
   type TraceAttributedValueSpend,
   type TraceAttributeMatch,
+  type LateArrival,
+  type LateArrivalsInput,
   type LateTraceCountInput,
   type TraceCandidate,
   type TraceCandidatePageInput,
@@ -459,6 +463,7 @@ import { TraceErasureJobService } from "../features/removal/services/trace-erasu
 import { TraceErasureMarkingService } from "../features/removal/services/trace-erasure-marking.service.ts";
 import { TraceErasureNotificationService } from "../features/removal/services/trace-erasure-notification.service.ts";
 import { TraceErasureRecoveryService } from "../features/removal/services/trace-erasure-recovery.service.ts";
+import { TraceErasureRepeatService } from "../features/removal/services/trace-erasure-repeat.service.ts";
 import { TraceErasureService } from "../features/removal/services/trace-erasure.service.ts";
 import { TraceRemovalCommandsService } from "../features/removal/services/trace-removal-commands.service.ts";
 import { TraceRemovalService } from "../features/removal/services/trace-removal.service.ts";
@@ -1111,6 +1116,7 @@ type TraceRemovalComposition = {
   requests: TraceRepositories["erasureRequests"];
   removals: TraceRemovalService;
   erasure: TraceErasureService;
+  repeats: TraceErasureRepeatService;
   job: TraceErasureJobService;
   recovery: TraceErasureRecoveryService;
   marking: TraceErasureMarkingService;
@@ -1709,6 +1715,12 @@ export class TraceModule implements TraceApi, CollectorApp {
         commands,
         recovery,
       }),
+      repeats: TraceErasureRepeatService.create({
+        removals: repositories.removals,
+        requests: repositories.erasureRequests,
+        storage: repositories.erasureStorage,
+        commands,
+      }),
       job: TraceErasureJobService.create({
         storage: repositories.erasureStorage,
         removals: repositories.removals,
@@ -1812,6 +1824,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     input: ErasureRequestInput & { callerUserId: string },
   ): Promise<ErasureRetryResult> {
     return this.#removalComposition().erasure.retryErasureRequest(input);
+  }
+
+  repeatErasures(input: TraceErasureRepeatInput): Promise<TraceErasureRepeatAnswer> {
+    return this.#removalComposition().repeats.repeatErasures(input);
   }
 
   /** Sends each project's trace ids first seen this month, for the upgrade step. */
@@ -3129,6 +3145,10 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#dependencies.traces.existence.countLateTraces(input);
   }
 
+  findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]> {
+    return this.#dependencies.traces.existence.findLateArrivals(input);
+  }
+
   findProjectsHoldingRemovedTraces(input: { projectIds: readonly string[] }): Promise<string[]> {
     return this.#dependencies.traces.existence.findProjectsHoldingRemovedTraces(input);
   }
@@ -3137,13 +3157,12 @@ export class TraceModule implements TraceApi, CollectorApp {
     projectId,
     traceIds,
     strict,
+    throwOnFailure,
   }: ErasedTraceIdsInput): Promise<string[]> {
     const { erasedIngest } = this.#dependencies.traces;
     const lookup = { tenantId: projectId, traceIds };
-    const erased = strict
-      ? await erasedIngest.confirmedErasedTraceIds(lookup)
-      : await erasedIngest.currentErasedTraceIds(lookup);
-    return [...erased];
+    if (strict) return [...(await erasedIngest.confirmedErasedTraceIds(lookup))];
+    return [...(await erasedIngest.currentErasedTraceIds({ ...lookup, throwOnFailure }))];
   }
 
   findTraceCosts(input: {

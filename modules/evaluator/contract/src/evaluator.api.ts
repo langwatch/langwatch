@@ -34,7 +34,7 @@ import type {
   EvaluatorWorkflowFields,
 } from "./evaluator.schemas.ts";
 import type { Evaluator, EvaluatorConfig, EvaluatorWithFields } from "./evaluator.ts";
-import type { SingleEvaluationResult } from "./evaluators.generated.ts";
+import type { SingleEvaluationResult } from "./evaluators.catalogue.ts";
 
 /** Which workflow version a workflow evaluator's run uses. */
 export type EvaluatorWorkflowRun =

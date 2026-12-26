@@ -99,6 +99,64 @@ Feature: Enterprise billing compatibility
     Then billing answers the default currency with no country
 
   @unit
+  Scenario: The billed currency is the one Stripe holds the customer to
+    Given an organization on a tiered or an Enterprise plan, whose name says no currency
+    When a member who may view the organization asks what it is billed in
+    Then billing answers euros or dollars, as Stripe holds its customer
+    And a Growth plan answers its own currency without asking Stripe
+
+  @unit
+  Scenario: No billed currency is answered when nothing fixes one
+    Given an organization with no Stripe customer, a deleted one, one never invoiced, or one in a currency we do not sell in
+    When a page asks what it is billed in
+    Then billing answers none
+
+  @unit
+  Scenario: A failed read of the billed currency is refused, never guessed
+    Given Stripe cannot be reached
+    When a page asks what an Enterprise organization is billed in
+    Then the request is refused with billing_provider_unavailable
+
+  @unit
+  Scenario: PII can be charged on a bill that carries its price, or on credits
+    Given an organization whose subscription carries the PII price
+    When data-privacy asks whether PII use can be charged
+    Then billing answers that it can
+    And unspent credits answer the same, only where credits are released
+
+  @unit
+  Scenario: PII cannot be charged on a plan without its price
+    Given an organization with no usage billing, or a subscription without the PII price
+    When data-privacy asks whether PII use can be charged
+    Then billing answers that it cannot
+
+  @unit
+  Scenario: Credits released for the AI gateway alone never pay for PII
+    Given an organization with release_model_credits on and release_strict_credits off
+    When data-privacy asks whether PII use can be charged
+    Then its unspent credits are not counted, as the traces' routing does not count them
+
+  @unit
+  Scenario: An unread bill is unknown, never taken as able to pay
+    Given the subscription, its PII price, the credit balance or the release of credits cannot be read
+    When data-privacy asks whether PII use can be charged
+    Then billing answers unknown
+
+  @unit
+  Scenario: Operators hear once a day that an acceptance could not be charged
+    Given an admin accepted the PII price on a plan that cannot be charged for it
+    When data-privacy reports it more than once in a day, also at the same moment
+    Then the plan-limit Slack channel gets one notice that day
+    And a notice that was not sent is tried again, and nothing is thrown
+
+  @unit
+  Scenario: The not chargeable notice says who to contact and on which plan
+    Given a plan-limit Slack channel
+    When the notice is sent
+    Then it names the organization and its plan
+    And without that channel billing answers that nothing was sent
+
+  @unit
   Scenario: A self-hosted deployment serves no currency detection
     Given a self-hosted deployment, where main mounted an empty currency router
     When the plans page asks which currency to show

@@ -8,6 +8,7 @@ import {
   type InstantEvalClassification,
   type InstantEvalJudgeCall,
   type InstantEvalJudgement,
+  type InstantEvalJudgeRouteRequest,
 } from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
 import type { Instant } from "@langwatch/time";
@@ -37,6 +38,8 @@ export type InstantEvalJudgeClassifyDeps = Readonly<{
   limiter: InstantEvalRateLimiter;
   /** Answers a call that carries a route. */
   router: InstantEvalJudgeRouterService;
+  /** The route a call with none takes: set only where no hosted classifier could answer it. */
+  defaultRoute?: InstantEvalJudgeRouteRequest | undefined;
   mintRequestId: () => string;
   now: () => Instant;
   logger: Pick<Logger, "warn" | "error">;
@@ -61,7 +64,8 @@ export class InstantEvalJudgeClassifyService {
 
   /**
    * One unmetered classify, the one dispatch `judge` and the Api's `classify` share: an own
-   * decision model, else the router for a routed call, else LangWatch's classifier, else a skip.
+   * decision model, else the router for a call with a route (its own or the install's default),
+   * else LangWatch's classifier, else a skip.
    */
   async classify({
     projectId,
@@ -70,7 +74,7 @@ export class InstantEvalJudgeClassifyService {
     signal,
     decisionModel,
     media,
-    route,
+    route = this.deps.defaultRoute,
     costCeiling,
     requestKey,
     countsTowardBreaker,

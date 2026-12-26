@@ -94,10 +94,6 @@ export function DescribeEvaluation({
         <Text as="h2" textStyle="xl" fontWeight="medium" letterSpacing="-0.015em">
           Explain what good or bad looks like
         </Text>
-        <Text textStyle="sm" color="fg.muted">
-          Write it the way you would brief a new teammate. Langy proposes the evaluation and opens
-          it in the editor for you to check.
-        </Text>
         <Field.Root invalid={!!shownIssue}>
           <Textarea
             value={text}
@@ -138,14 +134,9 @@ export function DescribeEvaluation({
           <Card padding="sm" data-testid="describe-proposing">
             <HStack gap={3}>
               <AISparklesLoader size={20} color="orange.500" />
-              <VStack align="stretch" gap={0}>
-                <Text textStyle="sm" fontWeight="medium">
-                  Langy is proposing it
-                </Text>
-                <Text textStyle="xs" color="fg.muted">
-                  Picking what to read and wording the question.
-                </Text>
-              </VStack>
+              <Text textStyle="sm" fontWeight="medium">
+                Langy is proposing it
+              </Text>
             </HStack>
           </Card>
         )}

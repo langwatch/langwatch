@@ -27,7 +27,12 @@ export const queryRewriteDraftSchema = z
 export type QueryRewriteDraft = z.infer<typeof queryRewriteDraftSchema>;
 
 /** The views a condition or a variable reads; the others say nothing about one judged item. */
-const READ_VIEWS: ReadonlySet<string> = new Set(["traces", "conversations", "spans", "evaluations"]);
+const READ_VIEWS: ReadonlySet<string> = new Set([
+  "traces",
+  "conversations",
+  "spans",
+  "evaluations",
+]);
 
 /** The project's own names, so a rewrite spells them as its traces do. */
 type QueryRewriteNames = Readonly<{
@@ -67,7 +72,9 @@ function functionLines(schema: LangWatchQLSchema): string[] {
 }
 
 function namesLine({ title, names }: { title: string; names: readonly string[] }): string[] {
-  return names.length === 0 ? [] : [`${title}: ${names.map((name) => JSON.stringify(name)).join(", ")}`];
+  return names.length === 0
+    ? []
+    : [`${title}: ${names.map((name) => JSON.stringify(name)).join(", ")}`];
 }
 
 /** The rules the statement keeps at its level, whatever was asked. */

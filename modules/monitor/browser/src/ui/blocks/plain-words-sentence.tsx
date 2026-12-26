@@ -1,5 +1,5 @@
 /**
- * The Plain words view: one sentence over the statement's parts. Each condition and variable is
+ * The Simple view: one sentence over the statement's parts. Each condition and variable is
  * a token that opens the same controls the Variables tab has; "Add condition" and "Add variable"
  * follow the sentence.
  */
@@ -116,8 +116,7 @@ function VariableToken({
 }
 
 /**
- * The level token: "Every trace" or "Every ended conversation", opening the level settings. It
- * stays open when the statement is beyond words: changing the level rewrites the statement. The
+ * The level token: "Every trace" or "Every ended conversation", opening the level settings. The
  * click that closes it reaches nothing behind it, and it hides once its word scrolls away.
  */
 function LevelToken({

@@ -14,9 +14,11 @@ import {
   evaluationStartedEventSchema,
   deriveVerdictPassed,
   deriveVerdictScore,
+  isAuditEvaluationReport,
   redactedText,
 } from "@langwatch/evaluation-contract";
 import {
+  type FoldProjectionOptions,
   type FoldProjectionStore,
   AbstractFoldProjection,
   type FoldEventHandlers,
@@ -86,8 +88,13 @@ export class EvaluationRunFoldProjection
   readonly name = "evaluationRun";
   readonly version = EVALUATION_PROJECTION_VERSIONS.STATE;
   readonly store: FoldProjectionStore<EvaluationRunData>;
-  /** An evaluation reported again keeps one idempotency key, and its latest result. */
-  readonly options = { eventOrdering: "acceptedAt", lastCopyWins: true } as const;
+  override options: FoldProjectionOptions = {
+    eventOrdering: "acceptedAt",
+    // An evaluation reported again keeps one idempotency key, and its latest result.
+    lastCopyWins: true,
+    // evaluation_runs is what customers and automations read, so no audit gets a row (ADR-245).
+    enqueue: { filter: (event) => !isAuditEvaluationReport(event) },
+  };
 
   protected readonly events = evaluationRunEvents;
 
@@ -133,6 +140,11 @@ export class EvaluationRunFoldProjection
       evaluatorVersion: null,
       ...resultColumnsOf({}),
     };
+  }
+
+  /** A replay hands over what the enqueue filter declines: an audit leaves the run alone. */
+  override apply(state: EvaluationRunData, event: { type: string }): EvaluationRunData {
+    return isAuditEvaluationReport(event) ? state : super.apply(state, event);
   }
 
   handleEvaluationScheduled(

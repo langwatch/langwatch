@@ -129,6 +129,8 @@ import type { TraceDateField } from "./trace-legacy-read.types.ts";
 import type { CheckPreconditions } from "./trace-precondition.schemas.ts";
 import type {
   AgentCallGraph,
+  LateArrival,
+  LateArrivalsInput,
   LateTraceCountInput,
   TraceCost,
   TraceHeadline,
@@ -174,7 +176,13 @@ import type {
   TracesSessionsPage,
 } from "./trace.responses.ts";
 import type { NormalizedSpan, OwnedSpan } from "./trace.spans.ts";
-import type { SpanTreeNode, SpanTreePage, TraceRemovalApi, TraceRemovalReadsApi } from "./trace.ts";
+import type {
+  SpanTreeNode,
+  SpanTreePage,
+  TraceErasureRepeatApi,
+  TraceRemovalApi,
+  TraceRemovalReadsApi,
+} from "./trace.ts";
 import type { TraceSessionGroupsInput } from "./traces.trpc.ts";
 
 /** A reviewer correction target owned by Trace, shared structurally with Annotation. */
@@ -235,7 +243,8 @@ export type TraceDrawerReadInput = {
   viewerUserId: string;
 };
 
-export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemovalReadsApi {
+export interface TraceApi
+  extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemovalReadsApi, TraceErasureRepeatApi {
   extractInlineMediaFromEvent(input: {
     event: unknown;
     projectId: string;
@@ -600,6 +609,12 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
    * they started, counted from each moment of `since` (epoch ms), in the order asked.
    */
   countLateTraces(input: LateTraceCountInput): Promise<number[]>;
+  /**
+   * Traces stored after a window holding their start was read, once per such window. Only those
+   * that arrived within {@link LATE_TRACE_LIMIT_MS} of their start. A summary rebuilt after the
+   * read is none when its trace arrived over a day before it.
+   */
+  findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]>;
   /** Each named trace's latest summary cost inside `occurredAt` (epoch ms); unknown ids absent. */
   findTraceCosts(input: {
     projectId: string;

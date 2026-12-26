@@ -8,7 +8,6 @@ import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import {
   Alert,
   Button,
-  HStack,
   Input,
   SimpleGrid,
   Text,
@@ -159,7 +158,21 @@ export function PiiJudgeBody({
           <Alert.Indicator />
           <Alert.Content>
             <Alert.Title>{unavailable.reason}</Alert.Title>
-            <Alert.Description>{unavailable.howToEnable}</Alert.Description>
+            <Alert.Description>
+              {unavailable.howToEnable}
+              {unavailable.link && (
+                <>
+                  {" "}
+                  <MonitorLink
+                    href={unavailable.link.href}
+                    color="fg.link"
+                    data-testid="pii-unavailable-link"
+                  >
+                    {unavailable.link.label}
+                  </MonitorLink>
+                </>
+              )}
+            </Alert.Description>
           </Alert.Content>
         </Alert.Root>
       )}
@@ -184,26 +197,21 @@ export function PiiJudgeBody({
         </VStack>
       </EditorRow>
       <RowField label="Confidence">
-        <HStack gap={2}>
-          <Input
-            size="sm"
-            width="90px"
-            type="number"
-            step="0.05"
-            min={0}
-            max={1}
-            aria-label="Minimum confidence"
-            aria-describedby={error ? errorId : undefined}
-            defaultValue={pii.minThreshold}
-            onChange={(event) =>
-              onChange({ ...pii, minThreshold: Number.parseFloat(event.target.value) })
-            }
-            data-testid="pii-threshold"
-          />
-          <Text textStyle="xs" color="fg.muted">
-            A finding at or above this confidence fails the trace.
-          </Text>
-        </HStack>
+        <Input
+          size="sm"
+          width="90px"
+          type="number"
+          step="0.05"
+          min={0}
+          max={1}
+          aria-label="Minimum confidence"
+          aria-describedby={error ? errorId : undefined}
+          defaultValue={pii.minThreshold}
+          onChange={(event) =>
+            onChange({ ...pii, minThreshold: Number.parseFloat(event.target.value) })
+          }
+          data-testid="pii-threshold"
+        />
       </RowField>
       <RedactionNote redaction={redaction} dataPrivacyHref={dataPrivacyHref} />
     </VStack>

@@ -1,5 +1,5 @@
 import { Card } from "@langwatch/design-system/card";
-import { Box, Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { Box, Button, HStack, Text } from "@langwatch/design-system/primitives";
 /**
  * The first card of the gallery: when no template says it, the member describes the use case and
  * Langy proposes the evaluation. Starts from what the search typed.
@@ -7,15 +7,7 @@ import { Box, Button, HStack, Text, VStack } from "@langwatch/design-system/prim
  */
 import { ArrowRight, Sparkles } from "lucide-react";
 
-export function ExplainUseCaseCard({
-  search,
-  onDescribe,
-}: {
-  search: string;
-  onDescribe: () => void;
-}) {
-  const word = search.trim();
-  const from = word.length > 0 ? `, starting from “${word}”` : "";
+export function ExplainUseCaseCard({ onDescribe }: { onDescribe: () => void }) {
   return (
     <Card variant="nested" tone="orange" placeholder padding="md" data-testid="explain-use-case">
       <HStack gap={3} align="center" flexWrap={{ base: "wrap", md: "nowrap" }}>
@@ -32,15 +24,9 @@ export function ExplainUseCaseCard({
         >
           <Sparkles size={18} />
         </Box>
-        <VStack align="stretch" gap={0.5} flex={1} minWidth={0}>
-          <Text textStyle="md" fontWeight="semibold">
-            Explain my use case
-          </Text>
-          <Text textStyle="sm" color="fg.muted">
-            Say what good or bad looks like{from}. Langy proposes the evaluation and opens it in the
-            editor.
-          </Text>
-        </VStack>
+        <Text textStyle="md" fontWeight="semibold" flex={1} minWidth={0}>
+          Explain my use case
+        </Text>
         <Button
           size="xs"
           variant="outline"

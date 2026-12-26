@@ -108,11 +108,6 @@ export function lentQueryInput({
   litLines: readonly number[];
 }): StatementQueryInputRender {
   return (input) => (
-    <LentQueryEditor
-      input={input}
-      projectId={projectId}
-      isBatch={isBatch}
-      litLines={litLines}
-    />
+    <LentQueryEditor input={input} projectId={projectId} isBatch={isBatch} litLines={litLines} />
   );
 }

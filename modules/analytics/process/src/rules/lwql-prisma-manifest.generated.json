@@ -8803,6 +8803,51 @@
           "isList": false,
           "isOptional": true,
           "documentation": "When the batch clock recorded that the window's results settled (ADR-263)"
+        },
+        {
+          "name": "lateReadAt",
+          "columnName": "lateReadAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Its late traces are judged up to this time (ADR-261); null on an older release's window"
+        },
+        {
+          "name": "lateItems",
+          "columnName": "lateItems",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "The late traces, or their conversations, that matched and sent already count (ADR-261)"
+        },
+        {
+          "name": "lateAfterTraceId",
+          "columnName": "lateAfterTraceId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The last trace a full read of its late traces reached, and when the read began (ADR-261)"
+        },
+        {
+          "name": "lateSinceAt",
+          "columnName": "lateSinceAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "byConversation",
+          "columnName": "byConversation",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Whether its items are conversations; null on an older release's window: traces"
         }
       ]
     },
@@ -35657,7 +35702,7 @@
     {
       "name": "PiiRedactionDailyUsage",
       "tableName": "PiiRedactionDailyUsage",
-      "documentation": "PII redaction model usage per UTC day, organization, use (\"trace_masking\", \"evaluator\") and\noutcome, owned by data-privacy: batches, texts, characters, model calls and held repeats.",
+      "documentation": "PII redaction model usage per UTC day, organization, use (\"trace_masking\", \"evaluator\") and\noutcome, owned by data-privacy: batches, texts, characters, model calls and held repeats.\nThe free columns sum its unpriced calls: billable characters, and what they cost LangWatch.",
       "primaryKey": [
         "day",
         "organizationId",
@@ -35762,6 +35807,88 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "freeCharacters",
+          "columnName": "freeCharacters",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "freeCostNanoUsd",
+          "columnName": "freeCostNanoUsd",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "updatedAt",
+          "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "PiiModelFinancing",
+      "tableName": "PiiModelFinancing",
+      "documentation": "An organization whose PII redaction model LangWatch pays for, owned by data-privacy: when one\nof its admins accepted paying instead, whether staff keep it free whatever its admins change,\nand the last month operators heard its cap was reached.",
+      "primaryKey": [
+        "organizationId"
+      ],
+      "fields": [
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "endedAt",
+          "columnName": "endedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "endedByUserId",
+          "columnName": "endedByUserId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
+          "name": "keptFree",
+          "columnName": "keptFree",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "capNoticedMonth",
+          "columnName": "capNoticedMonth",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
           "documentation": ""
         },
         {

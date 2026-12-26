@@ -49,6 +49,7 @@ import type { SnapshotUpdateBroadcastSubscriberDeps } from "./snapshot-update-br
 type SimulationTraceReads = Pick<
   TraceApi,
   | "findSummary"
+  | "findErasedTraceIds"
   | "deriveScenarioRoleMetrics"
   | "readOrderedSpansForTrace"
   | "resolveApiKeyProtections"
@@ -200,6 +201,7 @@ export class SimulationProcessingRuntimeAdapter {
         findSummary: (input) => traces.findSummary(input),
         computeRunMetrics: (data) => commands.computeRunMetrics(data),
       },
+      erasedTraces: traces,
       retention: {
         resolve: (tenantId) => retention.getResolvedForProject({ projectId: tenantId }),
       },

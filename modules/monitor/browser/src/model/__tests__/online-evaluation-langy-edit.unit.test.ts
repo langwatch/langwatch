@@ -71,11 +71,26 @@ describe("litPartsOf()", () => {
 
 describe("matchedWordsOf()", () => {
   it.each([
-    [{ perDay: 1200, isAtLeast: false }, { amount: "1,200 traces a day", rest: "match" }],
-    [{ perDay: 1200, isAtLeast: true }, { amount: "At least 1,200 traces a day", rest: "match" }],
-    [{ perDay: 1, isAtLeast: false }, { amount: "1 trace a day", rest: "matches" }],
-    [{ perDay: 0.3, isAtLeast: false }, { amount: "Under 1 trace a day", rest: "matches" }],
-    [{ perDay: 0, isAtLeast: false }, { amount: "No traces", rest: "match" }],
+    [
+      { perDay: 1200, isAtLeast: false },
+      { amount: "1,200 traces a day", rest: "match" },
+    ],
+    [
+      { perDay: 1200, isAtLeast: true },
+      { amount: "At least 1,200 traces a day", rest: "match" },
+    ],
+    [
+      { perDay: 1, isAtLeast: false },
+      { amount: "1 trace a day", rest: "matches" },
+    ],
+    [
+      { perDay: 0.3, isAtLeast: false },
+      { amount: "Under 1 trace a day", rest: "matches" },
+    ],
+    [
+      { perDay: 0, isAtLeast: false },
+      { amount: "No traces", rest: "match" },
+    ],
     ["counting" as const, { rest: "Counting traces" }],
     [undefined, { rest: "Langy changed the query" }],
   ])("words %j", (matched, words) => {
@@ -84,9 +99,9 @@ describe("matchedWordsOf()", () => {
 });
 
 describe("MONITOR_CONDITION_EXAMPLES", () => {
-  const examples = (["trace", "conversation"] as const satisfies readonly MonitorQueryItem[]).flatMap(
-    (item) => MONITOR_CONDITION_EXAMPLES[item].map(({ text }) => ({ item, text })),
-  );
+  const examples = (
+    ["trace", "conversation"] as const satisfies readonly MonitorQueryItem[]
+  ).flatMap((item) => MONITOR_CONDITION_EXAMPLES[item].map(({ text }) => ({ item, text })));
 
   /** @scenario "Every condition Langy is shown reads back in words" */
   it.each(examples)("says $text in words for a $item", ({ item, text }) => {

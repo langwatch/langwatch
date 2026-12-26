@@ -41,6 +41,11 @@ const UNCHANGED_WORDS = {
 
 const MOVED_WORDS = "The query changed while Langy was reading it. Ask again.";
 
+/** Moves the focus to what the member's own press just opened, so the keyboard goes on there. */
+function focusOnMount(element: HTMLElement | null): void {
+  element?.focus();
+}
+
 function LangyIcon() {
   return (
     <Box color="purple.fg" display="inline-flex" flexShrink={0}>
@@ -70,13 +75,29 @@ function UnappliedAnswer({
     );
   }
   const unappliedWords = hasMoved ? MOVED_WORDS : undefined;
-  const words =
-    answer?.outcome === "unchanged" ? UNCHANGED_WORDS[answer.reason] : unappliedWords;
+  const words = answer?.outcome === "unchanged" ? UNCHANGED_WORDS[answer.reason] : unappliedWords;
   if (!words) return null;
   return (
     <Text textStyle="xs" color="fg.muted" data-testid="langy-unchanged">
       {words}
     </Text>
+  );
+}
+
+/** The failed ask with its retry, or why the answer was not applied. */
+function AskOutcome({
+  rewrite,
+  hasMoved,
+  onRetry,
+}: {
+  rewrite: ReturnType<typeof useRewriteQuery>;
+  hasMoved: boolean;
+  onRetry: () => void;
+}) {
+  if (rewrite.isPending) return null;
+  if (!rewrite.isError) return <UnappliedAnswer answer={rewrite.data} hasMoved={hasMoved} />;
+  return (
+    <HandledErrorAlert error={rewrite.error} {...(canAskAgain(rewrite.error) ? { onRetry } : {})} />
   );
 }
 
@@ -150,7 +171,7 @@ function AskLangy({
       >
         <LangyIcon />
         <Input
-          autoFocus
+          ref={focusOnMount}
           variant="flushed"
           size="sm"
           flex={1}
@@ -189,14 +210,7 @@ function AskLangy({
         </IconButton>
       </HStack>
       <Box aria-live="polite">
-        {rewrite.isError ? (
-          <HandledErrorAlert
-            error={rewrite.error}
-            {...(canAskAgain(rewrite.error) ? { onRetry: ask } : {})}
-          />
-        ) : (
-          !rewrite.isPending && <UnappliedAnswer answer={rewrite.data} hasMoved={hasMoved} />
-        )}
+        <AskOutcome rewrite={rewrite} hasMoved={hasMoved} onRetry={ask} />
       </Box>
     </VStack>
   );
@@ -230,7 +244,7 @@ function LangyChanged({
         Undo
       </Button>
       <Button
-        autoFocus
+        ref={focusOnMount}
         size="xs"
         variant="outline"
         colorPalette="purple"
@@ -257,12 +271,7 @@ export function EditWithLangy({
 }) {
   if (edit.stage === "asking") {
     return (
-      <AskLangy
-        what={what}
-        projectId={projectId}
-        onRewritten={edit.apply}
-        onClose={edit.close}
-      />
+      <AskLangy what={what} projectId={projectId} onRewritten={edit.apply} onClose={edit.close} />
     );
   }
   if (edit.stage === "changed") {
@@ -270,7 +279,7 @@ export function EditWithLangy({
   }
   return (
     <Button
-      autoFocus={edit.isReturning}
+      ref={edit.isReturning ? focusOnMount : undefined}
       alignSelf="flex-start"
       size="xs"
       variant="ghost"

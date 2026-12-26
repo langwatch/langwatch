@@ -18,7 +18,13 @@ import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
 /** Langy's statement, and what Undo brings back. */
 type AppliedEdit = Readonly<{
-  before: Readonly<{ statement: string; sent: string; parts: QueryParts; tab: string }>;
+  before: Readonly<{
+    statement: string;
+    sent: string;
+    parts: QueryParts;
+    isBeyondWords: boolean;
+    tab: string;
+  }>;
   after: string;
   /** Whether the Query tab may open for it: not once the member picked a tab. */
   mayOpenQuery: boolean;
@@ -27,6 +33,8 @@ type AppliedEdit = Readonly<{
 export type LangyEdit = Readonly<{
   tab: string;
   setTab: (tab: string) => void;
+  /** Whether the words hold less than the statement says; one Undo brought back is as it was. */
+  isBeyondWords: boolean;
   /** Where the row under the statement stands: its button, the request, or Keep and Undo. */
   stage: "idle" | "asking" | "changed";
   /** Whether Keep, Undo or close just ended it, so its button takes the focus back. */
@@ -53,6 +61,7 @@ export function useLangyEdit({
   const [isAsking, setIsAsking] = useState(false);
   const [isReturning, setIsReturning] = useState(false);
   const [applied, setApplied] = useState<AppliedEdit>();
+  const [undone, setUndone] = useState<AppliedEdit["before"]>();
 
   const shown = applied?.after === what.statement ? applied : undefined;
   // Until the new statement parses, the parts are still the ones it had before.
@@ -73,6 +82,11 @@ export function useLangyEdit({
   const idleStage = isAsking ? "asking" : "idle";
   return {
     tab,
+    // Until it parses again, a statement brought back would be read by what Langy's held.
+    isBeyondWords:
+      undone?.statement === what.statement && !what.isConfirmed
+        ? undone.isBeyondWords
+        : what.isBeyondWords,
     setTab: (next) => {
       setPickedTab(next);
       if (applied) setApplied({ ...applied, mayOpenQuery: false });
@@ -96,6 +110,7 @@ export function useLangyEdit({
         statement: what.statement,
         sent: what.sentStatement,
         parts: what.parts,
+        isBeyondWords: what.isBeyondWords,
         tab,
       };
       setApplied({ before, after: statement, mayOpenQuery: true });
@@ -106,6 +121,7 @@ export function useLangyEdit({
     undo: () => {
       if (!shown) return;
       what.writeStatement(shown.before.statement);
+      setUndone(shown.before);
       end(shown.before.tab);
     },
   };

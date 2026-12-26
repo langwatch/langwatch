@@ -77,7 +77,6 @@ export function BackfillDialog({
       open
       onClose={onClose}
       title="Backfill"
-      description="Judge the traces you already have, from a date on. New traces are judged first, so this can take a while."
       busy={isStarting}
       onSubmit={(event) => {
         event.preventDefault();

@@ -16,7 +16,8 @@ import { describe, expect, it, vi } from "vitest";
 import { queryRewriteSystemPrompt } from "../../rules/monitor-query-rewrite.rules.ts";
 import { MonitorQueryRewriteService } from "../monitor-query-rewrite.service.ts";
 
-const STATEMENT = "SELECT TraceId,\n  CapturedInput AS input\nFROM traces\nWHERE TraceName = 'chat'";
+const STATEMENT =
+  "SELECT TraceId,\n  CapturedInput AS input\nFROM traces\nWHERE TraceName = 'chat'";
 const REWRITTEN = `${STATEMENT}\n  AND TotalCost > 1`;
 
 const INPUT = {
@@ -26,7 +27,10 @@ const INPUT = {
   request: "only the ones that cost more than 1 dollar",
 } as const;
 
-function columnOf(name: string, available = true): LangWatchQLSchema["views"][number]["columns"][0] {
+function columnOf(
+  name: string,
+  available = true,
+): LangWatchQLSchema["views"][number]["columns"][0] {
   return { name, type: "String", description: `The ${name}.`, unit: null, gates: [], available };
 }
 
