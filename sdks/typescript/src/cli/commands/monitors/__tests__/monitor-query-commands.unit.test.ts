@@ -953,7 +953,9 @@ describe("the template commands", () => {
     const error = await failureOf(() => applyMonitorTemplateCommand("required-tool-called", {}));
 
     expect(error.code).toBe("monitor_template_needs_span");
-    expect(error.suggestions?.[0]).toContain("Pass --span <name>");
+    expect(error).toMatchObject({
+      suggestions: [expect.stringContaining("Pass --span <name>")],
+    });
   });
 });
 

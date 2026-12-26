@@ -77,7 +77,8 @@ function restDoor(app: EvaluatorApi) {
         body: JSON.stringify(body),
       }),
     );
-    return { status: response.status, body: await response.json() };
+    const answer = (await response.json()) as { evaluator?: { config?: unknown } };
+    return { status: response.status, body: answer };
   };
 }
 
@@ -127,7 +128,7 @@ describe("POST /api/v1/evaluators/:evaluatorId/versions/:version/restore", () =>
         decisionAsks: { questions: [{ id: "short" }] },
       },
     });
-    expect(body.evaluator.config).toEqual(judge({ prompt: "Is it polite?" }));
+    expect(body.evaluator?.config).toEqual(judge({ prompt: "Is it polite?" }));
     const { versions } = await app.listVersions({ projectId, evaluatorId: id });
     expect(versions[0]).toMatchObject({ version: 3, commitMessage: "Restored version 1" });
     expect(versions[0]?.engine).toEqual(versions[2]?.engine);

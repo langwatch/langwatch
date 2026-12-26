@@ -263,7 +263,7 @@ export class MonitorSaveService {
 function patchedParametersOf({
   existing,
   changes,
-}: Pick<MonitorPatchInput, "changes"> & { existing: Monitor }): Record<string, unknown> {
+}: Pick<MonitorPatchInput, "changes"> & { existing: Monitor }): MonitorUpdateInput["parameters"] {
   if (changes.parameters) return changes.parameters;
   const stored = monitorSettingsSchema.safeParse(existing.parameters);
   return stored.success ? stored.data : {};
