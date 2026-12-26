@@ -8,6 +8,7 @@ import type { DashboardWidgetDefinition } from "@langwatch/analytics-contract/da
 
 import { chartGridBottomRow, type ChartGridPlacement } from "../../../model/chart-grid.ts";
 import { atLeastBoardMinRows } from "./board-grid.ts";
+import { readingProjects } from "./widget-sources.ts";
 
 /** A stored widget, as much of it as a board reads. */
 export interface StoredBoardWidget {
@@ -108,10 +109,7 @@ export function boardCopyWidgets(widgets: readonly BoardWidget[]): BoardTemplate
   }));
 }
 
-/**
- * A copy's widgets once its Data from is switched to the copier's own coding agents: no query
- * names projects, so each reads the copy's whole Data from.
- */
+/** The widgets of "Duplicate with my data": no query names projects, so all read the copier's. */
 export function withoutNamedProjects(
   widgets: readonly BoardTemplateWidget[],
 ): BoardTemplateWidget[] {
@@ -120,6 +118,23 @@ export function withoutNamedProjects(
     definition: {
       ...widget.definition,
       queries: widget.definition.queries.map(({ projects: _projects, ...query }) => query),
+    },
+  }));
+}
+
+/** A new board's widgets with this project named on every query that names none. */
+export function withNamedProject({
+  widgets,
+  projectId,
+}: {
+  widgets: readonly BoardTemplateWidget[];
+  projectId: string;
+}): BoardTemplateWidget[] {
+  return widgets.map((widget) => ({
+    ...widget,
+    definition: {
+      ...widget.definition,
+      queries: readingProjects({ queries: widget.definition.queries, projects: [projectId] }),
     },
   }));
 }

@@ -85,15 +85,7 @@ describe("the Dashboards library", () => {
         .getAllByRole("columnheader")
         .map((header) => header.textContent);
 
-      // The star column leads (dashboards-v4 item 4); its name is hidden text.
-      expect(headers.slice(0, 6)).toEqual([
-        "In the sidebar",
-        "Name",
-        "Product",
-        "Shared with",
-        "Owner",
-        "Updated",
-      ]);
+      expect(headers.slice(0, 5)).toEqual(["Name", "Product", "Shared with", "Owner", "Updated"]);
       expect(boardNames()).toEqual(["Agent spend", "Shop board", "Key spend"]);
       expect(rowOf(screen.getByRole("link", { name: "Key spend" }))).toHaveTextContent("Gateway");
       expect(screen.getByText("Checkout health at a glance")).toBeVisible();
@@ -202,7 +194,7 @@ describe("the Dashboards library", () => {
 
       expect(await screen.findByText("No dashboards yet")).toBeVisible();
       expect(
-        screen.getByText("Make one for any product. It shows in that product's sidebar."),
+        screen.getByText("A dashboard shows where you make it: here, or in a product's menu."),
       ).toBeVisible();
       expect(screen.queryByText("From LangWatch")).toBeNull();
     });

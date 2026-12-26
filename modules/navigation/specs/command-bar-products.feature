@@ -69,6 +69,14 @@ Feature: Quick Search reaches every product
     Then I see "Dashboards" and no entry named "Analytics"
     And "Dashboards" opens where the sidebar entry opens
 
+  # A personal project's Dashboards opens the organization's full page, which is not in LLM Ops.
+  @integration
+  Scenario: Quick Search names Dashboards beside its entry from my personal project
+    Given Dashboards is on for my organization
+    When I type "dashboards" in Quick Search in my personal project
+    Then I see the entry "Dashboards" with "Dashboards"
+    But in a team's project, or with the organization's Dashboards library off, it is with "LLM Ops"
+
   @integration
   Scenario: Quick Search keeps Analytics while Dashboards is not reachable
     Given Dashboards is not reachable for me
@@ -119,8 +127,15 @@ Feature: Quick Search reaches every product
   Scenario: Quick Search tells two dashboards of one name apart
     Given I can open several dashboards named "Where the money goes"
     When I type "money" in Quick Search
-    Then each row names the project it belongs to, where I may read that project
+    Then each row names the project it belongs to, if any, where I may read that project
     And one only I see adds "(Only me)", and one shared with the organization "(Organization)"
+
+  # The project that only stores it is named on no screen (dashboard ADR-004).
+  @integration
+  Scenario: Quick Search names no project for a dashboard with no product
+    Given an Only me and an Organization dashboard "Where the money goes", made at the top of Dashboards
+    When I type "money" in Quick Search
+    Then I see them with "Dashboard (Only me)" and "Dashboard (Organization)", and no project
 
   @integration
   Scenario: Quick Search names the author where project and scope are the same too

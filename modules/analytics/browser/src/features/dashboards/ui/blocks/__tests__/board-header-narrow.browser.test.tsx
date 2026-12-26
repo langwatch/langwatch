@@ -16,11 +16,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import { AddWidgetButton } from "../../elements/add-widget-button.tsx";
-import { BoardDataFromPicker, BoardDataSourceLabel } from "../board-data-source-label.tsx";
 import { BoardHeader } from "../board-header.tsx";
 import { BoardPage } from "../board-page.tsx";
 import { BoardPeriodControl } from "../board-period-control.tsx";
-import { BoardProjectChip } from "../board-project-chip.tsx";
 import { BoardScopeControl } from "../board-scope-control.tsx";
 
 afterEach(cleanup);
@@ -32,7 +30,6 @@ const DESCRIPTION = "How often the agent's suggestions match what people buy.";
 const SHORT_DESCRIPTION = "Weekly sales";
 const NAMES = { project: "Storefront production", organization: "Acme Retail" };
 const UNBROKEN_NAME = "Storefront".repeat(6);
-const PROJECT = { id: "proj-1", slug: "storefront", name: NAMES.project };
 /** A title narrower than this breaks inside its words. */
 const READABLE_TITLE_PX = 120;
 /** Two 24px lines and the title button's border. */
@@ -43,18 +40,6 @@ const EDITABLE_TEXT_PX = 200;
 type HeaderProps = ComponentProps<typeof BoardHeader>;
 type Board = Omit<HeaderProps, "name" | "description" | "pointer" | "periodControl">;
 
-const dataFromPicker = (
-  <BoardDataFromPicker
-    label={NAMES.project}
-    current={undefined}
-    currentKey={undefined}
-    groupsFor={() => []}
-    isOpen={false}
-    isSaving={false}
-    onOpenChange={nothing}
-    onPick={nothing}
-  />
-);
 const scopeControl = (props: Pick<ComponentProps<typeof BoardScopeControl>, "scope" | "lock">) => (
   <BoardScopeControl {...props} names={NAMES} onPick={nothing} />
 );
@@ -78,7 +63,6 @@ const BOARDS: readonly { kind: string; board: Board }[] = [
     board: {
       ...EDITABLE,
       scope: scopeControl({ scope: "ORGANIZATION", lock: "none" }),
-      project: dataFromPicker,
     },
   },
   {
@@ -86,21 +70,6 @@ const BOARDS: readonly { kind: string; board: Board }[] = [
     board: {
       scope: scopeControl({ scope: "ORGANIZATION", lock: "guest" }),
       action: null,
-      project: <BoardDataSourceLabel name={NAMES.project} />,
-    },
-  },
-  {
-    kind: "a shared board with the project chip",
-    board: {
-      ...READ_ONLY,
-      project: (
-        <BoardProjectChip
-          current={PROJECT}
-          ownerProject={PROJECT}
-          projects={[PROJECT]}
-          onPick={nothing}
-        />
-      ),
     },
   },
   {
@@ -204,13 +173,11 @@ async function renderHeader({
   const title = heading.querySelector("button") ?? heading;
   const titleText = heading.querySelector("span") ?? heading;
   const controls = [
-    ...screen
-      .getByTestId("board")
-      .querySelectorAll("button, label, [data-scope-locked], [aria-label^='Data from']"),
+    ...screen.getByTestId("board").querySelectorAll("button, label, [data-scope-locked]"),
   ].filter((element) => element !== title);
   const secondRow = [
     screen.getByText(description),
-    ...controls.filter((element) => /^(Data from|Project:|Period)/.test(labelOf(element) ?? "")),
+    ...controls.filter((element) => /^(Project:|Period)/.test(labelOf(element) ?? "")),
   ];
   const content = screen.getByRole("region", { name: "Widgets" });
   return { title, titleText, controls, secondRow, content };
@@ -409,24 +376,20 @@ describe("given a narrow board with a short description", () => {
   describe("when the reader opens the description to edit it", () => {
     /** @scenario "Editing a short description leaves room to type and keeps the controls on their line" */
     it.each([
-      { boardWidth: 250, windowWidth: 1280, project: undefined, dataFrom: "without Data from" },
-      { boardWidth: 250, windowWidth: 1280, project: dataFromPicker, dataFrom: "with Data from" },
-      { boardWidth: 390, windowWidth: 390, project: undefined, dataFrom: "without Data from" },
-      { boardWidth: 390, windowWidth: 390, project: dataFromPicker, dataFrom: "with Data from" },
+      { boardWidth: 250, windowWidth: 1280 },
+      { boardWidth: 390, windowWidth: 390 },
     ])(
-      "keeps the field wide and the controls on their line at $boardWidth px $dataFrom",
-      async ({ boardWidth, windowWidth, project }) => {
+      "keeps the field wide and the controls on their line at $boardWidth px",
+      async ({ boardWidth, windowWidth }) => {
         const { controls, content } = await renderHeader({
-          board: { ...EDITABLE, project },
+          board: EDITABLE,
           hasInsights: true,
           boardWidth,
           windowWidth,
           description: SHORT_DESCRIPTION,
         });
-        const rowControls = controls.filter((element) =>
-          /^(Data from|Period)/.test(labelOf(element) ?? ""),
-        );
-        expect(rowControls).toHaveLength(project ? 2 : 1);
+        const rowControls = controls.filter((element) => labelOf(element)?.startsWith("Period"));
+        expect(rowControls).toHaveLength(1);
         const placesBeside = (text: Element) =>
           rowControls.map((element) => ({
             control: labelOf(element),

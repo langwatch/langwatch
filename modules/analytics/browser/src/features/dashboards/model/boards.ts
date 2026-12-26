@@ -7,7 +7,7 @@ import { CURATED_BOARD_SEGMENT } from "@langwatch/analytics-catalogue";
 import { ORGANIZATION_DASHBOARDS_PATH } from "@langwatch/analytics-client";
 import {
   DEFAULT_DASHBOARD_HOME_PRODUCT,
-  type DashboardHomeProduct,
+  type DashboardProduct,
   MY_DASHBOARD_NAME,
   findMyDashboards,
   type MyDashboardCandidate,
@@ -89,17 +89,18 @@ export function organizationBoardPath({ dashboardId }: { dashboardId: string }):
 }
 
 /**
- * Whether an empty board offers the templates: they read LLM Ops data, so only an LLM Ops board
- * offers them (owner, 2026-11-23), at any address it is open at, in a project.
+ * Whether an empty board offers the templates: they read LLM Ops data, so an LLM Ops board offers
+ * them (owner, 2026-11-23), and one with no product, whose maker picks the project they read.
  */
 export function offersTemplates({
   projectSlug,
   homeProduct,
 }: {
   projectSlug: string;
-  homeProduct: DashboardHomeProduct;
+  homeProduct: DashboardProduct;
 }): boolean {
-  return projectSlug !== "" && homeProduct === DEFAULT_DASHBOARD_HOME_PRODUCT;
+  const readsProjects = homeProduct === null || homeProduct === DEFAULT_DASHBOARD_HOME_PRODUCT;
+  return projectSlug !== "" && readsProjects;
 }
 
 /** What the area has open, read from the address under `/dashboards/`. */

@@ -15,8 +15,8 @@ import {
   type Board,
   type DashboardApi,
   type DashboardDataFrom,
-  type DashboardHomeProduct,
   DashboardNotFoundError,
+  type DashboardProduct,
   type DashboardScope,
   dashboardStanding,
   type DashboardViewer,
@@ -132,7 +132,7 @@ type ScriptedBoard = {
   createdById?: string;
   projectId?: string;
   organizationId?: string;
-  homeProduct?: DashboardHomeProduct;
+  homeProduct?: DashboardProduct;
   dataFrom?: DashboardDataFrom;
 };
 
@@ -411,7 +411,8 @@ function storedBoard({ id, board }: { id: string; board: ScriptedBoard }): Board
     createdById: board.createdById ?? null,
     scope: board.scope ?? DEFAULT_DASHBOARD_SCOPE,
     organizationId: board.organizationId ?? null,
-    homeProduct: board.homeProduct ?? DEFAULT_DASHBOARD_HOME_PRODUCT,
+    homeProduct:
+      board.homeProduct === undefined ? DEFAULT_DASHBOARD_HOME_PRODUCT : board.homeProduct,
     dataFrom: board.dataFrom ?? null,
     createdAt: new Date(0),
     updatedAt: new Date(0),

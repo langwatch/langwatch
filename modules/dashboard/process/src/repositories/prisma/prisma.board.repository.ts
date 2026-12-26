@@ -6,7 +6,7 @@ import {
   dashboardHomeProductSchema,
   DEFAULT_DASHBOARD_HOME_PRODUCT,
   type DashboardDataFrom,
-  type DashboardHomeProduct,
+  type DashboardProduct,
   type DashboardScope,
   type DashboardSidebarPlacement,
   type DashboardStar,
@@ -70,9 +70,17 @@ const memberStars = (input: MemberStars): Prisma.DashboardFavouriteWhereInput =>
   ],
 });
 
+/**
+ * What the `homeProduct` column holds for a board with no product. A word, not null: the column is
+ * required, and a release before ADR-004 reads a word it does not know as LLM Ops, never failing.
+ */
+const NO_PRODUCT_COLUMN = "none";
+
 /** A home this release does not know (a newer one wrote it) lists where every old board does. */
-const homeProductOf = (stored: string): DashboardHomeProduct =>
-  dashboardHomeProductSchema.catch(DEFAULT_DASHBOARD_HOME_PRODUCT).parse(stored);
+const productOf = (stored: string): DashboardProduct =>
+  stored === NO_PRODUCT_COLUMN
+    ? null
+    : dashboardHomeProductSchema.catch(DEFAULT_DASHBOARD_HOME_PRODUCT).parse(stored);
 
 /** A Data from this release cannot read (a newer one wrote it) reads as never picked. */
 const parseDataFrom = (stored: DashboardsV2["dataFrom"]): DashboardDataFrom | undefined =>
@@ -91,7 +99,7 @@ const boardRow = (row: DashboardsV2): BoardRecord =>
     createdById: row.createdById,
     scope: row.scope,
     organizationId: row.organizationId,
-    homeProduct: homeProductOf(row.homeProduct),
+    homeProduct: productOf(row.homeProduct),
     myDashboardOfUserId: row.myDashboardOfUserId,
     dataFrom: parseDataFrom(row.dataFrom),
     createdAt: row.createdAt,
@@ -167,14 +175,20 @@ export class PrismaBoardRepository
     name: string;
     createdById?: string | null;
     scope?: DashboardScope;
-    homeProduct?: DashboardHomeProduct;
+    homeProduct?: DashboardProduct;
     myDashboardOfUserId?: string | null;
     organizationId?: string | null;
     dataFrom?: DashboardDataFrom;
   }): Promise<BoardRecord> {
+    const { homeProduct, ...board } = input;
     return boardRow(
       await this.prisma.dashboardsV2.create({
-        data: { ...input, createdById: input.createdById ?? null },
+        data: {
+          ...board,
+          createdById: input.createdById ?? null,
+          // Absent, the column's own default: LLM Ops.
+          ...(homeProduct === undefined ? {} : { homeProduct: homeProduct ?? NO_PRODUCT_COLUMN }),
+        },
       }),
     );
   }

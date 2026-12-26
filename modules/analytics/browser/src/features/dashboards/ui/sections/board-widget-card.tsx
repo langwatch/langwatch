@@ -1,6 +1,6 @@
 /**
  * One stored widget on a board, in the card chrome: Ask Langy, the drag handle and menu, its
- * declared Langy actions and its queries' sources (AC200), over the board's period and grain.
+ * declared Langy actions, and the projects and sources it reads, over the board's period and grain.
  * Ask Langy also opens the widget in a dialog Langy stays usable above (AC121b).
  */
 
@@ -11,14 +11,14 @@ import {
   type WidgetClickAction,
 } from "@langwatch/analytics-catalogue";
 import type { ChartAskSubject } from "@langwatch/analytics-contract/chart-frame-protocol";
-import { type ReactNode, useContext, useState } from "react";
+import { useContext, useState } from "react";
 
-import { useReadableProjects } from "../../../../behavior/use-readable-projects.ts";
+import { useReadableProjectsRead } from "../../../../behavior/use-readable-projects.ts";
 import { useAnalyticsHost } from "../../../../model/analytics-host.ts";
 import type { WidgetFace } from "../../../../model/dashboard-widget/widget-completeness.ts";
 import {
   BoardDataFromContext,
-  WidgetReadsEveryProjectContext,
+  KnownProjectsContext,
 } from "../../../dashboard-widget/behavior/use-dashboard-widget-executor.ts";
 import { DashboardWidgetFrameOverWindow } from "../../../dashboard-widget/ui/sections/dashboard-widget-frame.tsx";
 import { useWidgetClipboard } from "../../behavior/use-widget-clipboard.ts";
@@ -29,15 +29,6 @@ import {
   type WidgetSetup,
   widgetClickFor,
 } from "../../langy/model/board-langy.ts";
-import {
-  type DataFromReads,
-  dataFromRunProjects,
-  dataFromSingleProject,
-  OUTSIDE_DATA_FROM,
-  OUTSIDE_DATA_FROM_ERROR,
-  outsideDataFromMessage,
-  outsideDataFromProjects,
-} from "../../model/board-data-from.ts";
 import type { BoardPeriod } from "../../model/board-period.ts";
 import type { BoardWidget } from "../../model/board-widgets.ts";
 import { WIDGET_EDIT_PERMISSION } from "../../model/dashboards-access.ts";
@@ -49,7 +40,6 @@ import {
 } from "../../model/widget-sources.ts";
 import { AskLangyButton } from "../blocks/ask-langy-button.tsx";
 import { NoSourcesPicked } from "../blocks/no-sources-picked.tsx";
-import { OutsideDataFrom } from "../blocks/outside-data-from.tsx";
 import { WidgetActionRow } from "../blocks/widget-action-row.tsx";
 import { WidgetCardShell, widgetBodyHeightPx } from "../blocks/widget-card-shell.tsx";
 import { WidgetMenu } from "../blocks/widget-menu.tsx";
@@ -86,50 +76,6 @@ export function chartAsks({
 }
 
 /** The Langy actions a widget's catalogue entry declares; none for a hand-written widget. */
-/** The project a widget naming none reads, which its projects line leaves unsaid. */
-function cardBoardProjectId({
-  dataFrom,
-  readsEveryProject,
-  projectId,
-}: {
-  dataFrom: DataFromReads | undefined;
-  readsEveryProject: boolean;
-  projectId: string | undefined;
-}): string | null {
-  if (dataFrom) return dataFromSingleProject(dataFrom);
-  return readsEveryProject ? null : (projectId ?? null);
-}
-
-/** What a card draws in place of a chart that would run nothing, or undefined to run it. */
-function blankFace({
-  widget,
-  dataFrom,
-  readable,
-}: {
-  widget: BoardWidget;
-  dataFrom: DataFromReads | undefined;
-  readable: readonly { id: string; name: string }[];
-}): ReactNode | undefined {
-  const { queries } = widget.definition;
-  if (picksNoSources(queries)) return <NoSourcesPicked />;
-  if (dataFrom === void 0) return void 0;
-  const readsPast = queries.some(
-    ({ projects }) =>
-      dataFromRunProjects({ reads: dataFrom, named: projects ?? void 0 }) === OUTSIDE_DATA_FROM,
-  );
-  if (!readsPast) return void 0;
-  const outside = outsideDataFromProjects({
-    reads: dataFrom,
-    named: queries.flatMap(({ projects }) => projects ?? []),
-  });
-  // Until the readable projects answer, every project would read as one I can't see.
-  const copy =
-    dataFrom.narrows && readable.length === 0
-      ? OUTSIDE_DATA_FROM_ERROR
-      : outsideDataFromMessage({ outside, readable, narrows: dataFrom.narrows });
-  return <OutsideDataFrom copy={copy} />;
-}
-
 function declaredActions(widget: BoardWidget): readonly WidgetAction[] {
   const source = widget.definition.source;
   return catalogueWidgetActions(source?.kind === "catalogue" ? source.catalogueId : undefined);
@@ -195,10 +141,11 @@ export function BoardWidgetCard({
   onLimitFailureChange?: (limited: boolean) => void;
 }) {
   const host = useAnalyticsHost();
-  const readable = useReadableProjects({ projectId: host.project()?.id ?? "" });
-  const readsEveryProject = useContext(WidgetReadsEveryProjectContext);
-  const dataFrom = useContext(BoardDataFromContext);
-  const blank = blankFace({ widget, dataFrom, readable });
+  const readable = useReadableProjectsRead({ projectId: host.project()?.id ?? "" });
+  const known = useContext(KnownProjectsContext);
+  // Outside a saved Data from, a widget that names no project reads the one in view.
+  const reads = useContext(BoardDataFromContext) ?? { projects: [projectId], isEverything: false };
+  const blank = picksNoSources(widget.definition.queries) ? <NoSourcesPicked /> : void 0;
   const clipboard = useWidgetClipboard({ dashboardId });
   const csvExport = useWidgetCsvExport({ board: boardName, widget: widget.name });
   const viewRef = useWidgetViewed({ widgetSource: widget.definition.source?.kind ?? "unknown" });
@@ -219,12 +166,10 @@ export function BoardWidgetCard({
     sourcesLine: widgetCardSourcesLine(widget.definition.queries),
     projectsLine: widgetProjectsLine({
       queries: widget.definition.queries,
-      boardProjectId: cardBoardProjectId({
-        dataFrom,
-        readsEveryProject,
-        projectId: host.project()?.id,
-      }),
-      readable,
+      reads,
+      known,
+      readable: readable.projects,
+      readableStatus: readable.status,
     }),
     spanFloor,
     // A blank card runs nothing, so what its last run left is not its own.
@@ -235,11 +180,11 @@ export function BoardWidgetCard({
   );
   /**
    * The widget's frame; only the card's reports what the board counts, such as empty cards. Keyed
-   * by what Data from reads: a change starts it over, so no earlier source's rows stay.
+   * by what the board reads: a change starts it over, so no earlier project's rows stay.
    */
   const frame = ({ maxHeight, onCard }: { maxHeight: number; onCard: boolean }) => (
     <DashboardWidgetFrameOverWindow
-      key={dataFrom?.projects.join()}
+      key={reads.projects.join()}
       id={widget.id}
       graph={widget.definition}
       projectId={projectId}

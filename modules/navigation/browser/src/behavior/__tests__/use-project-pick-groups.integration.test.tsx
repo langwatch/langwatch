@@ -1,11 +1,30 @@
 /**
  * @vitest-environment jsdom
- * The per-team "New Project" affordance, kept even for an empty team.
+ * The per-team "New Project" affordance, kept even for an empty team, and whether the picker
+ * lists the reader's personal project.
  */
 
 import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/** The organization's Dashboards flag as its read answers it; undefined while unanswered. */
+let isDashboardsOn: boolean | undefined;
+
+vi.mock("../navigation-api.ts", () => ({
+  navigationApi: {
+    featureFlag: {
+      isEnabledForEachOrganization: {
+        useQuery: () => ({
+          data:
+            isDashboardsOn === undefined
+              ? undefined
+              : { enabledByOrganizationId: { org_1: isDashboardsOn } },
+        }),
+      },
+    },
+  },
+}));
 
 import { NavigationHostProvider } from "../../model/navigation-host.ts";
 import { StubNavigationHost } from "../../testing.tsx";
@@ -40,6 +59,10 @@ function wrapperFor(host: StubNavigationHost) {
 function renderGroups(host: StubNavigationHost) {
   return renderHook(() => useProjectPickGroups(), { wrapper: wrapperFor(host) }).result;
 }
+
+beforeEach(() => {
+  isDashboardsOn = undefined;
+});
 
 describe("given a reader who may create projects", () => {
   /** @scenario The dropdown shows a per-team "Create project" button (admin-only) */
@@ -113,20 +136,75 @@ describe("given an admin who can open colleagues' personal teams", () => {
     projects: [{ id: `project_${userId}`, slug: userId, name: "Personal", isPersonal: true }],
   });
 
-  it("lists only the admin's own personal team", () => {
+  const groupsWith = ({
+    codingAgents,
+    pathname = "/demo",
+  }: {
+    codingAgents: { enabled: boolean; isLoading: boolean };
+    pathname?: string;
+  }) => {
     const host = StubNavigationHost.create({
       organization: ORGANIZATION,
       organizations: [ORGANIZATION],
+      project: teamWithProject.projects[0],
+      pathname,
       openableTeams: [teamWithProject, personalTeamOf("user_admin"), personalTeamOf("user_jane")],
       permissions: ["project:create"],
       currentUserId: "user_admin",
+      flags: { release_ui_ai_governance_enabled: codingAgents },
+    });
+    return renderGroups(host).current;
+  };
+  const listedTeams = (codingAgents: { enabled: boolean; isLoading: boolean }) =>
+    groupsWith({ codingAgents }).map((group) => group.team.teamId);
+
+  const ON = { enabled: true, isLoading: false };
+  const OFF = { enabled: false, isLoading: false };
+  const UNANSWERED = { enabled: false, isLoading: true };
+  const WITH_OWN = ["team_a", "team_personal_user_admin"];
+
+  describe("when Dashboards is on for the organization", () => {
+    beforeEach(() => {
+      isDashboardsOn = true;
     });
 
-    const result = renderGroups(host);
+    /** @scenario My personal project is not in the LLM Ops project picker */
+    it("lists no personal team while Coding agents is on", () => {
+      expect(listedTeams(ON)).toEqual(["team_a"]);
+    });
 
-    expect(result.current.map((group) => group.team.teamId)).toEqual([
-      "team_a",
-      "team_personal_user_admin",
-    ]);
+    /** @scenario My personal project is not in the LLM Ops project picker */
+    it("lists no personal team until it is known whether Coding agents is on", () => {
+      expect(listedTeams(UNANSWERED)).toEqual(["team_a"]);
+    });
+
+    /** @scenario My personal project stays in the project picker when Coding agents is off */
+    it("lists only the admin's own personal team when Coding agents is off", () => {
+      expect(listedTeams(OFF)).toEqual(WITH_OWN);
+    });
+  });
+
+  describe.each([
+    { dashboards: "off for the organization", answer: false },
+    { dashboards: "not known yet", answer: undefined },
+  ])("when Dashboards is $dashboards", ({ answer }) => {
+    beforeEach(() => {
+      isDashboardsOn = answer;
+    });
+
+    /** @scenario My personal project stays in the project picker while Dashboards is off */
+    it("lists the admin's own personal team, whatever Coding agents answers", () => {
+      expect([ON, OFF, UNANSWERED].map(listedTeams)).toEqual([WITH_OWN, WITH_OWN, WITH_OWN]);
+    });
+
+    /** @scenario My personal project stays in the project picker while Dashboards is off */
+    it.each(["prompts", "workflows", "experiments", "simulations"])(
+      "opens the personal project's own %s from that page",
+      (page) => {
+        const personal = groupsWith({ codingAgents: ON, pathname: `/demo/${page}` }).at(-1);
+
+        expect(personal?.projects.map(({ href }) => href)).toEqual([`/user_admin/${page}`]);
+      },
+    );
   });
 });

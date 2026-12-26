@@ -1,7 +1,6 @@
 /**
  * Star on, Add existing and Remove from <area> (ADR-003, Revisions R8): one placement, the
- * member's own, on any area's sidebar, and the Add existing table over the library's boards.
- * Pure, so the dialogs, the menus, the sidebars and their tests read one rule.
+ * member's own, on any area's sidebar, and the Add existing table over the library's boards. Pure.
  * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
@@ -186,13 +185,16 @@ export function isHomedOn({
   );
 }
 
-/** One area "Star on…" offers: its key, how it is named, and the sidebar it places on. */
+/**
+ * One area "Star on…" offers: its key, how it is named, and the sidebar it places on.
+ * @deprecated No screen stars a board any more: it lists where it was made (ADR-004).
+ */
 export type StarOnArea = { key: string; label: string; sidebar: DashboardSidebar };
 
 /**
- * What "Star on…" lists, in order: Dashboards, Coding agents, Governance and Gateway (those two
- * only where the member may open them), then by name the non-personal projects that matter to
- * this board: its own, the one in view, and any whose sidebar the member already starred it on.
+ * What "Star on…" lists: Dashboards, Coding agents, the Governance and Gateway the member may
+ * open, then by name the board's own project, the one in view and any it is already starred on.
+ * @deprecated No screen stars a board any more: it lists where it was made (ADR-004).
  */
 export function starOnAreas({
   board,
@@ -304,8 +306,8 @@ export function addExistingPage({
   /** In a project's sidebar, only that project's boards are offered (ADR-003, Revisions R6). */
   onlyProjectId?: string | undefined;
   /**
-   * In the Dashboards sidebar, which stars a board in its project, a board in no project I read is
-   * left out: the server refuses it, as the library offers no star on it.
+   * Leaves out a board in no project I read, which the server refuses to star.
+   * @deprecated Only the Dashboards sidebar's stars asked it (ADR-004).
    */
   onlyInAProject?: boolean | undefined;
 }): {
@@ -316,7 +318,9 @@ export function addExistingPage({
   pageLabel: string;
 } {
   const offered = boards.filter(
-    ({ project }) =>
+    ({ project, homeProduct }) =>
+      // One with no product lists only under Dashboards (ADR-004).
+      homeProduct !== null &&
       (onlyProjectId === void 0 || project?.id === onlyProjectId) &&
       (!onlyInAProject || project !== null),
   );

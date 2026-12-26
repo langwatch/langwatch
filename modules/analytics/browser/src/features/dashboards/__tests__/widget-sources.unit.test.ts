@@ -1,14 +1,19 @@
 /**
- * What a widget's card says about its queries' sources, and when it has none to count.
+ * What a widget's card says about its queries' sources and projects, and when it has no source to
+ * count.
  * @see modules/dashboard/specs/dashboards-v2.feature AC200, AC200m, AC202i, AC213, AC240
+ * @see modules/dashboard/specs/dashboards-where-you-make-them.feature
  */
 
 import { TRACE_SOURCES } from "@langwatch/analytics-contract";
 import { describe, expect, it } from "vitest";
 
 import { cardLimitMessages } from "../../dashboard-widget/behavior/use-dashboard-widget-executor.ts";
+import type { DataFromReads } from "../model/board-data-from.ts";
 import {
+  EVERY_PROJECT_LINE,
   picksNoSources,
+  readingProjects,
   runSources,
   widgetCardFooter,
   widgetCardSourcesLine,
@@ -192,7 +197,7 @@ describe("cardLimitMessages", () => {
     });
 
     expect(cardLimitMessages([sourcesIgnored])).toEqual([]);
-    expect(footer).toBe("Sources: all sources \u00b7 Project: Alpha");
+    expect(footer).toBe("Project: Alpha \u00b7 Sources: all sources");
     expect(footer).not.toContain("{dashboard_context_sources}");
   });
 
@@ -208,33 +213,96 @@ describe("cardLimitMessages", () => {
 
 describe("widgetProjectsLine", () => {
   const readable = [
-    { id: "shop", name: "Shop" },
-    { id: "ops", name: "Ops" },
+    { id: "support-bot", name: "Support bot" },
+    { id: "docs-helper", name: "Docs helper" },
   ];
-  const stores = (projects?: string[]) => [{ projects }];
+  const known = [{ id: "support-bot", name: "Support bot" }];
+  const line = ({
+    stores = [void 0],
+    reads = { projects: ["support-bot"], isEverything: false },
+    names = readable,
+    status = "ready",
+  }: {
+    /** The projects each query names; undefined names none. */
+    stores?: (string[] | undefined)[];
+    reads?: DataFromReads;
+    names?: typeof readable;
+    status?: "loading" | "failed" | "ready";
+  }) =>
+    widgetProjectsLine({
+      queries: stores.map((projects) => ({ projects })),
+      reads,
+      known,
+      readable: names,
+      readableStatus: status,
+    });
 
-  /** @scenario "A widget's card names its projects only where they differ from the board's" */
-  it("names no project where the widget reads what the board reads", () => {
-    for (const queries of [stores(), stores(["shop"])]) {
-      expect(widgetProjectsLine({ queries, boardProjectId: "shop", readable })).toBe("");
-    }
+  /** @scenario "Every widget says which project its data comes from" */
+  it("names the dashboard's own project, and the projects a widget names instead", () => {
+    expect(line({})).toBe("Project: Support bot");
+    expect(line({ stores: [] })).toBe("Project: Support bot");
+    expect(line({ stores: [["support-bot"]] })).toBe("Project: Support bot");
+    expect(line({ stores: [["docs-helper"]] })).toBe("Project: Docs helper");
+    expect(line({ stores: [["support-bot", "docs-helper"]] })).toBe(
+      "Projects: Support bot, Docs helper",
+    );
+    expect(line({ stores: [void 0, ["docs-helper"]] })).toBe("Projects: Support bot, Docs helper");
   });
 
-  /** @scenario "A widget's card names its projects only where they differ from the board's" */
-  it("names the projects a widget reads beside or instead of the board's", () => {
-    const line = (projects: string[]) =>
-      widgetProjectsLine({ queries: stores(projects), boardProjectId: "shop", readable });
+  /** @scenario "A widget reading everything I can see says so" */
+  it("says all projects where one of its queries reads everything", () => {
+    const reads = { projects: ["support-bot", "docs-helper"], isEverything: true };
 
-    expect(line(["ops"])).toBe("Project: Ops");
-    expect(line(["shop", "ops"])).toBe("Projects: Shop, Ops");
+    expect(line({ reads })).toBe(EVERY_PROJECT_LINE);
+    expect(line({ reads, stores: [["docs-helper"], void 0] })).toBe(EVERY_PROJECT_LINE);
+    expect(line({ reads, stores: [["docs-helper"]] })).toBe("Project: Docs helper");
   });
 
-  /** @scenario "A widget's card names its projects only where they differ from the board's" */
-  it("on a board reading every project, names projects only where the query stores some", () => {
-    const line = (projects?: string[]) =>
-      widgetProjectsLine({ queries: stores(projects), boardProjectId: null, readable });
+  /** @scenario "A widget never names a project I cannot see" */
+  it("counts a project I cannot see, and never says its id", () => {
+    expect(line({ stores: [["support-bot", "hidden"]] })).toBe(
+      "Projects: Support bot, a project you can't see",
+    );
+    expect(line({ stores: [["hidden"]] })).toBe("Project: a project you can't see");
+    expect(line({ stores: [["hidden", "hidden-too"]] })).toBe("Projects: 2 projects you can't see");
+  });
 
-    expect(line()).toBe("");
-    expect(line(["shop"])).toBe("Project: Shop");
+  /** @scenario "A widget never names a project I cannot see" */
+  it("says nothing it does not know while my projects load", () => {
+    const status = "loading";
+
+    expect(line({ stores: [["docs-helper"]], names: [], status })).toBe("");
+    expect(line({ names: [], status })).toBe("Project: Support bot");
+  });
+
+  /** @scenario "A widget never names a project I cannot see" */
+  it("says they couldn't load when that read failed, but for what it knows without it", () => {
+    const status = "failed";
+
+    expect(line({ stores: [["docs-helper"]], names: [], status })).toBe("Projects: couldn't load");
+    expect(line({ stores: [["support-bot", "docs-helper"]], names: [], status })).toBe(
+      "Projects: couldn't load",
+    );
+    expect(line({ names: [], status })).toBe("Project: Support bot");
+  });
+
+  /** @scenario "A widget is never put on a combined project" */
+  it("still names a combined project a widget was saved with", () => {
+    const names = [...readable, { id: "all-shops", name: "All shops", kind: "aggregate" }];
+
+    expect(line({ stores: [["all-shops"]], names })).toBe("Project: All shops");
+  });
+});
+
+describe("readingProjects", () => {
+  const queries = [{ name: "a" }, { name: "b", projects: ["support-bot"] }];
+
+  /** @scenario "A widget from the catalogue or Langy reads the project I am in" */
+  it("names the project on each query that names none, and leaves the others", () => {
+    expect(readingProjects({ queries, projects: ["docs-helper"] })).toEqual([
+      { name: "a", projects: ["docs-helper"] },
+      { name: "b", projects: ["support-bot"] },
+    ]);
+    expect(readingProjects({ queries, projects: void 0 })).toEqual(queries);
   });
 });

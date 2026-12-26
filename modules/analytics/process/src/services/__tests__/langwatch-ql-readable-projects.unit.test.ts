@@ -68,6 +68,17 @@ describe("given a member who reads Alpha and Beta, not Gamma, and an archived De
     ]);
   });
 
+  /** @scenario "A widget is never put on a combined project" */
+  it("lists a combined project an admin reads as one, so a screen can leave it out", async () => {
+    const rows = { a: { kind: "application" }, b: { kind: "aggregate" } };
+    const service = serviceFor({ live: ["a", "b"], readable: ["a", "b"], rows });
+
+    expect(await service.listFor({ projectId: "a", userId: "admin-1" })).toEqual([
+      { id: "a", name: "Alpha", kind: "application" },
+      { id: "b", name: "Beta", kind: "aggregate" },
+    ]);
+  });
+
   it("lists nothing for a project that sits in no organization", async () => {
     const service = LangWatchQLReadableProjectsService.create({
       authz: createApiFixture<AuthzApi>({}),

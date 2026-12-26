@@ -47,6 +47,7 @@ const mocks = vi.hoisted(() => ({
   },
   host: {
     project: () => ({ id: "project-1", slug: "acme", name: "Acme", hasFirstMessage: true }),
+    organizationId: () => "org-1",
     userId: () => "user-1",
     hasPermission: () => true,
     navigate: vi.fn(),
@@ -69,10 +70,23 @@ vi.mock("../../../../behavior/analytics-api.ts", () => ({
           };
         },
       },
-      create: { useMutation: () => mocks.create },
+      // The landing hook sets its `onSuccess` here, so it outlives the page that asked.
+      create: {
+        useMutation: (options: unknown) => ({
+          ...mocks.create,
+          mutate: (input: unknown) => mocks.create.mutate(input, options),
+        }),
+      },
       update: { useMutation: () => mocks.rename },
       delete: { useMutation: () => mocks.remove },
     },
+    // Dashboards off for the organization, so the first board is made in the project in view.
+    featureFlag: {
+      isEnabledForEachOrganization: {
+        useQuery: () => ({ data: { enabledByOrganizationId: {} }, errorUpdateCount: 0 }),
+      },
+    },
+    organization: { getScopeGraph: { useQuery: () => ({ data: undefined, isError: false }) } },
   },
 }));
 
@@ -138,7 +152,8 @@ describe("given a member with no My dashboard opens the Dashboards area", () => 
   /** @scenario "Quick Search follows a dashboard's create, rename and delete at once" */
   it("re-reads the organization's list once their board is made", () => {
     mocks.create.mutate.mockImplementationOnce(
-      (_input: unknown, { onSuccess }: { onSuccess: () => void }) => onSuccess(),
+      (input: unknown, { onSuccess }: { onSuccess: (board: unknown, made: unknown) => void }) =>
+        onSuccess({ id: "board-10" }, input),
     );
 
     renderHook(() => useLandingBoard());

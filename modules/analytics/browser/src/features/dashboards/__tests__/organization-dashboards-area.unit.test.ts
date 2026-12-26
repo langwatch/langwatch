@@ -11,70 +11,42 @@ const ORGANIZATION_ID = "org-1";
 
 const answered = (isOn: boolean): OrganizationFlagRead => ({
   data: { enabledByOrganizationId: { [ORGANIZATION_ID]: isOn } },
-  isLoading: false,
 });
-const pending: OrganizationFlagRead = { isLoading: true };
-const failed: OrganizationFlagRead = { isLoading: false, isError: true };
+const pending: OrganizationFlagRead = {};
+const failed: OrganizationFlagRead = { hasFailed: true };
 
 describe("organizationDashboardsArea", () => {
   describe("when the organization has not resolved", () => {
-    it("answers loading, not shut, even with both flags answered on", () => {
+    it("answers loading, not shut, even with the flag answered on", () => {
       expect(
-        organizationDashboardsArea({
-          organizationId: void 0,
-          organizationArea: answered(true),
-          dashboards: answered(true),
-        }),
+        organizationDashboardsArea({ organizationId: void 0, dashboards: answered(true) }),
       ).toBe("loading");
     });
 
-    it("answers loading with neither flag asked yet", () => {
-      expect(
-        organizationDashboardsArea({
-          organizationId: void 0,
-          organizationArea: { isLoading: false },
-          dashboards: { isLoading: false },
-        }),
-      ).toBe("loading");
+    it("answers loading with the flag not asked yet", () => {
+      expect(organizationDashboardsArea({ organizationId: void 0, dashboards: pending })).toBe(
+        "loading",
+      );
     });
   });
 
   describe("when the organization has resolved", () => {
-    it("answers loading while either flag is still being read", () => {
+    it("answers loading while the flag is still being read", () => {
       expect(
-        organizationDashboardsArea({
-          organizationId: ORGANIZATION_ID,
-          organizationArea: answered(true),
-          dashboards: pending,
-        }),
+        organizationDashboardsArea({ organizationId: ORGANIZATION_ID, dashboards: pending }),
       ).toBe("loading");
     });
 
-    it("answers open with both flags on for the organization", () => {
+    it("answers open with Dashboards on for the organization", () => {
       expect(
-        organizationDashboardsArea({
-          organizationId: ORGANIZATION_ID,
-          organizationArea: answered(true),
-          dashboards: answered(true),
-        }),
+        organizationDashboardsArea({ organizationId: ORGANIZATION_ID, dashboards: answered(true) }),
       ).toBe("open");
-    });
-
-    it("answers legacy with the area's own flag off", () => {
-      expect(
-        organizationDashboardsArea({
-          organizationId: ORGANIZATION_ID,
-          organizationArea: answered(false),
-          dashboards: answered(true),
-        }),
-      ).toBe("legacy");
     });
 
     it("answers closed with Dashboards off", () => {
       expect(
         organizationDashboardsArea({
           organizationId: ORGANIZATION_ID,
-          organizationArea: answered(true),
           dashboards: answered(false),
         }),
       ).toBe("closed");
@@ -84,28 +56,31 @@ describe("organizationDashboardsArea", () => {
       expect(
         organizationDashboardsArea({
           organizationId: ORGANIZATION_ID,
-          organizationArea: answered(true),
-          dashboards: { data: { enabledByOrganizationId: { "org-2": true } }, isLoading: false },
+          dashboards: { data: { enabledByOrganizationId: { "org-2": true } } },
         }),
       ).toBe("closed");
     });
 
-    it("reads a failed read with no answer held as off, so a refused reader never waits", () => {
+    it("answers failed for a failed read with no answer held", () => {
+      expect(
+        organizationDashboardsArea({ organizationId: ORGANIZATION_ID, dashboards: failed }),
+      ).toBe("failed");
+    });
+
+    it("reads a refused read with no answer held as off", () => {
       expect(
         organizationDashboardsArea({
           organizationId: ORGANIZATION_ID,
-          organizationArea: answered(true),
-          dashboards: failed,
+          dashboards: { ...failed, isRefused: true },
         }),
       ).toBe("closed");
     });
 
-    it("keeps the answer a failed refetch held", () => {
+    it("keeps the answer held through a failed refetch", () => {
       expect(
         organizationDashboardsArea({
           organizationId: ORGANIZATION_ID,
-          organizationArea: answered(true),
-          dashboards: { ...answered(true), isError: true },
+          dashboards: { ...answered(true), ...failed },
         }),
       ).toBe("open");
     });

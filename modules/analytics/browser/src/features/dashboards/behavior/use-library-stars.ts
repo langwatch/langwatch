@@ -12,6 +12,7 @@ import { useAnalyticsHost } from "../../../model/analytics-host.ts";
 import { dashboardFavourited } from "../model/dashboard-usage-events.ts";
 import type { LibraryBoard, SidebarStarring } from "../model/organization-library.ts";
 
+/** @deprecated No screen stars a board any more: it lists where it was made (ADR-004). */
 export function useLibraryStars() {
   const host = useAnalyticsHost();
   const analytics = useUiAnalytics();

@@ -122,6 +122,9 @@ function project({
       return Promise.resolve({ ...board({ id: "board-new", name: "Untitled" }) });
     }
     if (call.path === "dashboardWidgets.list") return Promise.resolve(widgets);
+    if (call.path === "analytics.lwql.readableProjects") {
+      return Promise.resolve({ projects: [{ id: "ops", name: "Ops", kind: "application" }] });
+    }
     if (call.path === "dashboardWidgets.create")
       return Promise.resolve({ id: `copy-${calls.length}` });
     if (ACK_PATHS.includes(call.path)) return Promise.resolve({ success: true });
@@ -639,7 +642,7 @@ describe("the Dashboards sidebar", () => {
     });
 
     /** @scenario "A copy of a board keeps its Data from" */
-    it("makes another member's coding agents an Only me copy that names no projects", async () => {
+    it("makes an Only me copy of a board on another member's coding agents", async () => {
       const query = { name: "main", sql: "SELECT 1" };
       const [traffic] = STORED_WIDGETS;
       const { user, host, calls } = renderSection({
@@ -652,7 +655,7 @@ describe("the Dashboards sidebar", () => {
 
       await waitFor(() => expect(host.navigations).toHaveLength(1));
       expect(inputsTo(calls, "dashboardWidgets.create")).toEqual([
-        expect.objectContaining({ queries: [query] }),
+        expect.objectContaining({ queries: [{ ...query, projects: ["ops"] }] }),
       ]);
       expect(inputsTo(calls, "boards.createAtScope")).toEqual([
         expect.objectContaining({ scope: "PRIVATE" }),

@@ -2,6 +2,7 @@ import type {
   Board,
   DashboardDataFrom,
   DashboardHomeProduct,
+  DashboardProduct,
   DashboardScope,
   DashboardSidebarArea,
   DashboardSidebarPlacement,
@@ -78,14 +79,14 @@ export interface BoardRepository {
   findBoardsInProjects(input: { projectIds: readonly string[] }): Promise<BoardRecord[]>;
   /** The boards among these ids the read reaches; an id it does not reach is left out. */
   findBoardsByIds(input: BoardReach & { dashboardIds: readonly string[] }): Promise<BoardRecord[]>;
-  /** No description; `createdById` null, scope Project and home LLM Ops when absent. */
+  /** No description. Absent: no author, LLM Ops, scope Project; null `homeProduct`: no product. */
   createBoard(input: {
     id: string;
     projectId: string;
     name: string;
     createdById?: string | null;
     scope?: DashboardScope;
-    homeProduct?: DashboardHomeProduct;
+    homeProduct?: DashboardProduct;
     /** The member whose own My dashboard it is; null on every other board. */
     myDashboardOfUserId?: string | null;
     /** Stamped on an Organization board, as setting that scope stamps it. */

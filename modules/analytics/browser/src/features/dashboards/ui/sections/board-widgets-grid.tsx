@@ -9,7 +9,9 @@ import { ChartGrid } from "../../../../ui/sections/chart-grid.tsx";
 import { BOARD_GRID_ROW_HEIGHT_PX, BOARD_MIN_ROW_SPAN } from "../../model/board-grid.ts";
 import type { BoardPeriod } from "../../model/board-period.ts";
 import type { BoardWidget } from "../../model/board-widgets.ts";
+import type { RefusedReading } from "../../model/widget-refusal.ts";
 import { BoardWidgetCard, type WidgetCardLangy } from "./board-widget-card.tsx";
+import { RefusedWidgetCard } from "./refused-widget-card.tsx";
 
 export function BoardWidgetsGrid({
   projectId,
@@ -20,6 +22,7 @@ export function BoardWidgetsGrid({
   period,
   periodKey,
   isWriting,
+  refusalOf,
   langyFor,
   onEdit,
   onDuplicate,
@@ -37,6 +40,8 @@ export function BoardWidgetsGrid({
   /** The reader's chosen period, such as "1h:auto"; only a new choice restarts the widget. */
   periodKey: string;
   isWriting: boolean;
+  /** Why a widget can't be shown to this reader; undefined for one that runs. */
+  refusalOf: (widget: BoardWidget) => RefusedReading | undefined;
   /** What each card may ask Langy; absent when Langy is not available. */
   langyFor?: (widget: BoardWidget) => WidgetCardLangy;
   /** These four are absent on a board the reader cannot edit: the grid is then view-only. */
@@ -60,6 +65,20 @@ export function BoardWidgetsGrid({
       renderCard={({ graphId }) => {
         const widget = byId.get(graphId);
         if (!widget) return null;
+        const refusal = refusalOf(widget);
+        if (refusal) {
+          return (
+            <RefusedWidgetCard
+              widget={widget}
+              kind={refusal.kind}
+              dashboardId={dashboardId}
+              isWriting={isWriting}
+              isMovable={onPlacementsCommit !== void 0}
+              onDuplicate={onDuplicate && (() => onDuplicate(widget))}
+              onDelete={onDelete && (() => onDelete(widget))}
+            />
+          );
+        }
         return (
           <BoardWidgetCard
             widget={widget}

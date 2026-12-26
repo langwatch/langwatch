@@ -109,12 +109,12 @@ function inReadingOrder(a: RunBoardWidget, b: RunBoardWidget): number {
   return a.gridRow - b.gridRow || a.gridColumn - b.gridColumn || a.id.localeCompare(b.id);
 }
 
-/** The homes whose boards read the project they are open in until a Data from is picked. */
+/** The homes whose boards read the project they are open in, unless a Data from was saved. */
 const OWN_PROJECT_HOMES: readonly DashboardHomeProduct[] = ["llm-ops", "me"];
 
 /**
- * Whether a stored board reads `projectId` alone, as its screen decides it: the Data from picked,
- * else its home's default. Any source but that very project may read others.
+ * Whether a stored board reads `projectId` alone, as its screen decides it: the Data from saved,
+ * else its home's default. A board with no product may read any project, so it never does.
  * @see modules/analytics/browser/src/features/dashboards/model/board-data-from.ts
  */
 function boardReadsOnly({
@@ -124,7 +124,7 @@ function boardReadsOnly({
   projectId: string;
   board: BoardSource;
 }): boolean {
-  if (!dataFrom) return OWN_PROJECT_HOMES.includes(homeProduct);
+  if (!dataFrom) return homeProduct !== null && OWN_PROJECT_HOMES.includes(homeProduct);
   return dataFrom.kind === "project" && dataFrom.projectId === projectId;
 }
 

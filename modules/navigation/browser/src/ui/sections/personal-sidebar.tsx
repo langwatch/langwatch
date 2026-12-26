@@ -20,6 +20,7 @@ import {
 } from "../../model/personal-nav-items.ts";
 import { isPathUnder } from "../../model/products.ts";
 import { SideMenuLink } from "../blocks/side-menu-link.tsx";
+import { PersonalBuildAndTest } from "./personal-build-and-test.tsx";
 import { ProductTopEntries } from "./product-top-entries.tsx";
 
 export const PersonalSidebarLinks = function PersonalSidebarLinks({
@@ -80,6 +81,7 @@ export const PersonalSidebarLinks = function PersonalSidebarLinks({
         isActive={isPathUnder({ pathname, base: personalConfigureNavItem.href })}
         showLabel={showExpanded}
       />
+      <PersonalBuildAndTest showExpanded={showExpanded} />
     </>
   );
 };

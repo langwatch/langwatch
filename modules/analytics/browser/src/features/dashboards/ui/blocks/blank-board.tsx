@@ -9,10 +9,12 @@ import {
   type CatalogueFilters,
   NO_CATALOGUE_FILTERS,
 } from "@langwatch/analytics-catalogue";
-import { Box, Button, Heading, Text, VStack } from "@langwatch/design-system/primitives";
+import { Box, Button, Heading, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
+import type { ProjectPick } from "../../behavior/use-new-widget-project.ts";
+import { isPicked, ProjectPickField } from "./project-pick-field.tsx";
 import { TemplateCard } from "./template-card.tsx";
 import { TemplateGallery } from "./template-gallery.tsx";
 
@@ -62,10 +64,12 @@ export function AddBlockCard({ onClick }: { onClick: () => void }) {
 function UseTemplateButton({
   template,
   applyingId,
+  canUse,
   onUse,
 }: {
   template: BoardTemplate;
   applyingId: string | undefined;
+  canUse: boolean;
   onUse: (template: BoardTemplate) => void;
 }) {
   return (
@@ -76,7 +80,7 @@ function UseTemplateButton({
       aria-label={`Use ${template.name}`}
       loading={applyingId === template.id}
       loadingText="Adding…"
-      disabled={applyingId !== void 0 && applyingId !== template.id}
+      disabled={!canUse || (applyingId !== void 0 && applyingId !== template.id)}
       onClick={() => onUse(template)}
     >
       <Plus size={14} aria-hidden />
@@ -87,8 +91,11 @@ function UseTemplateButton({
 
 export function EmptyBoard({
   applyingId,
+  projectPick,
   onUse,
 }: {
+  /** Set where the project a template reads is picked before it is used. */
+  projectPick?: ProjectPick | undefined;
   /** The template being put on this board, while one is. */
   applyingId: string | undefined;
   /** Fills this board from the template. */
@@ -101,6 +108,11 @@ export function EmptyBoard({
       <Heading as="h2" textStyle="cardTitle" textAlign="center">
         Or start from a template
       </Heading>
+      {projectPick && (
+        <HStack justify="center">
+          <ProjectPickField pick={projectPick} />
+        </HStack>
+      )}
       <TemplateGallery
         filters={filters}
         onFiltersChange={setFilters}
@@ -109,7 +121,12 @@ export function EmptyBoard({
             key={template.board.id}
             template={template}
             actions={
-              <UseTemplateButton template={template.board} applyingId={applyingId} onUse={onUse} />
+              <UseTemplateButton
+                template={template.board}
+                applyingId={applyingId}
+                canUse={isPicked(projectPick)}
+                onUse={onUse}
+              />
             }
           />
         )}

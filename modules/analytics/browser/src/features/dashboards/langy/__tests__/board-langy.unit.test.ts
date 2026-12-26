@@ -3,6 +3,7 @@
  * widgets on it and the period it reads over.
  * @see modules/dashboard/specs/dashboards-v1.feature
  * @see modules/dashboard/specs/dashboards-v2.feature
+ * @see modules/dashboard/specs/dashboards-where-you-make-them.feature
  */
 
 import { Temporal } from "@langwatch/time";
@@ -60,6 +61,43 @@ describe("the context a board hands Langy", () => {
 
       expect(request.context[0]?.ref).toContain("widgets: none yet");
     });
+  });
+});
+
+describe("which project Langy is told a new widget reads", () => {
+  const told = ({
+    newWidgets,
+    widgets = [],
+  }: {
+    newWidgets?: "pick" | { projectId: string };
+    widgets?: { name: string }[];
+  }) => {
+    const board = boardSubject({ board: { id: "board-1", name: "My week" }, widgets, newWidgets });
+    return boardQuestion({ question: "What does it cost?", board, period: PERIOD }).context[0]?.ref;
+  };
+  const ASKS_FIRST =
+    "before adding a widget, ask which project it reads unless the question names one, and list that project's id in each query's projects";
+
+  /** @scenario "Langy asks which project where the dashboard has none" */
+  it("asks which project where the dashboard has none, and names it in the widget", () => {
+    expect(told({ newWidgets: "pick" })).toContain(ASKS_FIRST);
+  });
+
+  /** @scenario "Langy asks which project where the dashboard has none" */
+  it("still says so on a dashboard whose widget names fill the whole context", () => {
+    const widgets = Array.from({ length: 200 }, (_, index) => ({
+      name: `Cost per conversation, by model and team, part ${index}`,
+    }));
+
+    expect(told({ newWidgets: "pick", widgets })).toContain(ASKS_FIRST);
+  });
+
+  /** @scenario "A widget from the catalogue or Langy reads the project I am in" */
+  it("names the project I am in where the board's saved Data from is another", () => {
+    expect(told({ newWidgets: { projectId: "support-bot" } })).toContain(
+      "list project support-bot in each query's projects on a widget you add",
+    );
+    expect(told({})).not.toContain("each query's projects");
   });
 });
 

@@ -109,6 +109,20 @@ describe("boardMenuActions", () => {
     });
   });
 
+  /** @scenario "A dashboard with no product is listed only under Dashboards" */
+  it("offers no Move on a board with no product: it stays where it was made", () => {
+    const menu = boardMenuActions({
+      board: board({ homeProduct: null }),
+      userId: ME,
+      mayEditInOwner: true,
+      mayDeleteInOwner: true,
+      on: { ...handlers, move: () => void 0 },
+    });
+
+    expect(menu).not.toHaveProperty("move");
+    expect(menu.onRename).toBe(handlers.rename);
+  });
+
   describe("given the member's own My dashboard", () => {
     /** @scenario "AC163 My dashboard cannot be deleted" */
     it("offers Rename and shows Delete with nothing to run, so it renders disabled", () => {

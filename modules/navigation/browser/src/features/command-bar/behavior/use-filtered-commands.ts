@@ -4,6 +4,7 @@ import { useAnalyticsEntry } from "../../../behavior/use-analytics-entry.ts";
 import { useHasOrganizationLibrary } from "../../../behavior/use-product-home.ts";
 import { useNavigationHost } from "../../../model/navigation-host.ts";
 import { planManagementHref } from "../../../model/plan-management-href.ts";
+import { productById } from "../../../model/products.ts";
 import {
   MIN_CATEGORY_MATCH_LENGTH,
   MIN_SEARCH_QUERY_LENGTH,
@@ -71,10 +72,13 @@ function analyticsCommand({
   command,
   path,
   leadsToDashboards,
+  opensLibrary,
 }: {
   command: Command;
   path: ReturnType<typeof useAnalyticsEntry>["path"];
   leadsToDashboards: ReturnType<typeof useAnalyticsEntry>["leadsToDashboards"];
+  /** A personal project's Dashboards opens the organization's full page, not one in LLM Ops. */
+  opensLibrary: boolean;
 }): Command {
   if (!leadsToDashboards) return { ...command, path };
   return {
@@ -83,6 +87,7 @@ function analyticsCommand({
     description: "Dashboards and charts",
     keywords: [...(command.keywords ?? []), "analytics", "dashboard", "dashboards"],
     path,
+    ...(opensLibrary ? { productLabel: productById("dashboards").label } : {}),
   };
 }
 
@@ -118,6 +123,7 @@ export function useFilteredCommands({
   const hasOrganizationLibrary = useHasOrganizationLibrary();
   // The project's Dashboards page has no create dialog, so without the library there is no action.
   const offersCreateDashboard = leadsToDashboards && hasOrganizationLibrary;
+  const opensLibrary = hasOrganizationLibrary && host.team()?.isPersonal === true;
 
   const availableNavCommands = useMemo(() => {
     const commands = (
@@ -129,7 +135,7 @@ export function useFilteredCommands({
       .filter((cmd) => cmd.id !== "nav-analytics" || analyticsSettled)
       .map((cmd) =>
         cmd.id === "nav-analytics"
-          ? analyticsCommand({ command: cmd, path: analyticsPath, leadsToDashboards })
+          ? analyticsCommand({ command: cmd, path: analyticsPath, leadsToDashboards, opensLibrary })
           : cmd,
       );
     return [
@@ -148,6 +154,7 @@ export function useFilteredCommands({
     productCommands,
     analyticsPath,
     leadsToDashboards,
+    opensLibrary,
     analyticsSettled,
   ]);
 

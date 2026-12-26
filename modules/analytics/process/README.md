@@ -424,7 +424,7 @@ type Response = z.infer<typeof queryReferenceSchema>; // ../contract/src/feature
 
 ### `analytics.lwql`
 
-Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:179`, router `src/transport/analytics-lwql.trpc.ts:88`.
+Contract `../contract/src/features/lwql/analytics-lwql.trpc.ts:186`, router `src/transport/analytics-lwql.trpc.ts:88`.
 
 | Procedure                                  | Kind     | Gate                        | Input                    | Output                                |
 | ------------------------------------------ | -------- | --------------------------- | ------------------------ | ------------------------------------- |
@@ -469,7 +469,7 @@ type Output = z.infer<typeof lwqlValidationResultSchema>; // ../contract/src/fea
 
 // analytics.lwql.spanDataFloor
 type Input = z.infer<typeof lwqlProjectScopeSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:25
-// Output: lwqlSpanDataFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:157
+// Output: lwqlSpanDataFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:164
 interface Output {
   from: string | null;
   rebuilding: boolean;
@@ -477,7 +477,7 @@ interface Output {
 
 // analytics.lwql.managedPromptVersionFloor
 type Input = z.infer<typeof lwqlProjectScopeSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:25
-// Output: lwqlManagedPromptVersionFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:174
+// Output: lwqlManagedPromptVersionFloorSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:181
 interface Output {
   from: string | null;
   rebuilding: boolean;
@@ -486,11 +486,12 @@ interface Output {
 
 // analytics.lwql.readableProjects
 type Input = z.infer<typeof lwqlProjectScopeSchema>; // ../contract/src/features/lwql/analytics-lwql.trpc.ts:25
-// Output: lwqlReadableProjectsSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:146
+// Output: lwqlReadableProjectsSchema, ../contract/src/features/lwql/analytics-lwql.trpc.ts:153
 interface Output {
   projects: {
     id: string;
     name: string;
+    kind: string;
   }[];
 }
 

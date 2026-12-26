@@ -106,6 +106,21 @@ describe("MyDashboardMarkService", () => {
       ]).toEqual([null, null, null]);
     });
 
+    /** @scenario "A dashboard with no product is never a project's My dashboard" */
+    it("passes over one with no product, and marks the project's own after it", async () => {
+      await boards.createBoard({
+        id: "no-product",
+        projectId: SHOP,
+        name: MY_DASHBOARD_NAME,
+        createdById: "member-1",
+        homeProduct: null,
+      });
+      await stored({ id: "shop-own" });
+
+      await expect(run()).resolves.toMatchObject({ marked: 1 });
+      expect([await markOf("no-product"), await markOf("shop-own")]).toEqual([null, "member-1"]);
+    });
+
     it("writes nothing and saves no checkpoint on a dry run", async () => {
       await stored({ id: "shop-first" });
 
