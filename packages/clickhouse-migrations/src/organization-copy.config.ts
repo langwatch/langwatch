@@ -171,7 +171,7 @@ function mayBeSameServer({ left, right }: { left: URL; right: URL }): boolean {
 
 /**
  * Refuses a staged route to the server and database of another organization: a move would replace
- * that organization's row policies. A route that cannot be read could be that one, so it is refused.
+ * that organization's row policies. One that cannot be read could be that one, so it stops too.
  */
 function assertOwnServer({
   source,

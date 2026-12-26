@@ -364,6 +364,12 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     And a project made after that has its key there once the move prepares the switch
 
   @integration
+  Scenario: A project made just before the switch has its LangWatchQL key soon after it
+    Given a move whose keys were written when it prepared the switch
+    When the organization is switched to its staged server
+    Then the keys are written there once more, before the move watches for late rows
+
+  @integration
   Scenario: A move stops before the copy when LangWatchQL is not ready on the staged server
     Given a staged server LangWatchQL cannot be provisioned on, or a task without its settings
     When the move runs

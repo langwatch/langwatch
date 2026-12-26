@@ -68,6 +68,9 @@ export interface MoveOrganizationInput extends CopyOrganizationInput {
 /** Tables beside each other while writes run, and while they wait. */
 const TABLES_AT_ONCE = { full: 1, delta: 2, last: 8 } as const;
 
+/** Projects made since the copy began: most before writes wait, the rest once they run again. */
+const KEYS_ARE_FILLED_AFTER: ReadonlySet<MoveStep> = new Set(["prepared", "switched"]);
+
 interface Side {
   readonly server: OrganizationMoveServer;
   /** The same server for statements that keep to the read limits. */
@@ -76,17 +79,19 @@ interface Side {
   readonly fence: MoveFence;
 }
 
-/** The task, with the timing and the steps a test may change. */
+/** The task, with the timing, the steps and the LangWatchQL a test may change. */
 export async function clickhouseMoveOrganization({
   input,
   args,
   timing = {},
   afterStep,
+  openLwql = openStagedLwql,
 }: {
   input: MoveOrganizationInput;
   args: readonly string[];
   timing?: Partial<MoveTiming>;
   afterStep?: (step: MoveStep) => Promise<void>;
+  openLwql?: typeof openStagedLwql;
 }): Promise<void> {
   const parsed = parseMoveOrganizationArguments(args);
   const { database } = input.connections;
@@ -98,7 +103,7 @@ export async function clickhouseMoveOrganization({
       use: (servers) =>
         parsed.action === "undo"
           ? undoMove({ servers, parsed })
-          : move({ servers, input, parsed, timing, afterStep, signal }),
+          : move({ servers, input, parsed, timing, afterStep, openLwql, signal }),
     });
   // A plan writes nothing, so it runs beside a deploy.
   if (parsed.action === "plan") await run({});
@@ -195,6 +200,7 @@ async function move({
   parsed,
   timing,
   afterStep,
+  openLwql,
   signal,
 }: {
   servers: Servers;
@@ -202,12 +208,13 @@ async function move({
   parsed: MoveOrganizationArguments;
   timing: Partial<MoveTiming>;
   afterStep: ((step: MoveStep) => Promise<void>) | undefined;
+  openLwql: typeof openStagedLwql;
   signal: AbortSignal | undefined;
 }): Promise<void> {
   const { organizationId, label, direction, goneAfterMs, action } = parsed;
   const lwql =
     action === "run" && direction === "out"
-      ? await makeStagedReady({ endpoints, input, organizationId })
+      ? await makeStagedReady({ endpoints, input, organizationId, openLwql })
       : undefined;
   const [staged, shared] = [await open.staged(), await open.shared()];
   const [source, target] = direction === "out" ? [shared, staged] : [staged, shared];
@@ -242,7 +249,9 @@ async function move({
     timing: { ...timing, ...(goneAfterMs === undefined ? {} : { goneAfterMs }) },
     signal,
     afterStep: async (step) => {
-      if (step === "prepared") await lwql?.fillProjectKeys().catch(sayKeysAreLate);
+      if (KEYS_ARE_FILLED_AFTER.has(step)) {
+        await lwql?.fillProjectKeys().catch(sayKeysAreLate);
+      }
       await afterStep?.(step);
     },
   });
@@ -258,13 +267,15 @@ async function makeStagedReady({
   endpoints: { staged, isStagedManaged },
   input,
   organizationId,
+  openLwql,
 }: {
   endpoints: OrganizationMoveEndpoints;
   input: MoveOrganizationInput;
   organizationId: string;
+  openLwql: typeof openStagedLwql;
 }): ReturnType<typeof openStagedLwql> {
   const client = input.connections.database?.client;
-  const lwql = await openStagedLwql({ ...input, client, organizationId });
+  const lwql = await openLwql({ ...input, client, organizationId });
   await migrateClickHouseEndpoint({
     url: staged.url,
     appUrl: staged.appUrl,
@@ -281,7 +292,7 @@ async function makeStagedReady({
   return lwql;
 }
 
-/** Projects made while the full copy ran get their keys here, or from the app soon after. */
+/** The app writes the keys that are missing here some minutes later. */
 function sayKeysAreLate(error: unknown): void {
   const reason = error instanceof Error ? error.name : "unknown error";
   say(
