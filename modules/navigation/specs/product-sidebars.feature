@@ -82,6 +82,19 @@ Feature: Product sidebars
     Then there is no Traces entry
 
   @integration
+  Scenario: The Me sidebar opens Agent Testing in the owner's personal project
+    Given advanced features and Agent Testing are enabled in my personal project
+    And I have permission to view scenarios there
+    Then Agent Testing links to that project's Agent Testing page
+    And the link is active when I load a results page directly
+    And Online Evals is still available in the personal project
+
+  @integration
+  Scenario: The Me sidebar hides Agent Testing until the personal project is eligible
+    Given advanced features are off, Agent Testing is off, or I lack access in my personal project
+    Then the sidebar offers no Agent Testing link
+
+  @integration
   Scenario: The Gateway sidebar promotes the gateway pages
     Given I am on a Gateway page
     Then the sidebar lists the gateway pages from the shared registry
