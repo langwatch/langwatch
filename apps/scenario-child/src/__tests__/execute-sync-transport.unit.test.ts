@@ -89,6 +89,18 @@ describe("a turn routed straight to the engine", () => {
     expect(sentHeaders()["X-Auth-Token"]).toBeUndefined();
   });
 
+  /** @scenario "A direct turn tells the engine how long the child waits" */
+  it("names the turn's deadline to the engine, and not to the control plane", async () => {
+    await send({ transport: directExecuteSyncTransport({ nlpServiceUrl: NLP }) });
+    expect(sentHeaders()["X-LangWatch-Timeout-Ms"]).toBe("630000");
+
+    mockFetch.mockClear();
+    await send({
+      transport: relayExecuteSyncTransport({ relayBaseUrl: APP, projectApiKey: PROJECT_KEY }),
+    });
+    expect(sentHeaders()["X-LangWatch-Timeout-Ms"]).toBeUndefined();
+  });
+
   it("does not double the slash when the engine URL has a trailing one", async () => {
     await send({ transport: directExecuteSyncTransport({ nlpServiceUrl: `${NLP}/` }) });
 

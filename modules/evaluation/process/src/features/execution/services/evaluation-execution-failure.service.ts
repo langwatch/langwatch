@@ -82,6 +82,7 @@ export class EvaluationExecutionFailureService {
       const retry = plannedEvaluationRetryOf({
         data,
         askedRetryAfterMs: error.meta.retryAfterMs,
+        backsOff: error.meta.retryBacksOff !== false,
         now: nowInstant().epochMilliseconds,
         windowMs: this.deps.retryWindowMs,
       });
