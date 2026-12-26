@@ -478,7 +478,7 @@ describe("given a new evaluator", () => {
     );
     expect(screen.queryByText(/per 1,000/)).not.toBeInTheDocument();
     await user().click(model);
-    await user().click(await screen.findByText(/LangWatch Instant/));
+    await user().click(await screen.findByRole("option", { name: /LangWatch Instant/ }));
     expect(
       await screen.findByText("$0.40 per 1,000 decisions", {}, { timeout: 3_000 }),
     ).toBeVisible();
