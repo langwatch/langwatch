@@ -6,12 +6,17 @@ import (
 	"strings"
 	"testing"
 
+	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
+
+	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
 type streamedItem struct {
+	ID      string `json:"id"`
 	Type    string `json:"type"`
 	Content []struct {
 		Type      string `json:"type"`
@@ -22,12 +27,13 @@ type streamedItem struct {
 }
 
 type streamedEvent struct {
-	Type           string        `json:"type"`
-	SequenceNumber int           `json:"sequence_number"`
-	OutputIndex    *int          `json:"output_index"`
-	ContentIndex   *int          `json:"content_index"`
-	Item           *streamedItem `json:"item"`
-	Text           string        `json:"text"`
+	Raw            json.RawMessage `json:"-"`
+	Type           string          `json:"type"`
+	SequenceNumber int             `json:"sequence_number"`
+	OutputIndex    *int            `json:"output_index"`
+	ContentIndex   *int            `json:"content_index"`
+	Item           *streamedItem   `json:"item"`
+	Text           string          `json:"text"`
 	Response       *struct {
 		ID     string         `json:"id"`
 		Object string         `json:"object"`
@@ -52,6 +58,7 @@ func streamConverted(t *testing.T, events ...string) []streamedEvent {
 	for it.Next(context.Background()) {
 		var event streamedEvent
 		require.NoError(t, json.Unmarshal(it.Chunk(), &event), string(it.Chunk()))
+		event.Raw = append(json.RawMessage(nil), it.Chunk()...)
 		assert.Equal(t, len(got), event.SequenceNumber, "events are numbered in order")
 		got = append(got, event)
 	}
@@ -173,5 +180,123 @@ func TestResponsesStream_ReasoningKeepsItsTextAndSignature(t *testing.T) {
 		assert.Equal(t, "reasoning_text", item.Content[0].Type)
 		assert.Equal(t, "17 * 23 = 391", item.Content[0].Text)
 		assert.Equal(t, "sig-1", item.Content[0].Signature)
+	}
+}
+
+// @scenario "A streamed reasoning item completed as an empty message retains its original type"
+func TestResponsesStream_EmptyReasoningCompletionRetainsType(t *testing.T) {
+	got := streamConverted(
+		t,
+		`{"type":"response.created","response":{"id":"r1"}}`,
+		`{"type":"response.output_item.added","output_index":0,"item":{"id":"reasoning-0","type":"reasoning","role":"assistant","summary":[]}}`,
+		`{"type":"response.content_part.added","output_index":0,"content_index":0,"part":{"type":"reasoning_text","text":""}}`,
+		`{"type":"response.reasoning_summary_text.delta","output_index":0,"delta":"17 * 23 = 391"}`,
+		`{"type":"response.reasoning_summary_text.delta","output_index":0,"signature":"opaque-test-signature"}`,
+		`{"type":"response.reasoning_summary_text.done","output_index":0,"text":""}`,
+		`{"type":"response.output_item.done","output_index":0,"item":{"id":"reasoning-0","type":"message","role":"assistant","status":"completed","content":[]}}`,
+		`{"type":"response.output_item.added","output_index":1,"item":{"id":"ordinary-1","type":"message","role":"assistant","content":[]}}`,
+		`{"type":"response.output_item.done","output_index":1,"item":{"id":"ordinary-1","type":"message","role":"assistant","status":"completed","content":[{"type":"output_text","text":"Looking up the answer."}]}}`,
+		`{"type":"response.output_item.done","output_index":2,"item":{"id":"tool-2","type":"function_call","call_id":"tool-2","name":"lookup","arguments":"{}"}}`,
+		completedEvent,
+	)
+	var done []streamedItem
+	for _, event := range got {
+		if event.Type == "response.output_item.done" {
+			require.NotNil(t, event.Item)
+			done = append(done, *event.Item)
+		}
+	}
+	final := got[len(got)-1].Response
+	require.NotNil(t, final)
+	require.Len(t, done, 3)
+	require.Len(t, final.Output, 3)
+	for _, items := range [][]streamedItem{done, final.Output} {
+		assert.Equal(t, "reasoning-0", items[0].ID)
+		assert.Equal(t, "reasoning", items[0].Type)
+		require.Len(t, items[0].Content, 1)
+		assert.Equal(t, "reasoning_text", items[0].Content[0].Type)
+		assert.Equal(t, "17 * 23 = 391", items[0].Content[0].Text)
+		assert.Equal(t, "opaque-test-signature", items[0].Content[0].Signature)
+		assert.Equal(t, "ordinary-1", items[1].ID)
+		assert.Equal(t, "message", items[1].Type)
+		require.Len(t, items[1].Content, 1)
+		assert.Equal(t, "Looking up the answer.", items[1].Content[0].Text)
+		assert.Equal(t, "function_call", items[2].Type)
+		assert.Equal(t, "lookup", items[2].Name)
+	}
+
+	// Replay the exact final output through the gateway's own request
+	// preparation and pinned Anthropic converter, without a provider call.
+	output := gjson.GetBytes(got[len(got)-1].Raw, "response.output").Array()
+	history := []string{`{"role":"user","content":"look up 17 * 23"}`}
+	for _, item := range output {
+		history = append(history, item.Raw)
+	}
+	history = append(history, `{"type":"function_call_output","call_id":"tool-2","output":"391"}`)
+	body := []byte(`{"model":"m","reasoning":{"effort":"low"},"input":[` + strings.Join(history, ",") +
+		`],"tools":[{"type":"function","name":"lookup","parameters":{"type":"object"}}]}`)
+	for _, tc := range []struct {
+		provider bfschemas.ModelProvider
+		cred     domain.ProviderID
+	}{
+		{bfschemas.Anthropic, domain.ProviderAnthropic},
+		{bfschemas.Vertex, domain.ProviderVertex},
+	} {
+		t.Run(string(tc.provider), func(t *testing.T) {
+			call := translatedResponses{
+				req:      &domain.Request{Type: domain.RequestTypeResponses, Body: body},
+				provider: tc.provider, model: "claude-haiku-4-5", cred: domain.Credential{ProviderID: tc.cred},
+			}
+			bfCtx, bfReq, err := newLocalRouter(t).prepareTranslated(context.Background(), call)
+			require.NoError(t, err)
+			_, err = prepareOwnConverter(bfCtx, bfReq, call.cred)
+			require.NoError(t, err)
+			req, err := bfanthropic.ToAnthropicResponsesRequest(bfCtx, bfReq)
+			require.NoError(t, err)
+			wire := gjson.ParseBytes(publicWireBody(req))
+			assistant := wire.Get("messages.1.content")
+			assert.Equal(t, "thinking", assistant.Get("0.type").String(), assistant.Raw)
+			assert.Equal(t, "17 * 23 = 391", assistant.Get("0.thinking").String())
+			assert.Equal(t, "opaque-test-signature", assistant.Get("0.signature").String())
+			assert.Equal(t, "text", assistant.Get("1.type").String())
+			assert.Equal(t, "tool_use", assistant.Get("2.type").String())
+			assert.Equal(t, "lookup", assistant.Get("2.name").String())
+			assert.Equal(t, "tool_result", wire.Get("messages.2.content.0.type").String())
+		})
+	}
+}
+
+// @scenario "A streamed reasoning item completed as an empty message retains its original type"
+func TestResponsesStream_DoesNotReplaceOtherMessages(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		done string
+		id   string
+		text string
+	}{
+		{"different item ID", `{"id":"other","type":"message","role":"assistant","content":[]}`, "other", ""},
+		{"nonempty ordinary content", `{"id":"thought","type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]}`, "thought", "answer"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := streamConverted(t,
+				`{"type":"response.output_item.added","output_index":0,"item":{"id":"thought","type":"reasoning","summary":[]}}`,
+				`{"type":"response.reasoning_summary_text.delta","output_index":0,"delta":"thought","signature":"opaque-test-signature"}`,
+				`{"type":"response.output_item.done","output_index":0,"item":`+tc.done+`}`,
+				completedEvent,
+			)
+			final := got[len(got)-1].Response
+			require.NotNil(t, final)
+			require.Len(t, final.Output, 1)
+			item := final.Output[0]
+			assert.Equal(t, tc.id, item.ID)
+			assert.Equal(t, "message", item.Type)
+			if tc.text == "" {
+				assert.Empty(t, item.Content)
+			} else {
+				require.Len(t, item.Content, 1)
+				assert.Equal(t, tc.text, item.Content[0].Text)
+				assert.Empty(t, item.Content[0].Signature)
+			}
+		})
 	}
 }

@@ -49,6 +49,14 @@ Feature: The Responses API answers for every chat provider
     When the caller streams a /v1/responses request with a reasoning effort
     Then the finished reasoning item holds its text and its signature
 
+  @unit @regression
+  Scenario: A streamed reasoning item completed as an empty message retains its original type
+    Given an Anthropic or Vertex stream that announces signed reasoning and a later tool call
+    When the conversion completes that reasoning item as an empty assistant message
+    Then the completed item and the final output retain the reasoning type, text and opaque signature
+    And replaying the output with a tool result sends the original signed thinking block before the tool call
+    And the tool call and ordinary assistant text remain unchanged
+
   @unit
   Scenario: Reasoning from a private Bedrock endpoint goes back unchanged
     Given a Claude model on a Bedrock credential with a private endpoint
