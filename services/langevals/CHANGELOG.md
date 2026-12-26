@@ -1,5 +1,46 @@
 # Changelog
 
+## [3.3.0](https://github.com/langwatch/langwatch/compare/langevals@v3.2.0...langevals@v3.3.0) (2026-12-26)
+
+
+### Features
+
+* **data-privacy:** redact national ID and tax numbers of 40 countries by check digit ([#10748](https://github.com/langwatch/langwatch/issues/10748)) ([5b7ee7b](https://github.com/langwatch/langwatch/commit/5b7ee7ba28f2275a45c1a363f5c036dddae89e31))
+* **evaluation:** check the reply language with LangWatch Instant and retire the language detector ([#11213](https://github.com/langwatch/langwatch/issues/11213)) ([f9b82d3](https://github.com/langwatch/langwatch/commit/f9b82d3989319605b05f76df3999d0255b58eb64))
+* **evaluation:** exact checks run in LangWatch's own code engine ([#11242](https://github.com/langwatch/langwatch/issues/11242)) ([9740766](https://github.com/langwatch/langwatch/commit/9740766fb3b8c8ccb4fac6b73094ed854d3a8604))
+* **evaluation:** topic clustering as a batch-level online evaluation ([#10722](https://github.com/langwatch/langwatch/issues/10722)) ([b06338d](https://github.com/langwatch/langwatch/commit/b06338d8e35ce2ded9012c56a1a2678f2c45ea85))
+
+
+### Bug Fixes
+
+* **billing:** every priced evaluation call writes a spend row or fails ([#10774](https://github.com/langwatch/langwatch/issues/10774)) ([d34df0d](https://github.com/langwatch/langwatch/commit/d34df0d457b683efc23734be8f004f0a44d3db8a))
+* **evaluators:** correct Exact Match and Valid Format verdicts, add no-code tool check templates ([#10776](https://github.com/langwatch/langwatch/issues/10776)) ([3bbde28](https://github.com/langwatch/langwatch/commit/3bbde28551eead642ae2d7bd416c9f98fe733b40))
+* **gateway:** count the tokens OpenAI writes to its prompt cache ([#10963](https://github.com/langwatch/langwatch/issues/10963)) ([6af199d](https://github.com/langwatch/langwatch/commit/6af199deec22b60119a5b18116d081bf46bf09b6))
+* **langevals:** never register a router's -1 rate with LiteLLM ([#10794](https://github.com/langwatch/langwatch/issues/10794)) ([8552d32](https://github.com/langwatch/langwatch/commit/8552d3252953ed0f89a81ee4f892fffa6a3a4a40))
+* **model-provider:** the weekly model price sync no longer loses prices or gets stuck ([#10998](https://github.com/langwatch/langwatch/issues/10998)) ([93e8dbe](https://github.com/langwatch/langwatch/commit/93e8dbe94f271440c7c7650d80b5aeae56c60a8f))
+* **monitor:** resume a paused evaluation on save, show why results failed, drop retired default models ([#10770](https://github.com/langwatch/langwatch/issues/10770)) ([2fa42f6](https://github.com/langwatch/langwatch/commit/2fa42f682a4714755a66d3c1b63dafad5e2132b8))
+* online evaluation runtime errors (pending run key, missing provider key, Bedrock embeddings) ([#10901](https://github.com/langwatch/langwatch/issues/10901)) ([764c843](https://github.com/langwatch/langwatch/commit/764c84326c1dacba0ea65b225565d66e94b2d09e))
+* **pii:** redact an all-caps surname written before a comma ([#10729](https://github.com/langwatch/langwatch/issues/10729)) ([9b5e6eb](https://github.com/langwatch/langwatch/commit/9b5e6eb89efd13952b5b64df06f5bdc79f32f684))
+* **pii:** redact checksum-valid Aadhaar and CPF numbers ([#10730](https://github.com/langwatch/langwatch/issues/10730)) ([22c8c87](https://github.com/langwatch/langwatch/commit/22c8c8774d98290898cc504dc31ace844a3b25a7))
+* **security:** fix 4 urllib3 advisories (urllib3 2.8.1) ([#10649](https://github.com/langwatch/langwatch/issues/10649)) ([7c3f14b](https://github.com/langwatch/langwatch/commit/7c3f14b3e1c63d38f9e3cf2ba0fbc30f3c7ad06d))
+* **security:** fix CVE-2026-142207, CVE-2026-145494, CVE-2026-72848 (pyyaml, hypercorn, langchain-community) ([#10916](https://github.com/langwatch/langwatch/issues/10916)) ([82f1403](https://github.com/langwatch/langwatch/commit/82f1403d22fa0325984661af59b9d472ac68f870))
+* **security:** fix CVE-2026-150312, CVE-2026-145808 (pypdf, transformers) ([#11189](https://github.com/langwatch/langwatch/issues/11189)) ([b6051bc](https://github.com/langwatch/langwatch/commit/b6051bc3e77895658fb4f08a3f744ecbed91693c))
+* **security:** fix CVE-2026-154431, GHSA-2RR7-3R8J-J22F and 18 more (hono, nodemailer, websockets, glob) ([#10889](https://github.com/langwatch/langwatch/issues/10889)) ([719fbaa](https://github.com/langwatch/langwatch/commit/719fbaaac5ce96f700ce09d2188a0b4c940c5a05))
+* **security:** fix GHSA-QRWW-3XMV-QHGM, GHSA-P437-QQCJ-92CC (@opentelemetry/resources, langgraph-checkpoint) ([#11034](https://github.com/langwatch/langwatch/issues/11034)) ([085306d](https://github.com/langwatch/langwatch/commit/085306dfe022d6b4614a9392b89031b9dad0394f))
+* **security:** raise litellm floor to 1.112.2 (GHSA-MR5R-2FFJ-28WP) ([#10418](https://github.com/langwatch/langwatch/issues/10418)) ([0ced6a0](https://github.com/langwatch/langwatch/commit/0ced6a0bc4a46d8253ff0c8d94718f49cca9a874))
+* **security:** sprint fixes for 100 advisories (litellm, tar, mysql2, pydantic, go-jose) ([#10725](https://github.com/langwatch/langwatch/issues/10725)) ([c390bbf](https://github.com/langwatch/langwatch/commit/c390bbf2961d82f6077b97bd0ca3f16d84c2760b))
+
+
+### Miscellaneous
+
+* **langevals:** keep the key of a gateway the server environment sets ([#10996](https://github.com/langwatch/langwatch/issues/10996)) ([fad1003](https://github.com/langwatch/langwatch/commit/fad100344d5d58969b66a849d676698453d16433))
+* **langevals:** pass the provider key to the Azure gateway client ([#10975](https://github.com/langwatch/langwatch/issues/10975)) ([ea0a37a](https://github.com/langwatch/langwatch/commit/ea0a37a5b3caebe3f3a4146eef3feae76b9f9e0e))
+
+
+### Code Refactoring
+
+* **evaluator:** own the evaluator list by hand and drop the unused PII detection call ([#11223](https://github.com/langwatch/langwatch/issues/11223)) ([23928c2](https://github.com/langwatch/langwatch/commit/23928c288e43acfa8390c5baeaa65df4c13c6682))
+
 ## [3.2.0](https://github.com/langwatch/langwatch/compare/langevals@v3.1.1...langevals@v3.2.0) (2026-12-07)
 
 
