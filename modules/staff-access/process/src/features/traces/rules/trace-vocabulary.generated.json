@@ -968,6 +968,7 @@
     "OrganizationMissingCredentialsError",
     "OrganizationMoveLostError",
     "OrganizationMoveStoppedError",
+    "OrganizationMoveUnfinishedError",
     "OrganizationMoveUnknownError",
     "OrganizationNotFoundError",
     "OrganizationNotFoundForCredentialError",

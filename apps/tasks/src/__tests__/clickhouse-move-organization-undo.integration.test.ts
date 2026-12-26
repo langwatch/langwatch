@@ -129,7 +129,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given a prepared move whose staged server i
     await expect(
       clickhouseMoveOrganization({
         input: inputWith({ staged: staged.toString() }),
-        args: ["--org", ORG, "--label", LABEL, "--dry-run=false"],
+        args: ["--org", ORG, "--label", LABEL, "--dry-run=false", "--max-server-memory-percent=0"],
       }),
     ).rejects.toThrow(/LangWatchQL is not ready on the staged server: .* no LangWatchQL settings/);
 
@@ -147,7 +147,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given a prepared move whose staged server i
     const input = inputWith({ staged: staged.toString() });
     const moving = clickhouseMoveOrganization({
       input: { ...input, environment: { ...input.environment, ...lwql } },
-      args: ["--org", ORG, "--label", LABEL, "--dry-run=false"],
+      args: ["--org", ORG, "--label", LABEL, "--dry-run=false", "--max-server-memory-percent=0"],
     });
 
     await expect(moving).rejects.toThrow(/LangWatchQL is not ready .* provisioning failed/);
@@ -158,8 +158,11 @@ describe.skipIf(!DB_URL || !CH_URL)("given a prepared move whose staged server i
 
   /** @scenario "A move is undone while the staged server is down" */
   it("opens the organization where it is served, and says what may be left", async () => {
+    const input = inputWith({ staged: "http://made:up@127.0.0.1:1/langwatch" });
+    // Another organization's route that cannot be read stops the start of a move, never an undo.
+    const environment = { ...input.environment, CLICKHOUSE_URL__globex__org_2: "not a url" };
     await clickhouseMoveOrganization({
-      input: inputWith({ staged: "http://made:up@127.0.0.1:1/langwatch" }),
+      input: { ...input, environment },
       args: ["--org", ORG, "--label", LABEL, "--undo"],
     });
 

@@ -38,6 +38,21 @@ function conditionStartOf({ command }: { command: string }): number | undefined 
   return undefined;
 }
 
+/** The rows a listed delete took, as a condition; undefined for an update, which takes none. */
+export function deletedBy({ command }: { command: string }): string | undefined {
+  const inner = unwrapped(command);
+  // A lightweight delete is listed as an update of the column that hides a row.
+  if (!/^\s*(?:DELETE\b|UPDATE\s+`?_row_exists`?\s*=\s*0\b)/i.test(inner)) return undefined;
+  const at = conditionStartOf({ command: inner });
+  return at === undefined ? "1" : inner.slice(at).trim();
+}
+
+/** Whether a delete keeps to one partition, which its condition alone does not say. */
+export function isOfOnePartition({ command }: { command: string }): boolean {
+  const inner = unwrapped(command);
+  return /\bIN\s+PARTITION\b/i.test(inner.slice(0, conditionStartOf({ command: inner })));
+}
+
 /**
  * `command` for the rows of the tenants alone, whatever its own condition matches. The tenants are
  * the parameter `tenants`.

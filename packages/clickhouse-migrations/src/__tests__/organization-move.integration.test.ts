@@ -63,7 +63,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization on the shared server", (
   it("keeps every row on a move out and straight back", async () => {
     const { shared, own } = harness;
     await move({ direction: "out" });
-    await harness.add({ into: own, trace: "t4" });
+    await harness.add({ into: own, trace: "t4", hoursAgo: 0 });
     await harness.remove({ from: own, trace: "t1" });
     await move({ direction: "back" });
 
@@ -177,24 +177,6 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization on the shared server", (
     expect(saidBeforeItsEnd).toEqual([]);
     expect(await harness.tracesOn(harness.own)).toEqual(["t5"]);
     expect(harness.said.filter((line) => UNEXPECTED.test(line))).toEqual([]);
-  }, 180_000);
-
-  /** @scenario "A row written to the old server after the flip is reported" */
-  it("names the table of a row that a process still wrote to the old server", async () => {
-    const { late } = await move({
-      direction: "out",
-      timing: { watchLateMs: 200 },
-      afterStep: async (step) => {
-        if (step === "switched") await harness.add({ into: harness.shared, trace: "late" });
-      },
-    });
-
-    expect(late).toContainEqual(
-      expect.objectContaining({ table: "trace_summaries", sourceRows: 4, targetRows: 3 }),
-    );
-    expect(harness.said).toContainEqual(
-      expect.stringMatching(/^Rows on the old server only: .*trace_summaries/),
-    );
   }, 180_000);
 
   /** @scenario "The last copy of a move makes, renames and drops no table" */

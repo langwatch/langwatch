@@ -58,7 +58,15 @@ describe.skipIf(!DB_URL || !CH_URL)("clickhouse-copy-organization-back task", ()
         environment,
         connections: { database: { client: guarded!.client as PrismaClient } },
       },
-      args: ["--org", ORG, "--label", "dedicated", "--min-free-disk-percent=1", ...args],
+      args: [
+        "--org",
+        ORG,
+        "--label",
+        "dedicated",
+        "--min-free-disk-percent=1",
+        "--max-server-memory-percent=0",
+        ...args,
+      ],
       direction: "back",
     });
 

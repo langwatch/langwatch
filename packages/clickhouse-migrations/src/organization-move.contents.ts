@@ -1,6 +1,6 @@
 /**
- * Whether two servers hold the same rows of one organization: a count and a sum of row hashes for
- * each partition, on every replica of both.
+ * Whether two servers hold the same rows of one organization: a count and a sum of hashes of each
+ * row's key and version, by partition, on every replica of both.
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
 import type { ClickHouseSettings } from "@clickhouse/client";
@@ -22,8 +22,14 @@ export interface ComparedTable {
   readonly table: string;
   readonly tenantColumn: string;
   readonly isFinal: boolean;
-  /** The columns hashed: the sorting key, the version, the retention, and every whole sum. */
+  /**
+   * The expressions hashed: the sorting key, the version and the retention. Every column where rows
+   * are summed or collapse, as no version there says which values a row has.
+   */
   readonly columns: readonly string[];
+  readonly sortingKey: readonly string[];
+  /** The column whose highest value is the row that counts, where the engine names one. */
+  readonly version: string | null;
   /** When a row expires, or null: a server removes an expired row whenever it next merges. */
   readonly expiresAt: string | null;
 }
@@ -37,6 +43,11 @@ export interface ContentDifference {
   /** The replica that differs, by its host name. */
   readonly replica: string;
 }
+
+/** A key can have a row in two weeks: each week shows its own, whatever is read beside it. */
+const EACH_PARTITION_ALONE: ClickHouseSettings = {
+  do_not_merge_across_partitions_select_final: 1,
+};
 
 /** Rows that end within a day of a full comparison are left out of it and of the ones after it. */
 const EXPIRY_MARGIN_MS = 24 * 3_600_000;
@@ -82,9 +93,16 @@ function isComparable({ type }: { type: string }): boolean {
   return !(/AggregateFunction\(\s*sum/.test(type) && type.includes("Float"));
 }
 
+/** Types with one value a row that is never null: hashing it as it is takes half the time. */
+const HASHED_AS_IS =
+  /^(?:LowCardinality\()?(?:String|FixedString|U?Int\d+|Date(?:Time)?(?:32|64)?)\b/;
+
+/** Never null, as a hash with one null in it is null, and a sum of hashes passes over that row. */
 function hashedColumnOf({ name, type }: { name: string; type: string }): string {
   const column = quoted({ identifier: name });
-  return type.startsWith("AggregateFunction") ? `finalizeAggregation(${column})` : column;
+  if (HASHED_AS_IS.test(type)) return column;
+  const value = type.startsWith("AggregateFunction") ? `finalizeAggregation(${column})` : column;
+  return `ifNull(toString(${value}), '\\\\N')`;
 }
 
 /**
@@ -102,16 +120,13 @@ export function comparedTablesOf({
   return planOrganizationCopy({ tables, windowed: false }).flatMap((plan) => {
     const table = byName.get(plan.table);
     if (plan.action !== "copy" || table === undefined) return [];
-    const isAggregating = /(?:Aggregating|Summing)MergeTree$/.test(table.engine);
-    const named = new Set([
-      ...(sortingKeys.get(plan.table) ?? []),
-      ...engineArgumentsOf(table),
-      "_retention_days",
-    ]);
+    const isWhole = /(?:Aggregating|Summing|Collapsing)MergeTree$/.test(table.engine);
+    const sortingKey = sortingKeys.get(plan.table) ?? [];
+    const engineArguments = engineArgumentsOf(table);
+    const [version] = table.engine.endsWith("ReplacingMergeTree") ? engineArguments : [];
+    const named = new Set([...sortingKey, ...engineArguments, "_retention_days"]);
     const columns = table.columns
-      .filter(
-        ({ name, defaultKind }) => (isAggregating || named.has(name)) && defaultKind !== "ALIAS",
-      )
+      .filter(({ name, defaultKind }) => (isWhole || named.has(name)) && defaultKind !== "ALIAS")
       .filter(isComparable)
       .map(hashedColumnOf);
     return [
@@ -120,6 +135,8 @@ export function comparedTablesOf({
         tenantColumn: plan.tenantColumn,
         isFinal: countsWithFinal({ engine: table.engine }),
         columns,
+        sortingKey: sortingKey.map((identifier) => quoted({ identifier })),
+        version: version === undefined ? null : quoted({ identifier: version }),
         expiresAt: expiresAtOf(table),
       },
     ];
@@ -165,7 +182,7 @@ export class OrganizationMoveContents {
     const keys = await rowsOf<{ name: string; keys: string[] }>({
       client,
       query:
-        "SELECT table AS name, groupArray(name) AS keys FROM system.columns WHERE database = {database:String} AND is_in_sorting_key GROUP BY table",
+        "SELECT c.table AS name, groupArray(c.name) AS keys FROM system.columns AS c WHERE c.database = {database:String} AND c.is_in_sorting_key GROUP BY c.table",
       params: { database },
     });
     const tables = comparedTablesOf({
@@ -282,7 +299,7 @@ export class OrganizationMoveContents {
       client: server.client,
       query: `SELECT concat(hostName(), ':', toString(serverUUID())) AS replica,
           _partition_id AS partition, toUInt32(count()) AS rows,
-          toString(sum(cityHash64(${table.columns.map((column) => `toString(${column})`).join(", ")}))) AS hash
+          toString(sum(cityHash64(${table.columns.join(", ")}))) AS hash
         FROM ${from}${table.isFinal ? " FINAL" : ""} WHERE ${clauses.join(" AND ")}
         GROUP BY replica, partition`,
       params: {
@@ -290,7 +307,7 @@ export class OrganizationMoveContents {
         partitions: [...(only ?? [])],
         expiry: Math.floor(this.expiryBoundMs / 1_000),
       },
-      settings,
+      settings: { ...EACH_PARTITION_ALONE, ...settings },
     });
   }
 }
@@ -308,21 +325,40 @@ function entriesOf({
   ]);
 }
 
-/** Partitions of the source whose rows are not the ones it held before. */
+/** The partitions of a table that `contents` holds rows in. */
+export function partitionsHeldOf({
+  table,
+  contents,
+}: {
+  table: string;
+  contents: SourceContents;
+}): string[] {
+  const start = partitionKey({ table, partition: "" });
+  return [...contents.keys()]
+    .filter((key) => key.startsWith(start))
+    .map((key) => key.slice(start.length));
+}
+
+/** Of the partitions `asked` for, those whose rows are not the ones the source held before. */
 export function lateRowsOf({
   before,
   after,
+  asked,
 }: {
   before: SourceContents;
   after: SourceContents;
+  asked: ReadonlyMap<string, readonly string[]>;
 }): ContentDifference[] {
-  return [...after].flatMap(([key, { rows, hash }]) => {
-    const known = before.get(key);
-    if (known?.hash === hash) return [];
-    const [table = "", partition = ""] = key.split(" ");
-    const targetRows = known?.rows ?? 0;
-    return [{ table, partition, sourceRows: rows, targetRows, replica: "the old server" }];
-  });
+  return [...asked].flatMap(([table, partitions]) =>
+    partitions.flatMap((partition) => {
+      const key = partitionKey({ table, partition });
+      // One that lost its last row is not in `after` at all.
+      const [known, now] = [before.get(key), after.get(key)];
+      if (known?.hash === now?.hash) return [];
+      const [sourceRows, targetRows] = [now?.rows ?? 0, known?.rows ?? 0];
+      return [{ table, partition, sourceRows, targetRows, replica: "the old server" }];
+    }),
+  );
 }
 
 /**
