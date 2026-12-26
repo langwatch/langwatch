@@ -185,6 +185,70 @@ Feature: Redacting secrets from traces
     And so is a value that a custom pattern finds by the label beside it
 
   @unit
+  Scenario: A value longer than the text read around a cut is judged whole
+    Given a payload larger than the scan budget
+    And a value that starts near a cut and is longer than the text read around it
+    When the text is redacted
+    Then a secret is replaced to its last character
+    And a value that is no secret as a whole is left alone
+
+  @unit
+  Scenario: Code in a long text stays wherever a cut falls
+    Given a payload larger than the scan budget that repeats one line of code
+    And a rule that keeps a name after "token =" when the bracket of a call follows it
+    When the text is redacted with the cut at any character of that line
+    Then every line reads as it does in a short text
+
+  @unit
+  Scenario: Every quoted PuTTY key is masked
+    Given a payload with a PuTTY private key in one string and another in a later string
+    When the text is redacted
+    Then both keys are replaced
+    And the string between them stays
+
+  @unit
+  Scenario: A value of many megabytes is masked to its last character
+    Given a payload with an unbroken secret of 8 MB, anywhere against the cuts
+    When the text is redacted
+    Then the secret is replaced to its last character
+    And the text after it stays
+
+  @unit
+  Scenario: A pattern that fails late is not tried again over the whole text
+    Given a log line of megabytes
+    And a caller's own pattern that ends in "$", starts with "^" or looks behind
+    When the text is redacted
+    Then the time it takes grows with the length of the text
+
+  @unit
+  Scenario: A text built to stall a built-in rule is scanned in line with its length
+    Given megabytes of the start of a credential, over and over, that no rule matches whole
+    When the text is redacted
+    Then the time it takes grows with the length of the text
+
+  @unit
+  Scenario: A key block of many megabytes is masked
+    Given a payload with a closed private key block of 10 MB
+    When the text is redacted
+    Then the block is replaced whole
+    And so is one whose lines are strings of their own
+
+  @unit
+  Scenario: A key block that is cut short does not hide the next one
+    Given a payload with the opening line of a private key that nothing closes
+    And a whole key block in a later string or far below it
+    When the text is redacted
+    Then the whole block is replaced
+    And a long text between the two stays
+
+  @unit
+  Scenario: A pattern without the global flag masks every match in a long text
+    Given a payload larger than the scan budget
+    And a caller's own pattern that has no global flag
+    When the text is redacted
+    Then every match of the pattern is replaced
+
+  @unit
   Scenario: A payload past the scan budget is still scanned
     Given a payload larger than the scan budget with a credential inside it
     When the text is redacted

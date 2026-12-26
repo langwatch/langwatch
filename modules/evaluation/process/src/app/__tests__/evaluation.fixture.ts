@@ -24,6 +24,7 @@ import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
+import type { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
@@ -39,7 +40,6 @@ import { EvaluationProcessingStoresAdapter } from "../../eventing/evaluation-pro
 import type { StoredInputsResolution } from "../../features/batch/services/evaluation-batch-item-inputs.service.ts";
 import type { EvaluatorEnvironmentService } from "../../features/evaluators/services/evaluator-environment.service.ts";
 import { LangevalsClusteringService } from "../../features/evaluators/services/langevals-clustering.service.ts";
-import { LangevalsPiiDetectionService } from "../../features/evaluators/services/langevals-pii-detection.service.ts";
 import type { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import type { EvaluationRepositories } from "../../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../../repositories/evaluation.repository.ts";
@@ -251,6 +251,7 @@ export function createEvaluationTestApp(
       analytics: input.dependencies?.analytics ?? createApiFixture<AnalyticsApi>(),
       datasets: input.dependencies?.datasets ?? createApiFixture<DatasetApi>(),
       judges: input.dependencies?.judges ?? createApiFixture<InstantEvalJudgeApi>(),
+      storedObjects: createApiFixture<StoredObjectApi>(),
       authz:
         input.dependencies?.authz ??
         createApiFixture<AuthzApi>({
@@ -273,11 +274,6 @@ export function createEvaluationTestApp(
         langevals: MemoryLangevalsChannel.create(),
         staging: repositories.langevalsStaging,
       }),
-    piiDetection: LangevalsPiiDetectionService.create({
-      endpoint: undefined,
-      langevals: MemoryLangevalsChannel.create(),
-      staging: repositories.langevalsStaging,
-    }),
     executionIntent: {
       execute: () => Promise.reject(new Error("this test composed no evaluation execution intent")),
     },
@@ -322,4 +318,7 @@ export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   enablePresidio: undefined,
   enableLingua: undefined,
   evaluatorRetryWindowMinutes: 120,
+  blockLocalHttpCalls: true,
+  allowedProxyHosts: [],
+  isSaas: false,
 };

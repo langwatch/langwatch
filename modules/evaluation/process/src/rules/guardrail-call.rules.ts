@@ -23,7 +23,6 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 
-import { sendsImage } from "./evaluation-llm-judge-call.rules.ts";
 import { instantEvalJudgeOf } from "./instant-eval-judge-dispatch.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
@@ -213,9 +212,8 @@ export function guardrailDataOf({
 }
 
 /**
- * A judge's data. A decision reads its variables beside its own fields. For the others, what no
- * placeholder can carry joins the contexts: a conversation the prompt does not name, and every
- * named variable when the content is an image, which langevals judges.
+ * A judge's data. A decision reads its variables beside its own fields. For the others, a
+ * conversation the prompt does not name joins the contexts, since no placeholder carries it.
  */
 function judgeDataOf({
   checkType,
@@ -246,9 +244,8 @@ function judgeDataOf({
   if (instantEvalJudgeOf({ evaluatorType: checkType, settings }).kind === "instant_eval") {
     return { type: "default", data: { ...read.data, ...values } };
   }
-  const isImage = sendsImage(read.data);
-  const joined = Object.entries(values).filter(([name]) =>
-    named.has(name) ? isImage : name === GUARDRAIL_CONVERSATION_VARIABLE,
+  const joined = Object.entries(values).filter(
+    ([name]) => name === GUARDRAIL_CONVERSATION_VARIABLE && !named.has(name),
   );
   const contexts = [
     ...(toLangevalsContexts(read.data.contexts) ?? []),

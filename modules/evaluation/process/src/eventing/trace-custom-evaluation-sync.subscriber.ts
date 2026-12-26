@@ -4,7 +4,10 @@
  * standard's attributes first, ADR-231), go through one parser.
  */
 
-import type { ReportEvaluationCommandData } from "@langwatch/evaluation-contract";
+import {
+  type ReportEvaluationCommandData,
+  timedInReportOrder,
+} from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 import { normalizeOtlpAttributeMap } from "@langwatch/otlp";
 import { type OtlpSpan, spanSchema } from "@langwatch/otlp/trace-request";
@@ -197,7 +200,7 @@ export function createTraceCustomEvaluationSync(
   return async ({ tenantId, traceId, occurredAt, span }) => {
     if (occurredAt < nowInstant().epochMilliseconds - STALE_TRACE_THRESHOLD_MS) return;
     const target = { tenantId, traceId, occurredAt, deriveEvaluatorId: deps.deriveEvaluatorId };
-    const payloads = reportsOfSpan({ ...target, span });
+    const payloads = timedInReportOrder({ reports: reportsOfSpan({ ...target, span }) });
     if (payloads.length === 0) return;
 
     logger.debug(

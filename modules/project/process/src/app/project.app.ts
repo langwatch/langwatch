@@ -475,6 +475,13 @@ export class ProjectModule implements ProjectApiContract, ProjectManagementApi, 
     return this.#dataPrivacy.setPiiRedactionLevel(input);
   }
 
+  assertPiiRedactionLevelSettable(input: {
+    projectId: string;
+    level: DataPrivacyPiiRedactionLevel;
+  }): Promise<void> {
+    return this.#dataPrivacy.assertPiiRedactionLevelSettable(input);
+  }
+
   isPresenceEnabled(input: { projectId: string }): Promise<boolean> {
     return this.#projectService.isPresenceEnabled(input);
   }

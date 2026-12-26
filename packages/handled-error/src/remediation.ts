@@ -1247,6 +1247,14 @@ const registry = {
     ],
   },
 
+  pii_checks_not_paid: {
+    tips: [
+      "An organization admin accepts the price in Settings, then Data privacy (/settings/data-privacy)",
+      "If the page says we cannot charge for it on this plan yet, write to support@langwatch.ai",
+      "Nothing was charged",
+    ],
+  },
+
   models_playground_not_enabled: {
     tips: [
       "The Playground runs on LangWatch cloud once LangWatch models and prepaid credits are on for the organisation",
@@ -1259,6 +1267,20 @@ const registry = {
     tips: [
       "An organization admin or billing member adds credits in Settings, then Plan & billing",
       "Nothing was charged; send the same call again once credits are added",
+    ],
+  },
+
+  pii_financing_acceptance_required: {
+    tips: [
+      "An organization admin makes the change in Settings, then Data privacy, and accepts the monthly price there",
+      "The PII settings were not changed and still apply",
+    ],
+  },
+
+  pii_financing_not_chargeable: {
+    tips: [
+      "LangWatch contacts the organization to set up charging; support@langwatch.ai answers sooner",
+      "The PII settings were not changed and still apply",
     ],
   },
 
@@ -2006,6 +2028,9 @@ const registry = {
       "not_a_value_query means drop valueAlert or select a value AS value",
       "batch_without_evaluation means send monitorId naming the online evaluation, with no graph",
     ],
+  },
+  trigger_query_changed: {
+    tips: ["Read the automation again, check its query, then switch it on"],
   },
   trigger_query_conflict: {
     tips: ["Drop the field named in meta.conflictsWith, or drop query and keep the old condition"],

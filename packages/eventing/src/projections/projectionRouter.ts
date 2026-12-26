@@ -15,6 +15,7 @@ import {
   incrementEsFoldProjectionTotal,
   incrementEsMapProjectionEnqueueTotal,
   incrementEsMapProjectionTotal,
+  incrementEsProjectionRebuildTotal,
   incrementEsProjectionTotal,
   incrementEsProjectionSubscriberCollapsedTotal,
   incrementEsProjectionSubscriberTotal,
@@ -38,6 +39,7 @@ import {
 import { ConfigurationError, categorizeError, handleError } from "../services/errorHandling.ts";
 import type { FailedHandoff, HandoffLaneKind } from "../services/handoff/failedHandoff.ts";
 import type { ProjectionSubscriberJob, QueueManager } from "../services/queues/queueManager.ts";
+import type { EventAdmission } from "../stores/eventAdmission.types.ts";
 import type { EventStoreReadContext } from "../stores/eventStore.types.ts";
 import { TIME_LOCAL_AGGREGATE_TYPES } from "../stores/rehydrationWindow.ts";
 import type { EventSubscriberDefinition } from "../subscribers/eventSubscriber.types.ts";
@@ -206,6 +208,7 @@ export class ProjectionRouter<
   private readonly pipelineName: string;
   private readonly queueManager: QueueManager<EventType>;
   private readonly aggregateHistory?: AggregateHistory<EventType>;
+  private readonly eventAdmission: EventAdmission<EventType> | undefined;
 
   constructor(options: {
     aggregateType: AggregateType;
@@ -218,7 +221,10 @@ export class ProjectionRouter<
     laneRetentionPolicyResolvers?: ReadonlyMap<string, RetentionPolicyResolver>;
     /** One aggregate's leaned events from the log; a state projection rebuilds from it. */
     aggregateHistory?: AggregateHistory<EventType>;
+    /** Asked for the events of each projection job as it runs; absent, every event is applied. */
+    eventAdmission?: EventAdmission<EventType> | undefined;
   }) {
+    this.eventAdmission = options.eventAdmission;
     this.aggregateHistory = options.aggregateHistory;
     this.aggregateType = options.aggregateType;
     this.pipelineName = options.pipelineName;
@@ -904,12 +910,6 @@ export class ProjectionRouter<
     });
   }
 
-  /** Whether projection-replay is active for this event's aggregate, mirroring folds. */
-  private async skippedForReplay(name: string, event: EventType): Promise<boolean> {
-    if (!this.replayMarkerChecker) return false;
-    return (await this.replayMarkerChecker.check(name, event)) === "skip";
-  }
-
   private async handleMapBatch({
     name,
     openMap,
@@ -919,9 +919,7 @@ export class ProjectionRouter<
     openMap: SealedMapProjection<EventType>["open"];
     events: EventType[];
   }): Promise<void> {
-    // Sent together, so a batch's marker reads share round trips instead of queueing.
-    const skipped = await Promise.all(events.map((event) => this.skippedForReplay(name, event)));
-    const toApply = events.filter((_, index) => !skipped[index]);
+    const toApply = await this.eventsToApply({ projectionName: name, events });
     if (toApply.length === 0) return;
 
     const firstContext = await this.buildStoreContext({ projectionName: name, event: toApply[0]! });
@@ -1100,7 +1098,7 @@ export class ProjectionRouter<
     context: EventStoreReadContext<EventType>;
   }): Promise<void> {
     await this.getFoldProjection(projectionName).open(async (fold) => {
-      const kept = await this.withoutReplaySkipped({ projectionName, events: missed });
+      const kept = await this.eventsToApply({ projectionName, events: missed });
       const events = kept.toSorted((a, b) => a.occurredAt - b.occurredAt);
       const [first] = events;
       if (!first) return;
@@ -1143,9 +1141,14 @@ export class ProjectionRouter<
     context: EventStoreReadContext<EventType>;
   }): Promise<void> {
     if (!this.aggregateHistory) throw laneNotRegistered({ kind: "state", lane: projectionName });
-    const kept = await this.withoutReplaySkipped({ projectionName, events: [missed] });
+    const kept = await this.eventsToApply({ projectionName, events: [missed] });
     if (kept.length === 0) return;
-    const history = await this.aggregateHistory({
+    incrementEsProjectionRebuildTotal({
+      projectionKind: "state",
+      projectionName,
+      reason: "missed_handoff",
+    });
+    const logged = await this.aggregateHistory({
       tenantId: missed.tenantId,
       aggregateId: String(missed.aggregateId),
       occurredAtMs: missed.occurredAt,
@@ -1155,13 +1158,18 @@ export class ProjectionRouter<
     // keeps the newer row, and across partitions it never does. Waiting for the re-send's own id
     // could then never end, so a held key counts as the log holding it, and the missed event is
     // folded in at its own position: the rebuild writes what the live lane would have.
-    const held = history.some((event) => event.id === missed.id);
+    const held = logged.some((event) => event.id === missed.id);
     const missedToken = appliedTokenOf(missed);
-    if (!held && !history.some((event) => appliedTokenOf(event) === missedToken)) {
+    if (!held && !logged.some((event) => appliedTokenOf(event) === missedToken)) {
       throw new Error(`The log does not yet hold missed event ${missed.id}; retrying the rebuild`);
     }
+    const events = held ? logged : [...logged, missed];
+    // No erasure refolds a state row, so a refused event of the history stays out of it here.
+    const admitted = this.eventAdmission
+      ? await this.eventAdmission({ tenantId: String(missed.tenantId), events })
+      : events;
     let latest: StoredProjection<State> | null = null;
-    for (const event of orderEvents(held ? history : [...history, missed])) {
+    for (const event of orderEvents([...admitted])) {
       latest = applyStateEvent({ projection, latest, event });
     }
     if (!latest) return;
@@ -1370,7 +1378,8 @@ export class ProjectionRouter<
     openMap: OpenMapProjection<EventType>;
     event: EventType;
   }): Promise<void> {
-    if (await this.skippedForReplay(name, event)) return;
+    const toApply = await this.eventsToApply({ projectionName: name, events: [event] });
+    if (toApply.length === 0) return;
 
     const storeContext = await this.buildStoreContext({ projectionName: name, event });
     const record = await withMetrics({
@@ -1876,6 +1885,21 @@ export class ProjectionRouter<
     );
   }
 
+  /** The job's events this lane still applies: none a running replay covers, none refused. */
+  private async eventsToApply({
+    projectionName,
+    events,
+  }: {
+    projectionName: string;
+    events: EventType[];
+  }): Promise<EventType[]> {
+    const live = await this.withoutReplaySkipped({ projectionName, events });
+    const [first] = live;
+    if (!first || !this.eventAdmission) return live;
+    return [...(await this.eventAdmission({ tenantId: String(first.tenantId), events: live }))];
+  }
+
+  /** Checked together, so a batch's marker reads share round trips instead of queueing. */
   private async withoutReplaySkipped({
     projectionName,
     events,
@@ -1927,7 +1951,7 @@ export class ProjectionRouter<
         };
         EventUtils.validateTenantId(readContext, "processStateProjectionEvents");
 
-        const toApply = await this.withoutReplaySkipped({ projectionName, events });
+        const toApply = await this.eventsToApply({ projectionName, events });
         if (toApply.length === 0) return;
 
         const key = projection.key ? projection.key(toApply[0]!) : undefined;
@@ -2030,11 +2054,8 @@ export class ProjectionRouter<
       async () => {
         EventUtils.validateTenantId(context, "processFoldProjectionEvent");
 
-        // Defer or skip if projection-replay is active for this aggregate
-        if (this.replayMarkerChecker) {
-          const decision = await this.replayMarkerChecker.check(projectionName, event);
-          if (decision === "skip") return;
-        }
+        const toApply = await this.eventsToApply({ projectionName, events: [event] });
+        if (toApply.length === 0) return;
 
         const key = fold.key ? fold.key(event) : undefined;
         const storeContext = await this.buildStoreContext({
@@ -2181,8 +2202,7 @@ export class ProjectionRouter<
       async () => {
         EventUtils.validateTenantId(context, "processFoldProjectionBatch");
 
-        // Defer or skip events for which projection-replay is active.
-        let toApply = await this.withoutReplaySkipped({ projectionName, events });
+        let toApply = await this.eventsToApply({ projectionName, events });
         if (toApply.length === 0) return;
 
         // Apply (and dispatch subscribers) in occurredAt order — the same order

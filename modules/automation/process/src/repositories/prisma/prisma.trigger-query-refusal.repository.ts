@@ -32,7 +32,9 @@ export class PrismaTriggerQueryRefusalRepository extends TriggerQueryRefusalRepo
     return new PrismaTriggerQueryRefusalRepository(database, clock);
   }
 
-  async keepFirst(input: RefusedTriggerQuery & { at: number }): Promise<FirstRefusal> {
+  async keepFirst(
+    input: RefusedTriggerQuery & { at: number; readAt: number },
+  ): Promise<FirstRefusal> {
     const { projectId, triggerId, query } = input;
     const [kept] = await this.database.$queryRaw<unknown[]>`
       UPDATE "Trigger"
@@ -40,6 +42,7 @@ export class PrismaTriggerQueryRefusalRepository extends TriggerQueryRefusalRepo
       WHERE "id" = ${triggerId} AND "projectId" = ${projectId}
         AND "active" = true AND "deleted" = false
         AND "query" = ${query}
+        AND "updatedAt" <= (${new Date(input.readAt)}::timestamptz AT TIME ZONE 'UTC')
       RETURNING "queryRefusedAt"
     `;
     if (kept !== undefined) {
