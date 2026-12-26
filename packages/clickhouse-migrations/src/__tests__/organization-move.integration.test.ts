@@ -63,7 +63,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization on the shared server", (
   it("keeps every row on a move out and straight back", async () => {
     const { shared, own } = harness;
     await move({ direction: "out" });
-    await harness.add({ into: own, trace: "t4" });
+    await harness.add({ into: own, trace: "t4", hoursAgo: 0 });
     await harness.remove({ from: own, trace: "t1" });
     await move({ direction: "back" });
 

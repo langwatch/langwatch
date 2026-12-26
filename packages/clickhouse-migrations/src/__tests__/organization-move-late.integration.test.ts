@@ -106,7 +106,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that leaves the shared s
       ]),
     );
     expect(await harness.tracesOn(own)).toEqual(["t1", "t2"]);
-    const query = "SELECT count() AS rows FROM trace_analytics_rollup";
-    expect(await rowsOf({ client: own, query, params: {} })).toEqual([{ rows: "0" }]);
+    const query = "SELECT toUInt32(count()) AS rows FROM trace_analytics_rollup";
+    expect(await rowsOf({ client: own, query, params: {} })).toEqual([{ rows: 0 }]);
   }, 180_000);
 });

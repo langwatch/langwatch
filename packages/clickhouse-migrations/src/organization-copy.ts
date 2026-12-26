@@ -798,8 +798,8 @@ export class ClickHouseOrganizationCopy {
    * many are left. A table that counts a row twice where it arrives twice is left out.
    */
   async addLacking({ wanted }: { wanted: readonly LackingRows[] }): Promise<AddedRows[]> {
+    // Rows the target already holds, which a full copy refuses, are what each row is compared with.
     const planned = await this.planWith({ migrated: true, isCounted: false });
-    if (planned.refusals.length > 0) throw new OrganizationCopyRefusedError(planned);
     const plans = new Map(planned.tables.map(({ plan }) => [plan.table, plan]));
     const added = await this.eachTable({
       items: wanted,
