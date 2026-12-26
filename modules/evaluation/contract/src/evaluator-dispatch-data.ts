@@ -3,10 +3,9 @@
  * both evaluation's evaluate doors and experiment's dataset door read.
  */
 import {
-  AVAILABLE_EVALUATORS,
   CODE_EVALUATOR_CHECK_PREFIX,
   coerceEvaluatorScalar,
-  type EvaluatorTypes,
+  findEvaluatorDefinitions,
 } from "@langwatch/evaluator-contract";
 import { extractChunkTextualContent, rAGChunkSchema } from "@langwatch/trace-contract";
 import { z } from "zod";
@@ -83,7 +82,7 @@ export const getEvaluatorDataForParams = (
   // evaluator's declared required + optional fields so a stray mapping output
   // on a non-pairwise evaluator can't ride through and trip a strict pydantic
   // model on the langevals side.
-  const evaluatorContract = AVAILABLE_EVALUATORS[checkType as EvaluatorTypes];
+  const [evaluatorContract] = findEvaluatorDefinitions(checkType);
   const allowedExtras = new Set([
     ...(evaluatorContract?.requiredFields ?? []),
     ...(evaluatorContract?.optionalFields ?? []),

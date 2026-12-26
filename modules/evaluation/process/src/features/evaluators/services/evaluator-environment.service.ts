@@ -7,10 +7,7 @@ export class EvaluatorEnvironmentService {
     openAiApiKey,
     azureContentSafetyKey,
   }: {
-    config: Pick<
-      EvaluationServerConfig,
-      "azureContentSafetyEndpoint" | "enablePresidio" | "enableLingua" | "nlpServiceUrl"
-    >;
+    config: Pick<EvaluationServerConfig, "azureContentSafetyEndpoint" | "enablePresidio">;
     openAiApiKey: string | undefined;
     azureContentSafetyKey: string | undefined;
   }): EvaluatorEnvironmentService {
@@ -19,8 +16,6 @@ export class EvaluatorEnvironmentService {
       AZURE_CONTENT_SAFETY_ENDPOINT: config.azureContentSafetyEndpoint,
       AZURE_CONTENT_SAFETY_KEY: azureContentSafetyKey,
       LANGWATCH_ENABLE_PRESIDIO: config.enablePresidio,
-      LANGWATCH_ENABLE_LINGUA: config.enableLingua,
-      LANGWATCH_NLP_SERVICE: config.nlpServiceUrl,
     });
   }
 

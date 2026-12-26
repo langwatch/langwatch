@@ -41,7 +41,6 @@ var GoDockerfileRoots = []string{"infra", "services", "platform", "tools"}
 // quietly asks for more.
 var ModuleFamilies = map[string]string{
 	"sdks/go/":                          "published SDK: its go directive is the floor consumers must meet, and raising it drops support for anyone below. sdk-go-ci and sdk-go-cd build the tree standalone with GOWORK=off precisely so that stays true, and examples/ and e2e/ sit outside the workspace so they compile against the SDK at the floor it really publishes.",
-	"services/third_party/lingua-go/":   "vendored third-party module: it keeps the go directive its upstream publishes (Go 1.18), and we do not raise it with the repo.",
 	"services/third_party/scenario-go/": "vendored third-party module: it keeps the go directive its upstream publishes (Go 1.25), and we do not raise it with the repo.",
 }
 

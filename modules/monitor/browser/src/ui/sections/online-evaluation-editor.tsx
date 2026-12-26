@@ -21,6 +21,7 @@ import { useEvaluatorSharers } from "../../behavior/use-evaluator-sharers.ts";
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
 import { useEvaluatorsLeft, type EvaluatorsLeft } from "../../behavior/use-evaluators-left.ts";
 import { modelPriceOf, useJudgeEstimate } from "../../behavior/use-judge-estimate.ts";
+import { useLangyEdit } from "../../behavior/use-langy-edit.ts";
 import { useListedImages } from "../../behavior/use-listed-images.ts";
 import { useMissingConversationIds } from "../../behavior/use-missing-conversation-ids.ts";
 import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
@@ -50,6 +51,7 @@ import {
   unreadVariablesOf,
 } from "../../model/online-evaluation-judge.ts";
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
+import type { MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
 import { optionalInputsOf } from "../../model/online-evaluation-own-inputs.ts";
 import {
   checkedConditionsOf,
@@ -146,6 +148,13 @@ function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | 
   const isJudge = judge.engine === "llm_judge" || judge.engine === "decision";
   if (!isJudge) return undefined;
   return judge.resultType === "score" ? "score" : "verdict";
+}
+
+/** What the cost strip counted, for the row under Langy's statement; none when it could not. */
+function matchedItemsOf(estimate: CostEstimate): MatchedItems | undefined {
+  if (estimate.status === "estimated") return estimate.estimate.matched;
+  const isCounting = estimate.status === "waiting" || estimate.status === "counting";
+  return isCounting ? "counting" : undefined;
 }
 
 /**
@@ -343,7 +352,7 @@ function EditorHeader({
         />
       </EditorCrumbs>
       <HStack gap={1}>
-        {evaluatorsLeft && (
+        {evaluatorsLeft && !form.reusesEvaluator && (
           <Text
             textStyle="xs"
             color="fg.muted"
@@ -529,6 +538,7 @@ export function OnlineEvaluationEditor({
     initialEndRule: origin?.monitor.endRule,
     initialSchedule: origin?.monitor.schedule,
   });
+  const langy = useLangyEdit({ what, firstTab: "plain" });
   const evaluatorsLeft = useEvaluatorsLeft({ projectId, enabled: !origin });
   const followUps = useFollowUpSave();
   const hasFollowUps = useHasLentFollowUpActions();
@@ -655,6 +665,8 @@ export function OnlineEvaluationEditor({
                   reading={sentenceReadingOf(form.judge)}
                   endRuleIssues={form.issues.endRule}
                   unreadNames={unreadVariablesOf({ judge: form.judge, variables: form.variables })}
+                  matched={matchedItemsOf(estimate)}
+                  langy={langy}
                 />
                 {hasKeptConditions(form.conditions) && (
                   <OnlyWhenConditions

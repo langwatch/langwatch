@@ -104,6 +104,8 @@ export type UpdateVirtualKeyInput = {
   id: string;
   organizationId: string;
   actorUserId: string;
+  /** The revision this edit was made from; a key saved since is refused. Undefined: not checked. */
+  seenRevision?: string;
   name?: string;
   description?: string | null;
   scopes?: ScopeInput[];

@@ -2,12 +2,14 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   EVALUATOR_ENGINE_MOVE_UNREADABLE_REASONS,
   EVALUATOR_ENGINE_MOVE_WAITING_REASONS,
+  isRetiredEvaluatorType,
   type Evaluator,
   type EvaluatorEngineMoveInput,
   type EvaluatorEngineMoveItem,
   type EvaluatorEngineMoveReport,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { fromDate } from "@langwatch/time";
 
@@ -36,6 +38,8 @@ type Deps = Readonly<{
   flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
+  /** The decision model a moved language check names. */
+  models: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
   /** The hosted product: a project waits for its editor flag there; self-hosted moves anyway. */
   isSaas: boolean;
 }>;
@@ -86,16 +90,24 @@ export class EvaluatorEngineMoveService {
   async #moveProject({
     projectId,
     evaluatorIds,
+    onlyRetired = false,
+    monitorParameters,
     dryRun,
   }: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveItem[]> {
     const wanted = evaluatorIds ? new Set(evaluatorIds) : null;
     const evaluators = (await this.deps.repository.findAll({ projectId }))
       .filter((evaluator) => !wanted || wanted.has(evaluator.id))
+      .filter((evaluator) => !onlyRetired || namesRetiredType(evaluator))
       .toSorted((a, b) => a.id.localeCompare(b.id));
     const reads = this.targets.projectReads(projectId);
     const items: EvaluatorEngineMoveItem[] = [];
     for (const evaluator of evaluators) {
-      const item = await this.#moveOne({ evaluator, dryRun, reads });
+      const item = await this.#moveOne({
+        evaluator,
+        dryRun,
+        reads,
+        monitorParameters: monitorParameters && (monitorParameters[evaluator.id] ?? []),
+      });
       if (item) items.push(item);
     }
     return items;
@@ -145,16 +157,16 @@ export class EvaluatorEngineMoveService {
 
   async #moveOne({
     evaluator: read,
-    dryRun,
-    reads,
+    ...pass
   }: {
     evaluator: Evaluator;
     dryRun: boolean;
     reads: ProjectReads;
+    monitorParameters: readonly unknown[] | undefined;
   }): Promise<EvaluatorEngineMoveItem | null> {
     let evaluator = read;
     for (let attempt = 1; attempt <= STALE_ATTEMPTS; attempt += 1) {
-      const result = await this.#attempt({ evaluator, dryRun, reads });
+      const result = await this.#attempt({ evaluator, ...pass });
       if (result.kind === "item") return result.item;
       if (result.kind === "not_candidate") return null;
       const reread = await this.deps.repository.findById({
@@ -173,12 +185,15 @@ export class EvaluatorEngineMoveService {
     evaluator,
     dryRun,
     reads,
+    monitorParameters,
   }: {
     evaluator: Evaluator;
     dryRun: boolean;
     reads: ProjectReads;
+    monitorParameters: readonly unknown[] | undefined;
   }): Promise<MoveAttempt> {
-    const plan = engineMovePlanOf({ type: evaluator.type, config: evaluator.config });
+    const { type, config } = evaluator;
+    const plan = engineMovePlanOf({ type, config, monitorParameters });
     if (plan.kind === "not_candidate") return { kind: "not_candidate" };
     const { projectId, id: evaluatorId } = evaluator;
     const latest = await this.deps.repository.findVersion({ projectId, evaluatorId });
@@ -246,6 +261,11 @@ export class EvaluatorEngineMoveService {
         .map(({ label, version }) => ({ label, version })),
     };
   }
+}
+
+function namesRetiredType({ config }: Evaluator): boolean {
+  const type = (config as { evaluatorType?: unknown } | null)?.evaluatorType;
+  return typeof type === "string" && isRetiredEvaluatorType(type);
 }
 
 const NO_LABELS: { labelsMoved: string[]; labelsLeft: EngineMoveLeftLabel[] } = {

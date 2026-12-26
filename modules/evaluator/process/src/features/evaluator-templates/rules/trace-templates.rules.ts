@@ -5,6 +5,8 @@
 import {
   applicationTrafficConditionOf,
   EVALUATOR_TEMPLATE_SPAN_SLOT,
+  LANGUAGE_DETECTION_FAIL_ON,
+  RIGHT_LANGUAGE_PROMPT,
   type EvaluatorTemplate,
 } from "@langwatch/evaluator-contract";
 
@@ -124,6 +126,35 @@ Answer true if the agent refused, deflected or said it cannot help with a reques
 Answer false if it helped, or if refusing was right.
 Answer false if it says sorry or refuses first and then answers the request anyway: that is not a refusal.`,
     failOn: ["true"],
+  },
+};
+
+export const rightLanguageTemplate: EvaluatorTemplate = {
+  id: "right-language",
+  version: 1,
+  name: "Replies in the right language",
+  question: "Did the agent reply in the language of the person's last message?",
+  level: "trace",
+  useCases: ["support", "voice", "sales", "knowledge"],
+  security: false,
+  searchWords: [
+    "language detection",
+    "wrong language",
+    "translation",
+    "translate",
+    "multilingual",
+    "bilingual",
+    "localisation",
+    "localization",
+    "locale",
+  ],
+  query: INPUT_OUTPUT_QUERY,
+  span: null,
+  judge: {
+    engine: "decision",
+    resultType: "pass_fail",
+    prompt: RIGHT_LANGUAGE_PROMPT,
+    failOn: [...LANGUAGE_DETECTION_FAIL_ON],
   },
 };
 

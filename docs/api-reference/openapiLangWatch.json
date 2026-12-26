@@ -58617,11 +58617,12 @@
                               ]
                             },
                             "detail": {
-                              "description": "What the basis leaves out. routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because the organization's own Decision model is billed by its provider. hosted_off: unpriced because LangWatch's hosted models are off for the organization, so a run is skipped.",
+                              "description": "What the basis leaves out. routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because the organization's own Decision model is billed by its provider. own_unavailable: unpriced because that model can't run, its provider being off, missing or without a key. hosted_off: unpriced because LangWatch's hosted models are off for the organization, so a run is skipped.",
                               "type": "string",
                               "enum": [
                                 "routed_judge_price",
                                 "own_model",
+                                "own_unavailable",
                                 "hosted_off"
                               ]
                             },
@@ -58924,7 +58925,8 @@
                                   "required": [
                                     "min",
                                     "max"
-                                  ]
+                                  ],
+                                  "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                 }
                               },
                               "required": [
@@ -59221,7 +59223,8 @@
                                             "min",
                                             "max"
                                           ],
-                                          "additionalProperties": false
+                                          "additionalProperties": false,
+                                          "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                         }
                                       },
                                       "required": [
@@ -59664,7 +59667,8 @@
                                           "min",
                                           "max"
                                         ],
-                                        "additionalProperties": false
+                                        "additionalProperties": false,
+                                        "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                       }
                                     },
                                     "required": [
@@ -60020,7 +60024,8 @@
                                   "required": [
                                     "min",
                                     "max"
-                                  ]
+                                  ],
+                                  "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                 }
                               },
                               "required": [
@@ -60633,7 +60638,8 @@
                                           "min",
                                           "max"
                                         ],
-                                        "additionalProperties": false
+                                        "additionalProperties": false,
+                                        "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                       }
                                     },
                                     "required": [
@@ -61131,7 +61137,8 @@
                                           "min",
                                           "max"
                                         ],
-                                        "additionalProperties": false
+                                        "additionalProperties": false,
+                                        "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                       }
                                     },
                                     "required": [
@@ -61510,7 +61517,8 @@
                                       "required": [
                                         "min",
                                         "max"
-                                      ]
+                                      ],
+                                      "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                     }
                                   },
                                   "required": [
@@ -121801,7 +121809,8 @@
                                               "min",
                                               "max"
                                             ],
-                                            "additionalProperties": false
+                                            "additionalProperties": false,
+                                            "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
                                           }
                                         },
                                         "required": [

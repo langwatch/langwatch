@@ -30,6 +30,7 @@ export function LwqlQueryEditor({
   onChange,
   parameters,
   markers,
+  litLines,
   invalid = false,
   minLines = 4,
   ariaLabel = "LangWatchQL query",
@@ -54,6 +55,7 @@ export function LwqlQueryEditor({
         onChange={onChange}
         parameters={parameters}
         markers={markers}
+        litLines={litLines}
         ariaLabel={ariaLabel}
         ariaDescribedBy={ariaDescribedBy}
       />

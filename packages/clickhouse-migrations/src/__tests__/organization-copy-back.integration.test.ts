@@ -395,16 +395,10 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy back to shared", () => {
       await shared.command({
         query: "ALTER TABLE trace_summaries MODIFY SETTING min_bytes_for_wide_part = 0",
       });
-      for (const tenant of ["project_a", "project_globex"]) {
+      // One week at a time: 20 parts with every column open take a test server's memory.
+      for (let week = 0; week < 20; week++) {
         await shared.command({
-          query: `INSERT INTO trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt) SELECT '${tenant}', concat('old', toString(number)), at, at, at FROM (SELECT number, now64(3) - toIntervalWeek(number) AS at FROM numbers(20))`,
-          // One part at a time: 20 with every column open take a test server's memory.
-          clickhouse_settings: {
-            max_threads: 1,
-            max_block_size: "1",
-            min_insert_block_size_rows: "1",
-            min_insert_block_size_bytes: "1",
-          },
+          query: `INSERT INTO trace_summaries (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt) SELECT tenant, 'old${week}', at, at, at FROM (SELECT arrayJoin(['project_a', 'project_globex']) AS tenant, now64(3) - toIntervalWeek(${week}) AS at)`,
         });
       }
       globexBefore = await globexOnShared();

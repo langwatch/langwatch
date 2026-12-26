@@ -2,7 +2,11 @@
 import { createSign, generateKeyPairSync } from "node:crypto";
 
 import type { LicenseData } from "@langwatch/enterprise-licensing-contract";
-import { AVAILABLE_EVALUATORS, EvaluatorApi } from "@langwatch/evaluator-contract";
+import {
+  AVAILABLE_EVALUATORS,
+  EvaluatorApi,
+  LANGUAGE_DETECTION,
+} from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import {
   MonitorApi,
@@ -17,10 +21,9 @@ import type { TenantMigrationRecord } from "@langwatch/system-migrations";
 import type { LiveWorker } from "./worker-live.fixture.ts";
 
 export const LANGEVALS_RUN = /^(langevals|ragas|azure|openai|presidio|lingua)\//;
-/** Runs in nlpgo under its own type (ADR-281), so the engine step reports nothing for it. */
-export const LANGUAGE_DETECTION_TYPE = "lingua/language_detection";
 export const EVALUATOR_STEP = "evaluator:move-to-engines";
 export const MONITOR_STEP = "monitor:move-to-queries";
+export const RETIRED_STEP = "monitor:move-retired-evaluators";
 export const OPERATOR = { id: "user_operator" };
 /** Its own Redis database keeps this worker's jobs from every other test process. */
 export const REDIS_DB_INDEX = "13";
@@ -65,6 +68,73 @@ export function enterpriseLicence(): string {
 }
 
 export type Application = LiveWorker["application"];
+
+/** An online language check as an earlier release stored it: this release refuses a new one. */
+export async function seedLanguageCheck({
+  application,
+  projectId,
+  name,
+  settings = {},
+  parameters = {},
+}: {
+  application: Application;
+  projectId: string;
+  name: string;
+  settings?: Record<string, unknown>;
+  parameters?: Record<string, string>;
+}): Promise<{ evaluatorId: string; monitorId: string }> {
+  const evaluators = application.service(EvaluatorApi);
+  const { id: evaluatorId } = await evaluators.createWithDefaults({
+    id: generate("evaluator").toString(),
+    projectId,
+    name,
+    type: "evaluator",
+    config: { evaluatorType: "langevals/exact_match", settings: {} },
+  });
+  await evaluators.update({
+    id: evaluatorId,
+    projectId,
+    data: { config: { evaluatorType: LANGUAGE_DETECTION, settings } },
+  });
+  const { id: monitorId } = await application.service(MonitorApi).create({
+    projectId,
+    name,
+    checkType: LANGUAGE_DETECTION,
+    preconditions: [],
+    parameters,
+    sample: 1,
+    executionMode: "ON_MESSAGE",
+    evaluatorId,
+    level: "trace",
+  });
+  return { evaluatorId, monitorId };
+}
+
+/** What a language check stores now: its monitor's type, its evaluator's type and its prompt. */
+export async function storedLanguageCheck({
+  application,
+  projectId,
+  check: { evaluatorId, monitorId },
+}: {
+  application: Application;
+  projectId: string;
+  check: { evaluatorId: string; monitorId: string };
+}) {
+  const [evaluator, monitors] = await Promise.all([
+    application.service(EvaluatorApi).getById({ id: evaluatorId, projectId }),
+    application.service(MonitorApi).list({ projectId }),
+  ]);
+  const config = evaluator.config as {
+    evaluatorType?: string;
+    settings?: { model?: string; prompt?: string };
+  };
+  return {
+    checkType: monitors.find(({ id }) => id === monitorId)?.checkType,
+    evaluatorType: config.evaluatorType,
+    model: config.settings?.model,
+    prompt: config.settings?.prompt,
+  };
+}
 
 /** One project holding one online evaluation per langevals type, plus the precondition shapes. */
 export async function seedPreviousRelease(application: Application) {
@@ -124,7 +194,22 @@ export async function seedPreviousRelease(application: Application) {
   await online({ checkType: judge, level: "thread", threadIdleTimeout: 300 });
   await online({ checkType: judge, level: "thread" });
   await online({ checkType: judge, executionMode: "AS_GUARDRAIL" });
-  return { organizationId: organization.id, projectId: project.id, types };
+  const ids = { application, projectId: project.id };
+  const languageChecks = {
+    /** Its language in its own settings. */
+    Dutch: await seedLanguageCheck({
+      ...ids,
+      name: "Dutch replies",
+      settings: { check_for: "output_matches_language", expected_language: "NL" },
+    }),
+    /** Its language only on its online evaluation. */
+    French: await seedLanguageCheck({
+      ...ids,
+      name: "French replies",
+      parameters: { check_for: "output_matches_language", expected_language: "FR" },
+    }),
+  };
+  return { organizationId: organization.id, projectId: project.id, types, languageChecks };
 }
 
 /** One step's stored record for the organization, as Ops lists it. */

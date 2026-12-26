@@ -99,20 +99,31 @@ describe("given a stored judge that scores a question from 0 to 100", () => {
 });
 
 /** The traces' summaries, as the kept conditions read them. */
-function summariesOf(traces: Record<string, Record<string, unknown>>) {
+function summariesOf({
+  traces,
+  reads,
+}: {
+  traces: Record<string, Record<string, unknown>>;
+  /** Each trace whose summary was read. */
+  reads: string[];
+}) {
   return createApiFixture<TraceApi>({
-    findSummary: async ({ traceId }) =>
-      (traceId in traces
-        ? {
-            attributes: {},
-            models: [],
-            occurredAt: NOW,
-            totalDurationMs: 0,
-            containsErrorStatus: false,
-            computedInput: traces[traceId]?.input,
-            computedOutput: traces[traceId]?.output,
-          }
-        : null) as never,
+    findSummary: async ({ traceId }) => {
+      reads.push(traceId);
+      return (
+        traceId in traces
+          ? {
+              attributes: {},
+              models: [],
+              occurredAt: NOW,
+              totalDurationMs: 0,
+              containsErrorStatus: false,
+              computedInput: traces[traceId]?.input,
+              computedOutput: traces[traceId]?.output,
+            }
+          : null
+      ) as never;
+    },
   });
 }
 
@@ -173,6 +184,7 @@ function harness({
   const pages: LangWatchQLTextHydrationInput[] = [];
   const runs: DraftRun[] = [];
   const inputReads: Parameters<EvaluationExecutionService["readInputs"]>[0][] = [];
+  const summaryReads: string[] = [];
   const fileReads: Parameters<EvaluationExecutionService["readTraceMedia"]>[0][] = [];
   const analytics = createApiFixture<AnalyticsApi>({
     resolveRunCaller: async () => ({
@@ -269,7 +281,9 @@ function harness({
         return files[input.traceId] ?? {};
       },
     },
-    preconditions: EvaluationDraftPreconditionService.create({ traces: summariesOf(traces) }),
+    preconditions: EvaluationDraftPreconditionService.create({
+      traces: summariesOf({ traces, reads: summaryReads }),
+    }),
     costs: {
       recordEntry: async (entry) => {
         costs.push(entry);
@@ -290,6 +304,7 @@ function harness({
     runs,
     inputReads,
     fileReads,
+    summaryReads,
     costs,
     counted,
     described,
@@ -1670,7 +1685,7 @@ describe("given a draft that kept conditions from its earlier setup", () => {
 
   /** @scenario "Conditions no run can read list nothing, and no trace is read for them" */
   it("lists nothing for the condition no trace meets", async () => {
-    const { service, runs } = harness({ traces });
+    const { service, runs, summaryReads } = harness({ traces });
     const unmet: typeof preconditions = [
       { field: "traces.error", rule: "is", value: "query_only" },
     ];
@@ -1680,6 +1695,10 @@ describe("given a draft that kept conditions from its earlier setup", () => {
     const tested = await service.test({ input: inputOf({ preconditions: unmet }), by: USER });
     expect(tested.traces).toEqual([]);
     expect(runs).toEqual([]);
+    expect(summaryReads).toEqual([]);
+
+    await service.preview({ input: { ...previewOf(), preconditions }, by: USER });
+    expect(summaryReads).toEqual(["trace-a", "trace-b", "trace-c"]);
   });
 
   /** @scenario "A batch is tested without the kept conditions, as it runs" */

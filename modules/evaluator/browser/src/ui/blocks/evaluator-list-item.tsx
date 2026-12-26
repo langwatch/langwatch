@@ -2,10 +2,9 @@ import type { WireOf } from "@langwatch/api/web";
 import { Menu } from "@langwatch/design-system/menu";
 import { Box, chakra, HStack, IconButton, Text, VStack } from "@langwatch/design-system/primitives";
 import {
-  AVAILABLE_EVALUATORS,
+  findEvaluatorDefinitions,
   evaluatorDisplayName,
   type Evaluator,
-  type EvaluatorTypes,
 } from "@langwatch/evaluator-contract";
 import { CheckCircle, Code, Workflow } from "lucide-react";
 import type { MouseEvent } from "react";
@@ -23,7 +22,7 @@ export type EvaluatorListItemProps = {
 function getEvaluatorDisplayName(evaluatorType: string): string {
   if (!evaluatorType) return "";
 
-  const evaluatorDefinition = AVAILABLE_EVALUATORS[evaluatorType as EvaluatorTypes];
+  const [evaluatorDefinition] = findEvaluatorDefinitions(evaluatorType);
   if (!evaluatorDefinition) return evaluatorType;
 
   return evaluatorDisplayName(evaluatorDefinition.name);

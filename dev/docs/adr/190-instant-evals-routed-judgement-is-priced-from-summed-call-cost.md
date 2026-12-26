@@ -104,10 +104,10 @@
 
 19. **An LLM primary escalates on how sure it says it is (2026-12-25).** An entry may put a cheap LLM first and a stronger one behind a `threshold`. An LLM returns no distribution, so the same single call asks one more field after the reasoning and the answer: how likely that answer is right, from 0 to 100.
     - **Sureness** is `clamp((p - 50) / 50, 0, 1)` for every question kind. A missing, out of range or unreadable number is 0, so the question escalates; the answer itself is never dropped.
-    - **Asked only where it is compared:** the first send of an entry with an `escalateTo` and a `threshold`, its fallbacks included. An LLM that answers alone, as the escalation or behind a gate keeps its prompt, tokens and answers. A guardrail is asked wherever the direct check is (decision 18).
+    - **Asked only where it is compared:** the first send of an entry with an `escalateTo` and a `threshold`, its fallbacks included, but not a fallback that is the `escalateTo` itself, whose answer is final. An LLM that answers alone, as the escalation or behind a gate keeps its prompt, tokens and answers. A guardrail is asked wherever the direct check is (decision 18).
     - **Never shown.** It is the model's own claim, not a calibrated probability. Verdicts keep a probability of one or zero, a score or a label.
-    - **Scenario judging** asks one number per criterion key in the shared verdict call. A verdict tool that does not list its criteria is sent as it came, so its criteria escalate.
-    - **A model is not asked again what it answered.** A fallback that stood in for the primary and is also the escalation keeps its answer. When it is a fallback of the escalation, it is left out there.
+    - **Scenario judging** asks one number per criterion key in the shared verdict call. A verdict tool that does not list its criteria is sent as it came, so its criteria escalate. So is one with a `probability` field of its own, which is not read as the number asked. A criterion that needs no number reads the call that already asked for it.
+    - **A model is not asked again what it answered.** A fallback that stood in for the primary and is also the escalation keeps its answer. When it is a fallback of the escalation, it is left out there for the questions it answered.
     - **Pairs stay for decision models.** A model's own claim and a decision model's probability are not one scale, so a pair could not compare them.
     - The field name and every word about it are in `INSTANT_EVAL_LLM_SURENESS`. A threshold belongs to that wording and that model: change either and measure the threshold again.
 

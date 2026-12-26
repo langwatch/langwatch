@@ -29,12 +29,15 @@ import {
   EVALUATOR_STEP,
   MONITOR_STEP,
   REDIS_DB_INDEX,
-  LANGUAGE_DETECTION_TYPE,
   PII_TYPE,
+  RETIRED_STEP,
   LICENCE_ANSWER_KEPT_MS,
   LICENCE_KEYS,
   enterpriseLicence,
+  runStep,
+  seedLanguageCheck,
   seedPreviousRelease,
+  storedLanguageCheck,
   tenantRecord,
   runBothSteps,
   ledgerStatuses,
@@ -82,21 +85,19 @@ describe.skipIf(!liveStoresConfigured)(
         expect(first.status).toBe("migrated");
         expect(first.record.heldReason).toBeUndefined();
         expect(first.report.held).toEqual([]);
-        expect(first.report.items).toHaveLength(seeded.types.length + 4);
-        expect(new Set(first.report.items.map((item) => item.checkTypeBefore))).toEqual(
-          new Set(seeded.types),
-        );
+        const checks = Object.values(seeded.languageChecks).map(({ monitorId }) => monitorId);
+        expect(first.report.items).toHaveLength(seeded.types.length + 4 + checks.length);
+        const others = first.report.items.filter(({ monitorId }) => !checks.includes(monitorId));
+        expect(new Set(others.map((item) => item.checkTypeBefore))).toEqual(new Set(seeded.types));
         const engineLeftReasons: readonly string[] = EVALUATOR_ENGINE_MOVE_LEFT_REASONS;
         const queryLeftReasons: readonly string[] = MONITOR_QUERY_MOVE_LEFT_REASONS;
         const unexplained = first.report.items.filter((item) => {
           const engine = item.engine;
           const engineExplained =
-            item.checkTypeBefore === LANGUAGE_DETECTION_TYPE
-              ? engine === null
-              : engine !== null &&
-                (engine.outcome === "left"
-                  ? engineLeftReasons.includes(engine.reason ?? "")
-                  : Boolean(engine.after?.engineKind));
+            engine !== null &&
+            (engine.outcome === "left"
+              ? engineLeftReasons.includes(engine.reason ?? "")
+              : Boolean(engine.after?.engineKind));
           const queryExplained =
             item.query.outcome === "left"
               ? queryLeftReasons.includes(item.query.reason ?? "")
@@ -104,14 +105,7 @@ describe.skipIf(!liveStoresConfigured)(
           return !engineExplained || !queryExplained || !item.enabled;
         });
         expect(unexplained.map((item) => item.checkTypeBefore)).toEqual([]);
-        expect(
-          first.report.items.filter((item) => item.checkTypeBefore === LANGUAGE_DETECTION_TYPE),
-        ).toMatchObject([
-          { checkTypeAfter: LANGUAGE_DETECTION_TYPE, enabled: true, query: { outcome: "mapped" } },
-        ]);
-        const judges = first.report.items.filter(
-          (item) => item.checkTypeBefore === "langevals/llm_boolean",
-        );
+        const judges = others.filter((item) => item.checkTypeBefore === "langevals/llm_boolean");
         expect(
           judges.filter((item) => item.query.outcome === "left").map((item) => item.query.reason),
         ).toEqual(expect.arrayContaining(["conversation_idle_timeout_missing", "not_online"]));
@@ -120,6 +114,36 @@ describe.skipIf(!liveStoresConfigured)(
           judges.filter((item) => item.query.statement === MONITOR_MOVED_CONVERSATION_QUERY),
         ).toHaveLength(1);
       });
+
+      /** @scenario "Every langevals online evaluation is moved or left with a reason on upgrade" */
+      it.each(["Dutch", "French"] as const)(
+        "makes the %s language check a question that names it",
+        async (language) => {
+          const application = worker?.application;
+          if (!application) throw new Error("the worker did not boot");
+          const { projectId } = seeded;
+          const check = seeded.languageChecks[language];
+
+          expect(
+            first.report.items.find(({ monitorId }) => monitorId === check.monitorId),
+          ).toMatchObject({
+            checkTypeAfter: "langevals/llm_boolean",
+            enabled: true,
+            // The evaluator step, or the worker's own pass, may have moved it before this one.
+            engine: {
+              outcome: expect.stringMatching(/^(moved|already_moved)$/),
+              after: { engineKind: "decision" },
+            },
+            query: { outcome: "mapped" },
+          });
+          expect(await storedLanguageCheck({ application, projectId, check })).toEqual({
+            checkType: "langevals/llm_boolean",
+            evaluatorType: "langevals/llm_boolean",
+            model: expect.any(String),
+            prompt: expect.stringContaining(`The right language is ${language}.`),
+          });
+        },
+      );
 
       /** @scenario "A second pass of both online evaluation move steps changes nothing" */
       it("changes nothing on a second pass", async () => {
@@ -150,6 +174,36 @@ describe.skipIf(!liveStoresConfigured)(
           );
         expect(versionsAfter(recomputed)).toEqual(versionsAfter(first.report));
       });
+    });
+
+    describe("when a language check is still unmoved after both steps finished", () => {
+      /** @scenario "Language checks move in an organization that finished both steps before" */
+      it("is moved, with its language, by the step for retired evaluators", async () => {
+        const application = worker?.application;
+        if (!application) throw new Error("the worker did not boot");
+        const { organizationId, projectId } = seeded;
+        const parameters = { check_for: "output_matches_language", expected_language: "FR" };
+        const check = await seedLanguageCheck({
+          application,
+          projectId,
+          name: "Left by the earlier release",
+          parameters,
+        });
+
+        await runStep({
+          ops: application.service(OpsApi),
+          organizationId,
+          step: RETIRED_STEP,
+        });
+
+        expect(await storedLanguageCheck({ application, projectId, check })).toMatchObject({
+          checkType: "langevals/llm_boolean",
+          evaluatorType: "langevals/llm_boolean",
+          prompt: expect.stringContaining("The right language is French."),
+        });
+        const record = await tenantRecord({ application, step: RETIRED_STEP, organizationId });
+        expect(record.heldReason ?? null).toBeNull();
+      }, 240_000);
     });
 
     describe("when the only evaluations left wait on the install", () => {

@@ -24185,14 +24185,6 @@ openapi: post /langevals/exact_match/evaluate
 
 ---
 
-# FILE: ./api-reference/evaluators/lingua-language-detection.mdx
-
----
-openapi: post /lingua/language_detection/evaluate
----
-
----
-
 # FILE: ./api-reference/evaluators/llm-answer-match.mdx
 
 ---
@@ -24310,12 +24302,11 @@ For measuring the quality of your RAG, check for hallucinations with faithfulnes
 
 ## Quality Aspects
 
-For when you want to check the language, structure, style and other general quality metrics
+For when you want to check the format, sentiment, style and other general quality metrics
 
 | Evaluator                                                                  | Description                                                                                                                                          |
 | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Valid Format Evaluator](/api-reference/evaluators/valid-format-evaluator) | Checks that the output is valid JSON, Markdown, Python, SQL or another format you pick. Works as a guardrail.                                        |
-| [Language Detection](/api-reference/evaluators/lingua-language-detection)  | Detects the language of the input and the output, and passes when they match or when the output is in the language you expect. Works as a guardrail. |
 | Sentiment Evaluator                                                        | Scores the sentiment of the text from -1.0 (very negative) to 1.0 (very positive), with a matching label.                                            |
 | [Query Resolution](/api-reference/evaluators/query-resolution)             | Checks with an LLM that every question the user asked in the conversation was answered.                                                              |
 | [Summarization Score](/api-reference/evaluators/summarization-score)       | Measures how well the summary in the output captures the important information from the retrieved contexts.                                          |
@@ -38963,20 +38954,24 @@ The evaluators are grouped in the same five categories the platform shows:
 | **Expected Answer** | `langevals/exact_match`, `langevals/llm_answer_match`, `ragas/factual_correctness` | Compare the output with a known answer |
 | **LLM as Judge** | `langevals/llm_boolean`, `langevals/llm_score`, `langevals/llm_category` | Apply your own criteria with a model |
 | **RAG Quality** | `ragas/faithfulness`, `ragas/response_context_precision` | Evaluate retrieval-augmented generation |
-| **Quality Aspects** | `langevals/valid_format`, `lingua/language_detection`, `langevals/sentiment` | Check format, language and tone |
+| **Quality Aspects** | `langevals/valid_format`, `langevals/sentiment` | Check format and tone |
 | **Safety** | `presidio/pii_detection`, `langwatch/api_keys_and_secrets_detection`, `azure/jailbreak` | Detect PII, leaked credentials, jailbreaks, harmful content |
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
-### Language Detection
+### Checking the language of a reply
 
-`lingua/language_detection` checks that the output is in the same language as the input, or in a language you name. It calls no model provider and has no cost.
+Create an evaluator from the **Replies in the right language** template. It is a yes or no question on a [decision model](/features/instant-evals/overview) with a prompt you can read and edit. When the person asks for another language, that language is the right one.
 
-- **Short texts:** a text shorter than `min_words` (7 by default) is skipped. The length is an estimate: the parts between spaces, or the size in bytes divided by 5, whichever is larger. Two long words, or a few words in Hindi, can count as 7.
-- **Unsure:** a text where no language passes `threshold` (0.25 by default) is skipped. A skipped guardrail returns `passed: true`.
-- **Long texts:** the NLP service reads only the first 100 KB of each text. When langevals runs the check instead, it reads the whole text and can give a different verdict.
-- **Close or mixed languages:** the two versions can also differ on a short text, for example Norwegian against Danish, or a sentence that mixes two languages.
-- **Self-hosted:** it runs in the NLP service, at `LANGWATCH_NLP_SERVICE`. langevals runs it only when that variable is not set, or when the NLP service is an older version without this evaluator. With `npx @langwatch/server`, langevals also needs `LANGWATCH_ENABLE_LINGUA=true`. If the variable is set and the service cannot be reached, the evaluation fails. Unset it to use langevals.
+`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. From then on the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
+
+- **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). Without one, [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install without one, the project's first own decision model, or LangWatch Instant when there is none. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
+- **Text sent:** the input and the output are sent to the model that answers. A check that reads only the output sends only the output.
+- **Expected language:** `expected_language` is named in the question. With `check_for` set to `output_matches_language` only the output is read, which needs an `expected_language`. Otherwise the input and the output both have to be in it.
+- **No expected language:** the output is compared with the language of the input, whatever `check_for` says. Without an input the result is `skipped`, and a guardrail call returns `passed: false`.
+- **Result:** `passed`, a `score` of 1 or 0, the answer in `label` (`true` means the wrong language), and the judge and model that ran in `details`.
+- **Cost:** what [one question](/features/instant-evals/limits-and-cost) costs on the model that answers.
+- **Settings with no effect:** `min_words` and `threshold` are accepted and have no effect.
 
 ### PII Detection
 
@@ -39776,12 +39771,11 @@ For measuring the quality of your RAG, check for hallucinations with faithfulnes
 
 ## Quality Aspects
 
-For when you want to check the language, structure, style and other general quality metrics
+For when you want to check the format, sentiment, style and other general quality metrics
 
 | Evaluator                                                                  | Description                                                                                                                                          |
 | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Valid Format Evaluator](/api-reference/evaluators/valid-format-evaluator) | Checks that the output is valid JSON, Markdown, Python, SQL or another format you pick. Works as a guardrail.                                        |
-| [Language Detection](/api-reference/evaluators/lingua-language-detection)  | Detects the language of the input and the output, and passes when they match or when the output is in the language you expect. Works as a guardrail. |
 | Sentiment Evaluator                                                        | Scores the sentiment of the text from -1.0 (very negative) to 1.0 (very positive), with a matching label.                                            |
 | [Query Resolution](/api-reference/evaluators/query-resolution)             | Checks with an LLM that every question the user asked in the conversation was answered.                                                              |
 | [Summarization Score](/api-reference/evaluators/summarization-score)       | Measures how well the summary in the output captures the important information from the retrieved contexts.                                          |
@@ -39987,7 +39981,7 @@ LangWatch provides a library of ready-to-use evaluators:
 | **Expected Answer** | Exact Match, LLM Answer Match, LLM Factual Match, BLEU, ROUGE | Compare the output with a known answer |
 | **LLM as Judge** | LLM-as-a-Judge Boolean, Score and Category, Rubrics Based Scoring | Apply your own criteria with a model |
 | **RAG Quality** | Ragas Faithfulness, Ragas Response Relevancy, Context F1 | Evaluate retrieval-augmented generation |
-| **Quality Aspects** | Valid Format, Language Detection, Sentiment, Query Resolution, SQL Query Equivalence | Check format, language and tone |
+| **Quality Aspects** | Valid Format, Sentiment, Query Resolution, SQL Query Equivalence | Check format and tone |
 | **Safety** | PII Detection, Jailbreak Detection, Moderation, Off Topic, Competitor Blocklist | Detect harmful or unwanted content |
 
 [Browse all evaluators →](/evaluations/evaluators/list)
@@ -88819,7 +88813,7 @@ The subchart auto-tunes internal memory limits based on this value.
 ### Evaluations service OOM kills
 
 The evaluations service runs a pool of workers, and each worker that serves a
-local-model evaluator (PII detection, language detection) loads its own copy of
+local-model evaluator (PII detection) loads its own copy of
 that model, around 2.1Gi per worker. Its memory is therefore set by how many
 workers it runs, and the chart sizes the pool from `langevals.resources`: ask
 for less CPU and you get a smaller pool and a smaller footprint.

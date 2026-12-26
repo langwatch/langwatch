@@ -119,6 +119,8 @@ export class ModelProviderStructuredGenerationService {
       prompt: input.prompt,
       maxRetries: input.maxRetries,
       abortSignal,
+      experimental_repairText: ({ text }) =>
+        Promise.resolve(JSON.stringify(jsonInText(text)) ?? null),
     });
 
     return input.schema.parse(result.object);

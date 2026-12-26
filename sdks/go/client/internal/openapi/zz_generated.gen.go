@@ -30031,6 +30031,7 @@ func (e PostApiMonitorsEstimate200JSONResponseBody0PricingBasis) Valid() bool {
 const (
 	HostedOff        PostApiMonitorsEstimate200JSONResponseBody0PricingDetail = "hosted_off"
 	OwnModel         PostApiMonitorsEstimate200JSONResponseBody0PricingDetail = "own_model"
+	OwnUnavailable   PostApiMonitorsEstimate200JSONResponseBody0PricingDetail = "own_unavailable"
 	RoutedJudgePrice PostApiMonitorsEstimate200JSONResponseBody0PricingDetail = "routed_judge_price"
 )
 
@@ -30040,6 +30041,8 @@ func (e PostApiMonitorsEstimate200JSONResponseBody0PricingDetail) Valid() bool {
 	case HostedOff:
 		return true
 	case OwnModel:
+		return true
+	case OwnUnavailable:
 		return true
 	case RoutedJudgePrice:
 		return true
@@ -62284,7 +62287,9 @@ type GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 struct {
 	Id           string                                                         `json:"id"`
 	Instructions string                                                         `json:"instructions"`
 	Kind         GetApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -62390,7 +62395,9 @@ type PostApiEvaluatorsJSONBodyDecisionAsksQuestions1 struct {
 	Id           string                                              `json:"id"`
 	Instructions string                                              `json:"instructions"`
 	Kind         PostApiEvaluatorsJSONBodyDecisionAsksQuestions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -62462,7 +62469,9 @@ type PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1 struct {
 	Id           string                                                          `json:"id"`
 	Instructions string                                                          `json:"instructions"`
 	Kind         PostApiEvaluators200JSONResponseBodyDecisionAsks0Questions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -62661,7 +62670,9 @@ type GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1 struct
 	Id           string                                                                   `json:"id"`
 	Instructions string                                                                   `json:"instructions"`
 	Kind         GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -62765,7 +62776,9 @@ type PutApiEvaluatorsByIdJSONBodyDecisionAsks0Questions1 struct {
 	Id           string                                                  `json:"id"`
 	Instructions string                                                  `json:"instructions"`
 	Kind         PutApiEvaluatorsByIdJSONBodyDecisionAsks0Questions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -62847,7 +62860,9 @@ type PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1 struct {
 	Id           string                                                             `json:"id"`
 	Instructions string                                                             `json:"instructions"`
 	Kind         PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -66708,7 +66723,9 @@ type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1 st
 	Id           *string                                                                      `json:"id,omitempty"`
 	Instructions string                                                                       `json:"instructions"`
 	Kind         GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineExtraQuestions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -66930,7 +66947,9 @@ type PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1 struct {
 	Id           *string                                                  `json:"id,omitempty"`
 	Instructions string                                                   `json:"instructions"`
 	Kind         PostApiMonitorsEstimateJSONBodyEngineExtraQuestions1Kind `json:"kind"`
-	Range        struct {
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
 		Max int `json:"max"`
 		Min int `json:"min"`
 	} `json:"range"`
@@ -66987,7 +67006,7 @@ type PostApiMonitorsEstimate200JSONResponseBody0 struct {
 	Pricing     struct {
 		Basis PostApiMonitorsEstimate200JSONResponseBody0PricingBasis `json:"basis"`
 
-		// Detail What the basis leaves out. routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because the organization's own Decision model is billed by its provider. hosted_off: unpriced because LangWatch's hosted models are off for the organization, so a run is skipped.
+		// Detail What the basis leaves out. routed_judge_price: a decision_rate that is the expected charge of a routed call. own_model: unpriced because the organization's own Decision model is billed by its provider. own_unavailable: unpriced because that model can't run, its provider being off, missing or without a key. hosted_off: unpriced because LangWatch's hosted models are off for the organization, so a run is skipped.
 		Detail        *PostApiMonitorsEstimate200JSONResponseBody0PricingDetail    `json:"detail,omitempty"`
 		SizedFrom     *PostApiMonitorsEstimate200JSONResponseBody0PricingSizedFrom `json:"sizedFrom"`
 		TokensPerCall *int                                                         `json:"tokensPerCall"`

@@ -277,6 +277,8 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
     /** @scenario "A large insert of the copy takes a small part of the server's memory" */
     it("copies every row with 384 MiB of memory for each statement", async () => {
       const id = "toString(number)";
+      // Merges of these rows would take memory of their own beside the copy.
+      await source.command({ query: "SYSTEM STOP MERGES event_log" });
       await source.command({
         query:
           "INSERT INTO event_log (TenantId, AggregateType, AggregateId, EventId, EventType, IdempotencyKey, EventPayload, EventOccurredAt, EventTimestamp) " +
@@ -287,7 +289,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
           max_threads: 1,
           max_block_size: "500",
           min_insert_block_size_rows: "0",
-          min_insert_block_size_bytes: String(16 * 1024 * 1024),
+          min_insert_block_size_bytes: String(4 * 1024 * 1024),
         },
       });
       const limited = createClient({
@@ -300,13 +302,19 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
         },
       });
 
+      // A server counts what its allocator still keeps of earlier statements as used.
+      await source.command({ query: "SYSTEM JEMALLOC PURGE" });
+
       const report = await pushWith({ from: limited, into: limited, replaceExisting: true })
         .copy()
-        .finally(() => limited.close());
-      // The copies of the next tests need not carry these rows as well.
-      for (const client of [source, target]) {
-        await client.command({ query: "TRUNCATE TABLE event_log SYNC" });
-      }
+        .finally(async () => {
+          await limited.close();
+          // The copies of the next tests need not carry these rows as well.
+          for (const client of [source, target]) {
+            await client.command({ query: "TRUNCATE TABLE event_log SYNC" });
+          }
+          await source.command({ query: "SYSTEM START MERGES event_log" });
+        });
 
       expect(verdictFor({ report, table: "event_log" })).toBe("match");
     });

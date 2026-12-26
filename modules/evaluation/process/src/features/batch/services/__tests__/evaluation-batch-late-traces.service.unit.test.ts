@@ -773,10 +773,13 @@ describe("a batch evaluation's late traces", () => {
     let isRefused: boolean;
     /** Whether the due window's own trace uses up the project's query limit. */
     let limitEndsWithWindow: boolean;
+    /** Whether the project's query limit has room again after a wait. */
+    let limitLiftsOnWait: boolean;
+    let waits: number;
     /** The retry day each trace of the run was sent with. */
     let runRetryDays: Record<string, string | undefined>;
 
-    async function runNext({ topics = false } = {}) {
+    async function runNext({ topics = false, cron = "0 0 * * *", nowMs = NOW } = {}) {
       const dispatched: string[] = [];
       const monitor = buildMonitor({
         id: MONITOR,
@@ -794,7 +797,7 @@ describe("a batch evaluation's late traces", () => {
           dependsOn: [],
           variables: [{ name: "question", appFunction: null, text: "ComputedInput", source: null }],
         },
-        schedule: { cron: "0 0 * * *", timezone: "UTC" },
+        schedule: { cron, timezone: "UTC" },
         ...(topics ? { checkType: "langwatch/topic_clustering", evaluator: null } : {}),
       });
       await EvaluationBatchRunService.create({
@@ -836,8 +839,11 @@ describe("a batch evaluation's late traces", () => {
           runRetryDays[traceId] = retry?.retryDay;
           isRefused ||= limitEndsWithWindow && traceId === "trace-on-time";
         },
-        now: () => NOW,
-        wait: async () => undefined,
+        now: () => nowMs,
+        wait: async () => {
+          waits++;
+          isRefused &&= !limitLiftsOnWait;
+        },
       }).runMonitor({ projectId: PROJECT, monitorId: MONITOR });
       return dispatched;
     }
@@ -854,6 +860,8 @@ describe("a batch evaluation's late traces", () => {
     beforeEach(() => {
       isRefused = false;
       limitEndsWithWindow = false;
+      limitLiftsOnWait = false;
+      waits = 0;
       runRetryDays = {};
     });
 
@@ -879,6 +887,29 @@ describe("a batch evaluation's late traces", () => {
         periodEndMs: WINDOW_END + DAY_MS,
         status: "judged",
       });
+    });
+
+    /** @scenario "The read of refused late traces waits for the query limit" */
+    it("sends the refused traces once the query limit has room again", async () => {
+      await recordRefused();
+      limitEndsWithWindow = true;
+      limitLiftsOnWait = true;
+
+      expect(await runNext()).toEqual(["trace-late", "trace-on-time", "trace-refused"]);
+      expect(waits).toBe(1);
+    });
+
+    /** @scenario "Refused late traces are sent in the last run of the day" */
+    it("keeps the refused traces for the day's last window on an hourly schedule", async () => {
+      await recordRefused();
+      const cron = "0 * * * *";
+      const lastSlot = WINDOW_END + DAY_MS + 23 * 60 * 60 * 1000;
+
+      const before = await runNext({ cron, nowMs: lastSlot - 1 });
+      expect(before).toContain("trace-on-time");
+      expect(before).not.toContain("trace-refused");
+
+      expect((await runNext({ cron, nowMs: lastSlot })).at(-1)).toBe("trace-refused");
     });
 
     /** @scenario "New late traces are judged when the refused ones cannot be looked up" */

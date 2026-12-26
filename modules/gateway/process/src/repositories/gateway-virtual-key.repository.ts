@@ -84,6 +84,8 @@ export type CreateGatewayVirtualKeyInput = {
 export type UpdateGatewayVirtualKeyInput = {
   id: string;
   organizationId: string;
+  /** Undefined writes over whatever the row holds; a revision writes only over that one. */
+  seenRevision?: string | undefined;
   name: string;
   description: string | null;
   config: unknown;
@@ -193,7 +195,10 @@ export abstract class GatewayVirtualKeyRepository {
     id: string;
     organizationId: string;
   }): Promise<VirtualKeyProviderCredentialKeys | null>;
-  /** Applies an edit and bumps the revision the gateway long-polls on. */
+  /**
+   * Applies an edit and bumps the revision the gateway long-polls on.
+   * @throws VirtualKeyChangedError when the row is no longer at `seenRevision`.
+   */
   abstract update(
     input: UpdateGatewayVirtualKeyInput,
     transaction?: GatewayPersistenceTransaction,
