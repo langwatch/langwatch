@@ -3,6 +3,8 @@
  * with the prompt in its settings where a person can read and edit it.
  * @see modules/evaluator/specs/ragas-judges.feature
  */
+import { z } from "zod";
+
 import type { EvaluatorJudgeEngine } from "./evaluator-engine.ts";
 import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
 import {
@@ -71,7 +73,9 @@ export type RagasJudge = Readonly<{
 
 type RagasSettings = Readonly<Record<string, unknown>>;
 
-const RUBRIC_DEFAULTS = AVAILABLE_EVALUATORS[RAGAS_RUBRICS_BASED_SCORING].settings;
+const RUBRIC_SETTINGS = AVAILABLE_EVALUATORS[RAGAS_RUBRICS_BASED_SCORING]?.settings;
+const DEFAULT_RUBRICS = RUBRIC_SETTINGS?.rubrics?.default;
+const DEFAULT_MAX_TOKENS = z.number().parse(RUBRIC_SETTINGS?.max_tokens?.default);
 
 function rubricDescriptionsOf(rubrics: unknown): string[] {
   if (!Array.isArray(rubrics)) return [];
@@ -85,7 +89,7 @@ function rubricDescriptionsOf(rubrics: unknown): string[] {
 function keptSettingsOf({ model, max_tokens: maxTokens }: RagasSettings) {
   return {
     ...(typeof model === "string" && model ? { model } : {}),
-    max_tokens: typeof maxTokens === "number" ? maxTokens : RUBRIC_DEFAULTS.max_tokens.default,
+    max_tokens: typeof maxTokens === "number" ? maxTokens : DEFAULT_MAX_TOKENS,
     over_max_tokens: "skip" as const,
     named_fields_only: true as const,
   };
@@ -117,8 +121,7 @@ function rubricJudgeOf({
   readsExpectedOutput: boolean;
 }): RagasJudge {
   const saved = rubricDescriptionsOf(settings.rubrics);
-  const descriptions =
-    saved.length > 0 ? saved : rubricDescriptionsOf(RUBRIC_DEFAULTS.rubrics.default);
+  const descriptions = saved.length > 0 ? saved : rubricDescriptionsOf(DEFAULT_RUBRICS);
   return {
     evaluatorType: "langevals/llm_score",
     engine: { kind: "llm_judge", resultType: "score" },

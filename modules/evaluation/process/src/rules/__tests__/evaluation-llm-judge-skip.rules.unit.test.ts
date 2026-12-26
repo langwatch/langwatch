@@ -23,10 +23,9 @@ function requestOf({
 function askedTextOf(request: ReturnType<typeof requestOf>): string {
   if (request.kind !== "ask") throw new Error(`expected a call, got a skip: ${request.details}`);
   return request.messages
-    .flatMap(({ content }) => (typeof content === "string" ? [content] : content))
-    .map((part) => {
-      if (typeof part === "string") return part;
-      return part.type === "text" ? part.text : "";
+    .map(({ content }) => {
+      if (typeof content === "string") return content;
+      return content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
     })
     .join("\n");
 }

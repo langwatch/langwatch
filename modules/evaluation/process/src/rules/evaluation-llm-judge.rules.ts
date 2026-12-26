@@ -694,8 +694,33 @@ function requestSchemaOf({
 }
 
 /** What the call may hold: a judge that skips long content sends all of the rest, uncut. */
-function budgetSettingOf({ maxTokens, skipOverMaxTokens }: LlmJudgeSettings): number | undefined {
-  return skipOverMaxTokens ? (maxTokens ?? 0) + LLM_JUDGE_DEFAULT_MAX_TOKENS : maxTokens;
+function requestBudgetOf({
+  settings: { maxTokens, skipOverMaxTokens, model },
+  mediaTokens,
+}: {
+  settings: LlmJudgeSettings;
+  mediaTokens: number | undefined;
+}): number {
+  return llmJudgeTokenBudgetOf({
+    maxTokens: skipOverMaxTokens ? (maxTokens ?? 0) + LLM_JUDGE_DEFAULT_MAX_TOKENS : maxTokens,
+    model,
+    mediaTokens,
+  });
+}
+
+/** The system turn before the content fills it. */
+function unfilledSystemOf({
+  resultType,
+  settings,
+  instructions,
+}: {
+  resultType: EvaluatorJudgeResultType;
+  settings: LlmJudgeSettings;
+  instructions: string;
+}): string {
+  return settings.messages
+    ? messagesSystemOf({ resultType, settings })
+    : systemOf({ resultType, settings, instructions });
 }
 
 /**
@@ -729,14 +754,8 @@ export function llmJudgeRequestOf({
   const data = llmJudgeSentDataOf({ settings, prompt: template, data: given });
   const refused = llmJudgeSettingsSkipOf({ settings, prompt: template, data });
   if (refused.kind === "skip") return refused;
-  const system = settings.messages
-    ? messagesSystemOf({ resultType, settings })
-    : systemOf({ resultType, settings, instructions });
-  const budget = llmJudgeTokenBudgetOf({
-    maxTokens: budgetSettingOf(settings),
-    model: settings.model,
-    mediaTokens: media?.tokens,
-  });
+  const system = unfilledSystemOf({ resultType, settings, instructions });
+  const budget = requestBudgetOf({ settings, mediaTokens: media?.tokens });
   const stableSections = stableOf({ data, stableVariables });
   const sectionNames = new Set(stableSections.map(({ name }) => name));
   const traceContent = contentOf(

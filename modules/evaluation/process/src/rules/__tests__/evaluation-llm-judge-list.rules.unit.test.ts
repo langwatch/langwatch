@@ -131,8 +131,8 @@ describe("the request of a list judge", () => {
     });
     if (request.kind !== "ask") throw new Error(request.details);
 
-    expect(request.schema.safeParse(answer).success).toBe(true);
-    expect(request.schema.safeParse({ reasoning: "", score: 1 }).success).toBe(false);
+    expect(request.schema.validate(answer)).toBe(true);
+    expect(request.schema.validate({ reasoning: "", score: 1 })).toBe(false);
   });
 
   /** @scenario Contexts that do not fit are not scored by rank */
