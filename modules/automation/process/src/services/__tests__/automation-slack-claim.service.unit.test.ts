@@ -1,9 +1,15 @@
 /** Spec: modules/automation/specs/trigger-query-microbatch.feature */
 import type { Trigger } from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { triggerRow } from "../../transport/__tests__/automation-rest-redaction.fixture.ts";
 import { AutomationSlackClaimService } from "../automation-slack-claim.service.ts";
+
+/** The Slack connection a row names. */
+function connectionOf(row: { actionParams: unknown }): string {
+  return z.object({ slackIntegrationId: z.string() }).parse(row.actionParams).slackIntegrationId;
+}
 
 /** The claims of a Slack automation whose stored row is `stored.row`. */
 function claimRig() {
@@ -15,18 +21,19 @@ function claimRig() {
   });
   const stored: { row: Trigger; isReadable: boolean } = { row: before, isReadable: true };
   const claim = { isHeld: true };
-  const held = new Set([JSON.stringify(before.actionParams)]);
+  const held = new Set([connectionOf(before)]);
   const released: string[] = [];
   /** What another writer does right after the row is read. */
   const meanwhile: { act: () => void } = { act: () => undefined };
   const claims = AutomationSlackClaimService.create({
     slackConnections: {
       updateConnectionClaim: async ({ before: from, after }) => {
-        if (from?.active) {
-          held.delete(JSON.stringify(from.actionParams));
-          released.push(JSON.stringify(from.actionParams));
+        const kept = after?.active ? [connectionOf(after)] : [];
+        if (from?.active && !kept.includes(connectionOf(from))) {
+          held.delete(connectionOf(from));
+          released.push(connectionOf(from));
         }
-        if (after?.active) held.add(JSON.stringify(after.actionParams));
+        for (const connection of kept) held.add(connection);
         claim.isHeld = after?.active ?? false;
       },
     },
@@ -72,7 +79,7 @@ describe("AutomationSlackClaimService.releasingFirst", () => {
   ])("releases the connection it moved to just before it is %s", async (_what, change) => {
     const { before, stored, held, claims } = claimRig();
     const moved = { ...before, actionParams: { slackIntegrationId: "slack-2" } };
-    held.add(JSON.stringify(moved.actionParams));
+    held.add("slack-2");
 
     await claims.releasingFirst({
       before,
@@ -86,14 +93,16 @@ describe("AutomationSlackClaimService.releasingFirst", () => {
     expect([...held]).toEqual([]);
   });
 
-  /** @scenario "An automation switched on again while its old connection is released keeps its claim" */
-  it("releases nothing of a row switched on again after it was read", async () => {
-    const { before, stored, held, released, meanwhile, claims } = claimRig();
+  /** An automation on slack-1, moved to slack-2 and paused, then switched on as `again`. */
+  async function pausedWhileMovedThenOn(again: Record<string, string>) {
+    const rig = claimRig();
+    const { before, stored, held, meanwhile, claims } = rig;
     const moved = { ...before, actionParams: { slackIntegrationId: "slack-2" } };
-    const movedClaim = JSON.stringify(moved.actionParams);
+    const on = { ...before, actionParams: again };
+    held.add("slack-2");
     meanwhile.act = () => {
-      stored.row = moved;
-      held.add(movedClaim);
+      stored.row = on;
+      held.add(connectionOf(on));
     };
 
     await claims.releasingFirst({
@@ -104,9 +113,25 @@ describe("AutomationSlackClaimService.releasingFirst", () => {
         return stored.row;
       },
     });
+    return rig;
+  }
 
-    expect(released).not.toContain(movedClaim);
-    expect([...held]).toEqual([movedClaim]);
+  /** @scenario "An automation switched on again while its old connection is released keeps its claim" */
+  it.each([
+    ["as it was", { slackIntegrationId: "slack-2" }],
+    ["on another channel", { slackIntegrationId: "slack-2", slackChannelId: "C2" }],
+  ])("releases nothing of a row switched on again %s after it was read", async (_what, again) => {
+    const { held, released } = await pausedWhileMovedThenOn(again);
+
+    expect(released).not.toContain("slack-2");
+    expect([...held]).toEqual(["slack-2"]);
+  });
+
+  /** @scenario "An automation switched on with another connection releases the one it was paused on" */
+  it("releases the connection it was paused on when it is switched on with a third", async () => {
+    const { held } = await pausedWhileMovedThenOn({ slackIntegrationId: "slack-3" });
+
+    expect([...held]).toEqual(["slack-3"]);
   });
 
   it("keeps it released after a change that is written, when the row cannot be read", async () => {
