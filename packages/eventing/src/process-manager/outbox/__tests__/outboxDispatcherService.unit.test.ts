@@ -134,6 +134,34 @@ async function holdBesideRival({
   return { report: await run, takenAfterMs, lines };
 }
 
+/** Fails one attempt on the default backoff; answers the first probe offset that redelivers. */
+async function redeliveryDelay({
+  store,
+  random,
+  error,
+  probes,
+}: {
+  store: InMemoryProcessStore;
+  random: () => number;
+  error: Error;
+  probes: number[];
+}): Promise<number | undefined> {
+  const handler = vi.fn().mockRejectedValueOnce(error).mockResolvedValue(undefined);
+  const dispatcher = new OutboxDispatcherService({
+    store,
+    handlers: { "worker-dispatch": handler },
+    random,
+    // A frozen clock, so no real time passes between the lease and the failure.
+    clock: () => T0,
+  });
+  await dispatcher.runOnce({ now: T0 });
+  for (const offset of probes) {
+    await dispatcher.runOnce({ now: T0 + offset });
+    if (handler.mock.calls.length === 2) return offset;
+  }
+  return undefined;
+}
+
 describe("OutboxDispatcherService", () => {
   let store: InMemoryProcessStore;
   let service: ProcessManagerService<PilotState>;
@@ -324,6 +352,72 @@ describe("OutboxDispatcherService", () => {
         expect(handler).toHaveBeenCalledTimes(1);
 
         await dispatcher.runOnce({ now: T0 + 90_001 });
+        expect(handler).toHaveBeenCalledTimes(2);
+      });
+
+      /** @scenario "Retries are spread out" */
+      it.each([
+        { draw: 0, delayMs: 1_000 },
+        { draw: 0.5, delayMs: 1_125 },
+        { draw: 0.9999, delayMs: 1_249 },
+      ])(
+        "stretches the default backoff by 1x to 1.25x, never shorter (draw $draw)",
+        async ({ draw, delayMs }) => {
+          const delay = await redeliveryDelay({
+            store,
+            random: () => draw,
+            error: new Error("worker unavailable"),
+            probes: [999, delayMs - 1, delayMs],
+          });
+          expect(delay).toBe(delayMs);
+        },
+      );
+
+      /** @scenario "Retries are spread out" */
+      it("stretches a provider Retry-After by the same factor, never below it", async () => {
+        const delay = await redeliveryDelay({
+          store,
+          random: () => 0.5,
+          error: Object.assign(new Error("slow down"), { retryAfterMs: 7_000 }),
+          probes: [6_999, 7_874, 7_875],
+        });
+        expect(delay).toBe(7_875);
+      });
+
+      it("waits the longer of a rate limit's Retry-After and its capacity wait, and keeps the attempt", async () => {
+        const delay = await redeliveryDelay({
+          store,
+          random: () => 0,
+          error: Object.assign(new Error("HTTP 429"), {
+            retryable: true,
+            rateLimited: true,
+            retryAfterMs: 90_000,
+          }),
+          probes: [89_999, 90_000],
+        });
+        expect(delay).toBe(90_000);
+      });
+
+      /** @scenario "Retries are spread out" */
+      it("counts a Retry-After from when the handler failed, not from the drain", async () => {
+        let elapsed = 0;
+        const handler = vi
+          .fn()
+          .mockImplementationOnce(async () => {
+            elapsed += 4_000;
+            throw Object.assign(new Error("slow down"), { retryAfterMs: 7_000 });
+          })
+          .mockResolvedValue(undefined);
+        const dispatcher = new OutboxDispatcherService({
+          store,
+          handlers: { "worker-dispatch": handler },
+          random: () => 0,
+          clock: () => elapsed,
+        });
+        await dispatcher.runOnce({ now: T0 });
+        await dispatcher.runOnce({ now: T0 + 10_999 });
+        expect(handler).toHaveBeenCalledTimes(1);
+        await dispatcher.runOnce({ now: T0 + 11_000 });
         expect(handler).toHaveBeenCalledTimes(2);
       });
     });

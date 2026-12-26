@@ -38,7 +38,7 @@ export class SlackWebApiTransportChannel implements SlackApiTransport {
     body: string;
     contextLabel: string;
     maxResponseBytes?: number;
-  }): Promise<{ status: number; body: string }> {
+  }): Promise<{ status: number; body: string; retryAfter: string | null }> {
     let response: Response;
     try {
       response = await this.fetchImpl(this.addressed(input.url), {
@@ -67,6 +67,7 @@ export class SlackWebApiTransportChannel implements SlackApiTransport {
     return {
       status: response.status,
       body: body.slice(0, input.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES),
+      retryAfter: response.headers.get("retry-after"),
     };
   }
 

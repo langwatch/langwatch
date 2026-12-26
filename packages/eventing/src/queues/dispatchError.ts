@@ -70,6 +70,8 @@ export function parseRetryAfterMs(
     const ms = parseInt(trimmed, 10) * 1000;
     return Math.min(ms, MAX_RETRY_AFTER_MS);
   }
+  // A signed number is neither form; `new Date("-9999")` would read it as a year.
+  if (/^[+-]/.test(trimmed)) return undefined;
   const date = toEpochMs(trimmed);
   if (Number.isNaN(date)) return undefined;
   const delta = date - now;

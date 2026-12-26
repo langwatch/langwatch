@@ -98,7 +98,7 @@ export interface OutboxDispatcherServiceOptions {
    * and lag math. Injectable so fake-timer tests control both.
    */
   clock?: () => number;
-  /** A draw in `[0, 1)` for the jitter of a capacity wait; injectable for tests. */
+  /** A draw in `[0, 1)` for the jitter of the default backoff and of a capacity wait; injectable for tests. */
   random?: () => number;
   tracer?: Tracer;
   logger?: Logger;
@@ -144,8 +144,24 @@ function identityOf(message: LeasedOutboxMessageRecord): OutboxMessageIdentity {
   };
 }
 
-function defaultRetryDelayMs({ attempt }: { attempt: number }): number {
-  return Math.min(1_000 * 2 ** (attempt - 1), 60_000);
+/** Upper bound of the default backoff's jitter, as a fraction of the delay. */
+const RETRY_JITTER_FRACTION = 0.25;
+
+/**
+ * Exponential backoff (or a longer Retry-After) stretched by up to 25%, so a
+ * burst that failed together does not retry in lockstep. Never shortens.
+ */
+function defaultRetryDelayMs({
+  attempt,
+  retryAfterMs,
+  random,
+}: {
+  attempt: number;
+  retryAfterMs: number;
+  random: () => number;
+}): number {
+  const base = Math.max(Math.min(1_000 * 2 ** (attempt - 1), 60_000), retryAfterMs);
+  return Math.floor(base * (1 + RETRY_JITTER_FRACTION * random()));
 }
 
 function retryAfterMsOf(error: unknown): number | undefined {
@@ -221,7 +237,7 @@ export class OutboxDispatcherService {
   private readonly store: ProcessStore;
   private readonly handlers: Record<string, IntentHandler>;
   private readonly maxAttempts: number;
-  private readonly retryDelayMs: (params: { attempt: number }) => number;
+  private readonly retryDelayMs: (params: { attempt: number; retryAfterMs: number }) => number;
   private readonly random: () => number;
   private readonly leaseDurationMs: number;
   private readonly leaseRenewalIntervalMs: number;
@@ -240,8 +256,12 @@ export class OutboxDispatcherService {
     this.store = options.store;
     this.handlers = options.handlers;
     this.maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
-    this.retryDelayMs = options.retryDelayMs ?? defaultRetryDelayMs;
+    const { retryDelayMs } = options;
     this.random = options.random ?? Math.random;
+    const random = this.random;
+    this.retryDelayMs = retryDelayMs
+      ? ({ attempt, retryAfterMs }) => Math.max(retryDelayMs({ attempt }), retryAfterMs)
+      : ({ attempt, retryAfterMs }) => defaultRetryDelayMs({ attempt, retryAfterMs, random });
     this.leaseDurationMs = options.leaseDurationMs ?? DEFAULT_LEASE_DURATION_MS;
     this.leaseRenewalIntervalMs = Math.max(
       1,
@@ -840,7 +860,7 @@ export class OutboxDispatcherService {
   }: {
     message: LeasedOutboxMessageRecord;
     now: number;
-    /** When the handler failed, on the drain's logical clock: a capacity wait starts here. */
+    /** When the handler failed, on the drain's logical clock: a Retry-After or a capacity wait counts from here. */
     failedAt: number;
     report: DispatchReport;
     attempt: number;
@@ -861,9 +881,9 @@ export class OutboxDispatcherService {
     const refusal = capacityRefusalOf(error);
     const capacityWait = refusal !== undefined;
     const dead = !capacityWait && (attempt >= this.maxAttempts || isOutboxRetryRefused(error));
+    // The longest of the backoff, the receiver's Retry-After and the capacity wait.
     const retryDelayMs = Math.max(
-      this.retryDelayMs({ attempt }),
-      retryAfterMsOf(error) ?? 0,
+      this.retryDelayMs({ attempt, retryAfterMs: retryAfterMsOf(error) ?? 0 }),
       refusal === undefined
         ? 0
         : capacityWaitMs({ refusal, ageMs: failedAt - message.createdAt, random: this.random }),
@@ -872,7 +892,7 @@ export class OutboxDispatcherService {
       identity,
       leaseToken: message.leaseToken,
       now,
-      nextAttemptAt: (capacityWait ? failedAt : now) + retryDelayMs,
+      nextAttemptAt: failedAt + retryDelayMs,
       dead,
       refundAttempt: capacityWait,
     });
