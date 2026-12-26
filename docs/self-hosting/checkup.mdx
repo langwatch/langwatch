@@ -20,9 +20,11 @@ Organization members can read the page. Running the checks behind the buttons ne
 
 Checks that open outbound connections or spend money run only when you press the button for their section.
 
+The storage write and the collector and processor canaries use a small hidden project of their own. A fresh install does not create it yet, and no command creates it, so those rows read **Not checked** with "Not set up yet" and stay that way. This is a known gap in LangWatch, not a fault in your install. Your traces, storage and canary-free checks are unaffected.
+
 The scenario canary needs a run plan: enter its id or slug next to **Run canaries**. The Langy canary sends its turn as the administrator who runs the checkup.
 
-The collector and processor canaries send real traces into the organization's first project, so they appear in its trace list and analytics.
+The collector and processor canaries send their traces into that hidden project, so they never appear in a customer project's trace list or analytics.
 
 ## What This Install Sends
 

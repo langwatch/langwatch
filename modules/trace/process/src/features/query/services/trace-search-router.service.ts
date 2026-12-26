@@ -106,6 +106,9 @@ const MODEL_UNAVAILABLE_CODES: readonly string[] = [
 function modelFailureOf(error: unknown): ModelFailure {
   if (!(error instanceof HandledError)) return { modelTrouble: "model_failed" };
   if (MODEL_UNAVAILABLE_CODES.includes(error.code)) return { modelTrouble: "no_model" };
+  if (error.meta.keyRefused === true) {
+    return { modelTrouble: "key_refused", modelErrorCode: error.code };
+  }
   return { modelTrouble: "model_failed", modelErrorCode: error.code };
 }
 
@@ -226,7 +229,7 @@ export class TraceSearchRouterService {
       });
     } catch (error) {
       const failure = modelFailureOf(error);
-      if (failure.modelTrouble === "model_failed") {
+      if (failure.modelTrouble !== "no_model") {
         logger.warn(
           { projectId: input.projectId, err: error },
           `Model could not route the search; searching the phrase instead (${describeCause(error)})`,

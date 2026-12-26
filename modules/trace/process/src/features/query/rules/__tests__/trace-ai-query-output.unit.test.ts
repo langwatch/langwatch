@@ -38,6 +38,51 @@ describe("summarizeProviderError", () => {
   });
 });
 
+describe("summarizeProviderError key refusal", () => {
+  it.each([401, 403])("marks a %i as a refused key", (statusCode) => {
+    const failure = Object.assign(new Error("denied"), { statusCode });
+    expect(summarizeProviderError(failure)).toEqual({ httpStatus: statusCode, keyRefused: true });
+  });
+
+  it("marks Google's real wrong-key answer as a refused key, and keeps the body out", () => {
+    const responseBody = JSON.stringify({
+      error: {
+        code: 400,
+        message: "API key not valid. Please pass a valid API key.",
+        status: "INVALID_ARGUMENT",
+        details: [
+          {
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            reason: "API_KEY_INVALID",
+            domain: "googleapis.com",
+          },
+        ],
+      },
+    });
+    const refused = Object.assign(new Error("API key not valid. Please pass a valid API key."), {
+      statusCode: 400,
+      responseBody,
+    });
+    const details = summarizeProviderError(refused);
+    expect(details).toEqual({ httpStatus: 400, keyRefused: true });
+    expect(JSON.stringify(details)).not.toContain("googleapis");
+  });
+
+  it("does not mark a bare 400, a Google 400 about something else, or a 500", () => {
+    const bad = Object.assign(new Error("bad request"), { statusCode: 400 });
+    expect(summarizeProviderError(bad)).toEqual({ httpStatus: 400 });
+    const other = Object.assign(new Error("bad"), {
+      statusCode: 400,
+      responseBody: JSON.stringify({
+        error: { status: "INVALID_ARGUMENT", details: [{ reason: "SERVICE_DISABLED" }] },
+      }),
+    });
+    expect(summarizeProviderError(other)).toEqual({ httpStatus: 400 });
+    const down = Object.assign(new Error("boom"), { statusCode: 500 });
+    expect(summarizeProviderError(down)).toEqual({ httpStatus: 500 });
+  });
+});
+
 describe("buildFieldsBlock", () => {
   it("puts live facet values first and leaves out instant-eval fields", () => {
     const block = buildFieldsBlock({ dynamicValues: new Map([["status", ["live-status"]]]) });

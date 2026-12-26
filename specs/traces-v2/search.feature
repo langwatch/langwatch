@@ -1653,6 +1653,33 @@ Rule: Enter routes a sentence
     And a phrase search another route fell back to gets the same strip, reading "Interpreted as a phrase. No model is connected for search, so your words are matched as typed."
 
   @integration
+  Scenario: A refused key says so, and where to look
+    Given the search model's provider refused the key, with a 401 or 403, or a 400 saying the key is invalid
+    And the sentence was searched as a phrase
+    Then the strip says the sentence was not read as a question
+    And it points at the default model's key in Settings > Model providers
+    And it shows neither the key nor the provider's own message
+
+  @integration
+  Scenario: A question that was read as an Instant Eval never says it was not read
+    Given the search model's provider refused the key
+    And the sentence was judged as typed as an Instant Eval
+    Then the strip points at the key and does not say the sentence was not read as a question
+
+  @integration
+  Scenario: A server error or rate limit does not blame the key
+    Given the search model's provider failed with any other error
+    Then the strip says the search model failed and to try again
+    And it does not mention the key
+
+  @unit
+  Scenario: The router tells a refused key from other provider failures
+    Given a provider error with status 401, 403, or 400 saying API_KEY_INVALID
+    When the router falls back
+    Then the model trouble is "key_refused"
+    And any other status leaves it "model_failed"
+
+  @integration
   Scenario: The way to fix it can be dismissed
     Given the strip under the bar is showing its "Configure models" button
     When the reader dismisses it

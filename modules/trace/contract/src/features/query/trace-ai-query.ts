@@ -48,6 +48,8 @@ export interface AiActionErrorDetails {
   provider?: string;
   model?: string;
   httpStatus?: number;
+  /** The provider refused the key itself: a 401 or 403, or a 400 saying the key is invalid. */
+  keyRefused?: boolean;
   /**
    * Why the last attempt failed, in OUR words (the validator's own message).
    * NEVER the provider's raw response text — that can carry a leaked API key.
