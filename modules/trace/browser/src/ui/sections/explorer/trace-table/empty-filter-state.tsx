@@ -113,7 +113,7 @@ export function skippedEmptyRunOf<
 
 /** What a finished run cost, in words: a charge under a cent is never read as nothing. */
 function chargeText(priceUsd: number): string {
-  if (priceUsd <= 0) return "Nothing was charged.";
+  if (priceUsd <= 0) return "Nothing was charged so far.";
   if (priceUsd < 0.01) return "It cost less than 0.01 USD.";
   return `It cost ${priceUsd.toFixed(2)} USD.`;
 }

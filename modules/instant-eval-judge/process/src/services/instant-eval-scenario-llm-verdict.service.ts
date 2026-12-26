@@ -139,6 +139,10 @@ export class InstantEvalScenarioLlmVerdictService {
           forcedTool: INSTANT_EVAL_SCENARIO_VERDICT_TOOL,
           onLateUsage: (usage) =>
             onLateSpend(instantEvalJudgeLateSpendOf({ backend, ...usage, pricing })),
+          // Out, its charge is unknown until it answers, so a stop keeps the whole hold.
+          onSent: () => {
+            costNanoUsd = heldNanoUsd;
+          },
         },
         ...(signal ? [signal] : []),
       );

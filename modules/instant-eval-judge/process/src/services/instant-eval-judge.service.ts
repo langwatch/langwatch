@@ -281,7 +281,9 @@ export class InstantEvalJudgeService {
       if (error instanceof InstantEvalJudgeStoppedError) {
         const { organizationId, projectId, spendModel, holdId, beforeRecord, billedAs } = spend;
         const { virtualKeyId, onlineEvaluation } = spend;
-        const { inputTokens, outputTokens, costNanoUsd } = error;
+        const { inputTokens, outputTokens, costNanoUsd, mayStillBeCharged } = error;
+        // Nothing is billed yet for a stop whose open sends report their usage later.
+        if (!isInstantEvalSpendBillable(error)) throw error;
         let priceUsd: number;
         try {
           priceUsd = await this.priceAndRecord({
@@ -309,6 +311,7 @@ export class InstantEvalJudgeService {
           outputTokens,
           costNanoUsd,
           priceUsd,
+          mayStillBeCharged,
           cause: error.cause,
         });
       }

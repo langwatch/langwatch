@@ -495,6 +495,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
               rows: repositories.judgments,
             }),
             cancellations,
+            pageAttempts: repositories.pageAttempts,
             budget,
             gatewayBudget,
             analytics,
@@ -666,6 +667,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     judge,
     judgments,
     cancellations,
+    pageAttempts,
     budget,
     gatewayBudget,
     analytics,
@@ -680,6 +682,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     judge: InstantEvalJudgeChannel;
     judgments: Pick<InstantEvalRepositories["judgments"], "insert">;
     cancellations: InstantEvalCancellationRepository;
+    pageAttempts: InstantEvalRepositories["pageAttempts"];
     budget: InstantEvalFreeBudgetService;
     gatewayBudget: InstantEvalGatewayBudgetService;
     analytics: AnalyticsApi;
@@ -704,6 +707,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       judge,
       judgments,
       cancellation: cancellations,
+      pageAttempts,
       budget,
       results,
       gatewayBudget,

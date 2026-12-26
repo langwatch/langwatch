@@ -182,14 +182,14 @@ export class InstantEvalQueryJudgingService {
     rows: InstantEvalQueryJudgingInput["rows"];
   }): Promise<number> {
     const { queryTokenBudget, searchRouting } = this.options;
-    const { requests, judgedTokens, askedQuestions, largest } = this.options.rows.sizeOf({
+    const { requests, judgedTokens, askedQuestions, units } = this.options.rows.sizeOf({
       rows,
       questions,
     });
-    if (largest.length === 0) return instantEvalRoutedQueryCeilingNanoUsd({ queryTokenBudget });
+    if (units.length === 0) return instantEvalRoutedQueryCeilingNanoUsd({ queryTokenBudget });
     const bounds = await searchRouting.getQueryBounds({
       projectId,
-      requests: largest.map(({ text, questions: asked }) => ({
+      requests: units.map(({ text, questions: asked }) => ({
         text,
         questions: asked.map(({ question }) => question),
       })),

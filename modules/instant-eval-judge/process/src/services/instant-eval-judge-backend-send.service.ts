@@ -33,12 +33,16 @@ import { InstantEvalJudgeLlmLegService } from "./instant-eval-judge-llm-leg.serv
 import type { InstantEvalJudgeScenarioLeg } from "./instant-eval-judge-route-run.service.ts";
 import type { InstantEvalScenarioLlmVerdictCall } from "./instant-eval-scenario-llm-verdict.service.ts";
 
-/** One send's tokens; `isUsageUnread` when the call went out and no usage came back. */
+/**
+ * One send's tokens. `isUsageUnread`: the call went out and no usage came back.
+ * `mayStillBeCharged`: it was given up on while open, so its usage may be billed later.
+ */
 export type InstantEvalJudgeSendSpend = {
   backend: string;
   inputTokens: number;
   outputTokens: number;
   isUsageUnread?: boolean;
+  mayStillBeCharged?: true;
 };
 
 type InstantEvalJudgeBackendSendInput = Readonly<{
@@ -71,7 +75,7 @@ export class InstantEvalJudgeBackendSendService {
   private get onLateUsage() {
     const { onLateSpend, pricing } = this.input;
     if (!onLateSpend) return undefined;
-    return (usage: Omit<InstantEvalJudgeSendSpend, "isUsageUnread">) =>
+    return (usage: Omit<InstantEvalJudgeSendSpend, "isUsageUnread" | "mayStillBeCharged">) =>
       onLateSpend(instantEvalJudgeLateSpendOf({ ...usage, pricing }));
   }
 

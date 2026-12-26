@@ -315,8 +315,10 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     @unit
     Scenario: A guardrail whose request timed out does not pass in the Python SDK
       Given the evaluate API answers 504 or the request runs out of time, on any of its tries
+      And a later try fails, or answers with the error status
       When the Python SDK runs any evaluator as a guardrail
       Then the result has the error status and passed is false
+      And a later try that judged the text keeps its own verdict
 
     @unit
     Scenario: A guardrail whose request timed out is not recorded as passed by the TypeScript SDK

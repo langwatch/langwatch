@@ -27,6 +27,13 @@ const FAILURE_REASONS: Readonly<Record<string, string>> = {
 
 const UNKNOWN_REASON = "This Instant Eval could not finish.";
 
+/** Failures before any model was asked; after any other, a late answer may still be charged. */
+const NEVER_ASKED: ReadonlySet<string> = new Set(
+  Object.keys(FAILURE_REASONS).filter(
+    (code) => !["instant_eval_classifier_unavailable", "instant_eval_stalled"].includes(code),
+  ),
+);
+
 /** The failure in one or two sentences: the reason, then what it cost. */
 export function instantEvalFailureMessage({
   run,
@@ -37,7 +44,11 @@ export function instantEvalFailureMessage({
     run.error !== null && Object.hasOwn(FAILURE_REASONS, run.error)
       ? (FAILURE_REASONS[run.error] ?? UNKNOWN_REASON)
       : UNKNOWN_REASON;
-  const charge = run.priceUsd > 0 ? "Only the rows judged were charged." : "Nothing was charged.";
+  const nothing =
+    run.error !== null && NEVER_ASKED.has(run.error)
+      ? "Nothing was charged."
+      : "Nothing was charged so far.";
+  const charge = run.priceUsd > 0 ? "Only the rows judged were charged." : nothing;
   return `${reason} ${charge}`;
 }
 

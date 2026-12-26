@@ -7,7 +7,6 @@
 
 import type {
   InstantEvalJudgeRouteTable,
-  InstantEvalJudgement,
   InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
@@ -16,7 +15,9 @@ import type {
   InstantEvalClassifierChannel,
   InstantEvalRateLimiter,
 } from "../channels/instant-eval-classifier.channel.ts";
+import type { InstantEvalDecisionModelAnswer } from "../channels/instant-eval-decision-model.channel.ts";
 import type { InstantEvalHostedDecisionsChannel } from "../channels/instant-eval-hosted-decisions.channel.ts";
+import { untilAborted } from "../channels/instant-eval-late-answer.channel.ts";
 import {
   instantEvalDecisionAnswersOf,
   instantEvalJudgeLegPermitOf,
@@ -25,6 +26,7 @@ import {
   type InstantEvalJudgeRoutePlan,
 } from "../rules/instant-eval-judge-route.rules.ts";
 import { LATE_USAGE_WAIT_MS } from "../rules/instant-eval-late-usage.rules.ts";
+import type { InstantEvalJudgeSendSpend } from "./instant-eval-judge-backend-send.service.ts";
 import { InstantEvalJudgeLegDeadlineService } from "./instant-eval-judge-leg-deadline.service.ts";
 
 type InstantEvalJudgeDecisionLegInput = Readonly<{
@@ -37,8 +39,8 @@ type InstantEvalJudgeDecisionLegInput = Readonly<{
   signal: AbortSignal | undefined;
   /** Adds a routing flag to the run's. */
   flag: (flag: string) => void;
-  /** Bills one send's tokens into the run's spend. */
-  paid: (spend: { backend: string; inputTokens: number; outputTokens: number }) => void;
+  /** Bills one send's tokens into the run's spend, or tells it a send went out unread. */
+  paid: (spend: InstantEvalJudgeSendSpend) => void;
   /** Told a given-up Decisions send's tokens once they are known; absent, that send is cut off. */
   onLateUsage?:
     | ((spend: { backend: string; inputTokens: number; outputTokens: number }) => void)
@@ -111,8 +113,9 @@ export class InstantEvalJudgeDecisionLegService {
       this.input.flag(`${backend}_unavailable`);
       return { outcome: "failed", reason: "classifier_provider_unavailable" };
     }
-    const { inputTokens, outputTokens = 0 } = judgement;
-    this.input.paid({ backend, inputTokens, outputTokens });
+    const { inputTokens, outputTokens = 0, isUsageUnread } = judgement;
+    const unread = isUsageUnread ? { isUsageUnread } : {};
+    this.input.paid({ backend, inputTokens, outputTokens, ...unread });
     if (judgement.skippedReason) return { outcome: "failed", reason: judgement.skippedReason };
     const { table } = this.input;
     const answers = instantEvalDecisionAnswersOf({ questions, judgement, table });
@@ -128,8 +131,8 @@ export class InstantEvalJudgeDecisionLegService {
 
   /**
    * The decision model's judgement, or undefined when this install holds no channel for it. Each
-   * send waits on the limiter (the hosted classifier's own bucket, a per-kind tenant share for
-   * Decisions) with the leg's clock paused; the caller's stop or a guardrail's limit ends the wait.
+   * send waits on the limiter with the leg's clock paused, until a stop or a guardrail's limit.
+   * A Decisions send given up on once it went out is reported unread, so it keeps its hold.
    */
   private async call({
     backend,
@@ -145,7 +148,7 @@ export class InstantEvalJudgeDecisionLegService {
     text: string;
     questions: readonly InstantEvalQuestion[];
     deadline: InstantEvalJudgeLegDeadlineService;
-  }): Promise<InstantEvalJudgement | undefined> {
+  }): Promise<InstantEvalDecisionModelAnswer | undefined> {
     const { classifier, hostedDecisions, projectId } = this.input;
     const signal = deadline.signalWith(this.input.signal);
     const limiter = deadline.pausing({ limiter: this.input.limiter, signal: this.input.signal });
@@ -156,17 +159,24 @@ export class InstantEvalJudgeDecisionLegService {
     await limiter.acquire(
       instantEvalJudgeLegPermitOf({ projectId, pool: "decisions", text, questions }),
     );
-    const { onLateUsage } = this.input;
-    if (!onLateUsage) return hostedDecisions.classify({ text, questions, model }, signal);
     signal.throwIfAborted();
+    const { onLateUsage, paid } = this.input;
+    let isSent = false;
+    const onSent = () => {
+      isSent = true;
+    };
     const sending = hostedDecisions.classify(
-      { text, questions, model },
-      AbortSignal.timeout(LATE_USAGE_WAIT_MS),
+      { text, questions, model, stop: signal, onSent },
+      onLateUsage ? AbortSignal.timeout(LATE_USAGE_WAIT_MS) : signal,
     );
     try {
-      return await untilAborted({ answer: sending, signal });
+      return await (onLateUsage ? untilAborted({ answer: sending, signal }) : sending);
     } catch (error) {
-      if (signal.aborted) void this.tellLateUsage({ backend, sending, onLateUsage });
+      if (signal.aborted && isSent) {
+        const late = onLateUsage ? { mayStillBeCharged: true as const } : {};
+        paid({ backend, inputTokens: 0, outputTokens: 0, isUsageUnread: true, ...late });
+        if (onLateUsage) void this.tellLateUsage({ backend, sending, onLateUsage });
+      }
       throw error;
     }
   }
@@ -178,18 +188,26 @@ export class InstantEvalJudgeDecisionLegService {
     onLateUsage,
   }: {
     backend: string;
-    sending: Promise<InstantEvalJudgement>;
+    sending: Promise<InstantEvalDecisionModelAnswer>;
     onLateUsage: NonNullable<InstantEvalJudgeDecisionLegInput["onLateUsage"]>;
   }): Promise<void> {
+    let error: unknown;
     try {
-      const { inputTokens, outputTokens = 0 } = await sending;
-      if (inputTokens > 0 || outputTokens > 0) onLateUsage({ backend, inputTokens, outputTokens });
-    } catch (error) {
-      this.input.logger.error(
-        { backend, error },
-        "Instant Evals decision send given up on never reported its usage; any charge is unbilled",
-      );
+      const answer = await sending;
+      const { inputTokens, outputTokens = 0, skippedReason } = answer;
+      if (inputTokens > 0 || outputTokens > 0) {
+        onLateUsage({ backend, inputTokens, outputTokens });
+        return;
+      }
+      // A refusal charges nothing; an outage may have come after the provider ran the call.
+      if (skippedReason !== "classifier_provider_unavailable" && !answer.isUsageUnread) return;
+    } catch (failure) {
+      error = failure;
     }
+    this.input.logger.error(
+      { backend, error },
+      "Instant Evals decision send given up on never reported its usage; any charge is unbilled",
+    );
   }
 
   /**
@@ -204,21 +222,4 @@ export class InstantEvalJudgeDecisionLegService {
     this.input.flag(`${inputView}_view_refused:${backend}`);
     return fullText;
   }
-}
-
-/** The answer, or the signal's reason once it fires first; the answer itself goes on. */
-function untilAborted<T>({
-  answer,
-  signal,
-}: {
-  answer: Promise<T>;
-  signal: AbortSignal;
-}): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    // A signal that fired while the send was starting raises no event any more.
-    if (signal.aborted) onAbort();
-    signal.addEventListener("abort", onAbort, { once: true });
-    void answer.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-  });
 }

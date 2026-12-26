@@ -45,7 +45,10 @@ import {
   type InstantEvalJudgeLeg as Leg,
   type InstantEvalJudgeRoutePlan,
 } from "../rules/instant-eval-judge-route.rules.ts";
-import { InstantEvalJudgeBackendSendService } from "./instant-eval-judge-backend-send.service.ts";
+import {
+  InstantEvalJudgeBackendSendService,
+  type InstantEvalJudgeSendSpend,
+} from "./instant-eval-judge-backend-send.service.ts";
 import { InstantEvalJudgeCeilingSendService } from "./instant-eval-judge-ceiling-send.service.ts";
 import { InstantEvalJudgeGatedLegsService } from "./instant-eval-judge-gated-legs.service.ts";
 import {
@@ -99,6 +102,7 @@ export class InstantEvalJudgeRouteRunService {
   private readonly tries: InstantEvalJudgeGuardrailTriesService;
   private readonly flags: string[] = [];
   private isTimedOut = false;
+  private mayStillBeCharged: true | undefined;
   private inputTokens = 0;
   private outputTokens = 0;
   private costNanoUsd = 0;
@@ -150,10 +154,10 @@ export class InstantEvalJudgeRouteRunService {
       const firstSend = await (first ?? this.firstLeg({ questions, comparedIds }));
       return await this.judgeLegs({ questions, firstSend });
     } catch (error) {
-      if (!this.isPaid()) throw error;
-      if (this.signal?.aborted) {
+      if (this.signal?.aborted && (this.isPaid() || this.mayStillBeCharged)) {
         throw new InstantEvalJudgeStoppedError({ ...this.spent(), cause: error });
       }
+      if (!this.isPaid()) throw error;
       this.logger.error({ error }, "Instant Evals routed run failed after paid legs");
       return this.nothingAnswered({ outcome: "failed", reason: "classifier_failed" });
     }
@@ -395,15 +399,8 @@ export class InstantEvalJudgeRouteRunService {
   }
 
   /** Bills one send into the run's spend and answers what it cost us. */
-  private paid({
-    backend,
-    inputTokens,
-    outputTokens,
-  }: {
-    backend: string;
-    inputTokens: number;
-    outputTokens: number;
-  }): number {
+  private paid({ backend, inputTokens, outputTokens, ...sent }: InstantEvalJudgeSendSpend): number {
+    this.mayStillBeCharged ||= sent.mayStillBeCharged;
     const before = this.costNanoUsd;
     const after = instantEvalJudgeSpendAfterCall({
       spend: {
@@ -475,8 +472,9 @@ export class InstantEvalJudgeRouteRunService {
   }
 
   private spent() {
-    const { inputTokens, outputTokens, costNanoUsd } = this;
-    return { inputTokens, outputTokens, costNanoUsd };
+    const { inputTokens, outputTokens, costNanoUsd, mayStillBeCharged } = this;
+    const late = mayStillBeCharged ? { mayStillBeCharged } : {};
+    return { inputTokens, outputTokens, costNanoUsd, ...late };
   }
 
   /** Whether a leg billed anything, input tokens or a cost for output alone. */

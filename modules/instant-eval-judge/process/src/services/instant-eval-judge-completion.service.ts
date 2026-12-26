@@ -118,13 +118,15 @@ export class InstantEvalJudgeCompletionService {
       priceUsd,
     };
     const route = this.routeOf(judgement);
+    const late = lateChargeOf(judgement);
     const [verdict] = judgement.verdicts;
     const filled = verdict ? fit.fill({ verdict, answeredBy: route }) : undefined;
     if (filled?.outcome !== "filled") {
       if (priceUsd === 0) {
-        return { outcome: "skipped", reason: judgement.skippedReason ?? "classifier_failed" };
+        const reason = judgement.skippedReason ?? "classifier_failed";
+        return { outcome: "skipped", reason, ...late };
       }
-      return { outcome: "incomplete", reason: "decision_unwritable", ...spent };
+      return { outcome: "incomplete", reason: "decision_unwritable", ...spent, ...late };
     }
     return { outcome: "completed", json: filled.content, route, ...spent };
   }
@@ -195,7 +197,11 @@ export class InstantEvalJudgeCompletionService {
         return refusing.refusal({ spentNanoUsd: spent + BigInt(refusing.heldBesideNanoUsd) });
       }
       if (answer.outcome !== "answered" && priceUsd === 0) {
-        return refused("llm_unavailable", "no LLM could write this json_schema just now");
+        const unwritten = refused(
+          "llm_unavailable",
+          "no LLM could write this json_schema just now",
+        );
+        return { ...unwritten, ...lateChargeOf(spend) };
       }
       const spent = { inputTokens: spend.inputTokens, outputTokens: answer.outputTokens, priceUsd };
       const checked =
@@ -203,7 +209,8 @@ export class InstantEvalJudgeCompletionService {
           ? this.answers.checkAnswerInput({ schema: call.schema.schema, input: answer.input })
           : undefined;
       if (checked?.outcome !== "valid") {
-        return { outcome: "incomplete", reason: "answer_not_in_schema", ...spent };
+        const late = lateChargeOf(spend);
+        return { outcome: "incomplete", reason: "answer_not_in_schema", ...spent, ...late };
       }
       return { outcome: "completed", json: JSON.stringify(checked.json), route: "llm", ...spent };
     } finally {
@@ -326,8 +333,18 @@ export class InstantEvalJudgeCompletionService {
 function refused(
   code: Extract<InstantEvalJudgeCompletionAnswer, { outcome: "refused" }>["code"],
   message: string,
-): InstantEvalJudgeCompletionAnswer {
+): Extract<InstantEvalJudgeCompletionAnswer, { outcome: "refused" }> {
   return { outcome: "refused", code, message };
+}
+
+/** Whether a send given up on may still be charged once its usage is known. */
+function lateChargeOf({
+  mayStillBeCharged,
+}: Pick<InstantEvalJudgement, "mayStillBeCharged">): Pick<
+  InstantEvalJudgement,
+  "mayStillBeCharged"
+> {
+  return mayStillBeCharged ? { mayStillBeCharged } : {};
 }
 
 /** The schema as tool parameters: providers need the root type, and only as the string "object". */

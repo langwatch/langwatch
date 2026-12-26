@@ -190,6 +190,12 @@ Feature: A scenario judgement answered by the judge router
     Then the paid legs are recorded under a freshly minted request id
 
   @unit
+  Scenario: A criterion's decision request that answers too late is still billed
+    Given a verdict whose decision requests ran out of their time before they answered
+    When their answers land after the judgement was returned
+    Then what each one cost is recorded as a spend row of its own
+
+  @unit
   Scenario: The judge's own call is sent on the leg's wire with its tool forced
     Given an LLM leg on each wire
     When the judge's verdict call is sent

@@ -164,7 +164,7 @@ Feature: Instant Evals inside the Trace Explorer
       Then it reads "The Instant Eval found no matches", with the rows judged and the cost
       And rows the judge skipped or failed are not counted as judged
       And a charge under a cent reads "less than 0.01 USD", never zero
-      And a run that cost nothing says nothing was charged
+      And a run that cost nothing says nothing was charged so far, as a late answer may still be
       And a chip under NOT is not blamed, as it keeps the rows it matched none of
       And a run still judging, or one that failed, speaks first
 
@@ -446,7 +446,7 @@ Feature: Instant Evals inside the Trace Explorer
         | connect_unreachable                | 0        | Instant Evals could not reach LangWatch. Nothing was charged.                    |
         | hosted_service_unavailable         | 0        | Instant Evals could not reach LangWatch. Nothing was charged.                    |
         | connect_license_revoked            | 0        | This license is no longer active, so Instant Evals are off. Nothing was charged. |
-        | instant_eval_classifier_unavailable | 0       | The judge did not answer. Nothing was charged.                                   |
+        | instant_eval_classifier_unavailable | 0       | The judge did not answer. Nothing was charged so far.                            |
         | instant_eval_stalled               | 0.02     | This Instant Eval stopped before it finished. Only the rows judged were charged. |
         | instant_eval_decision_model_key_invalid | 0  | Your model provider refused the key for this Instant Evals model. Check it in Settings, Model Providers. Nothing was charged. |
         | instant_eval_decision_model_not_found | 0    | Your model provider could not find the model set for Instant Evals. Check its name in Settings, Model Providers. Nothing was charged. |

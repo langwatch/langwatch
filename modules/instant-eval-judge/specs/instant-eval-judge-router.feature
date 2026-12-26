@@ -717,15 +717,16 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   @unit @regression
   Scenario: A send that throws frees its hold on the ceiling
     Given a routed call that carries a cost ceiling with room left
-    When an unrouted classifier call throws, or the caller's stop makes a routed send throw
+    When an unrouted classifier call throws, or a routed send throws before it went out
     Then the send's hold is let go with nothing billed for it
     And no send waiting on the ceiling behind it waits forever
 
   @unit @regression
-  Scenario: An LLM call that went out with no usage back keeps its hold on the ceiling
-    Given a routed call that carries a cost ceiling
-    When an LLM call times out or loses its socket after it was sent, so no usage comes back
-    Then the channel marks the skip as usage unread
+  Scenario: A provider call that went out with no usage back keeps its hold on the ceiling
+    Given a routed call, a completion or a scenario verdict that carries a cost ceiling
+    When an LLM or Decisions call times out, loses its socket or is stopped by its caller after it
+      was sent, so no usage comes back
+    Then the channel marks the skip as usage unread, and a provider's refusal is not
     And its send settles on the ceiling at its whole hold, so the room left for the next send shrinks
     And the customer is billed nothing for that call until its usage is known
 
@@ -735,13 +736,32 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When the provider's answer lands while the send is still open
     Then its tokens are reported to the caller that gave up on it, once
     And a stop by the caller in the middle of the answer is the caller's stop, not a failed answer
-    And one that never lands is logged at error as unbilled
+    And one that never lands, or lands as an outage or a cut answer, is logged at error as unbilled
+    And one that lands as a refusal is neither billed nor logged
+
+  @unit
+  Scenario: A send the caller gave up on during the key check never goes out
+    Given a Decisions call through the gateway whose key is still being checked
+    When its time runs out or its caller stops
+    Then the wait ends at once, and nothing is sent once the key check answers
+
+  @unit
+  Scenario: The time a leg has covers its wait on the gateway key
+    Given an LLM call through the gateway whose key check never answers
+    When the call's own time runs out
+    Then it is skipped as timed out with nothing sent, so a guardrail keeps its limit
+
+  @unit
+  Scenario: A Decisions answer that cannot be read is billed the tokens it reports
+    Given a Decisions call on LangWatch's own key, on either provider
+    When its answer names no usable verdict but reports its usage
+    Then the reported tokens are billed, read under that provider's own names
 
   @unit
   Scenario: An answer that reports no usage is billed from its size
     Given an LLM or Decisions call answers 200 and reports no tokens
     When the answer is read
-    Then its tokens are counted from the bytes sent and received, and logged at error
+    Then its tokens are counted from the bytes sent and received, each once, and logged at error
 
   @unit @regression
   Scenario: An LLM answer of the wrong shape is still billed for the tokens it reports

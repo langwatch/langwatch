@@ -214,10 +214,21 @@ export function readInstantEvalLlmUsage({
   const { inputTokens, outputTokens } =
     wire === "gemini_generate_content" ? readInstantEvalGeminiAnswer(answer) : usageOf(answer);
   if (inputTokens > 0 || outputTokens > 0) return { inputTokens, outputTokens, isEstimated: false };
+  return { ...instantEvalUsageFromSizeOf({ sent, answer }), isEstimated: true };
+}
+
+/** A call's tokens counted from its bytes; a `sent` string is the body as it went out. */
+export function instantEvalUsageFromSizeOf({
+  sent,
+  answer,
+}: {
+  sent: unknown;
+  answer: unknown;
+}): Readonly<{ inputTokens: number; outputTokens: number }> {
+  const body = typeof sent === "string" ? sent : JSON.stringify(sent);
   return {
-    inputTokens: estimateJudgedTextTokens({ text: JSON.stringify(sent) }),
+    inputTokens: estimateJudgedTextTokens({ text: body }),
     outputTokens: estimateJudgedTextTokens({ text: JSON.stringify(answer) }),
-    isEstimated: true,
   };
 }
 

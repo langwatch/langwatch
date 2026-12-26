@@ -471,6 +471,8 @@ export interface InstantEvalJudgement {
   readonly skippedReason?: InstantEvalSkipReason;
   /** Set on a routed skip when a model asked for it ran out of its time. */
   readonly isTimedOut?: true;
+  /** A send was given up on while it was open, so what it cost may still be charged later. */
+  readonly mayStillBeCharged?: true;
   /** Input tokens the classifier billed for. Zero for a skip. */
   readonly inputTokens: number;
   /**
@@ -580,10 +582,14 @@ export type InstantEvalCompletionRefusalCode =
   | "schema_unusable";
 
 type Spent = Readonly<{ inputTokens: number; outputTokens: number; priceUsd: number }>;
+type LateCharge = Pick<InstantEvalJudgement, "mayStillBeCharged">;
 
 export type InstantEvalJudgeCompletionAnswer =
   | (Spent & Readonly<{ outcome: "completed"; json: string; route: "decision" | "llm" }>)
-  | (Spent & Readonly<{ outcome: "incomplete"; reason: InstantEvalCompletionIncompleteReason }>)
-  | Readonly<{ outcome: "refused"; code: InstantEvalCompletionRefusalCode; message: string }>
-  /** The judge gave no answer and charged nothing, for the reason a System One call would give. */
-  | Readonly<{ outcome: "skipped"; reason: InstantEvalSkipReason }>;
+  | (Spent &
+      LateCharge &
+      Readonly<{ outcome: "incomplete"; reason: InstantEvalCompletionIncompleteReason }>)
+  | (LateCharge &
+      Readonly<{ outcome: "refused"; code: InstantEvalCompletionRefusalCode; message: string }>)
+  /** The judge gave no answer and charged nothing so far, for a System One call's reasons. */
+  | (LateCharge & Readonly<{ outcome: "skipped"; reason: InstantEvalSkipReason }>);

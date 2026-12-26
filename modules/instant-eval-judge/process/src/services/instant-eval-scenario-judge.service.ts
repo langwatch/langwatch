@@ -126,6 +126,7 @@ export class InstantEvalScenarioJudgeService {
     const { projectId, criteria, llmCall, signal, requestKey } = call;
     const text = instantEvalScenarioTextOf(call);
     const { hold } = payer;
+    const onLateSpend = this.lateSpendOf(payer);
     const verdicts = InstantEvalScenarioLlmVerdictService.create({
       llmJudge: this.deps.llmJudge,
       limiter: this.deps.limiter,
@@ -136,7 +137,7 @@ export class InstantEvalScenarioJudgeService {
       costCeiling: hold,
       table: this.deps.table,
       pricing: this.deps.pricing,
-      onLateSpend: this.lateSpendOf(payer),
+      onLateSpend,
     });
     const settled = await settledInBatches({
       items: criteria,
@@ -148,6 +149,7 @@ export class InstantEvalScenarioJudgeService {
           questions: [instantEvalScenarioQuestionOf({ key, text: criterion })],
           route: { job: "scenario_judge" },
           scenario: { criterionKey: key, criterionText: criterion, verdicts },
+          onLateSpend,
           ...(signal ? { signal } : {}),
           ...(hold ? { costCeiling: hold } : {}),
         }),

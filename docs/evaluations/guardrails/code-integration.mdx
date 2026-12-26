@@ -183,7 +183,7 @@ An evaluator that ran and answered with only a score, and no pass or fail, answe
 
 A guardrail you switched off answers `skipped` with `passed: true`. So does a `presidio/pii_detection` check that is not paid for: its text goes through unchecked, so read `status` as well. A request that is refused before it runs, such as one with a wrong API key, answers a 4xx error with no `passed`: treat it as not passed.
 
-The Python SDK turns a call that got no answer, or most 4xx errors, into `status="error"` with `passed=True`. A call that ran out of time answers `passed=False`. To block those requests as well, check both fields:
+The Python SDK turns a call that got no answer, or most 4xx errors, into `status="error"` with `passed=True`. A call that ran out of time answers `passed=False`, also when a retry then fails with another error. To block those requests as well, check both fields:
 
 ```python
 import langwatch

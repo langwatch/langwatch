@@ -204,7 +204,7 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
     });
   });
 
-  /** @scenario "An LLM call that went out with no usage back keeps its hold on the ceiling" */
+  /** @scenario "A provider call that went out with no usage back keeps its hold on the ceiling" */
   it("marks a call past its timeout as usage unread, with no tokens", async () => {
     agent
       .get("https://eu.api.openai.com")
@@ -310,7 +310,7 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
     expect(answer.outputTokens).toBeGreaterThan(10);
   });
 
-  /** @scenario "An LLM call that went out with no usage back keeps its hold on the ceiling" */
+  /** @scenario "A provider call that went out with no usage back keeps its hold on the ceiling" */
   it("does not mark a refused call, which the provider answered, as usage unread", async () => {
     agent
       .get("https://eu.api.openai.com")

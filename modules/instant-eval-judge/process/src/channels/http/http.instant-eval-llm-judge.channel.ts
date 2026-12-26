@@ -32,6 +32,7 @@ import {
   readInstantEvalLlmToolCall,
   readInstantEvalLlmUsage,
 } from "../../rules/instant-eval-llm-tool-call-wire.rules.ts";
+import { untilAborted } from "../instant-eval-late-answer.channel.ts";
 import type {
   InstantEvalLlmJudgeAnswer,
   InstantEvalLlmJudgeChannel,
@@ -159,6 +160,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       reasoningEffort,
       maxOutputTokens,
       onLateUsage,
+      onSent,
     }: InstantEvalLlmJudgeRequest,
     signal?: AbortSignal,
   ): Promise<InstantEvalLlmJudgeAnswer> {
@@ -181,7 +183,16 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       ...(reasoningEffort ? { reasoningEffort } : {}),
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     });
-    const sent = await this.post({ wire, model, apiKey, body, signal, timeoutMs, onLateUsage });
+    const sent = await this.post({
+      wire,
+      model,
+      apiKey,
+      body,
+      signal,
+      timeoutMs,
+      onLateUsage,
+      onSent,
+    });
     if (sent.outcome === "skipped") return sent;
     const reading = readInstantEvalLlmJudgeAnswer({ wire, body: sent.body, question });
     const { inputTokens, outputTokens } = this.usageOf({ wire, sent: body, answer: sent.body });
@@ -209,7 +220,8 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     signal?: AbortSignal,
   ): Promise<InstantEvalLlmToolCallAnswer> {
     const { wire, model, system, user, tools, forcedTool, timeoutMs, reasoningEffort } = request;
-    const { maxOutputTokens, onLateUsage } = request;
+    const { maxOutputTokens, onLateUsage, onSent } = request;
+    const told = { onLateUsage, onSent };
     const apiKey = this.keys[wire];
     if (!apiKey || !model) return skipped("classifier_not_configured");
     const fitted = prepareInstantEvalText({
@@ -224,7 +236,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       ...(reasoningEffort ? { reasoningEffort } : {}),
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     });
-    const sent = await this.post({ wire, model, apiKey, body, signal, timeoutMs, onLateUsage });
+    const sent = await this.post({ wire, model, apiKey, body, signal, timeoutMs, ...told });
     if (sent.outcome === "skipped") return sent;
     const offered = forcedTool ? [forcedTool] : tools.map((tool) => tool.name);
     const reading = readInstantEvalLlmToolCall({ wire, body: sent.body, tools: offered });
@@ -243,8 +255,9 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
   }
 
   /**
-   * One send, never a retry: the parsed answer, or the platform's skip for what went wrong. A send
-   * given up on while `onLateUsage` is set is left to finish, and its tokens are told there.
+   * One send, never a retry: the parsed answer, or the platform's skip for what went wrong. The key
+   * check counts in `timeoutMs`, so a slow one never holds a guardrail past its limit. A send given
+   * up on while `onLateUsage` is set is left to finish, and its tokens are told there.
    */
   private async post({
     wire,
@@ -254,6 +267,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     signal,
     timeoutMs,
     onLateUsage,
+    onSent,
   }: {
     wire: InstantEvalLlmJudgeWire;
     model: string;
@@ -262,6 +276,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     signal: AbortSignal | undefined;
     timeoutMs: number;
     onLateUsage: InstantEvalLlmLateUsage | undefined;
+    onSent: (() => void) | undefined;
   }): Promise<Readonly<{ outcome: "sent"; body: unknown }> | SkippedAnswer> {
     const route = routeOf({
       wire,
@@ -269,15 +284,18 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       openAiOrigin: this.openAiOrigin,
       ...(this.gatewayBaseUrl ? { gatewayBaseUrl: this.gatewayBaseUrl } : {}),
     });
-    if (this.gatewayGuard && !(await this.gatewayGuard())) {
-      return this.skip({ wire, reason: "classifier_provider_unavailable" });
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const giveUp = requestSignal({ signal, timeout });
+    const isOpen = await this.isGatewayOpen(giveUp);
+    signal?.throwIfAborted();
+    if (!isOpen) {
+      const skip = this.skip({ wire, reason: "classifier_provider_unavailable" });
+      return { ...skip, ...timedOutBy(timeout) };
     }
     if (route.outcome === "no_eu_endpoint") {
       return this.skip({ wire, reason: "classifier_not_configured" });
     }
-    signal?.throwIfAborted();
-    const timeout = AbortSignal.timeout(timeoutMs);
-    const giveUp = requestSignal({ signal, timeout });
+    onSent?.();
     const sending = this.exchange({
       url: route.url,
       wire,
@@ -306,6 +324,15 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       return { ...this.skip({ wire, reason: "classifier_failed" }), ...unreadOf(timeout) };
     }
     return reply;
+  }
+
+  /** Whether the gateway may be sent to: the key check's answer, or no once `giveUp` fires. */
+  private async isGatewayOpen(giveUp: AbortSignal): Promise<boolean> {
+    if (!this.gatewayGuard) return true;
+    const isOpen = await untilAborted({ answer: this.gatewayGuard(), signal: giveUp }).catch(
+      () => false,
+    );
+    return isOpen && !giveUp.aborted;
   }
 
   /** The request and its whole answer; rejects when the socket fails or `signal` ends it. */
@@ -389,7 +416,8 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       onLateUsage(this.usageOf({ wire, sent, answer: reply.body }));
       return;
     }
-    if (reply?.outcome === "refused") return;
+    // A refusal charges nothing; an outage may have come after the provider ran the call.
+    if (reply?.outcome === "refused" && reply.status < 500) return;
     this.logger.error(
       { wire, model },
       "Instant Evals LLM send given up on never reported its usage; any charge for it is unbilled",
@@ -437,7 +465,11 @@ function skipped(reason: InstantEvalSkipReason): SkippedAnswer {
 
 /** Read from the send's own timer, never from the clock: a slow refusal is not a timeout. */
 function unreadOf(timeout: AbortSignal): Pick<SkippedAnswer, "isUsageUnread" | "isTimedOut"> {
-  return { isUsageUnread: true, ...(timeout.aborted ? { isTimedOut: true } : {}) };
+  return { isUsageUnread: true, ...timedOutBy(timeout) };
+}
+
+function timedOutBy(timeout: AbortSignal): Pick<SkippedAnswer, "isTimedOut"> {
+  return timeout.aborted ? { isTimedOut: true } : {};
 }
 
 function requestSignal({
@@ -462,21 +494,4 @@ function authHeadersOf({
   }
   if (wire === "gemini_generate_content") return { "x-goog-api-key": apiKey };
   return { authorization: `Bearer ${apiKey}` };
-}
-
-/** The answer, or the signal's reason once it fires first; the answer itself goes on. */
-function untilAborted<T>({
-  answer,
-  signal,
-}: {
-  answer: Promise<T>;
-  signal: AbortSignal;
-}): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason);
-    // A signal that fired while the send was starting raises no event any more.
-    if (signal.aborted) onAbort();
-    signal.addEventListener("abort", onAbort, { once: true });
-    void answer.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-  });
 }

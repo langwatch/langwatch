@@ -20,7 +20,11 @@ describe("instantEvalFailureMessage", () => {
       0,
       "This license is no longer active, so Instant Evals are off. Nothing was charged.",
     ],
-    ["instant_eval_classifier_unavailable", 0, "The judge did not answer. Nothing was charged."],
+    [
+      "instant_eval_classifier_unavailable",
+      0,
+      "The judge did not answer. Nothing was charged so far.",
+    ],
     [
       "instant_eval_stalled",
       0.02,
@@ -42,7 +46,7 @@ describe("instantEvalFailureMessage", () => {
 
   it("falls back to a plain sentence for a code it does not know, never the code", () => {
     const message = instantEvalFailureMessage({ run: { error: "toString", priceUsd: 0 } });
-    expect(message).toBe("This Instant Eval could not finish. Nothing was charged.");
+    expect(message).toBe("This Instant Eval could not finish. Nothing was charged so far.");
   });
 });
 

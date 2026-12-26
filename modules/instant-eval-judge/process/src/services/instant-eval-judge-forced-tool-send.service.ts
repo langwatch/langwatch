@@ -31,6 +31,8 @@ export type InstantEvalJudgeSendSpend = {
   inputTokens: number;
   outputTokens: number;
   costNanoUsd: number;
+  /** A send was given up on while open, so what it cost may still be charged later. */
+  mayStillBeCharged?: true;
 };
 
 export type InstantEvalJudgeForcedToolSent =
@@ -75,7 +77,7 @@ export class InstantEvalJudgeForcedToolSendService {
     tools: readonly InstantEvalScenarioJudgeTool[];
     forcedTool?: string;
     spend: InstantEvalJudgeSendSpend;
-    hold: InstantEvalJudgeCallHoldService | undefined;
+    hold: Pick<InstantEvalJudgeCallHoldService, "hold" | "settle"> | undefined;
     signal?: AbortSignal | undefined;
     onLateSpend: NonNullable<InstantEvalClassification["onLateSpend"]>;
   }): Promise<InstantEvalJudgeForcedToolSent> {
@@ -109,13 +111,19 @@ export class InstantEvalJudgeForcedToolSendService {
           ...(forcedTool ? { forcedTool } : {}),
           onLateUsage: (usage) =>
             onLateSpend(instantEvalJudgeLateSpendOf({ backend, ...usage, pricing })),
+          // Out, its charge is unknown until it answers, so a stop keeps the whole hold.
+          onSent: () => {
+            isUsageUnread = true;
+          },
         },
         ...(signal ? [signal] : []),
       );
       this.pay({ backend, spend, ...answer });
-      isUsageUnread = answer.outcome === "skipped" && answer.isUsageUnread === true;
+      isUsageUnread = isUnread(answer);
+      Object.assign(spend, lateChargeOf(isUsageUnread && "isTimedOut" in answer));
       return { isSent: true, answer };
     } catch (error) {
+      Object.assign(spend, lateChargeOf(isUsageUnread));
       if (signal?.aborted) throw error;
       this.deps.logger.error({ error, backend }, "Instant Evals judge LLM tool call threw");
       return { isSent: true, answer: undefined };
@@ -148,4 +156,14 @@ export class InstantEvalJudgeForcedToolSendService {
     // Boot refuses a table whose LLM backends have no price: a bug, not a deploy slip.
     this.deps.logger.error({ backend }, "Instant Evals judge called a backend with no price");
   }
+}
+
+/** Whether a call went out and no usage came back. */
+function isUnread(answer: InstantEvalLlmToolCallAnswer): boolean {
+  return answer.outcome === "skipped" && answer.isUsageUnread === true;
+}
+
+/** Marks a spend whose send was given up on while open; nothing to add otherwise. */
+function lateChargeOf(isGivenUp: boolean): Pick<InstantEvalJudgeSendSpend, "mayStillBeCharged"> {
+  return isGivenUp ? { mayStillBeCharged: true } : {};
 }

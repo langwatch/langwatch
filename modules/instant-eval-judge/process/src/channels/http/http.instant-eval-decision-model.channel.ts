@@ -9,6 +9,7 @@ import {
   instantEvalSkipped,
   instantEvalTextBudget,
   readClassifierVerdicts,
+  type InstantEvalDecisionWire,
   type InstantEvalJudgement,
   type InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
@@ -22,8 +23,9 @@ import {
   isGatewayBudgetRefusal,
   isKeyRefusal,
   parseDecisionResponse,
+  readDecisionUsage,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
-import { readInstantEvalLlmUsage } from "../../rules/instant-eval-llm-tool-call-wire.rules.ts";
+import { instantEvalUsageFromSizeOf } from "../../rules/instant-eval-llm-tool-call-wire.rules.ts";
 import type {
   InstantEvalDecisionModelAnswer,
   InstantEvalDecisionModelChannel,
@@ -66,9 +68,10 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
   }
 
   async classify(
-    { text, questions, media, decisionModel, isBilledToLangWatch }: InstantEvalDecisionModelRequest,
+    request: InstantEvalDecisionModelRequest,
     signal?: AbortSignal,
   ): Promise<InstantEvalDecisionModelAnswer> {
+    const { text, questions, media, decisionModel, isBilledToLangWatch, onSent } = request;
     const limits = INSTANT_EVAL_CLASSIFIER_LIMITS;
     const budgetTokens = instantEvalTextBudget({ questions, limits });
     if (budgetTokens === 0) return instantEvalSkipped("classifier_input_too_large");
@@ -84,9 +87,11 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     );
 
     let lastReason: InstantEvalSkipReason = "classifier_provider_unavailable";
+    let isUnreachable = false;
     // The AI gateway applies its key's limits and fallback itself; a retry here only spends them.
     const maxAttempts = decisionModel.meteredBy === "gateway" ? 1 : this.settings.maxAttempts;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      onSent?.();
       const sent = await this.send({
         endpoint: decisionModel.endpoint,
         authorization: authorizationHeaderOf(decisionModel),
@@ -112,11 +117,15 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
           status: sent.status,
         });
       }
+      isUnreachable = sent.kind === "unreachable";
       lastReason = sent.kind === "failed" ? sent.failure.reason : "classifier_provider_unavailable";
       if (attempt < maxAttempts)
         await this.sleep(waitMs({ attempt, retryAfter: sent.retryAfter }), signal);
     }
-    return this.skip({ reason: lastReason, model: decisionModel.model });
+    return {
+      ...this.skip({ reason: lastReason, model: decisionModel.model }),
+      ...(isUnreachable && isBilledToLangWatch ? { isUsageUnread: true } : {}),
+    };
   }
 
   /** The verdicts of a 200, or a skip where it holds none; its tokens are billed either way. */
@@ -136,7 +145,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
   }): InstantEvalDecisionModelAnswer {
     const response = parseDecisionResponse({ wire: decisionModel.wire, body: answer });
     const billed = isBilledToLangWatch
-      ? this.billedTokensOf({ body, answer, response })
+      ? this.billedTokensOf({ wire: decisionModel.wire, body, answer })
       : { inputTokens: 0 };
     if (!response) {
       const { model } = decisionModel;
@@ -230,28 +239,25 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
    * alike. An answer that reports none is counted from its bytes, since it was charged, and logged.
    */
   private billedTokensOf({
+    wire,
     body,
     answer,
-    response,
   }: {
+    wire: InstantEvalDecisionWire;
     body: string;
     answer: unknown;
-    response: { usage?: { input_tokens?: number; output_tokens?: number } | undefined } | undefined;
-  }): { inputTokens: number; outputTokens?: number } {
+  }): Pick<InstantEvalDecisionModelAnswer, "inputTokens" | "outputTokens" | "isUsageUnread"> {
     // A body cut off mid-read names nothing to count.
-    if (answer === undefined) return { inputTokens: 0 };
-    const { input_tokens: inputTokens = 0, output_tokens: outputTokens } = response?.usage ?? {};
+    if (answer === undefined) return { inputTokens: 0, isUsageUnread: true };
+    const { inputTokens, outputTokens } = readDecisionUsage({ wire, body: answer });
     if (inputTokens > 0 || outputTokens) {
       return { inputTokens, ...(outputTokens === undefined ? {} : { outputTokens }) };
     }
-    const read = readInstantEvalLlmUsage({ wire: "openai_responses", sent: body, answer });
-    const usage = { inputTokens: read.inputTokens, outputTokens: read.outputTokens };
-    if (read.isEstimated) {
-      this.settings.logger.error(
-        usage,
-        "Instant Evals decision answer reported no usage; it is billed from its size",
-      );
-    }
+    const usage = instantEvalUsageFromSizeOf({ sent: body, answer });
+    this.settings.logger.error(
+      usage,
+      "Instant Evals decision answer reported no usage; it is billed from its size",
+    );
     return usage;
   }
 

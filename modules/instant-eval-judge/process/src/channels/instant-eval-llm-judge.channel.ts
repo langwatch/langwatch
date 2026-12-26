@@ -56,6 +56,8 @@ export interface InstantEvalLlmJudgeRequest {
   /** From the route table's backend; absent, the leg's default output cap. */
   readonly maxOutputTokens?: number;
   readonly onLateUsage?: InstantEvalLlmLateUsage;
+  /** Told right before the request goes out, from when the provider may charge it. */
+  readonly onSent?: (() => void) | undefined;
 }
 
 /**
@@ -96,6 +98,8 @@ export interface InstantEvalLlmToolCallRequest {
   /** From the route table's backend; absent, the wire's default output cap. */
   readonly maxOutputTokens?: number;
   readonly onLateUsage?: InstantEvalLlmLateUsage;
+  /** Told right before the request goes out, from when the provider may charge it. */
+  readonly onSent?: (() => void) | undefined;
 }
 
 /** The tool called with its arguments and the tokens billed, or a skip that may still bill. */
@@ -113,6 +117,7 @@ export type InstantEvalLlmToolCallAnswer =
       inputTokens: number;
       outputTokens: number;
       isUsageUnread?: boolean;
+      isTimedOut?: true;
     }>;
 
 export interface InstantEvalLlmJudgeChannel {

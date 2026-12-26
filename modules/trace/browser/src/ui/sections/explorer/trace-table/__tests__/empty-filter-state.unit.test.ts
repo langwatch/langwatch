@@ -118,10 +118,10 @@ describe("emptyContent", () => {
     });
 
     /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
-    it("says nothing was charged for a run that cost nothing, and reads one row as a row", () => {
+    it("says nothing was charged so far for a run that cost nothing, and reads one row as a row", () => {
       const content = empty({ judged: 1, priceUsd: 0 });
       expect(content.description).toContain("It judged 1 row and none matched.");
-      expect(content.description).toContain("Nothing was charged.");
+      expect(content.description).toContain("Nothing was charged so far.");
     });
 
     /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
@@ -368,7 +368,7 @@ describe("emptyContent for a run that skipped every row", () => {
     });
     expect(content.title).toBe("The Instant Eval judged nothing");
     expect(content.description).toContain("The judge gave no verdict for any row");
-    expect(content.description).toContain("Nothing was charged.");
+    expect(content.description).toContain("Nothing was charged so far.");
     expect(content.link).toEqual({
       label: "Open Model Providers",
       href: "/settings/model-providers",
