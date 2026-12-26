@@ -20,6 +20,7 @@ import {
   monitorApiCreateInputSchema,
   monitorApiMonitorInputSchema,
   monitorApiNameAvailabilityInputSchema,
+  monitorApiPatchInputSchema,
   monitorApiProjectInputSchema,
   monitorApiToggleInputSchema,
   monitorApiUpdateInputSchema,
@@ -49,6 +50,11 @@ export const monitorTrpc = defineTrpcContract("monitors")
 
   .mutation("update")
   .withInput(monitorApiUpdateInputSchema)
+  .withOutput(monitorSchema)
+
+  /** Writes the query fields it names and keeps the rest; refuses a monitor written since. */
+  .mutation("patch")
+  .withInput(monitorApiPatchInputSchema)
   .withOutput(monitorSchema)
 
   .mutation("toggle")

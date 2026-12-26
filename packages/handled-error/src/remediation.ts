@@ -1107,6 +1107,10 @@ const registry = {
     ],
     docsPath: "/evaluations/evaluators/list",
   },
+  monitor_changed: {
+    tips: ["Read the online evaluation again, then send the change with the updatedAt it has now"],
+    docsPath: "/evaluations/online-evaluation/overview",
+  },
   monitor_not_found: {
     tips: [
       "List what this project has: langwatch monitor list",

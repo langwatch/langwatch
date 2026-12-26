@@ -110,7 +110,10 @@ export interface MonitorApi {
   assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void>;
   create(input: MonitorCreateInput): Promise<Monitor>;
   update(input: MonitorUpdateInput): Promise<Monitor>;
-  /** Applies a partial change, keeping every field the caller did not mention. */
+  /**
+   * Applies a partial change, keeping every field the caller did not mention.
+   * @throws MonitorChangedError when `revision` is sent and the monitor was written since.
+   */
   patch(input: MonitorPatchInput): Promise<Monitor>;
   upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor>;
   toggle(input: MonitorToggleInput): Promise<{ success: true }>;

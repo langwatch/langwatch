@@ -42,6 +42,12 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
       return app.update({ ...rest, parameters, ...monitorWriterOf(actor) });
     })
 
+    .procedure("patch")
+    .spends()
+    .runsCode()
+    .withPermission("evaluations:update")
+    .handle(({ app, input, actor }) => app.patch({ ...input, ...monitorWriterOf(actor) }))
+
     .procedure("toggle")
     .spends()
     .runsCode()

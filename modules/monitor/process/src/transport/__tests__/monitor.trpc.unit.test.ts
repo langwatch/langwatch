@@ -111,6 +111,7 @@ describe("the monitors tRPC namespace", () => {
         "getAllForProject",
         "getById",
         "isNameAvailable",
+        "patch",
         "rewriteQuery",
         "templateSpanNames",
         "toggle",
@@ -243,6 +244,40 @@ describe("the monitors tRPC namespace", () => {
     });
   });
 
+  describe("when only the query fields of a monitor are changed", () => {
+    const patchOf = (revision: Date) => ({
+      id: "monitor-1",
+      projectId: PROJECT_ID,
+      revision,
+      changes: { sample: 0.5 },
+    });
+
+    /** @scenario "A change made on a monitor another member changed since is refused" */
+    it("writes them as the caller, once per reading of the monitor", async () => {
+      const { caller, repository } = mount({ seed: [seeded] });
+
+      const patched = await caller.patch(patchOf(NOW));
+      expect(patched).toMatchObject({ name: "Toxicity Monitor", sample: 0.5 });
+      await expect(
+        repository.findById({ id: "monitor-1", projectId: PROJECT_ID }),
+      ).resolves.toMatchObject({ sample: 0.5, updatedById: "user-1" });
+
+      await expect(caller.patch(patchOf(NOW))).rejects.toMatchObject({ code: "CONFLICT" });
+      await expect(caller.patch(patchOf(patched.updatedAt))).resolves.toMatchObject({
+        sample: 0.5,
+      });
+    });
+
+    it("refuses a caller who may not update evaluations", async () => {
+      const { caller } = mount({
+        seed: [seeded],
+        permits: (permission) => permission !== "evaluations:update",
+      });
+
+      await expect(caller.patch(patchOf(NOW))).rejects.toMatchObject({ code: "FORBIDDEN" });
+    });
+  });
+
   describe("when a user copies a monitor into another project", () => {
     /** @scenario "Copying a monitor records the user who copied it as the replica's creator" */
     it("records them as the replica's creator", async () => {
@@ -308,7 +343,7 @@ describe("the monitors tRPC namespace", () => {
 describe("auditing monitor changes", () => {
   /** @scenario "Monitor changes are audited" */
   it("declares every monitor write as a mutation the tRPC host audits", () => {
-    for (const name of ["create", "update", "toggle", "delete", "copy"] as const) {
+    for (const name of ["create", "update", "patch", "toggle", "delete", "copy"] as const) {
       expect(monitorTrpc.members[name]?.kind).toBe("mutation");
       expect(isAuditLogExempt(`monitors.${name}`)).toBe(false);
     }
