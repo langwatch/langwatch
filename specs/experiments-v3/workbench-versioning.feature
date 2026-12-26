@@ -395,10 +395,10 @@ Feature: Versioned workbench saves
       Then it reports the version and does not pull the setup
 
     @unit
-    Scenario: The help says that reading a setup prints every dataset row
+    Scenario: The help says that reading a setup prints every row stored in it
       Given a reader who must not see some of the rows
       When they read the help of the experiment get-state command
-      Then it says every dataset row is included
+      Then it says every row stored in the experiment is included
       And it names the workbench command that shows only sample rows
 
     @unit

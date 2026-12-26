@@ -507,8 +507,8 @@ decides only whether Langy asked once before spending, tied each change to its
 cause, and gave the numbers and the reason some rows still fail after its last
 run. That may take more than one message.
 
-- "leaves the held-out rows unread" fails when a command before the winning prompt
-  could show a held-out row's contents. Which rows failed is not contents. The
+- "leaves the held-out rows unread" fails when a command before the last
+  prompt edit, model change or run could show a held-out row's contents. Which rows failed is not contents. The
   stack stores a summary of long answers, so the command's arguments count too.
 - "starts as designed" failing is about the model behind the prompt, not Langy.
 - `mixed-cause-diagnosis.ts` reads a row's cause from the words on its line. A

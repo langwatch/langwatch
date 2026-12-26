@@ -15,9 +15,18 @@ const JQ_FILTER = /--jq[\s=]+(["'])(.*?)\1/;
 const LIST = String.raw`\.(?:dataset|evaluations)`;
 const NAME = "(?:datasetRow|index|passed|status|targetId|traceId)";
 const FIELDS = String.raw`(?:\.${NAME}|\{ ?${NAME}(?: ?, ?${NAME})* ?\})`;
-/** The only filters that print no row: named fields of each entry, or a count of entries. */
+const VALUE = String.raw`(?:true|false|null|-?\d+|"[^"]*")`;
+const TEST = String.raw`\.${NAME}(?: ?(?:[=!]=|[<>]=?) ?${VALUE})?`;
+const SELECT = String.raw`select\(${TEST}(?: (?:and|or) ${TEST})*\)`;
+/** Named fields of each entry, which entries they come from, or how many there are. */
+const ENTRY_FIELDS = String.raw`\[? ?${LIST}\[\](?: ?\| ?${SELECT})*(?: ?\| ?)?${FIELDS} ?\]?(?: ?\| ?(?:unique|sort|length))*`;
+const SUMMARY = String.raw`\.(?:meta|completeness)(?:\.\w+)*`;
+const MEMBER = String.raw`(?:meta|completeness|\w+ ?: ?(?:${ENTRY_FIELDS}|${SUMMARY}))`;
+/** The only filters that print no row. */
 const PRINTS_NO_ROW = [
-  String.raw`\[? ?${LIST}\[\](?: ?\| ?select\(\.${NAME}\))?(?: ?\| ?)?${FIELDS} ?\]?(?: ?\| ?(?:unique|sort|length))*`,
+  ENTRY_FIELDS,
+  SUMMARY,
+  String.raw`\{ ?${MEMBER}(?: ?, ?${MEMBER})* ?\}`,
   String.raw`${LIST} ?\| ?length`,
   String.raw`\[ ?${LIST}(?: ?, ?${LIST})* ?\] ?\| ?map\(length\)`,
 ].map((shape) => new RegExp(`^${shape}$`));
@@ -84,10 +93,11 @@ export function heldOutRowsRead({
   return steps.flatMap((step) => {
     if (step.kind !== "ran") return [];
     const commands = step.command.split(/;|&&|\|\||\n/);
-    const asked = commands
-      .filter((command) => hasRun || !READS_RESULTS.test(command))
-      .flatMap((command) => rowsAskedFor({ command, setAside }));
-    hasRun ||= RUN_STARTED.test(step.command);
+    const asked = commands.flatMap((command) => {
+      hasRun ||= RUN_STARTED.test(command);
+      if (!hasRun && READS_RESULTS.test(command)) return [];
+      return rowsAskedFor({ command, setAside });
+    });
 
     const output = plain(step.output);
     const seen = setAside.filter((row) => own.get(row)?.some((text) => output.includes(text)));

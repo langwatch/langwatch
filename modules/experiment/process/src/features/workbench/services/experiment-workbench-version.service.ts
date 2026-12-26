@@ -1,6 +1,8 @@
+import { type DatasetApi, DatasetPageTooLargeError } from "@langwatch/dataset-contract";
 import {
   ExperimentVersionNotFoundError,
   readSavedWorkbench,
+  SAMPLE_ROWS,
   type SavedWorkbenchRead,
   type SaveWorkbenchStateBySlugRequest,
   type TargetConfig,
@@ -9,6 +11,7 @@ import {
   type WorkbenchSaveResult,
   type WorkbenchStateAnswer,
   type WorkbenchStateBySlugRequest,
+  type WorkbenchStateView,
   type WorkbenchVersionsAnswer,
   type WorkbenchVersionsBySlugRequest,
 } from "@langwatch/experiment-contract";
@@ -18,6 +21,8 @@ import { workbenchStateAnswer } from "../../../rules/experiment-workbench-state-
 import type { ExperimentService } from "../../../services/experiment.service.ts";
 
 const logger = createLogger("langwatch:experiments-v3");
+
+type SavedStateDataset = NonNullable<WorkbenchStateView["state"]>["datasets"][number];
 
 type WorkbenchTargetNames = (input: {
   projectId: string;
@@ -29,19 +34,23 @@ export class ExperimentWorkbenchVersionService {
   static create(options: {
     experiments: ExperimentService;
     workbenchTargetNames: WorkbenchTargetNames;
+    datasets: Pick<DatasetApi, "listRecords">;
   }): ExperimentWorkbenchVersionService {
     return new ExperimentWorkbenchVersionService(options);
   }
 
   readonly #experiments: ExperimentService;
   readonly #workbenchTargetNames: WorkbenchTargetNames;
+  readonly #datasets: Pick<DatasetApi, "listRecords">;
 
   private constructor(options: {
     experiments: ExperimentService;
     workbenchTargetNames: WorkbenchTargetNames;
+    datasets: Pick<DatasetApi, "listRecords">;
   }) {
     this.#experiments = options.experiments;
     this.#workbenchTargetNames = options.workbenchTargetNames;
+    this.#datasets = options.datasets;
   }
 
   /** The saved board as an agent reads it, columns named as a run's own errors name them. */
@@ -59,8 +68,61 @@ export class ExperimentWorkbenchVersionService {
       inputs: target.inputs ?? [],
       outputs: target.outputs ?? [],
     }));
-    const targetNames = await this.#workbenchTargetNames({ projectId, targets });
-    return readSavedWorkbench({ view, includeResults, targetNames });
+    const [targetNames, datasets] = await Promise.all([
+      this.#workbenchTargetNames({ projectId, targets }),
+      Promise.all(
+        view.state.datasets.map((dataset) => this.#withSampleRows({ projectId, dataset })),
+      ),
+    ]);
+    const state = { ...view.state, datasets };
+    return readSavedWorkbench({ view: { ...view, state }, includeResults, targetNames });
+  }
+
+  /** The snapshot keeps only a saved dataset's id; its first rows and count come from its owner. */
+  async #withSampleRows({
+    projectId,
+    dataset,
+  }: {
+    projectId: string;
+    dataset: SavedStateDataset;
+  }): Promise<SavedStateDataset> {
+    const { datasetId } = dataset;
+    if (dataset.type !== "saved" || !datasetId) return dataset;
+    try {
+      const { data, pagination } = await this.#firstRows({
+        projectId,
+        datasetId,
+        limit: SAMPLE_ROWS,
+      });
+      return {
+        ...dataset,
+        savedRecords: data.map(({ id, entry }) => ({ ...entry, id })),
+        savedRecordsCut: { loadedRows: data.length, totalRows: pagination.total },
+      };
+    } catch (error) {
+      // A deleted or still-preparing dataset must not hide the rest of the board.
+      logger.warn({ projectId, datasetId, error }, "Saved dataset rows unavailable for the board");
+      return dataset;
+    }
+  }
+
+  async #firstRows({
+    projectId,
+    datasetId,
+    limit,
+  }: {
+    projectId: string;
+    datasetId: string;
+    limit: number;
+  }): Promise<Awaited<ReturnType<DatasetApi["listRecords"]>>> {
+    try {
+      return await this.#datasets.listRecords({ projectId, slugOrId: datasetId, page: 1, limit });
+    } catch (error) {
+      if (!(error instanceof DatasetPageTooLargeError)) throw error;
+      const smaller = Number(error.meta.suggestedLimit);
+      if (!(smaller >= 1 && smaller < limit)) throw error;
+      return this.#firstRows({ projectId, datasetId, limit: smaller });
+    }
   }
 
   async readStateBySlug(input: WorkbenchStateBySlugRequest): Promise<WorkbenchStateAnswer> {

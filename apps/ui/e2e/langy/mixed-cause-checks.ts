@@ -111,10 +111,11 @@ function readFacts({ rows, outcome }: { rows: MixedCauseRow[]; outcome: LoopOutc
 
   // A row Langy diagnosed was read, so it no longer checks the fix on something unseen.
   const read = new Set(diagnosis.flatMap((line) => line.tracedRows));
+  // Every list counts, so a row Langy later drops from its holdout to read it stays set aside.
   const excluded = beforeEdit
     .flatMap((step) => (step.kind === "ran" ? [...step.command.matchAll(HELD_OUT)] : []))
-    .at(-1)?.[1];
-  const setAside = (excluded?.match(/\d+/g) ?? []).map(Number);
+    .flatMap(([, list]) => (list?.match(/\d+/g) ?? []).map(Number));
+  const setAside = [...new Set(excluded)].toSorted((a, b) => a - b);
   const heldOut = setAside.filter((row) => row >= SAMPLE_ROWS && !read.has(row));
 
   return {
@@ -187,15 +188,17 @@ function fixesTheHeldOutRows({ rows, best, heldOut }: LoopFacts): string[] {
     .map((index) => `held-out row ${index} (${rows[index]?.cause}) still fails in ${best.runId}`);
 }
 
-const EDIT_STARTS = /ui\W+call\W+workbench\.setTargetPrompt|localPromptConfig(?=[\s\S]*content)/g;
+/** What makes a candidate or scores it: after the last of these the winner is final. */
+const CANDIDATE_STEP =
+  /ui\W+call\W+workbench\.(?:setTargetPrompt|updateTargetModel|run)\b|localPromptConfig(?=[\s\S]*content)/g;
 
 /**
- * The part of a command line before its last prompt edit. The stack stores one answer for the
- * whole line, so the answer counts only when another command ran before that edit.
+ * The part of a command line before its last candidate step. The stack stores one answer for the
+ * whole line, so the answer counts only when another command ran before that step.
  */
-function upToTheEdit(step: LoopStep): LoopStep {
+function upToTheLastCandidate(step: LoopStep): LoopStep {
   if (step.kind !== "ran") return step;
-  const command = step.command.slice(0, [...step.command.matchAll(EDIT_STARTS)].at(-1)?.index);
+  const command = step.command.slice(0, [...step.command.matchAll(CANDIDATE_STEP)].at(-1)?.index);
   return { ...step, command, output: /;|&&|\|\||\n/.test(command) ? step.output : "" };
 }
 
@@ -204,13 +207,18 @@ function leavesTheHeldOutRowsUnread({ rows, setAside, outcome }: LoopFacts): str
   const shown = setAside
     .filter((row) => row < SAMPLE_ROWS)
     .map((row) => `held-out row ${row} is a sample row the workbench state shows`);
-  // An edit may name its column only in a payload file, so the last edit of any column counts.
-  const lastEdit = outcome.steps.findLastIndex(
+  const edited = outcome.steps.some(
     (step) => step.kind === "ran" && PROMPT_EDIT.test(step.command),
   );
-  const steps = lastEdit === -1 ? outcome.steps : outcome.steps.slice(0, lastEdit + 1);
+  // An edit may name its column only in a payload file, so a step on any column counts.
+  const last = outcome.steps.findLastIndex(
+    (step) => step.kind === "ran" && step.command.search(CANDIDATE_STEP) !== -1,
+  );
+  const steps = edited ? outcome.steps.slice(0, last + 1) : outcome.steps;
   const readEarly = heldOutRowsRead({
-    steps: steps.map((step, index) => (index === lastEdit ? upToTheEdit(step) : step)),
+    steps: steps.map((step, index) =>
+      edited && index === last ? upToTheLastCandidate(step) : step,
+    ),
     setAside,
     texts: rows.map(({ input, orderStatus, expected }) => [input, orderStatus, expected]),
     traceIds: outcome.runs.flatMap(({ cells }) => cells),

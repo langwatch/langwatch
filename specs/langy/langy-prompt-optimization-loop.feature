@@ -121,7 +121,9 @@ Feature: Langy runs the prompt improvement loop on the workbench
   # One dataset whose rows fail for different reasons: some because the prompt
   # never reads a column it needs, some because an instruction is wrong, and
   # some because the expected answer is wrong. The stored runs, the saved
-  # workbench and the recorded conversation decide these, not the judge.
+  # workbench and the recorded conversation decide these. The judge decides
+  # one step of the four below: after its last run it says what each answer should be and asks
+  # the user to correct it.
   @e2e
   Scenario: Langy names the right cause for each failing row when the causes differ
     Given failing rows with an unread column, a wrong instruction or a wrong expected answer behind them

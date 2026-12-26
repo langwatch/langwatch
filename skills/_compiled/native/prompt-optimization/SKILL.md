@@ -34,7 +34,7 @@ langwatch workbench get-state <experiment-slug>
 
 Assess four things: rows in the dataset, a prompt target, at least one evaluator whose mappings resolve for every target, and results from a previous run. The `dirty` and `version` fields tell you whether the user has unsaved work in front of them; tread lightly when they do.
 
-Until the winning prompt is final, read rows only through this command and the results commands below. This one gives the columns, the row count and the first three rows, which is enough to choose an evaluator and write a prompt. `langwatch experiment get-state` and `langwatch dataset` reads print every row, and after one of them no row is left to hold out unread.
+Until the winning prompt is final, read rows only through this command and the results commands below. This one gives the columns, the row count and the first three rows, which is enough to choose an evaluator and write a prompt. If it says `rowsUnavailable`, the count is unknown: say so, and do not treat the dataset as a small one. `langwatch experiment get-state` and `langwatch dataset` reads can print every row, and after one of them no row is left to hold out unread.
 
 Never pipe this through `head`. Cutting the answer at a byte count leaves broken JSON, kills the command with a closed pipe, and the card the user reads then says the result could not be read. Ask for less instead: `--no-include-results` drops the results summary, `-o agents` returns one compact line, and `--jq` returns only the path you name.
 

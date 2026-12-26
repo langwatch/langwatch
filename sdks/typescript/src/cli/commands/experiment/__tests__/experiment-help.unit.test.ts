@@ -6,13 +6,13 @@ import { describe, expect, it } from "vitest";
 
 describe("Feature: experiment get-state explains itself", () => {
   describe("when reading the help of `experiment get-state`", () => {
-    /** @scenario "The help says that reading a setup prints every dataset row" */
+    /** @scenario "The help says that reading a setup prints every row stored in it" */
     it("says every row is included and names the command that shows only samples", async () => {
       const { buildProgram } = await import("../../../program.js");
       const experiment = buildProgram().commands.find((c) => c.name() === "experiment");
       const getState = experiment?.commands.find((c) => c.name() === "get-state");
 
-      expect(getState?.description()).toContain("every dataset row included");
+      expect(getState?.description()).toContain("every row stored in it included");
       expect(getState?.description()).toContain("`workbench get-state`");
     });
   });

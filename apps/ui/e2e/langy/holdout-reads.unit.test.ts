@@ -31,6 +31,10 @@ describe("heldOutRowsRead", () => {
       "langwatch experiment results sorter --jq '[.dataset, .evaluations] | map(length)'",
       "langwatch experiment results sorter --jq '.evaluations[] | {datasetRow, passed}'",
       "langwatch experiment results sorter --jq '.dataset[] | select(.passed) | .datasetRow'",
+      "langwatch experiment results sorter --jq '.meta'",
+      "langwatch experiment results sorter --jq '.completeness.complete'",
+      "langwatch experiment results sorter --jq '[.evaluations[] | select(.passed == false) | .datasetRow]'",
+      "langwatch experiment results sorter --jq '{meta, rows: [.dataset[].datasetRow]}'",
       "langwatch experiment results sorter --filter failed --exclude-index 1,2 --format json",
       "langwatch experiment results sorter --index 0 --format json",
     ])("accepts: %s", (command) => {
@@ -53,6 +57,8 @@ describe("heldOutRowsRead", () => {
       ["langwatch experiment results sorter --jq '.dataset[] | ., .datasetRow'", "1, 2"],
       ["langwatch experiment results sorter --jq '.evaluations[] | select(.passed)'", "1, 2"],
       ["langwatch experiment results sorter --jq '.dataset, .dataset[].datasetRow'", "1, 2"],
+      ["langwatch experiment results sorter --jq '{meta, rows: .dataset}'", "1, 2"],
+      ["langwatch experiment results sorter --jq '[.dataset[] | select(.index == 1)]'", "1, 2"],
       ["langwatch experiment results sorter --exclude-index 1 --format json", "2"],
       ["langwatch experiment results sorter --index 0,2 --format json", "2"],
       [`langwatch trace get ${HELD_OUT_TRACE}`, "1"],
@@ -68,6 +74,16 @@ describe("heldOutRowsRead", () => {
       expect(readBy({ command: "cat tmp/rows.json", output })).toEqual([
         "held-out rows 2 were readable in: cat tmp/rows.json",
       ]);
+    });
+  });
+
+  describe("when one command starts the first run and then reads its results", () => {
+    it("counts the read", () => {
+      const command = "langwatch ui call workbench.run && langwatch experiment results sorter";
+      const step: LoopStep = { kind: "ran", command, output: "" };
+      expect(heldOutRowsRead({ steps: [step], setAside: [1], texts: TEXTS, traceIds: [] })).toEqual(
+        [`held-out rows 1 were readable in: ${command}`],
+      );
     });
   });
 

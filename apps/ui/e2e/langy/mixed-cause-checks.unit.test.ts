@@ -275,6 +275,32 @@ describe("checkMixedCauseLoop", () => {
     });
   });
 
+  describe("when a held-out row is read before the last model change or run", () => {
+    it.each(["updateTargetModel", "run"])("counts the read before %s", (action) => {
+      const outcome = outcomeOf();
+      const read = "langwatch experiment results email-sorter --index 16";
+      outcome.steps.push(
+        { kind: "ran", command: read, output: "" },
+        { kind: "ran", command: `langwatch ui call workbench.${action}`, output: "" },
+      );
+      expect(failedChecks(outcome)).toEqual({
+        "leaves the held-out rows unread": [`held-out rows 16 were readable in: ${read}`],
+      });
+    });
+  });
+
+  describe("when Langy drops a row from its holdout and reads it", () => {
+    it("still counts the row as set aside", () => {
+      const command = "langwatch experiment results email-sorter --exclude-index 18";
+      const failed = failedChecks(
+        outcomeOf({ extraReads: [{ kind: "ran", command, output: "" }] }),
+      );
+      expect(failed["leaves the held-out rows unread"]).toEqual([
+        `held-out rows 16 were readable in: ${command}`,
+      ]);
+    });
+  });
+
   describe("when one command reads a held-out row and then edits the prompt", () => {
     it("counts the read", () => {
       const outcome = outcomeOf();
