@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { createClient } from "@clickhouse/client";
+import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
 import { load as loadYaml } from "js-yaml";
 import { customAlphabet } from "nanoid";
@@ -295,20 +295,34 @@ async function dropOwned({
 const migratedUrls = new Set<string>();
 
 /**
- * Runs `migrate` at most once per ClickHouse URL in this process. A second
- * call for the same URL returns without migrating; a different URL migrates
- * on its own.
+ * Runs `migrate` at most once per ClickHouse URL in this process, then `keepRows`, so the
+ * suite's rows never age out. A second call for the same URL returns without migrating; a
+ * different URL migrates on its own.
  */
 export async function migrateTestClickHouseOnce({
   url,
   migrate,
+  keepRows = keepExpiredRowsAt,
 }: {
   url: string;
   migrate: () => Promise<void>;
+  keepRows?: (input: { url: string }) => Promise<void>;
 }): Promise<void> {
   if (migratedUrls.has(url)) return;
   await migrate();
+  await keepRows({ url });
   migratedUrls.add(url);
+}
+
+/** {@link keepExpiredTestRows} for the database a migrated URL names. */
+async function keepExpiredRowsAt({ url }: { url: string }): Promise<void> {
+  const database = decodeURIComponent(new URL(url).pathname.slice(1)) || "default";
+  const client = createClient({ url });
+  try {
+    await keepExpiredTestRows({ client, database });
+  } finally {
+    await client.close();
+  }
 }
 
 /**
@@ -355,6 +369,32 @@ async function startNativeEndpoints({
     );
   }
   return endpoints;
+}
+
+/**
+ * Stops merges in `database` from deleting rows past their table's retention, so a test row with a
+ * fixed date stays however old it gets. A test of the deletion itself turns it back on with
+ * `SYSTEM START TTL MERGES <table>`. Spec: specs/ci/package-suite-integration-lane.feature
+ */
+export async function keepExpiredTestRows({
+  client,
+  database,
+}: {
+  client: ClickHouseClient;
+  database: string;
+}): Promise<void> {
+  const result = await client.query({
+    query:
+      "SELECT name FROM system.tables WHERE database = {database:String} AND engine LIKE '%MergeTree'",
+    query_params: { database },
+    format: "JSONEachRow",
+  });
+  const tables = await result.json<{ name: string }>();
+  await Promise.all(
+    tables.map(({ name }) =>
+      client.command({ query: `SYSTEM STOP TTL MERGES \`${database}\`.\`${name}\`` }),
+    ),
+  );
 }
 
 const TURN_PORT_BASE = 28_000;
