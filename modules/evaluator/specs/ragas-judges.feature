@@ -90,7 +90,7 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     And its prompt reads the contexts and the answer, and the question only when the run has one
 
   @unit
-  Scenario: Faithfulness skips an "I don't know" unless told not to
+  Scenario: Faithfulness skips an answer that does not know, unless told not to
     Given a "ragas/faithfulness" evaluator, and one with "autodetect_dont_know" off
     When their judges are read
     Then only the first skips an answer that says it does not know
@@ -153,7 +153,7 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     Then the run is skipped, since there is nothing to score
 
   @unit
-  Scenario: An "I don't know" is skipped only when almost nothing in it passes
+  Scenario: An answer that does not know is skipped only when almost nothing in it passes
     Given a verdict that the answer says it does not know
     When none of its claims pass, then when one of two does
     Then the first is skipped and the second is scored
@@ -181,3 +181,9 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     Given a response context recall judge
     When a run also carries an output
     Then the output is not sent to the model and is not counted against the limit
+
+  @unit
+  Scenario: A judge run through the API keeps its options
+    Given a judge whose settings name a list formula, skips and the fields it reads
+    When its settings are read for a run through the evaluate endpoint
+    Then every one of them is still there

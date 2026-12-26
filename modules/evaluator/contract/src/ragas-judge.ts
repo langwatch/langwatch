@@ -32,6 +32,22 @@ export const LIST_SCORE_FORMULAS = [
 ] as const;
 export type ListScoreFormula = (typeof LIST_SCORE_FORMULAS)[number];
 
+/** The judge settings no settings schema declares, so a schema parse drops them. */
+const JUDGE_OPTIONS = [
+  "over_max_tokens",
+  "named_fields_only",
+  "skip_when_missing",
+  "score_from_list",
+  "skip_dont_know",
+] as const;
+
+/** The judge options these settings carry, to put back after a schema parse. */
+export function pickJudgeOptions(settings: RagasSettings): Record<string, unknown> {
+  return Object.fromEntries(
+    JUDGE_OPTIONS.flatMap((key) => (settings[key] === undefined ? [] : [[key, settings[key]]])),
+  );
+}
+
 /** A judge as an evaluator stores it; no model means the project's own default one. */
 export type RagasJudge = Readonly<{
   evaluatorType: "langevals/llm_boolean" | "langevals/llm_score";

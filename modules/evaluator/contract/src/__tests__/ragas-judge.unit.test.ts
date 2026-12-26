@@ -105,7 +105,7 @@ describe("ragasJudgesOf", () => {
       expect(promptVariablesOf(noInput.settings.prompt)).toEqual(["contexts", "output"]);
     });
 
-    /** @scenario Faithfulness skips an "I don't know" unless told not to */
+    /** @scenario Faithfulness skips an answer that does not know, unless told not to */
     it("skips an I don't know by default", () => {
       const evaluatorType = RAGAS_FAITHFULNESS;
       const off = judgeOf({ evaluatorType, settings: { autodetect_dont_know: false } });

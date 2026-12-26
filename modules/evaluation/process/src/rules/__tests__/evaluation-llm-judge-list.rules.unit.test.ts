@@ -90,7 +90,7 @@ describe("the result of a list verdict", () => {
     expect(result).toMatchObject({ status: "skipped" });
   });
 
-  /** @scenario An "I don't know" is skipped only when almost nothing in it passes */
+  /** @scenario An answer that does not know is skipped only when almost nothing in it passes */
   it("skips an I don't know that nothing supports, and scores one that is half supported", () => {
     const none = { items: [UNSUPPORTED], says_dont_know: true };
     const half = { items: [SUPPORTED, UNSUPPORTED], says_dont_know: true };
