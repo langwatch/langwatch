@@ -1122,6 +1122,7 @@ export class EventSourcing {
         this.lookupEntry(payload)
           ? (readJobRouting(payload)?.onExhausted ?? "block")
           : "dead-letter",
+      limitedGroupPrefixes: () => this.limitedGroupPrefixes(),
       processBatch: async (payloads: Record<string, unknown>[], delivery?: JobDelivery) =>
         this.processGlobalQueueBatch(payloads, delivery, queueName),
     };
@@ -1130,6 +1131,15 @@ export class EventSourcing {
       ? this._queueFactory(definition)
       : new EventSourcedQueueProcessorMemory(definition);
     if (!this._consumersHeld) this._globalQueue.start?.();
+  }
+
+  /** The groups of every registered lane that declared `limitedSlots`. */
+  private limitedGroupPrefixes(): string[] {
+    const prefixes = new Set<string>();
+    for (const { limitedGroupPrefix } of this._globalJobRegistry.values()) {
+      if (limitedGroupPrefix !== undefined) prefixes.add(limitedGroupPrefix);
+    }
+    return [...prefixes];
   }
 
   private globalQueueGroupKey(payload: Record<string, unknown>): string {

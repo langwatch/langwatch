@@ -243,6 +243,8 @@ export class EvaluationProcessingPipelineAdapter {
         instance: this.deps.executeEvaluationCommand,
         options: {
           serializeByAggregate: true,
+          // One run waits up to minutes for its judge, code or langevals call.
+          limitedSlots: true,
           delay: 30_000,
           deduplication: {
             makeId: ExecuteEvaluationCommand.makeJobId.bind(ExecuteEvaluationCommand),

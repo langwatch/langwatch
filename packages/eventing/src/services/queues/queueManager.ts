@@ -1005,8 +1005,9 @@ export class QueueManager<EventType extends Event = Event> {
     );
 
     const getTenantId = (payload: Payload) => String(payload.tenantId);
+    const jobPath = cmdEntry.options.serializeByAggregate ? "command" : `command/${cmdName}`;
     const commandGroupKeyFn = this.buildGroupKey({
-      jobPath: cmdEntry.options.serializeByAggregate ? "command" : `command/${cmdName}`,
+      jobPath,
       getTenantId,
       domainKeyFn: (payload: Payload) => {
         const key = resolveCommandDomainKey(cmdEntry, payload);
@@ -1053,9 +1054,7 @@ export class QueueManager<EventType extends Event = Event> {
       getTenantId,
       preflightGroupKey:
         cmdEntry.options.serializeByAggregate || !cmdEntry.getGroupKey
-          ? this.buildPreflightGroupKey(
-              cmdEntry.options.serializeByAggregate ? "command" : `command/${cmdName}`,
-            )
+          ? this.buildPreflightGroupKey(jobPath)
           : undefined,
       scoreFn: cmdEntry.options.serializeByAggregate
         ? () => nowEpochMs()
@@ -1078,6 +1077,9 @@ export class QueueManager<EventType extends Event = Event> {
         : undefined,
       coalesceMaxBatch,
       coalesceMaxBytes: cmdEntry.options.coalesceMaxBytes,
+      limitedGroupPrefix: cmdEntry.options.limitedSlots
+        ? `${jobPath}/${this.aggregateType}:`
+        : undefined,
       onExhausted: cmdEntry.options.onExhausted,
       delay: cmdEntry.options.delay,
       deduplication: rawDedup,

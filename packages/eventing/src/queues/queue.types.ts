@@ -106,6 +106,9 @@ export interface EventSourcedQueueDefinition<Payload extends Record<string, unkn
   /** What a job's group does once the job is spent: block (the default) or dead-letter it. */
   onExhausted?: (payload: Payload) => ExhaustedOutcome;
 
+  /** The groups that share part of a tenant's slots: what follows the tenant in their keys. */
+  limitedGroupPrefixes?: () => readonly string[];
+
   /**
    * Optional options for the queue processor.
    */

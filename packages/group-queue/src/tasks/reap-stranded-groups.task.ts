@@ -2,7 +2,7 @@ import { createLogger } from "@langwatch/observability";
 import { nowEpochMs } from "@langwatch/time";
 
 import type { GroupQueueRedis } from "../dependencies-adapter.ts";
-import { deleteStrandedGroup } from "../scripts.ts";
+import { deleteStrandedGroup, limitedEntryOf } from "../scripts.ts";
 import { tenantIdFromGroupId } from "../storage.ts";
 
 const logger = createLogger("langwatch:task:group-queue-reap-stranded-groups");
@@ -168,8 +168,8 @@ async function isStranded({
   if ((await redis.exists(`${keyPrefix}group:${groupId}:active`)) === 1) return false;
   if ((await redis.sismember(blockedKey, groupId)) === 1) return false;
   const tenantId = tenantIdFromGroupId(groupId) ?? groupId;
-  if ((await redis.zscore(`${keyPrefix}parked:${tenantId}`, groupId)) !== null) {
-    return false;
+  for (const entry of [tenantId, limitedEntryOf(tenantId)]) {
+    if ((await redis.zscore(`${keyPrefix}parked:${entry}`, groupId)) !== null) return false;
   }
   const newest = await redis.zrange(jobsKey, -1, -1, "WITHSCORES");
   const score = Number(newest[1]);

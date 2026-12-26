@@ -48,6 +48,12 @@ export interface CommandSerializationOptions<Payload> {
    * (the default) or dead-letter the job and drain on. Only where order is not load-bearing.
    */
   onExhausted?: ExhaustedOutcome;
+  /**
+   * For a command that calls slow services: its groups hold at most 80% of a tenant's in-flight
+   * cap together, so the tenant's other work always finds a slot. With `serializeByAggregate`
+   * the group is shared, so every such command of the aggregate is held to it.
+   */
+  limitedSlots?: boolean;
 }
 
 /**

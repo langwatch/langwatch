@@ -22,6 +22,9 @@ export const GROUP_KEY_TTL_MS = 6 * 60 * 60 * 1000;
 /** Max groups per unpark eval; bounds Redis thread load during reconcile. */
 export const PARK_RECONCILE_MAX_DRAIN = 1000;
 
+/** How much of a tenant's cap its limited groups may hold together (ADR-094). */
+export const LIMITED_SHARE_PERCENT = 80;
+
 /** Reconcile cadence (ms); defines dynamic-cap TTL and claimant window multiples. */
 export const RECONCILE_INTERVAL_MS = 2000;
 
@@ -146,13 +149,38 @@ local function refreshGroupKeyTtl(jobsKey, dataKey, nowMs, isBlocked)
 end
 `;
 
+/**
+ * Names a tenant's limited groups in `parked:`, `tenant_active_z:` and `parked-tenants`
+ * (specs/limited-groups.feature). A release from before the share reads it as one more tenant and
+ * drains it; a tenant id never holds a "~".
+ */
+const LIMITED_TENANT_SUFFIX = "~limited";
+
+/** The `parked-tenants` entry, and key suffix, of a tenant's limited groups. */
+export function limitedEntryOf(tenantId: string): string {
+  return `${tenantId}${LIMITED_TENANT_SUFFIX}`;
+}
+
+/** The tenant behind a `parked-tenants` entry, whichever of its two parked sets it names. */
+export function tenantOfParkedEntry(entry: string): string {
+  return entry.endsWith(LIMITED_TENANT_SUFFIX)
+    ? entry.slice(0, -LIMITED_TENANT_SUFFIX.length)
+    : entry;
+}
+
 // Lua helper: per-tenant in-flight count ZSET (self-heals on worker death).
 const TENANT_ACTIVE_HELPER_LUA = `
-local function tenantActiveAdd(taPrefix, tenantId, groupId, expiryMs)
-  redis.call("ZADD", taPrefix .. tenantId, expiryMs, groupId)
+local function limitedEntryOf(tenantId)
+  return tenantId .. "${LIMITED_TENANT_SUFFIX}"
+end
+-- A limited group counts in the tenant's total and in the limited set. Returns 1 when new.
+local function tenantActiveAdd(taPrefix, tenantId, groupId, expiryMs, isLimited)
+  if isLimited then redis.call("ZADD", taPrefix .. limitedEntryOf(tenantId), expiryMs, groupId) end
+  return redis.call("ZADD", taPrefix .. tenantId, expiryMs, groupId)
 end
 local function tenantActiveRemove(taPrefix, tenantId, groupId)
   redis.call("ZREM", taPrefix .. tenantId, groupId)
+  redis.call("ZREM", taPrefix .. limitedEntryOf(tenantId), groupId)
 end
 -- Live in-flight count = members whose expiry score is strictly in the future
 -- (> nowMs). GC the lapsed members first (scores at-or-past nowMs: cheap, only
@@ -164,6 +192,24 @@ local function tenantActiveCount(taPrefix, tenantId, nowMs)
   local key = taPrefix .. tenantId
   redis.call("ZREMRANGEBYSCORE", key, "-inf", nowMs)
   return redis.call("ZCARD", key)
+end
+-- A tenant's running groups, and how many of them are limited. A worker from before the share
+-- frees only the total, so a leftover limited slot never counts for more than the total.
+local function tenantActiveCounts(taPrefix, tenantId, nowMs)
+  local total = tenantActiveCount(taPrefix, tenantId, nowMs)
+  local limited = tenantActiveCount(taPrefix, limitedEntryOf(tenantId), nowMs)
+  return total, math.min(limited, total)
+end
+-- How much of a cap limited groups may hold: 80%, and a cap of 1 is not split.
+local function limitedShareOf(cap)
+  return math.max(math.min(cap, 1), math.floor(cap * ${LIMITED_SHARE_PERCENT} / 100))
+end
+-- The slots a tenant has left for one kind of group. The rest never finds limited groups in the
+-- part of the cap above their share, even when idle slots let them past it.
+local function tenantRoom(cap, total, limited, isLimited)
+  local share = limitedShareOf(cap)
+  if isLimited then return math.min(share - limited, cap - total) end
+  return cap - math.min(limited, share) - (total - limited)
 end
 `;
 
@@ -186,14 +232,33 @@ local function parkKeyPrefixOf(readyKey)
   return string.sub(readyKey, 1, #readyKey - 5)
 end
 
+-- The tenant behind a parked-tenants entry, and whether the entry holds its limited groups.
+local function tenantOfParkedEntry(entry)
+  local suffix = "${LIMITED_TENANT_SUFFIX}"
+  if #entry > #suffix and string.sub(entry, -#suffix) == suffix then
+    return string.sub(entry, 1, #entry - #suffix), true
+  end
+  return entry, false
+end
+
+-- Takes a group out of one of its tenant's parked sets. A limited one also carries the parked
+-- mark (TTL_HELPER_LUA), which keeps its keys and jobs on workers from before the share too.
+local function leaveParked(kp, entry, isLimited, groupId)
+  if redis.call("ZREM", kp .. "parked:" .. entry, groupId) == 1 and isLimited then
+    releaseLaneParked(kp, groupId)
+  end
+end
+
 -- Route a ready-write to the parked set instead when the group is already
 -- parked, preserving the parked state (cap-free: only DISPATCH/COMPLETE decide
 -- to park/unpark). useLT mirrors the call site's ZADD semantics.
 local function addToReadyOrParked(readyKey, groupId, score, useLT)
   local kp = parkKeyPrefixOf(readyKey)
   local parkedKey = kp .. "parked:" .. parkTenantOf(groupId)
+  local limitedKey = kp .. "parked:" .. limitedEntryOf(parkTenantOf(groupId))
   local target = readyKey
-  if redis.call("ZSCORE", parkedKey, groupId) then target = parkedKey end
+  if redis.call("ZSCORE", parkedKey, groupId) then target = parkedKey
+  elseif redis.call("ZSCORE", limitedKey, groupId) then target = limitedKey end
   if useLT then
     redis.call("ZADD", target, "LT", score, groupId)
   else
@@ -206,51 +271,90 @@ end
 -- the dispatch-tail reconcile can find it even if no COMPLETE ever fires.
 -- Returns 1 when the group was actually moved out of ready (0 otherwise) so
 -- the dispatch scan can keep its page offset aligned with the shrinking zset.
-local function parkGroup(readyKey, groupId)
+-- A limited group waits in a set of its own, so its backlog never stands ahead of the rest.
+local function parkGroup(readyKey, groupId, isLimited)
   local score = redis.call("ZSCORE", readyKey, groupId)
   if not score then return 0 end
   local kp = parkKeyPrefixOf(readyKey)
   local tenantId = parkTenantOf(groupId)
+  local entry, otherEntry = tenantId, limitedEntryOf(tenantId)
+  if isLimited then entry, otherEntry = otherEntry, entry end
   redis.call("ZREM", readyKey, groupId)
-  redis.call("ZADD", kp .. "parked:" .. tenantId, score, groupId)
-  redis.call("SADD", kp .. "parked-tenants", tenantId)
+  leaveParked(kp, otherEntry, not isLimited, groupId)
+  if redis.call("ZADD", kp .. "parked:" .. entry, score, groupId) == 1 and isLimited then
+    markLaneParked(kp, groupId)
+  end
+  redis.call("SADD", kp .. "parked-tenants", entry)
   holdGroupKeys(kp .. "group:" .. groupId .. ":jobs", kp .. "group:" .. groupId .. ":data")
   return 1
 end
 
--- Restore up to "slots" of a tenant's parked groups (lowest score = earliest
--- due first) back into ready. Self-limiting: callers pass slots = cap - active
--- so COMPLETE-unpark and the dispatch-tail reconcile can never over-unpark into
--- a re-park churn (TRAP 3). Returns how many were moved.
-local function unparkUpTo(readyKey, tenantId, slots, nowMs)
-  local kp = parkKeyPrefixOf(readyKey)
-  -- A paused tenant's groups stay parked OUT of the ready scan regardless of cap
-  -- headroom or the cap=0 drain: pause is an explicit operator hold and must win.
-  -- Otherwise COMPLETE-unpark / reconcile would restore them into ready and a large
-  -- paused backlog would plug the bounded dispatch scan for every other tenant again.
-  if redis.call("SISMEMBER", kp .. "paused-jobs", "tenant:" .. tenantId) == 1 then
-    return 0
-  end
-  if slots <= 0 then return 0 end
-  -- Bound the per-eval work so no single caller can ZRANGE + ZREM/ZADD an
-  -- unbounded set and block the single Redis thread. The reconcile leaves the
-  -- tenant registered until its parked set is empty, so the rest drains in
-  -- later cycles. (Normal cap>0 unparks pass slots = cap - active, far below
-  -- this; the bound only bites the cap=0 kill-switch drain of a huge backlog.)
+-- A paused tenant's groups stay parked OUT of the ready scan regardless of cap
+-- headroom or the cap=0 drain: pause is an explicit operator hold and must win.
+-- Otherwise COMPLETE-unpark / reconcile would restore them into ready and a large
+-- paused backlog would plug the bounded dispatch scan for every other tenant again.
+local function isTenantPaused(kp, tenantId)
+  return redis.call("SISMEMBER", kp .. "paused-jobs", "tenant:" .. tenantId) == 1
+end
+
+-- The oldest "slots" groups of a parked set, flat with scores. Bounded, so no single caller can
+-- move an unbounded set and block the single Redis thread: a tenant stays registered until its
+-- parked sets are empty, so the rest drains in later cycles. (The bound only bites the cap=0
+-- kill-switch drain of a huge backlog.)
+local function oldestParked(kp, entry, slots)
+  if slots <= 0 then return {} end
   if slots > ${PARK_RECONCILE_MAX_DRAIN} then slots = ${PARK_RECONCILE_MAX_DRAIN} end
-  local parkedKey = kp .. "parked:" .. tenantId
-  local members = redis.call("ZRANGE", parkedKey, 0, slots - 1, "WITHSCORES")
-  local moved = 0
-  for i = 1, #members, 2 do
-    redis.call("ZREM", parkedKey, members[i])
-    redis.call("ZADD", readyKey, tonumber(members[i + 1]), members[i])
-    refreshGroupKeyTtl(kp .. "group:" .. members[i] .. ":jobs", kp .. "group:" .. members[i] .. ":data", nowMs)
-    moved = moved + 1
+  return redis.call("ZRANGE", kp .. "parked:" .. entry, 0, slots - 1, "WITHSCORES")
+end
+
+local function restoreParked(readyKey, kp, entry, isLimited, groupId, score, nowMs)
+  leaveParked(kp, entry, isLimited, groupId)
+  redis.call("ZADD", readyKey, tonumber(score), groupId)
+  refreshGroupKeyTtl(kp .. "group:" .. groupId .. ":jobs", kp .. "group:" .. groupId .. ":data", nowMs)
+end
+
+local function forgetEmptyParked(kp, entry)
+  if redis.call("ZCARD", kp .. "parked:" .. entry) == 0 then
+    redis.call("SREM", kp .. "parked-tenants", entry)
   end
-  if redis.call("ZCARD", parkedKey) == 0 then
-    redis.call("SREM", kp .. "parked-tenants", tenantId)
+end
+
+-- Restores a tenant's parked groups into the room its cap leaves, oldest due first across both
+-- sets, skipping the kind that has no room. Self-limiting, so COMPLETE-unpark and the
+-- dispatch-tail reconcile can never over-unpark into a re-park churn (TRAP 3). Cap 0 drains.
+local function unparkTenant(readyKey, taPrefix, tenantId, cap, nowMs)
+  local kp = parkKeyPrefixOf(readyKey)
+  local limitedEntry = limitedEntryOf(tenantId)
+  local registered = redis.call("SMISMEMBER", kp .. "parked-tenants", tenantId, limitedEntry)
+  if registered[1] == 0 and registered[2] == 0 then return end
+  if isTenantPaused(kp, tenantId) then return end
+  local total, limited = 0, 0
+  if cap > 0 then total, limited = tenantActiveCounts(taPrefix, tenantId, nowMs) end
+  local function room(isLimited)
+    if cap <= 0 then return ${PARK_RECONCILE_MAX_DRAIN} end
+    return tenantRoom(cap, total, limited, isLimited)
   end
-  return moved
+  local rest, held = {}, {}
+  if registered[1] == 1 then rest = oldestParked(kp, tenantId, room(false)) end
+  if registered[2] == 1 then held = oldestParked(kp, limitedEntry, room(true)) end
+  local r, h = 1, 1
+  for _ = 1, ${PARK_RECONCILE_MAX_DRAIN} do
+    local canRest = rest[r] and room(false) > 0
+    local canHeld = held[h] and room(true) > 0
+    if canRest and (not canHeld or tonumber(rest[r + 1]) <= tonumber(held[h + 1])) then
+      restoreParked(readyKey, kp, tenantId, false, rest[r], rest[r + 1], nowMs)
+      r = r + 2
+    elseif canHeld then
+      restoreParked(readyKey, kp, limitedEntry, true, held[h], held[h + 1], nowMs)
+      h = h + 2
+      limited = limited + 1
+    else
+      break
+    end
+    total = total + 1
+  end
+  forgetEmptyParked(kp, tenantId)
+  forgetEmptyParked(kp, limitedEntry)
 end
 
 -- Safety-net reconcile, run by DISPATCH on a cadence (not the normal path:
@@ -262,22 +366,15 @@ end
 --     groups are restored, instead of stranding forever (a new stranding mode).
 --   * cap disabled: flipping LANGWATCH_DISPATCH_TENANT_CAP to 0 must not leave
 --     groups parked out of the dispatch scan, so drain the whole tenant.
--- Self-limiting via unparkUpTo (bounded by cap - active), so it never over-unparks.
+-- Self-limiting via unparkTenant (bounded by the tenant's room), so it never over-unparks.
 local function reconcileParked(readyKey, keyPrefix, tenantCap, nowMs)
-  local tenants = redis.call("SMEMBERS", keyPrefix .. "parked-tenants")
-  for _, tenantId in ipairs(tenants) do
-    local slots
-    if tenantCap > 0 then
-      local active = tenantActiveCount(keyPrefix .. "tenant_active_z:", tenantId, nowMs)
-      slots = tenantCap - active
-    else
-      -- Cap disabled: drain the tenant, but in bounded chunks across reconciles
-      -- (unparkUpTo caps the per-eval work and keeps the tenant registered until
-      -- its parked set is empty), so flipping the kill switch with a huge parked
-      -- backlog can't block Redis in one eval.
-      slots = ${PARK_RECONCILE_MAX_DRAIN}
+  local seen = {}
+  for _, entry in ipairs(redis.call("SMEMBERS", keyPrefix .. "parked-tenants")) do
+    local tenantId = tenantOfParkedEntry(entry)
+    if not seen[tenantId] then
+      seen[tenantId] = true
+      unparkTenant(readyKey, keyPrefix .. "tenant_active_z:", tenantId, tenantCap, nowMs)
     end
-    unparkUpTo(readyKey, tenantId, slots, nowMs)
   end
 end
 
@@ -298,7 +395,7 @@ local function parkLaneGroup(readyKey, groupId, pauseKey)
 end
 
 -- Restores, at their parked scores, the groups of every lane whose pause entry is
--- gone, whoever removed it; bounded per key per eval like unparkUpTo. LT keeps an
+-- gone, whoever removed it; bounded per key per eval like unparkTenant. LT keeps an
 -- earlier score a stage wrote meanwhile; an active group's score is COMPLETE's.
 local function restoreUnpausedLanes(readyKey, keyPrefix, pausedJobKey, nowMs)
   for _, pauseKey in ipairs(redis.call("SMEMBERS", keyPrefix .. "parked-lanes")) do
@@ -410,6 +507,7 @@ local function recomputeDynamicCap(keyPrefix, budget, nowMs)
     local lastActive = tonumber(members[i + 1]) or 0
     local d = tenantActiveCount(keyPrefix .. "tenant_active_z:", tenantId, nowMs)
             + redis.call("ZCARD", keyPrefix .. "parked:" .. tenantId)
+            + redis.call("ZCARD", keyPrefix .. "parked:" .. limitedEntryOf(tenantId))
     if d > 0 then
       measured[#measured + 1] = d
     elseif (nowMs - lastActive) <= ${CLAIMANT_WINDOW_MS} then
@@ -427,20 +525,27 @@ end
 -- idle slots from the most-starved over-cap tenant. Candidate set is the parked
 -- tenants ONLY, so a work-less phantom claimant (no parked groups) is never
 -- chosen and a free slot is never wasted on a tenant with nothing to run.
-local function unparkLeastServedParked(readyKey, keyPrefix, pausedJobKey, nowMs, slots)
-  local tenants = redis.call("SMEMBERS", keyPrefix .. "parked-tenants")
+-- Limited groups are candidates up to limitedCeiling, and after the tenant's others.
+local function unparkLeastServedParked(readyKey, keyPrefix, nowMs, slots, limitedCeiling)
   local best = nil
-  local bestCount = nil
-  for _, t in ipairs(tenants) do
-    if redis.call("SISMEMBER", pausedJobKey, "tenant:" .. t) == 0 then
-      local c = tenantActiveCount(keyPrefix .. "tenant_active_z:", t, nowMs)
-      if bestCount == nil or c < bestCount then
-        best = t
-        bestCount = c
+  for _, entry in ipairs(redis.call("SMEMBERS", keyPrefix .. "parked-tenants")) do
+    local tenantId, isLimited = tenantOfParkedEntry(entry)
+    if not isTenantPaused(keyPrefix, tenantId) then
+      local total, limited = tenantActiveCounts(keyPrefix .. "tenant_active_z:", tenantId, nowMs)
+      local room = slots
+      if isLimited then room = math.min(slots, limitedCeiling - limited) end
+      local isBetter = best == nil or total < best.total or (total == best.total and best.isLimited)
+      if room > 0 and isBetter then
+        best = {entry = entry, isLimited = isLimited, total = total, room = room}
       end
     end
   end
-  if best then unparkUpTo(readyKey, best, slots, nowMs) end
+  if not best then return end
+  local groups = oldestParked(keyPrefix, best.entry, best.room)
+  for i = 1, #groups, 2 do
+    restoreParked(readyKey, keyPrefix, best.entry, best.isLimited, groups[i], groups[i + 1], nowMs)
+  end
+  forgetEmptyParked(keyPrefix, best.entry)
 end
 `;
 
@@ -824,7 +929,9 @@ local function opensGroupOverBacklog(keyPrefix, groupId, bound, squashKey)
   if redis.call("EXISTS", groupPrefix .. ":active", groupPrefix .. ":claimed") > 0 then return false end
   if squashKey and redis.call("EXISTS", squashKey) == 1 then return false end
   if redis.call("SISMEMBER", keyPrefix .. "blocked", groupId) == 1 then return false end
-  return redis.call("ZCARD", keyPrefix .. "parked:" .. parkTenantOf(groupId)) >= bound
+  local tenantId = parkTenantOf(groupId)
+  return redis.call("ZCARD", keyPrefix .. "parked:" .. tenantId)
+    + redis.call("ZCARD", keyPrefix .. "parked:" .. limitedEntryOf(tenantId)) >= bound
 end
 `;
 
@@ -1266,6 +1373,18 @@ if guardWorkerId ~= "" and (guardTtlSec <= 0 or redis.call("GET", keyPrefix .. "
 end
 -- The claiming worker: a group whose job it handed back is passed over (#9148). "" = none.
 local claimWorkerId = ARGV[14] or ""
+-- What follows the tenant in a limited group's id (specs/limited-groups.feature), one per line.
+local limitedPrefixes = {}
+for prefix in string.gmatch(ARGV[15] or "", "[^\\n]+") do limitedPrefixes[#limitedPrefixes + 1] = prefix end
+local function isLimitedGroup(groupId)
+  if #limitedPrefixes == 0 then return false end
+  local slashPos = string.find(groupId, "/", 1, true)
+  if not slashPos then return false end
+  for _, prefix in ipairs(limitedPrefixes) do
+    if string.sub(groupId, slashPos + 1, slashPos + #prefix) == prefix then return true end
+  end
+  return false
+end
 -- The soonest a group passed over for this worker comes due to it again; nil = none passed over.
 local passOverUntilMs = nil
 local claimedGroups = 0
@@ -1412,19 +1531,27 @@ local function scanBatch(effCap, bypassPark, dispatched)
       -- decision is skipped under bypassPark.
       local tenantOverCap = false
       local capTenantId = nil
+      local limitedGroup = effCap > 0 and isLimitedGroup(groupId)
       if effCap > 0 then
         local slashPos = string.find(groupId, "/", 1, true)
         if slashPos and slashPos > 1 then
           capTenantId = string.sub(groupId, 1, slashPos - 1)
-          if not bypassPark then
-            local cached = tenantCapCache[capTenantId]
-            if cached == nil then
-              cached = tenantActiveCount(keyPrefix .. "tenant_active_z:", capTenantId, nowMs) >= effCap
-              tenantCapCache[capTenantId] = cached
+          -- Idle slots take any group past the cap, and limited ones up to their share of
+          -- the whole budget: the rest of the fleet stays free for the others.
+          if not bypassPark or limitedGroup then
+            local running = tenantCapCache[capTenantId]
+            if running == nil then
+              local total, limited = tenantActiveCounts(keyPrefix .. "tenant_active_z:", capTenantId, nowMs)
+              running = {total = total, limited = limited}
+              tenantCapCache[capTenantId] = running
             end
-            if cached then
-              tenantOverCap = true
-              removed = removed + parkGroup(readyKey, groupId)
+            if bypassPark then
+              tenantOverCap = running.limited >= limitedShareOf(globalBudget)
+            else
+              tenantOverCap = tenantRoom(effCap, running.total, running.limited, limitedGroup) <= 0
+            end
+            if tenantOverCap then
+              removed = removed + parkGroup(readyKey, groupId, limitedGroup)
               deferCandidate(groupId)
             end
           end
@@ -1436,7 +1563,7 @@ local function scanBatch(effCap, bypassPark, dispatched)
       if hasPauses then
         if redis.call("SISMEMBER", pausedJobKey, "tenant:" .. parkTenantOf(groupId)) == 1 then
           tenantPaused = true
-          removed = removed + parkGroup(readyKey, groupId)
+          removed = removed + parkGroup(readyKey, groupId, limitedGroup)
           deferCandidate(groupId)
         end
       end
@@ -1555,9 +1682,11 @@ local function scanBatch(effCap, bypassPark, dispatched)
               -- Tenant in-flight slot (self-healing ZSET; only when cap is set).
               -- Recorded even under bypassPark so override dispatches are counted.
               if effCap > 0 and capTenantId then
-                tenantActiveAdd(keyPrefix .. "tenant_active_z:", capTenantId, groupId, activeUntil)
+                tenantActiveAdd(keyPrefix .. "tenant_active_z:", capTenantId, groupId, activeUntil, limitedGroup)
                 -- Invalidate cache — count changed, may now be at cap
                 tenantCapCache[capTenantId] = nil
+                -- A worker from before the share restores a parked group and leaves its mark.
+                if limitedGroup then redis.call("HDEL", keyPrefix .. "lane-parked-groups", groupId) end
               end
 
               local jobDataJson = headJson
@@ -1649,7 +1778,7 @@ local overrideDispatched = 0
 -- Not on a listed run's claim: its scan only runs the run's groups, so the groups it would
 -- unpark go straight back to parked on the next full dispatch.
 if not restrictedDispatch and globalBudget > 0 and tenantCap > 0 and dispatched < maxJobs and redis.call("SCARD", keyPrefix .. "parked-tenants") > 0 then
-  unparkLeastServedParked(readyKey, keyPrefix, pausedJobKey, nowMs, maxJobs - dispatched)
+  unparkLeastServedParked(readyKey, keyPrefix, nowMs, maxJobs - dispatched, limitedShareOf(globalBudget))
   local beforeOverride = dispatched
   dispatched = scanBatch(tenantCap, true, dispatched)
   overrideDispatched = dispatched - beforeOverride
@@ -1857,9 +1986,7 @@ if staticCap > 0 then
   -- parked groups as the live cap allows. Falls back to the static cap when W is
   -- absent = fail-protective.
   local tenantCap = effectiveCap(parkKeyPrefixOf(readyKey), staticCap)
-  local tenantId = parkTenantOf(groupId)
-  local active = tenantActiveCount(tenantCountKeyPrefix, tenantId, nowMs)
-  unparkUpTo(readyKey, tenantId, tenantCap - active, nowMs)
+  unparkTenant(readyKey, tenantCountKeyPrefix, parkTenantOf(groupId), tenantCap, nowMs)
 end
 
 local pendingCount = redis.call("ZCARD", jobsKey)
@@ -1949,7 +2076,9 @@ if gqOwnsClaim(claimedKey, activeKey, stagedJobId, claimToken) then
       -- Bump this in-flight slot's expiry in lockstep with the activeKey
       -- heartbeat. XX = only if the slot still exists, so we never re-create a
       -- slot COMPLETE legitimately freed.
-      redis.call("ZADD", tenantCountKeyPrefix .. string.sub(groupId, 1, slashPos - 1), "XX", nowMs + activeTtlSec * 1000, groupId)
+      local countKey = tenantCountKeyPrefix .. string.sub(groupId, 1, slashPos - 1)
+      redis.call("ZADD", countKey, "XX", nowMs + activeTtlSec * 1000, groupId)
+      redis.call("ZADD", countKey .. "${LIMITED_TENANT_SUFFIX}", "XX", nowMs + activeTtlSec * 1000, groupId)
     end
   end
   return 1
@@ -2032,7 +2161,9 @@ redis.call("DEL", activeKey)
 if tenantCountKeyPrefix and tenantCountKeyPrefix ~= "" then
   local slashPos = string.find(groupId, "/", 1, true)
   if slashPos and slashPos > 1 then
-    redis.call("ZREM", tenantCountKeyPrefix .. string.sub(groupId, 1, slashPos - 1), groupId)
+    local countKey = tenantCountKeyPrefix .. string.sub(groupId, 1, slashPos - 1)
+    redis.call("ZREM", countKey, groupId)
+    redis.call("ZREM", countKey .. "${LIMITED_TENANT_SUFFIX}", groupId)
   end
 end
 
@@ -2218,9 +2349,7 @@ if tenantCountKeyPrefix and tenantCountKeyPrefix ~= "" then
   end
   if staticCap > 0 then
     local tenantCap = effectiveCap(parkKeyPrefixOf(readyKey), staticCap)
-    local tenantId = parkTenantOf(groupId)
-    local active = tenantActiveCount(tenantCountKeyPrefix, tenantId, nowMs)
-    unparkUpTo(readyKey, tenantId, tenantCap - active, nowMs)
+    unparkTenant(readyKey, tenantCountKeyPrefix, parkTenantOf(groupId), tenantCap, nowMs)
   end
 end
 
@@ -2261,6 +2390,8 @@ export interface DispatchBatchClaim {
   claimGuardWorkerId?: string;
   /** The claiming worker: a group whose job it handed back is passed over meanwhile. */
   workerId?: string;
+  /** What follows the tenant in the id of a group held to a share of its tenant's cap. */
+  limitedGroupPrefixes?: readonly string[];
 }
 
 /** A dispatch call's claims, and when the soonest group it passed over comes due to it again. */
@@ -3042,6 +3173,7 @@ export class GroupStagingScripts {
     groupBatch,
     claimGuardWorkerId,
     workerId,
+    limitedGroupPrefixes = [],
   }: DispatchBatchClaim): Promise<ClaimedBatch> {
     const readyKey = `${this.keyPrefix}ready`;
     const blockedKey = `${this.keyPrefix}blocked`;
@@ -3075,6 +3207,7 @@ export class GroupStagingScripts {
       claimGuardWorkerId ?? "",
       String(CLAIM_MARKER_TTL_SECONDS),
       workerId ?? "",
+      limitedGroupPrefixes.join("\n"),
     );
 
     // The script returns [flatResults, overrideDispatched, recovered, passOverUntil]. Counts ride
