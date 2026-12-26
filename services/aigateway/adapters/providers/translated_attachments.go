@@ -3,6 +3,7 @@ package providers
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
@@ -14,6 +15,56 @@ import (
 // Bifrost's conversions drop some attachments without an error. The model then
 // answers as if nothing was attached, so these are restored where the
 // destination takes them and named in the text where it does not.
+
+// prepareTranslatedContentDocuments opens text documents before Bifrost converts
+// them to files with no data. Keep the original text order, including in tool
+// results, and refuse a document rather than silently omitting unsupported parts.
+func prepareTranslatedContentDocuments(messages []bfanthropic.AnthropicMessage) error {
+	for i := range messages {
+		content := &messages[i].Content
+		blocks, err := expandTranslatedContentDocuments(content.ContentBlocks)
+		if err != nil {
+			return err
+		}
+		content.ContentBlocks = blocks
+		for j := range blocks {
+			block := &blocks[j]
+			if block.Type == bfanthropic.AnthropicContentBlockTypeToolResult && block.Content != nil {
+				block.Content.ContentBlocks, err = expandTranslatedContentDocuments(block.Content.ContentBlocks)
+				if err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func expandTranslatedContentDocuments(blocks []bfanthropic.AnthropicContentBlock) ([]bfanthropic.AnthropicContentBlock, error) {
+	var expanded []bfanthropic.AnthropicContentBlock
+	for i := range blocks {
+		block := &blocks[i]
+		source := documentSource(block)
+		if source == nil || (source.Type != "content" && source.Type != "content_block") {
+			expanded = append(expanded, *block)
+			continue
+		}
+		inner := contentDocumentBlocks(block)
+		if len(inner) == 0 {
+			return nil, fmt.Errorf("document %q has no readable content blocks", aws.ToString(block.Title))
+		}
+		for _, part := range inner {
+			if part.Type != bfanthropic.AnthropicContentBlockTypeText || part.Text == nil {
+				return nil, fmt.Errorf("document %q contains an unsupported content block %q; only text blocks can be translated", aws.ToString(block.Title), part.Type)
+			}
+		}
+		if block.CacheControl != nil {
+			inner[len(inner)-1].CacheControl = block.CacheControl
+		}
+		expanded = append(expanded, inner...)
+	}
+	return expanded, nil
+}
 
 // noteToolResultDocuments replaces a document inside a tool result of an
 // Anthropic body with a line that says so. The conversion to the Responses

@@ -299,3 +299,17 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
     Given the virtual key resolves to the Anthropic provider
     When the client sends a request with extended thinking enabled
     Then the thinking blocks reach the client unchanged
+
+
+  @bdd @messages-translation @integration
+  Scenario: A translated content document reaches the provider as text
+    Given an Anthropic document uses a content source containing text blocks
+    When the gateway translates the request for Gemini, OpenAI or a custom endpoint
+    Then each document text block reaches the provider in order
+
+  @bdd @messages-translation @integration
+  Scenario: A translated content document with an unsupported block is refused
+    Given an Anthropic document uses a content source containing an unsupported block
+    When the gateway translates the request for Gemini, OpenAI or a custom endpoint
+    Then the gateway returns a bad request naming the document
+    And no request reaches the provider
