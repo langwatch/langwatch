@@ -50,6 +50,15 @@ Feature: SSE streaming — exact byte preservation post-first-chunk
       And the HTTP connection is closed (chunked-encoding end)
       And the gateway does NOT switch to fallback provider mid-stream
 
+    @unit
+    Scenario: a chat stream the provider cuts off before its finish reason ends with an error
+      Given a streamed /v1/chat/completions call
+      And the provider sends two text chunks, reports 20 prompt and 1 completion tokens, then closes the connection
+      When the client reads the stream
+      Then the stream ends with an error event, not a normal end followed by `data: [DONE]`
+      And the spend record is a failure that keeps the 20 prompt and 1 completion tokens
+      And a stream that ends with a finish reason still ends normally
+
   Rule: Post-response guardrails are non-blocking on streaming
 
     @integration @unimplemented
