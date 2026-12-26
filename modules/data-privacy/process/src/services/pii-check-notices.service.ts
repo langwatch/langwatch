@@ -14,7 +14,6 @@ import {
   monthNameOf,
   nextUtcMonthStartOf,
   utcMinuteOf,
-  utcMonthStartOf,
 } from "../rules/pii-model-financing.rules.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-check-notices");
@@ -22,6 +21,8 @@ const logger = createLogger("langwatch:data-privacy:pii-check-notices");
 type CheckNotice = Readonly<{
   organizationId: string;
   alert: "warning" | "maximum";
+  /** The UTC month whose checks reached it. */
+  monthStart: number;
   usedNanoUsd: number;
   maximumNanoUsd: number;
   charged: boolean;
@@ -52,15 +53,13 @@ export class PiiCheckNoticesService {
   private constructor(private readonly deps: CheckNoticesDependencies) {}
 
   /** Never throws. A notice that did not reach operators is given back and tried again. */
-  async tell(notice: CheckNotice): Promise<void> {
+  async tell({ monthStart, ...notice }: CheckNotice): Promise<void> {
     const { organizationId, alert } = notice;
-    const now = this.deps.now();
-    const monthStart = utcMonthStartOf(now);
     const noticeDay = alertDayOf({ monthStart, alert: alert === "maximum" ? "cap" : "warning" });
     try {
       await this.#releaseUnsent({ organizationId });
       if (!(await this.deps.repository.claimChecksNotice({ organizationId, noticeDay }))) return;
-      if (await this.#send({ notice, now, month: monthNameOf(monthStart) })) return;
+      if (await this.#send({ notice, monthStart })) return;
       this.#unreleased.set(organizationId, noticeDay);
       await this.#releaseUnsent({ organizationId });
     } catch (error) {
@@ -71,13 +70,13 @@ export class PiiCheckNoticesService {
   /** The fact is recorded once whatever repeats it, so a retry reaches operators alone. */
   async #send({
     notice,
-    now,
-    month,
+    monthStart,
   }: {
-    notice: CheckNotice;
-    now: number;
-    month: string;
+    notice: Omit<CheckNotice, "monthStart">;
+    monthStart: number;
   }): Promise<boolean> {
+    const now = this.deps.now();
+    const month = monthNameOf(monthStart);
     const { organizationId, alert, usedNanoUsd, maximumNanoUsd, guardrails } = notice;
     try {
       await this.deps.recordNoticed({
@@ -85,7 +84,7 @@ export class PiiCheckNoticesService {
         tenantId: organizationId,
         occurredAt: now,
         month,
-        resumesAt: nextUtcMonthStartOf(now),
+        resumesAt: nextUtcMonthStartOf(monthStart),
       });
       return await this.deps.billing.noticePiiChecksMaximum({
         organizationId,

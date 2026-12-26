@@ -227,7 +227,8 @@ monthly maximum of their own, apart from traces (decision 15).
     staff set another, whoever pays. At it every check pauses until the next month and none is
     charged; a guardrail is skipped and its text passes, marked as not checked. Traces neither
     count nor pause. Use is summed about once a minute, so checks overshoot a little, and a use
-    that cannot be read pauses nothing. Admins (through nurturing) and operators hear once at 80
+    that cannot be read pauses nothing. A process that dies loses at most its last minute of
+    counts: those checks are billed but not counted towards the maximum. Admins (through nurturing) and operators hear once at 80
     percent and once at the maximum. Staff can keep an organization's checks free up to an amount;
     an acceptance ends that. Self-hosted has neither price nor maximum. Spec:
     `modules/data-privacy/specs/pii-checks-monthly-maximum.feature`.

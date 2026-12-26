@@ -73,6 +73,13 @@ Feature: PII checks have a price of their own and a monthly maximum
       And the API call answers 402 pii_checks_not_paid with that reason
       And the model is not called and nothing is priced
 
+    @unit
+    Scenario: A gateway guardrail lets the call through at the maximum, and says so
+      Given an AI Gateway guardrail on PII detection, on fail closed or on fail open
+      When its check is skipped because the maximum is reached
+      Then the call goes through
+      And the answer names the guardrail and why the text was not checked
+
     @integration
     Scenario: Every kind of check counts towards the maximum
       Given an organization whose maximum is the price of one check
@@ -102,6 +109,18 @@ Feature: PII checks have a price of their own and a monthly maximum
       Given an organization whose checks paused in December
       When January starts in UTC
       Then its PII evaluator runs
+
+    @integration
+    Scenario: A use read across the turn of the month belongs to the month it was asked for
+      Given an organization whose December checks reached the maximum
+      When its use is asked for in December and read in January
+      Then the pause it is told of ends on 1 January, and names December
+
+    @integration
+    Scenario: Checks with an accepted price do not depend on who pays for traces
+      Given an organization whose traces LangWatch pays for and whose admin accepted the price for checks
+      When the use of its traces cannot be read
+      Then its PII evaluator runs priced
 
     @integration
     Scenario: A check runs when this month's use cannot be read

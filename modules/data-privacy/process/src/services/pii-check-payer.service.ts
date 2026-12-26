@@ -76,8 +76,8 @@ export class PiiCheckPayerService {
     const checksPriceAccepted = checks?.checksPriceAccepted ?? false;
     if (paidOnly) return { kind: "organization", checksPriceAccepted };
     if (checks?.terms === "kept_free") return { kind: "langwatch", exempt: true };
-    const { state } = await this.deps.financing.stateOf({ organizationId });
-    const financed = !checksPriceAccepted && financedRouteOf({ state, use }) === "payer_rule";
+    // Not read once the checks have a price of their own: who pays for traces no longer matters.
+    const financed = !checksPriceAccepted && (await this.#isFinanced({ organizationId, use }));
     const { needed, exempt } = await this.#rules.get(organizationId, () =>
       this.#rulesOf({ organizationId }),
     );
@@ -90,6 +90,17 @@ export class PiiCheckPayerService {
     return refusal === "none"
       ? { kind: "organization", checksPriceAccepted }
       : { kind: "unpaid", reason: refusal };
+  }
+
+  async #isFinanced({
+    organizationId,
+    use,
+  }: {
+    organizationId: string;
+    use: "evaluations" | "gateway";
+  }): Promise<boolean> {
+    const { state } = await this.deps.financing.stateOf({ organizationId });
+    return financedRouteOf({ state, use }) === "payer_rule";
   }
 
   /** Undefined when unread: the check then runs as it did before it had terms of its own. */

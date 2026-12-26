@@ -55,7 +55,8 @@ export type PiiCheckState = Readonly<{
   paused: boolean;
 }>;
 
-type CheckUse = Readonly<{ usedNanoUsd: number; guardrails: boolean }>;
+/** One UTC month's checks: named, as a read can end after the month it was asked for. */
+type CheckUse = Readonly<{ monthStart: number; usedNanoUsd: number; guardrails: boolean }>;
 type ReadTerms = StoredCheckTerms & Readonly<{ checksPriceAccepted: boolean }>;
 
 type CheckTermsDependencies = {
@@ -95,7 +96,9 @@ export class PiiCheckTermsService {
 
   /** The state a check is routed by; throws when the terms cannot be read. Cloud only. */
   stateOf({ organizationId }: { organizationId: string }): Promise<PiiCheckState> {
-    return this.#states.get(organizationId, () => this.#readState({ organizationId }));
+    // Kept per month, so a pause ends with its month and not up to a minute later.
+    const key = `${organizationId}:${utcMonthStartOf(this.deps.now())}`;
+    return this.#states.get(key, () => this.#readState({ organizationId }));
   }
 
   async describe({ projectId }: { projectId: string }): Promise<PiiCheckTerms> {
@@ -151,8 +154,8 @@ export class PiiCheckTermsService {
 
   /** After a write: a new maximum is read at once here, and has notices of its own. */
   async #changed({ organizationId }: { organizationId: string }): Promise<PiiCheckTerms> {
-    await this.deps.repository.clearChecksNotice({ organizationId });
     this.#states.clear();
+    await this.deps.repository.clearChecksNotice({ organizationId });
     return this.#describe({ organizationId });
   }
 
@@ -161,12 +164,12 @@ export class PiiCheckTermsService {
       this.#termsOf({ organizationId }),
       this.#useOf({ organizationId }),
     ]);
-    const paused = use !== undefined && use.usedNanoUsd >= maximumNanoUsd;
+    const paused = use && use.usedNanoUsd >= maximumNanoUsd;
     return {
       terms,
       monthlyMaximumNanoUsd: maximumNanoUsd,
       usedNanoUsd: use?.usedNanoUsd ?? null,
-      pausedUntil: paused ? nextUtcMonthStartOf(this.deps.now()) : null,
+      pausedUntil: paused ? nextUtcMonthStartOf(use.monthStart) : null,
     };
   }
 
@@ -203,13 +206,15 @@ export class PiiCheckTermsService {
   /** This UTC month's checks at list price; undefined when unread, which pauses nothing. */
   async #useOf({ organizationId }: { organizationId: string }): Promise<CheckUse | undefined> {
     const now = this.deps.now();
+    const monthStart = utcMonthStartOf(now);
     try {
       const { characters, guardrailCharacters } = await this.deps.usage.sumCheckCharacters({
         organizationId,
-        since: utcMonthStartOf(now),
+        since: monthStart,
         until: now + 1,
       });
       return {
+        monthStart,
         usedNanoUsd: piiRedactionPriceNanoUsd({ characters, free: false }),
         guardrails: guardrailCharacters > 0,
       };

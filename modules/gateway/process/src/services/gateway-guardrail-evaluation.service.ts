@@ -345,7 +345,11 @@ export class GatewayGuardrailEvaluationService {
       return this.onStopped({ guardrail, signal, by: outcome.by });
     }
 
-    return this.verdictFor({ guardrail, result: outcome.result });
+    return this.verdictFor({
+      guardrail,
+      checkType: plan.run.checkType,
+      result: outcome.result,
+    });
   }
 
   /** A sibling's block decided it; a deadline passes or has no verdict; a cancel fails by mode. */
@@ -368,9 +372,11 @@ export class GatewayGuardrailEvaluationService {
 
   private verdictFor({
     guardrail,
+    checkType,
     result,
   }: {
     guardrail: GatewayGuardrailCheckRow;
+    checkType: string;
     result: SingleEvaluationResult;
   }): GuardrailCheckVerdict {
     if (result.status === "error") {
@@ -378,7 +384,7 @@ export class GatewayGuardrailEvaluationService {
       logger.warn({ guardrailId: guardrail.id, kind }, "guardrail evaluator could not run");
     }
 
-    return guardrailVerdictOf({ guardrail, result });
+    return guardrailVerdictOf({ guardrail, checkType, result });
   }
 }
 

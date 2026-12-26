@@ -191,6 +191,19 @@ describe("given an organization whose traces LangWatch pays for", () => {
   });
 });
 
+describe("given such an organization whose trace use cannot be read", () => {
+  /** @scenario "Checks with an accepted price do not depend on who pays for traces" */
+  it("prices its evaluator once an admin accepted the price for checks", async () => {
+    const org = await dataPrivacyOverMemory({ freeListed: true });
+    await org.app.acceptPiiChecksPrice(ACCEPT);
+    vi.spyOn(org.outcomes, "findModelDays").mockRejectedValue(new Error("the store is down"));
+
+    await org.app.evaluatePiiOnModel(CHECK);
+
+    await expect(pricesOf(org)).resolves.toEqual([PRICE]);
+  });
+});
+
 describe("given an organization whose admin accepted the price for the whole organization", () => {
   /** @scenario "An acceptance for the whole organization covers checks" */
   it("is charged for checks from that date", async () => {
@@ -266,6 +279,39 @@ describe("given an organization whose checks reached 100 USD this month", () => 
     await aMinuteLater();
 
     await expect(org.app.evaluatePiiOnModel(CHECK)).resolves.toMatchObject({ kind: "answered" });
+  });
+
+  /** @scenario "Checks run again in the next month" */
+  it("runs them in the first second of January, before the minute is over", async () => {
+    const org = await dataPrivacyOverMemory({ accepted: true, checksUsedUsd: 100 });
+    vi.setSystemTime(JANUARY - 1);
+    await expect(org.app.evaluatePiiOnModel(CHECK)).resolves.toEqual(MAXIMUM_REACHED);
+
+    vi.setSystemTime(JANUARY);
+
+    await expect(org.app.evaluatePiiOnModel(CHECK)).resolves.toMatchObject({ kind: "answered" });
+  });
+
+  /** @scenario "A use read across the turn of the month belongs to the month it was asked for" */
+  it("tells of December's pause when the read ends in January", async () => {
+    vi.setSystemTime(JANUARY - 1);
+    const org = await dataPrivacyOverMemory({
+      accepted: true,
+      checksUsedUsd: 100,
+      usageRead: async () => void vi.setSystemTime(JANUARY),
+    });
+
+    await org.app.evaluatePiiOnModel(CHECK);
+    await settled();
+    vi.setSystemTime(JANUARY - 1);
+
+    await expect(org.app.getPiiCheckTerms(PROJECT)).resolves.toMatchObject({
+      pausedUntil: JANUARY,
+    });
+    expect(org.checksNotices).toMatchObject([{ alert: "maximum", month: "2026-12" }]);
+    await expect(org.checksNoticed()).resolves.toMatchObject([
+      { month: "2026-12", resumesAt: JANUARY },
+    ]);
   });
 
   /** @scenario "Staff change the maximum" */

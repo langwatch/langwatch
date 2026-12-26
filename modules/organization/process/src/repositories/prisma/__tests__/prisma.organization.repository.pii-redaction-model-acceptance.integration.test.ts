@@ -80,6 +80,11 @@ describe.skipIf(!DB_URL)("PrismaOrganizationRepository PII redaction model accep
   describe("when two admins accept the price for checks alone", () => {
     /** @scenario "The acceptance for checks is kept once" */
     it("keeps the first moment and admin, apart from the whole organization's", async () => {
+      await repository.recordPiiRedactionModelAcceptance({
+        organizationId,
+        userId: firstUserId,
+        at: first,
+      });
       for (const [userId, at] of [
         [laterUserId, first],
         [firstUserId, later],
