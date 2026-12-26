@@ -67160,6 +67160,8 @@ LANGWATCH_ENDPOINT="https://langwatch.example.com"
 ```
 </CodeGroup>
 
+If your key reaches more than one project, also set `LANGWATCH_PROJECT_ID`.
+
 ## Test with a simulated user
 
 Describe what the user wants. The model plays that user in one eve session, and a judge checks your criteria at the end. Each criterion is a gate of the eval.
@@ -67188,6 +67190,8 @@ export default defineEval({
 ```bash
 npx eve eval cancel-order
 ```
+
+A model id such as `"openai/gpt-6-luna"` goes through the Vercel AI Gateway and needs `AI_GATEWAY_API_KEY`. To use a provider directly, pass its model object, for example `openai("gpt-6-luna")` from `@ai-sdk/openai`.
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -67220,8 +67224,7 @@ The run ends with a link to its results page, where every eval is a row with its
 langwatchReporter({ experiment: "support-agent" });
 ```
 
-The conversations of simulated users are under **Agent Testing**. The run prints their link when it starts.
-
+The conversations of simulated users are under **Agent Testing**.
 A problem with LangWatch never fails the eval run. The reporter prints one line and waits at most 10 seconds.
 
 ## What is sent
@@ -67233,6 +67236,8 @@ A problem with LangWatch never fails the eval run. The reporter prints one line 
 ```typescript
 langwatchReporter({ redact: true });
 ```
+
+An assertion label you set yourself with `.label()` counts as a name and is sent.
 
 `simulateUser` follows this setting: the conversation then stays in the eval process.
 
