@@ -25,6 +25,7 @@ A project's conversation topics, and what the last topic-clustering run did.
 | Postgres, accessed not claimed | `Cost`, `EvaluationTopic`, `ProcessManagerInstance`, `Project`, `TopicDefaultEvaluation`, `TopicModelProjection` | `process/src/repositories/prisma/prisma.topic-clustering.repository.ts:18` |
 | Stores required                | prisma, redis                                                                                                    | `process/src/repositories/live/live.topic.repositories.ts:12`              |
 | Stores required                | prisma                                                                                                           | `process/src/repositories/prisma/prisma.topic.repositories.ts:43`          |
+| Config                         | `nlpServiceUrl` (LANGWATCH_NLP_SERVICE)                                                                          | `contract/src/topic.config.ts:5`                                           |
 
 Anything else topic needs belongs to another module and is reached through its `*Api`.
 

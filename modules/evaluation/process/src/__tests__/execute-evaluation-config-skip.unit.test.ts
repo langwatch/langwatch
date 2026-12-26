@@ -9,6 +9,7 @@
  * individually via the `@scenario` annotations below.
  */
 
+import { PiiModelPlanRequiredError } from "@langwatch/data-privacy-contract";
 import {
   evaluatorFailureHintOf,
   type EvaluationProcessingEvent,
@@ -147,6 +148,21 @@ describe("Feature: Evaluator misconfiguration is a visible error, never a platfo
           expect.stringMatching(/setup refused/i),
         );
       });
+    });
+  });
+
+  describe("given an online PII evaluation whose organization has no Enterprise licence", () => {
+    /** @scenario "An online PII evaluation without the plan is an error, not a skip" */
+    it("emits an error event saying what PII detection needs", async () => {
+      const { command } = buildCommandWithMocks({
+        thrown: new PiiModelPlanRequiredError({ selfHosted: true }),
+      });
+
+      const events = await command.handle(buildCommand());
+
+      expect(events).toHaveLength(1);
+      expect(eventDataOf(events).status).toBe("error");
+      expect(eventDataOf(events).error).toContain("needs an Enterprise licence");
     });
   });
 

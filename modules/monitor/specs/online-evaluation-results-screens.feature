@@ -166,6 +166,13 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given an evaluation whose 8 runs this week all errored before judging
       When the viewer opens the online evaluations list
       Then its last seven days read "8 traces failed with an error"
+      And the row warns that it is not judging
+
+    @integration
+    Scenario: An evaluation that started failing this week warns beside its pass rate
+      Given an evaluation that passed 40 of 40 traces this week and then failed with an error on 8
+      When the viewer opens the online evaluations list
+      Then its row reads "8 traces failed with an error" beside the pass rate
 
     @integration
     Scenario: An evaluation whose runs were all skipped says why instead of waiting for traces

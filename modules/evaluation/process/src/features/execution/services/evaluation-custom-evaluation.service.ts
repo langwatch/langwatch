@@ -92,9 +92,9 @@ export class EvaluationCustomEvaluationService {
   }
 
   /**
-   * The code engine's checks for an online run whose resolved version is inline code, while the
-   * project has the editor flag on. A guardrail, the evaluate API, workflow code, the flag off or
-   * unreadable: none, so the run is as lenient as before.
+   * The code engine's checks for an online run whose version stores the inline code engine,
+   * while the project has the editor flag on. A version saved before engines were stored, a
+   * guardrail, the evaluate API, workflow code or the flag off: none, as lenient as before.
    */
   private async engineRunOf({
     projectId,
@@ -105,7 +105,8 @@ export class EvaluationCustomEvaluationService {
   }): Promise<{ timeoutMs: number } | undefined> {
     const engine = monitor?.engine;
     if (!monitor || monitor.isGuardrail || engine?.kind !== "code") return undefined;
-    if (engine.source !== "inline" || !this.deps.editorFlag) return undefined;
+    if (monitor.isEngineDerived || engine.source !== "inline" || !this.deps.editorFlag)
+      return undefined;
     if (!(await this.deps.editorFlag.isOn(projectId))) return undefined;
     return { timeoutMs: CODE_ENGINE_TIMEOUT_MS };
   }

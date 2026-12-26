@@ -127,6 +127,7 @@ export async function matrixJudge({
     }),
     // Every block counts as repeating, so a call that asks for a cache gets its marker.
     stableBlocks: { stableBlockRepeats: async () => true, stableBlockSent: async () => {} },
+    nlpServiceUrl: "http://nlp:5561",
   });
   return { judge, models, stop };
 }

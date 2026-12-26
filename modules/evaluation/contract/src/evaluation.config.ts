@@ -6,6 +6,7 @@ import {
   isSaas,
   langevalsStagingThresholdBytes,
   langevalsStagingTtlSeconds,
+  nlpServiceUrl,
   type ConfigOf,
 } from "@langwatch/config";
 import { defineBrowserConfig } from "@langwatch/config/public-app-config";
@@ -44,6 +45,8 @@ export const { langevalsEndpoint } = Config.define((c) => ({
  */
 export const evaluationConfig = Config.define((c) => ({
   langevalsEndpoint,
+  /** The NLP service LLM judges call their model through; absent, langevals judges them. */
+  nlpServiceUrl,
   stagingThresholdBytes: langevalsStagingThresholdBytes,
   stagingTtlSeconds: langevalsStagingTtlSeconds,
   evaluationMaxPayloadBytes: c.env("EVAL_MAX_PAYLOAD_BYTES", positiveInteger.default(16_000_000)),

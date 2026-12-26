@@ -43,6 +43,8 @@ export type EvaluationMonitorReference = Readonly<{
   id: string;
   isGuardrail: boolean;
   engine?: EvaluatorEngine | null | undefined;
+  /** The version stores no engine, so `engine` is read from its legacy fields (ADR-234). */
+  isEngineDerived?: boolean | undefined;
   promptCache?: EvaluationMonitorPromptCache | undefined;
   /** A queued run gives a failing judge provider one attempt and hands it back to its queue. */
   queued?: boolean | undefined;

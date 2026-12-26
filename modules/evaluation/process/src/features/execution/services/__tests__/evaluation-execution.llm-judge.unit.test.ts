@@ -101,12 +101,15 @@ function buildService({
   trace = buildTrace(),
   augmentResult = ({ result }: { result: unknown }) => result,
   stableBlocks = stableBlockMemory(),
+  nlpServiceUrl = "http://nlp:5561",
 }: {
   flag?: () => Promise<boolean>;
   answer?: () => Promise<unknown>;
   trace?: Trace;
   augmentResult?: (input: { result: unknown }) => unknown;
   stableBlocks?: MonitorErrorRateService;
+  /** An install without the NLP service passes null. */
+  nlpServiceUrl?: string | null;
 } = {}) {
   const { judgeStructured, calls } = judgeStructuredAnswering(answer);
   const evaluate = vi
@@ -168,6 +171,7 @@ function buildService({
       projects,
       evaluators,
       stableBlocks,
+      nlpServiceUrl: nlpServiceUrl ?? undefined,
     }),
   });
   return { service, evaluate, calls, isEnabled, augment };
@@ -278,6 +282,137 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
         expect(calls).toHaveLength(0);
         expect(evaluate).toHaveBeenCalledTimes(3);
+      });
+    });
+
+    describe("when the judge's output is nothing but an image", () => {
+      /** @scenario A judge that reads an image stays on langevals */
+      it.each([
+        ["a data URI", "data:image/png;base64,iVBORw0KGgo="],
+        ["an image URL", " https://cdn.example.com/chart.PNG?width=200 "],
+        ["an image URL with path parameters", "https://cdn.example.com/chart.png;v=1"],
+        ["a markdown image", "![a chart](https://cdn.example.com/chart.webp)"],
+      ])("hands %s to langevals and asks no judge here", async (_name, value) => {
+        const { service, evaluate, calls } = buildService({
+          trace: buildTrace({ output: { value } }),
+        });
+
+        await service.execute(judgeRun);
+
+        expect(evaluate).toHaveBeenCalledTimes(1);
+        expect(calls).toHaveLength(0);
+      });
+    });
+
+    describe("when text only mentions an image or the prompt names its own variable", () => {
+      /** @scenario Text that only mentions an image is judged in TypeScript */
+      it("judges text with an image link in it here", async () => {
+        const { service, evaluate, calls } = buildService({
+          trace: buildTrace({
+            output: { value: "See https://cdn.example.com/chart.png for the totals." },
+          }),
+        });
+
+        await service.execute(judgeRun);
+
+        expect(calls).toHaveLength(1);
+        expect(evaluate).not.toHaveBeenCalled();
+      });
+
+      /** @scenario Text that only mentions an image is judged in TypeScript */
+      it("judges an image output here when the prompt reads another variable", async () => {
+        const { service, evaluate, calls } = buildService();
+
+        await service.execute({
+          ...judgeRun,
+          settings: { model: MODEL, prompt: "The first check said {{upstream_result}}" },
+          variables: {
+            output: "https://cdn.example.com/chart.png",
+            upstream_result: "unresolved",
+          },
+        });
+
+        expect(calls).toHaveLength(1);
+        expect(evaluate).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when the install has no NLP service configured", () => {
+      const MISSING = {
+        code: "evaluator_config_error",
+        message: expect.stringContaining("NLP service (langwatch_nlp)"),
+      };
+
+      /** @scenario Without the NLP service an LLM judge stays on langevals */
+      it.each<[string, string, EvaluatorEngine]>([
+        ["pass/fail", "langevals/llm_boolean", PASS_FAIL],
+        ["score", "langevals/llm_score", { kind: "llm_judge", resultType: "score" }],
+        ["category", "langevals/llm_category", { kind: "llm_judge", resultType: "category" }],
+      ])("hands a %s judge to langevals", async (_name, evaluatorType, engine) => {
+        const { service, evaluate, calls } = buildService({ nlpServiceUrl: null });
+
+        const result = await service.execute({
+          ...judgeRun,
+          evaluatorType,
+          settings: { model: MODEL, prompt: "Judge {{output}}" },
+          monitor: monitorWith(engine),
+        });
+
+        expect(evaluate).toHaveBeenCalledTimes(1);
+        expect(calls).toHaveLength(0);
+        expect(result).toMatchObject({ status: "processed", details: "langevals" });
+      });
+
+      /** @scenario Without the NLP service an LLM judge stays on langevals */
+      it("hands over a trace that carries the agent's own system instructions", async () => {
+        const span = {
+          span_id: "agent",
+          trace_id: "trace-1",
+          type: "llm",
+          timestamps: { started_at: 1, finished_at: 2 },
+          params: { "gen_ai.system_instructions": "You are the support agent of ACME." },
+        };
+        const { service, evaluate } = buildService({
+          nlpServiceUrl: null,
+          trace: buildTrace({ spans: [span] as Trace["spans"] }),
+        });
+
+        await service.execute(judgeRun);
+
+        expect(evaluate).toHaveBeenCalledTimes(1);
+      });
+
+      /** @scenario Without the NLP service a judge langevals cannot run fails naming the service */
+      it("fails a judge whose prompt names a variable of its own", async () => {
+        const { service, evaluate, calls } = buildService({ nlpServiceUrl: null });
+
+        const run = service.execute({
+          ...judgeRun,
+          settings: { model: MODEL, prompt: "The first check said {{upstream_result}}" },
+          variables: { output: "It ships tomorrow.", upstream_result: "unresolved" },
+        });
+
+        await expect(run).rejects.toMatchObject(MISSING);
+        await expect(run).rejects.toThrow("{{upstream_result}}");
+        expect(evaluate).not.toHaveBeenCalled();
+        expect(calls).toHaveLength(0);
+      });
+
+      /** @scenario Without the NLP service a judge langevals cannot run fails naming the service */
+      it("fails a judge whose query selects the agent's system prompt", async () => {
+        const { service, evaluate } = buildService({ nlpServiceUrl: null });
+
+        const run = service.execute({
+          ...judgeRun,
+          monitor: {
+            ...monitorWith(PASS_FAIL),
+            promptCache: { stableVariables: ["system_prompt"] },
+          },
+          variables: { output: "It ships tomorrow.", system_prompt: "You are the ACME agent." },
+        });
+
+        await expect(run).rejects.toThrow("{{system_prompt}}");
+        expect(evaluate).not.toHaveBeenCalled();
       });
     });
 

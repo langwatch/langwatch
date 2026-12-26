@@ -597,6 +597,7 @@ describe("given the online evaluations editor is on", () => {
 
       const row = rowOf("mon_judge");
       expect(within(row).getByText("8 traces failed with an error")).toBeInTheDocument();
+      expect(within(row).getByTestId("monitor-failed-mon_judge")).toHaveTextContent("Not judging");
       expect(within(row).queryByText("Waiting for traces")).toBeNull();
     });
 

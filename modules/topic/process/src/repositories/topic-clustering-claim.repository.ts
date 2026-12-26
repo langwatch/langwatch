@@ -1,6 +1,7 @@
 /**
- * Cross-replica coordination for clustering: the per-project bootstrap gate and the legacy
- * seeds' claims and done markers. Keys keep main's spelling, so markers already written stand.
+ * Cross-replica coordination for clustering: the per-project bootstrap gate, the slot the move's
+ * history is sent in, and the legacy seeds' claims and done markers. Keys keep main's spelling,
+ * so markers already written stand.
  */
 export interface TopicClusteringClaimRepository {
   /** Takes the key for `ttlSeconds` only when nobody holds it; true when this caller took it. */

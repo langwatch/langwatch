@@ -1233,9 +1233,10 @@ langwatch_nlp:
   # address instead. Disabling stops the chart rendering the Deployment, the
   # Service AND the PodDisruptionBudget — so an external instance is no longer
   # covered by this release's disruption protection either, and needs its own
-  # wherever it runs. The app still expects to reach an NLP service somewhere,
-  # so an install with this off and no upstream override fails at runtime, not
-  # at render time.
+  # wherever it runs. With this off and nothing set in app.upstreams.nlp, no pod
+  # gets an NLP address: workflows cannot run, and LLM judges and topic
+  # clustering stay on langevals. If your own service uses the chart's default
+  # name, scheme and port, set app.upstreams.nlp.name to that name.
   ## @param langwatch_nlp.enabled [default: true] Deploy the NLP service (Deployment, Service and PDB).
   enabled: true
 

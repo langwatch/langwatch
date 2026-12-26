@@ -183,7 +183,7 @@ services:
   #   ...
 ```
 
-Remove the corresponding upstream URLs from the app environment to avoid connection errors.
+Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. With `LANGWATCH_NLP_SERVICE` left in place, LLM judges call a service that is not there and fail.
 
 ### Connect to external databases
 

@@ -353,6 +353,12 @@ jobs:
         if: "!cancelled()"
         run: ./tests/workers-extra-envs.sh
 
+      # The app keeps LLM judges on langevals when no NLP address is named, so the
+      # chart must not name one that nothing answers.
+      - name: "assert the NLP address is given only when a service answers"
+        if: "!cancelled()"
+        run: ./tests/nlp-service-address.sh
+
       # The app, workers, NLP service and gateway each decide whether a keyless
       # Bedrock row may sign as the deployment, so they must carry one value.
       - name: "assert Bedrock ambient credentials reach every component"

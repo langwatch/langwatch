@@ -832,8 +832,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 - name: BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
   value: {{ ternary "true" "false" (eq (toString .Values.global.bedrockAmbientCredentials) "true") | quote }}
 
+{{- if include "langwatch.nlpServiceConfigured" . }}
 - name: LANGWATCH_NLP_SERVICE
   value: {{ include "langwatch.nlpServiceUrl" . }}
+{{- end }}
 
 {{/* Shared credential for the app -> NLP service hop. The app sends it on every
      NLP request and the NLP service refuses requests that do not carry it, so
@@ -2601,6 +2603,16 @@ envFrom:
 {{- $bytes := mulf (float64 (trimSuffix $unit $source)) (get $multipliers $unit) -}}
 {{- if eq $override "" -}}{{- $bytes = divf $bytes 2.0 -}}{{- end -}}
 {{- printf "%d" (int64 (floor $bytes)) -}}
+{{- end -}}
+{{- end }}
+
+{{/* "true" when an NLP service answers: this chart's own, or one app.upstreams.nlp points at.
+     Else no address is given to anyone, so the app sees that none is configured and keeps
+     LLM judges and topic clustering on langevals instead of calling a host that is not there. */}}
+{{- define "langwatch.nlpServiceConfigured" -}}
+{{- $nlp := .Values.app.upstreams.nlp -}}
+{{- if or .Values.langwatch_nlp.enabled $nlp.name (ne (toString ($nlp.port | default 5561)) "5561") (ne ($nlp.scheme | default "http") "http") -}}
+true
 {{- end -}}
 {{- end }}
 
