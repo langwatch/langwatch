@@ -82,10 +82,10 @@ Feature: CI path filters skip unnecessary workflows on non-code changes
     When go-ci's upgradelab filter leaves out a step-declaring path
     Then the upgradelab-trigger guard names the path
 
-  # upgradelab's evaluator cases are held to the product's own list, which is TypeScript too.
+  # upgradelab's evaluator cases are held to the product's own lists, current and retired, which are TypeScript too.
   @unit
-  Scenario: The evaluator list missing from go-ci's upgradelab filter is reported
-    When go-ci's upgradelab filter leaves out the file that lists the evaluators
+  Scenario: An evaluator list missing from go-ci's upgradelab filter is reported
+    When go-ci's upgradelab filter leaves out the file that lists the current or the retired evaluators
     Then the upgradelab-trigger guard names the path
 
   @unit
