@@ -1,5 +1,49 @@
 # Changelog
 
+## [2.4.0](https://github.com/langwatch/langwatch/compare/python-sdk@v2.3.0...python-sdk@v2.4.0) (2026-12-26)
+
+
+### Features
+
+* **authz:** keep personal projects private, with an overseer role per organization ([#10992](https://github.com/langwatch/langwatch/issues/10992)) ([41a84c3](https://github.com/langwatch/langwatch/commit/41a84c370f6f6d95bb2912663da4f3fda0414e7b))
+* **cli:** langwatch models list, credits and try, with an API-key credits read ([#10895](https://github.com/langwatch/langwatch/issues/10895)) ([a40308f](https://github.com/langwatch/langwatch/commit/a40308f10dc988b6e9574832e370f15998d8ba3f))
+* **data-privacy:** ask before a financed organization changes PII, and cap what we pay ([#10935](https://github.com/langwatch/langwatch/issues/10935)) ([5038a9d](https://github.com/langwatch/langwatch/commit/5038a9d344cb16edb2cf5eb9c8c214b73e0888bd))
+* **evaluation:** a guardrail runs any evaluator and passes only what it judged ([#11128](https://github.com/langwatch/langwatch/issues/11128)) ([9fb8446](https://github.com/langwatch/langwatch/commit/9fb8446d9c5c0d7494aa3b4f8490e28d47a10c60))
+* **evaluation:** check and charge online evaluations on the gateway's spend ledger ([#10958](https://github.com/langwatch/langwatch/issues/10958)) ([5c78b25](https://github.com/langwatch/langwatch/commit/5c78b25fa5cd959ee4f34caf47f3f7414ba73d77))
+* **insight:** insight cards act like feed cards, with Langy-written actions, comment, postpone and done ([#10705](https://github.com/langwatch/langwatch/issues/10705)) ([5c32128](https://github.com/langwatch/langwatch/commit/5c3212854ac7ce0ca36727dd183d276fdac8d9ce))
+* **insight:** team feed, turn sources and member reactions ([#10835](https://github.com/langwatch/langwatch/issues/10835)) ([44d2386](https://github.com/langwatch/langwatch/commit/44d2386b55a0b1fe4a4e7fcef8c63dd9fddc9f7b))
+* **instant:** let a guardrail ask the model of the same check run directly ([#11240](https://github.com/langwatch/langwatch/issues/11240)) ([45919cf](https://github.com/langwatch/langwatch/commit/45919cf8df6f8437d3e662f051f826d6c11648ee))
+* **model-provider:** add another row of a provider over REST and the CLI ([#11056](https://github.com/langwatch/langwatch/issues/11056)) ([32b324f](https://github.com/langwatch/langwatch/commit/32b324f9175bc082a9a128368ea935d8187f07ea))
+* **online-evaluations:** create and change query-based evaluations from the CLI and MCP ([#11028](https://github.com/langwatch/langwatch/issues/11028)) ([9a3ea37](https://github.com/langwatch/langwatch/commit/9a3ea371b00a2da4db4199b8296d5930ba2075fd))
+* **scenarios:** setup and teardown report what changed ([#10197](https://github.com/langwatch/langwatch/issues/10197)) ([6681c0c](https://github.com/langwatch/langwatch/commit/6681c0c2bee58275701a8537aa60a4af6cc74349))
+* **sdk:** add a models helper for LangWatch models in Python and TypeScript ([#10868](https://github.com/langwatch/langwatch/issues/10868)) ([f71fb58](https://github.com/langwatch/langwatch/commit/f71fb583afaa2751f97ffd9cd324f959f812888d))
+
+
+### Bug Fixes
+
+* **evaluation:** a guardrail call never passes unjudged ([#11225](https://github.com/langwatch/langwatch/issues/11225)) ([d02d0fe](https://github.com/langwatch/langwatch/commit/d02d0fed392f2178e8b3426cd106ef1544b69246))
+* **evaluation:** a PII guardrail that could not run never answers passed ([#10888](https://github.com/langwatch/langwatch/issues/10888)) ([4edc80c](https://github.com/langwatch/langwatch/commit/4edc80c4aeaeba24d46c2f4a2b7a6dcead4f132e))
+* **evaluation:** answer a plain JSON evaluate call with a named 504 before the edge proxy cuts it ([#10862](https://github.com/langwatch/langwatch/issues/10862)) ([260c2de](https://github.com/langwatch/langwatch/commit/260c2deff7b5360c2ad728961ee463e364449365))
+* **evaluation:** pause an online evaluation whose query the privacy settings refuse ([#11134](https://github.com/langwatch/langwatch/issues/11134)) ([30e39fe](https://github.com/langwatch/langwatch/commit/30e39feee1b16e9c5cc3d961052a327b4664bda2))
+* **mcp:** a signed-in client lists LangWatch models and is offered no organization tool ([#11100](https://github.com/langwatch/langwatch/issues/11100)) ([fb8f765](https://github.com/langwatch/langwatch/commit/fb8f7655ad4878bb64241730f6e427f1867e984a))
+* **model-provider:** default models form and API say which roles a new config keeps ([#11101](https://github.com/langwatch/langwatch/issues/11101)) ([28890a5](https://github.com/langwatch/langwatch/commit/28890a57c1294fd89286e920be096c7d78229608))
+* **model-provider:** stop offering models their provider shut down ([#10959](https://github.com/langwatch/langwatch/issues/10959)) ([720b0d4](https://github.com/langwatch/langwatch/commit/720b0d435e391091154e883407cf1a4948472be2))
+* **monitor:** online evaluation templates as a showroom ([#10905](https://github.com/langwatch/langwatch/issues/10905)) ([9d755f0](https://github.com/langwatch/langwatch/commit/9d755f038d0c5da65c330e05fcb9dd29265ed24f))
+* **online-evaluations:** follow up on the review of the CLI and MCP tools ([6a681eb](https://github.com/langwatch/langwatch/commit/6a681ebfe7b591bccdaea2b3a78883aaf30438c6))
+* **online-evaluations:** judge conversations after a query update, and other CLI and MCP review follow-ups ([#11070](https://github.com/langwatch/langwatch/issues/11070)) ([6a681eb](https://github.com/langwatch/langwatch/commit/6a681ebfe7b591bccdaea2b3a78883aaf30438c6))
+* **online-evaluations:** read estimates from an older server in the Python client, CLI and MCP tools ([#11082](https://github.com/langwatch/langwatch/issues/11082)) ([0eab4c0](https://github.com/langwatch/langwatch/commit/0eab4c0b8036b6769befdf61fe57de16954e387c))
+* **sdk-python:** read traces, evaluations and triggers with any value the API publishes ([#11083](https://github.com/langwatch/langwatch/issues/11083)) ([62e3446](https://github.com/langwatch/langwatch/commit/62e3446caa784bb2d0522a62bc8d67a78e509240))
+* **sdk-python:** send the full trace and span ids with every evaluation ([#11094](https://github.com/langwatch/langwatch/issues/11094)) ([9e75049](https://github.com/langwatch/langwatch/commit/9e75049d65efe9571a0aeb1a9ce55c8331168011))
+* **sdk:** keep a dataset's rows when a replace upload is refused ([#11038](https://github.com/langwatch/langwatch/issues/11038)) ([440f83b](https://github.com/langwatch/langwatch/commit/440f83badb21c9dc0ff08c1785dcb2bf07412f1f))
+* **security:** fix CVE-2026-142207, CVE-2026-145494, CVE-2026-72848 (pyyaml, hypercorn, langchain-community) ([#10916](https://github.com/langwatch/langwatch/issues/10916)) ([82f1403](https://github.com/langwatch/langwatch/commit/82f1403d22fa0325984661af59b9d472ac68f870))
+* **security:** fix CVE-2026-150312, CVE-2026-145808 (pypdf, transformers) ([#11189](https://github.com/langwatch/langwatch/issues/11189)) ([b6051bc](https://github.com/langwatch/langwatch/commit/b6051bc3e77895658fb4f08a3f744ecbed91693c))
+* **trace:** hide tool-call arguments and results when tools content is restricted ([#10499](https://github.com/langwatch/langwatch/issues/10499)) ([d01140b](https://github.com/langwatch/langwatch/commit/d01140bc30a0a262e7a4df668e925206421e32f0))
+
+
+### Documentation
+
+* **evaluation:** say when caps and budgets stop online evaluations ([#10971](https://github.com/langwatch/langwatch/issues/10971)) ([c0c734c](https://github.com/langwatch/langwatch/commit/c0c734c57abc3d0502fcb67a5baf193eafa1732b))
+
 ## [2.3.0](https://github.com/langwatch/langwatch/compare/python-sdk@v2.2.0...python-sdk@v2.3.0) (2026-12-22)
 
 
