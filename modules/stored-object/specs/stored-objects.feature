@@ -45,7 +45,7 @@ Feature: Stored Objects service and API
   @architecture @storage @unit
   Scenario: Stored Objects has one portable storage URI owner
     Given a storage destination of the S3, Azure Blob or local-filesystem kind
-    Then @langwatch/stored-object-contract formats its URI and redacts destinations and credentials
+    Then @langwatch/stored-object-contract formats its URI and redacts destinations
     And only the configured driver schemes are recognised
 
   @unimplemented @integration @stored-objects

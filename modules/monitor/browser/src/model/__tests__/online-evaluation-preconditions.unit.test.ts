@@ -38,4 +38,11 @@ describe("given the conditions an evaluation kept", () => {
     ]);
     expect(checkedConditionsOf({ kept, isBatch: true })).toBeUndefined();
   });
+
+  /** @scenario "A list no run can read says that nothing is judged" */
+  it("gives the condition no trace meets for a list no run can read", () => {
+    expect(
+      checkedConditionsOf({ kept: listOf(REFUND), isBatch: false, isUnreadable: true }),
+    ).toEqual([{ field: "traces.error", rule: "is", value: "query_only" }]);
+  });
 });

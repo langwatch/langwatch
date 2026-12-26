@@ -65,15 +65,20 @@ describe("RedisBroadcastRepository", () => {
 
   /** @scenario "Text that arrived from outside is logged by its length" */
   it("logs a refused publish by the event's length", async () => {
+    const delivered = vi.fn();
+    repository.getTenantEmitter("project-1").on("trace_updated", delivered);
     await repository.broadcastToTenant("project-1", JSON.stringify({ said: MARKER }));
 
     expect(written()).toContain("Failed to publish SSE event to Redis");
     expect(written()).toContain('"eventLength":19');
+    expect(delivered).toHaveBeenCalledOnce();
     expect(written()).not.toContain(MARKER);
   });
 
   /** @scenario "Text that arrived from outside is logged by its length" */
   it("logs a message it cannot read, and one it relays, without the message", () => {
+    const delivered = vi.fn();
+    repository.getTenantEmitter("project-1").on("trace_updated", delivered);
     messages.emit("message", "broadcast:trace_updated", `{${MARKER}`);
     messages.emit(
       "message",
@@ -83,6 +88,7 @@ describe("RedisBroadcastRepository", () => {
 
     expect(written()).toContain("Failed to parse SSE broadcast message");
     expect(written()).toContain("Received SSE broadcast via Redis");
+    expect(delivered).toHaveBeenCalledOnce();
     expect(written()).not.toContain(MARKER);
   });
 });

@@ -11,6 +11,10 @@ import { RUM_INSTRUMENTATION_NAME } from "./constants.ts";
 
 export const ATTR_BROWSER_ERROR_SOURCE = "langwatch.browser_error.source";
 export const BROWSER_ERROR_MAX_LENGTH = 500;
+/** A longer message is cut to this before it is searched, so the search stays short. */
+const SEARCHED_LENGTH = 2_000;
+/** Longer than a secret whose first part alone no pattern would catch. */
+const CUT_PIECE_LENGTH = 400;
 export const BROWSER_ERROR_MAX_FRAMES = 10;
 export const BROWSER_ERROR_WINDOW_MS = 60_000;
 export const BROWSER_ERROR_MAX_PER_WINDOW = 20;
@@ -24,8 +28,9 @@ const EMAIL_PATTERN = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
 const BEARER_PATTERN = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
 const JWT_PATTERN = /\beyJ[\w-]*\.[\w-]+\.[\w-]*/g;
 const PREFIXED_TOKEN_PATTERN = /\b(?:sk|pat)[-_][\w-]{4,}/gi;
+/** The value of a pair ends at its closing quote, or where the message was cut before one. */
 const SECRET_PAIR_PATTERN =
-  /(["']?[\w-]*(?:token|secret|password|passwd|authorization|auth|key|cookie)[\w-]*["']?)\s*[=:]\s*("[^"]*"|'[^']*'|\S+)/gi;
+  /((?:token|secret|password|passwd|authorization|auth|key|cookie)[\w-]*["']?)\s*[=:]\s*("[^"]*(?:"|$)|'[^']*(?:'|$)|\S+)/gi;
 const LONG_RUN_PATTERN = /[A-Za-z0-9_+/-]{20,}={0,2}/g;
 const FRAME_PATTERN = /([^\s()@]+?)(?:\?[^\s:]*)?:(\d+)(?::\d+)?\)?\s*$/;
 /** A V8 `at ...` frame or a Firefox/Safari `fn@url` frame; `Name: message` lines are neither. */
@@ -41,9 +46,24 @@ export function redactSharePaths({ value }: { value: string }): string {
   return value.replace(SHARE_PATH_PATTERN, "/share/:id");
 }
 
+/**
+ * The part of a message that is searched. A cut can leave half a secret that no pattern knows,
+ * so the piece it went through is dropped: back to the last space, else to the last delimiter.
+ */
+function searchedPart(message: string): string {
+  if (message.length <= SEARCHED_LENGTH) return message;
+  const head = message.slice(0, SEARCHED_LENGTH - CUT_PIECE_LENGTH);
+  const tail = message.slice(SEARCHED_LENGTH - CUT_PIECE_LENGTH, SEARCHED_LENGTH);
+  const lastSpace = tail.search(/\s\S*$/);
+  const pieceStart =
+    lastSpace === -1 ? tail.search(/[,;"'<>()[\]{}|&][^,;"'<>()[\]{}|&]*$/) : lastSpace;
+
+  return head + tail.slice(0, pieceStart + 1);
+}
+
 /** Redacts anything credential- or person-shaped, drops query strings, and caps the length. */
 export function sanitiseErrorMessage({ message }: { message: string }): string {
-  return redactSharePaths({ value: stripUrlQueries({ value: message }) })
+  return redactSharePaths({ value: stripUrlQueries({ value: searchedPart(message) }) })
     .replace(USERINFO_PATTERN, "$1")
     .replace(EMAIL_PATTERN, "[email]")
     .replace(BEARER_PATTERN, "$1 [redacted]")

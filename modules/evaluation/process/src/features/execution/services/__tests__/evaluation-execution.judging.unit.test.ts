@@ -24,11 +24,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
+import { ROUTE_FLAG_WAIT_MS } from "../../../../services/evaluation-judge-route.service.ts";
 import type { EvaluatorModelEnvService } from "../../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationGuardrailCheckService } from "../evaluation-guardrail-check.service.ts";
-import { ROUTE_FLAG_WAIT_MS } from "../evaluation-judge-route.service.ts";
 import type { EvaluationMonitorJudgmentsService } from "../evaluation-monitor-judgments.service.ts";
 
 const PROJECT_ID = "proj-1";
@@ -104,6 +104,7 @@ function buildService({
   const routedSearchCall = vi.fn<InstantEvalJudgeApi["routedSearchCall"]>(async () => searchCall);
 
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
@@ -138,7 +139,6 @@ function buildService({
     },
     monitorJudgments,
     projects: createApiFixture<ProjectApi>({ findOrganizationId }),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });
 

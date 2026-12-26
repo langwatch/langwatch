@@ -100,6 +100,14 @@ Feature: Evaluator templates
     When "Unjustified refusal" is read
     Then its prompt answers false for a reply that says sorry or refuses first and then answers
 
+  @unit
+  Scenario: The language check compares the reply with the person's last message
+    When "Replies in the right language" is read
+    Then it judges the input and the output on the decision model and fails on true
+    And its prompt leaves out names, titles, code and quotes in another language
+    And its prompt lets the person ask for a reply, a text or a translation in another language
+    And it is found by "language detection" and "translation"
+
   @integration
   Scenario: An evaluator made from a template records the template
     Given a member creates an evaluator from template "task-resolved" version 1
@@ -202,6 +210,12 @@ Feature: Evaluator templates
     Given a model that answers in the shape of the examples it is shown
     When Langy is asked to propose an evaluation
     Then every example carries the name, the question, what it reads and the prompt
+
+  @unit
+  Scenario: Describing what a shipped template checks proposes that template's words
+    When Langy is asked to propose an evaluation
+    Then its instructions say to answer with an example as it is when it already checks what is described
+    And "Replies in the right language" is one of the examples
 
   @unit
   Scenario: The proposal instructions copy the shipped templates

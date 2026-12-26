@@ -97,6 +97,12 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     Then the estimate is 2 USD
 
   @unit
+  Scenario: The preview prices a Decision model by each question it asks
+    Given no recent result recorded a cost and the evaluation runs on a Decision model
+    When a member previews a backfill
+    Then the estimate is asked with the verdict, each question in its own words and the reasons
+
+  @unit
   Scenario: The preview has no price for a judge with no recorded and no known cost
     Given no recent result recorded a cost and the judge's model has no known price
     When a member previews a backfill

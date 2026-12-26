@@ -23,24 +23,13 @@ import { ProjectInvalidCredentialsError, SurfaceUnverifiedError } from "./errors
 import type { ApiDoor, RestIdentity } from "./hosting/api-door.ts";
 import type { MiddlewareBinding } from "./hosting/transport-hosts.ts";
 import { ConnectUpgradeRouter, type UpgradeHandler } from "./ports.ts";
+import type { ProtocolConnection } from "./protocol-connection.ts";
 import { projectCredentialOf } from "./rest/credential-census.ts";
 import { projectCredentialOfRequest, recordRouteTemplate } from "./rest/credential.ts";
 import { assertKeyKind, keyCredentialOf, type RestKeyKinds } from "./rest/key-credential.ts";
 import { isRestCredentialBinding } from "./rest/request.ts";
 
 const logger = createLogger("langwatch:api:websocket-door");
-
-export interface ProtocolConnection {
-  readonly open: boolean;
-  onMessage(handler: (message: string) => void): () => void;
-  onClose(handler: () => void): () => void;
-  onPong(handler: () => void): () => void;
-  onError(handler: (error: Error) => void): () => void;
-  send(message: string): boolean;
-  ping(): void;
-  close(code: number, reason: string): void;
-  terminate(): void;
-}
 
 class WebSocketConnection implements ProtocolConnection {
   readonly #socket: WebSocket;

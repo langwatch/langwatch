@@ -12,7 +12,8 @@ import {
 } from "../model/online-evaluation-variable-mapping.ts";
 import { monitorApi } from "./monitor-api.ts";
 
-const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const WINDOW_MS = 30 * 24 * HOUR_MS;
 
 /** Reserved keys are not custom metadata, so `Attributes['metadata.<key>']` never reads them. */
 const RESERVED_KEYS: ReadonlySet<string> = new Set([
@@ -23,7 +24,8 @@ const RESERVED_KEYS: ReadonlySet<string> = new Set([
 
 export function useProjectFields({ projectId }: { projectId: string | undefined }): ProjectFields {
   const [window] = useState(() => {
-    const endDate = nowInstant().epochMilliseconds;
+    // Up to the next full hour, so the panes that read them within the hour share one read.
+    const endDate = Math.ceil(nowInstant().epochMilliseconds / HOUR_MS) * HOUR_MS;
     return { startDate: endDate - WINDOW_MS, endDate };
   });
   const read = monitorApi.traces.getFieldNames.useQuery(

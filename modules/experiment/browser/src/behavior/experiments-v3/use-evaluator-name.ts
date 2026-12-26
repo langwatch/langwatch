@@ -1,5 +1,5 @@
 import { useOrganizationTeamProject } from "@langwatch/browser-host/use-organization-team-project";
-import { AVAILABLE_EVALUATORS, type EvaluatorTypes } from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
 import { useMemo } from "react";
 
 import type { EvaluatorConfig } from "../../model/experiments-v3/types.ts";
@@ -11,7 +11,7 @@ import { experimentApi } from "../experiment-api.ts";
  * types the catalog has no entry for.
  */
 const typeName = (evaluator: EvaluatorConfig): string =>
-  AVAILABLE_EVALUATORS[evaluator.evaluatorType as EvaluatorTypes]?.name ?? evaluator.evaluatorType;
+  findEvaluatorDefinitions(evaluator.evaluatorType)[0]?.name ?? evaluator.evaluatorType;
 
 /**
  * What one evaluator is called, in order: 1. the name the workbench holds 2. the name

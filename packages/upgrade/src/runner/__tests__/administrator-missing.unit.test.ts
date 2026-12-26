@@ -51,6 +51,7 @@ describe("given a managed server whose route names the app's own user", () => {
   let applied: number[] = [];
   let asked: string[] = [];
   let isHistoryRefused = false;
+  let answersAfterMs = 0;
 
   /** One upgrade whose history read fails with "the history was read". */
   const upgradeOver = (inputs: Pick<ImageUpgradeInputs, "environment" | "readOnlyTargets">) =>
@@ -68,12 +69,16 @@ describe("given a managed server whose route names the app's own user", () => {
   beforeEach(async () => {
     asked = [];
     isHistoryRefused = false;
+    answersAfterMs = 0;
     warn.mockClear();
     // The rights check answers 0, and goose's history holds the versions the test names.
     server = createServer(async (request, response) => {
       const query = await text(request);
       asked.push(query);
-      if (query.startsWith("CHECK GRANT")) return response.end("0\n");
+      if (query.startsWith("CHECK GRANT")) {
+        setTimeout(() => response.end("0\n"), answersAfterMs);
+        return;
+      }
       if (isHistoryRefused) {
         response.writeHead(403, { "x-clickhouse-exception-code": "497" });
         return response.end("Code: 497. DB::Exception: denied. (ACCESS_DENIED)");
@@ -143,6 +148,26 @@ describe("given a managed server whose route names the app's own user", () => {
 
       await expect(upgradeOver({ environment })).rejects.toThrow("the history was read");
     });
+
+    /** @scenario "A managed server that is slow to answer does not hide its missing administrator" */
+    it("waits longer than a worker does for a server that is slow", async () => {
+      answersAfterMs = 6_000;
+      const environment = managedAt(route);
+
+      const [alone, worker] = await Promise.allSettled([
+        upgradeOver({ environment }),
+        upgradeOver({ environment, readOnlyTargets: new Set() }),
+      ]);
+
+      expect(alone).toMatchObject({
+        value: {
+          code: "schema_failed",
+          exitCode: 1,
+          message: expect.stringContaining("CLICKHOUSE_ADMIN_URL__acme__org_1"),
+        },
+      });
+      expect(worker).toMatchObject({ reason: new Error("the history was read") });
+    }, 40_000);
 
     /** @scenario "The upgrade stops when a managed server's administrator is not set" */
     it("does not take a route it cannot check for a missing administrator", async () => {

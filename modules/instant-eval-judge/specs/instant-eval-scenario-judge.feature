@@ -70,6 +70,19 @@ Feature: A scenario judgement answered by the judge router
     Then the second criterion is read from the first one's call, billed once
     And the verdict still carries that call's reasoning
 
+  @unit
+  Scenario: A backend's reasoning is kept when only one of its two calls answered
+    Given an LLM that is the fallback of the decision primary and of the escalation
+    When its call without the sureness answers and a later one that asks it fails
+    Then every criterion is read from the call that answered
+    And the verdict carries that call's reasoning
+
+  @unit
+  Scenario: A stand-in that is the escalation is sent the judge's own verdict call once
+    Given an LLM that is both the fallback of the decision primary and the escalation
+    When the decision model fails one criterion and is unsure of another
+    Then the LLM is sent one call for both, which does not ask how sure it is
+
   @unit @regression
   Scenario: The shared verdict call is read in the scenario SDK's per-criterion shape
     Given the finish_test tool as the scenario SDK 1.8.1 builds it

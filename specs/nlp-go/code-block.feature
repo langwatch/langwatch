@@ -119,6 +119,120 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       When the service loads its config and builds the code-block executor
       Then the executor's ceiling is 7 seconds
 
+  # Every run starts an interpreter of its own, about 14 MB each, so the number
+  # in progress is bounded for the process as a whole.
+  Rule: Only so many code runs are in progress at once
+
+    @unit
+    Scenario: The operator's limit on code runs at once reaches the executor
+      Given NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS is set to 3
+      When the service builds the code-block executor
+      Then at most 3 code runs are in progress at once
+      And a fourth run waits
+      And with the setting absent, 0 or negative the limit is 8 for each CPU the process may use, counting at least 2
+
+    @unit
+    Scenario: A code run over the limit waits for one that ends
+      Given an executor with a limit of 1 and a run in progress
+      When a second run is asked for
+      Then it starts once the first has ended
+
+    @unit
+    Scenario: A code run that gets no turn within half its time answers busy
+      Given an executor with a limit of 1 and a run that does not end
+      When a second run with a deadline of 2 seconds is asked for
+      Then it ends after about 1 second with the error type "code_runner_busy"
+      And the deadline is the sooner of the run's own limit and the caller's
+      And a caller that names no deadline is taken to wait 5 minutes
+
+    @unit
+    Scenario: The caller's own deadline reaches the run
+      Given a request that names in X-LangWatch-Timeout-Ms how long its caller waits
+      When the service executes it
+      Then the run has that deadline, so a busy answer comes before the caller gives up
+      And a missing or malformed value sets no deadline
+
+    @unit
+    Scenario: The time a run waited does not come off its own limit
+      Given a run that waits for its turn and then needs most of its own limit
+      When it gets its turn
+      Then its limit starts then, and it finishes
+      And the wait and the run together stay inside the caller's deadline
+
+    @unit
+    Scenario: The turns go round in the order the runs came
+      Given an executor with a limit of 1, a run in progress and two that wait
+      When runs end
+      Then the run that waited longest starts first
+
+    @unit
+    Scenario: A waiting run whose caller goes away leaves the queue
+      Given a run that waits, and another behind it
+      When the caller of the first goes away
+      Then the next turn goes to the other
+
+    @unit
+    Scenario: A run whose caller left while it waited is cancelled, not busy
+      Given a run that waits for its turn
+      When its caller goes away
+      Then it ends as cancelled, with the error type "context_canceled"
+
+    @unit
+    Scenario: A run that fails or times out frees its turn
+      Given an executor with a limit of 1
+      When its run fails, or runs past its limit
+      Then no turn is held afterwards
+
+    @unit
+    Scenario: Code that raises an exception named like the busy answer is an exception
+      Given code that raises an exception class named RunnerBusy
+      When it runs
+      Then it is reported as the code's own exception, not as "code_runner_busy"
+
+    @unit
+    Scenario: A run refused for lack of room is logged as a capacity fault
+      Given a run that ended with "code_runner_busy"
+      When the service logs it
+      Then it is a warning with the fault "capacity", not an error of the platform
+
+    @unit
+    Scenario: A workflow node whose workflow got no turn is busy too
+      Given a node that runs another workflow, as a custom component or an agent
+      When the run of that workflow ends with the error type "code_runner_busy"
+      Then the node ends with "code_runner_busy", so the caller can try again
+      And an error whose message only names that type stays the node's own
+
+    # A run that calls LangWatch may start a workflow whose own code runs here.
+    # The run gives its turn away while the call is open, or the two would wait
+    # for each other.
+    @integration
+    Scenario: Code that calls LangWatch does not hold back the code LangWatch runs for it
+      Given an executor with a limit of 1
+      And code that calls LangWatch, which runs other code to answer
+      When the first code runs
+      Then the other code runs, and both finish
+      And the limit is still 1 afterwards
+
+    @unit
+    Scenario: A run gives its turn away once, whatever it opens
+      Given a run with two connections to LangWatch open
+      When it closes them one after the other
+      Then its turn was given away once, and is taken back with the last one
+
+    # The limit decides which runs start. It never stops one that did.
+    @unit
+    Scenario: A turn taken back counts again, over the limit until runs end
+      Given a run that gave its turn to another while it called LangWatch
+      When its call ends before the other run does
+      Then both runs go on, over the limit
+      And no other run starts until the number in progress is under the limit
+
+    @unit
+    Scenario: A run that ends with a connection open does not give its turn back twice
+      Given a run with a connection to LangWatch open
+      When the run ends and the connection closes after it
+      Then one turn came free, not two
+
   # A per-node budget is a way to ask for LESS of the operator's ceiling,
   # never more: the ceiling bounds how long untrusted customer code may hold
   # a worker, so a workflow author cannot raise it by writing a bigger number.

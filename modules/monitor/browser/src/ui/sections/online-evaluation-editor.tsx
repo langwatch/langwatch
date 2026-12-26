@@ -7,6 +7,7 @@
 import { UnsavedChangesGuard } from "@langwatch/browser-host/unsaved-changes-guard";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Alert, Box, Flex, Grid, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { isLangWatchDecisionModelId } from "@langwatch/model-provider-contract";
 import { History } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -19,12 +20,11 @@ import { scrollToFirstIssue } from "../../behavior/scroll-to-first-issue.ts";
 import { useEvaluatorSharers } from "../../behavior/use-evaluator-sharers.ts";
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
 import { useEvaluatorsLeft, type EvaluatorsLeft } from "../../behavior/use-evaluators-left.ts";
+import { modelPriceOf, useJudgeEstimate } from "../../behavior/use-judge-estimate.ts";
+import { useLangyEdit } from "../../behavior/use-langy-edit.ts";
 import { useListedImages } from "../../behavior/use-listed-images.ts";
 import { useMissingConversationIds } from "../../behavior/use-missing-conversation-ids.ts";
-import {
-  useOnlineEvaluationEstimate,
-  type CostEstimate,
-} from "../../behavior/use-online-evaluation-estimate.ts";
+import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import {
   useOnlineEvaluationForm,
   type OnlineEvaluationForm,
@@ -46,19 +46,18 @@ import { batchLimitNoteOf, batchOverlapNoteOf } from "../../model/online-evaluat
 import { sharedEvaluatorNoteOf, type EditContext } from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import {
-  estimateEngineOf,
   judgeRunOf,
   sentenceReadingOf,
   unreadVariablesOf,
 } from "../../model/online-evaluation-judge.ts";
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
+import type { MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
 import { optionalInputsOf } from "../../model/online-evaluation-own-inputs.ts";
 import {
   checkedConditionsOf,
   conditionsApplyOf,
   hasKeptConditions,
 } from "../../model/online-evaluation-preconditions.ts";
-import { pricePerThousand } from "../../model/online-evaluation-price.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import {
   testBlockedReason,
@@ -141,6 +140,8 @@ function scoreRangeOf(judge: OnlineEvaluationForm["judge"]) {
   return { min: judge.scoreMin, max: judge.scoreMax };
 }
 
+type EstimatedDraft = Extract<CostEstimate, { status: "estimated" }>["estimate"];
+
 /** Whether results carry a score or a pass or fail; undefined for an engine that may do either. */
 function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | undefined {
   if (judge.engine === "query") return judge.query.resultType === "score" ? "score" : "verdict";
@@ -149,24 +150,46 @@ function answersOf(judge: OnlineEvaluationForm["judge"]): "score" | "verdict" | 
   return judge.resultType === "score" ? "score" : "verdict";
 }
 
-function pricedAs(costPerCallUsd: number | null): TestEstimate {
-  return costPerCallUsd === null ? { isUnpriced: true } : { costPerCallUsd };
+/** What the cost strip counted, for the row under Langy's statement; none when it could not. */
+function matchedItemsOf(estimate: CostEstimate): MatchedItems | undefined {
+  if (estimate.status === "estimated") return estimate.estimate.matched;
+  const isCounting = estimate.status === "waiting" || estimate.status === "counting";
+  return isCounting ? "counting" : undefined;
+}
+
+/**
+ * A call's price for Test it. An own decision model's provider bills its calls and a skipped call
+ * costs nothing, so nothing is said of either; any other call is billed at a price not known here.
+ */
+function pricedAs({
+  costPerCallUsd,
+  detail,
+  judge,
+}: Pick<EstimatedDraft, "costPerCallUsd"> &
+  Pick<EstimatedDraft["pricing"], "detail"> & {
+    judge: OnlineEvaluationForm["judge"];
+  }): TestEstimate {
+  if (costPerCallUsd !== null) return { costPerCallUsd };
+  const isOwnModel =
+    judge.engine === "decision" && !isLangWatchDecisionModelId(judge.decisionModel);
+  return isOwnModel || detail === "hosted_off" ? {} : { isUnpriced: true };
 }
 
 /** What the cost strip counted, as Test it reuses it: its match count and the engine's price. */
 function testEstimateOf({
   estimate,
-  engine,
+  judge,
 }: {
   estimate: CostEstimate;
-  engine: OnlineEvaluationForm["judge"]["engine"];
+  judge: OnlineEvaluationForm["judge"];
 }): TestEstimate {
   if (estimate.status !== "estimated") return {};
-  const { matched, window, costPerCallUsd } = estimate.estimate;
+  const { matched, window, costPerCallUsd, pricing } = estimate.estimate;
   const isWholeCount = window.days === 7 && !matched.isAtLeast;
+  const isPriced = estimate.engine === judge.engine && !estimate.withheld;
   return {
     ...(isWholeCount ? { matchedPerDay: matched.perDay } : {}),
-    ...(estimate.engine === engine ? pricedAs(costPerCallUsd) : {}),
+    ...(isPriced ? pricedAs({ costPerCallUsd, detail: pricing.detail, judge }) : {}),
   };
 }
 
@@ -329,7 +352,7 @@ function EditorHeader({
         />
       </EditorCrumbs>
       <HStack gap={1}>
-        {evaluatorsLeft && (
+        {evaluatorsLeft && !form.reusesEvaluator && (
           <Text
             textStyle="xs"
             color="fg.muted"
@@ -477,30 +500,18 @@ function shownIssuesOf({
   return { judge: isPicked ? form.issues.judge : [] };
 }
 
-/** What a thousand calls of the judge's model cost, once estimated for this judge. */
-function modelPriceOf({
-  estimate,
-  engine,
-}: {
-  estimate: ReturnType<typeof useOnlineEvaluationEstimate>;
-  engine: string | null;
-}) {
-  if (estimate.status !== "estimated" || estimate.engine !== engine) return undefined;
-  if (estimate.engine === "code") return undefined;
-  return pricePerThousand(estimate.estimate.costPerCallUsd);
-}
-
-/** Whether the judge's call is sized, but no cost rule or catalogue entry prices it. */
+/** Whether the model picked for an LLM judge has no price: its call is sized, but has no rate. */
 function isUnpricedJudge({
   estimate,
-  engine,
+  judge,
 }: {
-  estimate: ReturnType<typeof useOnlineEvaluationEstimate>;
-  engine: string | null;
+  estimate: CostEstimate;
+  judge: OnlineEvaluationForm["judge"];
 }): boolean {
-  if (estimate.status !== "estimated" || estimate.engine !== "llm_judge") return false;
+  if (judge.engine !== "llm_judge" || judge.llmModel === "") return false;
+  if (estimate.status !== "estimated" || estimate.withheld) return false;
   const { basis, tokensPerCall } = estimate.estimate.pricing;
-  return engine === "llm_judge" && basis === "unpriced" && tokensPerCall !== null;
+  return estimate.engine === "llm_judge" && basis === "unpriced" && tokensPerCall !== null;
 }
 
 export function OnlineEvaluationEditor({
@@ -527,6 +538,7 @@ export function OnlineEvaluationEditor({
     initialEndRule: origin?.monitor.endRule,
     initialSchedule: origin?.monitor.schedule,
   });
+  const langy = useLangyEdit({ what, firstTab: "plain" });
   const evaluatorsLeft = useEvaluatorsLeft({ projectId, enabled: !origin });
   const followUps = useFollowUpSave();
   const hasFollowUps = useHasLentFollowUpActions();
@@ -558,12 +570,12 @@ export function OnlineEvaluationEditor({
     onFailed: (...failure) => host.failed(failureNoticeOf(...failure)),
     isFollowUpBlocked: hasFollowUps && followUps.isBlocked,
   });
-  const estimate = useOnlineEvaluationEstimate({
+  const estimate = useJudgeEstimate({
     projectId,
+    judge: form.judge,
     statement: what.sentStatement,
     level: what.savedLevel,
     parses: what.isConfirmed,
-    engine: estimateEngineOf(form.judge),
     sample: judgedShareOf({ what, sample: form.sample }),
     preconditions: checkedConditionsOf({ kept: form.conditions, isBatch: what.isBatch }),
   });
@@ -572,7 +584,7 @@ export function OnlineEvaluationEditor({
   const picked = pickedEvaluatorOf(form.judge);
   const pickedVersions = useEvaluatorVersions({ projectId, evaluatorId: picked?.id });
   const pickedUses = usesVersionOf({ form, versions: pickedVersions });
-  const testEstimate = testEstimateOf({ estimate, engine: running.engine });
+  const testEstimate = testEstimateOf({ estimate, judge: running });
   const test = useEditorTest({
     projectId,
     what,
@@ -653,6 +665,8 @@ export function OnlineEvaluationEditor({
                   reading={sentenceReadingOf(form.judge)}
                   endRuleIssues={form.issues.endRule}
                   unreadNames={unreadVariablesOf({ judge: form.judge, variables: form.variables })}
+                  matched={matchedItemsOf(estimate)}
+                  langy={langy}
                 />
                 {hasKeptConditions(form.conditions) && (
                   <OnlyWhenConditions
@@ -746,7 +760,7 @@ export function OnlineEvaluationEditor({
                     onChange: form.setDailyCap,
                     error: issues.dailyCap,
                     isWorkflow: picked?.type === "workflow",
-                    isUnpriced: isUnpricedJudge({ estimate, engine: running.engine }),
+                    isUnpriced: isUnpricedJudge({ estimate, judge: running }),
                   }
             }
           />

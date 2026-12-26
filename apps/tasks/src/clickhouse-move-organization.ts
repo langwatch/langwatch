@@ -66,7 +66,10 @@ export interface MoveOrganizationInput extends CopyOrganizationInput {
 }
 
 /** Tables beside each other while writes run, and while they wait. */
-const TABLES_AT_ONCE = { full: 1, delta: 2, last: 8 } as const;
+const TABLES_AT_ONCE = { full: 1, delta: 2, last: 8, late: 1 } as const;
+
+/** Projects made since the copy began: most before writes wait, the rest once they run again. */
+const KEYS_ARE_FILLED_AFTER: ReadonlySet<MoveStep> = new Set(["prepared", "switched"]);
 
 interface Side {
   readonly server: OrganizationMoveServer;
@@ -76,17 +79,19 @@ interface Side {
   readonly fence: MoveFence;
 }
 
-/** The task, with the timing and the steps a test may change. */
+/** The task, with the timing, the steps and the LangWatchQL a test may change. */
 export async function clickhouseMoveOrganization({
   input,
   args,
   timing = {},
   afterStep,
+  openLwql = openStagedLwql,
 }: {
   input: MoveOrganizationInput;
   args: readonly string[];
   timing?: Partial<MoveTiming>;
   afterStep?: (step: MoveStep) => Promise<void>;
+  openLwql?: typeof openStagedLwql;
 }): Promise<void> {
   const parsed = parseMoveOrganizationArguments(args);
   const { database } = input.connections;
@@ -98,7 +103,7 @@ export async function clickhouseMoveOrganization({
       use: (servers) =>
         parsed.action === "undo"
           ? undoMove({ servers, parsed })
-          : move({ servers, input, parsed, timing, afterStep, signal }),
+          : move({ servers, input, parsed, timing, afterStep, openLwql, signal }),
     });
   // A plan writes nothing, so it runs beside a deploy.
   if (parsed.action === "plan") await run({});
@@ -134,6 +139,7 @@ async function withServers({
     organizationId,
     label,
     direction,
+    isUndo: parsed.action === "undo",
     sharedPassword,
   });
   const clients: ClickHouseClient[] = [];
@@ -178,9 +184,9 @@ async function undoMove({
   const { fence: serving } = await open[servedBy]();
   await OrganizationMove.reopen({ ledger, serving, note: "Undone by the operator" });
   say("Opened on the server that serves the organization now");
-  await serving.dropAll();
+  await OrganizationMove.dropWays({ fence: serving });
   try {
-    await (await open[other]()).fence.dropAll();
+    await OrganizationMove.dropWays({ fence: (await open[other]()).fence });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     say(
@@ -195,6 +201,7 @@ async function move({
   parsed,
   timing,
   afterStep,
+  openLwql,
   signal,
 }: {
   servers: Servers;
@@ -202,12 +209,13 @@ async function move({
   parsed: MoveOrganizationArguments;
   timing: Partial<MoveTiming>;
   afterStep: ((step: MoveStep) => Promise<void>) | undefined;
+  openLwql: typeof openStagedLwql;
   signal: AbortSignal | undefined;
 }): Promise<void> {
   const { organizationId, label, direction, goneAfterMs, action } = parsed;
   const lwql =
     action === "run" && direction === "out"
-      ? await makeStagedReady({ endpoints, input, organizationId })
+      ? await makeStagedReady({ endpoints, input, organizationId, openLwql })
       : undefined;
   const [staged, shared] = [await open.staged(), await open.shared()];
   const [source, target] = direction === "out" ? [shared, staged] : [staged, shared];
@@ -222,6 +230,7 @@ async function move({
     maxPercent: parsed.maxServerMemoryPercent,
     say,
   });
+  let areKeysLate = false;
   const driver = OrganizationMove.create({
     ledger,
     direction,
@@ -242,12 +251,18 @@ async function move({
     timing: { ...timing, ...(goneAfterMs === undefined ? {} : { goneAfterMs }) },
     signal,
     afterStep: async (step) => {
-      if (step === "prepared") await lwql?.fillProjectKeys().catch(sayKeysAreLate);
+      if (KEYS_ARE_FILLED_AFTER.has(step)) {
+        areKeysLate = false;
+        await lwql?.fillProjectKeys().catch((error: unknown) => {
+          areKeysLate = true;
+          sayKeysAreLate(error);
+        });
+      }
       await afterStep?.(step);
     },
   });
   if (action === "plan") await planMove({ driver, ledger });
-  else await runMove({ driver });
+  else await runMove({ driver, areKeysLate: () => areKeysLate });
 }
 
 /**
@@ -258,13 +273,15 @@ async function makeStagedReady({
   endpoints: { staged, isStagedManaged },
   input,
   organizationId,
+  openLwql,
 }: {
   endpoints: OrganizationMoveEndpoints;
   input: MoveOrganizationInput;
   organizationId: string;
+  openLwql: typeof openStagedLwql;
 }): ReturnType<typeof openStagedLwql> {
   const client = input.connections.database?.client;
-  const lwql = await openStagedLwql({ ...input, client, organizationId });
+  const lwql = await openLwql({ ...input, client, organizationId });
   await migrateClickHouseEndpoint({
     url: staged.url,
     appUrl: staged.appUrl,
@@ -281,7 +298,7 @@ async function makeStagedReady({
   return lwql;
 }
 
-/** Projects made while the full copy ran get their keys here, or from the app soon after. */
+/** The app writes the keys that are missing here some minutes later. */
 function sayKeysAreLate(error: unknown): void {
   const reason = error instanceof Error ? error.name : "unknown error";
   say(
@@ -303,18 +320,31 @@ async function planMove({
   say("dry run: nothing was written");
 }
 
-async function runMove({ driver }: { driver: OrganizationMove }): Promise<void> {
-  const { late, isLateWatched } = await driver.run();
-  if (late.length > 0) throw new LateRowsError(late.length);
-  say(isLateWatched ? "The move has ended" : "The move has ended; late rows were not looked for");
+async function runMove({
+  driver,
+  areKeysLate,
+}: {
+  driver: OrganizationMove;
+  /** Whether the keys LangWatchQL reads were not written after the last step that writes them. */
+  areKeysLate: () => boolean;
+}): Promise<void> {
+  const { late, unchecked, isLateWatched } = await driver.run();
+  if (areKeysLate()) say("LangWatchQL still waits for the app to write the keys of new projects");
+  if (late.length > 0) throw new LateRowsError(late);
+  if (!isLateWatched) say("The move has ended; late rows were not looked for");
+  else if (unchecked.length === 0) say("The move has ended");
+  else say(`The move has ended; late changes are not known for ${unchecked.join(", ")}`);
 }
 
-/** The switch is done, and the old server holds rows the new one has not: an operator decides. */
+/** The switch is done, and the old server changed in a way that no added row brings over. */
 class LateRowsError extends Error {
   readonly code = "late_rows_on_the_old_server";
 
-  constructor(partitions: number) {
-    super(`The switch is done, but ${partitions} partitions of the old server changed after it`);
+  constructor(late: readonly { readonly table: string }[]) {
+    const tables = [...new Set(late.map(({ table }) => table))].join(", ");
+    super(
+      `The switch is done, but ${late.length} partitions of the old server changed after it and were not brought over, in ${tables}`,
+    );
     this.name = "LateRowsError";
   }
 }
@@ -396,7 +426,7 @@ function copyOf({
   memory: ServerMemoryGate;
   parsed: MoveOrganizationArguments;
 }): ClickHouseOrganizationCopy {
-  const { kind, tenantIds, window, only, replaced, limit, signal } = request;
+  const { kind, tenantIds, window, only, written, replaced, limit, signal } = request;
   const isLast = kind === "last";
   const { cluster, replicas } = target.server;
   return ClickHouseOrganizationCopy.create({
@@ -409,7 +439,7 @@ function copyOf({
     tenantIds,
     window,
     // The last copy adds to what the deltas left and deletes nothing, so it is short.
-    targetTakesWrites: isLast,
+    targetTakesWrites: isLast || kind === "late",
     replaceExisting: kind === "full",
     targetMigrated: true,
     tablesAtOnce: TABLES_AT_ONCE[kind],
@@ -420,6 +450,7 @@ function copyOf({
     ...(isLast ? {} : { memory, minFreeDiskPercent }),
     ...(cluster === undefined ? {} : { targetCluster: cluster, targetReplicas: replicas }),
     ...(only === undefined ? {} : { only }),
+    ...(written === undefined ? {} : { written }),
     ...(replaced === undefined ? {} : { replaced }),
     ...(limit === undefined ? {} : { limit }),
   });

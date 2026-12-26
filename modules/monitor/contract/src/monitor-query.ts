@@ -296,6 +296,48 @@ export interface MonitorQueryIssueSchema extends Named<typeof monitorQueryIssueS
 export const monitorQueryIssueSchema: MonitorQueryIssueSchema = monitorQueryIssueSchemaDefinition;
 export type MonitorQueryIssue = z.infer<typeof monitorQueryIssueSchema>;
 
+/** The longest change "Edit with Langy" reads. */
+export const MONITOR_QUERY_REQUEST_MAX = 2_000;
+
+/** A name the project's traces carry, which a rewrite spells as the project does. */
+const monitorProjectNameSchema = z.string().min(1).max(300);
+
+/** Asking Langy to change a draft query, in plain words; nothing is saved. */
+const monitorRewriteQueryInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    level: monitorLevelInputSchema,
+    query: monitorQueryStatementSchema,
+    schedule: monitorScheduleSchema.nullable().optional(),
+    request: z.string().trim().min(1).max(MONITOR_QUERY_REQUEST_MAX),
+    spanNames: z.array(monitorProjectNameSchema).max(200).optional(),
+    metadataKeys: z.array(monitorProjectNameSchema).max(200).optional(),
+  })
+  .strict();
+export interface MonitorRewriteQueryInputSchema extends Named<
+  typeof monitorRewriteQueryInputSchemaDefinition
+> {}
+export const monitorRewriteQueryInputSchema: MonitorRewriteQueryInputSchema =
+  monitorRewriteQueryInputSchemaDefinition;
+export type MonitorRewriteQueryInput = z.infer<typeof monitorRewriteQueryInputSchema>;
+
+/** The new query, checked as describe checks one; or why the draft stays as it was. */
+const monitorQueryRewriteSchemaDefinition = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("rewritten"), query: z.string().min(1) }).strict(),
+  z
+    .object({ outcome: z.literal("unchanged"), reason: z.enum(["already_asked", "not_possible"]) })
+    .strict(),
+  z
+    .object({ outcome: z.literal("refused"), issues: z.array(monitorQueryIssueSchema).min(1) })
+    .strict(),
+]);
+export interface MonitorQueryRewriteSchema extends Named<
+  typeof monitorQueryRewriteSchemaDefinition
+> {}
+export const monitorQueryRewriteSchema: MonitorQueryRewriteSchema =
+  monitorQueryRewriteSchemaDefinition;
+export type MonitorQueryRewrite = z.infer<typeof monitorQueryRewriteSchema>;
+
 /** A draft's plan, or why it has none. */
 const monitorQueryDescriptionSchemaDefinition = z.discriminatedUnion("valid", [
   z

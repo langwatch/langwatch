@@ -146,6 +146,19 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
     ]);
   });
 
+  /** @scenario "A gateway guardrail runs a check the upgrade has not moved" */
+  it("runs a retired evaluator by its old id", async () => {
+    const { check, ran } = checkerOf({
+      evaluator: { versions: [builtIn("lingua/language_detection")] },
+      guardrail: { direction: "POST", variables: { output: "output" } },
+    });
+
+    await expect(check(REPLY)).resolves.toMatchObject({ verdict: { decision: "allow" } });
+    expect(ran).toMatchObject([
+      { evaluatorId: "ev-1", evaluatorType: "lingua/language_detection" },
+    ]);
+  });
+
   /** @scenario "A label moved to a slow engine stops the guardrail by its failure mode" */
   it.each(FAILURE_MODES)(
     "does not run a label that moved to an LLM judge, %s",

@@ -325,6 +325,12 @@ Feature: Voice agents: reach an agent by phone
     Then it is still refused as expired
 
   @unit
+  Scenario: The media listener's log lines never name the nonce
+    Given a call that dials the media listener with its nonce in the address
+    When the listener hands it over, refuses it or fails
+    Then its log line says which, without the nonce or the address
+
+  @unit
   Scenario: The media listener hands a valid call's socket to its scenario child
     Given the voice media listener is running with a nonce registered to a child
     When an upgrade arrives on that nonce's media path

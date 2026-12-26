@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { UI_READ_TIMEOUT_MS } from "@langwatch/browser-host/read-timeout";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   createUiFeatureApiClient,
@@ -152,5 +153,53 @@ describe("when a feature polls a read in the background", () => {
     await client.query("prompts.getAll", { projectId: "p" });
 
     expect(headers.map((sent) => sent.get(UI_BACKGROUND_READ_HEADER))).toEqual(["1", null]);
+  });
+});
+
+describe("when a feature asks for a read whose input is too long for a URL", () => {
+  /** @scenario "A read whose input is too long for a URL is sent in a body" */
+  it("posts that read with its input in the body, and leaves other calls as they are", async () => {
+    const sent: { url: string; init: RequestInit }[] = [];
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      sent.push({ url: requestUrl(input), init: init ?? {} });
+      return new Response(JSON.stringify(resultOf("ok")), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof globalThis.fetch;
+    const client = createUiFeatureApiClient({ fetch });
+    const draft = { prompt: "p".repeat(40_000) };
+
+    await client.query("evaluations.estimate", draft, { context: { longInput: true } });
+    await client.query("prompts.getAll", { projectId: "p" });
+    await client.mutation("prompts.create", { name: "New" }, { context: { longInput: true } });
+
+    const [long, plain, write] = sent;
+    expect(long?.url).toBe("/api/trpc/evaluations.estimate");
+    expect(long?.init.method).toBe("POST");
+    expect(long?.init.body).toBe(JSON.stringify(draft));
+    expect(plain?.init.method ?? "GET").toBe("GET");
+    expect(write?.init.method).toBe("POST");
+  });
+
+  /** @scenario "A read whose input is too long for a URL is sent in a body" */
+  it("gives up on it after the time limit of any read", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        })) as typeof globalThis.fetch;
+      const client = createUiFeatureApiClient({ fetch });
+      const outcome = client
+        .query("evaluations.estimate", {}, { context: { longInput: true } })
+        .catch((error: unknown) => error);
+
+      await vi.advanceTimersByTimeAsync(UI_READ_TIMEOUT_MS);
+
+      expect(String(await outcome)).toContain("did not answer this read");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

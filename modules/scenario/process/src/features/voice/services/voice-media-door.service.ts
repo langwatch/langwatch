@@ -14,9 +14,9 @@ import type { VoiceNonceRegistryService } from "./voice-nonce-registry.service.t
 const logger = createLogger("langwatch:voice:media-door");
 
 /**
- * Main's voice media listener, behind the worker's raw-socket door: an unknown or expired
- * nonce is closed 403 (an expired one tells its child why); a live one hands the raw socket
- * to the scenario child that registered it.
+ * Main's voice media listener: an unknown or expired nonce is closed 403 (an expired one tells
+ * its child why), a live one hands the raw socket to the child that registered it. The nonce
+ * admits the call and is in the address, so no log line names either.
  */
 export class VoiceMediaDoorService {
   static create(input: { nonces: VoiceNonceRegistryService }): VoiceMediaDoorService {
@@ -28,11 +28,11 @@ export class VoiceMediaDoorService {
   accept(upgrade: VoiceMediaUpgrade): void {
     const { socket } = upgrade;
     if (!(socket instanceof Socket)) {
-      logger.error({ url: upgrade.url }, "voice media upgrade arrived without a TCP socket");
+      logger.error("voice media upgrade arrived without a TCP socket");
       return;
     }
     this.admit({ upgrade, socket }).catch((error: unknown) => {
-      logger.error({ error, nonce: upgrade.nonce }, "voice media upgrade could not be admitted");
+      logger.error({ error }, "voice media upgrade could not be admitted");
       socket.destroy();
     });
   }
@@ -59,7 +59,7 @@ export class VoiceMediaDoorService {
       headers: { ...upgrade.headers },
       head: Buffer.from(upgrade.head),
     });
-    logger.info({ nonce: upgrade.nonce }, "voice media socket handed to child");
+    logger.info({ childPid: lookup.child.pid }, "voice media socket handed to child");
   }
 }
 
@@ -70,10 +70,7 @@ function refuse(input: {
   reason: string;
   child: ChildProcess | undefined;
 }): void {
-  logger.warn(
-    { url: input.upgrade.url, status: 403, reason: input.reason },
-    "voice media upgrade refused",
-  );
+  logger.warn({ status: 403, reason: input.reason }, "voice media upgrade refused");
   if (input.child?.send) {
     const notice: VoiceMediaUpgradeRefusedMessage = {
       type: VOICE_MEDIA_UPGRADE_REFUSED_MESSAGE,

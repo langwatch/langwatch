@@ -163,6 +163,8 @@ export type LwqlQueryEditorProps = {
   onChange: (value: string) => void;
   parameters?: readonly LwqlQueryEditorParameter[];
   markers?: readonly LwqlQueryEditorMarker[];
+  /** The lines, from 1, drawn as just changed. */
+  litLines?: readonly number[];
   invalid?: boolean;
   /** The fewest lines the editor shows; it grows with the statement. */
   minLines?: number;

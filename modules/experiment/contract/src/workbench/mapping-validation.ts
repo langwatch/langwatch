@@ -2,7 +2,7 @@
  * Mapping Validation Utility for Evaluations V3
  */
 
-import { AVAILABLE_EVALUATORS, type EvaluatorTypes } from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
 
 import type {
   ComparisonEvaluatorConfig,
@@ -577,7 +577,7 @@ export const evaluatorMappingGaps = ({
   }
 
   // Get the evaluator definition to know which fields are required vs optional
-  const evaluatorDef = AVAILABLE_EVALUATORS[evaluator.evaluatorType as EvaluatorTypes];
+  const [evaluatorDef] = findEvaluatorDefinitions(evaluator.evaluatorType);
 
   if (!evaluatorDef && !isDefinedOutsideTheCatalog(evaluator.evaluatorType)) {
     return unavailableEvaluatorResult(evaluator.evaluatorType);

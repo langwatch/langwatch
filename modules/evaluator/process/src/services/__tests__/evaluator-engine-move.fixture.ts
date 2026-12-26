@@ -2,6 +2,7 @@
 import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import type { EvaluatorConfig, EvaluatorEngine } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
+import type { DecisionModelResolution, ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
@@ -17,12 +18,18 @@ export function setup({
   flag = "off",
   projectIds = [projectId],
   piiAccess = { kind: "available" },
+  decisionModels = [],
+  column = { kind: "langwatch" },
 }: {
   isSaas?: boolean;
   flag?: FeatureFlagState | ((projectId: string) => FeatureFlagState);
   projectIds?: string[];
   /** Whether a project may run the PII model, or a read that fails. */
   piiAccess?: PiiEvaluationAccess | Error;
+  /** The decision models a project can pick, the hosted ones first. */
+  decisionModels?: string[];
+  /** What the project's Instant Evals run on. */
+  column?: DecisionModelResolution;
 } = {}) {
   const repository = MemoryEvaluatorRepository.create();
   const install: { piiAccess: PiiEvaluationAccess | Error } = { piiAccess };
@@ -33,6 +40,11 @@ export function setup({
         if (install.piiAccess instanceof Error) throw install.piiAccess;
         return install.piiAccess;
       },
+    }),
+    models: createApiFixture<ModelProviderApi>({
+      resolveDecisionModel: async () => column,
+      listDecisionModelsForProject: async () =>
+        decisionModels.map((value) => ({ value, label: value })),
     }),
     projects: createApiFixture<ProjectApi>({ listIdsByOrganization: async () => projectIds }),
     flags: createApiFixture<FeatureFlagApi>({

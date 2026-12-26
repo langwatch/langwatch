@@ -712,6 +712,10 @@ export const nodeErrorCodes = {
   /**
    * @source services/nlpgo/app/engine/engine.go
    */
+  code_runner_busy: { service: "nlpgo" },
+  /**
+   * @source services/nlpgo/app/engine/engine.go
+   */
   code_runner_error: { service: "nlpgo" },
   /**
    * @source services/nlpgo/app/engine/engine.go

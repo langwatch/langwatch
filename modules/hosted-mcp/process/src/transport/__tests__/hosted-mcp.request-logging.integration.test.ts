@@ -42,6 +42,7 @@ import { RedisMcpOAuthTokenRepository } from "../../repositories/redis/redis.mcp
 import type { AuthzMcpSessionGrantService } from "../../services/authz-mcp-session-grant.service.ts";
 import type { McpHandler } from "../../services/mcp-endpoint.service.ts";
 import { McpEndpointService } from "../../services/mcp-endpoint.service.ts";
+import { McpOAuthEndpointService } from "../../services/mcp-oauth-endpoint.service.ts";
 import type {
   McpLiveProjectLookup,
   ProjectMcpProjectLookupService,
@@ -310,6 +311,24 @@ describe("Feature: MCP request logging", () => {
 
         expect(line.fields.status).toBe(404);
         expect(await response.json()).toEqual({ error: "Session not found" });
+      });
+    });
+
+    describe("when the handler throws", () => {
+      /** @scenario "A failed raw request is logged with its path and no query" */
+      it("logs the failure with the path and no query", async () => {
+        vi.spyOn(
+          McpOAuthEndpointService.prototype,
+          "handleProtectedResourceMetadata",
+        ).mockRejectedValueOnce(new Error("no metadata"));
+
+        await fetch(`${baseUrl}/.well-known/oauth-protected-resource?key=zq7marka`);
+
+        const line = logLines.find(({ message }) => message === "MCP handler error");
+        expect(line?.fields).toEqual({
+          error: expect.any(Error),
+          path: "/.well-known/oauth-protected-resource",
+        });
       });
     });
 

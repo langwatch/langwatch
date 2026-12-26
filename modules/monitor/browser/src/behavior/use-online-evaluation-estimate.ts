@@ -8,20 +8,13 @@ import {
  */
 import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 
+import type { EstimatedEngine } from "../model/online-evaluation-judge.ts";
 import type { CheckedCondition } from "../model/online-evaluation-preconditions.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { useDebouncedValue } from "./use-debounced-value.ts";
 
-/** The engine the strip prices until How to judge picks one: the hosted decision model. */
+/** What the strip prices until How to judge picks: the hosted decision model, a yes or no check. */
 const UNPICKED_ENGINE = { kind: "decision" } as const;
-
-/** The engine a draft is priced as: its kind, and for a judge its model, prompt and questions. */
-export type EstimatedEngine = Readonly<{
-  kind: "llm_judge" | "decision" | "code" | "query" | "pii" | "specialised";
-  model?: string;
-  prompt?: string;
-  questions?: number;
-}>;
 
 export type CostEstimate =
   | Readonly<{ status: "waiting" }>
@@ -31,6 +24,11 @@ export type CostEstimate =
       estimate: Extract<OnlineEvaluationEstimate, { valid: true }>;
       /** The engine it was priced as; absent, the hosted decision model before one is picked. */
       engine: EstimatedEngine["kind"] | undefined;
+      /**
+       * Why no cost is shown though the counts are: the project has no decision model to run the
+       * draft on, none is chosen yet, or the LLM judge's model is one the project cannot call.
+       */
+      withheld?: "no_decision_model" | "no_model_picked" | "model_not_callable";
     }>
   | Readonly<{ status: "refused"; message: string }>
   | Readonly<{ status: "failed" }>;
@@ -86,7 +84,8 @@ export function useOnlineEvaluationEstimate({
       ...(settled.sample < 1 ? { sample: settled.sample } : {}),
       ...(settled.preconditions ? { preconditions: settled.preconditions } : {}),
     },
-    { enabled: isSettled },
+    // A draft at its saved limits is longer than a URL may be, so it goes in a POST's body.
+    { enabled: isSettled, trpc: { context: { longInput: true } } },
   );
 
   if (!parses) return { status: "waiting" };
@@ -95,5 +94,9 @@ export function useOnlineEvaluationEstimate({
   const data = estimate.data;
   if (!data) return { status: "counting" };
   if (!data.valid) return { status: "refused", message: data.issues[0]?.message ?? "" };
-  return { status: "estimated", estimate: data, engine: settled.engine?.kind };
+  return {
+    status: "estimated",
+    estimate: data,
+    engine: settled.engine?.kind,
+  };
 }

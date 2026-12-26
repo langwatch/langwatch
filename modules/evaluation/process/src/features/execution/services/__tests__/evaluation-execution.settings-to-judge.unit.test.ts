@@ -59,6 +59,7 @@ function buildService(
   const langevalsClient = { evaluate };
 
   const deps: EvaluationExecutionDeps = {
+    isSaas: true,
     traces,
     runs: { findTraceEvaluations: async () => [] },
     authz: {
@@ -81,7 +82,10 @@ function buildService(
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -89,7 +93,6 @@ function buildService(
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     media: judgeFiles(),
   };

@@ -42,7 +42,11 @@ vi.mock("../../../behavior/gateway-api.ts", () => {
         slug: "monitored-check",
       },
     ],
-    "virtualKeys.get": () => ({ config: { guardrailAttachments: state.attachments } }),
+    "virtualKeys.get": () => ({
+      config: { guardrailAttachments: state.attachments },
+      revision: "7",
+      scopes: [{ scopeType: "PROJECT", scopeId: "proj-1" }],
+    }),
   };
   const writes: Record<string, unknown> = {
     "gatewayGuardrails.create": state.create,
@@ -271,6 +275,7 @@ describe("the guardrail drawer on evaluators", () => {
       expect(state.updateKey).toHaveBeenCalledWith({
         organizationId: "org-1",
         id: "vk-1",
+        seenRevision: "7",
         config: {
           guardrailAttachments: [{ direction: "pre", guardrailIds: ["gr-old", "gr-new"] }],
         },
@@ -521,8 +526,9 @@ describe("the guardrail drawer on evaluators", () => {
           projectId="proj-1"
           projectSlug="web-app"
           attachments={state.attachments as never}
+          revision="7"
           canAttach
-          onSaved={vi.fn()}
+          onSaved={vi.fn(async () => {})}
         />,
         { host },
       );
