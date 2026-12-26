@@ -245,6 +245,24 @@ func causedBy(err error, ne *NodeError) *NodeError {
 	return ne
 }
 
+// codeRunnerBusyError is the error of a node whose code got no turn.
+func codeRunnerBusyError() *NodeError {
+	return &NodeError{
+		Type:    "code_runner_busy",
+		Message: "too many code blocks are running at once; try again in a moment",
+	}
+}
+
+// childRunError is the error of a node that ran another workflow: busy when
+// that run's code got no turn, so the caller can try again, else failed.
+func childRunError(err error, failed *NodeError) *NodeError {
+	var busy *agentblock.BusyError
+	if errors.As(err, &busy) {
+		return causedBy(err, codeRunnerBusyError())
+	}
+	return causedBy(err, failed)
+}
+
 // Execute runs the workflow.
 func (e *Engine) Execute(ctx context.Context, req ExecuteRequest) (*ExecuteResult, error) {
 	if req.Workflow == nil {
@@ -536,12 +554,18 @@ def execute(**inputs):
 // code_runner_error means. The Python class name is not lost — it leads the
 // message, where it belongs, rather than posing as a code.
 //
-// The two synthesized types are the codeblock package's own consts rather than
+// The synthesized types are the codeblock package's own consts rather than
 // literals repeated here: the switch has no way to tell a renamed discriminant
 // from a customer exception, so a rename on the producing side used to send the
 // timeout down `default` and reclassify it as code_runner_error, with nothing
 // failing to compile and no test going red.
 func nodeErrorFromCodeBlock(err *codeblock.Error) *NodeError {
+	switch err.NotStarted {
+	case codeblock.NotStartedBusy:
+		return codeRunnerBusyError()
+	case codeblock.NotStartedCanceled:
+		return &NodeError{Type: "context_canceled", Message: "the run was canceled before its code started"}
+	}
 	switch err.Type {
 	case codeblock.TimeoutType:
 		return &NodeError{
@@ -1238,7 +1262,7 @@ func (e *Engine) runAgentWorkflow(ctx context.Context, req ExecuteRequest, node 
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, causedBy(err, &NodeError{Type: "agent_workflow_error", Message: err.Error()})
+		return nil, childRunError(err, &NodeError{Type: "agent_workflow_error", Message: err.Error()})
 	}
 
 	_ = ns
@@ -1324,7 +1348,7 @@ func (e *Engine) runCustom(ctx context.Context, req ExecuteRequest, node *dsl.No
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, causedBy(err, &NodeError{Type: "custom_workflow_error", Message: err.Error()})
+		return nil, childRunError(err, &NodeError{Type: "custom_workflow_error", Message: err.Error()})
 	}
 
 	_ = ns

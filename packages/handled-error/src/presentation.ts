@@ -8010,6 +8010,10 @@ const presentations = {
   },
 
   // ---- code node ----
+  code_runner_busy: {
+    title: "Too many code steps are running at once",
+    describe: () => "Try again in a moment.",
+  },
   code_runner_error: {
     title: "The code step failed",
     describe: () => "Check the node's code and its inputs, then run again.",

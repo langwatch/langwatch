@@ -218,7 +218,8 @@ func codeExecutorOptions(engineCfg nlpgo.EngineConfig, getenv func(string) strin
 			engineCfg.LangWatchBaseURL,
 			getenv,
 		),
-		DefaultTimeout: resolveTimeoutSeconds(engineCfg.CodeBlockTimeoutSeconds),
+		DefaultTimeout:    resolveTimeoutSeconds(engineCfg.CodeBlockTimeoutSeconds),
+		MaxConcurrentRuns: engineCfg.CodeBlockMaxConcurrentRuns,
 	}
 }
 
