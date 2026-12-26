@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { columnsForRows, columnValuesOf, entriesOfRows } from "../row-values.ts";
 
-const ROWS = [
+const ROWS: Readonly<Record<string, string>>[] = [
   { input: "Where is my order?", output: "It ships today." },
   { input: "Refund me", output: "No.", expected_output: "fail" },
 ];

@@ -39,10 +39,10 @@ const store = vi.hoisted(() => ({
   /** A write that answers only once this does. */
   writesUntil: undefined as Promise<void> | undefined,
   /** Whether leaving the page would ask first. */
-  asksToLeave: () => false,
+  asksToLeave: (): boolean => false,
   previewed: [] as { query: string; preconditions?: unknown }[],
-  /** The matches whose conditions were read when none of them met them. */
-  refusedMatches: undefined as number | undefined,
+  /** How many matches were checked when none met the conditions: the first few, or all. */
+  refusedMatches: undefined as number | "all" | undefined,
   previewFails: false,
   datasetFails: false,
   datasetCount: 2,
@@ -254,7 +254,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                   hasMore: false,
                   window: null,
                   cutToDays: null,
-                  checkedMatches: store.refusedMatches,
+                  checkedMatches: store.refusedMatches === "all" ? undefined : store.refusedMatches,
                 });
               },
             },
@@ -914,6 +914,15 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
       expect(store.previewed.at(-1)?.preconditions).toEqual(CONDITIONS);
       expect(await screen.findByTestId("judge-test-empty")).toHaveTextContent(
         "0 of the first 200 match.",
+      );
+    });
+
+    /** @scenario "An online evaluation's conditions decide its rows too" */
+    it("names the conditions when every match was checked and none meets them", async () => {
+      store.refusedMatches = "all";
+      await open({ preconditionsAfterQuery: true });
+      expect(await screen.findByTestId("judge-test-empty")).toHaveTextContent(
+        "No trace in this range matches the query and the online evaluation's conditions.",
       );
     });
 

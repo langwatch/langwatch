@@ -218,7 +218,7 @@ Feature: The evaluator editor
     Given an online evaluation judges only what its query matched and its Only when conditions let through
     When the page opens
     Then Test it lists the matches that meet the conditions
-    And with none, it says how many matches were checked
+    And with none, it says how many matches were checked, or that all were and none meets them
     But conditions that do not apply yet leave no row out
 
   @integration

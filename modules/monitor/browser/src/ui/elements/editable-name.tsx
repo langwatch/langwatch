@@ -77,6 +77,8 @@ export function EditableName({
             const isLeaving = event.key === "Enter" || event.key === "Escape";
             // These keys also pick or drop a character while one is being composed.
             if (!isLeaving || event.nativeEvent.isComposing) return;
+            // The same Enter would press the Edit button that takes the focus next.
+            event.preventDefault();
             isLeftByKey.current = true;
             setIsEditing(false);
           }}

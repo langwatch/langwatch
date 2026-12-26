@@ -442,8 +442,12 @@ describe("Feature: Test an unsaved evaluator on rows", () => {
       const { service, runs, fileReads } = harness({ files: { "trace-a": media } });
       await service.testRows({ input: testOf({ rows: [traced, ...TYPED] }), by: USER });
 
-      expect(runs.map((run) => run.traceMedia)).toEqual([media, undefined, undefined]);
-      expect(runs[0]?.data.data).toMatchObject(traced.variables);
+      // The rows are judged side by side, so the one with files can start last.
+      const withFiles = runs.filter((run) => run.traceMedia !== undefined);
+      expect(runs).toHaveLength(3);
+      expect(withFiles).toHaveLength(1);
+      expect(withFiles[0]?.traceMedia).toEqual(media);
+      expect(withFiles[0]?.data.data).toMatchObject(traced.variables);
       expect(fileReads).toEqual([
         { projectId: PROJECT_ID, traceId: "trace-a", protections: { canSeeCosts: true } },
       ]);

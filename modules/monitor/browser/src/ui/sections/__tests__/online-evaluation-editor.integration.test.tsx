@@ -2201,6 +2201,7 @@ describe("given Save on a new evaluation", () => {
     expect(field).toHaveFocus();
     await user().keyboard("{Enter}");
     expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Tone");
+    expect(screen.getByTestId("edit-evaluation-name")).toHaveFocus();
   });
 
   /** @scenario "A new evaluation is on from its first save" */

@@ -515,7 +515,7 @@ describe("ResourceTile", () => {
         />,
       );
       const row = found(screen.getByTestId("tile-icon").parentElement?.parentElement ?? null);
-      expect(row).toHaveTextContent("Politev3");
+      expect(row.textContent).toBe("Politev3");
       expect(screen.getAllByText("Polite")).toHaveLength(1);
     });
   });

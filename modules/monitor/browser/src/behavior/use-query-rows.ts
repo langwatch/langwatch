@@ -73,9 +73,12 @@ function emptyWordsOf({
   hasNoConversationIds,
   level,
   checkedMatches,
+  hasConditions,
 }: {
   hasNoConversationIds: boolean;
   level: string;
+  /** Whether a match must also meet the online evaluation's conditions, which do not show here. */
+  hasConditions: boolean;
   checkedMatches: number | undefined;
 }): string {
   if (hasNoConversationIds) {
@@ -84,7 +87,9 @@ function emptyWordsOf({
   const checkedWords = testCheckedWordsOf({ listed: 0, checkedMatches });
   if (checkedWords) return `${checkedWords}.`;
   const items = level === "conversation" ? "conversation" : "trace";
-  return `No ${items} in this range matches the query.`;
+  return hasConditions
+    ? `No ${items} in this range matches the query and the online evaluation's conditions.`
+    : `No ${items} in this range matches the query.`;
 }
 
 /** What the query starts from: the online evaluation's, the member's, the template's or neither. */
@@ -168,12 +173,13 @@ export function useQueryRows({
   const picks = useTestReads({ isBatch: what.isBatch, initialCount: 10 });
   const level = what.savedLevel;
   const canRead = what.isConfirmed && picks.issue === undefined;
+  const conditions = conditionsOf({ origin, isBatch: what.isBatch });
   const preview = useOnlineEvaluationPreview({
     projectId,
     statement: what.sentStatement,
     level,
     schedule: what.isBatch ? what.schedule : undefined,
-    preconditions: conditionsOf({ origin, isBatch: what.isBatch }),
+    preconditions: conditions,
     ...picks.reads,
     parses: canRead && isShown,
   });
@@ -206,6 +212,7 @@ export function useQueryRows({
       hasNoConversationIds,
       level: what.level,
       checkedMatches: preview.data?.checkedMatches,
+      hasConditions: conditions !== undefined && conditions.length > 0,
     }),
     mappingSources,
     fieldOf: (name: string) => readingOf({ what, name }),
