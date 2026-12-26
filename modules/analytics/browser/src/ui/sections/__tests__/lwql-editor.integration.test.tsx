@@ -24,6 +24,7 @@ type Recorded = {
   markers: unknown[];
   decorations: unknown[];
   mounted: FakeModel | undefined;
+  hasFocus: boolean;
 };
 
 const recorded = vi.hoisted((): Recorded => ({
@@ -32,12 +33,16 @@ const recorded = vi.hoisted((): Recorded => ({
   markers: [],
   decorations: [],
   mounted: undefined,
+  hasFocus: true,
 }));
 
 class FakeModel {
   readonly uri = { toString: () => "inmemory://lwql/test.lwql" };
   constructor(private text: string) {}
   getValue = () => this.text;
+  setValue = (text: string) => {
+    this.text = text;
+  };
   getOffsetAt = () => this.text.length;
   getPositionAt = (offset: number) => ({ lineNumber: 1, column: offset + 1 });
   getWordAtPosition = () => null;
@@ -89,11 +94,15 @@ vi.mock("@monaco-editor/react", () => ({
           getModel: () => model,
           createDecorationsCollection: (decorations: unknown[]) => {
             recorded.decorations = decorations;
-            return { set: vi.fn() };
+            return {
+              set: (next: unknown[]) => {
+                recorded.decorations = next;
+              },
+            };
           },
-          hasTextFocus: () => true,
+          hasTextFocus: () => recorded.hasFocus,
           getValue: model.getValue,
-          setValue: vi.fn(),
+          setValue: model.setValue,
           getDomNode: () => element.parentElement,
         },
         monaco,
@@ -152,6 +161,7 @@ describe("LwqlEditor", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    recorded.hasFocus = true;
   });
 
   describe("given an editor given a schema", () => {
@@ -229,6 +239,32 @@ describe("LwqlEditor", () => {
             },
           ]),
         );
+      });
+    });
+  });
+
+  describe("given an editor the member is not typing in", () => {
+    describe("when the host changes the text and the lines it just changed at once", () => {
+      /** @scenario "Lines of a statement the host just wrote are tinted on that statement" */
+      it("tints the lines of the new text", async () => {
+        recorded.hasFocus = false;
+        const { rerender } = mount({ schema: SCHEMA, value: "SELECT 1" });
+        await screen.findByTestId("lwql-input");
+        await waitFor(() => expect(recorded.mounted?.getValue()).toBe("SELECT 1"));
+
+        rerender(
+          <LwqlEditor
+            schema={SCHEMA}
+            value={"SELECT 1\nFROM traces"}
+            onChange={vi.fn()}
+            litLines={[2]}
+          />,
+        );
+
+        await waitFor(() => expect(recorded.mounted?.getValue()).toBe("SELECT 1\nFROM traces"));
+        expect(recorded.decorations).toEqual([
+          expect.objectContaining({ range: expect.objectContaining({ startLineNumber: 2 }) }),
+        ]);
       });
     });
   });

@@ -70,8 +70,9 @@ export function LwqlEditor({
   const [mounted, setMounted] = useState<LwqlMountedEditor | null>(null);
   const modelPath = `inmemory://lwql/${useId().replaceAll(":", "")}.lwql`;
 
-  useLwqlModelSync({ mounted, schema, parameters, markers, litLines, value });
+  // The text goes in first: marks and lit lines are placed on the statement they belong to.
   useEditorValueSync({ editor: mounted?.editor, value });
+  useLwqlModelSync({ mounted, schema, parameters, markers, litLines, value });
   useEffect(() => {
     const input = mounted?.editor.getDomNode()?.querySelector("textarea");
     if (!input) return;
