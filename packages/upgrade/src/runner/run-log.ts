@@ -1,3 +1,4 @@
+import { errorFacts, holdsForeignText } from "@langwatch/observability";
 import { redactSecretsInText } from "@langwatch/redaction";
 
 import type { UpgradePlan } from "../plan/plan-upgrade.ts";
@@ -72,9 +73,29 @@ export function redactSecrets(text: string): string {
 }
 
 const CYCLE_MARK = "[cycle]";
+const UNREADABLE_MARK = "[unreadable]";
+
+/** An error by its type and sentence, or by its facts where the sentence can quote a row. */
+function errorValue({ error, redact }: { error: Error; redact: (text: string) => string }) {
+  if (!holdsForeignText(error)) return redact(String(error));
+  const { stack: _stack, ...facts } = errorFacts(error);
+
+  return facts;
+}
+
+/** An object's fields; one whose getter throws is a mark, since a log line never fails a run. */
+function readableEntries(value: object): [string, unknown][] {
+  return Object.keys(value).map((key) => {
+    try {
+      return [key, (value as Record<string, unknown>)[key]];
+    } catch {
+      return [key, UNREADABLE_MARK];
+    }
+  });
+}
 
 /**
- * Every string in a log line's fields redacted, an Error by its message. `seen` holds the
+ * Every string in a log line's fields redacted, an Error by `errorValue`. `seen` holds the
  * objects on the current path, so a self-reference becomes a mark.
  */
 export function redactValue({
@@ -87,14 +108,14 @@ export function redactValue({
   seen?: WeakSet<object>;
 }): unknown {
   if (typeof value === "string") return redact(value);
-  if (value instanceof Error) return redact(value.message);
+  if (value instanceof Error) return errorValue({ error: value, redact });
   if (value === null || typeof value !== "object") return value;
   if (seen.has(value)) return CYCLE_MARK;
   seen.add(value);
   const redacted = Array.isArray(value)
     ? value.map((each: unknown) => redactValue({ value: each, redact, seen }))
     : Object.fromEntries(
-        Object.entries(value).map(([key, each]) => [
+        readableEntries(value).map(([key, each]) => [
           key,
           redactValue({ value: each, redact, seen }),
         ]),

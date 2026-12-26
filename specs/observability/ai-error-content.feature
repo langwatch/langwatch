@@ -297,6 +297,35 @@ Feature: A failed AI call leaves its facts in the log, never its content
     And the child ends with exit code 1
 
   @unit
+  Scenario: A failed topic clustering page is logged without the service's answer
+    Given a clustering page whose service fails with an answer that holds the marker
+    When the page is tried again, and when it was the last attempt
+    Then the line holds the error's type and its code
+    And the marker is nowhere in the line
+    And the run's record keeps the whole sentence
+
+  @unit
+  Scenario: A warning email that could not be sent is logged without its address
+    Given a usage warning whose email is refused with a sentence that holds the address
+    When the refusal and the summary of the warning are logged
+    Then the lines hold the ids of the admins it did not reach
+    And the address is nowhere in the lines
+
+  @unit
+  Scenario: An evaluator's error that holds a key is logged without its sentence
+    Given an evaluator's error, or the error under it, whose sentence holds an API key
+    When it is made ready for a log line
+    Then the line holds its type and not its sentence
+    And an error that holds no key keeps its sentence
+
+  @unit
+  Scenario: An error that keeps a request or a storage address is logged without it
+    Given a Stripe delivery whose signature does not match, and a stored payload that cannot be read
+    When the failure is logged
+    Then the line holds the error's type
+    And neither the delivery's body and signature nor the storage address is in the line
+
+  @unit
   Scenario: Text that arrived from outside is logged by its length
     Given a tracked event, a broadcast or a cancellation that cannot be read or sent
     And a provider that refuses a credential check with a sentence

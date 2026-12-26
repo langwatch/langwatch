@@ -1,0 +1,46 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { createLoggerFactory } from "../logger.ts";
+import { withholdWhere } from "../withheld-error.ts";
+
+const KEY = "sk-zq7marka";
+
+function logged(error: unknown): string {
+  const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+  const logger = createLoggerFactory({ environment: "test", level: "debug" }).createLogger(
+    "withheld",
+  );
+  logger.warn({ error: withholdWhere({ error, holds: (text) => text.includes(KEY) }) }, "failed");
+  const written = stdout.mock.calls.map(([chunk]) => String(chunk)).join("");
+  stdout.mockRestore();
+
+  return written;
+}
+
+describe("given a thrown value that goes into a log line", () => {
+  describe("when its sentence, or the one under it, holds a key", () => {
+    /** @scenario "An evaluator's error that holds a key is logged without its sentence" */
+    it.each([
+      ["its own", new TypeError(`refused ${KEY}`)],
+      ["its cause's", new TypeError("refused", { cause: new Error(`bad key ${KEY}`) })],
+    ])("withholds %s and keeps the type", (_whose, error) => {
+      const line = logged(error);
+
+      expect(line).toContain('"type":"TypeError"');
+      expect(line).not.toContain(KEY);
+    });
+  });
+
+  describe("when no sentence holds one", () => {
+    /** @scenario "An evaluator's error that holds a key is logged without its sentence" */
+    it("keeps the sentence", () => {
+      expect(logged(new Error("division by zero"))).toContain("division by zero");
+    });
+  });
+
+  describe("when the value is no error", () => {
+    it("withholds it, since nothing says whose text it is", () => {
+      expect(logged("my card is blocked")).not.toContain("my card is blocked");
+    });
+  });
+});

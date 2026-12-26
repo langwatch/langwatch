@@ -8,13 +8,15 @@ import * as ScenarioRunner from "@langwatch/scenario";
 import {
   isJudgeTraceReadMessage,
   JUDGE_TRACE_READ_RESULT_MESSAGE,
-  type JudgeTracePinOutcome,
   type JudgeTraceReadOutcome,
 } from "@langwatch/scenario-contract/judge-trace-child-messages";
 import { createTestLogger } from "@langwatch/test-harness";
 import { describe, expect, it } from "vitest";
 
-import { JudgeTraceHandoffChannel } from "../../channels/judge-trace-handoff.channels.ts";
+import {
+  JudgeTraceHandoffChannel,
+  type JudgeTracePinAnswer,
+} from "../../channels/judge-trace-handoff.channels.ts";
 import { JUDGE_TRACE_ORIGIN } from "../../rules/judge-trace-fetch.rules.ts";
 import { JudgeTraceRelayService } from "../judge-trace-relay.service.ts";
 
@@ -27,9 +29,11 @@ class FakeJudgeTraceChannel {
   readonly reads: string[] = [];
   readonly signals: (AbortSignal | undefined)[] = [];
 
-  async pin(traceId: string): Promise<JudgeTracePinOutcome> {
+  constructor(private readonly pinAnswer: JudgeTracePinAnswer = { ok: true }) {}
+
+  async pin(traceId: string): Promise<JudgeTracePinAnswer> {
     this.pins.push(traceId);
-    return { ok: true };
+    return this.pinAnswer;
   }
 
   async read({
@@ -50,20 +54,24 @@ function urlOf(request: string | URL | Request): string {
   return request instanceof URL ? request.href : request.url;
 }
 
-function relayWith(input: { activeTraceId?: () => string | undefined } = {}) {
-  const channel = new FakeJudgeTraceChannel();
+function relayWith({
+  pinAnswer,
+  ...input
+}: { activeTraceId?: () => string | undefined; pinAnswer?: JudgeTracePinAnswer } = {}) {
+  const channel = new FakeJudgeTraceChannel(pinAnswer);
+  const { logger, lines } = createTestLogger();
   const realRequests: { url: string; init: RequestInit | undefined }[] = [];
   const relay = JudgeTraceRelayService.create({
     channel,
     langwatchEndpoint: LANGWATCH,
-    logger: createTestLogger().logger,
+    logger,
     realFetch: async (request, init) => {
       realRequests.push({ url: urlOf(request), init });
       return new Response("real", { status: 200 });
     },
     ...input,
   });
-  return { relay, channel, realRequests };
+  return { relay, channel, realRequests, lines };
 }
 
 class RecordingAgent extends ScenarioRunner.AgentAdapter {
@@ -204,6 +212,24 @@ describe("JudgeTraceRelayService", () => {
       expect(channel.pins).toEqual([RUN_TRACE]);
       expect([...user.calls, ...target.calls]).toEqual([1, 1, 1]);
       expect(user).toBeInstanceOf(RecordingAgent);
+    });
+
+    /** @scenario "A pin that could not be sent is logged with its cause" */
+    it("logs a refused pin with the error under it, and still calls the agent", async () => {
+      const { relay, lines } = relayWith({
+        activeTraceId: () => RUN_TRACE,
+        pinAnswer: { ok: false, error: "unsent", cause: new Error("channel closed") },
+      });
+      const agent = new RecordingAgent(() => 0);
+      relay.pinBeforeFirstCall([agent]);
+
+      await agent.call();
+
+      expect(lines.findLine("warn", "refused the run's trace pin")).toMatchObject({
+        reason: "unsent",
+        error: { type: "Error", message: "channel closed" },
+      });
+      expect(agent.calls).toHaveLength(1);
     });
   });
 });

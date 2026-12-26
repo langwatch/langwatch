@@ -46,7 +46,7 @@ describe("StepLogTail", () => {
       expect(JSON.stringify(forwarded)).not.toContain("opensesame");
       expect(forwarded[0]?.fields).toMatchObject({
         hosts: ["db ***", 3],
-        cause: "refused ***",
+        cause: "Error: refused ***",
         attempts: 2,
       });
     });

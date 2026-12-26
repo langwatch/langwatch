@@ -18,7 +18,6 @@ import {
   type RestProtocolProducer,
 } from "@langwatch/api/rest";
 import type { PrincipalRef } from "@langwatch/authorization";
-import { mapZodIssuesToLogContext } from "@langwatch/config";
 import {
   EvaluationApi,
   EngineNotRealtimeError,
@@ -46,7 +45,7 @@ import {
   type EvaluationMonitorSummary,
   type EvaluationRESTParams,
   type EvaluationRESTResult,
-  redactedErrorOf,
+  holdsKeyText,
   redactSecretFragments,
 } from "@langwatch/evaluation-contract";
 import {
@@ -70,7 +69,7 @@ import {
 } from "@langwatch/experiment-contract";
 import { HandledError, ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, withholdWhere } from "@langwatch/observability";
 import { getOtelSpanContext } from "@langwatch/observability/context";
 import { FeatureApiUnavailableError } from "@langwatch/process";
 import { nowInstant } from "@langwatch/time";
@@ -773,7 +772,10 @@ function failedClosedOnError({
       200,
     );
   }
-  logger.error({ err: redactedErrorOf(error), projectId }, "guardrail failed before its verdict");
+  logger.error(
+    { err: withholdWhere({ error, holds: holdsKeyText }), projectId },
+    "guardrail failed before its verdict",
+  );
 
   return answer(
     guardrailNotJudgedBody({ code: "evaluator_execution_error", details: GUARDRAIL_NOT_RUN }),
@@ -1218,7 +1220,7 @@ function failedRunResult({
     reason: deriveThrownFailureCause({ error, engine, evaluatorType }),
   };
   const { kind } = evaluatorResultFailureOf(result);
-  const err = redactedErrorOf(error);
+  const err = withholdWhere({ error, holds: holdsKeyText });
   // A provider refusing the project's own key or limits is the project's to fix, not ours;
   // our own evaluator runtime failing is ours, whatever its message reads like.
   const ours = error instanceof HandledError && error.fault === "platform";
@@ -1738,7 +1740,7 @@ function sentenceFor(error: unknown): string {
   return String(error);
 }
 
-/** One rejected input, with the zod issues a reader needs to find it. */
+/** One rejected input; the logger states the schema's issues by their paths and rules. */
 function logInvalid({
   error,
   projectId,
@@ -1748,16 +1750,7 @@ function logInvalid({
   projectId: string;
   message: string;
 }): void {
-  logger.warn(
-    {
-      err: error,
-      ...(error instanceof ZodErrorClass
-        ? { zodIssues: mapZodIssuesToLogContext(error.issues) }
-        : {}),
-      projectId,
-    },
-    message,
-  );
+  logger.warn({ err: error, projectId }, message);
 }
 
 /** A run that failed because its request was cut, or because the process closed under it. */
