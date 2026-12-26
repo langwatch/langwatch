@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.8.0](https://github.com/langwatch/langwatch/compare/skills@v1.7.0...skills@v1.8.0) (2026-12-26)
+
+
+### Features
+
+* **insight:** insight cards act like feed cards, with Langy-written actions, comment, postpone and done ([#10705](https://github.com/langwatch/langwatch/issues/10705)) ([5c32128](https://github.com/langwatch/langwatch/commit/5c3212854ac7ce0ca36727dd183d276fdac8d9ce))
+* **lwql:** the traces keyed floor is always on, and spans floor before FINAL merges ([#10580](https://github.com/langwatch/langwatch/issues/10580)) ([8c93993](https://github.com/langwatch/langwatch/commit/8c93993310a769f1c2afc8e430f9120e1d14e51f))
+* **online-evaluations:** create and change query-based evaluations from the CLI and MCP ([#11028](https://github.com/langwatch/langwatch/issues/11028)) ([9a3ea37](https://github.com/langwatch/langwatch/commit/9a3ea371b00a2da4db4199b8296d5930ba2075fd))
+* walkthrough feedback for navigation, experiments, results, datasets, annotations and Langy entry points ([#10654](https://github.com/langwatch/langwatch/issues/10654)) ([12083da](https://github.com/langwatch/langwatch/commit/12083da2f82c066f92a66fb766a789253d34975e))
+
+
+### Bug Fixes
+
+* **langy:** grade holdout rows as overfitting checks and read the current refusal envelope ([#10842](https://github.com/langwatch/langwatch/issues/10842)) ([5b83840](https://github.com/langwatch/langwatch/commit/5b8384040bc5e0a68d4a161bd4fcb2b2e238004d))
+* **lwql:** stop query_memory_exceeded at the source: floor the reads, say why, require a window ([#10525](https://github.com/langwatch/langwatch/issues/10525)) ([2c82d6d](https://github.com/langwatch/langwatch/commit/2c82d6d2764391e2a60bf0e01501ea7fa5351431))
+* **skills:** diagnose each failing item from its trace before any change ([#10656](https://github.com/langwatch/langwatch/issues/10656)) ([284383a](https://github.com/langwatch/langwatch/commit/284383a6ede5305d84aff0770ed3c0c829da2e34))
+* **skills:** the experiments skill explains its evaluators and records each result once ([#10800](https://github.com/langwatch/langwatch/issues/10800)) ([898dcdb](https://github.com/langwatch/langwatch/commit/898dcdba8cb7f714fe3d903e7a7ae666107c071e))
+
+
+### Documentation
+
+* **scenarios:** choose-your-path, parallel runs and privacy for the judge ([#10528](https://github.com/langwatch/langwatch/issues/10528)) ([9272409](https://github.com/langwatch/langwatch/commit/927240976d4cb8f654fde22587b0daced512522f))
+
 ## [1.7.0](https://github.com/langwatch/langwatch/compare/skills@v1.6.0...skills@v1.7.0) (2026-12-07)
 
 
