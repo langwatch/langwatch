@@ -2,6 +2,8 @@ module github.com/langwatch/langwatch/sdks/go/client
 
 go 1.26.0
 
+toolchain go1.26.12
+
 replace github.com/langwatch/langwatch/sdks/go => ../
 
 require (

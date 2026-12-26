@@ -55,6 +55,7 @@ constraint-dependencies = [
   "multidict>=6.9.1", # security: multidict advisory covering 6.7.0-6.9.0 (#2818)
   "aiohttp>=3.14.4", # security: aiohttp advisories covering <=3.14.3, two HIGH (#2854-#2856)
   "certifi>=2026.10.19", # security: certifi advisory covering <2026.10.19 (#2949)
+  "pyarrow>=26.0.1", # security: CVE-2026-92287 covering 4.0.0-25.0.1
   "pillow>=13.0.0", # security: Pillow advisories covering <13.0.0, three CRITICAL (#2955-#2963, #3038-#3075)
   "mcp>=1.30.0,!=2.0.*,!=2.1.*", # security: MCP SDK unbounded StreamableHTTP sessions, fixed in 1.30.0 and 2.2.0 (#2829)
   "pyasn1>=0.6.5", # security: pyasn1 decoder advisories covering <=0.6.4 (#3370-#3373)
