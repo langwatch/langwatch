@@ -16,8 +16,13 @@ import {
 import type { EditorLevel } from "./online-evaluation-query-words.ts";
 import type { VariableRename } from "./online-evaluation-variable-rename.ts";
 
-/** A text, and the ones edited into it, latest first: an edit undone gives the earlier one back. */
-type SourceText = WrittenText & Readonly<{ before: readonly WrittenText[] }>;
+/** A text, and the others it has been, latest first: an edit undone or redone gives one back. */
+type SourceText = Readonly<{
+  own: WrittenText;
+  others: readonly WrittenText[];
+  /** The last key press made it, so the next one can replace it instead of keeping it. */
+  isTyped: boolean;
+}>;
 
 export type JudgeSource = Readonly<{
   /** Everything but the words, which the texts below hold. */
@@ -39,7 +44,11 @@ export function judgeSourceOf({
   followsDefaults?: boolean;
 }): JudgeSource {
   const over = { level, variables: undefined };
-  const opened = (text: string): SourceText => ({ text, over, names: {}, before: [] });
+  const opened = (text: string): SourceText => ({
+    own: { text, over, names: {} },
+    others: [],
+    isTyped: false,
+  });
   return {
     judge,
     followsDefaults,
@@ -57,10 +66,10 @@ function withTexts({
   change: (text: WrittenText) => WrittenText;
 }): JudgeSource {
   const changed = (one: SourceText): SourceText => {
-    const own = change(one);
-    const before = one.before.map(change);
-    const isSame = own === one && before.every((text, index) => text === one.before[index]);
-    return isSame ? one : { ...own, before };
+    const own = change(one.own);
+    const others = one.others.map(change);
+    const isSame = own === one.own && others.every((text, index) => text === one.others[index]);
+    return isSame ? one : { ...one, own, others };
   };
   const prompt = changed(source.prompt);
   const messages = source.messages.map(changed);
@@ -92,7 +101,8 @@ export function sourceWithRename({
 
 /**
  * The source once a query is accepted. A saved query's first parse says what its judge was written
- * over. A rename ends when its own view selects the old name again without the new one.
+ * over. A rename ends when its own view selects the old name again without the new one, unless
+ * another variable has been given the old name.
  */
 export function sourceOverQuery({
   source,
@@ -111,6 +121,7 @@ export function sourceOverQuery({
         ([now, renamed]) =>
           renamed.level !== level ||
           variables.includes(now) ||
+          one.names[renamed.written] !== undefined ||
           !variables.includes(renamed.written),
       );
       const isKept = names.length === Object.keys(one.names).length;
@@ -161,7 +172,7 @@ function placesBefore({
 
 /**
  * The source after an edit of the judge shown. A changed text is the new source, with the ones it
- * was edited from beside it: a text typed back to what one of them shows is that one again.
+ * has been beside it: a text typed back to what one of them shows is that one again.
  */
 export function sourceAfterEdit({
   source,
@@ -178,25 +189,27 @@ export function sourceAfterEdit({
   const words = (written: WrittenText) =>
     wordsOver({ written, selection, resultType, followsDefaults });
   // A default belongs to its result type, so another type's never comes back.
-  const heldBy = ({ before, ...own }: SourceText): readonly WrittenText[] =>
+  const heldBy = ({ own, others }: SourceText): readonly WrittenText[] =>
     resultType === source.judge.resultType
-      ? [own, ...before]
-      : [own, ...before].filter((one) => defaultPromptsHolding(one.text) === undefined);
+      ? [own, ...others]
+      : [own, ...others].filter((one) => defaultPromptsHolding(one.text) === undefined);
   const givenBack = ({ from, text }: { from: SourceText; text: string }) => {
     const held = heldBy(from);
     const at = held.findIndex((one) => words(one) === text);
     const back = held[at];
-    return back && { ...back, before: held.slice(at + 1) };
+    const others = held.filter((one) => one !== back);
+    return back && { own: back, others, isTyped: from.isTyped && at === 0 };
   };
-  // A text that typing it again would give whole is not kept, so a run of key presses adds one.
+  // Typing it again would give it whole, so a run of key presses keeps only what it started from.
   const isRetyped = (one: WrittenText) =>
     words(one) === one.text &&
     Object.keys(one.names).length === 0 &&
     JSON.stringify(one.over) === JSON.stringify(selection);
   const typed = ({ from, text }: { from: SourceText | undefined; text: string }): SourceText => {
     const held = from ? heldBy(from) : [];
-    const isRun = from && held[0]?.text === from.text && isRetyped(from);
-    return { text, over: selection, names: {}, before: isRun ? held.slice(1) : held };
+    const isRun = from?.isTyped && isRetyped(from.own);
+    const others = isRun ? held.filter((one) => one !== from.own) : held;
+    return { own: { text, over: selection, names: {} }, others, isTyped: true };
   };
 
   const places = placesBefore({ shown: shown.messages, next: next.messages });
@@ -204,9 +217,14 @@ export function sourceAfterEdit({
     const from = source.messages[places[index] ?? -1];
     return from && (givenBack({ from, text }) ?? typed({ from, text }));
   });
+  // The message the single prompt is read from: the system message, or the only one.
+  const ofPrompt = next.messages.findIndex(
+    ({ role, content }) =>
+      content === next.prompt && (role === "system" || next.messages.length === 1),
+  );
   const prompt =
+    edited[ofPrompt] ??
     givenBack({ from: source.prompt, text: next.prompt }) ??
-    edited.find((_, index) => next.messages[index]?.content === next.prompt) ??
     typed({ from: source.prompt, text: next.prompt });
   const messages = next.messages.map(
     ({ content: text }, index) =>
@@ -226,8 +244,8 @@ export function judgeOverSelection({
   const { resultType } = judge;
   const words = (written: WrittenText) =>
     wordsOver({ written, selection, resultType, followsDefaults });
-  const prompt = words(source.prompt);
-  const texts = source.messages.map(words);
+  const prompt = words(source.prompt.own);
+  const texts = source.messages.map(({ own }) => words(own));
   const isSame =
     prompt === judge.prompt && judge.messages.every(({ content }, at) => content === texts[at]);
   if (isSame) return judge;

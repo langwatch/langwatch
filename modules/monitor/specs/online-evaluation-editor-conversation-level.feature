@@ -101,6 +101,7 @@ Feature: Conversation level in the online evaluation editor
     Then the question reads exactly as it was written
     And one that reads a variable the query renamed reads it by its new name while the query selects that
     And a rename ends once its own view selects the old name without the new one
+    But not while the old name is another renamed variable's name
     And a trace-level question is back with its first query, however many queries over conversations came between
 
   # Undone in any order: type, change view, rename, remove and add back, as one table of sequences.
@@ -110,6 +111,8 @@ Feature: Conversation level in the online evaluation editor
     When the member types a character in it, deletes it and picks Trace
     Then the question reads exactly as it was written
     And so does one that lost a variable, once that variable is back in the query
+    And so does one edited before the query changed and put back after it
+    And an edit deleted and typed again reads as it was first typed
     And an edit that stays is the question from then on
 
   @unit
@@ -117,6 +120,7 @@ Feature: Conversation level in the online evaluation editor
     Given a judge written as a user message {{input}} and an assistant message {{output}}, which both read {{conversation}} over conversations
     When the member removes the user message there and picks Trace
     Then the message left reads {{output}}
+    And so does the single prompt, when the member switches to one
 
   @unit
   Scenario: A default question the new query cannot answer stays as written

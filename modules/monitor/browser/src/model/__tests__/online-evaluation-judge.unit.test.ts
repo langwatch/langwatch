@@ -836,14 +836,16 @@ describe("given the query changes under a judge question", () => {
   const COMPARE = "Compare {{output}} with {{conversation}}.";
   const EARLIER = "Score from 1 to 5 how well {{output}} answers {{input}}.";
 
-  /** @scenario "An edit typed and taken back leaves the question's own words" */
-  it.each<{
+  type Sequence = Readonly<{
     name: string;
     prompt: string;
     written?: Selection;
     steps: readonly Step[];
     shown: string;
-  }>([
+  }>;
+
+  /** @scenario "An edit typed and taken back leaves the question's own words" */
+  it.each<Sequence>([
     {
       name: "type, undo, change view",
       prompt: OWN,
@@ -862,6 +864,37 @@ describe("given the query changes under a judge question", () => {
       prompt: OWN,
       steps: [TALK, TYPED, TRACE, TALK, UNDONE, TRACE],
       shown: OWN,
+    },
+    {
+      name: "type, change view, undo, change view",
+      prompt: OWN,
+      steps: [TYPED, TALK, UNDONE, TRACE],
+      shown: OWN,
+    },
+    {
+      name: "type, remove, undo, add back",
+      prompt: COMPARE,
+      written: BOTH,
+      steps: [TYPED, TALK, UNDONE, { query: BOTH }],
+      shown: COMPARE,
+    },
+    {
+      name: "type and undo, type, change view, undo, change view",
+      prompt: OWN,
+      steps: [TYPED_AND_UNDONE, TYPED, TALK, UNDONE, TRACE],
+      shown: OWN,
+    },
+    {
+      name: "add a column, type, change view, undo, type again, change view",
+      prompt: OWN,
+      steps: [
+        { query: over("trace", ["input", "output", "cost"]) },
+        TYPED,
+        TALK,
+        { type: [cut, add] },
+        TRACE,
+      ],
+      shown: `${OWN}!`,
     },
     {
       name: "type in one view, type and undo in the other",
@@ -933,6 +966,17 @@ describe("given the query changes under a judge question", () => {
       ],
       shown: POLITE,
     },
+    {
+      name: "rename, give another variable the old name, remove, add back",
+      prompt: OWN,
+      steps: [
+        RENAMED,
+        { rename: { from: "input", to: "output" } },
+        { query: over("trace", ["output"]) },
+        { query: over("trace", ["output", "answer"]) },
+      ],
+      shown: "Question: {{output}} / Answer: {{answer}}",
+    },
   ])("shows the right words after: $name", ({ shown, ...sequence }) => {
     expect(promptsAfter(sequence).at(-1)).toBe(shown);
   });
@@ -963,6 +1007,23 @@ describe("given the query changes under a judge question", () => {
     expect(judgeOverSelection({ source: edited, selection: over("trace") }).messages).toEqual(
       pick(messages),
     );
+  });
+
+  /** @scenario "Messages that read alike keep their own words" */
+  it("gives the single prompt the words of the message left, not of the one removed", () => {
+    const messages = [
+      { role: "system" as const, content: "Is {{output}} polite?" },
+      { role: "user" as const, content: "Is {{input}} polite?" },
+    ];
+    const judge = withMessages({ judge: { ...LLM, promptMode: "messages" }, messages });
+    const source = writtenOver({ judge, selection: over("trace") });
+    const selection = over("conversation");
+    const there = judgeOverSelection({ source, selection });
+    const next = withMessages({ judge: there, messages: there.messages.slice(1) });
+    const edited = sourceAfterEdit({ source, next, selection });
+    const back = judgeOverSelection({ source: edited, selection: over("trace") });
+    expect(back.messages.map(({ content }) => content)).toEqual(["Is {{input}} polite?"]);
+    expect(back.prompt).toBe("Is {{input}} polite?");
   });
 
   /** @scenario "An edit typed and taken back leaves the question's own words" */
