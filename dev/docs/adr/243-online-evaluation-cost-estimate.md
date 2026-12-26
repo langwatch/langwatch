@@ -91,9 +91,10 @@ conditions> AND <window>`, capped by the pass's LIMIT. Before each read the esti
      table, takes the legs sent first (a gate, the primary and its pair) and prices them at the
      table's prices, with the charge's own sum, markup and nano-USD rounding
      (`instantEvalSpentCostUsd`, `instantEvalPriceUsd`). An LLM leg counts its prompt and the
-     text once per question, plus one answer per question. No average rate is stored, so a new
-     table or price list reprices drafts with no code change. The basis is `routed_judge_price`
-     and the strip says "priced at the Instant (preview) rate".
+     text once per question, plus one answer per question. Where a threshold compares its answer,
+     the prompt includes the words that ask how sure it is (ADR-190 decision 19). No average rate
+     is stored, so a new table or price list reprices drafts with no code change. The basis is
+     `routed_judge_price` and the strip says "priced at the Instant (preview) rate".
    - **The answer's length is the one measured number.** The prompt, the text and the rates are
      known before the call; how many tokens an LLM writes is not. `INSTANT_EVAL_JUDGE_PRICING` may
      name `expectedOutputTokens` per backend, the mean its benchmark replay measured per question.

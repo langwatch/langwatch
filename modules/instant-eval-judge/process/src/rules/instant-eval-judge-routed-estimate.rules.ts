@@ -26,7 +26,10 @@ import {
   type InstantEvalJudgeSpend,
 } from "./instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeKindGroupsOf } from "./instant-eval-judge-route-merge.rules.ts";
-import { instantEvalJudgeRoutePlanOf } from "./instant-eval-judge-route.rules.ts";
+import {
+  instantEvalJudgeRoutePlanOf,
+  isInstantEvalJudgeFirstSendCompared,
+} from "./instant-eval-judge-route.rules.ts";
 import { instantEvalLlmJudgePromptOf } from "./instant-eval-llm-judge-wire.rules.ts";
 
 /** What an LLM leg's answer is taken to write where the prices name no measured number for it. */
@@ -136,11 +139,14 @@ function sendsOf({
 }): Send[] {
   const kind = table.backends[backend]?.kind;
   if (kind !== undefined && isInstantEvalJudgeLlmKind(kind)) {
+    // An answer a threshold compares is asked how sure it is, in a longer prompt and tool.
+    const asksSureness = isInstantEvalJudgeFirstSendCompared(plan);
     return questions.map((question) => {
       const { system, user, tool } = instantEvalLlmJudgePromptOf({
         job: plan.job,
         question,
         text: plan.text,
+        asksSureness,
       });
       return {
         backend,

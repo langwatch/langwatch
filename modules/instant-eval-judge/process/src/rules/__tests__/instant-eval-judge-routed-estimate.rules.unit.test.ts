@@ -11,6 +11,7 @@ import {
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteRequest,
   instantEvalJudgeRoutePricingSchema,
+  instantEvalJudgeRouteTableSchema,
   type InstantEvalQuestion,
   SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
@@ -159,6 +160,42 @@ describe("the routed judge call's expected price", () => {
       (Math.round((inputTokens * 1 + 60 * 5) * 1_000) * MARKUP) / 1e9,
       12,
     );
+  });
+
+  /** @scenario "An LLM asked how sure it is is estimated with the longer prompt it is sent" */
+  it("counts the sureness prompt of an LLM primary that escalates, and of no other", () => {
+    const base = syntheticRouteTable();
+    const entry = { primary: "llm-b", escalateTo: "llm-a", threshold: 0.6 };
+    const table = instantEvalJudgeRouteTableSchema.parse({
+      ...base,
+      routes: {
+        ...base.routes,
+        llm_judge: {
+          ...base.routes.llm_judge,
+          short: { instant: entry, balanced: entry, accurate: { primary: "llm-b" } },
+        },
+      },
+    });
+    const tokensOf = (asksSureness: boolean) => {
+      const { system, user, tool } = instantEvalLlmJudgePromptOf({
+        job: "llm_judge",
+        question: Q,
+        text: TEXT,
+        asksSureness,
+      });
+      return estimateJudgedTextTokens({ text: system + user + JSON.stringify(tool) });
+    };
+    const priceAt = (inputTokens: number) =>
+      (Math.round((inputTokens * 1 + 256 * 5) * 1_000) * MARKUP) / 1e9;
+
+    const compared = estimateOf({ table, mode: "balanced" });
+    const alone = estimateOf({ table, mode: "accurate" });
+
+    expect(tokensOf(true)).toBeGreaterThan(tokensOf(false));
+    expect(compared).toMatchObject({ outcome: "estimated", judgedTokens: tokensOf(true) });
+    expect(priceOf(compared)).toBeCloseTo(priceAt(tokensOf(true)), 12);
+    expect(alone).toMatchObject({ outcome: "estimated", judgedTokens: tokensOf(false) });
+    expect(priceOf(alone)).toBeCloseTo(priceAt(tokensOf(false)), 12);
   });
 
   /** @scenario "The expected answer length changes the estimate and never the charge" */

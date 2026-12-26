@@ -33,6 +33,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And a new route table or price list changes the estimate with no code change
 
   @unit
+  Scenario: An LLM asked how sure it is is estimated with the longer prompt it is sent
+    Given an entry with an LLM primary, an escalation and a sureness threshold, and one with an LLM alone
+    When the price of a call on each is estimated
+    Then the first counts the words that ask how sure the answer is, in the prompt and the tool
+    And the LLM that answers alone counts its plain prompt
+
+  @unit
   Scenario: The expected answer length changes the estimate and never the charge
     Given a price list that names the output tokens an answer is expected to write, and one that does not
     When both are read
