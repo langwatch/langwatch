@@ -16,6 +16,8 @@ import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
+import { decisionExamplesTextOf } from "../../../../rules/evaluation-judge-examples.rules.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 
@@ -98,6 +100,7 @@ function buildService({ flag = true }: { flag?: boolean } = {}) {
     projects,
     installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
+    media: judgeFiles(),
     llmJudge: EvaluationLlmJudgeService.create({
       models: createApiFixture<ModelProviderApi>({
         judgeStructured: judgeStructured as ModelProviderApi["judgeStructured"],
@@ -105,6 +108,7 @@ function buildService({ flag = true }: { flag?: boolean } = {}) {
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => flag }),
       projects,
       evaluators,
+      media: judgeFiles(),
     }),
   });
   const judgeWith = (engine: EvaluatorEngine, settings: Record<string, unknown> = {}) =>
@@ -196,6 +200,23 @@ describe("Feature: A judge reads the results people corrected", () => {
       expect(instructions.startsWith(PROMPT)).toBe(true);
       expect(instructions).toContain("# Output\nTry looking harder.");
       expect(instructions).toContain("# Answer\nfalse\n\n# Why\nIt mocks the customer");
+    });
+
+    /** @scenario Examples take at most a quarter of what a judge can read */
+    it("counts an example as the request carries it, its escapes included", () => {
+      const quoted = example({ variables: { output: '"'.repeat(300) }, note: "" });
+      const textIn = (roomBytes: number) =>
+        decisionExamplesTextOf({
+          engine: { kind: "decision", resultType: "pass_fail", examples: [quoted] },
+          roomBytes,
+          askedScoreOf: (score) => score,
+        });
+
+      const whole = textIn(100_000);
+      const carried = JSON.stringify(whole).length - 2;
+      expect(carried).toBeGreaterThan(whole.length + 300);
+      expect(textIn(carried * 4)).toBe(whole);
+      expect(textIn((carried - 1) * 4)).toBe("");
     });
 
     describe("when online evaluations are off", () => {

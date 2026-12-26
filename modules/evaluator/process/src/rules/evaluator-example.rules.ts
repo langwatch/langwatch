@@ -9,7 +9,8 @@ const CUT_MARK = " [...] ";
 /** A text cut in its middle, so what opens and what closes it are both kept. */
 function cutKeepingEnds({ text, max }: { text: string; max: number }): string {
   if (text.length <= max) return text;
-  const room = Math.max(0, max - CUT_MARK.length);
+  if (max <= CUT_MARK.length) return text.slice(0, max);
+  const room = max - CUT_MARK.length;
   const head = Math.ceil(room / 2);
   return `${text.slice(0, head)}${CUT_MARK}${text.slice(text.length - (room - head))}`;
 }

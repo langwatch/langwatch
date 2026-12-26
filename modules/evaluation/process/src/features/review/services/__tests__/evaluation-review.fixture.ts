@@ -1,6 +1,11 @@
 import type { Annotation, AnnotationApi } from "@langwatch/annotation-contract";
 import type { EvaluationRunData, ReviewBatchItem } from "@langwatch/evaluation-contract";
-import type { EvaluatorApi, JudgeExample } from "@langwatch/evaluator-contract";
+import {
+  type Evaluator,
+  type EvaluatorApi,
+  EvaluatorVersionNotFoundError,
+  type JudgeExample,
+} from "@langwatch/evaluator-contract";
 import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
@@ -8,8 +13,13 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import type { EvaluationBatchWindowRepository } from "../../../../repositories/evaluation-batch-window.repository.ts";
+import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import { MemoryEvaluationReviewBatchRepository } from "../../../../repositories/memory/memory.evaluation-review-batch.repository.ts";
-import type { OnlineEvaluationReviewSampleQuery } from "../../../../repositories/online-evaluation-results.repository.ts";
+import type {
+  OnlineEvaluationResultsRepository,
+  OnlineEvaluationReviewSampleQuery,
+} from "../../../../repositories/online-evaluation-results.repository.ts";
 import { EvaluationCorrectionService } from "../evaluation-correction.service.ts";
 import { EvaluationReviewBatchService } from "../evaluation-review-batch.service.ts";
 
@@ -17,7 +27,7 @@ export const PROJECT_ID = "project-review";
 export const MONITOR_ID = "monitor-review";
 export const ANN = { id: "user-ann" };
 export const BEN = { id: "user-ben" };
-const NOW = "2026-12-20T12:00:00.000Z";
+export const NOW = "2026-12-20T12:00:00.000Z";
 
 export function judgeEvaluator(overrides: Record<string, unknown> = {}) {
   return {
@@ -99,6 +109,15 @@ type Setup = {
   sample?: ReviewBatchItem[];
   /** The version the online evaluation runs. */
   runningVersion?: number;
+  /** The latest version, where a label holds the online evaluation on another. */
+  latest?: Record<string, unknown>;
+  /** The evaluator at older versions, by number. */
+  versions?: Record<number, Record<string, unknown>>;
+  /** The stored results and windows a batch samples, in place of `sample`. */
+  stored?: {
+    results: Pick<OnlineEvaluationResultsRepository, "findReviewSample">;
+    windows: Pick<EvaluationBatchWindowRepository, "findUnits">;
+  };
 };
 
 export function setUpReviews({
@@ -109,6 +128,9 @@ export function setUpReviews({
   readsContent = true,
   sample = itemsOf(40),
   runningVersion = 3,
+  latest,
+  versions = {},
+  stored,
 }: Setup = {}) {
   const annotations = annotationStore();
   const held: JudgeExample[] = [];
@@ -130,7 +152,15 @@ export function setUpReviews({
       held.push(example);
       return { examples: [...held], version: 4 };
     },
-    atLabelOrLatest: async (input) => ({ ...input.evaluator, version: runningVersion }),
+    atLabelOrLatest: async (input) =>
+      input.label === null && latest
+        ? ({ ...input.evaluator, ...latest } as Evaluator)
+        : { ...input.evaluator, version: runningVersion },
+    getById: async ({ id, version }) => {
+      const found = version === undefined ? undefined : versions[version];
+      if (!found) throw new EvaluatorVersionNotFoundError({ evaluatorId: id, version });
+      return { ...found, version } as Awaited<ReturnType<EvaluatorApi["getById"]>>;
+    },
   });
   const traces = createApiFixture<TraceApi>({
     resolveViewerProtections: async () => ({
@@ -146,12 +176,13 @@ export function setUpReviews({
   const editorFlag = { isOnStrictly: async () => editorOn };
   const batches = EvaluationReviewBatchService.create({
     batches: MemoryEvaluationReviewBatchRepository.create(),
-    results: {
+    results: stored?.results ?? {
       findReviewSample: async (query) => {
         sampled.push(query);
         return sample.slice(0, query.limit);
       },
     },
+    windows: stored?.windows ?? MemoryEvaluationBatchWindowRepository.create(),
     monitors,
     evaluators,
     users: createApiFixture<UserApi>({

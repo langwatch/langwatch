@@ -23,6 +23,13 @@ Feature: Disagreeing with an evaluation result in the trace drawer
     Then its card reads that it was corrected by them, to Fail
 
   @integration
+  Scenario: An earlier result of the same evaluation can be corrected too
+    Given an evaluation that ran twice on a trace, its first result corrected by a person
+    When a person opens the earlier runs
+    Then the first result reads that it was corrected
+    And Disagree opens the form on that result
+
+  @integration
   Scenario: A category result is corrected to another of its labels
     Given a result labelled "billing" of a judge with three labels
     When a person clicks Disagree
@@ -30,6 +37,7 @@ Feature: Disagreeing with an evaluation result in the trace drawer
 
   @integration
   Scenario: Disagree is offered only where a correction can be saved
-    Given online evaluations are off, or the trace is shared read-only, or the person may not annotate
+    Given online evaluations are off, or the trace is shared read-only
+    Or the person may not annotate, or may not view evaluations or traces
     Then a result offers no Disagree
     And a result that was skipped or failed to judge offers none either

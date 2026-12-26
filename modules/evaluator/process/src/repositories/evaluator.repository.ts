@@ -164,6 +164,7 @@ export interface EvaluatorRepository {
     config: EvaluatorConfig;
     engine?: EvaluatorEngine | null;
     commitMessage?: string;
+    onRead?: UpdatePersistedEvaluatorInput["onRead"];
   }): Promise<void>;
   findVersions(input: {
     projectId: string;

@@ -544,6 +544,7 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#reviewBatches = EvaluationReviewBatchService.create({
       batches: reviewBatches,
       results: onlineResults,
+      windows: batchWindows,
       monitors: dependencies.monitors,
       evaluators: dependencies.evaluators,
       users: dependencies.users,

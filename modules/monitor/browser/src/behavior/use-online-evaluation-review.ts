@@ -1,4 +1,5 @@
 /** The Review tab's data: its batches and examples, and what a person does with them (ADR-283). */
+import { removedWordsOf } from "../model/evaluation-correction.ts";
 import { useMonitorHost } from "../model/monitor-host.ts";
 import { monitorApi } from "./monitor-api.ts";
 
@@ -26,9 +27,13 @@ export function useOnlineEvaluationReview({
   const finish = monitorApi.evaluationReviews.finishBatch.useMutation(
     settled("Couldn't finish the review batch"),
   );
-  const remove = monitorApi.evaluationReviews.removeExample.useMutation(
-    settled("Couldn't remove the example"),
-  );
+  const remove = monitorApi.evaluationReviews.removeExample.useMutation({
+    ...settled("Couldn't remove the example"),
+    onSuccess: (held) => {
+      const description = removedWordsOf(held);
+      if (description) host.succeeded({ title: "Example removed", description });
+    },
+  });
   return {
     reviews,
     startBatch: () => start.mutate(evaluation),

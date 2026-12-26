@@ -9,7 +9,7 @@ import type { EvaluationReviews, ReviewBatch, ReviewResult } from "@langwatch/ev
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
@@ -31,7 +31,11 @@ const { held, calls } = vi.hoisted(() => ({
   },
 }));
 
-type Options = { onSuccess?: (result: unknown) => void; onSettled?: () => void };
+type Options = {
+  onSuccess?: (result: unknown) => void;
+  onError?: (error: unknown) => void;
+  onSettled?: () => void;
+};
 type Mutation = { useMutation: (options?: Options) => unknown };
 type Query = { useQuery: (input: { evaluationId: string }) => unknown };
 /** The slice of the monitor client the page calls on its Review tab. */
@@ -69,20 +73,28 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     held.listeners.add(listener);
     return () => held.listeners.delete(listener);
   };
-  /** Answers at once with what the test's call returns, then settles as the client does. */
+  /** Answers at once with what the test's call returns or throws, then settles. */
   const mutation = (call: (input: unknown) => unknown): Mutation => ({
-    useMutation: (options) => ({
-      isPending: false,
-      error: null,
-      reset: () => {},
-      mutate: (input: unknown, own?: Options) => {
-        const result = call(input);
-        for (const listener of held.listeners) listener();
-        options?.onSuccess?.(result);
-        own?.onSuccess?.(result);
-        options?.onSettled?.();
-      },
-    }),
+    useMutation: (options) => {
+      const [error, setError] = useState<unknown>(null);
+      return {
+        isPending: false,
+        error,
+        reset: () => setError(null),
+        mutate: (input: unknown, own?: Options) => {
+          try {
+            const result = call(input);
+            for (const listener of held.listeners) listener();
+            options?.onSuccess?.(result);
+            own?.onSuccess?.(result);
+          } catch (thrown) {
+            setError(thrown);
+            options?.onError?.(thrown);
+          }
+          options?.onSettled?.();
+        },
+      };
+    },
   });
   const invalidate = () => {};
   const monitor = {
@@ -154,6 +166,9 @@ const host = (grants: readonly string[] = [...REVIEWER, "annotations:create"]) =
 const reviews = (overrides: Partial<EvaluationReviews> = {}): EvaluationReviews => ({
   learns: true,
   examples: [],
+  examplesVersion: 3,
+  runningVersion: 3,
+  heldOnLabel: null,
   maxExamples: 8,
   openBatch: null,
   finishedBatches: [],
@@ -299,6 +314,41 @@ describe("given an open batch", () => {
     expect(screen.getByRole("button", { name: "Finish batch" })).toBeDisabled();
   });
 
+  /** @scenario A correction whose example fails stays open on its result */
+  it("keeps the corrected result open when the judge does not take the example", async () => {
+    held.reviews = reviews({ openBatch: openBatch({ size: 25 }) });
+    calls.correct.mockImplementation(() => {
+      const reviewed = { eval_1: "corrected" } as const;
+      held.reviews = reviews({ openBatch: openBatch({ size: 25, reviewed }) });
+      return { annotationId: "annotation_1" };
+    });
+    calls.addExample.mockImplementation(() => {
+      throw new Error("This judge holds all the examples it can.");
+    });
+    const page = host();
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, page);
+
+    await userEvent.click(screen.getByRole("button", { name: "Disagree" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save correction" }));
+
+    const opened = screen.getByTestId("review-opened");
+    expect(opened).toHaveTextContent("Question of eval_1");
+    expect(opened).toHaveTextContent("Corrected by Ann");
+    expect(opened).toHaveTextContent("Your correction is saved, but the judge did not get it.");
+    expect(screen.getByTestId("review-progress")).toHaveTextContent("1 of 25 reviewed.");
+    expect(page.successes).toEqual([]);
+  });
+
+  /** @scenario A result with a verdict and a label shows both */
+  it("shows the verdict and the label of a result that has both", () => {
+    const batch = openBatch({ size: 1 });
+    const items = batch.items.map((item) => ({ ...item, passed: false, label: "unsolved" }));
+    held.reviews = reviews({ openBatch: { ...batch, items } });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("review-item")).toHaveTextContent("Fail: unsolved");
+  });
+
   /** @scenario A small batch says why it is small */
   it("says its version had few results, and nothing when it had enough", () => {
     held.reviews = reviews({ openBatch: openBatch({ size: 3 }) });
@@ -383,6 +433,33 @@ describe("given a judge holding two examples", () => {
     );
     expect(screen.getAllByTestId("review-example")).toHaveLength(1);
     expect(screen.getByTestId("review-examples")).toHaveTextContent("Refund my order");
+  });
+
+  /** @scenario Examples that a deploy label keeps out of use say so */
+  it("says which version holds the examples while a label runs an older one", async () => {
+    const onLabel = { examplesVersion: 4, runningVersion: 3, heldOnLabel: "production" };
+    held.reviews = reviews({ examples, ...onLabel });
+    calls.removeExample.mockReturnValue({
+      count: 1,
+      max: 8,
+      version: 5,
+      heldOnLabel: "production",
+    });
+    const page = host();
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, page);
+    expect(screen.getByTestId("review-examples-held")).toHaveTextContent(
+      "These are the examples of version 4. The online evaluation runs version 3 until the production label moves.",
+    );
+
+    await userEvent.click(screen.getAllByRole("button", { name: /^Remove example/ })[0]!);
+
+    expect(page.successes).toEqual([
+      expect.objectContaining({
+        title: "Example removed",
+        description:
+          "The online evaluation stops reading it once the production label points at version 5.",
+      }),
+    ]);
   });
 
   /** @scenario Someone who may only view reads reviews without changing them */

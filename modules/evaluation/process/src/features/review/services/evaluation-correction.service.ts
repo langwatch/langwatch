@@ -41,12 +41,12 @@ import {
   correctionOfResult,
   exampleRoomOf,
   exampleVariablesOf,
-  reviewedJudgeOf,
   type ReviewedJudge,
 } from "../../../rules/evaluation-review.rules.ts";
 import type { EvaluationService } from "../../../services/evaluation.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationReviewBatchService } from "./evaluation-review-batch.service.ts";
+import { ReviewedEvaluatorService } from "./reviewed-evaluator.service.ts";
 
 type By = Readonly<{ id: string }>;
 
@@ -54,7 +54,10 @@ type EvaluationCorrectionDeps = Readonly<{
   runs: Pick<EvaluationService, "findRunByEvaluationId" | "resolveRunInputs">;
   annotations: Pick<AnnotationApi, "list" | "getById" | "createReview" | "updateReview">;
   monitors: Pick<MonitorApi, "getById">;
-  evaluators: Pick<EvaluatorApi, "addJudgeExample" | "removeJudgeExample" | "atLabelOrLatest">;
+  evaluators: Pick<
+    EvaluatorApi,
+    "addJudgeExample" | "removeJudgeExample" | "getById" | "atLabelOrLatest"
+  >;
   traces: Pick<TraceApi, "resolveViewerProtections">;
   batches: Pick<EvaluationReviewBatchService, "recordCorrection">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
@@ -64,6 +67,7 @@ type EvaluationCorrectionDeps = Readonly<{
 type ReviewedRun = {
   run: EvaluationRunData;
   monitor: MonitorWithEvaluator | undefined;
+  /** The judge as it was when it gave the result. */
   judge: ReviewedJudge;
 };
 
@@ -72,12 +76,17 @@ export class EvaluationCorrectionService {
     return new EvaluationCorrectionService(deps);
   }
 
-  private constructor(private readonly deps: EvaluationCorrectionDeps) {}
+  private readonly reviewed: ReviewedEvaluatorService;
+
+  private constructor(private readonly deps: EvaluationCorrectionDeps) {
+    this.reviewed = ReviewedEvaluatorService.create({ evaluators: deps.evaluators });
+  }
 
   async getResult(input: ReviewResultInput, by: By): Promise<ReviewResult> {
     await this.assertEditorOn(input.projectId);
-    const { run, judge } = await this.reviewedRun(input);
-    const [own, protections] = await Promise.all([
+    const { run, monitor, judge } = await this.reviewedRun(input);
+    const [{ latestJudge }, own, protections] = await Promise.all([
+      this.reviewed.standingOf(monitor),
       this.ownCorrection({ projectId: input.projectId, run, by }),
       this.deps.traces.resolveViewerProtections({ projectId: input.projectId, userId: by.id }),
     ]);
@@ -88,7 +97,7 @@ export class EvaluationCorrectionService {
       kind: correctableKindOf({ run, judge }),
       labels: judge.kind === "judge" ? judge.labels : [],
       reasoning: canReadCapturedContent(protections) ? run.details : null,
-      example: exampleRoomOf({ judge, annotationId: own?.id }),
+      example: exampleRoomOf({ judge: latestJudge, annotationId: own?.id }),
       correction: own?.correction
         ? { annotationId: own.id, correction: own.correction, note: own.comment ?? "" }
         : null,
@@ -209,21 +218,16 @@ export class EvaluationCorrectionService {
     held: JudgeExamplesHeld;
     monitor: MonitorWithEvaluator;
   }): Promise<ReviewExamplesHeld> {
-    const label = monitor.evaluatorLabel ?? null;
-    const counts = { count: examples.length, max: JUDGE_EXAMPLES_MAX, version };
-    if (label === null || !monitor.evaluator) return { ...counts, heldOnLabel: null };
-    const running = await this.deps.evaluators.atLabelOrLatest({
-      evaluator: monitor.evaluator,
-      label,
-    });
-    return { ...counts, heldOnLabel: running.version === version ? null : label };
+    const { runningVersion } = await this.reviewed.standingOf(monitor);
+    const heldOnLabel = runningVersion === version ? null : (monitor.evaluatorLabel ?? null);
+    return { count: examples.length, max: JUDGE_EXAMPLES_MAX, version, heldOnLabel };
   }
 
   private async reviewedRun({ projectId, evaluationId }: ReviewResultInput): Promise<ReviewedRun> {
     const run = await this.deps.runs.findRunByEvaluationId({ tenantId: projectId, evaluationId });
     if (!run) throw new EvaluationNotFoundError(evaluationId);
     const monitor = await this.monitorOf({ projectId, id: run.evaluatorId });
-    return { run, monitor, judge: reviewedJudgeOf(monitor?.evaluator) };
+    return { run, monitor, judge: await this.reviewed.judgeOf({ run, monitor }) };
   }
 
   /** An online run names its online evaluation as its evaluator; an experiment's names another. */

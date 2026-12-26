@@ -39,6 +39,11 @@ import {
  */
 const memoryFullPath = (projectId: string): string => `memory / memory / ${projectId}`;
 
+type WriteTarget = Pick<
+  UpdatePersistedEvaluatorInput,
+  "id" | "projectId" | "onRead" | "onWorkflowId"
+>;
+
 export class MemoryEvaluatorRepository implements EvaluatorRepository {
   #rows = new Map<string, Evaluator>();
   #versions: EvaluatorVersionRecord[] = [];
@@ -172,56 +177,66 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     return structuredClone(row);
   }
 
-  #refuseStale(input: UpdatePersistedEvaluatorInput): void {
+  /** The row to write over, refused when it is not the one the caller read or named. */
+  #writable(input: WriteTarget): Evaluator {
     const row = this.#require(input);
-    if (input.onRead && readDiffers({ row, read: input.onRead })) {
-      throw new EvaluatorReadStaleError(row.id);
+    const { onRead, onWorkflowId } = input;
+    if (onWorkflowId !== void 0 && (row.type !== "workflow" || row.workflowId !== onWorkflowId)) {
+      throw new EvaluatorWorkflowChangedError({ evaluatorId: row.id, workflowId: onWorkflowId });
     }
+    if (onRead && readDiffers({ row, read: onRead })) throw new EvaluatorReadStaleError(row.id);
+    return row;
+  }
+
+  /** Writes what `changedFrom` makes of the row, read again after version 1 was recorded. */
+  async #writeWithVersion({
+    target,
+    changedFrom,
+    author,
+    commitMessage,
+  }: {
+    target: WriteTarget;
+    changedFrom: (row: Evaluator) => Evaluator;
+    author: EvaluatorWriteAuthor | undefined;
+    commitMessage: string | undefined;
+  }): Promise<Evaluator> {
+    const first = this.#writable(target);
+    if (evaluatorVersionChanged({ before: first, after: changedFrom(first) })) {
+      const createdById = first.createdById ?? null;
+      await this.backfillFirstVersion({ evaluator: first, createdById });
+    }
+    // Another write may have landed while version 1 was recorded.
+    const before = this.#writable(target);
+    const after = changedFrom(before);
+    this.#rows.set(after.id, after);
+    const version = evaluatorVersionChanged({ before, after })
+      ? this.#appendVersion({ evaluator: after, author, commitMessage })
+      : null;
+    return { ...structuredClone(after), version };
   }
 
   async update(input: UpdatePersistedEvaluatorInput): Promise<Evaluator> {
-    const existing = this.#require(input);
-    if (
-      input.onWorkflowId !== void 0 &&
-      (existing.type !== "workflow" || existing.workflowId !== input.onWorkflowId)
-    ) {
-      throw new EvaluatorWorkflowChangedError({
-        evaluatorId: existing.id,
-        workflowId: input.onWorkflowId,
-      });
-    }
-    this.#refuseStale(input);
-    const updated = evaluatorSchema.parse({
-      ...existing,
-      ...(input.data.name !== void 0 ? { name: input.data.name } : {}),
-      ...(input.data.type !== void 0 ? { type: input.data.type } : {}),
-      ...(input.data.workflowId !== void 0 ? { workflowId: input.data.workflowId } : {}),
-      ...(input.workflowVersionId !== void 0 ? { workflowVersionId: input.workflowVersionId } : {}),
-      ...(input.data.config !== void 0
-        ? { config: evaluatorConfigSchema.parse(input.data.config) }
-        : {}),
-      ...(input.engine !== void 0 ? { engine: input.engine } : {}),
-      updatedAt: toDate(nowInstant()),
-      ...(input.author ? { updatedById: input.author.authorId } : {}),
-    });
-    if (!evaluatorVersionChanged({ before: existing, after: updated })) {
-      this.#rows.set(updated.id, updated);
-      return { ...structuredClone(updated), version: null };
-    }
-    await this.backfillFirstVersion({
-      evaluator: existing,
-      createdById: existing.createdById ?? null,
-    });
-    // Another write may have landed while version 1 was recorded.
-    this.#refuseStale(input);
-    this.#rows.set(updated.id, updated);
-    const version = this.#appendVersion({
-      evaluator: updated,
+    return this.#writeWithVersion({
+      target: input,
       author: input.author,
       commitMessage: input.commitMessage,
+      changedFrom: (row) =>
+        evaluatorSchema.parse({
+          ...row,
+          ...(input.data.name !== void 0 ? { name: input.data.name } : {}),
+          ...(input.data.type !== void 0 ? { type: input.data.type } : {}),
+          ...(input.data.workflowId !== void 0 ? { workflowId: input.data.workflowId } : {}),
+          ...(input.workflowVersionId !== void 0
+            ? { workflowVersionId: input.workflowVersionId }
+            : {}),
+          ...(input.data.config !== void 0
+            ? { config: evaluatorConfigSchema.parse(input.data.config) }
+            : {}),
+          ...(input.engine !== void 0 ? { engine: input.engine } : {}),
+          updatedAt: toDate(nowInstant()),
+          ...(input.author ? { updatedById: input.author.authorId } : {}),
+        }),
     });
-
-    return { ...structuredClone(updated), version };
   }
 
   async archive(input: { id: string; projectId: string }): Promise<Evaluator> {
@@ -244,26 +259,21 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     config: EvaluatorConfig;
     engine?: EvaluatorEngine | null;
     commitMessage?: string;
+    onRead?: UpdatePersistedEvaluatorInput["onRead"];
   }): Promise<void> {
-    const existing = this.#require(input);
-    const updated = evaluatorSchema.parse({
-      ...existing,
-      name: input.name,
-      config: evaluatorConfigSchema.parse(input.config),
-      ...(input.engine !== void 0 ? { engine: input.engine } : {}),
-      updatedAt: toDate(nowInstant()),
+    await this.#writeWithVersion({
+      target: input,
+      author: void 0,
+      commitMessage: input.commitMessage,
+      changedFrom: (row) =>
+        evaluatorSchema.parse({
+          ...row,
+          name: input.name,
+          config: evaluatorConfigSchema.parse(input.config),
+          ...(input.engine !== void 0 ? { engine: input.engine } : {}),
+          updatedAt: toDate(nowInstant()),
+        }),
     });
-    if (!evaluatorVersionChanged({ before: existing, after: updated })) {
-      this.#rows.set(updated.id, updated);
-      return;
-    }
-
-    await this.backfillFirstVersion({
-      evaluator: existing,
-      createdById: existing.createdById ?? null,
-    });
-    this.#rows.set(updated.id, updated);
-    this.#appendVersion({ evaluator: updated, author: void 0, commitMessage: input.commitMessage });
   }
 
   async findVersions(input: {

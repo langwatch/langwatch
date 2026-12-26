@@ -20,7 +20,7 @@ import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import type { EvaluatorRepository } from "../evaluator.repository.ts";
+import { EvaluatorReadStaleError, type EvaluatorRepository } from "../evaluator.repository.ts";
 import { MemoryEvaluatorRepository } from "../memory/memory.evaluator.repository.ts";
 import { PrismaEvaluatorRepository } from "../prisma/prisma.evaluator.repository.ts";
 
@@ -249,6 +249,27 @@ function contractCases(backend: Backend): void {
       await expect(
         backend.repository().findById({ id: created.id, projectId: backend.projectId() }),
       ).resolves.toMatchObject({ workflowId: "wf_2" });
+    });
+
+    it("refuses an update or a push made from a config that moved on since", async () => {
+      const created = await create();
+      const scope = { id: created.id, projectId: backend.projectId() };
+      const stale = { config: created.config, engine: created.engine ?? null };
+      const moved = { evaluatorType: "langevals/exact_match", cased: true };
+      await backend.repository().update({ ...scope, data: { config: moved }, onRead: stale });
+
+      const config = { evaluatorType: "langevals/exact_match" };
+      const late = await Promise.allSettled([
+        backend.repository().update({ ...scope, data: { config }, onRead: stale }),
+        backend.repository().updateNameAndConfig({ ...scope, name: "Late", config, onRead: stale }),
+      ]);
+      for (const write of late) {
+        expect(write).toMatchObject({ reason: expect.any(EvaluatorReadStaleError) });
+      }
+      await expect(backend.repository().findById(scope)).resolves.toMatchObject({
+        name: created.name,
+        config: moved,
+      });
     });
 
     it("pushes a name and config onto a replica without answering a row", async () => {

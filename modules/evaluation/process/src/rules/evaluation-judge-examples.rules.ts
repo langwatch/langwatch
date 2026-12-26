@@ -64,7 +64,7 @@ function taughtOf(engine: EvaluatorJudgeEngine): Taught[] {
   );
 }
 
-/** The newest that fit a quarter of `room`, oldest first; an older one never outlives a newer. */
+/** The newest that fit `room`, oldest first; an older one never outlives a newer. */
 function newestWithin<Item extends { size: number }>({
   items,
   room,
@@ -73,7 +73,7 @@ function newestWithin<Item extends { size: number }>({
   room: number;
 }): Item[] {
   const kept: Item[] = [];
-  let left = Math.floor(room * EXAMPLES_SHARE);
+  let left = room;
   for (const item of items.toReversed()) {
     if (item.size > left) break;
     kept.unshift(item);
@@ -95,7 +95,7 @@ export function llmJudgeExampleTurnsOf({
     const reply = JSON.stringify(answer);
     return { text, reply, size: estimateTokensFromBytes(text) + estimateTokensFromBytes(reply) };
   });
-  const kept = newestWithin({ items, room: budget });
+  const kept = newestWithin({ items, room: Math.floor(budget * EXAMPLES_SHARE) });
   return {
     messages: kept.flatMap(({ text, reply }): JudgeMessage[] => [
       { role: "user", content: [{ type: "text", text }] },
@@ -105,8 +105,14 @@ export function llmJudgeExampleTurnsOf({
   };
 }
 
+const DECISION_EXAMPLES_SEPARATOR = "\n\n---\n\n";
 const DECISION_EXAMPLES_HEADING =
   "Earlier results a reviewer corrected, each with the answer it should have had:";
+
+/** The bytes a text takes inside the JSON of a request, its own quotes left out. */
+function jsonBytesOf(text: string): number {
+  return new TextEncoder().encode(JSON.stringify(text)).length - 2;
+}
 
 function saidOf({
   answer,
@@ -133,9 +139,12 @@ export function decisionExamplesTextOf({
 }): string {
   const items = taughtOf(engine).map(({ text, answer }) => {
     const block = `${text}\n\n# Answer\n${saidOf({ answer, askedScoreOf })}\n\n# Why\n${answer.reasoning}`;
-    return { block, size: new TextEncoder().encode(block).length };
+    return { block, size: jsonBytesOf(DECISION_EXAMPLES_SEPARATOR + block) };
   });
-  const kept = newestWithin({ items, room: roomBytes });
+  const room = Math.floor(roomBytes * EXAMPLES_SHARE) - jsonBytesOf(DECISION_EXAMPLES_HEADING);
+  const kept = newestWithin({ items, room });
   if (kept.length === 0) return "";
-  return [DECISION_EXAMPLES_HEADING, ...kept.map(({ block }) => block)].join("\n\n---\n\n");
+  return [DECISION_EXAMPLES_HEADING, ...kept.map(({ block }) => block)].join(
+    DECISION_EXAMPLES_SEPARATOR,
+  );
 }

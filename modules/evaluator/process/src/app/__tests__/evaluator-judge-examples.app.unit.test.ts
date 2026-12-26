@@ -179,6 +179,54 @@ describe("Feature: A judge learns from the results people corrected", () => {
       });
     });
 
+    describe("when one is added while the judge is saved", () => {
+      const NEW_PROMPT = "Return false when the reply is unkind";
+
+      /** @scenario An example added while the judge is saved is kept */
+      it("holds it and the new prompt", async () => {
+        const app = await judgeHolding();
+
+        await Promise.all([saveConfig(app, boolean(NEW_PROMPT)), add(app, example())]);
+
+        expect(await heldBy(app)).toEqual([example()]);
+        expect(await app.getById({ id: evaluatorId, projectId })).toMatchObject({
+          config: { settings: { prompt: NEW_PROMPT } },
+        });
+      });
+
+      /** @scenario An example added while the judge is saved is kept */
+      it("holds it and the new name", async () => {
+        const app = await judgeHolding();
+        const rename = { id: evaluatorId, projectId, data: { name: "Kind" }, caller: ada };
+
+        await Promise.all([app.update(rename), add(app, example())]);
+
+        expect(await heldBy(app)).toEqual([example()]);
+        expect(await app.getById({ id: evaluatorId, projectId })).toMatchObject({ name: "Kind" });
+      });
+
+      /** @scenario An example added while the judge is saved is kept */
+      it("holds it on a copy the judge is pushed onto", async () => {
+        const app = await judgeHolding();
+        const copy = { projectId: copyProjectId, evaluatorId: "evaluator_copy" };
+        await app.copy({
+          evaluatorId,
+          sourceProjectId: projectId,
+          projectId: copyProjectId,
+          newEvaluatorId: copy.evaluatorId,
+          actorId: ada.id,
+        });
+        await saveConfig(app, boolean(NEW_PROMPT));
+
+        await Promise.all([
+          app.pushToCopies({ projectId, evaluatorId, actorId: ada.id }),
+          app.addJudgeExample({ ...copy, example: example(), caller: ada }),
+        ]);
+
+        expect(await heldBy(app, copy)).toEqual([example()]);
+      });
+    });
+
     describe("when the judged text is longer than an example keeps", () => {
       /** @scenario The text of an example is cut to what an example keeps */
       it("keeps both ends of every variable inside the limit", async () => {
@@ -195,6 +243,20 @@ describe("Feature: A judge learns from the results people corrected", () => {
           expect(kept[name]).toMatch(new RegExp(`^${name} opens.*${name} closes$`));
         }
         const total = Object.values(kept).join("").length;
+        expect(total).toBeLessThanOrEqual(JUDGE_EXAMPLE_TEXT_MAX);
+      });
+
+      /** @scenario The text of an example is cut to what an example keeps */
+      it("stays inside the limit with more variables than the cut mark leaves room for", async () => {
+        const app = await judgeHolding();
+        const count = Math.ceil(JUDGE_EXAMPLE_TEXT_MAX / 5);
+        const variables = Object.fromEntries(
+          Array.from({ length: count }, (_, index) => [`part_${index}`, "x".repeat(50)]),
+        );
+
+        const { examples } = await add(app, example({ variables }));
+
+        const total = Object.values(examples[0]?.variables ?? {}).join("").length;
         expect(total).toBeLessThanOrEqual(JUDGE_EXAMPLE_TEXT_MAX);
       });
     });

@@ -4,6 +4,7 @@ import type {
   EvaluationReviewBatchRepository,
   NewReviewBatch,
   ReviewBatchRecord,
+  ReviewRecording,
   StoredReview,
 } from "../evaluation-review-batch.repository.ts";
 
@@ -61,12 +62,13 @@ export class MemoryEvaluationReviewBatchRepository implements EvaluationReviewBa
     id: string;
     evaluationId: string;
     review: StoredReview;
-  }): Promise<void> {
+  }): Promise<ReviewRecording> {
     const row = this.rowsOf({ projectId }).find((candidate) => candidate.id === id);
-    if (!row || row.closedAtMs !== null) return;
+    if (!row || row.closedAtMs !== null) return "closed";
     const isCorrected = row.reviews[evaluationId]?.outcome === "corrected";
-    if (isCorrected && review.outcome === "agreed") return;
+    if (isCorrected && review.outcome === "agreed") return "corrected_already";
     this.#rows.set(id, { ...row, reviews: { ...row.reviews, [evaluationId]: review } });
+    return "recorded";
   }
 
   async close({

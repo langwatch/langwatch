@@ -5,7 +5,6 @@ import {
   evaluatorConfigSchema,
   evaluatorIdOrSlugInputSchema,
   evaluatorTypeSchema,
-  fieldType,
   getEvaluatorDefaultSettings,
   standardEvaluatorOutputFields,
   type Evaluator,
@@ -32,6 +31,11 @@ import {
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
+import {
+  builtInEvaluatorWithFields,
+  codeEvaluatorWithFields,
+} from "../rules/evaluator-fields.rules.ts";
+import { withFreshRead } from "../rules/evaluator-stale-read.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import { EvaluatorExecutionService } from "./evaluator-execution.service.ts";
@@ -60,58 +64,15 @@ export type EvaluatorServiceCreateInput = EvaluatorCreateInput & {
   engineFrom?: Evaluator;
 };
 
-function evaluatorResultFieldType(identifier: string): string {
-  if (identifier === "score") return "float";
-  if (identifier === "passed") return "bool";
+type CopyWrite = {
+  copy: Pick<Evaluator, "id" | "projectId">;
+  source: Evaluator;
+  commitMessage: string;
+};
 
-  return "str";
-}
-
-/** The evaluator runtime this module composes over its own repository. */
-function codeEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
-  const config = codeEvaluatorConfigSchema.safeParse(evaluator.config);
-
-  return {
-    ...evaluator,
-    fields: config.success ? config.data.inputs : [],
-    outputFields: config.success ? config.data.outputs : [...standardEvaluatorOutputFields],
-  };
-}
-
-function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
-  const evaluatorConfig = evaluatorConfigSchema.safeParse(evaluator.config);
-  const evaluatorType =
-    evaluatorConfig.success && typeof evaluatorConfig.data.evaluatorType === "string"
-      ? evaluatorConfig.data.evaluatorType
-      : undefined;
-  const definition = evaluatorType
-    ? AVAILABLE_EVALUATORS[evaluatorType as keyof typeof AVAILABLE_EVALUATORS]
-    : undefined;
-  const fields: EvaluatorField[] = definition
-    ? [
-        ...definition.requiredFields.map((identifier) => ({
-          identifier,
-          type: fieldType(identifier),
-        })),
-        ...definition.optionalFields.map((identifier) => ({
-          identifier,
-          type: fieldType(identifier),
-          optional: true,
-        })),
-      ]
-    : [];
-  const outputFields = definition
-    ? Object.keys(definition.result).map((identifier) => ({
-        identifier,
-        type: evaluatorResultFieldType(identifier),
-      }))
-    : [...standardEvaluatorOutputFields];
-
-  return {
-    ...evaluator,
-    fields,
-    outputFields: outputFields.length ? outputFields : [...standardEvaluatorOutputFields],
-  };
+/** What a write that keeps part of the stored engine was made from, for the store to check. */
+function readOf({ config, engine }: Evaluator): Pick<Evaluator, "config" | "engine"> {
+  return { config, engine: engine ?? null };
 }
 
 export class EvaluatorService {
@@ -266,7 +227,11 @@ export class EvaluatorService {
     return this.create({ ...input, config });
   }
 
-  async update(input: EvaluatorUpdateInput): Promise<Evaluator> {
+  update(input: EvaluatorUpdateInput): Promise<Evaluator> {
+    return withFreshRead(() => this.#updateOnce(input));
+  }
+
+  async #updateOnce(input: EvaluatorUpdateInput): Promise<Evaluator> {
     const existing = await this.getById({
       id: input.id,
       projectId: input.projectId,
@@ -313,6 +278,7 @@ export class EvaluatorService {
       author: evaluatorWriteAuthorOf(input.caller),
       ...(pin.kind === "write" ? { workflowVersionId: pin.workflowVersionId } : {}),
       ...engine,
+      ...(engine?.engine === undefined ? {} : { onRead: readOf(existing) }),
     });
   }
 
@@ -446,18 +412,15 @@ export class EvaluatorService {
   }
 
   /** Writes the source's name, config and engine onto one copy, as a push or a sync does. */
-  async #writeFromSource({
-    copy,
-    source,
-    commitMessage,
-  }: {
-    copy: Pick<Evaluator, "id" | "projectId">;
-    source: Evaluator;
-    commitMessage: string;
-  }): Promise<void> {
+  #writeFromSource(input: CopyWrite): Promise<void> {
+    return withFreshRead(() => this.#writeFromSourceOnce(input));
+  }
+
+  async #writeFromSourceOnce({ copy, source, commitMessage }: CopyWrite): Promise<void> {
     const config = evaluatorConfigSchema.safeParse(source.config);
     const { id, projectId } = copy;
-    const stored = (await this.options.repository.findById({ id, projectId }))?.engine;
+    const read = await this.options.repository.findById({ id, projectId });
+    const stored = read?.engine;
     const engine = await this.options.engines?.forCopy({ projectId, source, stored });
     await this.options.repository.updateNameAndConfig({
       id,
@@ -466,6 +429,7 @@ export class EvaluatorService {
       config: config.success ? config.data : {},
       commitMessage,
       ...engine,
+      ...(read && engine ? { onRead: readOf(read) } : {}),
     });
   }
 

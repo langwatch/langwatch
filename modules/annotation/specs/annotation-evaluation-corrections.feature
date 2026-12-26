@@ -24,6 +24,14 @@ Feature: A person corrects an evaluation result with an annotation
   Scenario: A correction belongs to an evaluation result alone
     When a comment on a span, or on the trace itself, carries a correction
     Then it is refused, naming the correction
+    And adding one to that comment later is refused too
+
+  @unit
+  Scenario: A correction is saved, kept and cleared through the app's own calls
+    When a person creates an annotation on a result with a correction
+    Then it keeps the correction
+    And an edit that names no correction keeps it, one that changes it changes it
+    And one that clears it leaves none
 
   @unit
   Scenario: A correction names at least one answer

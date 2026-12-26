@@ -28,6 +28,7 @@ Feature: People review what an online evaluation answered
     When it judges a trace
     Then the newest examples that fit in a quarter of the room are sent
     And the rest are left out
+    And a decision model's examples are counted as its request carries them, escapes included
 
   @unit
   Scenario: A decision model judge reads its examples in its question
@@ -74,6 +75,12 @@ Feature: People review what an online evaluation answered
     When a person corrects a result or starts a review batch
     Then both are refused
 
+  @unit
+  Scenario: A category result is corrected to a label its own version could give
+    Given a result of version 2 of a category judge whose labels changed since
+    When a person corrects it
+    Then it takes the labels of version 2 alone
+
   # --- Turning a correction into an example ---
 
   @unit
@@ -102,6 +109,14 @@ Feature: People review what an online evaluation answered
     When a correction is added as an example
     Then the answer says the example is on a newer version than the one it runs
 
+  @unit
+  Scenario: The Review tab lists the examples a person can change
+    Given an online evaluation that runs the judge's "production" label at version 3
+    And the judge's version 4 holds an example
+    When a person opens Review
+    Then the example is listed as version 4's, which adding and removing change
+    And it says the online evaluation runs version 3 until that label moves
+
   # --- Review batches ---
 
   @unit
@@ -109,6 +124,12 @@ Feature: People review what an online evaluation answered
     Given 60 results of the judge's current version in the last 30 days
     When a person starts a review batch
     Then it holds 40 of them, each with the answer it gave
+
+  @unit
+  Scenario: An item judged twice in one batch window is sampled once
+    Given a batch evaluation whose window judged one trace twice
+    When a person starts a review batch
+    Then the later result is in it and the older one is not
 
   @unit
   Scenario: One batch is open at a time
@@ -140,6 +161,12 @@ Feature: People review what an online evaluation answered
     When a person finishes it
     Then it is refused, saying how many are left
     And with 20 reviewed it finishes
+
+  @unit
+  Scenario: A review sent as the batch finishes is refused
+    Given a batch with enough reviews
+    When one person finishes it while another agrees with a result
+    Then the agreement is refused, saying the batch is finished
 
   @unit
   Scenario: The agreement number comes from the last finished batch

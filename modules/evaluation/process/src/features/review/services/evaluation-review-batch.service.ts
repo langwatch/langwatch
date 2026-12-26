@@ -25,19 +25,22 @@ import {
   judgeExamplesOf,
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
-import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import type { MonitorApi } from "@langwatch/monitor-contract";
 import { type Instant, nowInstant } from "@langwatch/time";
 import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
+import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import type {
   EvaluationReviewBatchRepository,
   ReviewBatchRecord,
 } from "../../../repositories/evaluation-review-batch.repository.ts";
 import type { OnlineEvaluationResultsRepository } from "../../../repositories/online-evaluation-results.repository.ts";
+import { batchItemsFieldOf } from "../../../rules/evaluation-batch-item.rules.ts";
 import { countsLatestPerConversation } from "../../../rules/evaluation-conversation.rules.ts";
-import { reviewCountsOf, reviewedJudgeOf } from "../../../rules/evaluation-review.rules.ts";
+import { reviewCountsOf } from "../../../rules/evaluation-review.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import { ReviewedEvaluatorService } from "./reviewed-evaluator.service.ts";
 
 const DAY_MS = 86_400_000;
 /** The finished batches the tab lists. */
@@ -49,8 +52,10 @@ type Names = ReadonlyMap<string, string>;
 type EvaluationReviewBatchDeps = Readonly<{
   batches: EvaluationReviewBatchRepository;
   results: Pick<OnlineEvaluationResultsRepository, "findReviewSample">;
+  /** Which batch windows count conversations, so an item judged again there is sampled once. */
+  windows: Pick<EvaluationBatchWindowRepository, "findUnits">;
   monitors: Pick<MonitorApi, "getById">;
-  evaluators: Pick<EvaluatorApi, "atLabelOrLatest">;
+  evaluators: Pick<EvaluatorApi, "getById" | "atLabelOrLatest">;
   users: Pick<UserApi, "getProfiles">;
   traces: Pick<TraceApi, "resolveViewerProtections">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
@@ -62,7 +67,11 @@ export class EvaluationReviewBatchService {
     return new EvaluationReviewBatchService(deps);
   }
 
-  private constructor(private readonly deps: EvaluationReviewBatchDeps) {}
+  private readonly reviewed: ReviewedEvaluatorService;
+
+  private constructor(private readonly deps: EvaluationReviewBatchDeps) {
+    this.reviewed = ReviewedEvaluatorService.create({ evaluators: deps.evaluators });
+  }
 
   async getReviews(
     { projectId, monitorId }: EvaluationReviewsInput,
@@ -70,18 +79,22 @@ export class EvaluationReviewBatchService {
   ): Promise<EvaluationReviews> {
     await this.assertEditorOn(projectId);
     const monitor = await this.deps.monitors.getById({ projectId, id: monitorId });
-    const judge = reviewedJudgeOf(monitor.evaluator);
-    const [[open], finished, protections] = await Promise.all([
+    const [standing, [open], finished, protections] = await Promise.all([
+      this.reviewed.standingOf(monitor),
       this.deps.batches.findOpen({ projectId, monitorId }),
       this.deps.batches.findClosed({ projectId, monitorId, limit: FINISHED_BATCHES_SHOWN }),
       this.deps.traces.resolveViewerProtections({ projectId, userId: by.id }),
     ]);
+    const { latestJudge: judge, latestVersion: examplesVersion, runningVersion } = standing;
     const names = await this.namesIn([...(open ? [open] : []), ...finished]);
     const examples = judge.kind === "judge" ? judgeExamplesOf(judge.engine) : [];
     const readsContent = canReadCapturedContent(protections);
     return {
       learns: judge.kind === "judge",
       examples: readsContent ? examples : examples.map((it) => ({ ...it, variables: {} })),
+      examplesVersion,
+      runningVersion,
+      heldOnLabel: runningVersion === examplesVersion ? null : (monitor.evaluatorLabel ?? null),
       maxExamples: JUDGE_EXAMPLES_MAX,
       openBatch: open ? batchOf({ record: open, names }) : null,
       finishedBatches: finished.map((record) => summaryOf({ record, names })),
@@ -96,15 +109,23 @@ export class EvaluationReviewBatchService {
     const [open] = await this.deps.batches.findOpen(input);
     if (open) return startedOf(open);
 
-    const evaluatorVersion = await this.versionOf(monitor);
+    const { runningVersion: evaluatorVersion } = await this.reviewed.standingOf(monitor);
     const nowMs = this.nowMs();
+    const [startMs, endMs] = [nowMs - REVIEW_BATCH_DAYS * DAY_MS, nowMs + 1];
+    const windows = await this.deps.windows.findUnits({
+      projectId,
+      monitorIds: [monitorId],
+      afterMs: startMs,
+      untilMs: endMs,
+    });
     const items = await this.deps.results.findReviewSample({
       tenantId: projectId,
       monitorId,
-      startMs: nowMs - REVIEW_BATCH_DAYS * DAY_MS,
-      endMs: nowMs + 1,
+      startMs,
+      endMs,
       limit: REVIEW_BATCH_SIZE,
       byConversation: countsLatestPerConversation(monitor),
+      ...batchItemsFieldOf(windows),
       version: evaluatorVersion,
       seed: String(nowMs),
     });
@@ -129,12 +150,13 @@ export class EvaluationReviewBatchService {
     await this.assertEditorOn(projectId);
     const batch = await this.openBatch({ projectId, batchId });
     if (!holds({ batch, evaluationId })) throw new ReviewBatchNotFoundError(batchId);
-    await this.deps.batches.recordReview({
+    const recording = await this.deps.batches.recordReview({
       projectId,
       id: batchId,
       evaluationId,
       review: { outcome: "agreed", userId: by.id, annotationId: null, at: this.nowMs() },
     });
+    if (recording === "closed") throw new ReviewBatchClosedError(batchId);
     return this.countsOf({ projectId, batchId });
   }
 
@@ -184,16 +206,6 @@ export class EvaluationReviewBatchService {
     const [batch] = await this.deps.batches.findById({ projectId, id: batchId });
     if (!batch) throw new ReviewBatchNotFoundError(batchId);
     return reviewCountsOf(batch);
-  }
-
-  /** The evaluator version the online evaluation runs now. */
-  private async versionOf(monitor: MonitorWithEvaluator): Promise<number | null> {
-    if (!monitor.evaluator) return null;
-    const { version } = await this.deps.evaluators.atLabelOrLatest({
-      evaluator: monitor.evaluator,
-      label: monitor.evaluatorLabel ?? null,
-    });
-    return version ?? null;
   }
 
   private async namesIn(batches: readonly ReviewBatchRecord[]): Promise<Names> {

@@ -3,7 +3,6 @@
  * the examples a judge learns from and review batches.
  * @see dev/docs/adr/283-judge-corrections-and-review-batches.md
  */
-import { annotationCorrectionSchema } from "@langwatch/annotation-contract";
 import { judgeExampleSchema } from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
@@ -26,6 +25,24 @@ const reviewedAnswerSchemaDefinition = z.object({
 export interface ReviewedAnswerSchema extends Named<typeof reviewedAnswerSchemaDefinition> {}
 export const reviewedAnswerSchema: ReviewedAnswerSchema = reviewedAnswerSchemaDefinition;
 export type ReviewedAnswer = z.infer<typeof reviewedAnswerSchema>;
+
+/**
+ * What the result should have been, at least one field, as the annotation that keeps it reads it.
+ * Written here because annotation's contract depends on user's, and so on this one.
+ */
+const reviewCorrectionSchemaDefinition = z
+  .object({
+    passed: z.boolean().optional(),
+    label: z.string().min(1).max(500).optional(),
+    score: z.number().optional(),
+  })
+  .strict()
+  .refine(({ passed, label, score }) => [passed, label, score].some((it) => it !== undefined), {
+    message: "A correction names the answer the result should have had.",
+  });
+export interface ReviewCorrectionSchema extends Named<typeof reviewCorrectionSchemaDefinition> {}
+export const reviewCorrectionSchema: ReviewCorrectionSchema = reviewCorrectionSchemaDefinition;
+export type ReviewCorrection = z.infer<typeof reviewCorrectionSchema>;
 
 /** Which part of the answer a person corrects. */
 export const REVIEW_ANSWER_KINDS = ["pass_fail", "category", "score"] as const;
@@ -66,7 +83,7 @@ const reviewResultSchemaDefinition = z.object({
   correction: z
     .object({
       annotationId: z.string(),
-      correction: annotationCorrectionSchema,
+      correction: reviewCorrectionSchema,
       note: z.string(),
     })
     .nullable(),
@@ -78,7 +95,7 @@ export type ReviewResult = z.infer<typeof reviewResultSchema>;
 const correctResultInputSchemaDefinition = z.object({
   projectId: z.string(),
   evaluationId: z.string().min(1),
-  correction: annotationCorrectionSchema,
+  correction: reviewCorrectionSchema,
   note: z.string().trim().max(REVIEW_NOTE_MAX).default(""),
 });
 export interface CorrectResultInputSchema extends Named<
@@ -206,8 +223,14 @@ export type ReviewBatch = z.infer<typeof reviewBatchSchema>;
 const evaluationReviewsSchemaDefinition = z.object({
   /** Whether its evaluator is a judge, which alone learns from examples. */
   learns: z.boolean(),
-  /** The judge's examples; a caller who may not read content gets them without the judged text. */
+  /** The latest version's examples; without the judged text for a caller who may not read it. */
   examples: z.array(judgeExampleSchema),
+  /** The version that holds them, which adding and removing change; null when there is none. */
+  examplesVersion: z.number().nullable(),
+  /** The version the online evaluation runs. */
+  runningVersion: z.number().nullable(),
+  /** The deploy label that keeps it on an older version, when one does. */
+  heldOnLabel: z.string().nullable(),
   maxExamples: z.number(),
   openBatch: reviewBatchSchema.nullable(),
   /** The finished batches, newest first; the first one is the agreement number shown. */

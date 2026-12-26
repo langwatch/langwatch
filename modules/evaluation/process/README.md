@@ -530,15 +530,15 @@ Contract `../contract/src/evaluation-review.trpc.ts:23`, router `src/transport/e
 
 ```typescript
 // evaluationReviews.getResult
-// Input: reviewResultInputSchema, ../contract/src/evaluation-review.schemas.ts:40
+// Input: reviewResultInputSchema, ../contract/src/evaluation-review.schemas.ts:57
 interface Input {
   projectId: string;
   evaluationId: string;
 }
-type Output = z.infer<typeof reviewResultSchema>; // ../contract/src/evaluation-review.schemas.ts:75
+type Output = z.infer<typeof reviewResultSchema>; // ../contract/src/evaluation-review.schemas.ts:92
 
 // evaluationReviews.correct
-// Input: correctResultInputSchema, ../contract/src/evaluation-review.schemas.ts:88
+// Input: correctResultInputSchema, ../contract/src/evaluation-review.schemas.ts:105
 interface Input {
   projectId: string;
   evaluationId: string;
@@ -549,18 +549,18 @@ interface Input {
   };
   note?: string;
 }
-// Output: correctedResultSchema, ../contract/src/evaluation-review.schemas.ts:93
+// Output: correctedResultSchema, ../contract/src/evaluation-review.schemas.ts:110
 interface Output {
   annotationId: string;
 }
 
 // evaluationReviews.addExample
-// Input: addReviewExampleInputSchema, ../contract/src/evaluation-review.schemas.ts:104
+// Input: addReviewExampleInputSchema, ../contract/src/evaluation-review.schemas.ts:121
 interface Input {
   projectId: string;
   annotationId: string;
 }
-// Output: reviewExamplesHeldSchema, ../contract/src/evaluation-review.schemas.ts:132
+// Output: reviewExamplesHeldSchema, ../contract/src/evaluation-review.schemas.ts:149
 interface Output {
   count: number;
   max: number;
@@ -569,38 +569,38 @@ interface Output {
 }
 
 // evaluationReviews.removeExample
-// Input: removeReviewExampleInputSchema, ../contract/src/evaluation-review.schemas.ts:116
+// Input: removeReviewExampleInputSchema, ../contract/src/evaluation-review.schemas.ts:133
 interface Input {
   projectId: string;
   monitorId: string;
   annotationId: string;
 }
-type Output = z.infer<typeof reviewExamplesHeldSchema>; // ../contract/src/evaluation-review.schemas.ts:132
+type Output = z.infer<typeof reviewExamplesHeldSchema>; // ../contract/src/evaluation-review.schemas.ts:149
 
 // evaluationReviews.getReviews
-// Input: evaluationReviewsInputSchema, ../contract/src/evaluation-review.schemas.ts:143
+// Input: evaluationReviewsInputSchema, ../contract/src/evaluation-review.schemas.ts:160
 interface Input {
   projectId: string;
   monitorId: string;
 }
-type Output = z.infer<typeof evaluationReviewsSchema>; // ../contract/src/evaluation-review.schemas.ts:217
+type Output = z.infer<typeof evaluationReviewsSchema>; // ../contract/src/evaluation-review.schemas.ts:240
 
 // evaluationReviews.startBatch
-type Input = z.infer<typeof evaluationReviewsInputSchema>; // ../contract/src/evaluation-review.schemas.ts:143
-// Output: startedReviewBatchSchema, ../contract/src/evaluation-review.schemas.ts:245
+type Input = z.infer<typeof evaluationReviewsInputSchema>; // ../contract/src/evaluation-review.schemas.ts:160
+// Output: startedReviewBatchSchema, ../contract/src/evaluation-review.schemas.ts:268
 interface Output {
   batchId: string;
   size: number;
 }
 
 // evaluationReviews.agree
-// Input: agreeWithResultInputSchema, ../contract/src/evaluation-review.schemas.ts:237
+// Input: agreeWithResultInputSchema, ../contract/src/evaluation-review.schemas.ts:260
 interface Input {
   projectId: string;
   batchId: string;
   evaluationId: string;
 }
-// Output: reviewCountsSchema, ../contract/src/evaluation-review.schemas.ts:172
+// Output: reviewCountsSchema, ../contract/src/evaluation-review.schemas.ts:189
 interface Output {
   size: number;
   reviewed: number;
@@ -610,12 +610,12 @@ interface Output {
 }
 
 // evaluationReviews.finishBatch
-// Input: reviewBatchInputSchema, ../contract/src/evaluation-review.schemas.ts:225
+// Input: reviewBatchInputSchema, ../contract/src/evaluation-review.schemas.ts:248
 interface Input {
   projectId: string;
   batchId: string;
 }
-type Output = z.infer<typeof reviewCountsSchema>; // ../contract/src/evaluation-review.schemas.ts:172
+type Output = z.infer<typeof reviewCountsSchema>; // ../contract/src/evaluation-review.schemas.ts:189
 ```
 
 ### `evaluations`

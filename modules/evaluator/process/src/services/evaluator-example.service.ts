@@ -23,15 +23,10 @@ import {
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
-import {
-  EvaluatorReadStaleError,
-  type EvaluatorRepository,
-} from "../repositories/evaluator.repository.ts";
+import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import { keptExampleOf } from "../rules/evaluator-example.rules.ts";
+import { withFreshRead } from "../rules/evaluator-stale-read.rules.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
-
-/** Reads and writes of one change before it gives up to the other writers. */
-const WRITE_ATTEMPTS = 5;
 
 type ExampleTarget = { projectId: string; evaluatorId: string; caller: EvaluatorCaller };
 type ExampleChange = {
@@ -43,7 +38,7 @@ type ExampleChange = {
 export class EvaluatorExampleService {
   private constructor(
     private readonly deps: Readonly<{
-      repository: Pick<EvaluatorRepository, "findById" | "update" | "latestVersionNumbers">;
+      repository: Pick<EvaluatorRepository, "findById" | "update" | "findVersion">;
       engines: Pick<EvaluatorEngineService, "isRecording">;
     }>,
   ) {}
@@ -95,14 +90,7 @@ export class EvaluatorExampleService {
     if (!(await this.deps.engines.isRecording(projectId))) {
       throw new EvaluatorExamplesUnavailableError(evaluatorId);
     }
-    for (let attempt = 1; attempt < WRITE_ATTEMPTS; attempt += 1) {
-      try {
-        return await this.changeOnce(input);
-      } catch (error) {
-        if (!(error instanceof EvaluatorReadStaleError)) throw error;
-      }
-    }
-    return this.changeOnce(input);
+    return withFreshRead(() => this.changeOnce(input));
   }
 
   private async changeOnce({
@@ -128,23 +116,23 @@ export class EvaluatorExampleService {
       author: evaluatorWriteAuthorOf(caller),
       onRead: { config, engine: engine ?? null },
     });
-    return {
-      examples,
-      version: version ?? (await this.latestVersionOf({ projectId, evaluatorId })),
-    };
+    return typeof version === "number"
+      ? { examples, version }
+      : this.heldByLatest({ projectId, evaluatorId, examples });
   }
 
-  private async latestVersionOf({
+  /** After a write that changed nothing: the latest version and the examples it holds. */
+  private async heldByLatest({
     projectId,
     evaluatorId,
+    examples,
   }: {
     projectId: string;
     evaluatorId: string;
-  }): Promise<number | null> {
-    const latest = await this.deps.repository.latestVersionNumbers({
-      projectId,
-      ids: [evaluatorId],
-    });
-    return latest.get(evaluatorId) ?? null;
+    examples: JudgeExample[];
+  }): Promise<JudgeExamplesHeld> {
+    const latest = await this.deps.repository.findVersion({ projectId, evaluatorId });
+    if (!latest) return { examples, version: null };
+    return { examples: judgeExamplesOf(latest.engine), version: latest.version };
   }
 }

@@ -66,7 +66,9 @@ export function answerBadgeOf({ passed, label, score }: ReviewedAnswer): {
   palette: "green" | "red" | "gray" | "blue";
 } {
   if (passed !== null) {
-    return passed ? { text: "Pass", palette: "green" } : { text: "Fail", palette: "red" };
+    const verdict = passed ? "Pass" : "Fail";
+    const text = label === null ? verdict : `${verdict}: ${label}`;
+    return { text, palette: passed ? "green" : "red" };
   }
   if (label !== null) return { text: label, palette: "gray" };
   return { text: score === null ? "Judged" : formatScore(score), palette: "blue" };
@@ -99,6 +101,16 @@ export function judgedTextsOf(inputs: EvaluationInputs | undefined): JudgedText[
     const text = typeof value === "string" ? value : JSON.stringify(value);
     return text ? [{ name, text }] : [];
   });
+}
+
+/** Why the listed examples are not in use yet, while a deploy label holds an older version. */
+export function heldExamplesWordsOf({
+  examplesVersion,
+  runningVersion,
+  heldOnLabel,
+}: Pick<EvaluationReviews, "examplesVersion" | "runningVersion" | "heldOnLabel">): string {
+  if (heldOnLabel === null) return "";
+  return `These are the examples of version ${examplesVersion}. The online evaluation runs version ${runningVersion} until the ${heldOnLabel} label moves.`;
 }
 
 export type ReviewExampleRow = Readonly<{

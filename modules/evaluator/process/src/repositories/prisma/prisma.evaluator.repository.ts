@@ -447,12 +447,14 @@ export class PrismaEvaluatorRepository
     config: EvaluatorConfig;
     engine?: EvaluatorEngine | null;
     commitMessage?: string;
+    onRead?: UpdatePersistedEvaluatorInput["onRead"];
   }): Promise<void> {
     await this.#writeWithVersion({
       projectId: input.projectId,
       id: input.id,
       author: void 0,
       commitMessage: input.commitMessage,
+      onRead: input.onRead,
       data: {
         name: input.name,
         config: jsonInput(input.config),

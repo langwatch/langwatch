@@ -69,6 +69,12 @@ Feature: A judge learns from the results people corrected
     Then the judge holds both
 
   @unit
+  Scenario: An example added while the judge is saved is kept
+    When a person adds an example while another saves the judge's prompt, or its name
+    Then the judge holds the example and the new prompt or name
+    And a push onto a copy keeps the example added to that copy at the same moment
+
+  @unit
   Scenario: A project with online evaluations off takes no examples
     Given release_online_evaluations_editor is off
     When an example is added

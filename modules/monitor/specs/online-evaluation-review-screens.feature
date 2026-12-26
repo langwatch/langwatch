@@ -26,6 +26,19 @@ Feature: Reviewing an online evaluation's results on its page
     And the batch says how many are left before it can finish
 
   @integration
+  Scenario: A correction whose example fails stays open on its result
+    Given an open batch and a judge that cannot take the example
+    When a person corrects a result and adds it as an example
+    Then the correction counts as reviewed
+    And the same result stays open, saying the judge did not get the example
+
+  @integration
+  Scenario: A result with a verdict and a label shows both
+    Given an open batch with a result that failed as "unsolved"
+    When a person opens Review
+    Then the judge's answer reads "Fail: unsolved"
+
+  @integration
   Scenario: A small batch says why it is small
     Given a judge changed a moment ago, so its version has 3 results
     When a person reviews a batch of them
@@ -43,6 +56,13 @@ Feature: Reviewing an online evaluation's results on its page
     Given a judge holding two examples
     When a person removes one in Review
     Then the other one is left
+
+  @integration
+  Scenario: Examples that a deploy label keeps out of use say so
+    Given an online evaluation that runs the judge's "production" label, on an older version
+    When a person opens Review and removes an example
+    Then the examples say which version holds them and which one runs
+    And the removal says it takes effect once the label moves
 
   @integration
   Scenario: Someone who may only view reads reviews without changing them

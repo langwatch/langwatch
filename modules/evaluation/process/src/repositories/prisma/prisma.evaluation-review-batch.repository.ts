@@ -8,6 +8,7 @@ import type {
   EvaluationReviewBatchRepository,
   NewReviewBatch,
   ReviewBatchRecord,
+  ReviewRecording,
   StoredReview,
 } from "../evaluation-review-batch.repository.ts";
 
@@ -131,9 +132,9 @@ export class PrismaEvaluationReviewBatchRepository
     id: string;
     evaluationId: string;
     review: StoredReview;
-  }): Promise<void> {
+  }): Promise<ReviewRecording> {
     const recorded = JSON.stringify({ [evaluationId]: review });
-    await this.database.$executeRaw`
+    const written = await this.database.$executeRaw`
       UPDATE "EvaluationReviewBatch"
       SET "reviews" = "reviews" || ${recorded}::jsonb
       WHERE "projectId" = ${projectId}
@@ -142,6 +143,9 @@ export class PrismaEvaluationReviewBatchRepository
         AND (${review.outcome} = 'corrected'
           OR COALESCE("reviews" -> ${evaluationId}::text ->> 'outcome', '') <> 'corrected')
     `;
+    if (written > 0) return "recorded";
+    const [batch] = await this.findById({ projectId, id });
+    return batch && batch.closedAtMs === null ? "corrected_already" : "closed";
   }
 
   async close({

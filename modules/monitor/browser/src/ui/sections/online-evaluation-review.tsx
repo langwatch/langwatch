@@ -17,6 +17,7 @@ import {
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   exampleRowsOf,
+  heldExamplesWordsOf,
   type JudgedText,
   judgedTextsOf,
   nextToReviewOf,
@@ -89,6 +90,7 @@ export function OnlineEvaluationReview({
         <ReviewExamplesCard
           examples={exampleRowsOf(data.examples)}
           max={data.maxExamples}
+          heldWords={heldExamplesWordsOf(data)}
           canRemove={canManage}
           isRemoving={review.isRemoving}
           onRemove={review.removeExample}
@@ -130,6 +132,7 @@ function OpenBatch({
             item={opened}
             review={review}
             canTeach={canManage}
+            onDisagree={() => setPicked(opened.evaluationId)}
             onReviewed={() =>
               setPicked(nextToReviewOf({ items: batch.items, after: opened.evaluationId }))
             }
@@ -146,6 +149,7 @@ function OpenedResult({
   item,
   review,
   canTeach,
+  onDisagree,
   onReviewed,
 }: {
   projectId: string;
@@ -153,6 +157,8 @@ function OpenedResult({
   item: ReviewItem;
   review: Review;
   canTeach: boolean;
+  /** Keeps this result open while it is corrected, whatever the batch reads meanwhile. */
+  onDisagree: () => void;
   onReviewed: () => void;
 }) {
   const host = useMonitorHost();
@@ -206,7 +212,14 @@ function OpenedResult({
                   Agree
                 </Button>
               )}
-              <Button size="sm" variant="outline" onClick={() => setIsCorrecting(true)}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  onDisagree();
+                  setIsCorrecting(true);
+                }}
+              >
                 Disagree
               </Button>
             </>

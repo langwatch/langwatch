@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   type EvaluationRunData,
   OTHER_TOPIC_LABEL,
@@ -325,6 +327,9 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
       batchItems: input.batchItems,
     });
+    // The seed decides the order, as it does in ClickHouse; the two hashes differ.
+    const orderOf = ({ evaluationId }: ReviewBatchItem): string =>
+      createHash("sha256").update(`${input.seed}:${evaluationId}`).digest("hex");
     return [...counted]
       .flatMap(({ evaluationId, traceId, status, evaluatorVersion = null, ...run }) => {
         const answer = { passed: run.passed, score: run.score, label: run.label };
@@ -332,7 +337,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
         if (status !== "processed" || !traceId || !answered) return [];
         return evaluatorVersion === input.version ? [{ evaluationId, traceId, ...answer }] : [];
       })
-      .toSorted((left, right) => byteOrder(left.evaluationId, right.evaluationId))
+      .toSorted((left, right) => byteOrder(orderOf(left), orderOf(right)))
       .slice(0, input.limit);
   }
 

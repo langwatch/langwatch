@@ -29,15 +29,16 @@ page already reads each result. None of them connects a person's disagreement to
    `examples`, at most 8: the correction's id, the judged variables (about 1,000 tokens for one
    example), the expected answer and the note. Adding or removing one appends an evaluator version,
    so a result names the version, and so the examples, it was judged with. Examples whose answer
-   the judge can no longer give are dropped on save, like failing answers.
+   the judge can no longer give are dropped on save, like failing answers. A save, a push or a sync
+   that keeps them is refused when the judge changed since it was read, and runs again.
 3. **The judge reads examples before the result.** The LLM judge gets each as a user turn and the
    answer it should have given; the decision model gets them as text after its instructions.
    Together they take at most a quarter of what the judge can read; the oldest are left out first.
 4. **The text is read as the person who corrects.** Adding an example reads the stored inputs with
    that person's access. Text they may not read, or only a preview of, makes no example.
 5. **A review batch is one row.** `EvaluationReviewBatch` holds up to 40 sampled results of the
-   judge's current version over the last 30 days (ids and the answer given, never trace text) and
-   who reviewed each. `openMonitorId` is unique, so one batch is open per online evaluation. A
+   version it runs over the last 30 days (ids and the answer given, never trace text) and who
+   reviewed each. An item a batch window judged twice is sampled at its latest result. `openMonitorId` is unique, so one batch is open per online evaluation. A
    review is one atomic JSON merge; an agreement never replaces a correction. It finishes at 20
    reviews, or all of them in a smaller batch. The number shown is the last finished batch's.
 6. **Permissions.** Correcting and agreeing need `annotations:create` and `evaluations:view`.
@@ -49,7 +50,10 @@ page already reads each result. None of them connects a person's disagreement to
   the versions that carried it; removing the example takes it off the latest version only.
   Everyone who can read the evaluator can read its examples, which the form says.
 - Examples do not travel to a copy in another project. A push keeps the copy's own.
-- An online evaluation held on a deploy label reads a new example only once the label moves.
+- An online evaluation held on a deploy label reads a new example only once the label moves. The
+  Review tab lists the latest version's examples, which people change, and names the one that runs.
+- A correction is checked against the version that judged the result; the example made from it is
+  checked against the latest version, which takes it.
 - A release before this one reads the `evaluation` anchor as a comment on the whole trace, and
   drops `examples` when it saves the judge. Its migration is additive.
 - Every example makes each judge call longer, and so cost more, by at most a quarter of its input

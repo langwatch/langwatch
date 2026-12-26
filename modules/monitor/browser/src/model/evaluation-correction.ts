@@ -19,10 +19,22 @@ export function firstCorrectionOf(result: ReviewResult): AnnotationCorrection | 
   return only !== undefined && rest.length === 0 ? { label: only } : null;
 }
 
+/** When a change to the examples reaches an online evaluation that runs a deploy label. */
+function onceLabelMovesOf({ heldOnLabel, version }: ReviewExamplesHeld): string {
+  return `once the ${heldOnLabel} label points at version ${version}.`;
+}
+
+/** What a removal left in use, said only while a deploy label keeps the example there. */
+export function removedWordsOf(held: ReviewExamplesHeld): string | null {
+  return held.heldOnLabel === null
+    ? null
+    : `The online evaluation stops reading it ${onceLabelMovesOf(held)}`;
+}
+
 /** What was kept, and whether the online evaluation already reads the new example. */
 export function savedWordsOf(held: ReviewExamplesHeld | null): string {
   if (!held) return "Saved as an annotation.";
   const saved = `Saved as an annotation and as example ${held.count} of this judge.`;
   if (held.heldOnLabel === null) return saved;
-  return `${saved} It takes effect once the ${held.heldOnLabel} label points at version ${held.version}.`;
+  return `${saved} It takes effect ${onceLabelMovesOf(held)}`;
 }

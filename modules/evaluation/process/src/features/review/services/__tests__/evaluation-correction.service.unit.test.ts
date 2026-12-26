@@ -15,6 +15,15 @@ import {
 } from "./evaluation-review.fixture.ts";
 
 const RESULT = { projectId: PROJECT_ID, evaluationId: "evaluation-1" };
+const categoryJudge = (names: string[]) =>
+  judgeEvaluator({
+    engine: { kind: "llm_judge", resultType: "category" },
+    config: {
+      evaluatorType: "langevals/llm_category",
+      settings: { categories: names.map((name) => ({ name, description: "" })) },
+    },
+  });
+
 const SHOULD_FAIL = { ...RESULT, correction: { passed: false }, note: "It mocks the customer" };
 
 describe("Feature: People correct what an online evaluation answered", () => {
@@ -82,18 +91,7 @@ describe("Feature: People correct what an online evaluation answered", () => {
     it("takes the judge's other labels alone", async () => {
       const { corrections } = setUpReviews({
         runs: [runOf({ passed: null, label: "calm" })],
-        evaluator: judgeEvaluator({
-          engine: { kind: "llm_judge", resultType: "category" },
-          config: {
-            evaluatorType: "langevals/llm_category",
-            settings: {
-              categories: [
-                { name: "calm", description: "" },
-                { name: "angry", description: "" },
-              ],
-            },
-          },
-        }),
+        evaluator: categoryJudge(["calm", "angry"]),
       });
 
       expect(await corrections.getResult(RESULT, ANN)).toMatchObject({
@@ -104,6 +102,30 @@ describe("Feature: People correct what an online evaluation answered", () => {
         corrections.correct({ ...SHOULD_FAIL, correction: { label: "sad" } }, ANN),
       ).rejects.toMatchObject({ code: "validation_error" });
       await corrections.correct({ ...SHOULD_FAIL, correction: { label: "angry" } }, ANN);
+    });
+
+    /** @scenario "A category result is corrected to a label its own version could give" */
+    it("takes the labels of the version that judged it, not of the one that runs now", async () => {
+      const { corrections } = setUpReviews({
+        runs: [runOf({ passed: null, label: "calm", evaluatorVersion: 2 })],
+        evaluator: categoryJudge(["calm", "furious"]),
+        versions: { 2: categoryJudge(["calm", "angry"]) },
+      });
+
+      expect(await corrections.getResult(RESULT, ANN)).toMatchObject({ labels: ["calm", "angry"] });
+      await expect(
+        corrections.correct({ ...SHOULD_FAIL, correction: { label: "furious" } }, ANN),
+      ).rejects.toMatchObject({ code: "validation_error" });
+      await corrections.correct({ ...SHOULD_FAIL, correction: { label: "angry" } }, ANN);
+    });
+
+    it("takes the labels it runs with when the version that judged is gone", async () => {
+      const { corrections } = setUpReviews({
+        runs: [runOf({ passed: null, label: "calm", evaluatorVersion: 1 })],
+        evaluator: categoryJudge(["calm", "angry"]),
+      });
+
+      expect(await corrections.getResult(RESULT, ANN)).toMatchObject({ labels: ["calm", "angry"] });
     });
   });
 
@@ -178,6 +200,39 @@ describe("Feature: People correct what an online evaluation answered", () => {
         max: 8,
         version: 4,
         heldOnLabel: "production",
+      });
+    });
+  });
+
+  describe("given an online evaluation held on a label, and an example on the latest version", () => {
+    /** @scenario "The Review tab lists the examples a person can change" */
+    it("lists the latest version's example and names the version that runs", async () => {
+      const example = {
+        annotationId: "a",
+        variables: { output: "Try looking harder." },
+        expected: { passed: false },
+        note: "",
+      };
+      const engine = { kind: "llm_judge", resultType: "pass_fail", examples: [example] };
+      const { batches, corrections } = setUpReviews({
+        label: "production",
+        runningVersion: 3,
+        latest: { ...judgeEvaluator({ engine }), version: 4 },
+      });
+
+      const reviews = await batches.getReviews(
+        { projectId: PROJECT_ID, monitorId: MONITOR_ID },
+        ANN,
+      );
+
+      expect(reviews).toMatchObject({
+        examples: [example],
+        examplesVersion: 4,
+        runningVersion: 3,
+        heldOnLabel: "production",
+      });
+      expect(await corrections.getResult(RESULT, ANN)).toMatchObject({
+        example: { kind: "available", held: 1, max: 8 },
       });
     });
   });

@@ -85,6 +85,26 @@ describe("Feature: A person corrects an evaluation result with an annotation", (
     });
   });
 
+  describe("when a stored comment on a span is edited to carry a correction", () => {
+    /** @scenario A correction belongs to an evaluation result alone */
+    it("refuses it and leaves the comment as it was", async () => {
+      const app = testApp();
+      const base = { ...scope, actorId: ACTOR, scoreOptions: {} };
+      const { id } = await app.createReview({ ...base, anchorKind: "span", anchorId: "span-1" });
+
+      const refused = await app
+        .updateReview({ ...base, id, comment: "Wrong", correction: { passed: true } })
+        .catch((error: unknown) => error);
+
+      expect((refused as ZodError).issues.map(({ path }) => path)).toEqual([["correction"]]);
+      expect(await app.getById({ id, projectId: scope.projectId })).toMatchObject({
+        comment: "",
+        correction: null,
+      });
+      await expect(app.updateReview({ ...base, id, correction: null })).resolves.toBeDefined();
+    });
+  });
+
   describe("when a correction names no answer", () => {
     /** @scenario A correction names at least one answer */
     it("refuses it", async () => {

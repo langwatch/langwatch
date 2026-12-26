@@ -82,9 +82,9 @@ function contractCases({ repository, projectId }: Backend): void {
     const record = (review: StoredReview) =>
       repository().recordReview({ ...ids, evaluationId: "one", review });
 
-    await record(agreed);
-    await record(corrected);
-    await record(agreed);
+    expect(await record(agreed)).toBe("recorded");
+    expect(await record(corrected)).toBe("recorded");
+    expect(await record(agreed)).toBe("corrected_already");
 
     expect(await reviewsOf(ids)).toEqual({ one: corrected });
   });
@@ -93,7 +93,9 @@ function contractCases({ repository, projectId }: Backend): void {
     const { monitorId, ids } = await opened();
     await repository().close({ ...ids, nowMs: NOW + 1_000 });
     await repository().close({ ...ids, nowMs: NOW + 9_000 });
-    await repository().recordReview({ ...ids, evaluationId: "one", review: agreed });
+    const late = { evaluationId: "one", review: agreed };
+    expect(await repository().recordReview({ ...ids, ...late })).toBe("closed");
+    expect(await repository().recordReview({ projectId, id: "gone", ...late })).toBe("closed");
 
     expect(await openFor(monitorId)).toBe(true);
     const [next] = await repository().findOpen({ projectId, monitorId });

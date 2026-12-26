@@ -8764,9 +8764,6 @@ importers:
 
   modules/evaluation/contract:
     dependencies:
-      '@langwatch/annotation-contract':
-        specifier: workspace:*
-        version: link:../../annotation/contract
       '@langwatch/authorization':
         specifier: workspace:*
         version: link:../../../packages/authorization

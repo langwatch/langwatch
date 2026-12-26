@@ -22,6 +22,7 @@ import {
 import { EvaluationEditorFlagService } from "../../../features/execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationResultsService } from "../../../features/results/services/online-evaluation-results.service.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../memory/memory.evaluation-batch-window.repository.ts";
+import type { OnlineEvaluationReviewSampleQuery } from "../../online-evaluation-results.repository.ts";
 import { ClickHouseEvaluationSession } from "../clickhouse.evaluation-session.store.ts";
 import { ClickHouseOnlineEvaluationResultsRepository } from "../online-evaluation-results.repository.ts";
 
@@ -37,9 +38,11 @@ const tenantId = `test-latest-results-${suffix}`;
 const MANY = `many-${suffix}`;
 const REVISED = `revised-${suffix}`;
 const VERSIONED = `versioned-${suffix}`;
+const JUDGED_TWICE = `judged-twice-${suffix}`;
 const nowMs = Date.now();
 
-type SampleQuery = { seed: string; limit: number; version: number | null };
+type SampleQuery = Pick<OnlineEvaluationReviewSampleQuery, "seed" | "limit" | "version"> &
+  Partial<Pick<OnlineEvaluationReviewSampleQuery, "monitorId" | "batchItems">>;
 
 type Seed = {
   evaluatorId: string;
@@ -54,6 +57,8 @@ type Seed = {
   updatedLaterMs?: number;
   origin?: string;
   version?: number;
+  /** The end of the batch window it was judged in. */
+  periodEndMs?: number;
 };
 
 function row(seed: Seed) {
@@ -78,6 +83,7 @@ function row(seed: Seed) {
     Origin: seed.origin ?? "online",
     ConversationId: null,
     EvaluatorVersion: seed.version ?? null,
+    BatchPeriodEnd: seed.periodEndMs === undefined ? null : new Date(seed.periodEndMs),
   };
 }
 
@@ -125,6 +131,7 @@ const SEEDS: Seed[] = [
     evaluatorId: VERSIONED,
     hoursAgo: index + 1,
     status: "processed" as const,
+    evaluationId: `sampled-${index + 1}`,
     traceId: `sampled-${index + 1}`,
     passed: 0,
     version: 2,
@@ -145,6 +152,17 @@ const SEEDS: Seed[] = [
     version: 1,
   },
   { evaluatorId: VERSIONED, hoursAgo: 1, status: "processed", traceId: "unversioned", score: 0.5 },
+  // One batch window that judged a trace twice.
+  ...["older", "newer"].map((evaluationId, index) => ({
+    evaluatorId: JUDGED_TWICE,
+    hoursAgo: 3 - index,
+    status: "processed" as const,
+    evaluationId,
+    traceId: "trace-twice",
+    passed: index,
+    version: 1,
+    periodEndMs: nowMs - HOUR_MS,
+  })),
 ];
 
 let clickHouse: ClickHouseClient;
@@ -277,7 +295,7 @@ describe.skipIf(!clickHouseUrl)("online evaluation latest results on ClickHouse"
       resolveClient: async (tenant) => new ClickHouseEvaluationSession(client, tenant),
       resolveQueryClient: async () => client,
     });
-    const sample = ({ seed = "a", limit = 40, version = 2 }: Partial<SampleQuery> = {}) =>
+    const sample = ({ seed = "a", limit = 40, version = 2, ...more }: Partial<SampleQuery> = {}) =>
       repository.findReviewSample({
         tenantId,
         monitorId: VERSIONED,
@@ -287,18 +305,23 @@ describe.skipIf(!clickHouseUrl)("online evaluation latest results on ClickHouse"
         limit,
         version,
         seed,
+        ...more,
       });
+    const order = (positions: number[]) => positions.map((at) => `sampled-${at}`);
 
     const all = await sample();
-    expect(all.map(({ traceId }) => traceId).toSorted()).toEqual(
-      Array.from({ length: 6 }, (_, index) => `sampled-${index + 1}`),
-    );
+    // cityHash64 of these fixed ids with each seed, read from ClickHouse once.
+    expect(all.map(({ traceId }) => traceId)).toEqual(order([4, 6, 5, 3, 2, 1]));
     expect(all[0]).toMatchObject({ passed: false, score: null, label: null });
     expect(await sample({ limit: 3 })).toEqual(all.slice(0, 3));
-    const orders = await Promise.all(["b", "c", "d"].map((seed) => sample({ seed })));
-    expect(orders.some((order) => order[0]?.traceId !== all[0]?.traceId)).toBe(true);
+    const another = await sample({ seed: "b" });
+    expect(another.map(({ traceId }) => traceId)).toEqual(order([2, 4, 5, 3, 1, 6]));
     expect(await sample({ version: null })).toEqual([
       expect.objectContaining({ traceId: "unversioned", score: 0.5 }),
+    ]);
+    const twice = { monitorId: JUDGED_TWICE, version: 1, batchItems: { conversationSpans: [] } };
+    expect(await sample(twice)).toEqual([
+      expect.objectContaining({ evaluationId: "newer", passed: true }),
     ]);
   });
 

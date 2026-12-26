@@ -15,7 +15,7 @@ const { held, calls } = vi.hoisted(() => ({
     isOn: true,
     isReadOnly: false,
     tenantId: null as string | null,
-    grants: ["annotations:create", "evaluations:update"],
+    grants: [] as string[],
     comments: [] as unknown[],
   },
   calls: { commentsAt: vi.fn(), invalidate: vi.fn(), toast: vi.fn() },
@@ -74,8 +74,11 @@ vi.mock("../../../../use-annotation-invalidation.ts", () => ({
   useAnnotationInvalidation: () => calls.invalidate,
 }));
 
+import { EvalHistoryStack } from "../eval-history-stack.tsx";
 import { EvalReview } from "../eval-review.tsx";
 import type { EvalEntry } from "../utils.ts";
+
+const REVIEWER = ["annotations:create", "evaluations:view", "traces:view"];
 
 const passed: EvalEntry = {
   name: "Refund within policy",
@@ -87,12 +90,14 @@ const passed: EvalEntry = {
 
 const draw = (eval_: EvalEntry = passed) => renderWithDesignSystem(<EvalReview eval_={eval_} />);
 
+const without = (grant: string) => REVIEWER.filter((one) => one !== grant);
+
 beforeEach(() => {
   Object.assign(held, {
     isOn: true,
     isReadOnly: false,
     tenantId: null,
-    grants: ["annotations:create", "evaluations:update"],
+    grants: [...REVIEWER, "evaluations:update"],
     comments: [],
   });
   for (const call of Object.values(calls)) call.mockReset();
@@ -137,12 +142,33 @@ describe("given a result a person corrected to fail", () => {
   });
 });
 
+describe("given an earlier run of the evaluation that a person corrected", () => {
+  /** @scenario An earlier result of the same evaluation can be corrected too */
+  it("reads its correction and corrects that run", async () => {
+    held.comments = [
+      { id: "a1", correction: { passed: false }, comment: "", user: { name: "Ann" } },
+    ];
+    renderWithDesignSystem(<EvalHistoryStack entries={[{ ...passed, evaluationId: "eval_0" }]} />);
+    await userEvent.click(screen.getByRole("button", { name: "Show 1 earlier run" }));
+
+    expect(calls.commentsAt).toHaveBeenCalledWith({ anchorKind: "evaluation", anchorId: "eval_0" });
+    expect(screen.getByTestId("eval-review")).toHaveTextContent("Corrected by Ann: Fail");
+    await userEvent.click(screen.getByRole("button", { name: "Disagree" }));
+    expect(screen.getByRole("button", { name: "Save correction" })).toHaveAttribute(
+      "data-evaluation",
+      "eval_0",
+    );
+  });
+});
+
 describe("given a correction that could not be saved", () => {
   /** @scenario Disagree is offered only where a correction can be saved */
   it.each([
     ["online evaluations are off", { isOn: false }, passed],
     ["the trace is shared read-only", { isReadOnly: true }, passed],
-    ["the person may not annotate", { grants: ["evaluations:update"] }, passed],
+    ["the person may not annotate", { grants: without("annotations:create") }, passed],
+    ["the person may not view evaluations", { grants: without("evaluations:view") }, passed],
+    ["the person may not view traces", { grants: without("traces:view") }, passed],
     ["the trace belongs to a member project", { tenantId: "project_member" }, passed],
     ["the result was skipped", {}, { ...passed, status: "skipped" as const }],
     ["the result failed to judge", {}, { ...passed, status: "error" as const }],

@@ -153,12 +153,15 @@ function ReviewItemRow({
 export function ReviewExamplesCard({
   examples,
   max,
+  heldWords,
   canRemove,
   isRemoving,
   onRemove,
 }: {
   examples: readonly ReviewExampleRow[];
   max: number;
+  /** Why the examples are not in use yet; empty when they are. */
+  heldWords: string;
   canRemove: boolean;
   isRemoving: boolean;
   onRemove: (annotationId: string) => void;
@@ -170,6 +173,11 @@ export function ReviewExamplesCard({
       padding="lg"
       data-testid="review-examples"
     >
+      {heldWords && (
+        <Text textStyle="sm" color="fg.muted" paddingBottom={3} data-testid="review-examples-held">
+          {heldWords}
+        </Text>
+      )}
       {examples.length === 0 ? (
         <Text textStyle="sm" color="fg.muted">
           None yet. Disagree with a result to add it here.

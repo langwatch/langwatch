@@ -27,6 +27,12 @@ export type ReviewBatchRecord = Readonly<{
 export type NewReviewBatch = Omit<ReviewBatchRecord, "id" | "reviews" | "closedAtMs">;
 
 /**
+ * What became of a review: recorded, left out because a correction stays over an agreement, or
+ * left out because the batch is closed or gone.
+ */
+export type ReviewRecording = "recorded" | "corrected_already" | "closed";
+
+/**
  * The review batches of online evaluations, one open per evaluation at most (ADR-283).
  * Spec: modules/evaluation/specs/online-evaluation-review.feature
  */
@@ -50,7 +56,7 @@ export interface EvaluationReviewBatchRepository {
     id: string;
     evaluationId: string;
     review: StoredReview;
-  }): Promise<void>;
+  }): Promise<ReviewRecording>;
   /** Finishes an open batch; a finished one keeps the moment it finished. */
   close(input: { projectId: string; id: string; nowMs: number }): Promise<void>;
 }

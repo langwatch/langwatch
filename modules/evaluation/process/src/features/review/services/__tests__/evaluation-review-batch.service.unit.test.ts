@@ -4,11 +4,15 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
+import { MemoryEvaluationRunRepository } from "../../../../repositories/memory/memory.evaluation-run.repository.ts";
+import { MemoryOnlineEvaluationResultsRepository } from "../../../../repositories/memory/memory.online-evaluation-results.repository.ts";
 import {
   ANN,
   BEN,
   itemsOf,
   MONITOR_ID,
+  NOW,
   PROJECT_ID,
   runOf,
   setUpReviews,
@@ -40,6 +44,40 @@ function setUpBatch({ size = 60 }: { size?: number } = {}) {
       BEN,
     );
   return { ...set, agreeWith, correct };
+}
+
+/** One batch window that judged trace-1 twice and trace-2 once, as stored. */
+async function setUpJudgedTwice() {
+  const windows = MemoryEvaluationBatchWindowRepository.create();
+  const runs = MemoryEvaluationRunRepository.create();
+  const periodEndMs = Date.parse(NOW) - DAY_MS;
+  await windows.claim({
+    projectId: PROJECT_ID,
+    monitorId: MONITOR_ID,
+    periodStartMs: periodEndMs - DAY_MS,
+    periodEndMs,
+    nowMs: periodEndMs,
+    byConversation: false,
+  });
+  const judged = [
+    { evaluationId: "older", traceId: "trace-1", at: periodEndMs - 2 },
+    { evaluationId: "newer", traceId: "trace-1", at: periodEndMs - 1 },
+    { evaluationId: "other", traceId: "trace-2", at: periodEndMs - 1 },
+  ];
+  for (const { at, ...ids } of judged) {
+    const data = runOf({
+      ...ids,
+      evaluatorVersion: 3,
+      origin: "online",
+      batchPeriodEnd: periodEndMs,
+      createdAt: at,
+      scheduledAt: at,
+      updatedAt: at,
+    });
+    await runs.upsert({ tenantId: PROJECT_ID, data });
+  }
+  const results = MemoryOnlineEvaluationResultsRepository.create({ runs });
+  return setUpReviews({ stored: { results, windows } });
 }
 
 describe("Feature: People review what an online evaluation answered in batches", () => {
@@ -84,6 +122,21 @@ describe("Feature: People review what an online evaluation answered in batches",
 
       expect(second).toEqual(first);
       expect(await batches.startBatch(EVALUATION, BEN)).toEqual(first);
+    });
+  });
+
+  describe("given a batch window that judged one trace twice", () => {
+    /** @scenario "An item judged twice in one batch window is sampled once" */
+    it("samples its later result alone", async () => {
+      const { batches } = await setUpJudgedTwice();
+
+      await batches.startBatch(EVALUATION, ANN);
+
+      const { openBatch } = await batches.getReviews(EVALUATION, ANN);
+      expect(openBatch?.items.map(({ evaluationId }) => evaluationId).toSorted()).toEqual([
+        "newer",
+        "other",
+      ]);
     });
   });
 
@@ -146,6 +199,24 @@ describe("Feature: People review what an online evaluation answered in batches",
       expect(await batches.finishBatch(batch)).toMatchObject({ reviewed: 20, agreed: 20 });
       await expect(batches.finishBatch(batch)).rejects.toMatchObject({
         code: "online_evaluation_review_batch_closed",
+      });
+    });
+
+    /** @scenario "A review sent as the batch finishes is refused" */
+    it("refuses an agreement that arrives while the batch finishes", async () => {
+      const { batches, agreeWith } = setUpBatch();
+      const { batchId } = await batches.startBatch(EVALUATION, ANN);
+      await agreeWith(batchId, 1, 20);
+
+      const [finished, agreed] = await Promise.allSettled([
+        batches.finishBatch({ projectId: PROJECT_ID, batchId }),
+        batches.agree({ projectId: PROJECT_ID, batchId, evaluationId: "evaluation-21" }, BEN),
+      ]);
+
+      expect(finished).toMatchObject({ status: "fulfilled", value: { reviewed: 20 } });
+      expect(agreed).toMatchObject({
+        status: "rejected",
+        reason: { code: "online_evaluation_review_batch_closed" },
       });
     });
 
