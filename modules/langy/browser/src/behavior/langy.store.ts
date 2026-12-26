@@ -240,7 +240,10 @@ interface LangyState extends TurnPhaseState, LangySliceSurface {
   unconfirmedConversations: Record<string, true>;
   /** What each unconfirmed chat was sent as, so a later team answer never re-labels it. */
   startedVisibility: Record<string, LangyConversationVisibility>;
-  /** A durable read or signal proved the conversation's projection exists. */
+  /**
+   * Only a successful history read confirms: an event-log cursor runs ahead of
+   * the projection, so confirming on it reopens the #7987 window.
+   */
   confirmConversation: (id: string) => void;
   /** Start a fresh, empty conversation. */
   startNewConversation: () => void;
