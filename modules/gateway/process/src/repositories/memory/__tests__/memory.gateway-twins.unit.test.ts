@@ -322,7 +322,7 @@ describe("memory gateway twins", () => {
         direction: "PRE",
         actorUserId: "usr_1",
       });
-      const config = { guardrailAttachments: [{ direction: "PRE", guardrailIds: [guardrail.id] }] };
+      const config = { guardrailAttachments: [{ direction: "pre", guardrailIds: [guardrail.id] }] };
       await keys.create({ ...keyInput(id), config, ...(expiresAt ? { expiresAt } : {}) });
     };
     await attach("vk_live", now.add({ hours: 1 }));

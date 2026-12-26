@@ -72,7 +72,7 @@ describe.skipIf(!databaseUrl)("the staff read of attached guardrails", () => {
           displayPrefix: "lw_vk_live_ops",
           createdById: USER_ID,
           config: {
-            guardrailAttachments: [{ direction: "PRE", guardrailIds: guardrails.map(guardrail) }],
+            guardrailAttachments: [{ direction: "pre", guardrailIds: guardrails.map(guardrail) }],
           },
         },
       });
