@@ -125,10 +125,7 @@ export class AnomalyDetectorService {
         try {
           await this.hardTierAlerts.notify(anomaly);
         } catch (err) {
-          logger.error(
-            { tenantId, err: err instanceof Error ? err.message : String(err) },
-            "onHardTier callback failed",
-          );
+          logger.error({ tenantId, err }, "onHardTier callback failed");
         }
       }
 

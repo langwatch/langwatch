@@ -4,6 +4,8 @@
 
 **Status:** Accepted
 
+**Amended:** 2026-12-15: with `release_instant_evals_routed` on, a yes-or-no decision draft the judge would route is priced at the routed average (decision 7). 2026-12-16: a draft the judge router takes (the `llm_judge` route) is priced at the judge's own expected charge, so the estimate matches the charge on every route (decision 7). 2026-12-25: the average is gone, and every routed call (yes or no, score, category, any number of questions) is priced from the deployed route table and prices (decision 7).
+
 > One line: `evaluations.estimateOnlineEvaluationCost` answers matched traces, judge calls and
 > cost a day for a draft online evaluation. It counts as the viewer through LangWatchQL over the
 > last 7 days, or the last 24 hours above 100,000 traces a day, caches each count for 5 minutes
@@ -76,8 +78,53 @@ conditions> AND <window>`, capped by the pass's LIMIT. Before each read the esti
    prompt and the judge's framing, with the judge's own token budget as the ceiling. A model
    neither names reads as unpriced, and so does every model while the rules cannot be read,
    since a rule may name it. Instant Evals is priced at the hosted rate with its markup for the text and the
-   question count. Code and query engines cost nothing. Agent and specialised evaluators read as
-   unpriced.
+   question count, or, for a call the judge would route, at what the judge expects to charge (below). Code and
+   query engines cost nothing. Agent and specialised evaluators read as unpriced.
+   - **One route rule.** A decision draft is put to the rule the judge routes by
+     (`EvaluationJudgeRouteService`), with the questions a run sends: the verdict, each extra
+     question in its own words and the reason, built by the rules a run builds them by. A caller
+     that sends only a count has the prompt repeated for each question it does not name. An extra
+     question is held to the limits of a saved one, 2 to 10 score levels among them, because every
+     level is written out to price it; a verdict on a wider scale is asked as ten levels, and so
+     is a question already stored with a wider one, which reads its answer back on its own scale. The
+     flags, the route table and the case with no hosted classifier (ADR-190 decision 18) are read
+     there and nowhere else. The rule also routes guardrails; the online evaluation editor writes
+     none, so the estimate never asks for one.
+   - **A routed call is priced from the deployed table and prices** (2026-12-16: the
+     estimate shows values consistent with the charge). The estimate asks
+     `InstantEvalJudgeApi.routedJudgeEstimate` for every route. It plans the call on the route
+     table, takes the legs sent first (a gate, the primary and its pair) and prices them at the
+     table's prices, with the charge's own sum, markup and nano-USD rounding
+     (`instantEvalSpentCostUsd`, `instantEvalPriceUsd`). A decision-model leg is one request with
+     the text once and all its questions, and kinds whose first send is the same share it, as the
+     router sends them. The text is first cut to the room the questions leave, as the judge cuts
+     it. A backend that is switched off is priced as the one that answers for it, and a call no
+     priced backend can answer has no price. An LLM leg counts its prompt and the
+     text once per question, plus one answer per question. Where a threshold compares its answer,
+     the prompt includes the words that ask how sure it is (ADR-190 decision 19). No average rate
+     is stored, so a new table or price list reprices drafts with no code change. The basis is
+     `decision_rate` with the detail `routed_judge_price`, and the strip says "priced at the
+     Instant (preview) rate".
+   - **The basis is a closed list.** A published client refuses a basis it does not know, so what
+     is new goes in the optional `detail` and the basis keeps the nearest value it had.
+   - **No hosted model, no price.** Where LangWatch's hosted model is off for the organization, or
+     nothing deployed can answer the kind asked, a run is skipped, so the draft is unpriced. The first
+     case carries the detail `hosted_off`, and the strip says hosted models are off. The
+     editor, a REST caller and a backfill preview all get the same answer.
+   - **The answer's length is the one measured number.** The prompt, the text and the rates are
+     known before the call; how many tokens an LLM writes is not. `INSTANT_EVAL_JUDGE_PRICING` may
+     name `expectedOutputTokens` per backend, the mean its benchmark replay measured per question.
+     Absent, 256 tokens are counted. ADR-190 records reasoning legs writing 199 tokens at the
+     median and 508 at p90. It never enters a charge or a ceiling.
+   - **A call that is not routed keeps the decision rate**, and so does a kind the table does not
+     route while the hosted classifier answers (ADR-190 decision 5). A route that cannot be read
+     is estimated with no route: where no hosted classifier answers, the judge prices it on the
+     search route, as it would run.
+   - **What the price leaves out.** A fallback after a failure, an escalation and a gated plan's
+     hard branch are not counted, so on a table that has them a call the judge finds hard is
+     charged more than shown.
+   - **No price is cached.** The cache holds counts and sizes, and the route is read on every ask,
+     so a flag change reprices a cached draft at once.
 8. **A batch draft is described with a nominal schedule.** The monitor module asks a batch for
    its schedule; the estimate supplies a daily one, since its own window replaces the period.
 9. **The debounce is the editor's.** The contract exports `ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS
@@ -107,6 +154,12 @@ window are not counted, so a conversation that started before the window is stil
 A cache read or write that takes more than 250 ms counts as a miss, because the shared Redis client
 retries without a limit and a stalled cache must not hold the strip.
 
+A stored average per million tokens was rejected for routed calls: it was measured on one table and
+one mix of text sizes, it is wrong after any change of backend, and with an LLM backend the prompt
+and the answer are paid per question whatever the text's length. The rates that bound a routed run
+or query were rejected as the shown price, because they are a maximum, and nothing stops a single
+judge call there.
+
 Pricing reads the project's cost rules because the judge's real call is priced by them: a
 project with a negotiated or self-hosted rate would otherwise see the catalogue price, and a
 model only the project names would read as unpriced. It does not apply the daily cap, which
@@ -131,3 +184,9 @@ monitor's cap beside the estimate without changing this read.
 - Spec: `modules/evaluation/specs/online-evaluation-cost-estimate.feature`
 - ADR-235 and ADR-239 (match plan), ADR-238 (online LLM judge), ADR-240 (Instant Evals questions),
   ADR-241 (daily cap)
+
+**Own decision model.** A draft that runs on the organization's own decision model has no price (basis `unpriced` with the detail `own_model`, and the call's input tokens), never the hosted rate: its provider bills it, not LangWatch. One that cannot run (no key, or a provider that is off) is skipped, so it is unpriced with no detail. The strip says so, and a project with no decision model shows no cost for one.
+
+**A long draft.** A draft at its saved limits is longer than a URL may be, so the strip sends this read as a POST with the draft in its body (`context: { longInput: true }` in `packages/browser/src/wire/transport.ts`).
+
+**The evaluator page** reads the same estimate for the price beside its model and the cost of a test run, and shows neither while the picked model cannot be priced.

@@ -76,11 +76,191 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     And the table without one keeps the server's own setting
     And the second run changes nothing
 
+  # A move away from the server repeats the deletes and updates since the switch. ClickHouse forgets
+  # the older ones after 100 on a table, a managed service after 10, and that table is then copied
+  # in full.
+  @integration
+  Scenario: A managed server remembers a thousand deletes and updates of each table
+    Given a managed server with a table that has a TTL and one that has none
+    When its TTLs are reconciled
+    Then each table keeps 1000 ended deletes and updates
+
   @integration
   Scenario: A self-run server keeps its own interval for expired rows
     Given a self-run server with a table that has a TTL
     When its TTLs are reconciled
     Then no table names an interval of its own
+
+  # ---------------------------------------------------------------------------
+  # Who signs in: tasks as the server's administrator, the app as a user of its own.
+  # CLICKHOUSE_ADMIN_URL__<label>__<orgId> is set for the tasks alone. Without it, tasks sign in
+  # with the organization's route, as on every other server.
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: Tasks sign in to a managed server as its administrator
+    Given CLICKHOUSE_ADMIN_URL__acme__org_1 names the server of "org_1" with another user
+    When the migrate task, the upgrade and the organization copy resolve that server
+    Then each signs in as the administrator
+    And the app's user is made after the migrations of that server and on no other server
+
+  @unit
+  Scenario: Without an administrator every task signs in with the route
+    Given no administrator is set
+    When the tasks resolve every server
+    Then each is reached with its own route and no user is made
+
+  @unit
+  Scenario: An administrator that does not fit the route is refused
+    Given an administrator for a self-run server, for another server or database, or with the app's own user
+    And one whose URL is not https, and one beside an app user whose name needs quotes in a statement
+    When the tasks resolve that server
+    Then they stop with the name of the variable and without its value
+    And no server is touched
+
+  # Holding that server alone would leave its organization served over an old schema.
+  @integration
+  Scenario: The upgrade stops when a managed server's administrator is not set
+    Given the route of a managed server names the app's own user and no administrator is set
+    When the migrate task or the upgrade runs
+    Then it stops with the name of the administrator's variable, whether or not that user exists yet
+    And no server is migrated
+    And a route that names the administrator itself is migrated as before
+
+  @unit
+  Scenario: A managed server that is slow to answer does not hide its missing administrator
+    Given a managed server with no administrator set, which answers after six seconds
+    When the upgrade runs alone
+    Then it waits for the answer, and stops with the name of the administrator's variable
+    And a worker does not wait that long, and goes on with the other servers
+
+  @integration
+  Scenario: The upgrade fails when it cannot migrate a server only it can reach
+    Given the upgrade has the administrator of a managed server that does not answer
+    When it runs
+    Then every other server is migrated, and the upgrade then fails with that server's name
+    And the run is recorded as failed
+    And an upgrade without the administrator holds the server back as before
+
+  @unit
+  Scenario: A server only the upgrade can reach has the full wait
+    Given two private servers that do not answer yet, one with an administrator set
+    When the upgrade runs
+    Then it waits for that one as long as for the shared server
+    And it waits for the other one for five seconds, because a worker catches it up later
+
+  @unit
+  Scenario: A managed server that accepts a connection and never answers does not stop a worker
+    Given a managed server that accepts connections and answers none
+    When a worker asks which servers it is the administrator of
+    Then it goes on within 10 seconds
+    And that server is left to the migration, which waits for it
+
+  @unit
+  Scenario: A worker catches the other servers up without a managed server's administrator
+    Given a worker without the administrator of a managed server
+    When the worker runs the upgrade to catch another private server up
+    Then it leaves the managed server alone if that server has every migration of this release
+    And it stops with the administrator's variable if the managed server is behind
+
+  @unit
+  Scenario: A managed server a worker only reads is recorded as current
+    Given a worker without the administrator of a managed server that has every migration
+    When the worker runs the upgrade
+    Then the server's history is read and recorded, so no later run finds it behind
+    And nothing is changed on that server
+
+  @unit
+  Scenario: Two organizations cannot share one user of a managed server
+    Given an administrator for a managed server that a second organization's route names too
+    And both routes sign in as the same user, with another database or password
+    And, on another port, the shared server's own URL signs in as that user
+    When the tasks resolve that server
+    Then they stop with the names of both routes, before any server is touched
+    And a user for each organization is accepted
+
+  @unit
+  Scenario: Organizations that share one user of a managed server get it made once
+    Given two organizations whose routes are one URL, each with the administrator set
+    And a third one with a user of its own on that server
+    When the upgrade runs
+    Then it makes the shared user once and the third organization's user once
+
+  @integration
+  Scenario: The app's user of a managed server reads and writes rows and nothing more
+    Given the upgrade made the app's user on a managed server
+    When the app inserts, updates, deletes and reads rows
+    Then each is accepted, and a view fed by the insert is filled
+    And it reads the system tables the app uses
+    And a change of the schema, of a user or of a right is refused
+    And so is a read of another database, and an export to another server
+
+  @integration
+  Scenario: The app's user is left alone when it is right
+    Given the app's user has its rights and its password
+    When the upgrade runs again
+    Then no statement is sent
+
+  @integration
+  Scenario: The app's user is brought back to its rights
+    Given the app's user was given more, may give its rights on, or lost some
+    When the upgrade runs again
+    Then it has exactly its own rights
+    And no read of a system table is refused meanwhile, because one statement replaces them all
+
+  # The upgrade cannot tell which password the running app uses, so it takes none away.
+  @integration
+  Scenario: A new password does not stop the running app
+    Given the route names a new password for the app's user, and the running app has the old one
+    When the upgrade runs
+    Then both passwords sign in, and no read of the running app is refused
+    And no later upgrade takes one of them away, also when the route names the old one again
+    And while more than one signs in, each upgrade says so in the log, with the user's name and
+      the statement that keeps the route's password alone
+
+  @integration
+  Scenario: The roles of a move stay with the app's user
+    Given a move of the organization runs, and its writes go through a role of that move
+    When the upgrade runs again
+    Then the app's user still has that role and nothing was changed
+
+  @integration
+  Scenario: The app writes while its user is corrected
+    Given the app's user holds its write rights itself and has no role
+    When the upgrade runs while the app inserts
+    Then no insert is refused, because the role is given before the user's own rights are taken
+
+  @integration
+  Scenario: The app reads while its user is corrected
+    Given the app's user reads its rows and a system table by a role of its own, or by its write role
+    When the upgrade runs while the app reads, and inserts wait in the server's buffer
+    Then no read is refused, because the user has each read itself before a role is taken
+    And no insert is refused, because the user stops signing in with that role before it is taken
+
+  # A server lets an administrator neither give nor take a right that administrator lacks, and
+  # refuses a whole statement for one such right.
+  @integration
+  Scenario: A right the administrator lacks does not stop the correction of the others
+    Given another administrator let the app's user read a system table, or every table
+    And the administrator of the upgrade may neither give nor take that read
+    When the upgrade corrects the user
+    Then each other right it should not have is taken, and no read is refused meanwhile
+    And a read that is more than its own stays and is named in the log, also one of every system table
+    And a right to write that cannot be taken stops the upgrade before any read is taken
+
+  @integration
+  Scenario: A system table the administrator may not give does not stop the upgrade
+    Given an administrator without the right to give a read of a system table
+    When the upgrade makes the app's user
+    Then the app reads and writes its rows
+    And the tables it cannot read are named in the log
+
+  # The rights to write are on one role, so taking them from it stops every write at once.
+  @integration
+  Scenario: The app's user can write only through its one role
+    Given the app's user on a managed server
+    When the write rights are taken from its role
+    Then its next insert, update and delete are refused and it still reads
 
   # ---------------------------------------------------------------------------
   # Threads: a managed plan refuses a statement or profile that names more than it allows

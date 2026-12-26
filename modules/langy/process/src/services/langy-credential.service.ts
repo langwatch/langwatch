@@ -1,4 +1,8 @@
-import { RUN_KEY_MAX_REMAINING_MS, type ApiKeyApi } from "@langwatch/api-key-contract";
+import {
+  LANGY_TEAM_API_KEY_NAME,
+  RUN_KEY_MAX_REMAINING_MS,
+  type ApiKeyApi,
+} from "@langwatch/api-key-contract";
 import {
   LANGY_TEAM_KEY_PERMISSIONS,
   LangyCredentialResolutionError,
@@ -10,10 +14,15 @@ import {
   resolveActingGithubLogin,
   resolveLangyMirrorTier,
 } from "@langwatch/langy-contract";
+import { nowInstant, toDate } from "@langwatch/time";
 import { z } from "zod";
 
 import type { LangyCredentialRepository } from "../repositories/langy-credential.repository.ts";
+import type { LangyDeleteConfirmationRepository } from "../repositories/langy-delete-confirmation.repository.ts";
 import { LANGY_TEAM_READ, type LangyTeamReadAnswer } from "./langy-team-read-gate.service.ts";
+
+/** A team conversation's key outlives every turn that starts on it and expires on its own. */
+const TEAM_KEY_LIFETIME_MS = 6 * 60 * 60 * 1000;
 
 const virtualKeyConfigSchema = z
   .object({ modelsAllowed: z.array(z.string()).nullable().default(null) })
@@ -62,8 +71,10 @@ export interface LangyCredentialErrorReporter {
 type LangyCredentialServiceOptions = {
   repository: LangyCredentialRepository;
   sessionKeys: LangySessionKeyMintingService;
-  /** Mints a team turn's key: nobody's, held to its project. */
-  teamKeys: Pick<ApiKeyApi, "mintRunKey">;
+  /** Mints a team conversation's key: no person's, held to its project. */
+  teamKeys: Pick<ApiKeyApi, "createHeld">;
+  /** Where that key's conversation is written, so a delete it asks for shows its card there. */
+  teamKeyBindings: Pick<LangyDeleteConfirmationRepository, "saveKeyBinding">;
   virtualKeys: LangyVirtualKeyService;
   github: LangyGithubService;
   runtime: LangyCredentialRuntimeService;
@@ -170,16 +181,20 @@ export class LangyCredentialService {
 
   /**
    * A team turn's key: no person owns it, and it reads and writes in its project and nowhere else
-   * (ADR-232 decision 8). Minted only on the turn's live team answer, asked once by the turn, so
-   * calling a turn a team turn never widens a person's access. It expires on its own.
+   * (ADR-232 decision 8). Minted only on the turn's live team answer, so a team turn never widens
+   * a person's access. One key per conversation: a delete it asks for shows its card there.
    */
   async mintTeamTurnKey({
     projectId,
+    organizationId,
     userId,
+    conversation,
     team,
   }: {
     projectId: string;
+    organizationId: string;
     userId: string;
+    conversation: { id: string; turnId: string };
     /** The turn's one team answer: anything but member is refused. */
     team: LangyTeamReadAnswer;
   }): Promise<{ token: string }> {
@@ -190,11 +205,29 @@ export class LangyCredentialService {
     }
 
     try {
-      const token = await this.deps.teamKeys.mintRunKey({
-        userId: null,
-        projectId,
-        permissions: [...LANGY_TEAM_KEY_PERMISSIONS],
+      const { token, apiKeyId } = await this.deps.teamKeys.createHeld({
+        holdKey: `langy-team-conversation:${projectId}:${conversation.id}`,
         minRemainingMs: RUN_KEY_MAX_REMAINING_MS,
+        key: {
+          isSystemManaged: true,
+          name: LANGY_TEAM_API_KEY_NAME,
+          description:
+            "Short-lived key for one Langy team conversation. Reads and writes in this project " +
+            "only and expires by itself.",
+          userId: null,
+          createdByUserId: null,
+          organizationId,
+          permissionMode: "restricted",
+          permissions: [...LANGY_TEAM_KEY_PERMISSIONS],
+          bindings: [{ role: "CUSTOM", scopeType: "PROJECT", scopeId: projectId }],
+          expiresAt: toDate(nowInstant().add({ milliseconds: TEAM_KEY_LIFETIME_MS })),
+        },
+      });
+      // The key is not handed out unbound: the delete gate shows its card in that conversation.
+      await this.deps.teamKeyBindings.saveKeyBinding({
+        apiKeyId,
+        binding: { projectId, conversationId: conversation.id, turnId: conversation.turnId },
+        ttlSeconds: TEAM_KEY_LIFETIME_MS / 1000,
       });
 
       return { token };
@@ -202,7 +235,7 @@ export class LangyCredentialService {
       this.deps.errors?.report(error, {
         projectId,
         userId,
-        context: "mintRunKey:LangyCredentialService.mintTeamTurnKey",
+        context: "createHeld:LangyCredentialService.mintTeamTurnKey",
       });
 
       throw new LangyCredentialResolutionError(

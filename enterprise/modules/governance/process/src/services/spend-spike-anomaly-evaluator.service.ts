@@ -101,7 +101,7 @@ export class SpendSpikeAnomalyEvaluatorService {
         this.diagnostics.warn("Spend spike rule evaluation failed", {
           ruleId: rule.id,
           organizationId: rule.organizationId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
     }
@@ -217,7 +217,7 @@ export class SpendSpikeAnomalyEvaluatorService {
       this.diagnostics.warn("Anomaly alert dispatcher failed", {
         ruleId: rule.id,
         alertId: alert.id,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     }
 

@@ -24187,14 +24187,6 @@ openapi: post /langevals/exact_match/evaluate
 
 ---
 
-# FILE: ./api-reference/evaluators/lingua-language-detection.mdx
-
----
-openapi: post /lingua/language_detection/evaluate
----
-
----
-
 # FILE: ./api-reference/evaluators/llm-answer-match.mdx
 
 ---
@@ -24312,12 +24304,11 @@ For measuring the quality of your RAG, check for hallucinations with faithfulnes
 
 ## Quality Aspects
 
-For when you want to check the language, structure, style and other general quality metrics
+For when you want to check the format, sentiment, style and other general quality metrics
 
 | Evaluator                                                                  | Description                                                                                                                                          |
 | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Valid Format Evaluator](/api-reference/evaluators/valid-format-evaluator) | Checks that the output is valid JSON, Markdown, Python, SQL or another format you pick. Works as a guardrail.                                        |
-| [Language Detection](/api-reference/evaluators/lingua-language-detection)  | Detects the language of the input and the output, and passes when they match or when the output is in the language you expect. Works as a guardrail. |
 | Sentiment Evaluator                                                        | Scores the sentiment of the text from -1.0 (very negative) to 1.0 (very positive), with a matching label.                                            |
 | [Query Resolution](/api-reference/evaluators/query-resolution)             | Checks with an LLM that every question the user asked in the conversation was answered.                                                              |
 | [Summarization Score](/api-reference/evaluators/summarization-score)       | Measures how well the summary in the output captures the important information from the retrieved contexts.                                          |
@@ -38965,20 +38956,24 @@ The evaluators are grouped in the same five categories the platform shows:
 | **Expected Answer** | `langevals/exact_match`, `langevals/llm_answer_match`, `ragas/factual_correctness` | Compare the output with a known answer |
 | **LLM as Judge** | `langevals/llm_boolean`, `langevals/llm_score`, `langevals/llm_category` | Apply your own criteria with a model |
 | **RAG Quality** | `ragas/faithfulness`, `ragas/response_context_precision` | Evaluate retrieval-augmented generation |
-| **Quality Aspects** | `langevals/valid_format`, `lingua/language_detection`, `langevals/sentiment` | Check format, language and tone |
+| **Quality Aspects** | `langevals/valid_format`, `langevals/sentiment` | Check format and tone |
 | **Safety** | `presidio/pii_detection`, `langwatch/api_keys_and_secrets_detection`, `azure/jailbreak` | Detect PII, leaked credentials, jailbreaks, harmful content |
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
-### Language Detection
+### Checking the language of a reply
 
-`lingua/language_detection` checks that the output is in the same language as the input, or in a language you name. It calls no model provider and has no cost.
+Create an evaluator from the **Replies in the right language** template. It is a yes or no question on a [decision model](/features/instant-evals/overview) with a prompt you can read and edit. When the person asks for another language, that language is the right one.
 
-- **Short texts:** a text shorter than `min_words` (7 by default) is skipped. The length is an estimate: the parts between spaces, or the size in bytes divided by 5, whichever is larger. Two long words, or a few words in Hindi, can count as 7.
-- **Unsure:** a text where no language passes `threshold` (0.25 by default) is skipped. A skipped guardrail returns `passed: true`.
-- **Long texts:** the NLP service reads only the first 100 KB of each text. When langevals runs the check instead, it reads the whole text and can give a different verdict.
-- **Close or mixed languages:** the two versions can also differ on a short text, for example Norwegian against Danish, or a sentence that mixes two languages.
-- **Self-hosted:** it runs in the NLP service, at `LANGWATCH_NLP_SERVICE`. langevals runs it only when that variable is not set, or when the NLP service is an older version without this evaluator. With `npx @langwatch/server`, langevals also needs `LANGWATCH_ENABLE_LINGUA=true`. If the variable is set and the service cannot be reached, the evaluation fails. Unset it to use langevals.
+`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. From then on the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
+
+- **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). Without one, [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install without one, the project's first own decision model, or LangWatch Instant when there is none. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
+- **Text sent:** the input and the output are sent to the model that answers. A check that reads only the output sends only the output.
+- **Expected language:** `expected_language` is named in the question. With `check_for` set to `output_matches_language` only the output is read, which needs an `expected_language`. Otherwise the input and the output both have to be in it.
+- **No expected language:** the output is compared with the language of the input, whatever `check_for` says. Without an input the result is `skipped`, and a guardrail call returns `passed: false`.
+- **Result:** `passed`, a `score` of 1 or 0, the answer in `label` (`true` means the wrong language), and the judge and model that ran in `details`.
+- **Cost:** what [one question](/features/instant-evals/limits-and-cost) costs on the model that answers.
+- **Settings with no effect:** `min_words` and `threshold` are accepted and have no effect.
 
 ### PII Detection
 
@@ -39782,12 +39777,11 @@ For measuring the quality of your RAG, check for hallucinations with faithfulnes
 
 ## Quality Aspects
 
-For when you want to check the language, structure, style and other general quality metrics
+For when you want to check the format, sentiment, style and other general quality metrics
 
 | Evaluator                                                                  | Description                                                                                                                                          |
 | -------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [Valid Format Evaluator](/api-reference/evaluators/valid-format-evaluator) | Checks that the output is valid JSON, Markdown, Python, SQL or another format you pick. Works as a guardrail.                                        |
-| [Language Detection](/api-reference/evaluators/lingua-language-detection)  | Detects the language of the input and the output, and passes when they match or when the output is in the language you expect. Works as a guardrail. |
 | Sentiment Evaluator                                                        | Scores the sentiment of the text from -1.0 (very negative) to 1.0 (very positive), with a matching label.                                            |
 | [Query Resolution](/api-reference/evaluators/query-resolution)             | Checks with an LLM that every question the user asked in the conversation was answered.                                                              |
 | [Summarization Score](/api-reference/evaluators/summarization-score)       | Measures how well the summary in the output captures the important information from the retrieved contexts.                                          |
@@ -39993,7 +39987,7 @@ LangWatch provides a library of ready-to-use evaluators:
 | **Expected Answer** | Exact Match, LLM Answer Match, LLM Factual Match, BLEU, ROUGE | Compare the output with a known answer |
 | **LLM as Judge** | LLM-as-a-Judge Boolean, Score and Category, Rubrics Based Scoring | Apply your own criteria with a model |
 | **RAG Quality** | Ragas Faithfulness, Ragas Response Relevancy, Context F1 | Evaluate retrieval-augmented generation |
-| **Quality Aspects** | Valid Format, Language Detection, Sentiment, Query Resolution, SQL Query Equivalence | Check format, language and tone |
+| **Quality Aspects** | Valid Format, Sentiment, Query Resolution, SQL Query Equivalence | Check format and tone |
 | **Safety** | PII Detection, Jailbreak Detection, Moderation, Off Topic, Competitor Blocklist | Detect harmful or unwanted content |
 
 [Browse all evaluators →](/evaluations/evaluators/list)
@@ -46022,6 +46016,12 @@ LangWatch can also turn on routed Instant for your organization; it is off until
 Routed Instant only takes calls whose questions are all yes or no, at most 20 of them. A score, a category or a mix of kinds keeps the single call and the rate above, except that routed search, where it is on, also takes a judged query that mixes kinds. A call on your own decision model is never routed, and [your provider bills you for it](/features/instant-evals/own-model).
 
 A routed run is held at a cost ceiling that is set when it is created, from the same sample of rows the estimate reads: about 0.15 USD per million tokens the judge reads, counting the text once for each question, plus room for one row. The estimate shows the ceiling plus 30% as **Cost, at most**, the free budget holds that amount, and the run is never charged more than its ceiling plus 30%. Most runs cost less.
+
+The cost estimate in the online evaluation editor is an expected price, not a maximum. A check on LangWatch Instant (preview) that is routed is shown at the current price of the models that answer it, plus 30%.
+
+A decision model answers all the questions of a check in one request, so it reads the text once. A language model reads it once for each question, and each answer adds its own price. When a check first rates how hard each question is, that difficulty rating also reads the text once per question. Yes or no, score and category questions are all priced this way when they are routed.
+
+A check that needs a second model can cost more than the estimate shows, and the note under the estimate says how it was priced.
 
 The ceiling is taken again when the run is created, so new traces in between can raise it. The app and the CLI send the maximum they showed you with the run, which is then held to it. Through the API, send it yourself as `confirmedMaxPriceUsd`. Rows past the maximum are skipped, and a run that can no longer be held to one is refused, so you can estimate it again.
 
@@ -82560,6 +82560,8 @@ The app and the workers never migrate on startup: `pnpm task upgrade` does, befo
 | `SKIP_LWQL_PROVISION` | `1` or `true` makes `pnpm task upgrade` skip LangWatchQL provisioning | `false` |
 | `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` | How an organisation's own ClickHouse gets its LangWatchQL key map. `pushed`: LangWatch adds the key rows that server lacks, and refuses a run while a project it names has no row. It never removes a row: an archived project's row stays, and PostgreSQL authorisation on every request decides what a caller reads. `postgres`: the server reads them through its PostgreSQL link. With any other value, LangWatch refuses the organisation's runs. Set `pushed` only after a full rollout. See [Dashboards on your own ClickHouse](/hybrid-setup/dashboards) | `postgres` |
 | `CLICKHOUSE_SERVER_KIND__<label>__<organizationId>` | Who runs an organisation's own ClickHouse, the one `CLICKHOUSE_URL__<label>__<organizationId>` names. `managed`: a managed service on ClickHouse 26.3.11 or newer (26.4.3 or newer on the 26.4 line) that takes no server configuration, so the upgrade leaves Keeper paths, the cluster name and the storage policy to the service, ignores `CLICKHOUSE_CLUSTER` and `CLICKHOUSE_COLD_STORAGE_ENABLED` for that server, and writes the LangWatchQL reader and its row policies through SQL. The LangWatchQL capability setting there is `SQL_api_key_hash`. Each process also reads how many statements that server runs at once and sends at most 70% of it divided by `CLICKHOUSE_CLIENT_REPLICAS`, so set that to the number of app and worker processes: unset, each process counts only itself and the server can refuse statements. The app reader (`CLICKHOUSE_READER_URL`) is not supported there: leave it unset while an organisation is on a managed server, or its reads are refused. `self-run`: a server you configure. Any other value, or two variables naming one organisation, stops the upgrade, and the app refuses that organisation's reads and writes until it is corrected | `self-run` |
+| `CLICKHOUSE_ADMIN_URL__<label>__<organizationId>` | The administrator's URL of an organisation's managed ClickHouse: the host, port and database of `CLICKHOUSE_URL__<label>__<organizationId>` with the administrator's user and password. Set it for `pnpm task upgrade` and the other tasks only, never for the app or the workers. The tasks then sign in as the administrator, and the upgrade creates the user and password that `CLICKHOUSE_URL__<label>__<organizationId>` names. That user can read and write rows in that database and cannot change the schema, users or rights. The upgrade stops with this variable's name when it is not set and the route's user cannot create tables. To change the password, name the new one in the route. The upgrade adds it beside the old one, so the running app keeps its reads and writes until its restart. The upgrade never removes a password: while more than one is valid, each upgrade logs a warning with the user's name. To stop an old or leaked password, restart the app and the workers on the new one, then run `ALTER USER <user> IDENTIFIED BY '<password>'` as the administrator, with the password in the route, decoded: the route has `%40` where the password has `@`, and `%2F` for `/`. That password is then the only one. It is also refused when the server is not `managed`, when one of the two URLs is not `https`, when they name another server or database, when they name the same user, or when another organisation's route signs in to that server as the same user with another database or password | unset: tasks sign in with `CLICKHOUSE_URL__<label>__<organizationId>` |
+| `CLICKHOUSE_STAGED_URL__<label>__<organizationId>` | A ClickHouse server that is prepared for an organisation and does not serve it yet. Set it on the app, the workers and the tasks before you move the organisation. Where the server is managed, also set `CLICKHOUSE_SERVER_KIND` for the same label on all of them, and on the tasks only `CLICKHOUSE_ADMIN_URL` for that label and `CLICKHOUSE_COPY_TARGET_ADDRESS`, the `host:port` of the managed server's native protocol as the shared server reaches it. A move back reads that server through `CLICKHOUSE_COPY_SOURCE_ADDRESS`. A move makes LangWatchQL ready on the new server before it copies, so give the task the app's own LangWatchQL settings and secrets, and set `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>=pushed` where the server is managed. Then `pnpm task clickhouse-move-organization --org <organizationId> --label <label>` says how long writes would wait and changes no server. Add `--dry-run=false` to move the organisation while the platform runs, `--to shared --dry-run=false` to move it back, or `--undo` to end a move that stopped before the switch. The move and an upgrade never run at the same time: the move stops when an upgrade runs. Rename the variable to `CLICKHOUSE_URL__<label>__<organizationId>` at a later deploy, once the organisation stays there | unset |
 | `CLICKHOUSE_MIGRATE_WAIT_SECONDS` | Listed under [Core Configuration](#core-configuration) | `180` |
 | `CLICKHOUSE_CLUSTER` | Cluster name. When set, the upgrade creates Replicated engines and replicates DDL across nodes | - |
 | `CLICKHOUSE_COLD_STORAGE_ENABLED` | `true` makes the upgrade's reconcile phase write TTLs that move aged data to the cold volume | `false` |
@@ -88817,7 +88819,7 @@ The subchart auto-tunes internal memory limits based on this value.
 ### Evaluations service OOM kills
 
 The evaluations service runs a pool of workers, and each worker that serves a
-local-model evaluator (PII detection, language detection) loads its own copy of
+local-model evaluator (PII detection) loads its own copy of
 that model, around 2.1Gi per worker. Its memory is therefore set by how many
 workers it runs, and the chart sizes the pool from `langevals.resources`: ask
 for less CPU and you get a smaller pool and a smaller footprint.
@@ -97185,19 +97187,29 @@ A run can fail two ways, and they triage differently:
 
 ## Step 2: Isolate the Failing Rows
 
+Before you read any output, list only the failing dataset rows, pick a few of them and set those rows aside unread as holdout, so you can check later that the fix carries to rows it was not built from (the loop in Step 4 uses them):
+
 ```bash
-langwatch experiment results <slug> --filter failed -o json
-langwatch experiment results <slug> --filter failed --evaluator <name> -o json
-langwatch experiment results <slug> --run-id <id> --limit 50 -o json
+langwatch experiment results <slug> --run-id <id> --filter failed --wait 600 -o json --jq ".dataset[].datasetRow"
+```
+
+`--wait 600` makes sure the list is whole before you count it; exit status 2 means results are still arriving, so wait and read again. Use the run you picked in Step 1 for this list and for every read of that run; reads of other runs (comparisons below, candidate runs in Step 4) use their own run IDs. The list has one entry per target and repetition, so a row can appear more than once: count and pick distinct rows. When the run holds several targets, make this list and pick the holdouts across all of them, without `--target`, so a row a comparison column failed is counted too; add `--target <id>` to a read below to look at one target's rows. `datasetRow` is the key the index flags below take; never pass the run's `index`. When only one or two distinct rows fail, keep no holdout: diagnose every failing row and say in your report that the fix was not checked on unseen rows.
+
+Then read the other failing rows with their evaluator scores and details, passing the holdout rows comma-separated (leave the flag out when you kept no holdout):
+
+```bash
+langwatch experiment results <slug> --run-id <id> --filter failed --exclude-index <holdouts> -o json
+langwatch experiment results <slug> --run-id <id> --filter failed --evaluator <name> --exclude-index <holdouts> -o json
 ```
 
 - `--filter failed` keeps only the rows that failed at least one evaluator. Start there, not with the full result set.
 - `--wait <seconds>` keeps reading until the run has ended and every result it reported is stored. Results are stored after the run reports them, so a read taken straight after a large run holds only part of it; the CLI warns on stderr when that happens. Pass `--run-id <id> --wait 600` after a run you just started, and treat exit status 2 as "still partial".
 - `--evaluator <name>` shows one evaluator's column when several ran: is the regression concentrated in one evaluator (a scoring problem) or spread across all of them (a real behavior regression)?
+- `--exclude-index 3,7` drops those dataset rows and their evaluations from the answer. Pass it on every diagnosis read, of any run, once you have picked holdouts. Once you have chosen the candidate, read its run with `--index <holdouts>` for the holdout check (rows listed in `meta.missingIndex` have no result in that run: report the check as incomplete for them), and make no further edits from what it shows.
 
-For each failing row, note the input, the expected output (from the dataset), and the actual output. Rows that fail the SAME way point at one root cause; rows that fail differently suggest variation or a noisy evaluator.
+For each failing row you read, note the input, the expected output (from the dataset), and the actual output. Rows that fail the SAME way point at one root cause; rows that fail differently suggest variation or a noisy evaluator.
 
-Before you diagnose a row, check whether it fails consistently. Compare it across the runs you have (`list-runs`, then `results --run-id`), or run the experiment again. A row that failed once and passed in other runs is variation until more runs say otherwise; a row that fails every time is where the root cause is. When most failures are one-offs, report that, and treat the instability itself as the finding.
+Before you diagnose a row, check whether it fails consistently. Compare it across the runs you have (`list-runs`, then read that run's ID with `--index <rows>` and no `--filter failed`, so passing rows show too), or run the experiment again. A row that failed once and passed in other runs is variation until more runs say otherwise; a row that fails every time is where the root cause is. When most failures are one-offs, report that, and treat the instability itself as the finding.
 
 ## Step 3: Inspect the Evaluators
 

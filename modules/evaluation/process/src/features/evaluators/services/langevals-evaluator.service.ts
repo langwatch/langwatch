@@ -12,7 +12,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { generate } from "@langwatch/ksuid";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, markForeignText } from "@langwatch/observability";
 
 import {
   type LangevalsChannel,
@@ -152,7 +152,6 @@ export class LangevalsEvaluatorService {
       clearTimeout(timeout);
     }
 
-    params.onResponse?.(response);
     if (!response.ok) {
       const transient = response.status >= 500 && response.status !== TIMED_OUT_STATUS;
       if (transient && retriesLeft > 0 && !signal?.aborted) {
@@ -239,7 +238,7 @@ export class LangevalsEvaluatorService {
 
     this.telemetry?.record({ evaluatorType, status: "error", durationMs: duration });
     const timedOut = response.status === TIMED_OUT_STATUS ? "Evaluator timed out: " : "";
-    throw new EvaluatorExecutionError(`${timedOut}${response.status} ${statusText}`, {
+    const failure = new EvaluatorExecutionError(`${timedOut}${response.status} ${statusText}`, {
       meta: {
         evaluatorType,
         httpStatus: response.status,
@@ -247,6 +246,7 @@ export class LangevalsEvaluatorService {
       },
       ...(response.status === 503 ? NOT_UP_YET : {}),
     });
+    throw markForeignText(failure);
   }
 }
 
@@ -322,6 +322,4 @@ export type LangevalsEvaluateParams = Readonly<{
   onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   /** The caller's cancellation, combined with this client's own timeout. */
   signal?: AbortSignal | undefined;
-  /** Sees each response before its body is read, for what its headers say. */
-  onResponse?: (response: Response) => void;
 }>;

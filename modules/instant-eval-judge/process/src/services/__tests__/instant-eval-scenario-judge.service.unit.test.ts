@@ -101,6 +101,28 @@ const finishTestSure = (
   return { ...answer, input: { ...(answer.input as Record<string, unknown>), probability } };
 };
 
+/** Whether the call also asks how likely each criterion's answer is right. */
+const isAskedSureness = ({ tools }: Pick<InstantEvalLlmToolCallRequest, "tools">): boolean =>
+  tools.some((tool) =>
+    Object.hasOwn(tool.parameters.properties as Record<string, unknown>, "probability"),
+  );
+
+/** Holds the first decision request until `release`, and lets every later one through. */
+function heldFirst(): { beforeDecision: () => Promise<void>; release: () => void } {
+  let release: () => void = () => void 0;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let sent = 0;
+  return {
+    beforeDecision: async () => {
+      sent += 1;
+      if (sent === 1) await released;
+    },
+    release,
+  };
+}
+
 const LLM_DOWN: InstantEvalLlmToolCallAnswer = {
   outcome: "skipped",
   reason: "classifier_provider_unavailable",
@@ -414,6 +436,75 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
         reasoning: "the transcript settles it",
       });
       expect(llmJudge.calls.filter(({ model }) => model === "llm-model-b")).toHaveLength(1);
+    });
+
+    /** @scenario "A backend's reasoning is kept when only one of its two calls answered" */
+    it("keeps the reasoning of the plain call when the one asking its sureness failed", async () => {
+      const { beforeDecision, release } = heldFirst();
+      const { service, llmJudge } = harness({
+        probabilities: { criterion_1: 0.6 },
+        // The decision primary fails the first criterion only once the second one's call is sent.
+        beforeDecision,
+        table: syntheticScenarioRouteTable({
+          backends: {
+            "decision-a": { kind: "decisions", model: "decision-model-a", fallbacks: ["llm-b"] },
+            "llm-a": { kind: "openai_responses", model: "llm-model-a", fallbacks: ["llm-b"] },
+          },
+        }),
+        toolCall: (request) => {
+          if (request.model !== "llm-model-b") return LLM_DOWN;
+          release();
+          return isAskedSureness(request)
+            ? LLM_DOWN
+            : finishTest({ criterion_0: "true", criterion_1: "false" });
+        },
+      });
+      const { criteria } = scenarioJudgeCall();
+
+      const answer = await service.judge(scenarioJudgeCall({ criteria: criteria.slice(0, 2) }));
+
+      expect(
+        llmJudge.calls.filter(({ model }) => model === "llm-model-b").map(isAskedSureness),
+      ).toEqual([false, true]);
+      expect(answer).toMatchObject({
+        criteria: [
+          { key: "criterion_0", result: "met" },
+          { key: "criterion_1", result: "unmet" },
+        ],
+        reasoning: "the transcript settles it",
+      });
+    });
+  });
+
+  describe("when the LLM standing in for the decision primary is the escalation itself", () => {
+    /** @scenario "A stand-in that is the escalation is sent the judge's own verdict call once" */
+    it("sends one plain call for the stood-in criterion and the escalated one", async () => {
+      const { beforeDecision, release } = heldFirst();
+      const { service, llmJudge } = harness({
+        probabilities: { criterion_1: 0.6 },
+        beforeDecision,
+        table: syntheticScenarioRouteTable({
+          backends: {
+            "decision-a": { kind: "decisions", model: "decision-model-a", fallbacks: ["llm-a"] },
+          },
+        }),
+        toolCall: () => {
+          release();
+          return finishTest({ criterion_0: "true", criterion_1: "false" });
+        },
+      });
+      const { criteria } = scenarioJudgeCall();
+
+      const answer = await service.judge(scenarioJudgeCall({ criteria: criteria.slice(0, 2) }));
+
+      expect(llmJudge.calls.map(isAskedSureness)).toEqual([false]);
+      expect(answer).toMatchObject({
+        criteria: [
+          { key: "criterion_0", result: "met" },
+          { key: "criterion_1", result: "unmet" },
+        ],
+        reasoning: "the transcript settles it",
+      });
     });
   });
 

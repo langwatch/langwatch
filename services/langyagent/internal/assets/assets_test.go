@@ -114,6 +114,55 @@ func TestAgentsTemplate_ReportsSandboxCredentialFailureAsInternalError(t *testin
 	}
 }
 
+// Only the platform knows whether the user clicked its card, so the prompt has
+// Langy try the command once more on their next message.
+//
+// @scenario "The prompt runs a confirmed delete again on the next message"
+func TestAgentsTemplate_RunsAConfirmedDeleteAgainOnTheNextMessage(t *testing.T) {
+	rule := promptLine(t, "- **Deleting or disabling needs the user's click.**")
+	for _, phrase := range []string{
+		"refuses until they click Yes",
+		"On their next message, unless it says no, run it once more",
+		"only the platform knows whether they clicked",
+		"a typed yes is no click",
+	} {
+		if !strings.Contains(rule, phrase) {
+			t.Errorf("the delete rule never says %q: %s", phrase, rule)
+		}
+	}
+}
+
+// The Settings pages named here are the sidebar labels in the product.
+//
+// @scenario "The prompt sends a declined access change to an admin in Settings"
+func TestAgentsTemplate_SendsADeclinedAccessChangeToSettings(t *testing.T) {
+	rule := promptLine(t, "- changing WHO CAN DO WHAT:")
+	for _, phrase := range []string{
+		"an admin can change it in Settings: Users, Roles & access, API keys or Secrets",
+		"rotating a key is declined",
+	} {
+		if !strings.Contains(rule, phrase) {
+			t.Errorf("the access rule never says %q: %s", phrase, rule)
+		}
+	}
+}
+
+// promptLine returns the prompt's one line that starts with prefix.
+func promptLine(t *testing.T, prefix string) string {
+	t.Helper()
+	tmpl, err := AgentsTemplate()
+	if err != nil {
+		t.Fatalf("AgentsTemplate: %v", err)
+	}
+	for _, line := range strings.Split(tmpl, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			return line
+		}
+	}
+	t.Fatalf("AGENTS.md has no line starting with %q", prefix)
+	return ""
+}
+
 // The prompt has a byte budget so it cannot silently grow back into a rule
 // pile. It once reached 52,795 bytes by accreting one rule per observed
 // failure. A fix that needs the ceiling raised is a fix at the wrong layer:

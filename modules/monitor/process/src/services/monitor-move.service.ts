@@ -5,7 +5,6 @@ import {
   type EvaluatorApi,
   type EvaluatorEngineMoveItem,
 } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   classifyMonitorMove,
   needsQueryOnlyMark,
@@ -19,18 +18,17 @@ import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
 import { fromDate } from "@langwatch/time";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
-import { evaluatorTypeOr, moveSwitchesOff } from "../rules/monitor-pii.rules.ts";
+import { evaluatorTypeOr, monitorParametersOf } from "../rules/monitor-move.rules.ts";
+import { moveSwitchesOff } from "../rules/monitor-pii.rules.ts";
+import type { MonitorMoveHoldService } from "./monitor-move-hold.service.ts";
 import type { MonitorQueryService } from "./monitor-query.service.ts";
-import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "./monitor-query.service.ts";
 
 type MonitorMoveDeps = Readonly<{
   repository: Pick<MonitorRepository, "findAll" | "findUnreadableQuerySettings" | "recordMove">;
   evaluators: Pick<EvaluatorApi, "moveToEngines" | "findById" | "atLabelOrLatest">;
   queries: Pick<MonitorQueryService, "movedQueryColumns">;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
-  flags: Pick<FeatureFlagApi, "resolveEnabledState">;
-  /** Cloud holds a project until its editor flag is on; self-hosted moves whatever it says. */
-  isSaas: boolean;
+  holds: Pick<MonitorMoveHoldService, "holdsOf">;
 }>;
 
 type ProjectHold = MonitorMoveReport["held"][number]["reason"];
@@ -83,8 +81,9 @@ export class MonitorMoveService {
     const items: MonitorMoveItem[] = [];
     for (const projectId of projectIds.toSorted()) {
       if (signal?.aborted) return { held, items, dryRun, aborted: true };
-      const hold = await this.holdOf({ projectId, organizationId });
-      if (hold) held.push({ projectId, reason: hold });
+      const holds = await this.deps.holds.holdsOf({ projectId, organizationId });
+      held.push(...holds);
+      const hold = holds[0]?.reason ?? null;
       const pass = { projectId, hold, dryRun: dryRun || hold !== null, reportOnly: dryRun };
       items.push(...(await this.moveProject(pass)));
     }
@@ -122,33 +121,14 @@ export class MonitorMoveService {
     return { status: "finalized", report };
   }
 
-  /**
-   * On Cloud, a project waits while its editor flag is off (a person turns it on) or cannot be
-   * read (the next pass asks again); self-hosted never waits.
-   */
-  private async holdOf(input: {
-    projectId: string;
-    organizationId: string;
-  }): Promise<ProjectHold | null> {
-    if (!this.deps.isSaas) return null;
-    const state = await this.deps.flags.resolveEnabledState(ONLINE_EVALUATIONS_EDITOR_FLAG, {
-      kind: "project",
-      ...input,
-    });
-    if (state === "on") return null;
-    return state === "off" ? "editor_flag_off" : "editor_flag_unreadable";
-  }
-
   private async moveProject(pass: ProjectPass): Promise<MonitorMoveItem[]> {
     const { projectId, dryRun } = pass;
     const monitors = await this.deps.repository.findAll({ projectId });
-    const evaluatorIds = [
-      ...new Set(monitors.flatMap((monitor) => (monitor.evaluatorId ? [monitor.evaluatorId] : []))),
-    ].toSorted();
+    const monitorParameters = monitorParametersOf(monitors);
+    const evaluatorIds = Object.keys(monitorParameters).toSorted();
+    const move = { projectId, evaluatorIds, monitorParameters, dryRun };
     const engines =
-      evaluatorIds.length === 0
-        ? []
-        : (await this.deps.evaluators.moveToEngines({ projectId, evaluatorIds, dryRun })).items;
+      evaluatorIds.length === 0 ? [] : (await this.deps.evaluators.moveToEngines(move)).items;
     const moved: MonitorMoveItem[] = [];
     for (const monitor of monitors) {
       const engine = engines.find((item) => item.evaluatorId === monitor.evaluatorId) ?? null;
@@ -240,7 +220,7 @@ export class MonitorMoveService {
     const movesThisVersion =
       dryRun && engine.outcome === "moved" && (version.version ?? null) === engine.before.version;
     if (movesThisVersion) return engine.after?.evaluatorType ?? monitor.checkType;
-    return evaluatorTypeOr({ config: version.config, fallback: monitor.checkType });
+    return evaluatorTypeOr({ version, fallback: monitor.checkType });
   }
 
   /** What the move does to the monitor's query, and the columns it writes when it maps. */

@@ -42,6 +42,8 @@ export type SavedMonitor = Pick<
   | "evaluatorLabel"
   | "parameters"
 > & {
+  /** The read's ISO timestamp, sent back so a save made elsewhere since is not written over. */
+  updatedAt: string;
   /** A time, read here only as set or not: it arrives as text over the wire. */
   autoPausedAt?: unknown;
   evaluator: Readonly<{

@@ -1,4 +1,5 @@
 import {
+  MonitorChangedError,
   MonitorNotFoundError,
   monitorSettingsSchema,
   storedMonitorLevel,
@@ -7,7 +8,7 @@ import {
   type MonitorPatchInput,
   type MonitorUpdateInput,
 } from "@langwatch/monitor-contract";
-import { nowInstant } from "@langwatch/time";
+import { fromDate, nowInstant, type Instant } from "@langwatch/time";
 
 import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
 import {
@@ -68,14 +69,18 @@ export class MonitorSaveService {
     return this.save({
       input,
       isFullSave: true,
+      canResume: true,
       namesPreconditions: true,
       kept: {},
     });
   }
 
-  /** Applies a partial change, keeping every field the caller did not mention. */
+  /**
+   * Applies a partial change, keeping every field the caller did not mention; with a revision, only
+   * to the monitor as the caller read it, where naming the query resumes one that paused itself.
+   */
   async patch(input: MonitorPatchInput): Promise<Monitor> {
-    const { id, projectId, changes } = input;
+    const { id, projectId, changes, revision } = input;
     const existing = await this.options.monitors.getById({ id, projectId });
     await this.options.monitors.assertPatchParametersWillRun({ existing, changes });
 
@@ -86,8 +91,10 @@ export class MonitorSaveService {
 
     return this.save({
       isFullSave: false,
+      canResume: revision !== undefined && changes.query !== undefined,
       namesPreconditions: changes.preconditions !== undefined,
       kept: changes.checkType === undefined ? { keepsCheckType: true } : {},
+      revision: revision && fromDate(revision),
       input: {
         id,
         projectId,
@@ -99,7 +106,6 @@ export class MonitorSaveService {
           changes.parameters ?? (existingParameters.success ? existingParameters.data : {}),
         mappings: changes.mappings !== undefined ? changes.mappings : existing.mappings,
         sample: changes.sample ?? existing.sample,
-        // A patch names what it changes, so a monitor that paused itself stays paused.
         enabled: changes.enabled,
         evaluatorId: changes.evaluatorId,
         evaluatorLabel: changes.evaluatorLabel,
@@ -124,21 +130,27 @@ export class MonitorSaveService {
   }
 
   /**
-   * Writes the monitor; only a full save resumes one that paused itself, or names a judge saved
-   * after it. Naming the preconditions, or a first query, makes a match answer to them (ADR-274);
-   * any other patch keeps the mark, so an older query row stays as is (ADR-239).
+   * Writes the monitor; only a full save names a judge saved after it. Naming the preconditions, or
+   * a first query, makes a match answer to them (ADR-274); any other patch keeps the mark, so an
+   * older query row stays as is (ADR-239).
    */
   private async save({
     input: given,
     isFullSave,
+    canResume,
     namesPreconditions,
     kept,
+    revision,
     retried = false,
   }: {
     input: MonitorUpdateInput;
     isFullSave: boolean;
+    /** Whether this write is the fix a monitor that paused itself waits for. */
+    canResume: boolean;
     namesPreconditions: boolean;
     kept: { keepsCheckType?: true };
+    /** The updatedAt the caller read the monitor at, which the write holds to. */
+    revision?: Instant | undefined;
     retried?: boolean;
   }): Promise<Monitor> {
     const [[existing], unreadable] = await Promise.all([
@@ -148,6 +160,7 @@ export class MonitorSaveService {
         projectId: given.projectId,
       }),
     ]);
+    assertUnchanged({ existing, revision });
     const input = asWritten({ given, kept, existing });
     const columns = await this.options.queries.columnsFor({
       projectId: input.projectId,
@@ -166,12 +179,13 @@ export class MonitorSaveService {
       ...columns,
       ...(input.level === undefined ? {} : { level: storedMonitorLevel(input.level) }),
     };
-    const resumed = isFullSave && resumesOnSave({ existing, write: input });
+    const resumed = canResume && resumesOnSave({ existing, write: input });
     const addsFirstQuery = !existing?.query && typeof columns.query === "string";
     // The query-only mark reads the settings this write keeps, so it holds to the row (ADR-274).
     // So does a save that says on: the upgrade may have switched PII detection off meanwhile.
-    const holdsToRow = keepsMarkedSettings({ input, columns }) || input.enabled === true;
-    const read = existing && holdsToRow && monitorReadOf(existing);
+    const holds =
+      revision !== undefined || keepsMarkedSettings({ input, columns }) || input.enabled === true;
+    const read = existing && holds && monitorReadOf(existing);
     try {
       return await this.asReaderSees(
         await this.options.monitors.update({
@@ -192,11 +206,26 @@ export class MonitorSaveService {
       return this.save({
         input: retriedInput({ given, read: existing }),
         isFullSave,
+        canResume,
         namesPreconditions,
         kept,
+        revision,
         retried: true,
       });
     }
+  }
+}
+
+function assertUnchanged({
+  existing,
+  revision,
+}: {
+  existing: Monitor | undefined;
+  revision: Instant | undefined;
+}): void {
+  if (!existing || revision === undefined) return;
+  if (existing.updatedAt.getTime() !== revision.epochMilliseconds) {
+    throw new MonitorChangedError(existing.id);
   }
 }
 

@@ -7,7 +7,7 @@ import {
   findLwaPreludeSeparator,
   readLwaPreludeStatus,
 } from "@langwatch/aws-client";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, markForeignText } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import { WorkflowExecutionFailedError } from "@langwatch/workflow-contract";
 
@@ -180,12 +180,11 @@ function readStudioFrames(input: {
         }
 
         if (isFailureStatus(framing.statusCode)) {
+          const answer = new Error(
+            `The NLP Lambda answered the studio run with ${framing.statusCode}: ${failureBody.trim()}`,
+          );
           throw new WorkflowExecutionFailedError({
-            reasons: [
-              new Error(
-                `The NLP Lambda answered the studio run with ${framing.statusCode}: ${failureBody.trim()}`,
-              ),
-            ],
+            reasons: [markForeignText(Object.assign(answer, { status: framing.statusCode }))],
           });
         }
         controller.close();

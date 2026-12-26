@@ -1,5 +1,5 @@
 import { DispatchError, isDispatchError } from "@langwatch/eventing";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, markForeignText } from "@langwatch/observability";
 import { nowInstant, toDate } from "@langwatch/time";
 import type {
   WebhookRequestDelivery,
@@ -90,12 +90,13 @@ export class WebhookRequestService {
       });
       const verdict = judgeWebhookDelivery({ result, label: request.label });
       if (!verdict.delivered) {
-        throw new DispatchError({
+        const refusal = new DispatchError({
           message: verdict.message,
           customerMessage: verdict.customerMessage,
           retryable: verdict.retryable,
           retryAfterMs: verdict.retryAfterMs,
         });
+        throw markForeignText(Object.assign(refusal, { status: result.status }));
       }
       await record({
         ...base,

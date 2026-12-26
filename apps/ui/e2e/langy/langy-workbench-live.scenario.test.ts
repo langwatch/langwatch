@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 
 import { makeLangyAdapter } from "./langy-agent";
 import { LANGY_LIVE_PAGE_CRITERIA, LANGY_OPTIMIZE_LOOP_CRITERIA } from "./langy-rules";
+import { replyUnlessClicked, watchAsWebshopFounder } from "./optimization-user";
 import { runScenarioAndLog } from "./scenario-logger";
 import { getWorkbenchState, seedOptimizationWorkbench } from "./seed-optimization-workbench";
 import {
@@ -32,7 +33,7 @@ const model = openai("gpt-6-luna");
  * and so does the replay `runScenarioAndLog` grants a transient infrastructure
  * failure, which repeats all three.
  */
-const LIVE_LOOP_TIMEOUT_MS = 1_800_000;
+const LIVE_LOOP_TIMEOUT_MS = 9_000_000;
 
 /** The marker the CLI prints back for an action a page carried out. */
 const BROWSER_MARKER = '"executedVia":"browser"';
@@ -57,6 +58,7 @@ describe("Langy on a workbench the user is watching", () => {
           rows: 12,
           goldenStyle: "free-text",
           withEvaluator: false,
+          shopPolicy: "unread",
         });
         const baselineBefore = await readBaselineTarget({
           slug: seeded.experimentSlug,
@@ -84,6 +86,7 @@ describe("Langy on a workbench the user is watching", () => {
         // could not. `tab.claimedActions` needs no such mark, because the tab
         // is detached from the moment it closes.
         const handover = { dispatches: 0 };
+        const watcher = watchAsWebshopFounder(langy);
 
         try {
           const result = await runScenarioAndLog({
@@ -103,8 +106,11 @@ describe("Langy on a workbench the user is watching", () => {
                   `my support bot answers policy questions wrong. my experiment is "${seeded.experimentSlug}" and I have it open in front of me. score it and make it better`,
                 ),
                 scenario.agent(),
-                scenario.user("looks right, go ahead. no need to ask me for small runs"),
-                scenario.agent(),
+                replyUnlessClicked({
+                  langy,
+                  watcher,
+                  text: "looks right, go ahead. no need to ask me for small runs",
+                }),
                 // The user walks away: the page goes, the conversation does not.
                 async () => {
                   handover.dispatches = langy.state.toolOutputs.length;
@@ -217,6 +223,7 @@ describe("Langy on a workbench the user is watching", () => {
           // rubric plus the two criteria about where the work happened.
           expect(result.success).toBe(true);
         } finally {
+          watcher.stop();
           await tab.close();
         }
       },
@@ -263,12 +270,12 @@ describe("Langy on a workbench the user is watching", () => {
       // Parsed rather than matched as a substring: the refusal quotes the field
       // name, and those quotes come back escaped inside the JSON body.
       const body = (await refused.json()) as {
-        error?: string;
-        issues?: { path?: string; message?: string }[];
+        code?: string;
+        meta?: { issues?: { path?: string; message?: string }[] };
       };
-      expect(body.error).toBe("experiment_invalid_workbench_state");
+      expect(body.code).toBe("experiment_invalid_workbench_state");
       expect(
-        (body.issues ?? []).map((issue) => issue.message),
+        (body.meta?.issues ?? []).map((issue) => issue.message),
         `the refusal did not carry the shared wording: ${JSON.stringify(body)}`,
       ).toContainEqual(expect.stringContaining(COMPARISON_COLUMN_REFUSAL));
 
@@ -277,6 +284,7 @@ describe("Langy on a workbench the user is watching", () => {
       // parses the payload with.
       const parsed = addEvaluatorPayloadSchema.safeParse({
         evaluatorType: "langevals/exact_match",
+        name: "exact match",
         comparison: { variants: [seeded.baselineTargetId] },
       });
       expect(parsed.success).toBe(false);

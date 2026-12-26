@@ -11,7 +11,7 @@ Monitors: the checks that run an evaluator over incoming traces, their definitio
 | Classification | core (`modules/catalogue.json`)                                                                        |
 | Subjects       | monitor                                                                                                |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser) · [client](client)            |
-| Api token      | `MonitorApi` = `moduleApi<MonitorApi>()("monitor")`, `contract/src/monitor.api.ts:140` (33 operations) |
+| Api token      | `MonitorApi` = `moduleApi<MonitorApi>()("monitor")`, `contract/src/monitor.api.ts:152` (34 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                             |
 
 ## What monitor owns

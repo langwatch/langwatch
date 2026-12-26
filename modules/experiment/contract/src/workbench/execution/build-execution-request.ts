@@ -44,6 +44,9 @@ export type ExecutionRequestState = {
   results?: SeedableResults & Partial<BoardResults>;
 };
 
+type ComparisonCarrierColumn = Pick<TargetConfig, "id" | "type" | "comparison" | "pairwise">;
+type ComparisonCarrierChip = Pick<EvaluatorConfig, "id" | "comparison" | "pairwise">;
+
 /**
  * The rows a scope covers, as indexes into the dataset. Mirrors the
  * orchestrator's `resolveScopedRowIndices`: the two must agree, or a run
@@ -71,7 +74,7 @@ const rowsInScope = ({
 };
 
 /** The targets a scope names, or none when the scope names no column. */
-const targetsInScope = (scope: ExecutionScope): string[] => {
+export const targetsInScope = (scope: ExecutionScope): string[] => {
   switch (scope.type) {
     case "target":
     case "cell":
@@ -83,9 +86,9 @@ const targetsInScope = (scope: ExecutionScope): string[] => {
   }
 };
 
-// The variant columns a comparison needs before it can judge. Column-style
-// comparisons need their variants; chip evaluators need all variants for full
-// output.
+// The other columns a comparison needs before it can judge: naming a comparison
+// column needs all its variants, and naming one variant needs the rest of every
+// comparison it is in, whether a chip or a column carries that comparison.
 export const comparisonDependencies = ({
   targets,
   evaluators,
@@ -96,11 +99,12 @@ export const comparisonDependencies = ({
   targetId: string;
 }): string[] => {
   const target = targets.find((candidate) => candidate.id === targetId);
+  const judgesTarget = (carrier: Pick<EvaluatorConfig, "comparison" | "pairwise">) =>
+    toComparisonConfig(carrier)?.variants?.includes(targetId) ?? false;
   const carriers = [
     ...(target?.type === "evaluator" ? [target] : []),
-    ...evaluators.filter((evaluator) =>
-      toComparisonConfig(evaluator)?.variants?.includes(targetId),
-    ),
+    ...targets.filter((candidate) => candidate.type === "evaluator" && judgesTarget(candidate)),
+    ...evaluators.filter(judgesTarget),
   ];
 
   const dependencies = new Set(
@@ -211,6 +215,49 @@ const coveredByRun = ({
   return { cells: new Set([...scoped, ...extraCells].map(keyOf)), verdicts: new Set() };
 };
 
+type ComparisonVerdict = { targetId: string; evaluatorId: string; variants: string[] };
+
+/** Where each comparison keeps its verdict: a chip on its first column, a column on itself. */
+const comparisonVerdictsOf = ({
+  targets,
+  evaluators,
+}: {
+  targets: ComparisonCarrierColumn[];
+  evaluators: ComparisonCarrierChip[];
+}): ComparisonVerdict[] => {
+  const onBoard = new Set(targets.map((target) => target.id));
+  const chips = evaluators.flatMap((evaluator) => {
+    const variants = toComparisonConfig(evaluator)?.variants ?? [];
+    const anchor = variants.find((id) => onBoard.has(id));
+    return anchor ? [{ targetId: anchor, evaluatorId: evaluator.id, variants }] : [];
+  });
+  const columns = targets.flatMap((target) => {
+    const comparison = target.type === "evaluator" ? toComparisonConfig(target) : undefined;
+    if (!comparison) return [];
+    return [{ targetId: target.id, evaluatorId: target.id, variants: comparison.variants ?? [] }];
+  });
+  return [...chips, ...columns];
+};
+
+/** The comparison verdicts a run of named columns judges again: those the columns are in. */
+const rejudgedVerdicts = ({
+  verdicts,
+  scope,
+  rowCount,
+}: {
+  verdicts: ComparisonVerdict[];
+  scope: ExecutionScope;
+  rowCount: number;
+}): string[] => {
+  const named = targetsInScope(scope);
+  const rows = rowsInScope({ scope, rowCount });
+  return verdicts
+    .filter(({ targetId, variants }) => [targetId, ...variants].some((id) => named.includes(id)))
+    .flatMap(({ targetId, evaluatorId }) =>
+      rows.map((rowIndex) => `${rowIndex}:${targetId}:${evaluatorId}`),
+    );
+};
+
 // Cells a run carries rather than produces. Every cell the run doesn't cover
 // is copied from the board as it stood, so opening shows the whole board.
 export const planBoardCarryOver = ({
@@ -221,8 +268,8 @@ export const planBoardCarryOver = ({
   results,
   extraCells = [],
 }: {
-  targets: Pick<TargetConfig, "id">[];
-  evaluators: Pick<EvaluatorConfig, "id">[];
+  targets: ComparisonCarrierColumn[];
+  evaluators: ComparisonCarrierChip[];
   scope: ExecutionScope;
   datasetRows: Record<string, unknown>[];
   results?: Partial<BoardResults>;
@@ -236,6 +283,12 @@ export const planBoardCarryOver = ({
     datasetRows,
     extraCells,
   });
+  const comparisons = comparisonVerdictsOf({ targets, evaluators });
+  const rejudged = rejudgedVerdicts({
+    verdicts: comparisons,
+    scope,
+    rowCount: datasetRows.length,
+  });
   return carriedOverCells({
     results: {
       targetOutputs: results.targetOutputs ?? {},
@@ -244,8 +297,11 @@ export const planBoardCarryOver = ({
       errors: results.errors ?? {},
     },
     coveredCells: covered.cells,
-    coveredVerdicts: covered.verdicts,
-    evaluatorIds: new Set(evaluators.map((evaluator) => evaluator.id)),
+    coveredVerdicts: new Set([...covered.verdicts, ...rejudged]),
+    evaluatorIds: new Set([
+      ...evaluators.map((evaluator) => evaluator.id),
+      ...comparisons.map(({ evaluatorId }) => evaluatorId),
+    ]),
   });
 };
 

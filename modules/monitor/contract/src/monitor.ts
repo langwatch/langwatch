@@ -466,6 +466,8 @@ const monitorPatchInputSchemaDefinition = z
         ...monitorQueryWriteSchema.shape,
       })
       .strict(),
+    /** The updatedAt the caller read; a monitor written since refuses. Absent, none is checked. */
+    revision: z.date().optional(),
     /** The user writing the change, recorded as creator or last updater. */
     actorId: z.string().min(1).nullable().optional(),
   })

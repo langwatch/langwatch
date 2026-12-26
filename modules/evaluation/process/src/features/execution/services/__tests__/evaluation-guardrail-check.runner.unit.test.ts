@@ -53,6 +53,7 @@ function guardrailsOver({
   runWorkflow: EvaluationExecutionDeps["workflowExecutor"]["run"];
 }) {
   const deps: EvaluationExecutionDeps = {
+    isSaas: true,
     runs: MemoryEvaluationRunRepository.create(),
     authz: createApiFixture<AuthzApi>({}),
     traces: createApiFixture<TraceApi>({}),
@@ -78,7 +79,6 @@ function guardrailsOver({
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
   };
   const runner = EvaluationExecutionService.create(deps);
   const guardrails = EvaluationGuardrailCheckService.create({

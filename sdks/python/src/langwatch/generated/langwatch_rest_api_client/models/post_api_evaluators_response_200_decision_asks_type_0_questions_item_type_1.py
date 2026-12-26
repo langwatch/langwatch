@@ -21,7 +21,8 @@ class PostApiEvaluatorsResponse200DecisionAsksType0QuestionsItemType1:
         id (str):
         kind (Literal['score']):
         instructions (str):
-        range_ (PostApiEvaluatorsResponse200DecisionAsksType0QuestionsItemType1Range):
+        range_ (PostApiEvaluatorsResponse200DecisionAsksType0QuestionsItemType1Range): The lowest and highest score: 2
+            to 10 whole levels, such as 1 to 5.
     """
 
     id: str

@@ -59,6 +59,7 @@ import {
   queryIdentity,
   unfinishedWindowStart,
 } from "../rules/anthropic-admin-report.rules.ts";
+import { cursorForLog } from "../rules/pull-cursor.rules.ts";
 import { AnthropicAdminReportPageService } from "./anthropic-admin-report-page.service.ts";
 
 const logger = createLogger("langwatch:governance:anthropic-admin-puller");
@@ -197,7 +198,7 @@ export class AnthropicAdminPullerService implements PullerAdapter<AnthropicAdmin
         return AnthropicAdminPullerService.staleCursorRestart({ parsed, config });
       } catch {
         logger.warn(
-          { cursor },
+          { cursor: cursorForLog(cursor) },
           "unreadable anthropic admin cursor; restarting from the configured watermark",
         );
       }

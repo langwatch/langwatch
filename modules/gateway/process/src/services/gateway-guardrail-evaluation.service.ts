@@ -8,7 +8,7 @@ import {
   evaluatorResultFailureOf,
   type EvaluationApi,
   type GuardrailCheckOutcome,
-  redactedErrorOf,
+  holdsKeyText,
 } from "@langwatch/evaluation-contract";
 import {
   PII_DETECTION_EVALUATOR,
@@ -20,7 +20,7 @@ import type {
 } from "@langwatch/gateway-contract";
 import { GUARDRAIL_JUDGE_LIMITS } from "@langwatch/instant-eval-judge-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, withholdWhere } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
 import type {
@@ -247,7 +247,11 @@ export class GatewayGuardrailEvaluationService {
         };
       }
       logger.warn(
-        { guardrailId: guardrail.id, projectId, error: redactedErrorOf(error) },
+        {
+          guardrailId: guardrail.id,
+          projectId,
+          error: withholdWhere({ error, holds: holdsKeyText }),
+        },
         "guardrail evaluator could not be read",
       );
       return {
@@ -325,7 +329,11 @@ export class GatewayGuardrailEvaluationService {
       });
     } catch (error) {
       logger.warn(
-        { guardrailId: guardrail.id, projectId, error: redactedErrorOf(error) },
+        {
+          guardrailId: guardrail.id,
+          projectId,
+          error: withholdWhere({ error, holds: holdsKeyText }),
+        },
         "guardrail evaluator threw",
       );
 

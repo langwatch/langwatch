@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 
+import { NODE_LOG_SERIALIZERS } from "@langwatch/observability";
 import { type AgentInput, AgentRole } from "@langwatch/scenario";
 import {
   classifyScenarioInfraError,
@@ -193,6 +194,26 @@ describe("SerializedHttpAgentAdapter", () => {
     const result = await adapter.call(defaultInput);
 
     expect(result).toBe('{"data":"value"}');
+  });
+
+  /** @scenario "A refusal of another service is logged by its status" */
+  it("keeps the agent's answer for the run and out of a log line", async () => {
+    mockSsrfSafeFetch.mockResolvedValue({
+      ok: false,
+      status: 500,
+      statusText: "Internal Server Error",
+      headers: new Headers(),
+      json: vi.fn(),
+      text: vi.fn().mockResolvedValue("the agent crashed"),
+    });
+    const adapter = createMockHttpAgentAdapter({ config: defaultConfig });
+
+    const failure = await adapter.call(defaultInput).catch((error: unknown) => error);
+
+    expect(String(failure)).toContain("the agent crashed");
+    const line = JSON.stringify(NODE_LOG_SERIALIZERS.error(failure));
+    expect(line).toContain('"httpStatus":500');
+    expect(line).not.toContain("crashed");
   });
 
   it("throws on HTTP error", async () => {

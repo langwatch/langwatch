@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { experimentRunCompletenessSchema, resultFeedbackEntrySchema } from "./experiment-run.ts";
 import type { WorkbenchCredential } from "./experiment.api.ts";
-import type { EvaluationV3Event } from "./workbench/execution/types.ts";
+import type { EvaluationV3Event, ExecutionScope } from "./workbench/execution/types.ts";
 
 const runIdParamsSchemaDefinition = z.object({ runId: z.string().min(1) });
 export interface RunIdParamsSchema extends Named<typeof runIdParamsSchemaDefinition> {}
@@ -738,6 +738,8 @@ export type SavedRunRequest = Readonly<{
   projectSlug: string;
   slug: string;
   body: string;
+  /** The columns and rows to run; absent, the body's `row_indices` decide, over every column. */
+  scope?: ExecutionScope;
   acceptsEvents: boolean;
   credential: WorkbenchCredential;
 }>;

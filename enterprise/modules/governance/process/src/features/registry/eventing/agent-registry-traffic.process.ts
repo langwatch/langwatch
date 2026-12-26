@@ -120,10 +120,7 @@ export function runAgentRegistryTraffic(deps: {
         before: startedAt - AGENT_REGISTRY_TRAFFIC_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Agent registry traffic outbox retention failed",
-      );
+      logger.warn({ error }, "Agent registry traffic outbox retention failed");
     }
   };
 }

@@ -23,6 +23,7 @@ function credentialService(stored: string[] | null) {
     repository: repository as never,
     sessionKeys: {} as never,
     teamKeys: {} as never,
+    teamKeyBindings: {} as never,
     virtualKeys: {} as never,
     github: {} as never,
     runtime: {} as never,

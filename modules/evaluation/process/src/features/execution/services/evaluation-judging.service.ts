@@ -40,16 +40,16 @@ import {
   instantEvalRecalledResultOf,
   instantEvalSkipResultOf,
 } from "../../../rules/instant-eval-judge-result.rules.ts";
+import {
+  EvaluationJudgeRouteService,
+  type EvaluationJudgeRouting,
+} from "../../../services/evaluation-judge-route.service.ts";
 import { EvaluationDecisionMediaService } from "./evaluation-decision-media.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import {
   EvaluationJudgeRefusalService,
   type EvaluationPlanReader,
 } from "./evaluation-judge-refusal.service.ts";
-import {
-  EvaluationJudgeRouteService,
-  type EvaluationJudgeRouting,
-} from "./evaluation-judge-route.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
@@ -187,6 +187,7 @@ export class EvaluationJudgingService {
     });
     if (!judgement) return augmented;
     const answered = withDecisionAnswers({
+      engine: call.monitor?.engine,
       result: augmented,
       verdictQuestion: judge.settings.prompt,
       extraQuestions,

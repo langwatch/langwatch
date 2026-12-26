@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 
+import { redactUrlForLog } from "@langwatch/egress";
 import type {
   GovernancePuller as PullerAdapter,
   NormalizedPullEvent,
@@ -27,6 +28,10 @@ import { nowInstant } from "@langwatch/time";
 import { JSONPath } from "jsonpath-plus";
 import { z } from "zod";
 
+import {
+  cursorForLog,
+  isAddressCursor,
+} from "../../features/ingestion-pull/rules/pull-cursor.rules.ts";
 import type { IngestionPullDiagnosticsSink } from "../../features/ingestion-pull/services/ingestion-pull-log.service.ts";
 import type { GovernanceHttpClient, GovernanceHttpResponse } from "../governance-http.channel.ts";
 
@@ -154,7 +159,7 @@ async function refuseIfRateLimited({
 }): Promise<void> {
   if (response.status !== 429) return;
   throw new DispatchError({
-    message: `HTTP 429 ${response.statusText} (${url})`,
+    message: `HTTP 429 (${redactUrlForLog(url)})`,
     retryable: true,
     retryAfterMs: parseRetryAfterMs(response.headers?.get("retry-after")),
   });
@@ -190,7 +195,7 @@ function rethrowIfRateLimited({
   if (!(error instanceof DispatchError)) return;
   diagnostics.warn(
     "HttpPollingPullerAdapter: provider asked for fewer requests; ending the run with its wait",
-    { adapter, url, retryAfterMs: error.retryAfterMs },
+    { adapter, url: redactUrlForLog(url), retryAfterMs: error.retryAfterMs },
   );
   throw error;
 }
@@ -225,7 +230,7 @@ export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig
         this.diagnostics.info("Deadline reached mid-pagination, returning cursor for next run", {
           adapter: this.id,
           pageCount,
-          cursor,
+          cursor: cursorForLog(cursor),
         });
         // Pages are still waiting. Saying nothing here reads as "complete",
         // which is how a source permanently stuck on a fraction of its data
@@ -246,9 +251,9 @@ export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig
         });
         this.diagnostics.error("HttpPollingPullerAdapter: fetch failed (all retries exhausted)", {
           adapter: this.id,
-          url: config.url,
-          cursor,
-          error: error instanceof Error ? error.message : String(error),
+          url: redactUrlForLog(config.url),
+          cursor: cursorForLog(cursor),
+          error,
         });
         // Cursor unchanged — caller leaves IngestionSource.pollerCursor
         // at its prior value so the next run resumes from the last
@@ -272,9 +277,9 @@ export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig
     // misconfigured cursor or pathological response shape.
     this.diagnostics.warn("HttpPollingPullerAdapter: hit MAX_PAGES_PER_RUN safety cap", {
       adapter: this.id,
-      url: config.url,
+      url: redactUrlForLog(config.url),
       pageCount,
-      cursor,
+      cursor: cursorForLog(cursor),
     });
     return { events: allEvents, cursor, errorCount: 0, completeness: "truncated" };
   }
@@ -335,10 +340,10 @@ export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig
         await refuseIfRateLimited({ response, url });
         if (response.status >= 500) {
           // Retryable — fall through to the retry-delay branch
-          lastError = new Error(`HTTP ${response.status} ${response.statusText}`);
+          lastError = new Error(`HTTP ${response.status}`);
         } else if (response.status >= 400) {
           // 4xx fails fast — no retry
-          throw new Error(`HTTP ${response.status} ${response.statusText} (${url})`);
+          throw new Error(`HTTP ${response.status} (${redactUrlForLog(url)})`);
         } else {
           return response;
         }
@@ -377,7 +382,7 @@ export class HttpPollingPullerAdapter implements PullerAdapter<HttpPollingConfig
     // Some APIs return a fully-qualified `nextLink` URL as the cursor
     // (Microsoft Graph audit-log API does this). Detect + use as-is
     // when present so we don't double-append the cursor query param.
-    if (/^https?:\/\//i.test(cursor)) return cursor;
+    if (isAddressCursor(cursor)) return cursor;
     const parsed = new URL(config.url);
     parsed.searchParams.set(config.cursorQueryParam, cursor);
     return parsed.toString();

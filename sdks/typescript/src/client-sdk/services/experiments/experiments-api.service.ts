@@ -241,7 +241,7 @@ export interface ExperimentRunResultsResponse {
   /** How many times the run repeated every dataset row; absent or null ran each once. */
   repeat?: number | null;
   /** Resolves the targetId each dataset row and evaluation carries. */
-  targets?: { id: string; name: string }[] | null;
+  targets?: { id: string; name: string; type?: string }[] | null;
   dataset: ExperimentRunDatasetEntry[];
   evaluations: ExperimentRunEvaluation[];
   timestamps: {

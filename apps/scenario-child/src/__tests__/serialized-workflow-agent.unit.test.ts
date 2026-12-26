@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 
+import { NODE_LOG_SERIALIZERS } from "@langwatch/observability";
 import { type AgentInput, AgentRole } from "@langwatch/scenario";
 import type { WorkflowAgentData } from "@langwatch/scenario-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -528,6 +529,27 @@ describe("SerializedWorkflowAgentAdapter", () => {
       await expect(adapter.call(defaultInput)).rejects.toThrow(
         "Workflow execution failed: HTTP 500 - Workflow crashed",
       );
+    });
+
+    /** @scenario "A refusal of another service is logged by its status" */
+    it("keeps the detail for the run and out of a log line", async () => {
+      mockFetch.mockResolvedValue({
+        ok: false,
+        status: 500,
+        text: vi.fn().mockResolvedValue('{"detail": "Workflow crashed"}'),
+      });
+      const adapter = new HttpSerializedWorkflowAgentChannel({
+        config: defaultConfig,
+        nlpServiceUrl,
+        projectApiKey: apiKey,
+      });
+
+      const failure = await adapter.call(defaultInput).catch((error: unknown) => error);
+
+      expect(String(failure)).toContain("Workflow crashed");
+      const line = JSON.stringify(NODE_LOG_SERIALIZERS.error(failure));
+      expect(line).toContain('"httpStatus":500');
+      expect(line).not.toContain("crashed");
     });
 
     it("falls back to text when JSON parsing fails", async () => {

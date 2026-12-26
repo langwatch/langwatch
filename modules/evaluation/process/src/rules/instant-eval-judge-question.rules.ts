@@ -95,7 +95,7 @@ export function buildInstantEvalJudgeRequest({
 }): InstantEvalJudgeRequest {
   const sections = sectionsOf(inputs);
   if (sections.length === 0) return { kind: "nothing_to_judge" };
-  const question = questionOf({ judge, named: inputs.named ?? [] });
+  const question = instantEvalVerdictQuestionOf({ judge, named: inputs.named ?? [] });
   const questions = [question, ...extraQuestions];
   const roomBytes = instantEvalJudgeTextRoomBytes({ questions, limits });
   if (roomBytes === 0) return { kind: "no_room_for_text" };
@@ -135,7 +135,8 @@ export function scoreOnJudgeRange({
   return isFractionScale({ min, max }) || !isWholeRange({ min, max }) ? mapped : Math.round(mapped);
 }
 
-function questionOf({
+/** The verdict question a judge's settings ask, over the named inputs its text carries. */
+export function instantEvalVerdictQuestionOf({
   judge,
   named,
 }: {

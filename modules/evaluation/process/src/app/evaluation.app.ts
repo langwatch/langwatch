@@ -61,14 +61,13 @@ import { createLogger } from "@langwatch/observability";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
-import { nlpInternalSecret, openAiApiKey, Secret } from "@langwatch/secrets";
+import { openAiApiKey, Secret } from "@langwatch/secrets";
 import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { nowInstant } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluationChannels } from "../channels/evaluation.channels.ts";
-import { languageDetectionEndpointOf } from "../channels/language-detection.channel.ts";
 import type { EvaluationBatchPipeline } from "../eventing/evaluation-batch.pipeline.ts";
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
@@ -132,13 +131,13 @@ import {
   EvaluationInputsOffloadService,
 } from "../features/execution/services/evaluation-inputs-offload.service.ts";
 import { EvaluationJudgeMediaService } from "../features/execution/services/evaluation-judge-media.service.ts";
-import { EvaluationJudgeRoutingService } from "../features/execution/services/evaluation-judge-routing.service.ts";
 import { EvaluationLlmJudgeService } from "../features/execution/services/evaluation-llm-judge.service.ts";
 import { EvaluationLoopMetricsService } from "../features/execution/services/evaluation-loop-metrics.service.ts";
 import { EvaluationModelCascadeService } from "../features/execution/services/evaluation-model-cascade.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../features/execution/services/evaluation-monitor-judgments.service.ts";
 import { EvaluationQueryMatchService } from "../features/execution/services/evaluation-query-match.service.ts";
 import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
+import { EvaluationRetiredEvaluatorService } from "../features/execution/services/evaluation-retired-evaluator.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { EvaluationSpanDigestService } from "../features/execution/services/evaluation-span-digest.service.ts";
 import { EvaluationStuckRunSweepService } from "../features/execution/services/evaluation-stuck-run-sweep.service.ts";
@@ -157,11 +156,12 @@ import type { EvaluationRepositories } from "../repositories/evaluation.reposito
 import type { EvaluationRetentionLookup } from "../repositories/evaluation.repository.ts";
 import { CONVERSATION_MARK_LOOKBACK_DAYS } from "../rules/evaluation-conversation.rules.ts";
 import { resultReasonFieldOf } from "../rules/evaluation-failure-cause.rules.ts";
-import { findUnavailability } from "../rules/evaluator-availability-service.rules.ts";
 import { piiEvaluatorAvailabilityOf } from "../rules/pii-evaluation-on-model.rules.ts";
 import { EvaluationCommandDispatcherService } from "../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationDatasetLookupService } from "../services/evaluation-dataset-lookup.service.ts";
 import { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
+import { EvaluationJudgeRouteService } from "../services/evaluation-judge-route.service.ts";
+import { EvaluationJudgeRoutingService } from "../services/evaluation-judge-routing.service.ts";
 import { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
 import { EvaluationRetentionDaysService } from "../services/evaluation-retention-days.service.ts";
 import { EvaluationRunProjectionService } from "../services/evaluation-run-projection.service.ts";
@@ -426,7 +426,6 @@ export class EvaluationModule implements EvaluationApiContract {
   };
   static readonly secrets = {
     openAi: openAiApiKey,
-    nlpInternal: nlpInternalSecret,
     azureContentSafety: Secret.load("AZURE_CONTENT_SAFETY_KEY", { optional: true }),
   } as const;
 
@@ -515,6 +514,12 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
       }),
+      routes: EvaluationJudgeRouteService.create({
+        judges: dependencies.judges,
+        judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
+      }),
+      judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
+      judges: dependencies.judges,
       preconditions: EvaluationDraftPreconditionService.create({ traces: dependencies.traces }),
       cache: estimateCache,
     });
@@ -685,6 +690,14 @@ export class EvaluationModule implements EvaluationApiContract {
           modelProviders: dependencies.modelProviders,
           projects: dependencies.projects,
           editorFlag,
+          routes: EvaluationJudgeRouteService.create({
+            judges: dependencies.judges,
+            judgeRouting: EvaluationJudgeRoutingService.create({
+              flags: dependencies.featureFlags,
+            }),
+          }),
+          judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
+          judges: dependencies.judges,
           preconditions,
           cache: repositories.estimateCache,
         }),
@@ -767,23 +780,12 @@ export class EvaluationModule implements EvaluationApiContract {
         telemetry,
         spend: providerSpend,
       }),
-      languageDetectionClient: LangevalsEvaluatorService.create({
-        langevals: channels.languageDetection,
-        staging,
-        config: {
-          endpoint:
-            config.nlpServiceUrl &&
-            languageDetectionEndpointOf({ nlpServiceUrl: config.nlpServiceUrl }),
-          maxRetries: LANGEVALS_MAX_RETRIES,
-          timeoutMs: LANGEVALS_TIMEOUT_MS,
-        },
-        telemetry,
-      }),
       evaluators: dependencies.evaluators,
       workflowExecutor: WorkflowEvaluationService.create(dependencies.workflows),
       judges: dependencies.judges,
       privacy: dependencies.privacy,
       decisionModels: dependencies.modelProviders,
+      isSaas: config.isSaas,
       judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
       monitorJudgments: EvaluationMonitorJudgmentsService.create({
         results: channels.instantEvalResults,
@@ -791,7 +793,6 @@ export class EvaluationModule implements EvaluationApiContract {
       }),
       projects: dependencies.projects,
       plans: dependencies.plans,
-      installEnvironment: environment.read(),
       telemetry,
       llmJudge: EvaluationLlmJudgeService.create({
         models: dependencies.modelProviders,
@@ -935,6 +936,10 @@ export class EvaluationModule implements EvaluationApiContract {
         inputsOffload: FlaggedEvaluationInputsOffloadService.create({
           inputs,
           flags: dependencies.featureFlags,
+        }),
+        retiredJudges: EvaluationRetiredEvaluatorService.create({
+          decisionModels: dependencies.modelProviders,
+          isSaas: config.isSaas,
         }),
         executionReceipt: EvaluationExecutionReceiptService.create({
           execution,
@@ -1271,7 +1276,7 @@ export class EvaluationModule implements EvaluationApiContract {
       const unavailable =
         key === PII_DETECTION_EVALUATOR
           ? piiEvaluatorAvailabilityOf(piiAccess).unavailable
-          : findUnavailability({ evaluatorType: key, environment });
+          : undefined;
 
       catalogue[key] = {
         ...evaluator,

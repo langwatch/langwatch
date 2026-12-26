@@ -79,6 +79,9 @@ function readsVariables({ engine }: JudgeDraft): boolean {
   return engine === "llm_judge" || engine === "decision" || engine === "code";
 }
 
+/** Room for the model's name and, once priced, its whole price; never wider than a narrow row. */
+const modelWidthOf = (price: string | undefined) => (price ? "min(100%, 400px)" : "200px");
+
 function DecisionModelField({
   projectId,
   judge,
@@ -100,6 +103,7 @@ function DecisionModelField({
     models.status === "ready"
       ? decisionModelsListedOf({ models: models.models, saved: judge.decisionModel })
       : [];
+  const detail = judge.decisionModel ? price : undefined;
   return (
     <RowField label="Model" invalid={!!error}>
       {models.status === "loading" && <Skeleton height="32px" width="260px" />}
@@ -116,19 +120,20 @@ function DecisionModelField({
       )}
       {models.status === "ready" && listed.length === 0 && (
         <Text textStyle="sm" color="fg.muted" data-testid="no-decision-models">
-          This project has no decision model yet. Set one up in Model providers.
+          No decision model yet. Turn on Instant Evals in the trace search bar, or set one up in
+          Model providers.
         </Text>
       )}
       {models.status === "ready" && listed.length > 0 && (
         <HStack gap={2} flexWrap="wrap">
-          <Box flex="1 1 300px" minWidth="200px" maxWidth="380px">
+          <Box flex="1 1 300px" minWidth={modelWidthOf(detail)} maxWidth="460px">
             <ProviderModelSelector
               model={judge.decisionModel}
               query={{ data: decisionModelRowsOf(listed), isLoading: false }}
               onChange={(decisionModel) => onChange({ ...judge, decisionModel })}
               size="sm"
               placeholder="Pick a decision model"
-              detail={price}
+              detail={detail}
               ariaDescribedBy={error ? errorId : undefined}
             />
           </Box>
@@ -176,8 +181,8 @@ function LlmModelField({
         {(defaultModel.status === "settled" || defaultModel.status === "none") && (
           <Box
             flex="1 1 280px"
-            minWidth={defaultModel.status === "none" ? "264px" : "180px"}
-            maxWidth="380px"
+            minWidth={defaultModel.status === "none" ? "264px" : modelWidthOf(price)}
+            maxWidth="460px"
           >
             <Lent
               of={ModelSelectorToken}

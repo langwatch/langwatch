@@ -7,11 +7,9 @@ Feature: A laptop install only pays for what it uses
   See _shared/contract.md §1, the promise is "~3 minutes to the full stack".
 
   # Context. The evaluator environment installs every evaluator LangWatch can
-  # run, and two dominate everything else: the PII detector ships a
-  # natural-language model larger than the entire rest of that environment,
-  # and langevals' language detection carries its own stack of language models
-  # (the NLP service has its own small ones, ADR-281). Almost
-  # nobody installing LangWatch for the first time needs either, and the
+  # run, and one dominates everything else: the PII detector ships a
+  # natural-language model larger than the entire rest of that environment.
+  # Few people installing LangWatch for the first time need it, and the
   # people who do can say so.
   #
   # This is not about removing evaluators. It is about when they arrive, and
@@ -23,18 +21,17 @@ Feature: A laptop install only pays for what it uses
   # The default install is the lean one
   # ===========================================================================
 
-  Scenario: The heavyweight evaluators are not downloaded by default
+  Scenario: The PII detector is not downloaded by default
     Given someone runs the installer for the first time
     When the evaluator environment is prepared
     Then the PII detector's language model is not downloaded
-    And the Python language detection models are not downloaded
-    And the install finishes materially faster than it would have with them
+    And the install finishes materially faster than it would have with it
 
   Scenario: Every other evaluator still works
     Given a default install
-    When they run any evaluator outside those two families
+    When they run any other evaluator
     Then it runs normally
-    # Dropping some evaluators must not disturb the rest of the environment.
+    # Dropping one evaluator must not disturb the rest of the environment.
 
   Scenario: The install carries no build tooling at rest
     Given the installer has finished preparing the application
@@ -63,23 +60,6 @@ Feature: A laptop install only pays for what it uses
     And says how to install it
     # Rather than the generic "internal error" a missing evaluator route
     # produces, which tells the person nothing they can act on.
-
-  @unit
-  Scenario: A default install runs language detection without a download
-    Given an install with the Python language detection package turned off
-    And an NLP service that answers language detection
-    When the evaluators are listed, and an evaluation runs language detection
-    Then it is not marked as missing
-    And it runs in the NLP service
-
-  @unit
-  Scenario: Running language detection where it is not installed fails with the explanation
-    Given an install with language detection turned off
-    And no NLP service set, or one whose version has no language detection
-    When an evaluation, an experiment or the evaluate API runs language detection
-    Then the failure says language detection is not installed on this server
-    And says how to turn it on
-    And the evaluator service is not called, so no bare "Not Found" reaches the caller
 
   # ===========================================================================
   # Asking for it gets it

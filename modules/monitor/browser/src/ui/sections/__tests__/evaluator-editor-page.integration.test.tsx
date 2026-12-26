@@ -7,15 +7,16 @@
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
 import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
-import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
+import { deriveMonitorMatchPlan, MonitorChangedError } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import { EvaluatorEditorPage } from "../evaluator-editor-page.tsx";
+import { releaseAnswers, useRewriteDouble } from "./rewrite-query.fixture.ts";
 
 type Input = Record<string, unknown>;
 type SentRow = {
@@ -42,6 +43,8 @@ const store = vi.hoisted(() => ({
   /** Whether leaving the page would ask first. */
   asksToLeave: (): boolean => false,
   previewed: [] as { query: string; preconditions?: unknown }[],
+  /** The level of each query asked about. */
+  levels: [] as string[],
   /** How many matches were checked when none met the conditions: the first few, or all. */
   refusedMatches: undefined as number | "all" | undefined,
   previewFails: false,
@@ -54,6 +57,16 @@ const store = vi.hoisted(() => ({
   versionsRead: "ready" as "ready" | "loading" | "failed",
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   templates: [] as unknown[],
+  /** What the price read answers; none while undefined. */
+  estimate: undefined as unknown,
+  priced: [] as Record<string, unknown>[],
+  /** When the stored online evaluation was last changed, which a patch must name. */
+  revision: "",
+  rewrite: {
+    writes: [] as { procedure: string; input: Record<string, unknown> }[],
+    answer: undefined as unknown,
+    held: undefined as (() => void)[] | undefined,
+  },
 }));
 
 vi.mock("@langwatch/browser-host/unsaved-changes-guard", () => ({
@@ -115,6 +128,9 @@ vi.mock("@langwatch/dataset-client", () => ({
     },
   },
 }));
+
+/** When an online evaluation was last changed: later with each write. */
+const savedAt = (writes: number) => `2026-12-20T10:${String(writes).padStart(2, "0")}:00.000Z`;
 
 /** Describe as the server answers the statements these tests write. */
 function describeStatement(query: string) {
@@ -199,17 +215,27 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           {
             getAllForProject: { useQuery: () => read(store.monitors) },
             describeQuery: {
-              useQuery: (input: { query: string }, options: { enabled: boolean }) =>
-                options.enabled
-                  ? read({
-                      valid: true,
-                      matchPlan: describeStatement(input.query),
-                      deterministicIssues: [],
-                    })
-                  : read(undefined),
+              useQuery: (
+                input: { query: string; level: string },
+                options: { enabled: boolean },
+              ) => {
+                if (!options.enabled) return read(undefined);
+                store.levels.push(input.level);
+                return read({
+                  valid: true,
+                  matchPlan: describeStatement(input.query),
+                  deterministicIssues: [],
+                });
+              },
             },
             templateSpanNames: { useQuery: () => read({ names: [] }) },
-            update: mutation("monitors.update", (input) => ({ id: input.id })),
+            rewriteQuery: { useMutation: () => useRewriteDouble(store.rewrite) },
+            patch: mutation("monitors.patch", (input) => {
+              if (input.revision !== store.revision)
+                throw new MonitorChangedError(String(input.id));
+              store.revision = savedAt(store.writes.length);
+              return { id: input.id, updatedAt: store.revision };
+            }),
             toggle: {
               useMutation: () => ({
                 mutate: (input: Input) =>
@@ -245,7 +271,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         evaluations: createApiFixture(
           {
             availableEvaluators: { useQuery: () => read({ "presidio/pii_detection": {} }) },
-            estimateOnlineEvaluationCost: { useQuery: () => read(undefined) },
+            estimateOnlineEvaluationCost: {
+              useQuery: (input: Input, options: { enabled: boolean }) => {
+                if (options.enabled) store.priced.push(input);
+                return read(store.estimate);
+              },
+            },
             testEvaluator: {
               useMutation: () => ({
                 mutateAsync: async (input: unknown) => answerTest(input as TestInput),
@@ -326,6 +357,7 @@ function monitorOf(overrides: Input = {}) {
     sample: 0.25,
     dailyCapUsd: 10,
     evaluatorLabel: null,
+    updatedAt: savedAt(0),
     ...overrides,
   };
 }
@@ -361,6 +393,7 @@ beforeEach(() => {
   store.held = undefined;
   store.writesUntil = undefined;
   store.previewed = [];
+  store.levels = [];
   store.refusedMatches = undefined;
   store.previewFails = false;
   store.datasetFails = false;
@@ -372,6 +405,12 @@ beforeEach(() => {
   store.versionsRead = "ready";
   store.versions = AT_V3;
   store.templates = [];
+  store.estimate = undefined;
+  store.priced = [];
+  store.revision = savedAt(0);
+  store.rewrite.writes = [];
+  store.rewrite.answer = { outcome: "rewritten", query: FILTERED };
+  store.rewrite.held = undefined;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -449,6 +488,12 @@ async function writeStatement(statement: string) {
   fireEvent.change(screen.getByTestId("query-statement"), { target: { value: statement } });
 }
 
+async function askLangy() {
+  await user().click(await screen.findByTestId("edit-with-langy"));
+  await user().type(screen.getByTestId("langy-request"), "only support");
+  await user().click(screen.getByTestId("langy-ask"));
+}
+
 async function save() {
   await waitFor(() => expect(screen.getByTestId("save-evaluator")).toBeEnabled());
   await user().click(screen.getByTestId("save-evaluator"));
@@ -465,6 +510,43 @@ describe("given a new evaluator", () => {
     }
     expect(screen.queryByTestId("engine-query")).not.toBeInTheDocument();
     expect(screen.queryByTestId("engine-topics")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "A price shows once a decision model is picked" */
+  it("shows no price for a decision model nobody picked, and one once it is picked", async () => {
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-06T00:00:00Z", end: "2026-12-13T00:00:00Z" },
+      traces: { perDay: 200, isAtLeast: false },
+      matched: { perDay: 200, isAtLeast: false },
+      calls: { perDay: 200, isAtLeast: false },
+      costPerCallUsd: 0.0004,
+      costPerDayUsd: 0.08,
+      pricing: {
+        basis: "decision_rate",
+        detail: "routed_judge_price",
+        tokensPerCall: 300,
+        sizedFrom: "sample",
+      },
+      countedAt: "2026-12-13T00:00:00Z",
+      isCached: false,
+    };
+    renderPage({}, [...GRANTS, "analytics:view"]);
+    await user().click(await screen.findByTestId("engine-decision"));
+    const model = await screen.findByRole("combobox", { name: "Model" });
+    await waitFor(
+      () => expect(store.priced.at(-1)).toMatchObject({ engine: { kind: "decision" } }),
+      { timeout: 3_000 },
+    );
+    expect(screen.queryByText(/per 1,000/)).not.toBeInTheDocument();
+    await row("trace_1");
+    expect(screen.getByTestId("judge-test-summary")).not.toHaveTextContent("to run");
+    await user().click(model);
+    await user().click(await screen.findByRole("option", { name: /LangWatch Instant/ }));
+    expect(
+      await screen.findByText("$0.40 per 1,000 decisions", {}, { timeout: 3_000 }),
+    ).toBeVisible();
+    expect(screen.getByTestId("judge-test-summary")).toHaveTextContent("to run");
   });
 
   /** @scenario "Specialised model opens the ready-made evaluators" */
@@ -506,6 +588,21 @@ describe("given a new evaluator", () => {
     await user().click(await screen.findByTestId("field-option-trace_name"));
     await waitFor(() => expect(store.previewed.at(-1)?.query).toContain("TraceName AS policy"));
     expect(screen.getByTestId("judge-test-field-policy")).toHaveTextContent("from Trace name");
+  });
+
+  /** @scenario "A field is named by the view the query reads" */
+  it("names a field by the query's own FROM once another item is picked", async () => {
+    store.monitors = [monitorOf({ query: `${STATEMENT} -- all traffic` })];
+    renderSaved();
+    const panel = within(await screen.findByTestId("judge-test"));
+    expect(await panel.findByText("from Input")).toBeInTheDocument();
+
+    await user().click(screen.getByText("Variables", { selector: "span" }));
+    await user().click(within(screen.getByTestId("level-picker")).getByText("Conversation"));
+
+    await waitFor(() => expect(store.levels.at(-1)).toBe("conversation"));
+    expect(await panel.findByText("from Input")).toBeInTheDocument();
+    expect(screen.getByTestId("judge-prompt")).toHaveValue(PROMPT);
   });
 
   /** @scenario "Rows come from a dataset" */
@@ -642,7 +739,7 @@ describe("given a new evaluator", () => {
     await setName("Polite answers");
     await save();
     await waitFor(() => expect(written("evaluators.create")).toHaveLength(1));
-    expect(written("monitors.update")).toEqual([]);
+    expect(written("monitors.patch")).toEqual([]);
   });
 
   /** @scenario "A new evaluator is saved" */
@@ -713,6 +810,7 @@ describe("given a new evaluator", () => {
     expect(screen.getByTestId("judge-test-expected-typed-0")).toHaveTextContent("pass");
     expect(await answerIn("typed-0")).toHaveTextContent("pass");
     store.previewed = [];
+    store.levels = [];
     await pickSource("Traces");
     await waitFor(() => expect(store.previewed.at(-1)?.query).toBe(FILTERED));
   });
@@ -954,10 +1052,71 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
       expect(store.previewed.at(-1)).not.toHaveProperty("preconditions");
       expect(await row("trace_1")).toBeInTheDocument();
     });
+
+    /** @scenario "An online evaluation's conditions show under its query" */
+    it("reads them in words, with the way to the editor that changes them", async () => {
+      const channel = { field: "metadata.value", key: "channel", rule: "is", value: "web" };
+      await open({ preconditionsAfterQuery: true, preconditions: [...CONDITIONS, channel] });
+      const shown = within(await screen.findByTestId("only-when-summary"));
+      expect(shown.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+        'Input contains "order"',
+        'Metadata channel is "web"',
+      ]);
+      expect(shown.queryByRole("textbox")).not.toBeInTheDocument();
+      expect(shown.queryByTestId("only-when-note")).not.toBeInTheDocument();
+      expect(
+        shown.getByRole("link", { name: "Edit the conditions of Support answers" }),
+      ).toHaveAttribute("href", expect.stringMatching(/\/online-evaluations\/monitor_1\/edit$/));
+    });
+
+    /** @scenario "An online evaluation's conditions show under its query" */
+    it("says when they do not apply yet", async () => {
+      await open({ preconditionsAfterQuery: false });
+      expect(await screen.findByTestId("only-when-note")).toHaveTextContent("Not active yet");
+    });
+
+    /** @scenario "An online evaluation's conditions show under its query" */
+    it("says that nothing is judged when what is stored cannot be read", async () => {
+      await open({ preconditions: {}, preconditionsAfterQuery: true });
+      expect(await screen.findByTestId("only-when-note")).toHaveTextContent(
+        "Cannot be read, so nothing is judged",
+      );
+    });
+
+    /** @scenario "A list no run can read says that nothing is judged" */
+    it.each([
+      ["an unknown rule", { field: "input", rule: "sounds_like", value: "order" }],
+      ["an empty value", { field: "input", rule: "contains", value: "" }],
+    ])("says that nothing is judged for a list with %s", async (_case, unread) => {
+      await open({ preconditions: [...CONDITIONS, unread], preconditionsAfterQuery: true });
+      expect(await screen.findByTestId("only-when-note")).toHaveTextContent(
+        "Cannot be read, so nothing is judged",
+      );
+      expect(store.previewed.at(-1)?.preconditions).toEqual([
+        { field: "traces.error", rule: "is", value: "query_only" },
+      ]);
+    });
+
+    /** @scenario "An online evaluation's conditions show under its query" */
+    it("shows none for an online evaluation without any", async () => {
+      await open({ preconditions: [] });
+      await row("trace_1");
+      expect(screen.queryByTestId("only-when-summary")).not.toBeInTheDocument();
+    });
+
+    /** @scenario "An online evaluation's conditions show under its query" */
+    it("takes them away with the online evaluation once Traces is picked", async () => {
+      await open({ preconditionsAfterQuery: true });
+      await screen.findByTestId("only-when-summary");
+      await pickSource("Traces");
+      await waitFor(() =>
+        expect(screen.queryByTestId("only-when-summary")).not.toBeInTheDocument(),
+      );
+    });
   });
 
   /** @scenario "Saving a changed query changes the online evaluation" */
-  it("says so, and writes the query with the evaluation's other settings and no version", async () => {
+  it("says so, and writes the query alone and no version", async () => {
     renderSaved();
     await row("trace_1");
     expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument();
@@ -966,19 +1125,176 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
       "Saving also changes the online evaluation.",
     );
     await save();
-    await waitFor(() => expect(written("monitors.update")).toHaveLength(1));
-    expect(written("monitors.update")[0]).toMatchObject({
+    await waitFor(() => expect(written("monitors.patch")).toHaveLength(1));
+    expect(written("monitors.patch")[0]).toEqual({
+      projectId: "proj-1",
       id: "monitor_1",
-      name: "Support answers",
-      query: FILTERED,
-      sample: 0.25,
-      dailyCapUsd: 10,
-      evaluatorId: "evaluator_1",
+      revision: savedAt(0),
+      changes: { query: FILTERED, level: "trace", sample: 0.25, schedule: null, endRule: null },
     });
     expect(written("evaluators.update")).toEqual([]);
     await waitFor(() =>
       expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument(),
     );
+  });
+
+  /** @scenario "Edit with Langy changes the query an online evaluation shares" */
+  it("applies Langy's query to what Save writes, and Undo takes it out again", async () => {
+    renderSaved();
+    await row("trace_1");
+    await askLangy();
+    expect(store.rewrite.writes.map(({ input }) => input)).toEqual([
+      expect.objectContaining({ query: STATEMENT, level: "trace", request: "only support" }),
+    ]);
+    expect(await screen.findByTestId("shared-query-changed")).toBeInTheDocument();
+    expect(screen.getByTestId("langy-changed")).toHaveTextContent("Langy changed the query");
+
+    await user().click(screen.getByTestId("langy-undo"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("edit-with-langy")).toBeInTheDocument();
+    expect(written("monitors.patch")).toEqual([]);
+  });
+
+  /** @scenario "Saving keeps the query Langy changed" */
+  it("ends Keep and Undo once the query is saved", async () => {
+    renderSaved();
+    await row("trace_1");
+    await askLangy();
+    await screen.findByTestId("shared-query-changed");
+    await save();
+    await waitFor(() => expect(written("monitors.patch")).toHaveLength(1));
+
+    expect(await screen.findByTestId("edit-with-langy")).toBeInTheDocument();
+    expect(screen.queryByTestId("langy-changed")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "A save under way does not end a change Langy makes after it" */
+  it("keeps Keep and Undo when an earlier query finishes saving", async () => {
+    let finish: () => void = () => undefined;
+    renderSaved();
+    await row("trace_1");
+    await writeStatement(`${STATEMENT}\nWHERE TraceName = 'sales'`);
+    store.writesUntil = new Promise<void>((resolve) => {
+      finish = () => resolve();
+    });
+    await save();
+    await askLangy();
+    await screen.findByTestId("langy-changed");
+
+    await act(async () => finish());
+
+    await waitFor(() => expect(store.revision).not.toBe(savedAt(0)));
+    await waitFor(() => expect(screen.getByTestId("save-evaluator")).toBeEnabled());
+    expect(screen.getByTestId("langy-changed")).toBeInTheDocument();
+    expect(screen.getByTestId("query-statement")).toHaveValue(FILTERED);
+  });
+
+  describe("when the query is hidden after Langy was asked", () => {
+    const hideAndShow = [
+      [
+        "a row opens and closes",
+        async () => {
+          const details = await openRow("trace_1");
+          return async () => {
+            await user().click(details.getByRole("button", { name: "Back to the rows" }));
+          };
+        },
+      ],
+      [
+        "another source is picked and left",
+        async () => {
+          await pickSource("Traces");
+          return () => pickSource("Support answers");
+        },
+      ],
+    ] as const;
+
+    /** @scenario "Langy's change outlives an open row and another source" */
+    it.each(hideAndShow)("still undoes Langy's change after %s", async (_case, hide) => {
+      renderSaved();
+      await row("trace_1");
+      await askLangy();
+      await screen.findByTestId("langy-changed");
+
+      const show = await hide();
+      await show();
+
+      await user().click(await screen.findByTestId("langy-undo"));
+      await waitFor(() =>
+        expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument(),
+      );
+      expect(screen.getByTestId("edit-with-langy")).toBeInTheDocument();
+    });
+
+    /** @scenario "Langy's change outlives an open row and another source" */
+    it.each(hideAndShow)("applies an answer that came after %s", async (_case, hide) => {
+      store.rewrite.held = [];
+      renderSaved();
+      await row("trace_1");
+      await askLangy();
+
+      const show = await hide();
+      await releaseAnswers(store.rewrite);
+      await show();
+
+      expect(await screen.findByTestId("langy-changed")).toBeInTheDocument();
+      expect(await screen.findByTestId("shared-query-changed")).toBeInTheDocument();
+    });
+  });
+
+  /** @scenario "A changed query is saved on the online evaluation as it was opened" */
+  it("saves on what it opened, then on its own last save", async () => {
+    renderSaved();
+    await row("trace_1");
+    await writeStatement(FILTERED);
+    await save();
+    await waitFor(() => expect(written("monitors.patch")).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument(),
+    );
+    fireEvent.change(screen.getByTestId("query-statement"), { target: { value: STATEMENT } });
+    await save();
+    await waitFor(() => expect(written("monitors.patch")).toHaveLength(2));
+    expect(written("monitors.patch").map(({ revision }) => revision)).toEqual([
+      savedAt(0),
+      savedAt(1),
+    ]);
+  });
+
+  /** @scenario "A query changed elsewhere since it was opened is not saved over" */
+  it("says the save failed, writes no evaluator and keeps the change on the page", async () => {
+    const { host } = renderSaved();
+    await row("trace_1");
+    store.revision = savedAt(30);
+    await setPrompt(`${PROMPT} Say why.`);
+    await writeStatement(FILTERED);
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(host.failures[0]?.error).toMatchObject({ code: "monitor_changed" });
+    expect(written("evaluators.update")).toEqual([]);
+    expect(screen.getByTestId("shared-query-changed")).toBeInTheDocument();
+  });
+
+  /** @scenario "A query saved before the evaluator failed is not written again" */
+  it("writes only the version on the next Save", async () => {
+    store.failNext = ["evaluators.update"];
+    const { host } = renderSaved();
+    await row("trace_1");
+    await setPrompt(`${PROMPT} Say why.`);
+    await writeStatement(FILTERED);
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(screen.queryByTestId("shared-query-changed")).not.toBeInTheDocument();
+
+    await waitFor(() => expect(screen.getByTestId("save-version")).toBeEnabled());
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(written("evaluators.update")).toHaveLength(2));
+    expect(written("monitors.patch")).toHaveLength(1);
   });
 
   /** @scenario "Saving a changed judge writes a version" */

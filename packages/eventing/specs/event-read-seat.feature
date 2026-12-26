@@ -61,6 +61,12 @@ Feature: One event is read by id through a narrow seat beside the event store
       Then every event of the stream is answered, oldest first
 
     @unit
+    Scenario: A caller that needs only the later events bounds the read
+      Given an aggregate whose event was recorded a month ago
+      When the seat is asked for that stream from yesterday on
+      Then the event log is read from yesterday on, and that event is not answered
+
+    @unit
     Scenario: Another tenant's stream answers nothing
       When another tenant, or an empty aggregate id, asks the seat for a stream
       Then no event is answered

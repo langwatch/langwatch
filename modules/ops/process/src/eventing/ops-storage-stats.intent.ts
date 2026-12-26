@@ -22,10 +22,7 @@ export function runStorageStats(deps: StorageStatsDeps): () => Promise<void> {
     try {
       await deps.measure();
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "storage stats measurement failed (will retry on next interval)",
-      );
+      logger.warn({ error }, "storage stats measurement failed (will retry on next interval)");
     }
 
     try {
@@ -34,10 +31,7 @@ export function runStorageStats(deps: StorageStatsDeps): () => Promise<void> {
         before: startedAt - MEASUREMENT_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "storage stats outbox retention failed",
-      );
+      logger.warn({ error }, "storage stats outbox retention failed");
     }
   };
 }

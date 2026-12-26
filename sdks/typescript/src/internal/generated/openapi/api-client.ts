@@ -10171,6 +10171,7 @@ export interface operations {
                                 /** @constant */
                                 kind: "score";
                                 instructions: string;
+                                /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
                                 range: {
                                     min: number;
                                     max: number;
@@ -10260,6 +10261,7 @@ export interface operations {
                             /** @constant */
                             kind: "score";
                             instructions: string;
+                            /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
                             range: {
                                 min: number;
                                 max: number;
@@ -10339,6 +10341,7 @@ export interface operations {
                                 /** @constant */
                                 kind: "score";
                                 instructions: string;
+                                /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
                                 range: {
                                     min: number;
                                     max: number;
@@ -10455,6 +10458,7 @@ export interface operations {
                                 /** @constant */
                                 kind: "score";
                                 instructions: string;
+                                /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
                                 range: {
                                     min: number;
                                     max: number;
@@ -10550,6 +10554,7 @@ export interface operations {
                             /** @constant */
                             kind: "score";
                             instructions: string;
+                            /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
                             range: {
                                 min: number;
                                 max: number;
@@ -10631,6 +10636,7 @@ export interface operations {
                                 /** @constant */
                                 kind: "score";
                                 instructions: string;
+                                /** @description The lowest and highest score: 2 to 10 whole levels, such as 1 to 5. */
                                 range: {
                                     min: number;
                                     max: number;

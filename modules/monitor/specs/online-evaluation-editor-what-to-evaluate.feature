@@ -163,6 +163,96 @@ Feature: What to evaluate in the online evaluation editor
     And an estimate with no price shows "Not priced"
 
   @integration
+  Scenario: The cost strip says how a routed Decision model is priced
+    When the estimate was priced at the expected charge of a routed check
+    Then the strip says it is priced at the Instant (preview) rate
+    And an estimate priced at the decision rate says it is priced as the Decision model
+
+  @integration
+  Scenario: The cost strip names the hosted model once, as the picker does
+    When a Decision model is picked and the estimate was priced at a routed price
+    Then the strip names LangWatch's model as the picker does, Instant (preview)
+    And the note can be read whole, on its own line when the strip is narrow, and on hover
+
+  @integration
+  Scenario: The cost strip prices no Decision model nobody picked
+    When the Decision model engine is picked and no model is chosen yet
+    Then the cost reads "None yet" and the strip says to pick a decision model
+    And no price per 1,000 shows beside the model, which still reads "Pick a decision model"
+    And Test it shows what a run costs only once a model is picked
+    And the same holds while the list of decision models loads or cannot be loaded
+
+  @integration
+  Scenario: A picked hosted model keeps its price for a member who cannot read its release
+    Given a saved judge on LangWatch's hosted model and no decision model of the project's own
+    When a member without analytics:view opens it
+    Then the hosted model is not listed for them, and the cost of the saved judge still shows
+
+  @integration
+  Scenario: The cost strip prices no LLM judge model the project cannot call
+    When the LLM judge's model belongs to a provider the project has not enabled
+    Then the cost reads "None yet" and the strip says to pick a model the project can call
+    And no price shows beside the model
+    And the matches and calls are still shown
+    And the price stays when the project's providers cannot be read
+
+  @integration
+  Scenario: The cost strip bridges a per call price to a per token one
+    When a hosted Decision model is picked and priced
+    Then the price beside the model reads per 1,000 decisions
+    And the strip names the size of a call, about so many tokens a call
+
+  @integration
+  Scenario: An own decision model is not priced at the hosted rate
+    When the picked Decision model is the project's own
+    Then the cost reads "Not priced" and the strip says its provider bills it, from the estimate's own-model basis
+    And no price per 1,000 shows beside the model
+    And Test it shows no price and does not say the calls are billed
+
+  @integration
+  Scenario: The cost strip says hosted models are off for the organization
+    When the picked Decision model is hosted and hosted models are off for the organization
+    Then the cost reads "Not priced" and the strip says "Hosted models are off for this organization"
+    And Test it does not say the calls are billed
+
+  @unit
+  Scenario: A draft at its saved limits is estimated
+    Given a Decision model draft with its prompt, questions, categories and reasons at the saved limits
+    When the strip asks for the estimate
+    Then the estimate takes the draft, which is sent in the body of a request and not in its URL
+
+  @integration
+  Scenario: A call whose size could not be read is not billed to an own model
+    When a hosted Decision model's estimate is unpriced because the call's size could not be read
+    Then the strip says the size of a call could not be read
+    And it does not say the provider bills it
+    And Test it says each call is billed as a test
+
+  @integration
+  Scenario: The cost strip says an own decision model that is off cannot run
+    When the picked Decision model is the project's own and its provider is off or has no key
+    Then the cost reads "Not priced" and the strip says "This model can't run here"
+    And it says so too once no decision model is left to pick
+    And Test it does not say the calls are billed
+
+  @integration
+  Scenario: A model with no known price says so
+    When an LLM judge's model has no known price
+    Then the strip says this model has no known price
+
+  @integration
+  Scenario: A project with no decision model shows no cost for one
+    When the Decision model engine is picked and the project has no decision model
+    Then the cost reads "None yet" and the strip says to set up a decision model
+    And the model row says where one is turned on or set up
+    And the matches and calls are still shown
+
+  @integration
+  Scenario: A draft with no engine yet is priced as a yes or no Decision model
+    When a statement parses before an engine is picked
+    Then the estimate is asked for a Decision model with no kind named, which is priced as one yes or no question
+
+  @integration
   Scenario: The cost of PII detection never reads as a floor
     Given PII detection, priced at the most a call can cost, on counts that are floors
     Then the strip shows "at least" before the counts and not before the cost

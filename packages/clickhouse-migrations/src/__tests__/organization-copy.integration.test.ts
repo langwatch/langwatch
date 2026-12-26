@@ -15,6 +15,7 @@ import {
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
 import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
+import { nativeAddressOf } from "./support/native-address.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -55,6 +56,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
   let target: ClickHouseClient;
   let sourceDatabase = "";
   let targetDatabase = "";
+  let nativeAddress = "";
   let password = "";
   let user = "";
 
@@ -63,18 +65,19 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
     excluded: readonly string[] = [],
     targetTakesWrites = true,
     into: ClickHouseClient = target,
+    isComparedLater = false,
   ) =>
     ClickHouseOrganizationCopy.create({
       source,
       target: into,
       sourceDatabase,
       targetDatabase,
-      // remote() runs inside the server itself, so its own native port answers.
-      access: { address: "localhost:9000", secure: false, user, password },
+      access: { address: nativeAddress, secure: false, user, password },
       tenantIds: TENANTS,
       window,
       excluded,
       targetTakesWrites,
+      isComparedLater,
     });
 
   const insertRollup = ({
@@ -125,6 +128,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
     user = decodeURIComponent(server.username) || "default";
     password = decodeURIComponent(server.password);
     admin = createClient({ url: server.toString() });
+    nativeAddress = await nativeAddressOf(admin);
     source = createClient({ url: sourceEndpoint.url });
     target = createClient({ url: targetEndpoint.url });
 
@@ -187,8 +191,11 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy", () => {
     });
 
     /** @scenario "A second full copy is refused before it writes" */
-    it("refuses a second full copy before writing a row", async () => {
-      const error = await copyWith()
+    it.each([
+      ["a copy that compares both servers itself", false],
+      ["one whose caller compares them later", true],
+    ])("refuses a second full copy before writing a row, for %s", async (_who, isComparedLater) => {
+      const error = await copyWith({}, [], true, target, isComparedLater)
         .copy()
         .catch((caught: unknown) => caught);
 

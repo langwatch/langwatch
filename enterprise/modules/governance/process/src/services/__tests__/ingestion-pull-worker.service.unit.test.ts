@@ -397,6 +397,27 @@ describe("IngestionPullWorkerService", () => {
     expect(sink.rowWritten).toHaveBeenCalledTimes(1);
   });
 
+  /** @scenario "A log line names an outbound address by its origin" */
+  it("logs a cursor that is an address by its origin when an adapter skips input", async () => {
+    const page = (name: string) => `https://api.example.test/zq7marka/${name}?key=zq7marka`;
+    const { service, diagnostics } = worker({
+      runOnce: async () => ({ events: [], cursor: page("next"), errorCount: 1 }),
+    });
+
+    await expect(
+      service.run({ sourceId: "source-1", cursor: page("held") }),
+    ).resolves.toMatchObject({ nextCursor: page("next") });
+
+    expect(diagnostics.warn).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      expect.objectContaining({
+        fromCursor: "https://api.example.test",
+        toCursor: "https://api.example.test",
+      }),
+    );
+    expect(JSON.stringify(diagnostics.warn.mock.calls)).not.toContain("zq7marka");
+  });
+
   it("fails without writing when an adapter reports errors and makes no progress", async () => {
     const { service, sink } = worker({
       runOnce: async () => ({
@@ -790,7 +811,7 @@ describe("given a pull where person discovery itself breaks", () => {
     expect(identityMatch).not.toHaveBeenCalled();
     expect(diagnostics.error).toHaveBeenCalledWith(
       "could not record discovered people; the pulled events are still delivered",
-      { ingestionSourceId: "source-1", error: "relation does not exist" },
+      { ingestionSourceId: "source-1", error: new Error("relation does not exist") },
     );
   });
 });
@@ -834,7 +855,7 @@ describe("given a pull that discovers people", () => {
     });
     expect(diagnostics.error).toHaveBeenCalledWith(
       "identity match pass failed; the discovered people are kept and the next pull retries",
-      { ingestionSourceId: "source-1", error: "scorer down" },
+      { ingestionSourceId: "source-1", error: new Error("scorer down") },
     );
   });
 

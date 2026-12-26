@@ -124,6 +124,13 @@ Feature: The scenario judge reads its own run's trace through the worker
     When the worker starts its child
     Then the child gets no IPC channel and no judge trace session is opened
 
+  @unit
+  Scenario: A pin that could not be sent is logged with its cause
+    Given a run whose pin message cannot be sent to the worker
+    When the first agent is called
+    Then the log line holds the reason and the error under it
+    And the agent is called all the same
+
   @integration
   Scenario: The child relays an http run's judge trace reads over IPC
     Given a child running an http agent's scenario

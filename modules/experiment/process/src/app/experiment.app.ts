@@ -270,6 +270,7 @@ export class ExperimentModule implements ExperimentApi {
       execution: commands,
       slugify: slugifyExperimentName,
       newId: () => generate(EXPERIMENT_DISAMBIGUATOR_KSUID_RESOURCE).toString(),
+      newExperimentId: () => generate(KSUID_RESOURCES.EXPERIMENT).toString(),
       references: { prompts, agents, evaluators, workflows, dataset },
       traces: dependencies.traces,
       updates: ExperimentWorkbenchPresenceUpdatesService.create({

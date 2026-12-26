@@ -30,10 +30,7 @@ export function runSeatLineRepair(deps: SeatLineRepairDeps): () => Promise<void>
         before: startedAt - REPAIR_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Seat line repair outbox retention failed",
-      );
+      logger.warn({ error }, "Seat line repair outbox retention failed");
     }
   };
 }

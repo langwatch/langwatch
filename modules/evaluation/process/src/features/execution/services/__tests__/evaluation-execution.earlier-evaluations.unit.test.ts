@@ -53,6 +53,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     ownProof({ projectId }),
   );
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     media: judgeFiles(),
     traces: createApiFixture<TraceApi>({
       readTracesWithSpans: async () => [trace],
@@ -75,7 +76,10 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -83,7 +87,6 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });
   return { service, trace, findTraceEvaluations, authorizeInternal };
