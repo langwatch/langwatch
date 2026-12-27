@@ -2,6 +2,7 @@ package providers
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -144,7 +145,32 @@ type earlyEndRun struct {
 	err    error
 	usage  domain.Usage
 	took   time.Duration
+	// opened is false when the error came back from the open, before a byte.
+	opened bool
 }
+
+// upstream is the run's error as the gateway's upstream error.
+func (r earlyEndRun) upstream(t *testing.T) *domain.UpstreamError {
+	t.Helper()
+	var upstream *domain.UpstreamError
+	require.ErrorAs(t, r.err, &upstream)
+	return upstream
+}
+
+// emptyAnswersAtOpen are the lanes whose empty stream bifrost turns into an
+// error before the first byte, so the caller gets a 502 and fallback can run.
+// Every other lane opens and then ends its stream with the error.
+var emptyAnswersAtOpen = map[string]bool{
+	"OpenAI/responses":    true,
+	"OpenAI/messages":     true,
+	"Anthropic/responses": true,
+	"Gemini/chat":         true,
+	"custom/messages":     true,
+}
+
+// cutByBifrost are the lanes whose cut bifrost reports itself, as its own
+// read error, before the gateway's rule sees the stream end.
+var cutByBifrost = map[string]bool{"Bedrock": true, "Bedrock at a private endpoint": true}
 
 func runEarlyEnd(t *testing.T, lane earlyEndLane, route domain.RequestType, kind earlyEnd) earlyEndRun {
 	t.Helper()
@@ -161,7 +187,7 @@ func runEarlyEnd(t *testing.T, lane earlyEndLane, route domain.RequestType, kind
 	for it.Next(ctx) {
 		run.frames = append(run.frames, string(it.Chunk()))
 	}
-	run.err, run.usage, run.took = it.Err(), it.Usage(), time.Since(start)
+	run.err, run.usage, run.took, run.opened = it.Err(), it.Usage(), time.Since(start), true
 	require.NoError(t, ctx.Err(), "the stream must end on its own, not when the caller leaves")
 	return run
 }
@@ -177,6 +203,12 @@ func TestDispatchStream_ProviderCutsTheStreamHalfway(t *testing.T) {
 				require.Error(t, run.err, "a cut stream must not read as a whole answer: %v", run.frames)
 				assert.NotContains(t, run.err.Error(), "context", "the error is the provider's early end, not the caller leaving")
 				assert.Less(t, run.took, 5*time.Second)
+				assert.True(t, run.opened, "a cut comes after the first byte, so it ends the stream")
+				if !cutByBifrost[name] {
+					upstream := run.upstream(t)
+					assert.Equal(t, http.StatusBadGateway, upstream.StatusCode)
+					assert.Equal(t, streamEndedEarlyMessage, upstream.Message)
+				}
 				if route == domain.RequestTypeChat && lane.prompt > 0 {
 					assert.Equal(t, lane.prompt, run.usage.PromptTokens, "the tokens the provider did report are kept")
 				}
@@ -193,6 +225,19 @@ func TestDispatchStream_ProviderClosesAnEmptyStream(t *testing.T) {
 				run := runEarlyEnd(t, lane, route, streamEmpty)
 				require.Error(t, run.err, "an empty stream must not read as an answer: %v", run.frames)
 				assert.Less(t, run.took, 5*time.Second)
+				upstream := run.upstream(t)
+				assert.Equal(t, http.StatusBadGateway, upstream.StatusCode)
+				if !emptyAnswersAtOpen[name+"/"+string(route)] {
+					assert.True(t, run.opened, "this lane opens, then ends its stream with the error")
+					assert.Equal(t, streamEndedEarlyMessage, upstream.Message)
+					return
+				}
+				assert.False(t, run.opened, "this lane answers 502 before the first byte")
+				assert.Empty(t, run.frames)
+				assert.Equal(t, streamEmptyMessage, upstream.Message)
+				if route == domain.RequestTypeMessages {
+					assert.JSONEq(t, string(anthropicErrorBody(http.StatusBadGateway, streamEmptyMessage)), string(upstream.Body), "the Messages route answers in Anthropic's error shape")
+				}
 			})
 		}
 	}
@@ -274,7 +319,8 @@ func TestLangWatchStream_EndsWithAnErrorWithoutItsFinalFrame(t *testing.T) {
 	}{
 		"cut":                {frames: []string{delta}},
 		"empty":              {},
-		"whole chat":         {frames: []string{delta, "data: [DONE]"}, whole: true},
+		"whole chat":         {frames: []string{delta, `data: {"choices":[{"delta":{},"finish_reason":"stop"}]}`, "data: [DONE]"}, whole: true},
+		"cut chat with DONE": {frames: []string{delta, "data: [DONE]"}},
 		"whole messages":     {frames: []string{"event: message_stop\ndata: {\"type\":\"message_stop\"}"}, whole: true},
 		"far gateway failed": {frames: []string{delta, "event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"provider_error\",\"message\":\"x\"}}", "data: [DONE]"}, whole: true},
 	} {
@@ -282,14 +328,23 @@ func TestLangWatchStream_EndsWithAnErrorWithoutItsFinalFrame(t *testing.T) {
 			far := rawEndingServer(t, true, tc.frames...)
 			router := langWatchTestRouter(zap.NewNop())
 			router.langWatchClient = far.Client()
-			it, err := router.dispatchLangWatchStream(context.Background(), langWatchChatCall(far.URL+"/v1"))
+			call := langWatchChatCall(far.URL + "/v1")
+			if strings.HasSuffix(name, "messages") {
+				call.req.Type = domain.RequestTypeMessages
+			}
+			it, err := router.dispatchLangWatchStream(context.Background(), call)
 			require.NoError(t, err)
-			err = drainRaw(t, it)
+			var sent strings.Builder
+			for it.Next(context.Background()) {
+				sent.Write(it.Chunk())
+			}
+			err = it.Err()
 			if tc.whole {
 				require.NoError(t, err)
 				return
 			}
 			require.Equal(t, streamEndedEarly(), err)
+			assert.NotContains(t, sent.String(), "[DONE]", "a client that stops at [DONE] must still read the error")
 		})
 	}
 }
@@ -318,8 +373,15 @@ func TestPassthroughStream_GeminiNativeEndIsNotJudged(t *testing.T) {
 // stop reason for still ends whole: only a Gemini stream is judged by it.
 // @scenario "A stream that ends with its final event is unchanged"
 func TestMessagesStream_UnmappedFinishReasonStaysWhole(t *testing.T) {
-	for _, lane := range []earlyEndLane{earlyEndLanes()["custom"], {cred: domain.Credential{ProviderID: domain.ProviderDeepSeek, APIKey: "k"}, model: "deepseek-chat"}} {
-		t.Run(string(lane.cred.ProviderID), func(t *testing.T) {
+	for name, lane := range map[string]earlyEndLane{
+		"custom":   earlyEndLanes()["custom"],
+		"DeepSeek": {cred: domain.Credential{ProviderID: domain.ProviderDeepSeek, APIKey: "k"}, model: "deepseek-chat"},
+		"a partner model on Vertex": {
+			cred:  domain.Credential{ProviderID: domain.ProviderVertex, Extra: map[string]string{"project_id": "p1", "region": "us-central1"}},
+			model: "meta/llama-3.3-70b-instruct-maas",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
 			provider := rawEndingServer(t, false,
 				"data: "+deltaChunk(chatText1, "null"),
 				"data: "+deltaChunk("{}", `"content_filter"`),
@@ -333,6 +395,21 @@ func TestMessagesStream_UnmappedFinishReasonStaysWhole(t *testing.T) {
 			types := eventTypes(events)
 			assert.Equal(t, "message_stop", types[len(types)-1])
 		})
+	}
+}
+
+// On Vertex a Gemini, Gemma or fine-tuned (all-digit id) model streams as
+// Gemini and is judged so; a partner model answers in chat and is not.
+func TestIsGemini_JudgesVertexByItsModel(t *testing.T) {
+	vertex := domain.Credential{ProviderID: domain.ProviderVertex}
+	for model, gemini := range map[string]bool{
+		"gemini-3.5-flash-lite":            true,
+		"gemma-3-27b-it":                   true,
+		"1234567890123456789":              true,
+		"meta/llama-3.3-70b-instruct-maas": false,
+		"claude-haiku-4-5":                 false,
+	} {
+		assert.Equal(t, gemini, isGemini(vertex, model), model)
 	}
 }
 
@@ -426,20 +503,52 @@ func TestRawLanes_ErrorEventIsNotGluedToACutFrame(t *testing.T) {
 		assert.True(t, strings.HasSuffix(sent.String(), "\n\n"), "a whole event ends with its blank line: %q", sent.String())
 	})
 	t.Run("Anthropic passthrough", func(t *testing.T) {
-		lane := earlyEndLanes()["Anthropic"]
-		provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = w.Write([]byte(namedSSE(`{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","content":[],"usage":{"input_tokens":20,"output_tokens":1}}}`) + "event: content_block_delta\ndata: {\"type\":\"content_block_de"))
-		}))
-		t.Cleanup(provider.Close)
-		it, err := newLocalRouter(t).DispatchStream(context.Background(), lane.request(domain.RequestTypeMessages), lane.at(provider.URL))
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = it.Close() })
-		var sent strings.Builder
-		for it.Next(context.Background()) {
-			sent.Write(it.Chunk())
+		whole := namedSSE(`{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","content":[],"usage":{"input_tokens":20,"output_tokens":1}}}`)
+		cut := "event: content_block_delta\ndata: {\"type\":\"content_block_de"
+		for name, provider := range map[string]*httptest.Server{
+			"closed cleanly":               exactBodyServer(t, whole+cut),
+			"connection breaks in a chunk": brokenChunkServer(t, whole+cut),
+		} {
+			t.Run(name, func(t *testing.T) {
+				lane := earlyEndLanes()["Anthropic"]
+				it, err := newLocalRouter(t).DispatchStream(context.Background(), lane.request(domain.RequestTypeMessages), lane.at(provider.URL))
+				require.NoError(t, err)
+				t.Cleanup(func() { _ = it.Close() })
+				var sent strings.Builder
+				for it.Next(context.Background()) {
+					sent.Write(it.Chunk())
+				}
+				require.Error(t, it.Err())
+				assert.Equal(t, whole, sent.String(), "only whole events are forwarded")
+			})
 		}
-		require.Equal(t, streamEndedEarly(), it.Err())
-		assert.True(t, strings.HasSuffix(sent.String(), "\n\n"), "the cut event is closed before the error: %q", sent.String())
 	})
+}
+
+// exactBodyServer sends body as it is, then closes the stream cleanly.
+func exactBodyServer(t *testing.T, body string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// brokenChunkServer sends body inside one HTTP chunk that claims more bytes,
+// then drops the connection: the read breaks in the middle of the chunk.
+func brokenChunkServer(t *testing.T, body string) *httptest.Server {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		conn, buf, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_, _ = fmt.Fprintf(buf, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n%x\r\n%s", len(body)+64, body)
+		_ = buf.Flush()
+	}))
+	t.Cleanup(server.Close)
+	return server
 }

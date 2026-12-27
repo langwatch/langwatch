@@ -354,7 +354,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 		bfCtx:      bfCtx,
 		framer:     newAnthropicStreamFramer("", modelForClient(req, model)),
 		logger:     r.logger,
-		gemini:     isGemini(cred),
+		gemini:     isGemini(cred, model),
 		wantsUsage: provider == bfschemas.Bedrock,
 	}, nil
 }

@@ -191,7 +191,7 @@ func TestLangWatchNeverLogsTheLicenseToken(t *testing.T) {
 func TestLangWatchStreamForwardsChunksAsTheyArrive(t *testing.T) {
 	frames := []string{
 		`data: {"choices":[{"delta":{"content":"he"}}]}`,
-		`data: {"choices":[{"delta":{"content":"llo"}}]}`,
+		`data: {"choices":[{"delta":{"content":"llo"},"finish_reason":"stop"}]}`,
 		`data: {"choices":[],"usage":{"prompt_tokens":7,"completion_tokens":2,"total_tokens":9}}`,
 		`data: [DONE]`,
 	}

@@ -2604,35 +2604,53 @@ type bifrostStreamIterator struct {
 }
 
 func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
-	if it.done {
-		return false
+	for !it.done {
+		chunk, open := it.receive(ctx)
+		switch {
+		case it.done:
+			return false
+		case !open:
+			return it.closed(ctx)
+		case !it.take(chunk):
+			return false
+		case !it.judgeRaw || len(it.current) > 0:
+			return true
+		}
 	}
+	return false
+}
+
+// receive hands out the chunk already taken off ch, else the next one.
+func (it *bifrostStreamIterator) receive(ctx context.Context) (*bfschemas.BifrostStreamChunk, bool) {
 	if chunk := it.pending; chunk != nil {
 		it.pending = nil
-		return it.take(chunk)
+		return chunk, true
 	}
 	select {
 	case <-ctx.Done():
 		it.err = ctx.Err()
 		it.done = true
-		return false
+		return nil, false
 	case chunk, ok := <-it.ch:
-		if !ok {
-			if it.showHeld(nil) {
-				return true
-			}
-			it.done = true
-			it.err = endedEarly(ctx, it.finished)
-			// A raw stream cut inside an event gets the blank line that closes
-			// it, so the error event written next is read as its own.
-			if it.err != nil && it.judgeRaw && len(it.usageTail) > 0 {
-				it.usageTail, it.current = nil, []byte("\n\n")
-				return true
-			}
-			return false
-		}
-		return it.take(chunk)
+		return chunk, ok
 	}
+}
+
+// closed ends the stream when ch closes. A judged raw stream that ended whole
+// gives the bytes it still held; one that ended early drops its cut event.
+func (it *bifrostStreamIterator) closed(ctx context.Context) bool {
+	if it.showHeld(nil) {
+		return true
+	}
+	it.done = true
+	it.err = endedEarly(ctx, it.finished)
+	held := it.usageTail
+	it.usageTail = nil
+	if it.err != nil || !it.judgeRaw || len(held) == 0 {
+		return false
+	}
+	it.current = held
+	return true
 }
 
 // showHeld gives the words an asked schema tool still held when the stream ends
@@ -2700,7 +2718,6 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 // off them. A chunk boundary is a socket read, not an SSE frame, so the
 // unterminated remainder of the previous chunk is prepended before parsing.
 func (it *bifrostStreamIterator) takePassthrough(body []byte) {
-	it.current = body
 	parser := it.parseUsage
 	if parser == nil {
 		parser = parseGeminiPassthroughUsage
@@ -2710,6 +2727,11 @@ func (it *bifrostStreamIterator) takePassthrough(body []byte) {
 		scan = append(it.usageTail, scan...)
 	}
 	it.usageTail = passthroughUsageTail(scan)
+	it.current = body
+	if it.judgeRaw {
+		// A judged stream forwards whole events only and holds the rest back.
+		it.current = scan[:len(scan)-len(it.usageTail)]
+	}
 	it.finished = it.finished || !it.judgeRaw || sseEnds(scan)
 	if u, ok := parser(scan); ok {
 		it.mergePassthroughUsage(u)

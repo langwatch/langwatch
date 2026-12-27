@@ -67,8 +67,8 @@ var finalResponsesEvents = map[string]bool{
 	"error":         true,
 }
 
-// finalWireEvents end a stream in any dialect the gateway forwards as it came:
-// the Responses events, Anthropic's message_stop and error.
+// finalWireEvents add Anthropic's message_stop to the final events of a stream
+// the gateway forwards as it came; finalResponsesEvents hold the rest.
 var finalWireEvents = map[string]bool{"message_stop": true}
 
 // chunkEnds reports whether a typed bifrost chunk is a final event: a choice
@@ -127,6 +127,20 @@ func sseEnds(raw []byte) bool {
 	return false
 }
 
+// sseChatEnds is sseEnds for a chat stream, where `[DONE]` follows a cut too:
+// only a choice's finish reason, or an error event, ends it.
+func sseChatEnds(raw []byte) bool {
+	for _, data := range sseEventData(raw) {
+		if !gjson.ValidBytes(data) {
+			continue
+		}
+		if gjson.GetBytes(data, "type").String() == "error" || gjson.GetBytes(data, `choices.#(finish_reason!="")`).Exists() {
+			return true
+		}
+	}
+	return false
+}
+
 // cutTail is what a raw lane forwards of the bytes it read last on a stream
 // that ends with an error: nothing when an event in them was cut, else the
 // events closed by a blank line, so the error event that follows stays apart.
@@ -155,14 +169,19 @@ func madeUpFinal(event *bfschemas.BifrostResponsesStreamResponse, end finalCheck
 	}
 	usage := event.Response.Usage
 	counted := usage != nil && usage.TotalTokens > 0
-	if end.wantsUsage && !counted {
+	stop := stringOf(event.Response.StopReason)
+	if end.wantsUsage && !counted && madeUpStops[stop] {
 		return true
 	}
-	if stringOf(event.Response.StopReason) != "" {
+	if stop != "" {
 		return false
 	}
 	return (end.stopless && end.wrote) || (end.gemini && !end.wrote && !counted)
 }
+
+// madeUpStops are the stop reasons bifrost gives a Bedrock answer whose provider
+// stated none; any other one (guardrail_intervened, length) the provider sent.
+var madeUpStops = map[string]bool{"": true, "stop": true, "tool_calls": true}
 
 // finalCheck is what madeUpFinal knows of the answer: wantsUsage for ordinary
 // Bedrock, stopless where a whole answer always states its stop reason, gemini
@@ -170,7 +189,16 @@ func madeUpFinal(event *bfschemas.BifrostResponsesStreamResponse, end finalCheck
 type finalCheck struct{ wantsUsage, stopless, gemini, wrote bool }
 
 // isGemini reports a Gemini model on Gemini or Vertex, whose stream bifrost
-// converts without a stop reason when it is cut.
-func isGemini(cred domain.Credential) bool {
-	return cred.ProviderID == domain.ProviderGemini || cred.ProviderID == domain.ProviderVertex
+// converts without a stop reason when it is cut. Vertex's partner models answer
+// in chat and keep their own stop reason; a fine-tuned endpoint's all-digit id
+// streams as Gemini (answersInChat).
+func isGemini(cred domain.Credential, model string) bool {
+	switch cred.ProviderID {
+	case domain.ProviderGemini:
+		return true
+	case domain.ProviderVertex:
+		return bfschemas.IsGeminiModel(model) || bfschemas.IsGemmaModel(model) || bfschemas.IsAllDigitsASCII(model)
+	default:
+		return false
+	}
 }

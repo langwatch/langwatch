@@ -28,6 +28,27 @@ type langWatchStreamIterator struct {
 	done    bool
 	// finished marks that the dialect's final frame arrived (stream_end.go).
 	finished bool
+	// chat judges the far gateway's chat stream by its finish reason, as the
+	// far gateway writes `[DONE]` after a cut too (httpapi writeSSE).
+	chat bool
+}
+
+// cutDone reports a chat `[DONE]` that came before any finish reason: it is
+// dropped, so a client that stops at `[DONE]` still reads the error.
+func (it *langWatchStreamIterator) cutDone(frame []byte) bool {
+	if !it.chat || it.finished {
+		return false
+	}
+	events := sseEventData(frame)
+	return len(events) == 1 && bytes.Equal(events[0], sseDone)
+}
+
+// ends reports whether frame holds the final event of the far stream.
+func (it *langWatchStreamIterator) ends(frame []byte) bool {
+	if it.chat {
+		return sseChatEnds(frame)
+	}
+	return sseEnds(frame)
 }
 
 func (it *langWatchStreamIterator) Next(ctx context.Context) bool {
@@ -41,7 +62,10 @@ func (it *langWatchStreamIterator) Next(ctx context.Context) bool {
 	}
 
 	frame, err := it.readFrame()
-	if err != nil && !it.finished && !sseEnds(frame) {
+	for err == nil && it.cutDone(frame) {
+		frame, err = it.readFrame()
+	}
+	if err != nil && !it.finished && !it.ends(frame) {
 		frame = cutTail(frame)
 	}
 	if len(frame) > 0 {
@@ -77,7 +101,7 @@ func (it *langWatchStreamIterator) readFrame() ([]byte, error) {
 
 func (it *langWatchStreamIterator) emit(frame []byte) {
 	it.current = frame
-	it.finished = it.finished || sseEnds(frame)
+	it.finished = it.finished || it.ends(frame)
 	if usage, ok := parseLangWatchStreamUsage(frame); ok {
 		it.usage = usage
 	}
