@@ -425,7 +425,9 @@ export function harness(setup: Setup = {}) {
     /** The passes that move the project: the one that creates it, then one for its history. */
     move: async (signal?: AbortSignal) => {
       const outcome = await pass(signal);
-      return outcome.report?.reason === "history_waits" ? pass(signal) : outcome;
+      const { report } = outcome;
+      const isWaiting = !!report && "reason" in report && report.reason === "history_waits";
+      return isWaiting ? pass(signal) : outcome;
     },
   };
 }

@@ -70,6 +70,7 @@ function HeaderActions({ canManage }: { canManage: boolean }) {
         <Button
           size="sm"
           colorPalette="orange"
+          data-primary=""
           data-testid="monitor-new-open"
           onClick={() => host.navigate(`/${projectSlug}/online-evaluations/templates`)}
         >

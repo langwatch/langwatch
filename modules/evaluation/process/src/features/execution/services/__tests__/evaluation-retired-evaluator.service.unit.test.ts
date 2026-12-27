@@ -181,6 +181,7 @@ function setup({
       projects,
       evaluators,
       media: judgeFiles(),
+      nlpServiceUrl: "http://nlp:5561",
     }),
   });
   /** A run of an online evaluation on the trace, as its queued command reaches the engine. */
