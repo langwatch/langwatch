@@ -15,12 +15,7 @@ import { DataPrivacyResolutionFake } from "../../app/__tests__/data-privacy.fixt
 import { MemoryPiiPieceAnswerRepository } from "../../repositories/memory/memory.pii-piece-answer.repository.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
 import { DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH } from "../pii-redaction-policy.service.ts";
-import {
-  PROJECT_ID,
-  PRESIDIO_MASK,
-  presidioAnswer,
-  setup,
-} from "./pii-redaction-model.split-setup.fixture.ts";
+import { PROJECT_ID, setup } from "./pii-redaction-model.split-setup.fixture.ts";
 import type { FakeTurn, PlantedValue } from "./pii-redaction-split.fixture.ts";
 
 const TENANT = createTenantId(PROJECT_ID);
@@ -51,8 +46,7 @@ function spanRedaction({
 } = {}) {
   const process = setup({ planted, pieceAnswers: memory, singleTurnOf: turnOf });
   const service = OtlpSpanPiiRedactionService.create({
-    transport: process.analysis,
-    isLangevalsConfigured: async () => true,
+    model: process.model,
     isProduction: false,
     nativePolicyEnforced: true,
     dataPrivacy: new DataPrivacyResolutionFake(strictPolicy(fields)),
@@ -154,19 +148,17 @@ describe("OtlpSpanPiiRedactionService packing a span's listed values", () => {
   });
 
   describe("when the model answers the packed text with offsets that do not place", () => {
-    /** @scenario "A packed answer that does not place goes to Presidio" */
-    it("clears the whole batch with Presidio and stores no value raw", async () => {
+    /** @scenario "A packed answer that does not place goes to the local check" */
+    it("checks the whole batch in the process and stores no value raw", async () => {
       const { process, redact } = spanRedaction({
         planted: [person("Maria Jansen")],
         turnOf: () => "lie",
       });
-      process.presidio.answerWith(presidioAnswer(6));
 
       const stored = await redact(transaction(1));
 
       expect(process.fallbacks).toEqual(["unplaceable"]);
-      expect(process.presidioCalls()).toHaveLength(1);
-      expect(stored.user_name).toBe(PRESIDIO_MASK);
+      expect(stored.user_name).toBe("[PERSON]");
     });
   });
 

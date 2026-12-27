@@ -322,7 +322,6 @@ export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   inputsInlineMaxBytes: EVAL_INPUTS_INLINE_MAX_BYTES,
   inputsHardCeilingBytes: EVAL_INPUTS_HARD_CEILING_BYTES,
   azureContentSafetyEndpoint: undefined,
-  enablePresidio: undefined,
   evaluatorRetryWindowMinutes: 120,
   blockLocalHttpCalls: true,
   allowedProxyHosts: [],

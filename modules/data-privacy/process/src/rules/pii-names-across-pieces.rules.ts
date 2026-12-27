@@ -1,5 +1,5 @@
 import { readEscapedLineBreaks } from "./escaped-line-breaks.rules.ts";
-import type { PresidioFinding } from "./pii-analysis.rules.ts";
+import type { PiiFinding } from "./pii-analysis.rules.ts";
 import {
   endWithWordAfter,
   findNames,
@@ -12,7 +12,7 @@ import {
 } from "./pii-name-rule.rules.ts";
 
 /** A cut piece with the findings the model placed in it, all in the whole text's offsets. */
-export type PlacedPiece = TextRange & Readonly<{ findings: readonly PresidioFinding[] }>;
+export type PlacedPiece = TextRange & Readonly<{ findings: readonly PiiFinding[] }>;
 
 /** The entity a name is reported as, and the score the model gives a name its rule adds. */
 const NAME_ENTITY = "PERSON";
@@ -32,11 +32,11 @@ export function withNamesAcrossPieces({
 }: {
   text: string;
   pieces: readonly PlacedPiece[];
-}): PresidioFinding[] {
+}): PiiFinding[] {
   const found = pieces.flatMap((piece) => piece.findings);
   const keyOf = ({ start, end }: TextRange) => start * (text.length + 1) + end;
   const known = new Set(found.filter(isName).map(keyOf));
-  const added: PresidioFinding[] = [];
+  const added: PiiFinding[] = [];
   if (known.size > 0) {
     const view = readEscapedLineBreaks(text);
     const ranges = [
@@ -55,7 +55,7 @@ export function withNamesAcrossPieces({
   );
 }
 
-function isName(finding: PresidioFinding): boolean {
+function isName(finding: PiiFinding): boolean {
   return finding.entity_type === NAME_ENTITY;
 }
 
@@ -72,7 +72,7 @@ function lastFirstAcrossCuts({
 }: {
   view: string;
   pieces: readonly PlacedPiece[];
-  found: readonly PresidioFinding[];
+  found: readonly PiiFinding[];
 }): TextRange[] {
   const others = found.filter((finding) => !isName(finding));
   const isFree = ({ start, end }: TextRange) =>
@@ -163,7 +163,7 @@ function partsLeftByCuts({
   view: string;
   piece: PlacedPiece;
   pieces: readonly PlacedPiece[];
-  people: readonly PresidioFinding[];
+  people: readonly PiiFinding[];
 }): string[] {
   return people
     .filter((finding) => isShortenedByCut({ piece, finding, pieces }))
@@ -190,7 +190,7 @@ function isShortenedByCut({
   pieces,
 }: {
   piece: PlacedPiece;
-  finding: PresidioFinding;
+  finding: PiiFinding;
   pieces: readonly PlacedPiece[];
 }): boolean {
   if (finding.start !== piece.start && finding.end !== piece.end) return false;
@@ -216,9 +216,9 @@ function isOnlyCutWord({
   people,
 }: {
   view: string;
-  finding: PresidioFinding;
+  finding: PiiFinding;
   name: string;
-  people: readonly PresidioFinding[];
+  people: readonly PiiFinding[];
 }): boolean {
   const { start, end } = finding;
   const found = view.slice(start, end);
@@ -239,6 +239,6 @@ function isLeftStanding({ piece, match }: { piece: PlacedPiece; match: NameMatch
 }
 
 /** Whether the finding is a name over the whole range. */
-function covers({ finding, range }: { finding: PresidioFinding; range: TextRange }): boolean {
+function covers({ finding, range }: { finding: PiiFinding; range: TextRange }): boolean {
   return isName(finding) && finding.start <= range.start && finding.end >= range.end;
 }

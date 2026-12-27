@@ -3,7 +3,7 @@
  * a listed field's under its key (decision 18).
  * Spec: modules/data-privacy/specs/pii-line-answer-reuse.feature
  */
-import type { PresidioFinding } from "../rules/pii-analysis.rules.ts";
+import type { PiiFinding } from "../rules/pii-analysis.rules.ts";
 import { isKeptLine, PII_LINE_ANSWER_TTL_MS } from "../rules/pii-line-answers.rules.ts";
 import type { Segment, TextLayout } from "../rules/pii-line-layout.rules.ts";
 import { findHeldLines, type HeldLine } from "../rules/pii-line-plan.rules.ts";
@@ -94,7 +94,7 @@ function placeHeld({
   held: (HeldLine | undefined)[][];
   texts: readonly string[];
   lines: readonly Readonly<{ text: number; at: number; segment: Segment }>[];
-  answers: readonly (Readonly<{ findings: readonly PresidioFinding[] }> | undefined)[];
+  answers: readonly (Readonly<{ findings: readonly PiiFinding[] }> | undefined)[];
 }): void {
   lines.forEach(({ text, at, segment }, index) => {
     const answer = answers[index];

@@ -662,7 +662,7 @@ describe("the platform ops functions", () => {
   });
 
   describe("given a redeemed ops:read session naming pii.redaction_fallbacks", () => {
-    /** @scenario "pii.redaction_fallbacks answers Strict fallbacks to Presidio per day and reason" */
+    /** @scenario "pii.redaction_fallbacks answers Strict fallbacks to the local check per day and reason" */
     it("answers fallbacks by day and reason, model batches and the organizations affected", async () => {
       const w = world();
       const call = await opsRead(w, ["pii.redaction_fallbacks"]);
@@ -745,8 +745,8 @@ describe("the platform ops functions", () => {
       heldCalls?: number;
       oversizedBatches?: number;
       batchesByOutcome?: Record<string, number>;
-      presidioBatches?: number;
-      presidioCharacters?: number;
+      localCheckBatches?: number;
+      localCheckCharacters?: number;
     }) => ({
       batches: 0,
       strings: 0,
@@ -756,8 +756,8 @@ describe("the platform ops functions", () => {
       heldCalls: 0,
       oversizedBatches: 0,
       batchesByOutcome: {},
-      presidioBatches: 0,
-      presidioCharacters: 0,
+      localCheckBatches: 0,
+      localCheckCharacters: 0,
       ...figures,
     });
     const acmeStrict = tallied({
@@ -769,8 +769,8 @@ describe("the platform ops functions", () => {
       heldCalls: 1,
       oversizedBatches: 2,
       batchesByOutcome: { ok: 3, held: 1, timeout: 1 },
-      presidioBatches: 1,
-      presidioCharacters: 4_000,
+      localCheckBatches: 1,
+      localCheckCharacters: 4_000,
     });
     const acmeEvaluator = tallied({
       batches: 1,

@@ -9,12 +9,11 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
   Financing has a monthly cap of 30 USD, compared with what the organization's
   unpriced model calls cost LangWatch that calendar month (UTC), not with their
   published price: short calls cost more than their characters are worth. Past
-  it the Strict check stops for the rest of the month: neither the model nor the
-  rule-based check reads the text, so names and places are stored as they came,
-  after the Essential redaction. Each such span is marked, so it can be found and
-  redacted later. A rule that reads around patterns masks likely names itself, as
-  past its daily limit. Operators hear at 20 USD and at the cap, once each a month,
-  and release_pii_financing_cap_lifted starts one organization's check again.
+  it the model stops for the rest of the month and the local check, LangWatch's
+  own rules and word lists, masks names and places instead. It misses more of
+  them than the model. A rule that reads around patterns masks likely names
+  itself, as past its daily limit. Operators hear at 20 USD and at the cap, once each a month,
+  and release_pii_financing_cap_lifted starts one organization's model again.
 
   PII evaluators, guardrails and API calls of a financed organization run free
   too, and count towards the cap, until release_pii_checks_need_payer asks for
@@ -140,7 +139,7 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
     Scenario: The monthly cap still applies to an organization kept free
       Given an organization kept free whose model calls cost over 30 USD this month
       When a Strict trace is redacted
-      Then neither the model nor Presidio is called and the span is marked
+      Then the model is not called and the local check masks its names
       And operators are told once
 
     @integration
@@ -232,18 +231,17 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       And it is told of no stop once an operator lifted the cap or an admin accepted the price
 
     @integration
-    Scenario: The page says Strict is stopped until the 1st and what is stored meanwhile
+    Scenario: The page says Strict is rule-based until the 1st
       Given a financed organization past the monthly cap
       When a reader opens the Data privacy page or a Strict rule
-      Then they are told Strict is stopped until the 1st, and that names and places are stored as sent
-      And that emails, phone numbers, cards, IPs and national IDs are still masked
-      And nothing says that Strict is included or that Presidio takes over
+      Then they are told the rule-based detector masks names and places until the 1st, and misses more of them
+      And nothing says that Strict is included or that names are stored as sent
 
     @integration
-    Scenario: The page says likely names stay masked where a rule reads around patterns
+    Scenario: The page says only likely names are masked where a rule reads around patterns
       Given an organization past the monthly cap with a rule that reads around patterns
       When an admin opens the Data privacy page
-      Then the note excepts likely names under that rule from what is stored as sent
+      Then the note says only likely names near that rule's patterns are masked
 
     @integration
     Scenario: The page says who can start a stopped Strict check again
@@ -319,26 +317,26 @@ Feature: Strict PII redaction LangWatch pays for, until an admin changes it or t
       Then the model redacts it, unpriced
 
     @integration
-    Scenario: Past the cap the Strict check stops and marks the span
+    Scenario: Past the cap the local check masks names and the span is not marked
       Given a financed organization whose model calls cost over 30 USD this month
       When a Strict trace is redacted
-      Then neither the model nor Presidio is called
-      And its names and places are stored as they came, after the Essential redaction
-      And the span carries langwatch.privacy.pii_incomplete
+      Then the model is not called
+      And the names and places the local check finds are masked
+      And the span carries no langwatch.privacy.pii_incomplete
       And the batch is counted with the reason financing_capped
       And one too long for the model is counted as too_long, as it is under the cap
 
     @integration
-    Scenario: Past the cap logs and metrics are stored with the Essential redaction
+    Scenario: Past the cap logs and metrics are checked in the process
       Given a financed organization past the cap
       When a log and a metric are redacted under a Strict rule
-      Then neither the model nor Presidio is called and neither write fails
+      Then the model is not called and the names the local check finds are masked
 
     @integration
-    Scenario: An operator starts a stopped check again
+    Scenario: An operator starts a stopped model again
       Given a financed organization past the cap
       When an operator turns on release_pii_financing_cap_lifted for it
-      Then within a minute its Strict traces go to the model again, unpriced and unmarked
+      Then within a minute its Strict traces go to the model again, unpriced
 
     @unit
     Scenario: Operators hear at 20 USD that an organization nears the cap

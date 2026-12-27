@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:94`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:96`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -274,6 +274,14 @@ Checks one evaluator or guardrail text on the PII model (ADR-213), billed on a p
 evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
 ```
 
+#### `evaluatePiiLocally`
+
+Checks one evaluator or guardrail text inside this process, for a project nobody pays the PII model for: never billed and not counted as model usage. Throws `PiiTextTooLongError` past the model's own limit.
+
+```typescript
+evaluatePiiLocally(input: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation>;
+```
+
 #### `getPiiEvaluationAccess`
 
 Whether the project's organization can run the PII evaluator, for the picker (ADR-213).
@@ -477,16 +485,17 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:63`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:194`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:196`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:197`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:198`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:197`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:199`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:200`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:201`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |
 | config | `langevalsEndpoint`            | `LANGEVALS_ENDPOINT`                 | `../contract/src/data-privacy.config.ts:26` |
-| config | `piiRedactionModelEndpoint`    | `PII_REDACTION_MODEL_ENDPOINT`       | `../contract/src/data-privacy.config.ts:31` |
-| config | `isSaas`                       | `IS_SAAS`                            | `../contract/src/data-privacy.config.ts:33` |
-| config | `modelDataResidency`           | `MODEL_DATA_RESIDENCY`               | `../contract/src/data-privacy.config.ts:35` |
+| config | `enablePresidio`               | `LANGWATCH_ENABLE_PRESIDIO`          | `../contract/src/data-privacy.config.ts:28` |
+| config | `piiRedactionModelEndpoint`    | `PII_REDACTION_MODEL_ENDPOINT`       | `../contract/src/data-privacy.config.ts:33` |
+| config | `isSaas`                       | `IS_SAAS`                            | `../contract/src/data-privacy.config.ts:35` |
+| config | `modelDataResidency`           | `MODEL_DATA_RESIDENCY`               | `../contract/src/data-privacy.config.ts:37` |
 
 <!-- readme:generated:end -->

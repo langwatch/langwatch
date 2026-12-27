@@ -217,7 +217,7 @@ function LevelExample({
   stoppedUntil,
 }: {
   level: OrganizationPiiLevel;
-  /** Strict is stopped until this day, so the example is what it stores after. */
+  /** Strict's model is stopped until this day, so the example is what it stores after. */
   stoppedUntil: string | undefined;
 }) {
   const from = level === "strict" && stoppedUntil ? ` from ${stoppedUntil}` : "";

@@ -1,6 +1,5 @@
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { DataPrivacyServerConfig } from "@langwatch/data-privacy-contract";
-import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
@@ -13,16 +12,12 @@ const ARN =
 function channelsFor(settings: Partial<DataPrivacyServerConfig>) {
   return HttpDataPrivacyChannels.create({
     config: {
-      googleDlpDisabled: undefined,
       enforcement: undefined,
       nodeEnvironment: undefined,
       isSaas: true,
-      langevalsEndpoint: "http://langevals:5562",
       piiRedactionModelEndpoint: undefined,
-      modelDataResidency: "any" as const,
       ...settings,
     },
-    secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
     bound: { apiKeys: createApiFixture<ApiKeyApi>() },
   });
 }

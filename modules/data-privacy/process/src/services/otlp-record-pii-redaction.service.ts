@@ -30,7 +30,6 @@ import {
   budgetUsedAfter,
   storedTextOf,
 } from "../rules/pii-redaction-budget.rules.ts";
-import { PiiCheckStoppedError } from "./pii-redaction-model.service.ts";
 import type {
   OtlpSpanPiiRedactionServiceDependencies,
   PiiAnalysisItem,
@@ -431,20 +430,13 @@ export class OtlpRecordPiiRedactionService {
     }
 
     this.policy.countAroundPatterns(batch.items, options);
-    let results: (string | null)[];
-    try {
-      results = await this.policy.clearBatch(
-        batch.items,
-        recordKey === undefined ? options : { ...options, recordKey },
-      );
-    } catch (error) {
-      // Stopped on purpose: the record is stored with the native floor.
-      if (error instanceof PiiCheckStoppedError) return;
-      throw error;
-    }
+    const { texts } = await this.policy.clearBatch(
+      batch.items,
+      recordKey === undefined ? options : { ...options, recordKey },
+    );
 
     batch.writes.forEach((write, index) => {
-      write(results[index] ?? null);
+      write(texts[index] ?? null);
     });
   }
 }

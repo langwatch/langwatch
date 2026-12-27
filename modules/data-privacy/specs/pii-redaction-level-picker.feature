@@ -8,8 +8,8 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
   # or street addresses. The picker reads and writes the organization's own privacy
   # rule through the same setForScope call the rule drawer saves with, changing only
   # its PII level. Everything here is behind release_pii_redaction_model_enabled on
-  # LangWatch Cloud: with the flag off for the organization the page and the drawer
-  # are as they were. The browser cannot see whether the deployment names a model
+  # LangWatch Cloud: with the flag off for the organization the page is as it was, and the
+  # drawer says Strict is rule-based. The browser cannot see whether the deployment names a model
   # endpoint. On a self-hosted deployment the model comes with the Enterprise license,
   # never priced: licensed with the flag (the chart forces it with the endpoint), the
   # page offers the model; licensed without it, the drawer says to ask for it to be turned
@@ -27,6 +27,13 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     Then the page shows no organization PII level picker
     And the page names no price and no LangWatch PII Redaction Model
     And the effective summary names the PII level as before
+
+  @integration
+  Scenario: Without the flag a Strict rule says which names the rule-based detector leaves
+    Given release_pii_redaction_model_enabled is off for "acme"
+    When an admin opens a Strict rule in the drawer
+    Then the drawer says Strict uses the rule-based detector and which scripts it covers
+    And it names no price and no LangWatch PII Redaction Model
 
   @integration
   Scenario: With the flag the page offers Essential and Strict for the organization
@@ -84,13 +91,13 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     Given release_pii_redaction_model_enabled is on for "acme"
     When an admin opens the information beside Strict's price
     Then it says every span the model answers is billed by the characters sent, even when it finds nothing, with no quota or plan, and fallbacks are free
-    And it says a span goes to the rule-based detector (Presidio) when the model is unavailable or the span's text is over 8,000 characters in total, and can then go to Google Cloud DLP
+    And it says a span goes to the rule-based detector when the model is unavailable or the span's text is over 8,000 characters in total
 
   @integration
   Scenario: With long-span splitting on, the small print names no length limit and says how a split span is billed
     Given release_pii_redaction_model_enabled and release_pii_redaction_model_split_enabled are on for "acme" on LangWatch Cloud
     When an admin opens the information beside Strict's price
-    Then it says a span goes to the rule-based detector (Presidio) when the model cannot answer it, naming no length
+    Then it says a span goes to the rule-based detector when the model cannot answer it, naming no length
     And it says a span over 8,000 characters is sent to the model in several parts and billed once on its own characters, the overlap between parts free
     And where Strict is included it says only that such a span is sent in several parts, naming no billing
 
@@ -298,10 +305,18 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     Then a rule already on Strict, a free organization, a self-hosted deployment and a level other than Strict save without asking
     And so does a member who cannot accept the price while no organization admin has accepted it
 
+  # No Custom rule reaches the model, so its names are always looked for by the rule-based detector.
+  @integration
+  Scenario: Custom with names ticked says which names the rule-based detector leaves
+    Given an admin adds a privacy rule at the Custom level
+    When the admin ticks person names or locations
+    Then the drawer says which scripts the rule-based detector covers and that names in any other are not hidden
+    And with neither ticked it does not say so
+
   # On LangWatch Cloud a priced organization reaches the model only once an organization admin
   # accepted its price on this page (ADR-201 decision 15). An organization on Strict without a
   # recorded acceptance, including one that confirmed the price before this change, keeps
-  # rule-based detection (Presidio) at no charge until an organization admin accepts again. A
+  # rule-based detection at no charge until an organization admin accepts again. A
   # free organization and a self-hosted deployment need no acceptance and see the page as before.
 
   @integration
@@ -311,8 +326,9 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     And no organization admin accepted the model's price
     When an admin opens the Data Privacy page for project "web-app"
     Then the picker says "Organization on Strict (rule-based)"
-    And Strict reads "Currently on rule-based (Presidio), no charge" beside its title
+    And Strict reads "Currently on rule-based, no charge" beside its title
     And Strict offers "Switch to the PII Redaction Model" under its price
+    And the page says rule-based detection does not hide names in scripts it does not cover, such as Hebrew, Japanese, Korean or Thai, and that the model finds more
     And the page says "Switching to the model asks an organization admin to accept its price first."
     And the page does not say Strict is billed
     And the effective summary does not say Strict runs the LangWatch PII Redaction Model
@@ -335,7 +351,7 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     And the organization's PII level resolves to Essential and a project rule sets Strict
     And no organization admin accepted the model's price
     When an admin opens the Data Privacy page for project "web-app"
-    Then Strict reads "Currently on rule-based (Presidio), no charge" and offers "Switch to the PII Redaction Model"
+    Then Strict reads "Currently on rule-based, no charge" and offers "Switch to the PII Redaction Model"
     When the admin presses it and then "Accept and switch" in the "Switch to the PII Redaction Model?" prompt
     Then the organization's acceptance of the price is recorded and the organization stays on Essential
     And an organization on custom PII settings is asked the same, with no word on its settings, and keeps them
@@ -401,7 +417,7 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
 
   @unit
   Scenario: The settings page names the model's own length limit
-    Given the process routes a span over PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS to Presidio
+    Given the process routes a span over PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS to the local check
     Then the fallback note names that same limit, read from the contract
-    And on LangWatch Cloud, whose model is a Lambda function, with long-span splitting on for the organization it names no limit, as no length sends a span to Presidio
+    And on LangWatch Cloud, whose model is a Lambda function, with long-span splitting on for the organization it names no limit, as no length sends a span to the local check
     And self-hosted it always names the limit, whatever the splitting flag says, as an HTTP model takes no split calls

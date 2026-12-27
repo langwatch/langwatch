@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * The Presidio exchange over HTTP: which refusal each failed request is marked as.
+ * The model's exchange over HTTP: which refusal each failed request is marked as.
  * Spec: modules/data-privacy/specs/span-pii-redaction.feature
  */
 import { createServer, type RequestListener, type Server } from "node:http";
@@ -10,7 +10,7 @@ import { holdsForeignText } from "@langwatch/observability";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { errorDetailOf, failureOutcomeOf } from "../../../rules/pii-redaction-model.rules.ts";
-import { HttpPresidioChannel } from "../http.presidio.channel.ts";
+import { HttpPiiRedactionModelChannel } from "../http.pii-redaction-model.channel.ts";
 
 let server: Server | undefined;
 
@@ -31,7 +31,7 @@ async function stop(): Promise<void> {
 
 /** What one detection at `endpoint` rejects with. */
 const failureAt = (endpoint: string, signal = new AbortController().signal): Promise<unknown> =>
-  HttpPresidioChannel.create({ endpoint })
+  HttpPiiRedactionModelChannel.create({ endpoint })
     .detect({ texts: ["call Ana"], entities: ["PERSON"], signal })
     .then(
       () => expect.fail("the request was answered"),

@@ -17,7 +17,7 @@ import {
   dataPrivacyTestGraph,
   dataPrivacyTestPlacement,
 } from "../../app/__tests__/data-privacy.fixture.ts";
-import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
+import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import {
   PII_REDACTION_MODEL_FLAG,
@@ -25,9 +25,9 @@ import {
   PII_REDACTION_MODEL_TIMEOUT_MS,
 } from "../../rules/pii-redaction-model.rules.ts";
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
+import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
 import { PiiRedactionModelRoutingService } from "../pii-redaction-model-routing.service.ts";
 import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
-import { PresidioRedactionService } from "../presidio-redaction.service.ts";
 import { everyCheckPriced, financingOverMemory } from "./pii-model-financing.fixture.ts";
 
 const { projectId: PROJECT_ID, organizationId: ORGANIZATION_ID } = dataPrivacyTestGraph;
@@ -87,11 +87,12 @@ function setup({
   });
   const now = () => clock.now;
   const routing = PiiRedactionModelRoutingService.create({
-    model: PresidioRedactionService.create({
-      presidio: MemoryPresidioChannel.create({ endpoint: "http://pii-redaction-model:8080" }),
+    model: PiiRedactionModelCallsService.create({
+      channel: MemoryPiiRedactionModelChannel.create({
+        endpoint: "http://pii-redaction-model:8080",
+      }),
       metrics,
       timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
-      method: "pii_redaction_model",
     }),
     featureFlags,
     organizations: createApiFixture<OrganizationApi>({
@@ -142,7 +143,7 @@ describe("given release_strict_credits on for an organization that accepted Stri
 
   /** @scenario "A Strict check is routed by its payer" */
   it.each(["none", "unknown"] as const)(
-    "routes the batch to Presidio, counted as no_credits, when the payer is %s",
+    "routes the batch to the local check, counted as no_credits, when the payer is %s",
     async (payer) => {
       const { route } = setup({ payer });
 
@@ -179,7 +180,7 @@ describe("given release_strict_credits on for an organization that accepted Stri
 
   describe("when billing's payer read throws", () => {
     /** @scenario "A payer read that fails is never free" */
-    it("routes the batch to Presidio as routing_error and asks again on the next batch", async () => {
+    it("routes the batch to the local check as routing_error and asks again on the next batch", async () => {
       const { route, payerReads } = setup({ payerFails: true });
 
       expect(await route()).toEqual({ kind: "routing_error", organizationId: ORGANIZATION_ID });
@@ -219,7 +220,7 @@ describe("given release_strict_credits on for an organization that accepted Stri
 
   describe("when a free organization with no credits buys some", () => {
     /** @scenario "Strict checks go to the model once credits land" */
-    it("keeps Presidio inside the routing cache, then routes the next batch to the model", async () => {
+    it("keeps the local check inside the routing cache, then routes the next batch to the model", async () => {
       const { route, later, billingAnswer } = setup({ payer: "none" });
       expect((await route()).kind).toBe("no_credits");
 

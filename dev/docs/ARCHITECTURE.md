@@ -2386,8 +2386,8 @@ attempts run out (Alex, 2026-10-10). A worker with no handler for a job hands it
 using an attempt or counting a group failure; handed back for over 30 minutes it spends attempts
 and surfaces at error (Alex, 2026-10-12, G1-F1). The group queue owns and writes the dead-letter layout; ops lists, redrives
 and discards it through the queue's exported helpers. A span that cannot be scrubbed is never
-stored unredacted, and disabled DLP never skips redaction: it fails and, on a trace pipeline,
-dead-letters, redrivable once analysis is back.
+stored unredacted: when neither the PII model nor the check in the process can read it, it fails
+and, on a trace pipeline, dead-letters, redrivable once the fault is fixed.
 
 A fact is recorded by its owner; delivery modules are handed it; there is no relay module (Alex,
 2026-09-29). Gateway's budget crossings and virtual key lifecycle changes are the case: gateway

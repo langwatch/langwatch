@@ -3,7 +3,7 @@
  * rule's patterns within the day's limit; what it may not or could not read is masked by the local
  * likely-name rule. Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
-import { type PresidioFinding } from "../rules/pii-analysis.rules.ts";
+import { type PiiFinding } from "../rules/pii-analysis.rules.ts";
 import { withNamesAcrossTexts } from "../rules/pii-batch-names.rules.ts";
 import { likelyNamesIn } from "../rules/pii-likely-names.rules.ts";
 import type { TextRange } from "../rules/pii-name-rule.rules.ts";
@@ -31,7 +31,7 @@ import type {
 export type StretchReading =
   | Readonly<{
       kind: "read";
-      findings: readonly (readonly PresidioFinding[] | null)[];
+      findings: readonly (readonly PiiFinding[] | null)[];
       callDurationsMs: readonly number[];
     }>
   | Readonly<{ kind: "failed"; unsent?: true; callDurationsMs?: readonly number[] }>;
@@ -68,7 +68,7 @@ export type ReadAroundResult = Readonly<{
   billed: readonly (readonly string[])[];
   /** The stretches without an answer, repeats included, which the local rule masked. */
   unanswered: readonly string[];
-  findings: readonly (readonly PresidioFinding[])[];
+  findings: readonly (readonly PiiFinding[])[];
 }>;
 
 /** `texts` are of one trace: a name found in one is masked in them all. */
@@ -251,7 +251,7 @@ function findingsOf({
   text: string;
   around: TextStretches;
   answers: WindowAnswers;
-}): PresidioFinding[] {
+}): PiiFinding[] {
   const unread = windows.filter((_, index) => {
     const stretch = sent[index]?.text ?? "";
     return stretch.length > 0 && !answers.has(stretch);
@@ -278,7 +278,7 @@ function placedFindings({
 }: {
   stretch: StretchText | undefined;
   answers: WindowAnswers;
-}): PresidioFinding[] {
+}): PiiFinding[] {
   if (!stretch) return [];
   return (answers.get(stretch.text) ?? []).flatMap((finding) =>
     placeInText({ stretch, range: finding }).map((range) => ({ ...finding, ...range })),

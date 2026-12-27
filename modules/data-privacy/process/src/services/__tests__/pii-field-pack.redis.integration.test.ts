@@ -88,8 +88,7 @@ describe.skipIf(!redisUrl)("listed values' answers over Redis", () => {
       pieceAnswers: RedisPiiPieceAnswerRepository.create({ redis }),
     });
     const service = OtlpSpanPiiRedactionService.create({
-      transport: process.analysis,
-      isLangevalsConfigured: async () => true,
+      model: process.model,
       isProduction: false,
       nativePolicyEnforced: true,
       dataPrivacy: new DataPrivacyResolutionFake({

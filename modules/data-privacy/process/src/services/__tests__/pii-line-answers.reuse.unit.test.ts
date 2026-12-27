@@ -13,7 +13,7 @@ import {
 import { PII_LINE_ANSWER_TTL_MS } from "../../rules/pii-line-answers.rules.ts";
 import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
-import { presidioAnswer, setup } from "./pii-redaction-model.split-setup.fixture.ts";
+import { setup } from "./pii-redaction-model.split-setup.fixture.ts";
 import type { PlantedValue } from "./pii-redaction-split.fixture.ts";
 
 const person = (value: string): PlantedValue => ({ value, entity: "PERSON", score: 0.9 });
@@ -118,7 +118,7 @@ describe("given a span whose message list holds a long system prompt as escaped 
         first.reduce((total, text) => total + text.length, 0),
         batch,
       ]);
-      expect(process.presidioCalls()).toHaveLength(0);
+      expect(process.localChecks()).toHaveLength(0);
     });
   });
 });
@@ -230,11 +230,9 @@ describe("given a span whose call fails", () => {
   it("keeps no line, so the next span sends every line", async () => {
     const repository = new RecordingPieceAnswerRepository();
     const process = setup({ pieceAnswers: repository, singleTurnOf: () => "fail" });
-    process.presidio.answerWith(presidioAnswer(1));
 
     await process.clear([text]);
     await settled();
-    process.presidio.answerWith(presidioAnswer(1));
     await process.clear([text]);
     await settled();
 

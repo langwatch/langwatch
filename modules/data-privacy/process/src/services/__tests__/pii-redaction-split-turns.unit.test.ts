@@ -8,7 +8,7 @@ import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evalua
 import { ConcurrencyLimiter } from "@langwatch/limiter";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
+import type { SplittingPiiRedactionModelChannel } from "../../channels/pii-redaction-model.channel.ts";
 import {
   MODEL_CALL_RULES,
   PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
@@ -17,8 +17,8 @@ import {
 } from "../../rules/pii-redaction-model.rules.ts";
 import type { SplitOutcome } from "../../rules/pii-redaction-split-outcome.rules.ts";
 import { PiiRedactionModelBreakersService } from "../pii-redaction-model-breakers.service.ts";
+import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
 import { PiiRedactionSplitCallsService } from "../pii-redaction-split-calls.service.ts";
-import { PresidioRedactionService } from "../presidio-redaction.service.ts";
 import { metrics, planSpanCalls } from "./pii-redaction-model.split-setup.fixture.ts";
 import { filler } from "./pii-redaction-split.fixture.ts";
 
@@ -60,7 +60,7 @@ function processOverModel({
     await new Promise((wake) => setTimeout(wake, characters * msPerCharacter));
   };
   const slots = new ConcurrencyLimiter({ maxConcurrent: MODEL_CALL_RULES.split.slots ?? 0 });
-  const channel: SplittingPresidioChannel = {
+  const channel: SplittingPiiRedactionModelChannel = {
     splits: true,
     detect: async (request: PiiDetectionRequest): Promise<PiiDetectionOutcome> => {
       sent.push(...request.texts);
@@ -81,8 +81,8 @@ function processOverModel({
       };
     },
   };
-  const model = PresidioRedactionService.create({
-    presidio: channel,
+  const model = PiiRedactionModelCallsService.create({
+    channel,
     metrics,
     timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
   });
@@ -171,7 +171,7 @@ describe("given one organization's long span that only just fits, already sendin
 
 describe("given spans waiting for the split slots that take nearly all of a span's 15 minutes", () => {
   describe("when a long span arrives that cannot finish in its own 15 minutes", () => {
-    /** @scenario "A long span that cannot finish behind the spans before it goes to Presidio before any call" */
+    /** @scenario "A long span that cannot finish behind the spans before it goes to the local check before any call" */
     it("sheds it at once as busy with no call, and still admits one that fits", async () => {
       const process = processOverModel();
       const first = process.span(filler(2_000_000));

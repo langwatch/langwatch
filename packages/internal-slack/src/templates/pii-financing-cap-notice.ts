@@ -10,12 +10,12 @@ const ALERTS = {
   warning: {
     title: "PII redaction we pay for nears its cap",
     at: "Noticed at",
-    note: `The Strict check still runs. At the cap it turns off for this organization until the 1st (UTC). To keep it running, turn on ${LIFT_FLAG} for the organization, or contact it about paying for the PII model.`,
+    note: `Strict still runs on the PII model. At the cap the model stops for this organization until the 1st (UTC) and the check inside LangWatch masks names and places, missing more of them. To keep the model running, turn on ${LIFT_FLAG} for the organization, or contact it about paying for the PII model.`,
   },
   cap: {
     title: "PII redaction we pay for stopped at its cap",
     at: "Stopped at",
-    note: `The Strict check is off for this organization until the 1st (UTC): names and places are stored as they came, with the Essential redaction only. To start it again within a minute, turn on ${LIFT_FLAG} for the organization. Spans stored meanwhile carry langwatch.privacy.pii_incomplete; logs and metrics carry no mark, so use the time above.`,
+    note: `The PII model is off for this organization until the 1st (UTC). Until then the check inside LangWatch masks names and places, and misses more of them. To start the model again within a minute, turn on ${LIFT_FLAG} for the organization.`,
   },
 } as const;
 

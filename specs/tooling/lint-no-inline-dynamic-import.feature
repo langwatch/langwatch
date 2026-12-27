@@ -1,7 +1,7 @@
 Feature: The no-inline-dynamic-import lint rule
   An inline `import(...)` hides a dependency the reader expects to find at the
   top of the file. The places where loading late is the point are exempt: the
-  CLI and MCP server startup paths, the Google DLP channel, the dev runtime's
+  CLI and MCP server startup paths, the dev runtime's
   backend entry (its boot guard must cover ESM link failures in the graph it loads),
   a web package's top-level entry files, the
   UI application's routes and drawers, a component code-split through
@@ -26,12 +26,6 @@ Feature: The no-inline-dynamic-import lint rule
     Given a file under sdks/typescript/src/cli with an inline import()
     When the no-inline-dynamic-import rule runs over it
     Then it reports nothing
-
-  @unit
-  Scenario: The Google DLP channel is exempt
-    Given the data-privacy Google DLP channel with an inline import()
-    When the no-inline-dynamic-import rule runs over it
-    Then it reports nothing, while a sibling channel is still reported
 
   @unit
   Scenario: The design system's Shiki adapter is exempt

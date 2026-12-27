@@ -9,7 +9,6 @@ import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { describe, expect, it } from "vitest";
 
 import { DataPrivacyResolutionFake } from "../../app/__tests__/data-privacy.fixture.ts";
-import type { PiiClearing } from "../../rules/pii-analysis.rules.ts";
 import { batchCharactersOf } from "../../rules/pii-redaction-model.rules.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
 import { DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH } from "../pii-redaction-policy.service.ts";
@@ -40,15 +39,12 @@ function serviceFor(
 ) {
   const calls: string[][] = [];
   const service = OtlpSpanPiiRedactionService.create({
-    transport: {
-      clearGoogleDlp: async (): Promise<PiiClearing> => ({ kind: "unchanged" }),
-      clearPresidio: async ({ texts }: { texts: string[] }) => {
+    model: {
+      findClearing: async ({ texts }: { texts: readonly string[] }) => {
         calls.push([...texts]);
         return texts.map((text) => `[PERSON:${text.length}]`);
       },
-      close: async () => undefined,
     },
-    isLangevalsConfigured: async () => true,
     isProduction: false,
     nativePolicyEnforced: true,
     dataPrivacy: new DataPrivacyResolutionFake(policy),

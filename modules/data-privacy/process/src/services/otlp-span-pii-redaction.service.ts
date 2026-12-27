@@ -46,7 +46,6 @@ import {
 } from "../rules/pii-redaction-budget.rules.ts";
 import { analysisCallsOf, spanGroupsOf } from "../rules/pii-span-calls.rules.ts";
 import { OtlpRecordPiiRedactionService } from "./otlp-record-pii-redaction.service.ts";
-import { PiiCheckStoppedError } from "./pii-redaction-model.service.ts";
 import {
   DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
   type OtlpSpanPiiRedactionServiceDependencies,
@@ -221,7 +220,7 @@ export class OtlpSpanPiiRedactionService {
     if (lambda) {
       const finished = new Set<OtlpSpan>();
       try {
-        const ran = await this.lambdaRedactSpans({
+        await this.lambdaRedactSpans({
           spans,
           piiRedactionLevel: "STRICT",
           lambda: {
@@ -235,18 +234,8 @@ export class OtlpSpanPiiRedactionService {
           finished,
           keepGoing: !this.deps.isProduction,
         });
-        // Strict could not run (no service in dev): the native floor stands, but names and
-        // places slip through, so the read path warns instead of implying a full scrub.
-        if (!ran && !(await this.deps.isLangevalsConfigured())) {
-          for (const { span } of spans) markPiiAnalysisIncomplete(span);
-        }
       } catch (error) {
-        // Stopped on purpose: stored with the native floor, and marked so it can be found.
-        if (error instanceof PiiCheckStoppedError) {
-          markUnfinishedIncomplete({ spans, finished });
-          return;
-        }
-        // Production enforces the service: rethrow so names are never stored. Elsewhere the
+        // Production rethrows, so names nothing looked for are never stored. Elsewhere the
         // native floor stands and unfinished spans are marked, so the gap is visible.
         if (this.deps.isProduction) {
           throw error;
@@ -254,7 +243,7 @@ export class OtlpSpanPiiRedactionService {
 
         this.logger.warn(
           { error },
-          "strict PII analysis service unavailable; native floor stands, marking span as incomplete",
+          "strict PII check failed; native floor stands, marking span as incomplete",
         );
         markUnfinishedIncomplete({ spans, finished });
       }
@@ -290,7 +279,7 @@ export class OtlpSpanPiiRedactionService {
       readAround?: PiiReadAround | undefined;
       scope?: PiiModelScope;
     };
-  }): Promise<boolean> {
+  }): Promise<void> {
     const redaction = await this.policy.resolveRedactionOptions({
       piiRedactionLevel,
       entities: lambda?.entities,
@@ -300,8 +289,10 @@ export class OtlpSpanPiiRedactionService {
       readAround: lambda?.readAround,
       levelUnresolved,
     });
-    // Skipped (disabled, or no service outside production): the caller marks a strict pass.
-    if (redaction.kind === "skip_redaction") return false;
+    if (redaction.kind === "skip_redaction") {
+      if (redaction.leavesNames) markUnfinishedIncomplete({ spans, finished });
+      return;
+    }
     const { options } = redaction;
 
     const collected = spans.map(({ span, resource }) => {
@@ -342,8 +333,6 @@ export class OtlpSpanPiiRedactionService {
       }
     }
     if (failures.length > 0) throw failures[0];
-
-    return true;
   }
 
   /** One analysis call of spans' texts; one span's call is billed under its own record key. */
@@ -352,16 +341,17 @@ export class OtlpSpanPiiRedactionService {
     options,
     cleared,
   }: {
-    call: readonly { budgeted: BudgetedText; item: PiiAnalysisItem }[];
+    call: readonly { budgeted: BudgetedText; item: PiiAnalysisItem; span: OtlpSpan }[];
     options: PIICheckOptions;
     cleared: Map<BudgetedText, string | null>;
   }): Promise<void> {
     const recordKeys = new Set(call.map(({ item }) => item.recordKey));
-    const results = await this.policy.clearBatch(
+    const { texts, mayHoldNames } = await this.policy.clearBatch(
       call.map(({ item }) => item),
       recordKeys.size === 1 ? { ...options, recordKey: [...recordKeys][0] } : options,
     );
-    call.forEach(({ budgeted }, i) => cleared.set(budgeted, results[i] ?? null));
+    call.forEach(({ budgeted }, i) => cleared.set(budgeted, texts[i] ?? null));
+    if (mayHoldNames) for (const { span } of call) markPiiAnalysisIncomplete(span);
   }
 
   /**

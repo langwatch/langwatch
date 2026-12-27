@@ -36,7 +36,7 @@ export type PiiEvaluationOnModelInput = Readonly<{
 }>;
 
 /**
- * One finding the model reported, as Presidio's analyzer reports it, in code points of the text.
+ * One finding the model reported, in code points of the text.
  * Where its position cannot be trusted it covers the whole piece of the text it was found in.
  */
 export type PiiModelFinding = Readonly<{
@@ -91,3 +91,24 @@ export type PiiEvaluationOnModel =
   /** The check has no payer, so it did not run: the evaluation is skipped, never an error. */
   | Readonly<{ kind: "not_paid"; reason: PiiCheckRefusal }>
   | Readonly<{ kind: "failed"; reason: PiiEvaluationFailure }>;
+
+/** The text an evaluator checks inside this process, with the entities its settings name. */
+export type PiiLocalEvaluationInput = Readonly<{
+  projectId: string;
+  text: string;
+  /** Analyzer entity names, any case: only these are looked for. */
+  entities: readonly string[];
+}>;
+
+/**
+ * What the check in this process found, shaped as the model's answer. Its findings have no
+ * confidence, so every score is 1.
+ */
+export type PiiLocalEvaluation = Readonly<{
+  kind: "answered";
+  findings: readonly PiiModelFinding[];
+  /** The text with each finding masked as the model masks it, `<PERSON>`. */
+  anonymized: string;
+  /** Entities asked for that this check has no way to find: never read them as absent. */
+  notLookedFor: readonly string[];
+}>;

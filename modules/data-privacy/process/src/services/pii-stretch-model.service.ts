@@ -49,11 +49,11 @@ export class PiiStretchModelService implements StretchReader {
 
   private constructor(private readonly deps: StretchModelDependencies) {}
 
-  /** Every answer but the model means the local masks: a batch here never goes to Presidio. */
+  /** Every answer but the model means the local masks. */
   async routingOf({ projectId }: { projectId: string }): Promise<StretchRouting> {
     const routing = await this.deps.usage.routingOf({ projectId, use: "traces_read_around" });
     if (routing.kind === "model") return routing;
-    return routing.kind === "presidio"
+    return routing.kind === "local_check"
       ? { kind: "local_masks" }
       : { kind: "local_masks", refusal: routing };
   }

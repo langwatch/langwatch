@@ -1,5 +1,5 @@
 /**
- * The PII redaction model's Lambda alias, invoked directly. The function runs the Presidio
+ * The PII redaction model's Lambda alias, invoked directly. The function runs the detection
  * route behind the Lambda Web Adapter, so the request is an HTTP event and the answer opens
  * with a status prelude. Anything but a framed 2xx with one result per text is a refusal.
  */
@@ -12,19 +12,19 @@ import {
 } from "@langwatch/evaluation-contract";
 
 import {
+  PII_DETECTION_PATH,
+  piiDetectionBody,
+  readPiiDetectionAnswer,
+} from "../rules/pii-detection-exchange.rules.ts";
+import {
   httpStatusDetailOf,
   invokeFailureDetailOf,
   type ModelCallContext,
   withErrorDetail,
 } from "../rules/pii-redaction-model.rules.ts";
-import {
-  PII_DETECTION_PATH,
-  presidioDetectionBody,
-  readPresidioDetectionAnswer,
-} from "../rules/presidio-exchange.rules.ts";
-import type { SplittingPresidioChannel } from "./presidio.channel.ts";
+import type { SplittingPiiRedactionModelChannel } from "./pii-redaction-model.channel.ts";
 
-export class AwsPiiRedactionModelChannel implements SplittingPresidioChannel {
+export class AwsPiiRedactionModelChannel implements SplittingPiiRedactionModelChannel {
   /** Each invocation runs on its own, so a span's pieces never queue (ADR-207 decision 8). */
   readonly splits = true;
 
@@ -51,7 +51,7 @@ export class AwsPiiRedactionModelChannel implements SplittingPresidioChannel {
       rawPath: PII_DETECTION_PATH,
       requestContext: { http: { method: "POST" } },
       headers: { "content-type": "application/json", "x-langwatch-pii-call-context": context },
-      body: presidioDetectionBody(input),
+      body: piiDetectionBody(input),
     });
 
     const response = await this.lambda
@@ -90,7 +90,7 @@ export class AwsPiiRedactionModelChannel implements SplittingPresidioChannel {
 
     return {
       kind: "detected",
-      results: readPresidioDetectionAnswer({
+      results: readPiiDetectionAnswer({
         answer: parsedJson(body),
         expected: input.texts.length,
       }),

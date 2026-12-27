@@ -88,7 +88,7 @@ describe("pieceAnswersOf", () => {
   });
 
   describe("when the model's offsets do not rebuild its own masked text", () => {
-    /** @scenario "A packed answer that does not place goes to Presidio" */
+    /** @scenario "A packed answer that does not place goes to the local check" */
     it("refuses the answer", () => {
       const start = packed.indexOf("Ana") + 1;
       const findings = [{ entity_type: "PERSON", start, end: start + 3, score: 0.9 }];

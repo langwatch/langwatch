@@ -109,13 +109,6 @@ type Config struct {
 	// (HAVEN_JOB_DIR, CLAUDE_JOB_DIR). Never reclaimed: a run must not delete the
 	// scratch it is standing in.
 	OwnJobDirs []string
-	// ShouldDisableGoogleDLP injects LANGWATCH_DISABLE_GOOGLE_DLP=true into every
-	// stack. On by default — local dev should never ship trace text to Google, and
-	// the app then never loads the @google-cloud/dlp SDK. Setting the variable to
-	// anything the app would not read as true (case-insensitive "true") opts back
-	// in: haven emits nothing and .env governs, so DLP can be exercised against
-	// real credentials.
-	ShouldDisableGoogleDLP bool
 	// ShouldMockInstantEvalJudge judges Instant Evals with the app's memory
 	// stand-in (INSTANT_EVAL_CLASSIFIER=memory). Off by default; resolved from
 	// HAVEN_INSTANT_EVAL_MOCK_JUDGE, which `haven machine limits` and the hub also set.

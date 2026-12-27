@@ -353,7 +353,7 @@ const piiRedactionUsageCountSchemaDefinition = z.object({
   use: z.string(),
   outcome: z.string(),
   batches: z.number().int().nonnegative(),
-  /** Texts the batch sent to the model, or held, or sent to Presidio on a fallback. */
+  /** Texts the batch sent to the model, or held, or checked in this process on a fallback. */
   texts: z.number().int().nonnegative(),
   /** Characters of those texts, as the usage line counts them. */
   characters: z.number().int().nonnegative(),
@@ -375,13 +375,6 @@ export type PiiRedactionUsageCount = z.infer<typeof piiRedactionUsageCountSchema
 
 /** The outcomes of a batch the model answered; every other outcome is a fallback reason. */
 export const PII_REDACTION_MODEL_ANSWERED_OUTCOMES: readonly string[] = ["ok", "held"];
-
-/** The fallback reasons of a batch that never goes to Presidio: stopped, or masked in-process. */
-export const PII_REDACTION_MODEL_NO_PRESIDIO_OUTCOMES: readonly string[] = [
-  "financing_capped",
-  "daily_limit",
-  "daily_spend_unread",
-];
 
 // Which texts of a project's Strict pass reach the PII redaction model, read and set by staff
 // access for one organization (ADR-202, pii-model-field-scope.feature).

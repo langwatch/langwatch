@@ -348,11 +348,11 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     And the same number without such a word near it is left
 
   @unit
-  Scenario: A project that redacts around patterns never reaches the rule-based analysis
+  Scenario: A project that redacts around patterns masks likely names without the model
     Given a project that redacts around patterns
     When the daily limit or the monthly cap is reached, the day's spend cannot be read, no admin accepted the price or the model fails
     Then likely names around the patterns are masked and nothing is stored as it was
-    And neither Presidio nor Google DLP is called
+    And the local check is not run
 
   @unit
   Scenario: An organization the model may not be asked for has likely names masked
@@ -372,7 +372,7 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
   Scenario: A rule without patterns redacts as before
     Given a Strict rule without patterns
     When a trace comes in
-    Then its whole texts go to the model, or to Presidio when the model is refused
+    Then its whole texts go to the model, or are checked in the process when the model is refused
 
   @unit
   Scenario: Count mode leaves the redaction as it was
@@ -397,7 +397,7 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
   Scenario: Logs and metrics are read around the patterns too
     Given a project that redacts around patterns
     When a log record or a metric attribute holds a contact line
-    Then the person is masked in all of it, and Presidio is not called
+    Then the person is masked in all of it, and the local check is not run
 
   @unit
   Scenario: A value right after an escape is masked and the JSON still parses

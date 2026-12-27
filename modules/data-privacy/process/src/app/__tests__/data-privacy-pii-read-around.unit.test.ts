@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * A rule that reads around patterns, through the whole module: which stretches reach the model,
- * what is masked without it, and that such a project never reaches the rule-based analysis.
+ * and what is masked without it.
  * Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -17,7 +17,6 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
-import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
 import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
 import { MemoryPiiDailySpendRepository } from "../../repositories/memory/memory.pii-daily-spend.repository.ts";
 import { MemoryPiiReadAroundCountRepository } from "../../repositories/memory/memory.pii-read-around-count.repository.ts";
@@ -98,8 +97,6 @@ async function project({
   monthCostUsd?: number;
 } = {}) {
   const model = analyzer({ fails: isModelFailing });
-  const presidio = analyzer();
-  const dlp = MemoryGoogleDlpChannel.create();
   const dailySpend = MemoryPiiDailySpendRepository.create();
   const readAroundCounts = MemoryPiiReadAroundCountRepository.create();
   const outcomes = MemoryPiiRedactionOutcomeRepository.create();
@@ -127,13 +124,10 @@ async function project({
     },
     settings: {
       isSaas,
-      langevalsEndpoint: "http://langevals:5562",
       piiRedactionModelEndpoint: "http://pii-redaction-model:8080",
     },
     channels: async () => ({
-      presidio: presidio.channel,
       piiRedactionModel: model.channel,
-      dlp,
     }),
   });
   app.connectSpendCommands({
@@ -172,15 +166,10 @@ async function project({
   };
   const storedPii = async () =>
     (await app.listOrganizationRules({ organizationId }))[0]?.config.pii;
-  return { app, store, setPatterns, storedPii, model, presidio, dlp, dailySpend, priced };
+  return { app, store, setPatterns, storedPii, model, dailySpend, priced };
 }
 
 type Project = Awaited<ReturnType<typeof project>>;
-
-function expectNoRuleBasedAnalysis({ presidio, dlp }: Project): void {
-  expect(presidio.sent).toEqual([]);
-  expect(dlp.inspections).toEqual([]);
-}
 
 const save = ({ app }: Project, config: DataPrivacyConfig) =>
   app.setOrganizationScopeRule({
@@ -193,16 +182,14 @@ const save = ({ app }: Project, config: DataPrivacyConfig) =>
 
 describe("given a Strict rule", () => {
   /** @scenario "A rule without patterns redacts as before" */
-  it("sends whole texts to the model, and to the analyzer when the model is refused", async () => {
+  it("sends whole texts to the model, and checks them in the process when the model is refused", async () => {
     const free = await project();
     const refused = await project({ isFree: false });
     const found = LETTER.replace("Mira Oldenkamp", "[PERSON]");
 
     expect(await free.store(LETTER)).toEqual([found]);
     expect(free.model.sent.join("")).toContain("The file of Oldenkamp is open.");
-    expectNoRuleBasedAnalysis(free);
-    await refused.store(LETTER);
-    expect(refused.presidio.sent).toEqual([LETTER]);
+    expect((await refused.store(LETTER)).join("")).not.toContain("Mira Oldenkamp");
   });
 
   describe("when it counts around patterns", () => {
@@ -247,7 +234,6 @@ describe("given a Strict rule", () => {
       expect(acme.priced).toEqual([
         expect.objectContaining({ characters: STRETCH.length, priceNanoUsd: 0 }),
       ]);
-      expectNoRuleBasedAnalysis(acme);
     });
 
     it("answers a span whose stretch is kept without a call, and bills it", async () => {
@@ -267,7 +253,7 @@ describe("given a Strict rule", () => {
       expect(acme.priced).toEqual([]);
     });
 
-    /** @scenario "A project that redacts around patterns never reaches the rule-based analysis" */
+    /** @scenario "A project that redacts around patterns masks likely names without the model" */
     it.each([
       { reason: "the monthly cap is reached", given: { monthCostUsd: 31 }, leastSent: 0 },
       { reason: "no admin accepted the price", given: { isFree: false }, leastSent: 0 },
@@ -279,10 +265,9 @@ describe("given a Strict rule", () => {
       expect(stored).toBe(`The file of [PERSON] is open. ${FILLER}Contact: [PERSON] [PERSON]`);
       expect(acme.model.sent.filter(Boolean).length).toBeGreaterThanOrEqual(leastSent);
       expect(acme.priced).toEqual([]);
-      expectNoRuleBasedAnalysis(acme);
     });
 
-    /** @scenario "A project that redacts around patterns never reaches the rule-based analysis" */
+    /** @scenario "A project that redacts around patterns masks likely names without the model" */
     it.each(["is used up", "cannot be read"])("masks likely names when the day %s", async (day) => {
       const acme = await project({ mode: "redact" });
       vi.spyOn(acme.dailySpend, "reserve").mockImplementation(async () => {
@@ -293,7 +278,6 @@ describe("given a Strict rule", () => {
 
       expect(stored).not.toMatch(/Mira|Oldenkamp/);
       expect(acme.model.sent.filter(Boolean)).toEqual([]);
-      expectNoRuleBasedAnalysis(acme);
     });
 
     /** @scenario "Logs and metrics are read around the patterns too" */
@@ -307,7 +291,6 @@ describe("given a Strict rule", () => {
       for (const text of [log.body, log.attributes.note, metric.attributes.note]) {
         expect(text).not.toMatch(/Mira|Oldenkamp/);
       }
-      expectNoRuleBasedAnalysis(acme);
     });
   });
 });

@@ -1,12 +1,12 @@
 import { NATIONAL_ID_PII_ENTITIES, PRESIDIO_STRICT_ENTITIES } from "@langwatch/redaction";
 import { describe, expect, it } from "vitest";
 
-import { presidioDetectionBody } from "../presidio-exchange.rules.ts";
+import { piiDetectionBody } from "../pii-detection-exchange.rules.ts";
 
 const settingsFor = (entities: readonly string[]) =>
-  JSON.parse(presidioDetectionBody({ texts: ["hi"], entities })).settings;
+  JSON.parse(piiDetectionBody({ texts: ["hi"], entities })).settings;
 
-describe("presidioDetectionBody", () => {
+describe("piiDetectionBody", () => {
   describe("when a custom selection asks only for person names", () => {
     /** @scenario "The analysis request turns off every identifier the call did not ask for" */
     it("turns credit cards, emails and every other identifier off by name", () => {

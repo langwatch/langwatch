@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * An evaluator's text the PII model does not answer: failed by reason, not billed, not Presidio.
+ * An evaluator's text the PII model does not answer: failed by reason, not billed.
  * Spec: modules/evaluation/specs/pii-evaluator-on-model.feature
  */
 import { describe, expect, it, vi } from "vitest";
@@ -20,14 +20,13 @@ const CHECK = {
 describe("given an evaluator text checked on the PII model", () => {
   describe("when the model does not answer", () => {
     /** @scenario "A model failure ends the check in error and is not billed" */
-    it("answers failed after one retry, records nothing and never calls Presidio", async () => {
+    it("answers failed after one retry, and records nothing", async () => {
       const org = await dataPrivacyOverMemory({ failures: ["refused", "refused"] });
 
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 
       expect(answer).toEqual({ kind: "failed", reason: "error" });
       expect(org.modelCalls()).toHaveLength(2);
-      expect(org.presidioCalls()).toEqual([]);
       expect(await org.priced()).toEqual([]);
     });
 
@@ -48,7 +47,6 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(timedOut).toEqual(timedOut.map(() => ({ kind: "failed", reason: "timeout" })));
       expect(next).toEqual({ kind: "failed", reason: "breaker_open" });
       expect(org.modelCalls()).toHaveLength(4);
-      expect(org.presidioCalls()).toEqual([]);
     });
 
     /** @scenario "A model call that fails is tried once more before the check fails" */
@@ -88,7 +86,6 @@ describe("given an evaluator text checked on the PII model", () => {
       expect(answer.kind).toBe("answered");
       expect(org.modelCalls()).toHaveLength(3);
       expect(await org.priced()).toHaveLength(1);
-      expect(org.presidioCalls()).toEqual([]);
     });
 
     /** @scenario "A check past the caller's deadline fails as a timeout and leaves the breaker alone" */
@@ -247,7 +244,6 @@ describe("given an evaluator text checked on the PII model", () => {
       const answer = await org.app.evaluatePiiOnModel(CHECK);
 
       expect(answer).toEqual({ kind: "failed", reason: "not_configured" });
-      expect(org.presidioCalls()).toEqual([]);
     });
   });
 });

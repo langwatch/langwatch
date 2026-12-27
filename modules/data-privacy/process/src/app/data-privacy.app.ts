@@ -1,7 +1,6 @@
 import { AuthzApi } from "@langwatch/authz-contract";
 import { ConfigParseError } from "@langwatch/config";
 import {
-  DATA_PRIVACY_PRESIDIO_TIMEOUT_MS,
   DataPrivacyApi,
   type DataPrivacyCallerInput,
   type DataPrivacyConfig,
@@ -17,7 +16,6 @@ import {
   type DataPrivacyScopeTarget,
   type DataPrivacyServerConfig,
   type DataPrivacySnapshot,
-  isGoogleDlpDisabled,
   type PiiCallInput,
   type PiiCheckTerms,
   type PiiCheckTermsWrite,
@@ -31,6 +29,8 @@ import {
   type PiiEvaluationOnModel,
   type PiiEvaluationAccess,
   type PiiEvaluationOnModelInput,
+  type PiiLocalEvaluation,
+  type PiiLocalEvaluationInput,
   type PrivacyPolicyRequestMemo,
   type ResolvedDataPrivacy,
   type SpanContentDropResult,
@@ -52,7 +52,6 @@ import {
 import { nowInstant } from "@langwatch/time";
 
 import type { DataPrivacyChannels } from "../channels/data-privacy.channels.ts";
-import { googleApplicationCredentials } from "../channels/google-dlp.channel.ts";
 import { OutboxPiiRedactionSpend } from "../eventing/pii-redaction-spend.intent.ts";
 import {
   buildPiiRedactionSpendPipeline,
@@ -69,16 +68,15 @@ import { DataPrivacyRuleWriteService } from "../services/data-privacy-rule-write
 import { DataPrivacyScopeAuthorizationService } from "../services/data-privacy-scope-authorization.service.ts";
 import { DataPrivacySnapshotService } from "../services/data-privacy-snapshot.service.ts";
 import { DataPrivacyService } from "../services/data-privacy.service.ts";
-import { GoogleDlpRedactionService } from "../services/google-dlp-redaction.service.ts";
 import { OtlpSpanContentDropService } from "../services/otlp-span-content-drop.service.ts";
 import { OtlpSpanPiiRedactionService } from "../services/otlp-span-pii-redaction.service.ts";
 import { PiiAnalysisMetricsOtelService } from "../services/pii-analysis-metrics-otel.service.ts";
-import { PiiAnalysisService } from "../services/pii-analysis.service.ts";
 import { PiiCheckNoticesService } from "../services/pii-check-notices.service.ts";
 import { PiiCheckPayerService } from "../services/pii-check-payer.service.ts";
 import { PiiCheckTermsService } from "../services/pii-check-terms.service.ts";
 import { PiiDailySpendService } from "../services/pii-daily-spend.service.ts";
 import { PiiGatewayCallService } from "../services/pii-gateway-call.service.ts";
+import { PiiLocalCheckService } from "../services/pii-local-check.service.ts";
 import { PiiModelFinancingService } from "../services/pii-model-financing.service.ts";
 import { PiiPatternCacheService } from "../services/pii-pattern-cache.service.ts";
 import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts";
@@ -86,6 +84,7 @@ import { PiiReadAroundCountService } from "../services/pii-read-around-count.ser
 import { PiiReadAroundRedactionService } from "../services/pii-read-around-redaction.service.ts";
 import { PiiReadAroundService } from "../services/pii-read-around.service.ts";
 import { PiiRedactionModelAcceptanceService } from "../services/pii-redaction-model-acceptance.service.ts";
+import { PiiRedactionModelCallsService } from "../services/pii-redaction-model-calls.service.ts";
 import { PiiRedactionModelService } from "../services/pii-redaction-model.service.ts";
 import { PiiRedactionOutcomeTallyService } from "../services/pii-redaction-outcome-tally.service.ts";
 import { PiiRedactionPayerService } from "../services/pii-redaction-payer.service.ts";
@@ -95,7 +94,6 @@ import {
   PiiRedactionSpendNotConnectedError,
 } from "../services/pii-redaction-spend.service.ts";
 import { PiiWindowAnswersService } from "../services/pii-window-answers.service.ts";
-import { PresidioRedactionService } from "../services/presidio-redaction.service.ts";
 
 /** The spend pipeline's halves: bound when eventing registers it, before any redaction. */
 type SpendBinding = {
@@ -151,9 +149,6 @@ type DataPrivacySetup = FeatureSetup<
   DataPrivacyChannels
 >;
 
-/** Applies a closure to the resolved credential without handing the value out. */
-type GoogleCredentialsUse = <Out>(build: (credential: string | undefined) => Out) => Out;
-
 /** The request-id key, or why none is needed: a deployment naming no model prices no call. */
 type RequestIdKey = { kind: "keyed"; key: Uint8Array } | { kind: "no-model" };
 
@@ -190,8 +185,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
   };
   static readonly config = dataPrivacyConfig;
   static readonly secrets = {
-    /** The DLP service account's key; model-provider's Vertex dispatch borrows it. */
-    googleApplicationCredentials,
     /** The request-id key's pepper, first set wins, as api-key's chain (ADR-201). */
     requestIdKey: apiKeyPepper,
     requestIdKeyFallback: credentialsSecret,
@@ -208,7 +201,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #checkTerms: PiiCheckTermsService;
   #gatewayCalls: PiiGatewayCallService;
   #piiModel: PiiRedactionModelService;
-  #googleCredentials: GoogleCredentialsUse;
+  readonly #piiLocalCheck = PiiLocalCheckService.create();
   readonly #spend: PiiRedactionSpendService;
   readonly #spendBinding: SpendBinding;
   readonly #outcomes: PiiRedactionOutcomeTallyService;
@@ -225,7 +218,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
     checkTerms: PiiCheckTermsService;
     gatewayCalls: PiiGatewayCallService;
     piiModel: PiiRedactionModelService;
-    googleCredentials: GoogleCredentialsUse;
     spend: PiiRedactionSpendService;
     spendBinding: SpendBinding;
     outcomes: PiiRedactionOutcomeTallyService;
@@ -241,7 +233,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#checkTerms = services.checkTerms;
     this.#gatewayCalls = services.gatewayCalls;
     this.#piiModel = services.piiModel;
-    this.#googleCredentials = services.googleCredentials;
     this.#spend = services.spend;
     this.#spendBinding = services.spendBinding;
     this.#outcomes = services.outcomes;
@@ -256,20 +247,9 @@ export class DataPrivacyModule implements DataPrivacyApi {
     secrets,
     resources,
   }: DataPrivacySetup): Promise<DataPrivacyModule> {
-    const googleCredentials = await secrets.into(
-      DataPrivacyModule.secrets.googleApplicationCredentials,
-      (credential): GoogleCredentialsUse =>
-        (build) =>
-          build(credential),
-    );
     const outcomes = PiiRedactionOutcomeTallyService.create({ repository: repositories.outcomes });
     resources.own("PII redaction outcome tally", () => outcomes.close());
     const metrics = PiiAnalysisMetricsOtelService.create({ outcomes });
-    const presidio = PresidioRedactionService.create({
-      presidio: channels.presidio,
-      metrics,
-      timeoutMs: DATA_PRIVACY_PRESIDIO_TIMEOUT_MS,
-    });
     const projectScopes = DataPrivacyProjectScopeService.create({
       repository: repositories.projectScopes,
     });
@@ -299,13 +279,10 @@ export class DataPrivacyModule implements DataPrivacyApi {
       // Self-hosted, every call is unpriced and none is LangWatch's to pay.
       recordFreeCall: config.isSaas ? (call) => outcomes.recordFreeCall(call) : void 0,
     });
-    // Its calls, durations and outcomes carry its own method and evaluator labels, so
-    // Presidio's series stay Presidio's.
-    const piiModelCalls = PresidioRedactionService.create({
-      presidio: channels.piiRedactionModel,
+    const piiModelCalls = PiiRedactionModelCallsService.create({
+      channel: channels.piiRedactionModel,
       metrics,
       timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
-      method: "pii_redaction_model",
     });
     // Keyed like the request ids, by a key of its own: no key pepper keeps no answer.
     const pieceAnswerKey = await intoKeyPepper(secrets, (pepper) =>
@@ -391,16 +368,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
       spend,
       metrics,
     });
-    const analysis = PiiAnalysisService.create({
-      presidio,
-      model: piiModel,
-      metrics,
-      dlp: GoogleDlpRedactionService.create({
-        dlp: channels.dlp,
-        disabled: isGoogleDlpDisabled({ config }),
-        metrics,
-      }),
-    });
     const { compile } = PiiPatternCacheService.create();
     const readAroundCounts = PiiReadAroundCountService.create({
       counts: repositories.readAroundCounts,
@@ -420,8 +387,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     return new DataPrivacyModule({
       privacy,
       redaction: OtlpSpanPiiRedactionService.create({
-        transport: analysis,
-        isLangevalsConfigured: () => analysis.isPresidioConfigured(),
+        model: piiModel,
         isProduction: config.nodeEnvironment === "production",
         piiRedactionMaxAttributeLength: DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
         nativePolicyEnforced: config.enforcement !== "off",
@@ -468,7 +434,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
         now: () => nowInstant().epochMilliseconds,
       }),
       piiModel,
-      googleCredentials,
       spend,
       spendBinding,
       outcomes,
@@ -497,10 +462,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
     processStore: Pick<ProcessStore, "appendIntents" | "deleteDispatchedBefore">;
   }): void {
     this.#spendBinding.outbox = OutboxPiiRedactionSpend.create(processStore);
-  }
-
-  intoGoogleApplicationCredentials<Out>(build: (credential: string | undefined) => Out): Out {
-    return this.#googleCredentials(build);
   }
 
   getResolvedForProject(input: { projectId: string }): Promise<ResolvedDataPrivacy> {
@@ -719,6 +680,10 @@ export class DataPrivacyModule implements DataPrivacyApi {
 
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     return this.#piiModel.evaluate(input);
+  }
+
+  evaluatePiiLocally(input: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation> {
+    return this.#piiLocalCheck.evaluate(input);
   }
 
   getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess> {

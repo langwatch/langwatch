@@ -90,13 +90,13 @@ export const FEATURE_FLAGS = [
     legacyEnvVar: "LANGWATCH_DISABLE_CAUSALITY_LOOP_GUARD",
   },
   // Strict PII kill switch. The native secrets and essential PII floor always
-  // runs; this only sheds the strict pass (the PII model, Presidio as fallback).
+  // runs; this only sheds the strict pass (the PII model, or the check in the process).
   {
     key: "ops_pii_strict_redaction_disabled",
     scope: "SYSTEM",
     defaultValue: false,
     description:
-      "Skips the strict PII redaction pass that calls the PII model, or Presidio as its fallback. The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed that load.",
+      "Skips the strict PII redaction pass: the PII model and the check inside the LangWatch process. Names stay, and each span that skipped it is marked incomplete. The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed that load.",
     family: "Collector",
     legacyEnvVar: "OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED",
     legacyStoredKey: "ops_pii_strict_presidio_redaction_disabled",
@@ -177,7 +177,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Sends an organization's strict PII analysis to the PII redaction model instead of Presidio. Off by default; enable per organization through an operator rule. Only takes effect where the deployment names the model (PII_REDACTION_MODEL_ENDPOINT, a Lambda ARN or an HTTP address). Any failure of the model falls back to Presidio, then Google DLP, exactly as an organization with the flag off. It also shows the organization the Essential or Strict picker on the Data Privacy page, with Strict's price and example; off, the page is unchanged.",
+      "Sends an organization's strict PII analysis to the PII redaction model instead of the check inside the LangWatch process. Off by default; enable per organization through an operator rule. Only takes effect where the deployment names the model (PII_REDACTION_MODEL_ENDPOINT, a Lambda ARN or an HTTP address). Any failure of the model falls back to the check inside the LangWatch process, exactly as an organization with the flag off. It also shows the organization the Essential or Strict picker on the Data Privacy page, with Strict's price and example; off, the page is unchanged.",
   },
   {
     key: "release_pii_redaction_model_free",
@@ -205,21 +205,21 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Lets the Strict PII check of an organization LangWatch pays for (release_pii_redaction_model_free) run past the monthly cap of 30 USD of model cost, where it otherwise stops until the 1st, UTC (spec: modules/data-privacy/specs/pii-model-financing.feature). Read once a minute per organization, so a stopped check starts again within a minute. It stays on in later months, where operators still get the alert at 20 USD. Off by default; enable per organization through an operator rule. LangWatch Cloud only; a self-hosted install never reads it.",
+      "Keeps the PII model running for an organization LangWatch pays for (release_pii_redaction_model_free) past the monthly cap of 30 USD of model cost, where it otherwise stops until the 1st, UTC, and the check inside LangWatch takes over (spec: modules/data-privacy/specs/pii-model-financing.feature). Read once a minute per organization, so a stopped model starts again within a minute. It stays on in later months, where operators still get the alert at 20 USD. Off by default; enable per organization through an operator rule. LangWatch Cloud only; a self-hosted install never reads it.",
   },
   {
     key: "release_pii_redaction_model_split_enabled",
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Splits an organization's strict spans over 8,000 characters, whatever their length, across several PII redaction model calls instead of sending them to Presidio (ADR-207). Off by default; enable per organization through an operator rule, one organization until the Cloud load test passes. Takes effect only with release_pii_redaction_model_enabled on and the model reached as a Lambda function (PII_REDACTION_MODEL_ENDPOINT an ARN); an HTTP model never splits.",
+      "Splits an organization's strict spans over 8,000 characters, whatever their length, across several PII redaction model calls instead of checking them inside the LangWatch process (ADR-207). Off by default; enable per organization through an operator rule, one organization until the Cloud load test passes. Takes effect only with release_pii_redaction_model_enabled on and the model reached as a Lambda function (PII_REDACTION_MODEL_ENDPOINT an ARN); an HTTP model never splits.",
   },
   {
     key: "release_strict_credits",
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Prepaid credits for Strict PII checks (ADR-250, spec: enterprise/modules/billing/specs/credits.feature). On, the organization sees a Credits box on Plan & billing and may buy one-off credits on LangWatch Cloud; each billable Strict check is paid from credits first, then by the monthly bill for usage-billed organizations, else it goes to the basic check (Presidio); the monthly report bills only what credits did not pay. Off by default; enable per organization through an operator rule. Off, Strict routing is exactly as before; credits already bought still pay the accepted Strict spend in the monthly report (ADR-250 decision 17), from the one balance model calls share (ADR-252); with release_model_credits off too, there is no Credits box and buying is refused with credits_unavailable. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_strict_credits.",
+      "Prepaid credits for Strict PII checks (ADR-250, spec: enterprise/modules/billing/specs/credits.feature). On, the organization sees a Credits box on Plan & billing and may buy one-off credits on LangWatch Cloud; each billable Strict check is paid from credits first, then by the monthly bill for usage-billed organizations, else it goes to the check inside LangWatch; the monthly report bills only what credits did not pay. Off by default; enable per organization through an operator rule. Off, Strict routing is exactly as before; credits already bought still pay the accepted Strict spend in the monthly report (ADR-250 decision 17), from the one balance model calls share (ADR-252); with release_model_credits off too, there is no Credits box and buying is refused with credits_unavailable. For local dev use FEATURE_FLAG_FORCE_ENABLE=release_strict_credits.",
   },
   {
     key: "release_model_credits",

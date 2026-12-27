@@ -299,7 +299,6 @@ describe("given an acceptance no bill can charge", () => {
 
     await user.click(levelRadio("Essential"));
     await answer("Accept and save");
-
     const told = within(await toldNotChargeable());
     expect(told.getByText(/We will contact you/)).toBeInTheDocument();
     expect(told.getByRole("link", { name: "Contact us" })).toHaveAttribute(
@@ -417,31 +416,32 @@ describe("given an organization LangWatch pays for whose PII checks need no paye
   });
 });
 
-describe("given an organization whose Strict check the monthly limit stopped", () => {
+describe("given an organization whose Strict model the monthly limit stopped", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
   const STOPPED = { ...FINANCED, checksNeedPayer: false, stoppedUntil: JANUARY_1 };
   const note = () => screen.getByTestId("pii-financing-banner");
 
-  /** @scenario "The page says Strict is stopped until the 1st and what is stored meanwhile" */
-  it("says until when and what is stored, and nowhere that Strict is included or on Presidio", async () => {
+  /** @scenario "The page says Strict is rule-based until the 1st" */
+  it("says until when the rule-based detector masks names, and nowhere that Strict is included", async () => {
     pageOf({ financing: STOPPED, query: EDIT_PROJECT_RULE });
 
-    expect(note()).toHaveTextContent("is stopped until 1 January");
     expect(note()).toHaveTextContent(
-      "Names and places in new traces, logs and metrics are stored as sent. Emails",
+      "Until 1 January our rule-based detector masks names and places in new traces",
     );
     const prices = await screen.findAllByTestId("pii-redaction-model-price");
     expect(prices.map((price) => price.textContent)).toEqual([
-      "Stopped until 1 January",
-      "Stopped until 1 January",
+      "Rule-based until 1 January",
+      "Rule-based until 1 January",
     ]);
-    expect(document.body).toHaveTextContent("Strict · stopped until 1 January");
+    expect(document.body).toHaveTextContent("Strict · rule-based until 1 January");
     expect(document.body).toHaveTextContent("What Strict stores from 1 January");
-    expect(document.body).toHaveTextContent("names and places are stored as sent. After that");
+    expect(document.body).toHaveTextContent(
+      "names and places, and misses more of them. After that",
+    );
     expect(document.body).not.toHaveTextContent("Included for your organization");
-    expect(document.body).not.toHaveTextContent("Presidio");
+    expect(document.body).not.toHaveTextContent("names and places are stored as sent");
   });
 
   /** @scenario "The page says who can start a stopped Strict check again" */
@@ -461,26 +461,28 @@ describe("given an organization whose Strict check the monthly limit stopped", (
   /** @scenario "The page says who can start a stopped Strict check again" */
   it("names an organization admin to other readers, and links one kept free to us", () => {
     pageOf({ financing: { ...STOPPED, canAccept: false }, canWriteOrganization: false });
-    expect(note()).toHaveTextContent("An organization admin can accept the price to start it");
+    expect(note()).toHaveTextContent(
+      "An organization admin can accept the price to start the model",
+    );
     expect(within(note()).queryByRole("button")).toBeNull();
     cleanup();
 
     pageOf({
       financing: { kind: "kept_free", checksNeedPayer: false, stoppedUntil: JANUARY_1 },
     });
-    expect(note()).toHaveTextContent("is stopped until 1 January");
+    expect(note()).toHaveTextContent("Until 1 January our rule-based detector");
     expect(within(note()).getByRole("link", { name: "Contact us" })).toBeInTheDocument();
   });
 
-  /** @scenario "The page says likely names stay masked where a rule reads around patterns" */
-  it("excepts likely names where a rule reads around patterns", () => {
+  /** @scenario "The page says only likely names are masked where a rule reads around patterns" */
+  it("says only likely names are masked where a rule reads around patterns", () => {
     pageOf({
       financing: STOPPED,
       pii: { level: "strict", readAround: { mode: "redact", patterns: [{ named: "sign_off" }] } },
     });
 
     expect(note()).toHaveTextContent(
-      "stored as sent, except likely names under a rule that reads around patterns.",
+      "Under a rule that reads around patterns, only likely names near them are masked.",
     );
   });
 
@@ -489,11 +491,11 @@ describe("given an organization whose Strict check the monthly limit stopped", (
     pageOf({ financing: { ...STOPPED, stoppedUntil: null } });
     expect(screen.queryByTestId("pii-financing-banner")).toBeNull();
     expect(screen.getByTestId("pii-redaction-model-price")).toHaveTextContent("Included");
-    expect(document.body).not.toHaveTextContent("topped until");
+    expect(document.body).not.toHaveTextContent("until 1 January");
     cleanup();
 
     pageOf({ financing: STOPPED, flagOn: false });
-    expect(document.body).not.toHaveTextContent("topped until");
+    expect(document.body).not.toHaveTextContent("until 1 January");
   });
 });
 

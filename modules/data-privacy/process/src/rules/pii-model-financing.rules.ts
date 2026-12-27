@@ -20,11 +20,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export type FinancingState = "none" | "financed" | "capped" | "ended";
 
 type FinancedUse = "traces" | "traces_read_around" | "evaluations" | "gateway";
-type FinancedRoute = "model" | "stopped" | "local_masks" | "payer_rule";
+type FinancedRoute = "model" | "local_check" | "local_masks" | "payer_rule";
 
 /**
  * What each use does while LangWatch pays and past its cap: the only place that decides it.
- * `stopped`: no model, no Presidio. `payer_rule`: free, or refused once
+ * `local_check`: checked in-process, no model. `payer_rule`: free, or refused once
  * release_pii_checks_need_payer is on. `local_masks`: likely names masked in-process.
  */
 const WHILE_LANGWATCH_PAYS = {
@@ -35,7 +35,7 @@ const WHILE_LANGWATCH_PAYS = {
     gateway: "payer_rule",
   },
   capped: {
-    traces: "stopped",
+    traces: "local_check",
     traces_read_around: "local_masks",
     evaluations: "payer_rule",
     gateway: "payer_rule",

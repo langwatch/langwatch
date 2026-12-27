@@ -1,0 +1,82 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
+
+import {
+  PII_MODEL_MAX_TEXT_CHARACTERS,
+  type PiiLevel,
+  type PiiLocalEvaluation,
+  type PiiLocalEvaluationInput,
+  PiiTextTooLongError,
+} from "@langwatch/data-privacy-contract";
+import { compilePiiExceptPatterns } from "@langwatch/redaction/pii";
+import type { PIIRedactionLevel } from "@langwatch/trace-contract";
+
+import { asksForNames, locallyMaskedText, NAME_SLICE } from "../rules/pii-local-check.rules.ts";
+import { locallyEvaluated } from "../rules/pii-local-evaluation.rules.ts";
+import { batchCharactersOf } from "../rules/pii-redaction-model.rules.ts";
+
+/**
+ * One result per text: its masked form, or null where it stays as it was. `mayHoldNames` when the
+ * rule could not be read, as it may have asked for names nothing looked for.
+ */
+export type ClearedBatch = Readonly<{ texts: (string | null)[]; mayHoldNames: boolean }>;
+
+/** The check this process makes of every text the PII redaction model did not answer. */
+export class PiiLocalCheckService {
+  static create(): PiiLocalCheckService {
+    return new PiiLocalCheckService();
+  }
+
+  /** Splits Chinese, which has no spaces, into words. */
+  private readonly segmenter = new Intl.Segmenter("zh", { granularity: "word" });
+
+  private constructor() {}
+
+  /** A long text and many short ones alike give the event loop a turn every 50,000 characters. */
+  async clear({
+    items,
+    options,
+  }: {
+    items: readonly { text: string; isNameExempt: boolean }[];
+    options: Readonly<{
+      piiRedactionLevel: PIIRedactionLevel;
+      entities?: readonly string[] | undefined;
+      exceptPatterns?: readonly string[] | undefined;
+      /** Set once a policy was read, so the native floor ran on these texts. */
+      effectivePiiLevel?: PiiLevel | undefined;
+      levelUnresolved?: true | undefined;
+    }>;
+  }): Promise<ClearedBatch> {
+    const scope = {
+      level: options.piiRedactionLevel,
+      entities: options.entities,
+      exceptions: compilePiiExceptPatterns(options.exceptPatterns ?? []),
+    };
+    const hasNativeFloor = options.effectivePiiLevel !== undefined;
+    const mayHoldNames = options.levelUnresolved === true && !asksForNames(scope);
+    const texts: (string | null)[] = [];
+    let readSinceTurn = 0;
+    for (const item of items) {
+      if (readSinceTurn >= NAME_SLICE) {
+        await nextTurn();
+        readSinceTurn = 0;
+      }
+      readSinceTurn += item.text.length;
+      const masked = await locallyMaskedText({
+        item,
+        scope,
+        hasNativeFloor,
+        segmenter: this.segmenter,
+      });
+      texts.push(masked === item.text ? null : masked);
+    }
+    return { texts, mayHoldNames };
+  }
+
+  /** One evaluator or guardrail text, with the length limit of the model's own check. */
+  async evaluate({ text, entities }: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation> {
+    if (batchCharactersOf([text]) > PII_MODEL_MAX_TEXT_CHARACTERS) {
+      throw new PiiTextTooLongError({ maxCharacters: PII_MODEL_MAX_TEXT_CHARACTERS });
+    }
+    return locallyEvaluated({ text, entities, segmenter: this.segmenter });
+  }
+}

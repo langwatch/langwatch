@@ -10,7 +10,7 @@ import type {
   KeptPieceAnswer,
   PiiPieceAnswerRepository,
 } from "../repositories/pii-piece-answer.repository.ts";
-import type { PresidioFinding } from "../rules/pii-analysis.rules.ts";
+import type { PiiFinding } from "../rules/pii-analysis.rules.ts";
 import { type LineAnswer, unitedLineAnswers } from "../rules/pii-line-answers.rules.ts";
 import {
   PII_PIECE_ANSWER_TTL_MS,
@@ -39,7 +39,7 @@ export const PII_PIECE_ANSWER_READ_WAIT_MS = 250;
 const WARNING_EVERY_MS = 60_000;
 
 /** A piece's earlier answer: its findings in its code points and the model's masked text. */
-export type RecalledPieceAnswer = Readonly<{ findings: PresidioFinding[]; anonymized: string }>;
+export type RecalledPieceAnswer = Readonly<{ findings: PiiFinding[]; anonymized: string }>;
 
 type PieceAnswersLogger = { warn(fields: Record<string, unknown>, message: string): void };
 

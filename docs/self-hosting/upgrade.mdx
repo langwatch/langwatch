@@ -26,6 +26,14 @@ The bundled ClickHouse also hides the value of the LangWatchQL capability settin
 
 The bundled ClickHouse now holds a small write for at most 200 ms before it starts to store it, instead of 1 second, so workers finish jobs sooner. It stores more, smaller parts in return. To keep the earlier wait, set `clickhouse.asyncInsertBusyTimeoutMs: 1000`. See [How long a write waits](/self-hosting/configuration/sizing-and-scaling#how-long-a-write-waits).
 
+### Strict PII redaction no longer uses Presidio or Google DLP
+
+Organizations on the Strict PII level without the [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model) now get their names and places masked by a rule-based check inside the app and the workers. It needs no other service and sends nothing out. There is nothing to turn on, and with the model set up and licensed nothing changes except the fallback.
+
+- **Names in Japanese, Korean and Thai are not hidden** by this check, and few in Chinese are. It can also miss names in other languages. If you need those masked, set up the PII redaction model before you upgrade. [What the check covers](/self-hosting/security#pii-redaction).
+- **Remove these settings:** `LANGWATCH_ENABLE_PRESIDIO`, `LANGWATCH_DISABLE_GOOGLE_DLP` and the feature flag `ops_pii_presidio_fallback_enabled` are no longer read. `GOOGLE_APPLICATION_CREDENTIALS` is still used for Vertex AI.
+- **Dashboards and alerts:** the metric `pii_presidio_calls` is gone, and `pii_checks` no longer reports `method="presidio"` or `method="google_dlp"`.
+
 ### Database privileges
 
 The upgrade keeps its ledger in its own Postgres schema, `<schema>_upgrade_ledger`, beside the installation's. The `DATABASE_URL` role needs `CREATE` on the database to create it, or you can create that schema beforehand, owned by the role. Without either, the api and the worker refuse to start and name the missing privilege.

@@ -47,18 +47,18 @@ describe("piiRedactionModelTargetOf", () => {
   });
 });
 describe("isTooLongForModel with splitting off", () => {
-  /** @scenario "A long batch skips the model and goes to Presidio" */
+  /** @scenario "A long batch skips the model and goes to the local check" */
   it("keeps a batch of exactly 8,000 characters on the model", () => {
     expect(PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS).toBe(8_000);
     expect(isTooLongForModel({ characters: 8_000, splitting: false })).toBe(false);
   });
 
-  /** @scenario "A long batch skips the model and goes to Presidio" */
-  it("sends one text over 8,000 characters to Presidio", () => {
+  /** @scenario "A long batch skips the model and goes to the local check" */
+  it("sends one text over 8,000 characters to the local check", () => {
     expect(isTooLongForModel({ characters: 8_001, splitting: false })).toBe(true);
   });
 
-  /** @scenario "A long batch skips the model and goes to Presidio" */
+  /** @scenario "A long batch skips the model and goes to the local check" */
   it("counts the whole batch, so many short texts add up", () => {
     const texts = Array.from({ length: 5 }, () => "a".repeat(2_000));
 

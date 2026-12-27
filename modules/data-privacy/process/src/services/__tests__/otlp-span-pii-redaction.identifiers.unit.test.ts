@@ -9,9 +9,8 @@ import type { OtlpKeyValue, OtlpSpan } from "@langwatch/otlp/trace-request";
 import { describe, expect, it, vi } from "vitest";
 
 import { DataPrivacyResolutionFake } from "../../app/__tests__/data-privacy.fixture.ts";
-import type { PiiClearing } from "../../rules/pii-analysis.rules.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
-import type { PiiAnalysisService } from "../pii-analysis.service.ts";
+import type { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 
 const TENANT = createTenantId("project-web-app");
 const DECIMAL_TRACE_ADDRESS = "17575001234540000091234567890123";
@@ -29,19 +28,16 @@ function policyAt(level: "essential" | "strict"): ResolvedDataPrivacy {
   };
 }
 
-/** The redaction service with only the analysis transport doubled; `submitted()` is its intake. */
+/** The redaction service with only the model doubled; `submitted()` is its intake. */
 function makeService(level: "essential" | "strict") {
-  const batchSpy = vi.fn(async (texts: string[]): Promise<(string | null)[]> =>
+  const batchSpy = vi.fn(async (texts: readonly string[]): Promise<(string | null)[]> =>
     texts.map(() => null),
   );
-  const transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close"> = {
-    clearGoogleDlp: async (): Promise<PiiClearing> => ({ kind: "unchanged" }),
-    clearPresidio: async ({ texts }) => batchSpy(texts),
-    close: async () => undefined,
+  const model: Pick<PiiRedactionModelService, "findClearing"> = {
+    findClearing: async ({ texts }) => batchSpy(texts),
   };
   const service = OtlpSpanPiiRedactionService.create({
-    transport,
-    isLangevalsConfigured: async () => true,
+    model,
     isProduction: false,
     nativePolicyEnforced: true,
     piiRedactionMaxAttributeLength: 250_000,
@@ -50,7 +46,7 @@ function makeService(level: "essential" | "strict") {
   const submitted = (): string[] => batchSpy.mock.calls.flatMap(([texts]) => texts);
   /** From here on the detector reads every value it receives as a person's name. */
   const namesEverything = () =>
-    batchSpy.mockImplementation(async (texts: string[]) => texts.map(() => "[PERSON]"));
+    batchSpy.mockImplementation(async (texts: readonly string[]) => texts.map(() => "[PERSON]"));
 
   return { service, submitted, namesEverything };
 }

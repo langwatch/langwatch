@@ -8,6 +8,10 @@
 confirmed, there is no free monthly amount, no minimum per call (assumed, the owner may still set
 one), and the free list stays with no end date (decisions 12 to 14).
 
+**Amended 2026-12-27:** Presidio and Google DLP are no longer called. A batch this record sends to
+Presidio or on to Google DLP goes to the check in the process instead
+(`modules/data-privacy/process/src/services/pii-local-check.service.ts`), which sends nothing out.
+
 **Amended 2026-12-09:** a row names the public id `langwatch/pii-redaction-1` and carries the
 characters as its input characters (decision 3). Rows written before keep `pii-redaction-model`
 and input characters 0, with the characters still in the metadata; no backfill.

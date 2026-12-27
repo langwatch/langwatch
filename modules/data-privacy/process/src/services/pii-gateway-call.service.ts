@@ -19,19 +19,19 @@ import { LangevalsPiiDetectionError } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { z } from "zod";
 
-import { presidioFindingsSchema } from "../rules/pii-analysis.rules.ts";
+import { piiFindingsSchema } from "../rules/pii-analysis.rules.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../rules/pii-redaction-model.rules.ts";
 import { usageSizesOf } from "../rules/pii-redaction-outcome.rules.ts";
 import { piiRedactionPriceNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
 import type { PiiCheckCover, PiiCheckPayerService } from "./pii-check-payer.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
+import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 import type { PiiRedactionOutcomeTallyService } from "./pii-redaction-outcome-tally.service.ts";
 import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type {
   PiiRedactionAnsweredCall,
   PiiRedactionSpendService,
 } from "./pii-redaction-spend.service.ts";
-import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
 const NANO_USD_PER_USD = 1_000_000_000;
 
@@ -39,7 +39,7 @@ const NANO_USD_PER_USD = 1_000_000_000;
 const RECORD_KEY_PREFIX = "gateway-pii:";
 
 type PiiGatewayCallDependencies = {
-  model: Pick<PresidioRedactionService, "answer">;
+  model: Pick<PiiRedactionModelCallsService, "answer">;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "isAccepted">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   /** Self-hosted, the model comes with the Enterprise licence and is never priced. */
@@ -62,7 +62,7 @@ const piiEntitiesSchema = z.array(piiEntitySchema);
 
 /** The model's findings as entities inside `text`, or no answer when they break the shape. */
 function entitiesOf({ findings, text }: { findings: unknown; text: string }): PiiEntity[] {
-  const parsed = presidioFindingsSchema.safeParse(findings);
+  const parsed = piiFindingsSchema.safeParse(findings);
   if (!parsed.success)
     throw new PiiModelUnansweredError("The PII model answered unreadable findings.");
   const entities = parsed.data.map(({ entity_type, start, end, score }) => ({

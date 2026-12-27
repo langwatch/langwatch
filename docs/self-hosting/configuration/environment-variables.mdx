@@ -379,14 +379,13 @@ The `smtp` gateway ignores these variables on purpose, because an SMTP relay is 
 </Note>
 
 
-## PII Redaction (Google DLP)
+## Google Cloud Credentials
 
 Model providers for evaluators, including Azure OpenAI, are configured per project in **Settings > Model Providers**, not through environment variables.
 
-| Variable                         | Description                                                                                                                                 | Default |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `GOOGLE_APPLICATION_CREDENTIALS` | The contents of a Google service account JSON key (the JSON itself, not a file path), with a `project_id`. Enables Google DLP PII redaction | -       |
-| `LANGWATCH_DISABLE_GOOGLE_DLP`   | `true` turns Google DLP redaction off even when credentials are set                                                                         | `false` |
+| Variable                         | Description                                                                                                                              | Default |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `GOOGLE_APPLICATION_CREDENTIALS` | The contents of a Google service account JSON key (the JSON itself, not a file path), with a `project_id`. The server-wide Vertex AI key | -       |
 
 ## Voice Agents
 

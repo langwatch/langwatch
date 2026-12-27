@@ -4,6 +4,11 @@
 
 **Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour; v4, 2026-12-22: the evaluate API's guardrail mode answers `passed: false` for a PII check that errored; v5, 2026-12-25: a check with no payer is skipped, and a guardrail that is not paid for passes)
 
+**Amended 2026-12-27:** Presidio and Google DLP are no longer called. A batch this record sends to
+Presidio or on to Google DLP goes to the check in the process instead
+(`modules/data-privacy/process/src/services/pii-local-check.service.ts`), which sends nothing out.
+The counter `pii_presidio_calls` and its log line (decision 8) are gone with it.
+
 > One line: a `presidio/pii_detection` evaluation or guardrail check always runs on the LangWatch
 > PII model through data-privacy's `evaluatePiiOnModel`, billed per character for paid
 > organizations. A check with no payer is skipped with the reason, and a free plan gets an

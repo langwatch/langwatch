@@ -306,14 +306,15 @@ describe("browser-only UI never reaches backend code", () => {
   // annotation becomes a false leak.
   describe("given a dynamic import", () => {
     it("follows one in value position, so a deferred require cannot hide", () => {
-      const specifiers = valueImports({
-        file: join(
-          REPO_ROOT,
-          "modules/data-privacy/process/src/channels/http/http.google-dlp.channel.ts",
-        ),
-      }).map((entry) => entry.specifier);
+      const channel = join(
+        mkdtempSync(join(tmpdir(), "frontend-boundary-")),
+        "deferred.channel.ts",
+      );
+      writeFileSync(channel, 'export const load = async () => await import("heavy-sdk");\n');
 
-      expect(specifiers).toContain("@google-cloud/dlp");
+      const specifiers = valueImports({ file: channel }).map((entry) => entry.specifier);
+
+      expect(specifiers).toContain("heavy-sdk");
     });
 
     it("ignores one in type position, because the annotation is erased", () => {

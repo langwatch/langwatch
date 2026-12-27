@@ -34,7 +34,6 @@
     "@langwatch/api-key-contract": "workspace:*",
     "@langwatch/authorization": "workspace:*",
     "@langwatch/authz-contract": "workspace:*",
-    "@langwatch/data-privacy-contract": "workspace:*",
     "@langwatch/egress": "workspace:*",
     "@langwatch/enterprise-managed-provider-contract": "workspace:*",
     "@langwatch/eventing": "workspace:*",

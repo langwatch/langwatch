@@ -36009,7 +36009,7 @@
     {
       "name": "PiiRedactionDailyOutcome",
       "tableName": "PiiRedactionDailyOutcome",
-      "documentation": "Strict batches routed to the PII redaction model, per UTC day, organization and outcome, owned\nby data-privacy: \"ok\" or \"held\" when the model answered, else the reason it fell back to Presidio.",
+      "documentation": "Strict batches routed to the PII redaction model, per UTC day, organization and outcome, owned\nby data-privacy: \"ok\" or \"held\" when the model answered, else the reason it did not.",
       "primaryKey": [
         "day",
         "organizationId",

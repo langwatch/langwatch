@@ -24,8 +24,7 @@ import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
-import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
-import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
+import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
 import {
   PII_REDACTION_MODEL_FLAG,
   PII_REDACTION_MODEL_FREE_FLAG,
@@ -55,7 +54,7 @@ function spanWith({ spanId }: { spanId: string }): OtlpSpan {
 
 /** An analyser answering every one-text batch with `redacted` and the model's findings. */
 function analyserAnswering({ redacted }: { redacted: string }) {
-  const channel = MemoryPresidioChannel.create({ endpoint: "http://analyser:8080" });
+  const channel = MemoryPiiRedactionModelChannel.create({ endpoint: "http://analyser:8080" });
   for (let call = 0; call < 4; call++) {
     channel.answerWith({
       kind: "detected",
@@ -84,7 +83,6 @@ async function creditsCustomer({
   balanceUnread?: boolean;
 } = {}) {
   const model = analyserAnswering({ redacted: "<redacted by the model>" });
-  const presidio = analyserAnswering({ redacted: "<redacted by Presidio>" });
   const flags = new Set([
     PII_REDACTION_MODEL_FLAG,
     ...(free ? [PII_REDACTION_MODEL_FREE_FLAG] : []),
@@ -123,14 +121,10 @@ async function creditsCustomer({
     },
     settings: {
       isSaas: true,
-      langevalsEndpoint: "http://langevals:5562",
       piiRedactionModelEndpoint: "http://pii-redaction-model:8080",
-      modelDataResidency: "any" as const,
     },
     channels: async () => ({
-      presidio: presidio.channel,
       piiRedactionModel: model.channel,
-      dlp: MemoryGoogleDlpChannel.create(),
     }),
   });
   const eventStore = EventStoreMemory.createForTesting();
@@ -171,7 +165,7 @@ async function creditsCustomer({
       text: SPAN_TEXT,
       ...(paidOnly ? { paidOnly } : {}),
     });
-  return { app, send, detect, priced, model, presidio, acceptances, payerReads, ranOutNotices };
+  return { app, send, detect, priced, model, acceptances, payerReads, ranOutNotices };
 }
 
 describe("given release_strict_credits on for an organization that accepted Strict's price", () => {
@@ -184,7 +178,6 @@ describe("given release_strict_credits on for an organization that accepted Stri
       const redacted = await customer.send(spanWith({ spanId: "span-1" }));
 
       expect(redacted).toBe("<redacted by the model>");
-      expect(customer.presidio.batches()).toEqual([]);
       expect(await customer.priced()).toEqual([
         expect.objectContaining({
           characters: SPAN_TEXT.length,
@@ -202,7 +195,7 @@ describe("given release_strict_credits on for an organization that accepted Stri
 
       const redacted = await customer.send(spanWith({ spanId: "span-1" }));
 
-      expect(redacted).toBe("<redacted by Presidio>");
+      expect(redacted).toBe("[PERSON] from [LOCATION] asked about her order on Tuesday.");
       expect(customer.model.batches()).toEqual([]);
       expect(await customer.priced()).toEqual([]);
     },
@@ -315,7 +308,7 @@ describe("given a free organization with no credits", () => {
       expect(customer.acceptances).toEqual([
         { organizationId: ORGANIZATION_ID, userId: "admin-1" },
       ]);
-      expect(redacted).toBe("<redacted by Presidio>");
+      expect(redacted).toBe("[PERSON] from [LOCATION] asked about her order on Tuesday.");
       expect(await customer.priced()).toEqual([]);
     });
   });

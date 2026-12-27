@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * The Cloud price for each kind of customer (decided 2026-11-23), through the whole module: a
- * span in, the model or Presidio called, and the priced facts the spend pipeline stores.
+ * span in, the model called or not, and the priced facts the spend pipeline stores.
  * Spec: modules/data-privacy/specs/pii-redaction-billing.feature
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -19,8 +19,7 @@ import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
-import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
-import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
+import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
 import {
   PII_REDACTION_MODEL_FLAG,
   PII_REDACTION_MODEL_FREE_FLAG,
@@ -61,7 +60,7 @@ function spanWith({ spanId, input }: { spanId: string; input: string }): OtlpSpa
 
 /** An analyser that answers each of `calls` one-text batches with `redacted`. */
 function analyserAnswering({ redacted, calls }: { redacted: string; calls: number }) {
-  const channel = MemoryPresidioChannel.create({ endpoint: "http://analyser:8080" });
+  const channel = MemoryPiiRedactionModelChannel.create({ endpoint: "http://analyser:8080" });
   for (let call = 0; call < calls; call++) {
     channel.answerWith({
       kind: "detected",
@@ -95,7 +94,6 @@ async function cloudCustomer({
   via?: "project" | "organization";
 }) {
   const model = analyserAnswering({ redacted: "<redacted by the model>", calls: 2 });
-  const presidio = analyserAnswering({ redacted: "<redacted by Presidio>", calls: 1 });
   const flags = new Set([
     PII_REDACTION_MODEL_FLAG,
     ...(free ? [PII_REDACTION_MODEL_FREE_FLAG] : []),
@@ -121,14 +119,10 @@ async function cloudCustomer({
     },
     settings: {
       isSaas: true,
-      langevalsEndpoint: "http://langevals:5562",
       piiRedactionModelEndpoint: "http://pii-redaction-model:8080",
-      modelDataResidency: "any" as const,
     },
     channels: async () => ({
-      presidio: presidio.channel,
       piiRedactionModel: model.channel,
-      dlp: MemoryGoogleDlpChannel.create(),
     }),
   });
   const eventStore = EventStoreMemory.createForTesting();
@@ -170,7 +164,7 @@ async function cloudCustomer({
     });
     return events.map((event) => piiRedactionSpendPricedEventDataSchema.parse(event.data));
   };
-  return { app, send, priced, model, presidio, acceptances };
+  return { app, send, priced, model, acceptances };
 }
 
 describe("given the Cloud price of the PII redaction model", () => {
@@ -183,7 +177,6 @@ describe("given the Cloud price of the PII redaction model", () => {
       const simple = await customer.send(spanWith({ spanId: "span-simple", input: SIMPLE_SPAN }));
 
       expect([long, simple]).toEqual(["<redacted by the model>", "<redacted by the model>"]);
-      expect(customer.presidio.batches()).toEqual([]);
       const [longFact, simpleFact] = await customer.priced();
       expect(longFact).toMatchObject({
         characters: 7_900,
@@ -236,31 +229,30 @@ describe("given the Cloud price of the PII redaction model", () => {
   });
 
   describe("when a Strict organization sends a span over the model's length cap", () => {
-    /** @scenario "A span over the model's length cap is redacted by Presidio and priced for nobody" */
+    /** @scenario "A span over the model's length cap is checked in the process and priced for nobody" */
     it.each([
       { customer: "a paying organization", free: false },
       { customer: "a free organization", free: true },
-    ])("redacts $customer's span through Presidio and prices nothing", async ({ free }) => {
+    ])("checks $customer's span in the process and prices nothing", async ({ free }) => {
       const customer = await cloudCustomer({ free, level: "STRICT" });
 
       const redacted = await customer.send(
         spanWith({ spanId: "span-over-the-cap", input: OVER_THE_CAP_SPAN }),
       );
 
-      expect(redacted).toBe("<redacted by Presidio>");
+      expect(redacted).toContain("[PERSON]");
       expect(customer.model.batches()).toEqual([]);
-      expect(customer.presidio.batches()).toHaveLength(1);
       expect(await customer.priced()).toEqual([]);
     });
   });
 
   describe("when a paying organization on Strict never accepted the price", () => {
-    /** @scenario "Strict set through the API, project settings or a rule stays on Presidio until the price is accepted" */
+    /** @scenario "Strict set through the API, project settings or a rule stays on the check in the process until the price is accepted" */
     it.each([
       { writer: "project settings or the API", via: "project" },
       { writer: "its organization rule", via: "organization" },
     ] as const)(
-      "redacts through Presidio and prices nothing, Strict set by $writer",
+      "checks in the process and prices nothing, Strict set by $writer",
       async ({ via }) => {
         const customer = await cloudCustomer({
           free: false,
@@ -271,9 +263,8 @@ describe("given the Cloud price of the PII redaction model", () => {
 
         const redacted = await customer.send(spanWith({ spanId: "span-long", input: LONG_SPAN }));
 
-        expect(redacted).toBe("<redacted by Presidio>");
+        expect(redacted).toContain("[PERSON]");
         expect(customer.model.batches()).toEqual([]);
-        expect(customer.presidio.batches()).toHaveLength(1);
         expect(await customer.priced()).toEqual([]);
       },
     );
@@ -303,14 +294,13 @@ describe("given the Cloud price of the PII redaction model", () => {
 
   describe("when an organization that cancelled Strict's price stays on Essential", () => {
     /** @scenario "An organization that declined Strict at a price stays on Essential and is never priced" */
-    it("calls neither the model nor Presidio and prices nothing", async () => {
+    it("does not call the model and prices nothing", async () => {
       const customer = await cloudCustomer({ free: false, level: "ESSENTIAL" });
 
       await customer.send(spanWith({ spanId: "span-long", input: LONG_SPAN }));
       await customer.send(spanWith({ spanId: "span-simple", input: SIMPLE_SPAN }));
 
       expect(customer.model.batches()).toEqual([]);
-      expect(customer.presidio.batches()).toEqual([]);
       expect(await customer.priced()).toEqual([]);
     });
   });

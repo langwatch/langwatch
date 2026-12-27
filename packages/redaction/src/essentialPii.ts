@@ -17,7 +17,7 @@ import { NATIONAL_ID_SCAN_ENTITIES } from "./nationalIdFormats.ts";
 import { aadhaarValid, cpfValid } from "./nationalIds.ts";
 import { scanNationalIds } from "./nationalIdScan.ts";
 import { PhoneSearch } from "./phoneSearch.ts";
-import { inOneGo, pauseIn, type ScanSteps } from "./scanSteps.ts";
+import { inOneGo, inTurns, pauseIn, type ScanSteps } from "./scanSteps.ts";
 import { partOfReading, type ReadingScan, ScanProgress, TextPart } from "./textPart.ts";
 
 /**
@@ -473,8 +473,8 @@ export interface ProtectedRange {
 
 /**
  * Subtracts `protectedRanges` from one [start, end) interval, returning the sub-intervals
- * that remain maskable. Detected spans can overlap an exception-vetoed span (DLP and native
- * recognizers both find overlapping digit runs); masking must never eat into vetoed text.
+ * that remain maskable. Detected spans can overlap an exception-vetoed span (the
+ * recognizers find overlapping digit runs); masking must never eat into vetoed text.
  */
 export function subtractProtectedRanges(
   span: { start: number; end: number },
@@ -1433,14 +1433,24 @@ export function findEssentialPii({
   entities?: readonly string[];
 }): EssentialPiiFinding[] {
   if (typeof text !== "string" || text.length === 0) return [];
-  return inOneGo(
-    spansAsSent({
-      scan: new TextScan(text),
-      allowed: entities ? new Set(entities) : null,
-      exceptPatterns: undefined,
-      isIdentifierShaped: false,
-    }),
-  );
+  return inOneGo(spansFound({ text, entities }));
+}
+
+/** `findEssentialPii` for a server: a long text gives the event loop a turn between slices. */
+export function findEssentialPiiInTurns(input: {
+  text: string;
+  entities?: readonly string[];
+}): Promise<EssentialPiiFinding[]> {
+  return inTurns(spansFound(input));
+}
+
+function spansFound({ text, entities }: { text: string; entities?: readonly string[] }) {
+  return spansAsSent({
+    scan: new TextScan(text),
+    allowed: entities ? new Set(entities) : null,
+    exceptPatterns: undefined,
+    isIdentifierShaped: false,
+  });
 }
 
 /**

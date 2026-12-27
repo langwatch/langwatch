@@ -6,8 +6,8 @@ import {
   codeUnitToCodepointConverter,
   mergeOverlapping,
   NAME_AND_PLACE_ENTITIES,
-  type PresidioFinding,
-  presidioFindingsSchema,
+  type PiiFinding,
+  piiFindingsSchema,
 } from "./pii-analysis.rules.ts";
 import { withNamesAcrossPieces } from "./pii-names-across-pieces.rules.ts";
 import { batchCharactersOf } from "./pii-redaction-model.rules.ts";
@@ -75,10 +75,10 @@ type EvaluationPlan =
   | Readonly<{ kind: "single" }>
   | Readonly<{ kind: "split"; calls: readonly SplitCall[] }>;
 
-/** The model's answer for one piece, as its Presidio route returns it. */
+/** The model's answer for one piece, as its detection route returns it. */
 export type PieceAnswer = Readonly<{ piece: SplitPiece; findings: unknown; anonymized: unknown }>;
 
-/** Whether a batch goes to Presidio for its length: only where it may not split (decision 2). */
+/** Whether a batch is too long for the model: only where it may not split (decision 2). */
 export function isTooLongForModel({
   characters,
   splitting,
@@ -390,8 +390,9 @@ export function mayReadAsJson(piece: string): boolean {
 }
 
 /**
- * Why a split span went to Presidio: a piece refused before the call (`pre_*`), findings that do
- * not parse, fall outside the piece or do not rebuild its masked text, or no masked text at all.
+ * Why a split span was checked in this process: a piece refused before the call (`pre_*`),
+ * findings that do not parse, fall outside the piece or do not rebuild its masked text, or no
+ * masked text at all.
  */
 export type UnplaceableDetail =
   | "pre_json"
@@ -421,7 +422,7 @@ export function clearWholeText({
     rawResponse: { results: answer.findings, anonymized: answer.anonymized },
     spareNamesAndPlaces: spared,
   });
-  const parsed = presidioFindingsSchema.safeParse(answer.findings);
+  const parsed = piiFindingsSchema.safeParse(answer.findings);
   const found = parsed.success ? parsed.data : [];
   return {
     text: clearing.kind === "redacted" ? clearing.text : null,
@@ -429,13 +430,13 @@ export function clearWholeText({
   };
 }
 
-export function withoutNamesAndPlaces(findings: readonly PresidioFinding[]): PresidioFinding[] {
+export function withoutNamesAndPlaces(findings: readonly PiiFinding[]): PiiFinding[] {
   return findings.filter((finding) => !NAME_AND_PLACE_ENTITIES.has(finding.entity_type));
 }
 
 /** An evaluator text's findings in its code points, and its masked text where there is one. */
 type EvaluationAnswer = Readonly<{
-  findings: PresidioFinding[];
+  findings: PiiFinding[];
   anonymized: string | undefined;
 }>;
 
@@ -474,7 +475,7 @@ export function splitEvaluationOf({
 }
 
 /** Overlapping findings of one entity as one; two entities on the same characters stay two. */
-function mergedPerEntity(findings: readonly PresidioFinding[]): PresidioFinding[] {
+function mergedPerEntity(findings: readonly PiiFinding[]): PiiFinding[] {
   const entities = new Set(findings.map((finding) => finding.entity_type));
   return [...entities]
     .flatMap((entity) => mergeOverlapping(findings.filter((f) => f.entity_type === entity)))
@@ -510,13 +511,13 @@ export function singleEvaluationOf({
  * has, else each over the whole piece, where the model did find it.
  */
 function evaluationFindingsOf({ text, answer }: { text: string; answer: PieceAnswer }): {
-  placed: PresidioFinding[];
-  unplaced: PresidioFinding[];
+  placed: PiiFinding[];
+  unplaced: PiiFinding[];
 } {
   const placed = placedFindings({ text, answer });
   if (Array.isArray(placed)) return { placed, unplaced: [] };
   const { start, end } = answer.piece;
-  const found = presidioFindingsSchema.parse(answer.findings);
+  const found = piiFindingsSchema.parse(answer.findings);
   return { placed: [], unplaced: found.map((finding) => ({ ...finding, start, end })) };
 }
 
@@ -525,8 +526,8 @@ function inCodePoints({
   findings,
 }: {
   text: string;
-  findings: readonly PresidioFinding[];
-}): PresidioFinding[] {
+  findings: readonly PiiFinding[];
+}): PiiFinding[] {
   const toCodePoint = codeUnitToCodepointConverter(text);
   return findings.map((finding) => ({
     ...finding,
@@ -545,11 +546,11 @@ export function placedFindings({
 }: {
   text: string;
   answer: PieceAnswer;
-}): PresidioFinding[] | Unplaceable {
+}): PiiFinding[] | Unplaceable {
   const pieceText = text.slice(answer.piece.start, answer.piece.end);
   const placement = piecePlacementOf(pieceText);
   if (placement !== "placeable") return { unplaceable: placement };
-  const parsed = presidioFindingsSchema.safeParse(answer.findings);
+  const parsed = piiFindingsSchema.safeParse(answer.findings);
   if (!parsed.success) return { unplaceable: "schema" };
   const rebuilt = rebuiltModelMask({ text: pieceText, findings: parsed.data });
   if (rebuilt.kind === "outside") return { unplaceable: "offsets" };
@@ -564,7 +565,7 @@ export function placedFindings({
 
 /** A rebuilt mask, or `outside` when a finding falls outside the text. */
 type RebuiltMask =
-  | Readonly<{ kind: "rebuilt"; findings: PresidioFinding[]; masked: string }>
+  | Readonly<{ kind: "rebuilt"; findings: PiiFinding[]; masked: string }>
   | Readonly<{ kind: "outside" }>;
 
 /** `text` masked as the model masks it, from findings in code points, the findings in UTF-16. */
@@ -573,7 +574,7 @@ export function rebuiltModelMask({
   findings,
 }: {
   text: string;
-  findings: readonly PresidioFinding[];
+  findings: readonly PiiFinding[];
 }): RebuiltMask {
   // Checked in code points first: the converter clamps an offset past the text's end.
   const codePoints = Array.from(text).length;
@@ -596,7 +597,7 @@ function masked({
   marker,
 }: {
   text: string;
-  findings: readonly PresidioFinding[];
+  findings: readonly PiiFinding[];
   marker: (entity: string) => string;
 }): string {
   return maskRanges({ text, ranges: mergeOverlapping(findings), marker });
@@ -609,7 +610,7 @@ export function maskRanges({
   marker,
 }: {
   text: string;
-  ranges: readonly PresidioFinding[];
+  ranges: readonly PiiFinding[];
   marker: (entity: string) => string;
 }): string {
   let out = "";

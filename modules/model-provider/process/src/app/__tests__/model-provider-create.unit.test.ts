@@ -26,7 +26,6 @@ import { MemoryModelProviderRepositories } from "../../repositories/memory/memor
 import type { ModelProviderRepositories } from "../../repositories/model-provider.repositories.ts";
 import { ModelProviderModule } from "../model-provider.app.ts";
 import {
-  createModelProviderTestDataPrivacy,
   createModelProviderTestManagedProviders,
   createModelProviderTestSecrets,
   createModelProviderTestTraces,
@@ -139,7 +138,6 @@ function createRealModelProviderApp(
         passesOwnerOnlyRule: async () => true,
         getStanding: async () => ({ person: true, organization: true }),
       }),
-      dataPrivacy: createModelProviderTestDataPrivacy(),
       managed: createModelProviderTestManagedProviders(),
       secrets: createModelProviderTestSecrets(),
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
@@ -203,6 +201,23 @@ describe("ModelProviderModule.create", () => {
           requestedBy: { apiKeyId: null, userId: null },
         }),
       ).resolves.toBeDefined();
+    });
+  });
+
+  describe("given the deployment's Google credential", () => {
+    /** @scenario "The platform chain offers Vertex AI under the deployment's Google credential" */
+    it("offers vertex_ai under it, and nothing where none is set", async () => {
+      const configured = await createRealModelProviderApp(undefined, undefined, {
+        environment: { GOOGLE_APPLICATION_CREDENTIALS: "service-account-json" },
+      });
+      const unconfigured = await createRealModelProviderApp();
+
+      const chain = await configured.platformProviderChain();
+
+      expect(chain.map((entry) => [entry.provider, entry.credentialKey])).toEqual([
+        ["vertex_ai", "GOOGLE_APPLICATION_CREDENTIALS"],
+      ]);
+      await expect(unconfigured.platformProviderChain()).resolves.toEqual([]);
     });
   });
 

@@ -735,7 +735,7 @@ $30.00",
     },
     {
       "text": {
-        "text": ">The Strict check still runs. At the cap it turns off for this organization until the 1st (UTC). To keep it running, turn on release_pii_financing_cap_lifted for the organization, or contact it about paying for the PII model.",
+        "text": ">Strict still runs on the PII model. At the cap the model stops for this organization until the 1st (UTC) and the check inside LangWatch masks names and places, missing more of them. To keep the model running, turn on release_pii_financing_cap_lifted for the organization, or contact it about paying for the PII model.",
         "type": "mrkdwn",
       },
       "type": "section",
@@ -812,7 +812,7 @@ $30.00",
     },
     {
       "text": {
-        "text": ">The Strict check is off for this organization until the 1st (UTC): names and places are stored as they came, with the Essential redaction only. To start it again within a minute, turn on release_pii_financing_cap_lifted for the organization. Spans stored meanwhile carry langwatch.privacy.pii_incomplete; logs and metrics carry no mark, so use the time above.",
+        "text": ">The PII model is off for this organization until the 1st (UTC). Until then the check inside LangWatch masks names and places, and misses more of them. To start the model again within a minute, turn on release_pii_financing_cap_lifted for the organization.",
         "type": "mrkdwn",
       },
       "type": "section",

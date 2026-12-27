@@ -267,8 +267,8 @@ export class PiiRedactionSpendService {
   }
 
   /**
-   * An unpriced call whose answer could not be used: it bills nothing and its text goes to
-   * Presidio, but it cost LangWatch, so its cost counts towards the monthly cap.
+   * An unpriced call whose answer could not be used: it bills nothing and its text is
+   * checked here, but it cost LangWatch, so its cost counts towards the monthly cap.
    */
   countUnusedAnswer(call: PiiRedactionAnsweredCall): void {
     const key = this.deps.requestIdKey;

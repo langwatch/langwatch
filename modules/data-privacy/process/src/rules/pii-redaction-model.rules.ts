@@ -23,7 +23,7 @@ export const PII_REDACTION_MODEL_SPLIT_FLAG = "release_pii_redaction_model_split
 
 /**
  * When a model call is aborted. The batch, or the split piece, is tried again (ADR-207 decision
- * 15) before it goes to Presidio, which then gets its own 60 s timer.
+ * 15) before it is checked in this process.
  */
 export const PII_REDACTION_MODEL_TIMEOUT_MS = 50_000;
 
@@ -348,7 +348,7 @@ export function splitRetryFieldsOf<Reason extends string>(run: {
     : { retried: true, retryOutcome: run.retryOutcome, ...held };
 }
 
-/** One strict-analysis batch, as the redaction pass hands it to Presidio. */
+/** One strict-analysis batch, as the redaction pass hands it to the model. */
 export type ModelClearInput = {
   texts: readonly string[];
   piiRedactionLevel: PIIRedactionLevel;

@@ -11,19 +11,19 @@ Data privacy: per-scope rules and the PII redaction level a project runs at.
 | Classification | core (`modules/catalogue.json`)                                                                                          |
 | Subjects       | data-privacy                                                                                                             |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                                                 |
-| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:310` (37 operations) |
+| Api token      | `DataPrivacyApi` = `moduleApi<DataPrivacyApi>()("data-privacy")`, `contract/src/data-privacy.api.ts:318` (38 operations) |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                                               |
 
 ## What data-privacy owns
 
-| Kind                           | Name                                                                                                                                                                                                                                                                                                        | Declared at                                                                      |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| Postgres table                 | `DataPrivacyPolicy`                                                                                                                                                                                                                                                                                         | `process/src/repositories/prisma/prisma.data-privacy.repository.ts:19`           |
-| Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                                                                | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17` |
-| Stores required                |                                                                                                                                                                                                                                                                                                             | `process/src/channels/http/http.data-privacy.channels.ts:21`                     |
-| Stores required                | prisma, redis                                                                                                                                                                                                                                                                                               | `process/src/repositories/live/live.data-privacy.repositories.ts:17`             |
-| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                 | `process/src/app/data-privacy.app.ts:194`                                        |
-| Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS), `modelDataResidency` (MODEL_DATA_RESIDENCY) | `contract/src/data-privacy.config.ts:17`                                         |
+| Kind                           | Name                                                                                                                                                                                                                                                                                                                                                      | Declared at                                                                      |
+| ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Postgres table                 | `DataPrivacyPolicy`                                                                                                                                                                                                                                                                                                                                       | `process/src/repositories/prisma/prisma.data-privacy.repository.ts:19`           |
+| Postgres, accessed not claimed | `Department`, `Group`, `Organization`, `OrganizationUser`, `Project`, `Team`                                                                                                                                                                                                                                                                              | `process/src/repositories/prisma/prisma.data-privacy-directory.repository.ts:17` |
+| Stores required                |                                                                                                                                                                                                                                                                                                                                                           | `process/src/channels/http/http.data-privacy.channels.ts:24`                     |
+| Stores required                | prisma, redis                                                                                                                                                                                                                                                                                                                                             | `process/src/repositories/live/live.data-privacy.repositories.ts:17`             |
+| Secrets                        | `googleApplicationCredentials` (GOOGLE_APPLICATION_CREDENTIALS), `requestIdKey` (API_KEY_PEPPER), `requestIdKeyFallback` (CREDENTIALS_SECRET), `requestIdKeyLastFallback` (NEXTAUTH_SECRET)                                                                                                                                                               | `process/src/app/data-privacy.app.ts:197`                                        |
+| Config                         | `googleDlpDisabled` (LANGWATCH_DISABLE_GOOGLE_DLP), `enforcement` (LANGWATCH_DATA_PRIVACY_ENFORCEMENT), `nodeEnvironment` (NODE_ENV), `langevalsEndpoint` (LANGEVALS_ENDPOINT), `enablePresidio` (LANGWATCH_ENABLE_PRESIDIO), `piiRedactionModelEndpoint` (PII_REDACTION_MODEL_ENDPOINT), `isSaas` (IS_SAAS), `modelDataResidency` (MODEL_DATA_RESIDENCY) | `contract/src/data-privacy.config.ts:17`                                         |
 
 Anything else data-privacy needs belongs to another module and is reached through its `*Api`.
 
@@ -45,11 +45,12 @@ Anything else data-privacy needs belongs to another module and is reached throug
 
 ## PII redaction model
 
-Strict PII analysis can go to the PII redaction model instead of Presidio, for organizations with
+Strict PII analysis runs in the process (`process/src/services/pii-local-check.service.ts`, the local
+check): word lists and the words around each name, with nothing sent out. It hides no names in
+Japanese, Korean or Thai. Strict can go to the PII redaction model instead, for organizations with
 the `release_pii_redaction_model_enabled` flag only, on a deployment that sets
 `PII_REDACTION_MODEL_ENDPOINT`: the Lambda alias ARN (`arn:aws:lambda:...:live`) or an HTTP address.
-Any problem with the model sends the batch to Presidio, then Google DLP, as for every other
-organization.
+Any problem with the model sends the batch to the local check, as for every other organization.
 
 - **Billing.** Every batch the model answers is priced at 0.00005 dollars per 100 characters and
   recorded once, as a `gateway_spend` row of request type `pii_redaction`; a fallback is never
@@ -65,11 +66,11 @@ organization.
   ends the financing for good (`PiiModelFinancing.endedAt`). Staff writes (`setPiiModelScope`,
   `setForScope`) do not ask, nor does an organization staff keep free (`setPiiModelKeptFree`).
   Once its unpriced calls cost LangWatch over 30 USD in a UTC month
-  (`PII_FINANCING_MONTHLY_CAP_NANO_USD`), its Strict check stops until the 1st: neither the model
-  nor Presidio reads a trace, each span is marked, and the texts are counted as `financing_capped`.
-  The snapshot carries `stoppedUntil`, so the settings page says the check is stopped, until when and
-  what is stored meanwhile.
-  `release_pii_financing_cap_lifted` starts one organization's check again. Billing posts at most
+  (`PII_FINANCING_MONTHLY_CAP_NANO_USD`), the model stops until the 1st: the local check masks
+  names and places in its traces, no span is marked, and the texts are counted as
+  `financing_capped`. The snapshot carries `stoppedUntil`, so the settings page says until when the
+  rule-based detector runs.
+  `release_pii_financing_cap_lifted` starts one organization's model again. Billing posts at most
   one notice at 20 USD and one at the cap to the plan-limit Slack channel: each is claimed before it
   is sent, so a crash in between loses it. Past the cap a rule that reads around patterns masks
   likely names in those stretches locally, which can miss one (ADR-278 decision 9). The cap counts
@@ -99,19 +100,19 @@ organization.
   it exactly when it sets the endpoint. Self-hosted, the model needs an Enterprise license as well:
   licensed with the flag, the page offers it as included with the license, as the ledger records
   it; licensed without the flag, the drawer says to ask for it to be turned on; unlicensed, the
-  server keeps Strict on Presidio and the drawer advertises the license
+  server keeps Strict on the local check and the drawer advertises the license
   (`specs/pii-redaction-level-picker.feature`, `specs/span-pii-redaction.feature`).
 
 - **Strict only.** Only a batch whose effective PII level is `strict` can reach the model: the
   project's policy is `strict`, or it is `essential` and the request asks for `STRICT`. A custom
   level, even one that selects every analysis-service entity, and a batch whose policy could not
-  be loaded stay on Presidio exactly as today, without reading the flag. The request's own level
+  be loaded stay on the local check, without reading the flag. The request's own level
   is not enough on its own: both of those send `STRICT` batches too.
 
 - **Time cap.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`), then the
-  batch goes to Presidio, where each request gets its own 60 s; only the timeout that opens the
-  breaker (below) is tried once more first. So a batch of 8,000 characters or less that is not
-  throttled reaches Google DLP after 110 s, or 160 s when it was retried. When the
+  batch goes to the local check; only the timeout that opens the breaker (below) is tried once more
+  first. So a batch of 8,000 characters or less that is not throttled reaches the local check after
+  50 s, or 100 s when it was retried. When the
   model is full (below), up to 2 minutes of waits are added, plus the time of each refused call,
   which the 2 minutes do not count. A longer one that splits has its own deadline (below).
   The abort cancels the invoke request; the function itself may run on until its own timeout.
@@ -123,7 +124,7 @@ organization.
   `busy`, `unplaceable`, `not_licensed`, `not_accepted`; `routing_error` when a routing flag,
   the split flag, the plan, the free list, the acceptance or the project could not be read;
   `level_unresolved` when a project with the model flag on had a policy
-  that could not be resolved, so its batch stayed on Presidio; that count is made on the side
+  that could not be resolved, so its batch stayed on the local check; that count is made on the side
   and never delays the batch). Each fallback also carries
   `size` (`8k_or_less`, `8k_to_32k`, `32k_to_110k`, `over_110k`, from the characters on its
   usage line) and, for `error` and `unplaceable`, a `detail`, also on the usage line:
@@ -140,15 +141,15 @@ organization.
   A model call counts on
   `pii_checks` under `method="pii_redaction_model"`, and its duration and outcome go on
   `evaluation_duration_milliseconds` and `evaluation_status_counter` under
-  `evaluator_type="pii_redaction_model"`, never under Presidio's `presidio/pii_detection`.
+  `evaluator_type="pii_redaction_model"`, never under the evaluator's `presidio/pii_detection`.
 - **No change without the flag or the settings.** With neither setting, the model channel answers
   "not configured" and nothing new is read: no flag, no project, no request. With a setting but
   without the flag, the only new work is one flag read per batch and one project read per project
-  per minute; the batch goes to Presidio as before and the model is never called.
+  per minute; the batch goes to the local check and the model is never called.
 - **Long batches.** A batch with more than 8,000 characters in all its texts
   (`PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS`) is too long for one call: the model's time grows
   with every character in it, so many short texts are as slow as one long one. Unless it is
-  split, it skips the model and goes to Presidio, logged and counted as `too_long`.
+  split, it skips the model and goes to the local check, logged and counted as `too_long`.
 - **Split batches.** Where the model is a Lambda function (`PII_REDACTION_MODEL_ENDPOINT` an ARN)
   and the organization has `release_pii_redaction_model_split_enabled`, a batch over 8,000
   characters is split, whatever its length: a text of 8,000 characters or less goes whole (up to
@@ -169,7 +170,7 @@ organization.
   organization, so under more load than the process clears the first batches finish and only the
   last miss their deadline, and a newer batch never delays an older one (ADR-207 v14). A batch that
   cannot finish in its 15 minutes behind the batches before it, at 2.5 ms a character on eight slots
-  with 15% to spare, goes to Presidio when it arrives, or at its first turn if the batches before it
+  with 15% to spare, goes to the local check when it arrives, or at its first turn if the batches before it
   ran slower than that, as `busy` with the detail `backlog`, before any call is spent on it; a short
   batch behind a long backlog is shed so too. While other organizations have batches on the slots, a
   batch is shed the same way when it would not leave each organization holding less than its own
@@ -181,11 +182,11 @@ organization.
   not capped. The estimate is per process: throttles caused by other pods on the same model can
   still make an admitted batch run out of time. A piece that times out or is refused is sent again
   by itself, three tries in all; a throttle uses up none of them (below). A batch has 15 minutes
-  (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`) for its waits and calls. It goes to Presidio whole when a
+  (`PII_REDACTION_MODEL_SPAN_DEADLINE_MS`) for its waits and calls. It goes to the local check whole when a
   piece uses up its tries, or at the deadline: `throttled` when a piece is still waiting for room,
   `breaker_open`, `busy` when no slot came free, or `timeout`. A piece that holds a backslash and
   would read as JSON on its own, a piece with a trimmed edge, or one whose findings do not rebuild
-  the model's own masked text, sends the whole batch to Presidio as `unplaceable`. The batch is
+  the model's own masked text, sends the whole batch to the local check as `unplaceable`. The batch is
   billed once on its characters. With a model reached over HTTP, or the flag off, it stays
   `too_long`; a split flag that cannot be read is `routing_error`.
 - **Evaluator checks.** A PII evaluator or guardrail check is one model call up to 1,000 characters
@@ -194,7 +195,7 @@ organization.
   context of `MODEL_CALL_RULES`: 40 slots per process, at most 10 at once for one check, and a breaker
   of their own, so a guardrail never waits for a long trace span. A model reached over HTTP takes one
   request at a time, so there a check is one call up to 8,000 characters, then pieces of 4,000 one
-  after another. A check is billed once on its characters, and never goes to Presidio.
+  after another. A check is billed once on its characters, and never falls back to the local check.
 - **Repeated lines.** Each text is read as lines, real or JSON-escaped. The model's answer for a
   line of 40 characters or more is kept in Redis for a day, keyed by an HMAC of its scope and text,
   and only lines with no kept answer are sent, neighbours together (ADR-207 decision 16). A system
@@ -205,18 +206,18 @@ organization.
 - **A full model.** When Lambda throttles a single call (`TooManyRequestsException`), the model has
   no room right now. A redaction batch waits 1 to 2 s and is sent again, the wait doubling up to 15
   to 30 s, until it is answered or has waited 2 minutes in all (`SINGLE_CALL_RULES`); then it goes
-  to Presidio as `throttled`. Other batches keep going to the model. A throttled piece of a split
+  to the local check as `throttled`. Other batches keep going to the model. A throttled piece of a split
   batch waits the same way (`SPLIT_RUN_RULES`), until it is answered or the batch's 15 minutes end.
   An evaluator check, or a piece of one, waits 250 to 500 ms, doubling up to 4 to 8 s, until it is
   answered or its caller's deadline passes; then the check fails as `timeout`.
 - **Cool-down after timeouts.** When single model calls time out three times in a row, with no
   answer between them (a refusal in time counts as one), the process skips the model for 1 minute (`MODEL_CALL_RULES`), longer than
   the 50 s cap of the one try that follows. One slow call, such as a cold start of the model, does
-  not open it: a timeout before the third goes to Presidio as `timeout` without a retry, since the
+  not open it: a timeout before the third goes to the local check as `timeout` without a retry, since the
   aborted call may still run on the model. The third is retried as the breaker's probe, and no
   other batch tries the model while that retry is sent, even after throttle waits. While it
   is open, every routed batch of 8,000 characters or less with lines still to send goes straight to
-  Presidio, logged and counted as `breaker_open`; a batch whose every line has a kept answer is
+  the local check, logged and counted as `breaker_open`; a batch whose every line has a kept answer is
   cleared from them as `held`, with no call. Then
   one batch tries the model while the others still skip it; if it answers, the model is used
   again, if it times out, another cool-down starts, and if it is throttled, the next batch tries

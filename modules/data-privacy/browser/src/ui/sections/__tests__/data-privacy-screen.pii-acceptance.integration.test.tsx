@@ -32,9 +32,10 @@ const page = (options: Omit<Parameters<typeof renderScreen>[0], "screenElement">
 
 const BILLED =
   "Strict is billed from the next trace. Projects or teams with their own Strict rule keep it when the organization moves to Essential.";
-const ASKS_FIRST = "Switching to the model asks an organization admin to accept its price first.";
+const ASKS_FIRST =
+  "Switching to the model asks an organization admin to accept its price first. The rule-based detector looks for names in Latin, Cyrillic, Greek, Arabic, Hindi and Telugu script, and finds few in Chinese. It does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. The LangWatch PII Redaction Model finds more.";
 const STAYS_RULE_BASED =
-  "Strict stays rule-based (Presidio), at no charge, until an organization admin accepts the model's price.";
+  "Strict stays rule-based, at no charge, until an organization admin accepts the model's price. The rule-based detector looks for names in Latin, Cyrillic, Greek, Arabic, Hindi and Telugu script, and finds few in Chinese. It does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. The LangWatch PII Redaction Model finds more.";
 
 /** The organization on Strict from before the model, its price never accepted. */
 const legacyStrict = (options: { canWriteOrganization?: boolean } = {}) =>
@@ -101,9 +102,7 @@ describe("given a Cloud organization on the model flag whose price no admin acce
       page({ flagOn: true });
 
       expect(screen.getByText("Organization on Strict (rule-based)")).toBeInTheDocument();
-      expect(
-        within(picker()).getByText("Currently on rule-based (Presidio), no charge"),
-      ).toBeInTheDocument();
+      expect(within(picker()).getByText("Currently on rule-based, no charge")).toBeInTheDocument();
       expect(within(picker()).getByTestId("pii-redaction-model-price")).toBeInTheDocument();
       expect(switchButton()).toBeInTheDocument();
       expect(screen.getByText(ASKS_FIRST)).toBeInTheDocument();
@@ -158,9 +157,7 @@ describe("given a Cloud organization on the model flag whose price no admin acce
       page({ flagOn: true });
 
       expect(screen.getByText("Organization on Essential")).toBeInTheDocument();
-      expect(
-        within(picker()).getByText("Currently on rule-based (Presidio), no charge"),
-      ).toBeInTheDocument();
+      expect(within(picker()).getByText("Currently on rule-based, no charge")).toBeInTheDocument();
       await userEvent.setup().click(switchButton());
       expect(await screen.findByRole("dialog", { name: SWITCH_PROMPT })).toHaveTextContent(
         SWITCH_COPY,
@@ -445,7 +442,7 @@ describe("given a Cloud organization on the model flag whose price no admin acce
       api.snapshot = snapshotWith({ level: "strict", accepted: false });
       page({ flagOn: true, free: true });
 
-      expect(screen.queryByText("Currently on rule-based (Presidio), no charge")).toBeNull();
+      expect(screen.queryByText("Currently on rule-based, no charge")).toBeNull();
       expect(
         screen.queryByRole("button", { name: "Switch to the PII Redaction Model" }),
       ).toBeNull();

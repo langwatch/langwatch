@@ -1,7 +1,6 @@
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { Authorization } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
-import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { ManagedProviderApi } from "@langwatch/enterprise-managed-provider-contract";
 import type { EventingCommands } from "@langwatch/eventing";
 /**
@@ -283,7 +282,6 @@ export class ModelProviderModule implements ModelProviderApi {
     projects: ProjectApi,
     organizations: OrganizationApi,
     permissions: AuthzApi,
-    dataPrivacy: DataPrivacyApi,
     managed: ManagedProviderApi,
     secrets: SecretApi,
     featureFlags: FeatureFlagApi,
@@ -315,6 +313,8 @@ export class ModelProviderModule implements ModelProviderApi {
     voyage: Secret.load("VOYAGE_API_KEY", { optional: true }),
     elevenlabs: Secret.load("ELEVENLABS_API_KEY", { optional: true }),
     custom: Secret.load("CUSTOM_API_KEY", { optional: true }),
+    /** A Google service account key as JSON. */
+    vertex_ai: Secret.load("GOOGLE_APPLICATION_CREDENTIALS", { optional: true }),
   } as const;
   /** What the module's own operations spend, never a platform provider credential. */
   static readonly operationalSecrets = {
@@ -546,9 +546,6 @@ export class ModelProviderModule implements ModelProviderApi {
    * re-authorizes a probe: it leaves for the vendor with the caller's keys.
    */
   readonly #providerAuthorization: ModelProviderWriteAuthorizationService;
-  readonly #dataPrivacy: DataPrivacyApi;
-  /** The Vertex row joins on each chain read, so its residency drop is warned on the first. */
-  #vertexDropWarned = false;
   readonly #playground: ModelProviderPlaygroundService;
   readonly #evaluatorModelEnv: ModelProviderEvaluatorModelEnvService;
   readonly #langevalsExecution: ModelProviderLangevalsExecutionService;
@@ -595,7 +592,6 @@ export class ModelProviderModule implements ModelProviderApi {
       repository: repositories.providers,
       fingerprintKey: opsFingerprintKey,
     });
-    this.#dataPrivacy = dependencies.dataPrivacy;
     this.#privateEndpoints = PrivateModelEndpointService.create({
       repository: repositories.privateEndpoints,
       ids: infrastructure.ids,
@@ -1097,20 +1093,7 @@ export class ModelProviderModule implements ModelProviderApi {
   }
 
   async platformProviderChain(): Promise<PlatformProviderEntry[]> {
-    const withVertex = this.#dataPrivacy.intoGoogleApplicationCredentials((credential) =>
-      this.platformChain.with("vertex_ai", credential),
-    );
-    if (!this.#vertexDropWarned) {
-      this.#vertexDropWarned = true;
-      const vertex = withVertex.dropped().filter((drop) => drop.provider === "vertex_ai");
-      if (vertex.length > 0) {
-        platformChainLogger.warn(
-          { dropped: vertex },
-          "Platform providers left out of the chain by MODEL_DATA_RESIDENCY",
-        );
-      }
-    }
-    return withVertex.chain();
+    return this.platformChain.chain();
   }
 
   // ── private model endpoints (ADR-203) ──────────────────────────────────────

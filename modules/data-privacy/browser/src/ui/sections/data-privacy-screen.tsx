@@ -303,8 +303,8 @@ function useRuleRemoval({
 }
 
 /**
- * Says the monthly limit stopped Strict, where it is offered, or else that LangWatch pays for
- * traces only; both let an admin accept the price.
+ * Says the monthly limit stopped Strict's model, where it is offered, or else that LangWatch pays
+ * for traces only; both let an admin accept the price.
  */
 function FinancingNote({
   strictOffered,

@@ -21,19 +21,16 @@ import { dataPrivacyTestGraph, dataPrivacyTestSecrets } from "./data-privacy.fix
 const PROJECT_ID = dataPrivacyTestGraph.projectId;
 const ORGANIZATION_ID = dataPrivacyTestGraph.organizationId;
 
-function process(role: "api" | "worker", googleCredentials?: string) {
-  return createApp({ role, secrets: dataPrivacyTestSecrets({ googleCredentials }) })
+function process(role: "api" | "worker") {
+  return createApp({ role, secrets: dataPrivacyTestSecrets() })
     .withModules([dataPrivacyProcessModule])
     .withStores(memoryStores())
     .withConfig({
       "data-privacy": {
-        googleDlpDisabled: undefined,
         enforcement: undefined,
         nodeEnvironment: undefined,
         isSaas: true,
-        langevalsEndpoint: undefined,
         piiRedactionModelEndpoint: undefined,
-        modelDataResidency: "any" as const,
       },
     })
     .provide({
@@ -81,25 +78,6 @@ describe("data privacy app installation", () => {
       });
     } finally {
       await runtime.stop();
-    }
-  });
-
-  /** @scenario "A peer borrows the Google credential without the value leaving data privacy" */
-  it("lends the Google credential to a peer's closure, and undefined where none is set", async () => {
-    const configured = await process("api", "service-account-json").boot();
-    const unconfigured = await process("api").boot();
-
-    try {
-      const lend = (runtime: typeof configured) =>
-        runtime.service(DataPrivacyApi).intoGoogleApplicationCredentials((credential) => ({
-          credential,
-        }));
-
-      expect(lend(configured)).toEqual({ credential: "service-account-json" });
-      expect(lend(unconfigured)).toEqual({ credential: undefined });
-    } finally {
-      await configured.stop();
-      await unconfigured.stop();
     }
   });
 });

@@ -6,7 +6,7 @@
 import {
   codepointToCodeUnitConverter,
   codeUnitToCodepointConverter,
-  type PresidioFinding,
+  type PiiFinding,
 } from "../rules/pii-analysis.rules.ts";
 import { PII_LINE_ANSWER_TTL_MS } from "../rules/pii-line-answers.rules.ts";
 import { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
@@ -21,7 +21,7 @@ export type WindowAnswerScope = Readonly<{
 }>;
 
 /** Per stretch as it was sent, what the model found in it, in UTF-16 offsets. */
-export type WindowAnswers = ReadonlyMap<string, readonly PresidioFinding[]>;
+export type WindowAnswers = ReadonlyMap<string, readonly PiiFinding[]>;
 
 export class PiiWindowAnswersService {
   /** Takes what `PiiPieceAnswersService` takes. */
@@ -82,8 +82,8 @@ function moved({
   finding,
   at,
 }: {
-  finding: PresidioFinding;
+  finding: PiiFinding;
   at: (offset: number) => number;
-}): PresidioFinding {
+}): PiiFinding {
   return { ...finding, start: at(finding.start), end: at(finding.end) };
 }

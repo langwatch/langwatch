@@ -1089,11 +1089,8 @@ func (o *Orchestrator) registerPlayStack(pl PlaySandbox, ports playPorts) (domai
 		LocalAPIKey:        o.cfg.LocalAPIKey,
 		ClickHouseHTTPPort: ports.clickHouse, ClickHouseDatabase: pl.database,
 		PostgresPort: ports.postgres, PostgresDatabase: pl.database,
-		RedisPort: ports.redis,
-		// Sandboxes run unreviewed branches, so this is the last place that
-		// should be shipping trace text to Google on someone's real credentials.
-		DisableGoogleDLP: o.cfg.ShouldDisableGoogleDLP,
-		NxPrivateDir:     o.nxPrivateDir(pl.slug),
+		RedisPort:    ports.redis,
+		NxPrivateDir: o.nxPrivateDir(pl.slug),
 	}
 	for i, r := range domain.PerWorktreeServices {
 		svc := domain.Service{

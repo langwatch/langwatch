@@ -10,8 +10,8 @@ import { overlappingIn } from "./covering-ranges.rules.ts";
 import {
   codeUnitToCodepointConverter,
   mergeOverlapping,
-  type PresidioFinding,
-  presidioFindingsSchema,
+  type PiiFinding,
+  piiFindingsSchema,
 } from "./pii-analysis.rules.ts";
 import {
   layoutOf,
@@ -45,7 +45,7 @@ export const PII_LINE_ANSWER_TTL_MS = 24 * 60 * 60_000;
  */
 export type LineAnswer = Readonly<{
   text: string;
-  findings: readonly PresidioFinding[];
+  findings: readonly PiiFinding[];
   field?: string | undefined;
 }>;
 
@@ -124,7 +124,7 @@ export function clearPlannedBatch({
  * model found in only one place is kept.
  */
 export function unitedLineAnswers(lines: readonly LineAnswer[]): LineAnswer[] {
-  const byText = new Map<string, LineAnswer & { findings: PresidioFinding[] }>();
+  const byText = new Map<string, LineAnswer & { findings: PiiFinding[] }>();
   for (const { text, findings, field } of lines) {
     const key = JSON.stringify([field ?? null, text]);
     const kept = byText.get(key);
@@ -191,7 +191,7 @@ export function placedTextFindings({
 }: {
   text: string;
   answers: readonly PieceAnswer[];
-}): Readonly<{ kind: "placed"; findings: PresidioFinding[] }> | Readonly<{ kind: "unplaced" }> {
+}): Readonly<{ kind: "placed"; findings: PiiFinding[] }> | Readonly<{ kind: "unplaced" }> {
   const placed = placedPiecesOf({ text, answers });
   if ("unplaceable" in placed || placed.kind === "masked") return { kind: "unplaced" };
   return { kind: "placed", findings: placed.pieces.flatMap((piece) => piece.findings) };
@@ -236,11 +236,11 @@ function placedWhole({
 }: {
   text: string;
   answer: PieceAnswer;
-}): Readonly<{ kind: "placed"; findings: PresidioFinding[] }> | Readonly<{ kind: "unplaced" }> {
+}): Readonly<{ kind: "placed"; findings: PiiFinding[] }> | Readonly<{ kind: "unplaced" }> {
   const range = trimmedRange({ text, start: 0, end: text.length });
   const content = text.slice(range.start, range.end);
   if (readsAsEscapedJson(content)) return { kind: "unplaced" };
-  const parsed = presidioFindingsSchema.safeParse(answer.findings);
+  const parsed = piiFindingsSchema.safeParse(answer.findings);
   if (!parsed.success) return { kind: "unplaced" };
   const rebuilt = rebuiltModelMask({ text: content, findings: parsed.data });
   if (rebuilt.kind !== "rebuilt" || rebuilt.masked !== answer.anonymized) {
@@ -259,9 +259,9 @@ function unprotected({
   findings,
   ranges,
 }: {
-  findings: readonly PresidioFinding[];
+  findings: readonly PiiFinding[];
   ranges: readonly Range[];
-}): PresidioFinding[] {
+}): PiiFinding[] {
   if (ranges.length === 0) return [...findings];
   const protectedAt = overlappingIn(ranges);
   return findings.flatMap((finding) =>

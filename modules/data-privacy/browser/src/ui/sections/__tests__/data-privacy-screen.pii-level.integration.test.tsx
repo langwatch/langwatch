@@ -8,6 +8,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { STRICT_RULE_BASED_NOTES } from "../../../model/pii-redaction-level-offer.ts";
 import DataPrivacyScreen from "../data-privacy-screen.tsx";
 import {
   api,
@@ -18,6 +19,7 @@ import {
   organizationRuleWith,
   pickedLevel,
   picker,
+  projectRuleWith,
   renderScreen,
   snapshotWith,
 } from "./data-privacy-screen.pii-level.fixture.tsx";
@@ -43,6 +45,15 @@ describe("given the Data Privacy page", () => {
 
       noPickerOrPrice();
       expect(effectivePii()).toBe("PII redactionEssential");
+    });
+
+    /** @scenario Without the flag a Strict rule says which names the rule-based detector leaves */
+    it("says in the drawer of a Strict rule which scripts are not covered", async () => {
+      api.snapshot = snapshotWith({ rules: [projectRuleWith({ pii: { level: "strict" } })] });
+      page({ flagOn: false, query: { rule: "PROJECT:proj-1:false" } });
+
+      expect(await screen.findByText(STRICT_RULE_BASED_NOTES.cloud)).toBeInTheDocument();
+      noPickerOrPrice();
     });
   });
 
@@ -192,7 +203,7 @@ describe("given the Data Privacy page", () => {
       ).toBeInTheDocument();
       expect(
         screen.getByText(
-          "If the model is unavailable or a span's text is over 8,000 characters in total, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP.",
+          "If the model is unavailable or a span's text is over 8,000 characters in total, that span is redacted by our rule-based detector instead.",
         ),
       ).toBeInTheDocument();
     });
@@ -207,7 +218,7 @@ describe("given the Data Privacy page", () => {
 
       expect(
         await screen.findByText(
-          "If the model cannot answer a span, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP. A span over 8,000 characters is sent to the model in several parts and billed once on its own characters; the overlap between parts is free.",
+          "If the model cannot answer a span, that span is redacted by our rule-based detector instead. A span over 8,000 characters is sent to the model in several parts and billed once on its own characters; the overlap between parts is free.",
         ),
       ).toBeInTheDocument();
     });

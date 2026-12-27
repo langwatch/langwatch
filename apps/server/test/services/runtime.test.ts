@@ -326,12 +326,12 @@ describe("services/runtime", () => {
   });
 
   describe("when nothing is toggled", () => {
-    it("tells the app exactly which evaluators this install skipped", async () => {
+    it("tells the app whether this install has the assistant", async () => {
       await runtime.startAll(fakeCtx());
       const childEnv = langwatchStub.fn.mock.calls.at(-1)![2] as Record<string, string>;
       // Explicit values, so an install whose .env predates a toggle still
       // gets the truth rather than the app's assume-available default.
-      expect(childEnv.LANGWATCH_ENABLE_PRESIDIO).toBe("false");
+      expect(childEnv.LANGWATCH_ENABLE_LANGY).toBe("true");
     });
   });
 

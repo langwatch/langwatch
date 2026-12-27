@@ -115,7 +115,7 @@ describe("given a model that throttles every call", () => {
       expect(endedAtMs).toBe(15_000);
       expect(process.contexts).toHaveLength(sent);
       expect(process.priced).toEqual([]);
-      expect(process.presidioCalls()).toEqual([]);
+      expect(process.localChecks()).toEqual([]);
 
       turn = "answer";
       expect((await process.evaluate(text)).kind).toBe("answered");

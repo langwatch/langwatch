@@ -5,7 +5,7 @@ Feature: The gateway's PII endpoints find and mask personal data with PII Redact
   And so I pay per character only after my organization accepted the price
 
   # New code: pii_price_not_accepted. The in-product redaction falls back to
-  # Presidio silently; the public endpoints refuse instead.
+  # the check in the process silently; the public endpoints refuse instead.
 
   Background:
     Given the release flag "release_langwatch_models_api" is on for the organization

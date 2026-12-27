@@ -10,9 +10,9 @@ import { z } from "zod";
 
 import {
   mergeOverlapping,
-  type PresidioFinding,
-  presidioEntitiesFor,
-  presidioFindingsSchema,
+  type PiiFinding,
+  piiEntitiesFor,
+  piiFindingsSchema,
 } from "./pii-analysis.rules.ts";
 import { rebuiltModelMask } from "./pii-redaction-split.rules.ts";
 
@@ -58,7 +58,7 @@ export function pieceAnswerKeyOf({
   scope: PieceAnswerScope;
   text: string;
 }): string {
-  const entities = presidioEntitiesFor(scope.piiRedactionLevel, scope.entities).toSorted();
+  const entities = piiEntitiesFor(scope.piiRedactionLevel, scope.entities).toSorted();
   const settings = [
     PII_PIECE_ANSWER_VERSION,
     model,
@@ -86,7 +86,7 @@ export type StoredPieceAnswer =
 
 /** A kept value read back, or `unreadable` when it does not read or fit the text. */
 type ReadPieceAnswer =
-  | Readonly<{ kind: "answer"; findings: PresidioFinding[]; anonymized: string }>
+  | Readonly<{ kind: "answer"; findings: PiiFinding[]; anonymized: string }>
   | Readonly<{ kind: "unreadable" }>;
 
 /** What is kept of a line's findings, in its code points, or `unkept` when one falls outside it. */
@@ -95,7 +95,7 @@ export function storedLineAnswerOf({
   findings,
 }: {
   text: string;
-  findings: readonly PresidioFinding[];
+  findings: readonly PiiFinding[];
 }): StoredPieceAnswer {
   if (rebuiltModelMask({ text, findings }).kind !== "rebuilt") return { kind: "unkept" };
   const value = findings.map((f) => [f.entity_type, f.start, f.end, f.score]);
@@ -113,7 +113,7 @@ export function storedPieceAnswerOf({
   text: string;
   answer: PieceAnswerBody;
 }): StoredPieceAnswer {
-  const parsed = presidioFindingsSchema.safeParse(answer.findings);
+  const parsed = piiFindingsSchema.safeParse(answer.findings);
   if (!parsed.success) return { kind: "unkept" };
   const rebuilt = rebuiltModelMask({ text, findings: parsed.data });
   if (rebuilt.kind !== "rebuilt" || rebuilt.masked !== answer.anonymized) return { kind: "unkept" };
@@ -143,7 +143,7 @@ export function isCleanStoredAnswer(stored: string): boolean {
   return storedFindingsOf(stored).length === 0;
 }
 
-function storedFindingsOf(stored: string | undefined): PresidioFinding[] {
+function storedFindingsOf(stored: string | undefined): PiiFinding[] {
   if (stored === undefined) return [];
   let raw: unknown;
   try {

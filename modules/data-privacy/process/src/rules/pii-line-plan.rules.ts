@@ -5,7 +5,7 @@
  */
 import { PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 
-import { mergeOverlapping, type PresidioFinding } from "./pii-analysis.rules.ts";
+import { mergeOverlapping, type PiiFinding } from "./pii-analysis.rules.ts";
 import {
   layoutOf,
   type Range,
@@ -25,7 +25,7 @@ import {
 } from "./pii-redaction-split.rules.ts";
 
 /** A line cleared from an earlier answer: its findings in the whole text's UTF-16 offsets. */
-export type HeldLine = Range & Readonly<{ findings: readonly PresidioFinding[] }>;
+export type HeldLine = Range & Readonly<{ findings: readonly PiiFinding[] }>;
 
 /** How a text reaches the model: not at all, as it did before lines (`fresh`), or by lines. */
 export type TextPlan =
@@ -44,7 +44,7 @@ export function findHeldLines({
 }: {
   text: string;
   segment: Range;
-  findings: readonly PresidioFinding[];
+  findings: readonly PiiFinding[];
 }): HeldLine[] {
   const line = text.slice(segment.start, segment.end);
   const rebuilt = rebuiltModelMask({ text: line, findings });

@@ -5,7 +5,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 /**
  * @vitest-environment node
  * A Strict rule with model fields stored in Postgres, resolved and applied to a span at
- * ingestion. The model boundary (the Presidio/model transport) is the only stand-in.
+ * ingestion. The model is the only stand-in.
  * Spec: modules/data-privacy/specs/pii-model-field-scope.feature
  */
 import { createTenantId } from "@langwatch/eventing";
@@ -26,7 +26,6 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { PrismaDataPrivacyPolicyRepository } from "../../repositories/prisma/prisma.data-privacy.repository.ts";
-import type { PiiClearing } from "../../rules/pii-analysis.rules.ts";
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { DataPrivacyResolutionService } from "../data-privacy-resolution.service.ts";
 import { DataPrivacyService } from "../data-privacy.service.ts";
@@ -105,15 +104,12 @@ describe.skipIf(!databaseUrl)("given a Strict rule with model fields stored in P
       });
       const sent: string[] = [];
       const service = OtlpSpanPiiRedactionService.create({
-        transport: {
-          clearGoogleDlp: async (): Promise<PiiClearing> => ({ kind: "unchanged" }),
-          clearPresidio: async ({ texts }: { texts: string[] }) => {
+        model: {
+          findClearing: async ({ texts }: { texts: readonly string[] }) => {
             sent.push(...texts);
             return texts.map(() => "[PERSON]");
           },
-          close: async () => undefined,
         },
-        isLangevalsConfigured: async () => true,
         isProduction: true,
         nativePolicyEnforced: true,
         dataPrivacy: resolution,

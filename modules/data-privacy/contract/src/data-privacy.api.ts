@@ -6,6 +6,8 @@ import type {
   PiiEvaluationAccess,
   PiiEvaluationOnModel,
   PiiEvaluationOnModelInput,
+  PiiLocalEvaluation,
+  PiiLocalEvaluationInput,
 } from "./data-privacy.pii-evaluation.ts";
 import type {
   PiiCheckTerms,
@@ -101,12 +103,6 @@ export interface DataPrivacyApi {
     projectIds: readonly string[];
     memo?: PrivacyPolicyRequestMemo;
   }): Promise<ResolvedDataPrivacy>;
-  /**
-   * Hands the deployment's Google service-account credential, which this
-   * module owns, to `build` — undefined where none is configured — and
-   * answers what `build` made of it: the value never leaves the closure.
-   */
-  intoGoogleApplicationCredentials<Out>(build: (credential: string | undefined) => Out): Out;
   listOrganizationRules(input: { organizationId: string }): Promise<DataPrivacyPolicy[]>;
   /**
    * The system write, anchored to an organization the caller already resolved.
@@ -296,6 +292,12 @@ export interface DataPrivacyApi {
    * `failed` when the model gave no answer; throws `PiiModelPlanRequiredError` without a plan.
    */
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel>;
+  /**
+   * Checks one evaluator or guardrail text inside this process, for a project nobody pays the PII
+   * model for: never billed and not counted as model usage. Throws `PiiTextTooLongError` past the
+   * model's own limit.
+   */
+  evaluatePiiLocally(input: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation>;
   /** Whether the project's organization can run the PII evaluator, for the picker (ADR-213). */
   getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess>;
   /**

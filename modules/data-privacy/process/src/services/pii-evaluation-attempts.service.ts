@@ -22,8 +22,8 @@ import {
   splitEvaluationOf,
 } from "../rules/pii-redaction-split.rules.ts";
 import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
+import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 import type { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
-import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
 /** One try of a short check: its findings, or why it failed and what that says of the model. */
 type EvaluationAttempt =
@@ -58,7 +58,7 @@ export type SplitEvaluation = Readonly<{ retried: boolean }> &
  */
 export class PiiEvaluationAttemptsService {
   static create(input: {
-    model: PresidioRedactionService;
+    model: PiiRedactionModelCallsService;
     splitCalls: PiiRedactionSplitCallsService;
     pieceAnswers?: PiiPieceAnswersService | undefined;
   }): PiiEvaluationAttemptsService {
@@ -66,7 +66,7 @@ export class PiiEvaluationAttemptsService {
   }
 
   private constructor(
-    private readonly model: PresidioRedactionService,
+    private readonly model: PiiRedactionModelCallsService,
     private readonly splitCalls: PiiRedactionSplitCallsService,
     private readonly pieceAnswers: PiiPieceAnswersService | undefined,
   ) {}

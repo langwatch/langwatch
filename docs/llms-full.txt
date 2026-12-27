@@ -75061,7 +75061,9 @@ PII redaction masks personal data in stored content and replaces each value with
 
 Card numbers and Brazilian CPF are checksum-validated before redaction. Strict checks the first 1,000,000 characters of each span, log record or metric point. The value that crosses that limit keeps its start followed by `[TRUNCATED]`, and each value after it is stored as `[TRUNCATED]`. When the Strict check does not run, values keep their full length, and only the Essential and secrets redaction applies.
 
-When deep detection does not run, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
+When deep detection does not run, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`. Log records and metric points carry no mark.
+
+Where the LangWatch PII Redaction Model does not run, Strict finds names and places with a rule-based check inside LangWatch. It does not hide names in every script, for example Hebrew, Japanese, Korean or Thai, and the model finds more. [What the rule-based check covers](/self-hosting/security#pii-redaction).
 
 Every value of one kind gets the same marker, and the original is not kept. When name detection runs (Strict, or Custom with names ticked) and finds both names in "Alice told Bob to call Alice back", both become `[PERSON]`, so a stored trace cannot tell two people apart.
 
@@ -75076,17 +75078,17 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 - **Repeated text:** a long text sent again within a few minutes, such as a system prompt, is answered from the model's earlier result. It is still billed with its span, as if sent again.
 - **No free amount and no minimum:** billing starts at the first character of the month, and a short span costs only its characters: 50 characters cost \$0.000025.
 - **Long spans:** where long-span splitting is on for your organization, a span over 8,000 characters is sent to the model in several overlapping parts, however long it is. It is billed once, on its own characters; the overlap between parts is free.
-- **Fallbacks are free:** where splitting is not on, a span with over 8,000 characters left after Essential detection; one with a cut piece that holds a backslash and would read as JSON on its own (it cannot be split safely); or one the model does not answer in time goes to the rule-based detector (Presidio) and can then go to Google Cloud DLP. It is not charged.
+- **Fallbacks are free:** where splitting is not on, a span with over 8,000 characters left after Essential detection; one with a cut piece that holds a backslash and would read as JSON on its own (it cannot be split safely); or one the model does not answer in time goes to the rule-based detector. It is not charged.
 - **How it is billed:** monthly, as its own line on a Growth plan, in the plan's currency. An organization can also pay from [prepaid credits](#prepaid-credits-for-strict) first. Each answered record is one `pii_redaction` row on the [billing events](/ai-gateway/billing-events) ledger. A [gateway budget](/ai-gateway/budgets) does not cap it, so a spent budget never turns redaction off.
 - **Choosing it:** the model is not billed until an organization admin accepts the price. The page asks an admin to confirm it before it turns Strict on; cancel and the organization keeps its current level. Essential never calls the model and is never charged.
 - **Where Strict is included:** the page shows "Included for your organization", with no price. That covers traces up to a monthly limit.
-- **Past the monthly limit:** the Strict check stops until the 1st of the next month and only Essential redaction runs: names and places in new traces, logs and metrics are stored as sent. The page then shows "Stopped until" with the date. Each trace span stored meanwhile is marked as not fully checked; logs and metrics carry no mark.
-- **Starting it again sooner:** an organization admin accepts the price and later traces are charged. Where the page has no price to accept, write to support@langwatch.ai.
+- **Past the monthly limit:** the model stops until the 1st of the next month, and the rule-based check masks names and places in new traces, logs and metrics. It misses more of them than the model. The page then shows "Rule-based until" with the date.
+- **Starting the model again sooner:** an organization admin accepts the price and later traces are charged. Where the page has no price to accept, write to support@langwatch.ai.
 - **PII checks where Strict is included:** PII evaluators and guardrails are included too, unless this page says that they are paid features. In that case an organization admin accepts the price on this page, or contacts us where it shows **Contact us**. The [PII API](/ai-gateway/api/pii) always needs an accepted price.
 - **Monthly maximum for PII checks:** on LangWatch Cloud, PII evaluators, PII guardrails and PII API calls of an organization use at most about \$100 a month together by default. Traces do not count. At the maximum these checks pause, uncharged, until the 1st of the next month (UTC): evaluators are skipped, the API answers `402 pii_checks_not_paid`, and a guardrail lets the text pass, marked as not checked.
 - **What the maximum does not promise:** it is not a hard cap. Checks keep running while usage is added up or cannot be read, and paid ones are billed. To raise the maximum, write to support@langwatch.ai.
-- **Already on Strict:** where Strict is not included, an organization on it without a recorded acceptance, including one that confirmed the price before this change, keeps rule-based detection (Presidio) at no charge until an organization admin accepts again. This holds however Strict was set: on the organization, a team or a project, through the API or by a member who is not an organization admin.
-- **Switching to the model:** the page shows Strict as "Currently on rule-based (Presidio), no charge", also when only a team or project rule sets it. An organization admin can press **Switch to the PII Redaction Model** and accept the price; billing starts from that moment.
+- **Already on Strict:** where Strict is not included, an organization on it without a recorded acceptance, including one that confirmed the price before this change, keeps rule-based detection at no charge until an organization admin accepts again. This holds however Strict was set: on the organization, a team or a project, through the API or by a member who is not an organization admin.
+- **Switching to the model:** the page shows Strict as "Currently on rule-based, no charge", also when only a team or project rule sets it. An organization admin can press **Switch to the PII Redaction Model** and accept the price; billing starts from that moment.
 
 On a self-hosted deployment the model is part of the Enterprise license and is not priced; see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 
@@ -75099,7 +75101,7 @@ Any organization on LangWatch Cloud can buy prepaid credits and use them for Str
 - **Buying:** an organization admin or Billing member buys from $10 to $5,000 a time. On a plan paid in euros you pay the same number in euros: €10 buys $10 of credits, before tax. Where VAT applies it is added on top and shown on your receipt.
 - **Expiry:** each purchase lasts 12 months.
 - **Order:** Strict checks are paid from credits first. A check is paid by credits or by the bill, never both.
-- **When credits run out:** an organization on a monthly plan carries on and pays as it goes on its monthly bill, with no gap. Any other organization goes back to the free basic check (Presidio) and gets one email.
+- **When credits run out:** an organization on a monthly plan carries on and pays as it goes on its monthly bill, with no gap. Any other organization goes back to the free rule-based check and gets one email.
 - **One balance:** the same credits also pay for API calls to LangWatch models. They do not pay for Instant Evals run inside LangWatch.
 
 Self-hosted deployments are unchanged.
@@ -81200,7 +81202,7 @@ deployment plan.
 | Single unified trace store + append-only event_log | ✅ | ✅ |
 | Per-project tenancy + RBAC catalog (5 default roles) | ✅ | ✅ |
 | Custom roles via `CustomRolePermissions` | ❌ | ✅ |
-| PII redaction at trace ingest (Presidio) | ✅ | ✅ |
+| PII redaction at trace ingest | ✅ | ✅ |
 | Personal IDE keys + CLI device-flow login | ✅ | ✅ |
 | AI Tools Portal at `/coding-agents` (3-tile types, admin catalog) | ✅ | ✅ |
 | Routing policies for the AI Gateway | ✅ | ✅ |
@@ -81257,7 +81259,7 @@ require Enterprise.
 
 | Article | Mechanism | Tier |
 |---|---|---|
-| Art. 32(1)(a), pseudonymisation | PII redaction at trace ingest (Presidio) | Apache 2.0 |
+| Art. 32(1)(a), pseudonymisation | PII redaction at trace ingest | Apache 2.0 |
 | Art. 32(1)(b), confidentiality | Per-org tenancy + Layer-1 cross-org guards | Apache 2.0 |
 | Art. 32(1)(d), restoration | Backups (env-configured), trace store replay | Apache 2.0 |
 | Art. 30, record of processing | event_log @ 49d retention | Apache 2.0 |
@@ -81318,7 +81320,7 @@ provider/deployer record-keeping (Art. 18) map onto:
 - **Art. 12(1) automatic recording of events**: Apache 2.0 unified trace store + 49d retention
 - **Art. 12(2)(a) period of operation**: Apache 2.0 (trace timestamps in event_log)
 - **Art. 12(2)(b) reference DB used**: Apache 2.0 (`gen_ai.system` + `gen_ai.request.model` attrs on each span)
-- **Art. 12(2)(c) input data check**: Apache 2.0 (prompt + tool-call payloads on traces, redacted via Presidio)
+- **Art. 12(2)(c) input data check**: Apache 2.0 (prompt + tool-call payloads on traces, redacted at ingest)
 - **Art. 12(2)(d) human oversight**: **Enterprise** anomaly-rule webhook dispatch (it delivers the flagged event to a URL you control; the human review of what arrives there is your receiving process, not something LangWatch performs or records today), with OCSF/SIEM forwarding of governance events alongside it. The two are separate paths: anomaly alerts arrive over the webhook, never as a record in the OCSF export
 - **Art. 18(1) record-keeping ≥10y**: Enterprise extended retention policies, with windows set in years to match the record-keeping clause your assessment requires.
 
@@ -82719,14 +82721,13 @@ The `smtp` gateway ignores these variables on purpose, because an SMTP relay is 
 </Note>
 
 
-## PII Redaction (Google DLP)
+## Google Cloud Credentials
 
 Model providers for evaluators, including Azure OpenAI, are configured per project in **Settings > Model Providers**, not through environment variables.
 
-| Variable                         | Description                                                                                                                                 | Default |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `GOOGLE_APPLICATION_CREDENTIALS` | The contents of a Google service account JSON key (the JSON itself, not a file path), with a `project_id`. Enables Google DLP PII redaction | -       |
-| `LANGWATCH_DISABLE_GOOGLE_DLP`   | `true` turns Google DLP redaction off even when credentials are set                                                                         | `false` |
+| Variable                         | Description                                                                                                                              | Default |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `GOOGLE_APPLICATION_CREDENTIALS` | The contents of a Google service account JSON key (the JSON itself, not a file path), with a `project_id`. The server-wide Vertex AI key | -       |
 
 ## Voice Agents
 
@@ -83272,7 +83273,7 @@ Both production overlays turn off the local-filesystem volume for stored objects
 
 ### PII redaction model
 
-The PII redaction model does the Strict PII level's analysis instead of Presidio, and runs the [PII Detection evaluator and guardrail](/evaluations/evaluators/built-in-evaluators#pii-detection). Both need an Enterprise license: without one, the model is deployed but not used, and the evaluator picker marks PII Detection as needing a license.
+The PII redaction model does the Strict PII level's analysis instead of the rule-based check inside LangWatch, and runs the [PII Detection evaluator and guardrail](/evaluations/evaluators/built-in-evaluators#pii-detection). Both need an Enterprise license: without one, the model is deployed but not used, and the evaluator picker marks PII Detection as needing a license.
 
 It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas when you turn it on with `--set piiRedactionModel.enabled=true`. Each replica has a 7Gi memory request and limit and requests 2 CPU, so it needs a node with that much free.
 
@@ -83285,13 +83286,13 @@ It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas 
 | Peak memory, one request at a time (measured) | 4.4 to 4.9 GB; 5.3 GB on a 100,000-character text |
 | Throughput (measured on AWS Lambda at about 4 vCPU, not on a pod) | about 250 to 300 characters per second |
 
-- Each replica analyzes one batch at a time. Another batch waits for it; the model gives each batch 45 s, waiting included, and fails one it cannot finish in that time; that batch falls back to Presidio without pausing the model for other batches.
+- Each replica analyzes one batch at a time. Another batch waits for it; the model gives each batch 45 s, waiting included, and fails one it cannot finish in that time; that batch falls back to the rule-based check inside LangWatch without pausing the model for other batches.
 - At that rate a 1,000-character span takes 3 to 4 seconds, so one replica handles roughly 15 such spans a minute. Add replicas for more Strict traffic.
-- A batch over 8,000 characters, or one the model does not answer within 50 s, goes to Presidio instead.
-- After three timeouts in a row, the batch of the third tries the model once more. If the model answers, Strict batches go to it again at once. Otherwise, for 1 minute, that process sends every Strict batch of up to 8,000 characters with lines still to send to Presidio. A batch whose lines all have kept answers is cleared from them, with no call.
-- The model needs an Enterprise license: an organization without one stays on Presidio, whatever the chart sets. It is not priced per character here; the price on LangWatch Cloud does not apply to a self-hosted deployment.
-- With neither `piiRedactionModel.enabled` nor `piiRedactionModel.externalEndpoint` set, Strict stays on Presidio. An `externalEndpoint` sends a licensed organization's Strict analysis to that model even when `enabled` is `false`.
-- If the model is down, Strict falls back to Presidio, so turning it off or losing a pod never stops redaction.
+- A batch over 8,000 characters, or one the model does not answer within 50 s, goes to the rule-based check inside LangWatch instead.
+- After three timeouts in a row, the batch of the third tries the model once more. If the model answers, Strict batches go to it again at once. Otherwise, for 1 minute, that process sends every Strict batch of up to 8,000 characters with lines still to send to the rule-based check inside LangWatch. A batch whose lines all have kept answers is cleared from them, with no call.
+- The model needs an Enterprise license: an organization without one stays on the rule-based check inside LangWatch, whatever the chart sets. It is not priced per character here; the price on LangWatch Cloud does not apply to a self-hosted deployment.
+- With neither `piiRedactionModel.enabled` nor `piiRedactionModel.externalEndpoint` set, Strict stays on the rule-based check inside LangWatch. An `externalEndpoint` sends a licensed organization's Strict analysis to that model even when `enabled` is `false`.
+- If the model is down, Strict falls back to the rule-based check inside LangWatch, so turning it off or losing a pod never stops redaction.
 
 ## Throughput by size
 
@@ -83870,9 +83871,9 @@ LangWatch evaluators use external LLM providers for model-based evaluations (LLM
 
 Configure Azure OpenAI for evaluators in **Settings > Model Providers**. The Helm chart has no value for it.
 
-### Google Cloud DLP
+### Google Vertex AI
 
-Used for PII redaction of incoming traces.
+The server-wide Google service account for Vertex AI models.
 
 ```yaml
 app:
@@ -84287,15 +84288,6 @@ With a license that names hosted services, the install also runs the daily licen
 | What it carries | Content: prompts and completions |
 | How to stop it | Remove the provider |
 
-#### `dlp.googleapis.com`
-
-| Property | Details |
-| --- | --- |
-| Component | App, Workers |
-| When | Strict PII redaction, only when the in-cluster Presidio call fails and Google credentials are set (`app.evaluators.google.enabled`) |
-| What it carries | Content: span text to redact |
-| How to stop it | `LANGWATCH_DISABLE_GOOGLE_DLP=true` |
-
 #### `api.github.com`, or `GITHUB_LANGY_HOST`
 
 | Property | Details |
@@ -84333,7 +84325,7 @@ With a license that names hosted services, the install also runs the daily licen
 | How to stop it | Do not configure them |
 
 
-Presidio runs inside LangEvals, in the cluster. Strict PII redaction stays in the cluster unless the Google DLP fallback above is set up.
+Strict PII redaction runs inside the app and the workers, or on the PII redaction model in the cluster. It sends nothing out of the cluster.
 
 ### Third-party calls that are off by default
 
@@ -88909,7 +88901,11 @@ In-cluster datastores satisfy read-only-root policies, but managed databases (th
 LangWatch includes a built-in PII redaction pipeline step that automatically detects and masks personally identifiable information in traces before storage.
 
 - **On by default** at the essential level (secrets and common identifiers), configurable per project
-- The strict level adds a pass through the Presidio analysis service in LangEvals
+- The strict level adds names and places. The [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model) finds them where it is set up and licensed. Everywhere else, and when the model does not answer, a rule-based check inside the LangWatch process does, from word lists and the words around each name. It needs no other service, and no text leaves the process:
+  - It hides names in languages written in Latin or Cyrillic script, such as English, German, French, Spanish, Italian, Dutch, Portuguese and Russian, and in Greek, Arabic, Hindi and Telugu
+  - It finds few names in Chinese, and does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. The PII redaction model finds more
+  - It misses many names written in small letters, and can hide words that are not names
+  - It does not hide a name used as a JSON key, such as `{"Julia Brandt": 4}`
 - `app.features.disableStrictPiiRedaction: true` skips only that strict pass. Secrets and essential PII redaction still run (not recommended)
 - Runs as part of the event sourcing pipeline in workers
 
@@ -90002,6 +89998,14 @@ The bundled ClickHouse also hides the value of the LangWatchQL capability settin
 ### Shorter write wait on chart-managed ClickHouse
 
 The bundled ClickHouse now holds a small write for at most 200 ms before it starts to store it, instead of 1 second, so workers finish jobs sooner. It stores more, smaller parts in return. To keep the earlier wait, set `clickhouse.asyncInsertBusyTimeoutMs: 1000`. See [How long a write waits](/self-hosting/configuration/sizing-and-scaling#how-long-a-write-waits).
+
+### Strict PII redaction no longer uses Presidio or Google DLP
+
+Organizations on the Strict PII level without the [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model) now get their names and places masked by a rule-based check inside the app and the workers. It needs no other service and sends nothing out. There is nothing to turn on, and with the model set up and licensed nothing changes except the fallback.
+
+- **Names in Japanese, Korean and Thai are not hidden** by this check, and few in Chinese are. It can also miss names in other languages. If you need those masked, set up the PII redaction model before you upgrade. [What the check covers](/self-hosting/security#pii-redaction).
+- **Remove these settings:** `LANGWATCH_ENABLE_PRESIDIO`, `LANGWATCH_DISABLE_GOOGLE_DLP` and the feature flag `ops_pii_presidio_fallback_enabled` are no longer read. `GOOGLE_APPLICATION_CREDENTIALS` is still used for Vertex AI.
+- **Dashboards and alerts:** the metric `pii_presidio_calls` is gone, and `pii_checks` no longer reports `method="presidio"` or `method="google_dlp"`.
 
 ### Database privileges
 

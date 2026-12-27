@@ -1,6 +1,6 @@
 import type { BatchEvaluationResult } from "@langwatch/evaluator-contract";
 
-/** One batch through langevals' Presidio analyzer; the signal bounds the whole exchange. */
+/** One batch for a PII detector; the signal bounds the whole exchange. */
 export type PiiDetectionRequest = Readonly<{
   /** The tenant the texts belong to; absent, the batch is never staged (main never staged it). */
   projectId?: string | undefined;

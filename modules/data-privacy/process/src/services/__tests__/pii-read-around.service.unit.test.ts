@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { MemoryPiiDailySpendRepository } from "../../repositories/memory/memory.pii-daily-spend.repository.ts";
 import { MemoryPiiPieceAnswerRepository } from "../../repositories/memory/memory.pii-piece-answer.repository.ts";
-import type { PresidioFinding } from "../../rules/pii-analysis.rules.ts";
+import type { PiiFinding } from "../../rules/pii-analysis.rules.ts";
 import { PII_DAILY_LIMIT_NANO_USD, utcDayOf } from "../../rules/pii-daily-spend.rules.ts";
 import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import { matcherOf, PATTERN_SEARCH_BUDGET_MS } from "../../rules/pii-read-around.rules.ts";
@@ -23,7 +23,7 @@ const CALL_MS = 100;
 const COST = piiRedactionCostNanoUsd({ durationMs: CALL_MS });
 
 /** A model that knows one person. */
-function findingsIn(text: string): PresidioFinding[] {
+function findingsIn(text: string): PiiFinding[] {
   const start = text.indexOf("Mira Oldenkamp");
   return start === -1 ? [] : [{ entity_type: "PERSON", start, end: start + 14, score: 0.9 }];
 }
@@ -70,7 +70,7 @@ function setup({
   return { repository, reader, find, isFree, time, day, log };
 }
 
-function maskedWords(text: string, findings: readonly PresidioFinding[] = []): string[] {
+function maskedWords(text: string, findings: readonly PiiFinding[] = []): string[] {
   return findings.map(({ start, end }) => text.slice(start, end));
 }
 
