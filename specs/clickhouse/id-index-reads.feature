@@ -303,3 +303,20 @@ Feature: A lookup by id reads only the partitions its id index names
     When the bounded read is sent to ClickHouse
     Then the window is widened outward to whole milliseconds
     And ClickHouse answers the read instead of refusing its time parameters
+
+  # From 26.3 a FINAL read opens every partition by default, whatever its time bound. Our image
+  # turns that off; a managed service or a server of the operator's own may not.
+  @unit @integration
+  Scenario: a FINAL read skips other partitions on a server that opens them all by default
+    Given a ClickHouse whose FINAL reads open every partition by default
+    When the app sends a FINAL read limited to one month
+    Then the read itself asks for the other partitions to be skipped
+    And it opens that month alone
+    And the server was asked for its default once
+
+  @unit
+  Scenario: a server that does not know the partition setting is never sent it
+    Given a ClickHouse older than 26.3
+    When the app sends a FINAL read
+    Then it is sent as written, because that server refuses a setting it does not know
+    And a server that could not answer is asked again on the next FINAL read

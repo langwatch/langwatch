@@ -7,6 +7,13 @@ import { type AbortSignalLike, AcquireAbortedError } from "@langwatch/limiter";
 import { nowInstant } from "@langwatch/time";
 
 import type { ClickHouseCloseableClient, ClickHouseConnection } from "./connection.ts";
+import {
+  FINAL_PRUNING_QUERY,
+  FINAL_PRUNING_SETTINGS,
+  isUnknownSettingRefusal,
+  opensEveryPartition,
+  readsFinal,
+} from "./finalPruning.ts";
 import type { InsertRequest, QueryDriver, QueryRequest, QueryResult } from "./query.ts";
 import { namesAutoQuorum, REPLICA_COUNT_QUERY, withinQuorum } from "./quorum.ts";
 import { inbandExceptionOf } from "./statementShape.ts";
@@ -283,6 +290,39 @@ class OwnServerSettings<Client extends RoutableStatementClient> {
   }
 }
 
+/** Keeps a FINAL read inside its time bound on every server, the shared one included. */
+class FinalReadSettings<Client extends RoutableStatementClient> {
+  /** Read once per server, for its first FINAL read. */
+  private readonly opening = new WeakMap<Client, Promise<boolean>>();
+
+  async fitted<Request extends InsertRequest | QueryRequest>(
+    vendor: Client,
+    request: Request,
+  ): Promise<Request> {
+    if (!("sql" in request) || !readsFinal(request.sql)) return request;
+    const { settings, signal } = request;
+    const isOpening = await unlessAborted({ answer: this.opensEveryPartition(vendor), signal });
+    if (!isOpening) return request;
+    return { ...request, settings: { ...FINAL_PRUNING_SETTINGS, ...settings } };
+  }
+
+  /** Asks again where a server put back to an older version refused the setting. */
+  learnFrom(vendor: Client, error: unknown): void {
+    if (isUnknownSettingRefusal(error)) this.opening.delete(vendor);
+  }
+
+  private opensEveryPartition(vendor: Client): Promise<boolean> {
+    const known = this.opening.get(vendor);
+    if (known !== undefined) return known;
+    const read = rowsOf(vendor, FINAL_PRUNING_QUERY).then((rows) => {
+      if (rows === undefined) this.opening.delete(vendor);
+      return opensEveryPartition(rows ?? []);
+    });
+    this.opening.set(vendor, read);
+    return read;
+  }
+}
+
 /** A system read's rows; undefined where the server did not answer it. */
 async function rowsOf(
   vendor: RoutableStatementClient,
@@ -300,8 +340,10 @@ export function routingDriver<Client extends RoutableStatementClient>(
   connection: ClickHouseConnection<Client>,
 ): QueryDriver {
   const own = new OwnServerSettings(connection);
+  const final = new FinalReadSettings<Client>();
   const failed = (vendor: Client, error: unknown): unknown => {
     own.learnFrom(vendor, error);
+    final.learnFrom(vendor, error);
     return targetTagged(connection, vendor, error);
   };
   /** Runs one statement on its server, naming its private target on a schema-behind failure. */
@@ -314,7 +356,7 @@ export function routingDriver<Client extends RoutableStatementClient>(
       asked.writeDatabase === undefined
         ? server
         : connection.inDatabase({ client: server, database: asked.writeDatabase });
-    const request = await own.fitted(vendor, asked);
+    const request = await final.fitted(vendor, await own.fitted(vendor, asked));
     try {
       return await run(vendor, request);
     } catch (error) {
@@ -342,7 +384,7 @@ export function routingDriver<Client extends RoutableStatementClient>(
 
     async *stream<Row>(asked: QueryRequest): AsyncGenerator<Row[]> {
       const vendor = await serverFor(connection, asked);
-      const request = await own.fitted(vendor, asked);
+      const request = await final.fitted(vendor, await own.fitted(vendor, asked));
       try {
         const resultSet = await sendRead(vendor, request);
         for await (const batch of resultSet.stream<Row>()) {
