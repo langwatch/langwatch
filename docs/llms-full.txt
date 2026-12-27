@@ -26496,6 +26496,24 @@ openapi: "GET /api/v1/monitors/defaults"
 
 ---
 
+# FILE: ./api-reference/monitors/list-a-batch-evaluation-s-batches.mdx
+
+---
+title: "List a batch evaluation's batches"
+openapi: "GET /api/v1/monitors/{monitorId}/batches"
+---
+
+---
+
+# FILE: ./api-reference/monitors/list-an-online-evaluation-s-latest-results.mdx
+
+---
+title: "List an online evaluation's latest results"
+openapi: "GET /api/v1/monitors/{monitorId}/results/latest"
+---
+
+---
+
 # FILE: ./api-reference/monitors/list-monitors.mdx
 
 ---
@@ -26524,6 +26542,33 @@ description: "Manage online evaluation monitors that automatically evaluate trac
 ## Intro
 
 Manage online evaluation monitors that automatically evaluate traces as they arrive. Create, update, enable/disable, and delete monitors.
+
+---
+
+# FILE: ./api-reference/monitors/read-a-topic-evaluation-s-topics.mdx
+
+---
+title: "Read a topic evaluation's topics"
+openapi: "GET /api/v1/monitors/{monitorId}/topics"
+---
+
+---
+
+# FILE: ./api-reference/monitors/read-an-online-evaluation-s-results.mdx
+
+---
+title: "Read an online evaluation's results"
+openapi: "GET /api/v1/monitors/{monitorId}/results"
+---
+
+---
+
+# FILE: ./api-reference/monitors/read-every-online-evaluation-s-week.mdx
+
+---
+title: "Read every online evaluation's week"
+openapi: "GET /api/v1/monitors/results/summary"
+---
 
 ---
 
@@ -44230,7 +44275,7 @@ An online evaluation has a query that chooses what to judge, a level that says w
 | Check the query and its cost | `langwatch monitor check-query` | `platform_check_monitor_query` |
 | Create the online evaluation | `langwatch monitor create` | `platform_create_monitor` |
 | Change it, switch it on or off | `langwatch monitor update` | `platform_update_monitor` |
-| Read the results | `langwatch query run` | `run_query` |
+| Read the results | `langwatch monitor results` | `platform_get_monitor_results` |
 | Change the evaluator, go back to a version | `langwatch evaluator update`, `langwatch evaluator restore` | `platform_update_evaluator`, `platform_restore_evaluator_version` |
 | Add the alert | `langwatch trigger create` | `platform_create_trigger` |
 
@@ -44444,7 +44489,33 @@ langwatch evaluator deploy <evaluatorId> production --version 2
 
 ## Read the results
 
-Results are in `evaluations`. `EvaluatorId` holds the id of the monitor:
+```bash
+langwatch monitor list --results
+langwatch monitor results <monitorId> --days 30
+langwatch monitor results <monitorId> --failed
+```
+
+`list --results` adds each evaluation's result, runs and cost over the last 7 days. `results` reads one evaluation: the pass rate, mean score or labels, the runs, the cost, each evaluator version, and the most frequent errors and skips. `--failed` lists the newest results that failed or ended with an error, each with its trace id and the judge's explanation. `--latest` lists the newest results of any kind.
+
+| To read | CLI | `view` of `platform_get_monitor_results` | REST API |
+|---------|-----|--------|----------|
+| Result, runs, cost, versions, reasons | `monitor results` | `overview` | `GET /api/v1/monitors/{monitorId}/results` |
+| Newest results | `monitor results --latest` | `latest` | `GET /api/v1/monitors/{monitorId}/results/latest` |
+| Failed results | `monitor results --failed` | `latest` with `failed` | the same, with `failed=true` |
+| Batches of a batch evaluation | `monitor batches` | `batches` | `GET /api/v1/monitors/{monitorId}/batches` |
+| Topics of a topic clustering evaluation | `monitor topics` | `topics` | `GET /api/v1/monitors/{monitorId}/topics` |
+| Every evaluation's last 7 days | `monitor list --results` | `platform_list_monitors` with `results` | `GET /api/v1/monitors/results/summary` |
+
+`--outcome` on `monitor topics` names the evaluation whose pass counts as resolved. The command refuses an evaluation that judged none of the items, and lists the ones you can use.
+
+The project needs the new online evaluations editor. Without it these commands answer 403: use **View analytics** in the row menu of the [Online Evaluations page](/evaluations/online-evaluation/setup-monitors) instead.
+
+The API key needs `evaluations:view`. It reads what the Results tab shows, with two limits that the answer names when they apply:
+
+- **Text**: when the project's privacy rules hide captured content from the key, the judge's explanations, error text and skip reasons are left out, and `contentHidden` is true. Counts, verdicts, scores and labels stay.
+- **Cost**: a key without `cost:view` reads no cost, and `costHidden` is true.
+
+LangWatchQL reads the same results in `evaluations`, where `EvaluatorId` holds the id of the monitor:
 
 ```bash
 langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' LIMIT 20"
@@ -44460,7 +44531,6 @@ The error names the field, the reason and the place in the query. The common one
 - **`LIMIT`**: remove it, and use the sampling rate instead.
 
 See the [LangWatchQL reference](/features/langwatchql/overview) for the tables and functions a query can use.
-
 ---
 
 # FILE: ./evaluations/online-evaluation/overview.mdx
@@ -50503,9 +50573,13 @@ Run `langwatch <resource> --help` on any of these for subcommand-level options, 
 langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id>
 langwatch monitor create "Request solved" --level conversation --query-file conversations.sql --evaluator-id <id>
 langwatch monitor update <id> --daily-cap 5
+langwatch monitor list --results
+langwatch monitor results <id> --failed
 ```
 
-`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
+`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges.
+
+`results` shows the pass rate or score, the runs, the cost and the most frequent errors and skips. For the verdicts that failed, use `--failed`: it lists each failed result with its trace and the judge's explanation. `batches` and `topics` read a batch-level and a topic clustering evaluation. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ### Model provider credentials
 
@@ -54931,8 +55005,9 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_create_evaluator` | Create a saved evaluator |
 | `platform_update_evaluator` | Update a saved evaluator's settings or mappings |
 | `platform_delete_evaluator` | Delete a saved evaluator |
-| `platform_list_monitors` | List the online evaluations |
+| `platform_list_monitors` | List the online evaluations, with the result, runs and cost of the last 7 days when `results` is true |
 | `platform_get_monitor` | Get an online evaluation with its evaluator, level, query and sampling |
+| `platform_get_monitor_results` | Read what an online evaluation answered: its result, runs, cost and most frequent errors, the newest or failed results with their traces, its batches, or its topics |
 | `platform_check_monitor_query` | Check a query before saving it: the issues, the variables it gives the evaluator and about how much it matched |
 | `platform_create_monitor` | Create an online evaluation at trace, conversation or batch level, with your query or the default one. The answer says what it judges. See [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp) |
 | `platform_update_monitor` | Change the query, the level, the evaluator or the limits of an online evaluation, or enable or disable it |
@@ -91719,7 +91794,16 @@ For an online evaluation:
 
 1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Check every 15 seconds, for up to 3 minutes, until the result of that trace has the status `processed`. Without one, sampling or the query may have left the trace out: try up to 3 other interactions the query matches, then tell the user the evaluation is not verified yet. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+3. Check every 15 seconds, for up to 3 minutes, or 6 when the trace names no origin, until the result of that trace has the status `processed`. A conversation is judged once it ended, on one of its traces: look for its `conversationId`. A batch is judged on its schedule:
+
+   ```bash
+   langwatch monitor results <monitorId> --latest --format json
+   ```
+
+   `error` or `skipped` means it gave no verdict. Without a result, sampling or the query may have left the trace out: read `sample` with `langwatch monitor get <monitorId>`, run `langwatch monitor check-query`, and try up to 3 other interactions the query matches. Then tell the user the evaluation is not verified yet.
+
+   The list holds the newest 10 results, so on busy traffic yours can drop out of it. The command also answers 403 without the new online evaluations editor. In both cases read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
+
    ```bash
    langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
    ```
@@ -91730,6 +91814,20 @@ For a guardrail:
 2. Verify the allowed path still works.
 3. Verify the blocked path does not reach the protected operation.
 4. Verify both outcomes are traced without exposing sensitive content.
+
+## Read the Results
+
+```bash
+langwatch monitor list --results --format json
+langwatch monitor results <monitorId> --days 7 --format json
+langwatch monitor results <monitorId> --failed --format json
+```
+
+`results` has the pass rate or score, the runs, the cost, each evaluator version, and `failureReasons`: the most frequent errors and skips. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
+
+`contentHidden` or `costHidden` in the answer means this API key may not see the text or the cost. Tell the user, and do not report a hidden cost as zero.
+
+If the LangWatch MCP server is connected, `platform_get_monitor_results` reads the same: `view` is `overview`, `latest`, `batches` or `topics`.
 
 ## Common Mistakes
 
@@ -95552,7 +95650,16 @@ For an online evaluation:
 
 1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Check every 15 seconds, for up to 3 minutes, until the result of that trace has the status `processed`. Without one, sampling or the query may have left the trace out: try up to 3 other interactions the query matches, then tell the user the evaluation is not verified yet. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+3. Check every 15 seconds, for up to 3 minutes, or 6 when the trace names no origin, until the result of that trace has the status `processed`. A conversation is judged once it ended, on one of its traces: look for its `conversationId`. A batch is judged on its schedule:
+
+   ```bash
+   langwatch monitor results <monitorId> --latest --format json
+   ```
+
+   `error` or `skipped` means it gave no verdict. Without a result, sampling or the query may have left the trace out: read `sample` with `langwatch monitor get <monitorId>`, run `langwatch monitor check-query`, and try up to 3 other interactions the query matches. Then tell the user the evaluation is not verified yet.
+
+   The list holds the newest 10 results, so on busy traffic yours can drop out of it. The command also answers 403 without the new online evaluations editor. In both cases read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
+
    ```bash
    langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
    ```
@@ -95563,6 +95670,20 @@ For a guardrail:
 2. Verify the allowed path still works.
 3. Verify the blocked path does not reach the protected operation.
 4. Verify both outcomes are traced without exposing sensitive content.
+
+## Read the Results
+
+```bash
+langwatch monitor list --results --format json
+langwatch monitor results <monitorId> --days 7 --format json
+langwatch monitor results <monitorId> --failed --format json
+```
+
+`results` has the pass rate or score, the runs, the cost, each evaluator version, and `failureReasons`: the most frequent errors and skips. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
+
+`contentHidden` or `costHidden` in the answer means this API key may not see the text or the cost. Tell the user, and do not report a hidden cost as zero.
+
+If the LangWatch MCP server is connected, `platform_get_monitor_results` reads the same: `view` is `overview`, `latest`, `batches` or `topics`.
 
 ## Common Mistakes
 

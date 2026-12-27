@@ -97,8 +97,8 @@ import type {
   OnlineEvaluationBackfillStopInput,
 } from "./online-evaluation-backfill.ts";
 
-/** Who asks for an estimate: a member, or the credential of a REST request. */
-export type OnlineEvaluationEstimateReader =
+/** Who reads an online evaluation: a signed-in member, or the credential of a REST request. */
+export type OnlineEvaluationReader =
   | Readonly<{ id: string }>
   | Readonly<{ credential: RestProjectCredentialPrincipal }>;
 
@@ -177,26 +177,27 @@ export interface EvaluationApi {
    */
   estimateOnlineEvaluationCost(
     input: OnlineEvaluationEstimateInput,
-    by: OnlineEvaluationEstimateReader,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationEstimate>;
   /** Runs, result and cost a day of every online evaluation over the last seven days (ADR-245). */
   listOnlineEvaluationSummaries(
     input: OnlineEvaluationSummariesInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationSummaries>;
   /** One online evaluation's results over a window, split by evaluator version (ADR-245). */
   getOnlineEvaluationResults(
     input: OnlineEvaluationResultsInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationResults>;
   /** One online evaluation's newest results in a window, newest first (ADR-245). */
   listOnlineEvaluationLatestResults(
     input: OnlineEvaluationLatestResultsInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationLatestResults>;
   /** A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261). */
   listOnlineEvaluationBatches(
     input: OnlineEvaluationBatchesInput,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationBatches>;
   /** The evaluation's newest backfill, its amounts only for a member who sees costs (ADR-277). */
   getOnlineEvaluationBackfill(
