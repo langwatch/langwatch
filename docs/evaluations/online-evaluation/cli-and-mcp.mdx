@@ -1,17 +1,20 @@
 ---
 title: "Set up online evaluations from the CLI or MCP"
 sidebarTitle: CLI and MCP
-description: Create, check and change an online evaluation with a query and a level from the LangWatch CLI or from a coding agent over MCP, then add the alert.
+description: Create, check, price and change an online evaluation from the LangWatch CLI or from your own coding agent over MCP, then read the results and add the alert.
 ---
 
 An online evaluation has a query that chooses what to judge, a level that says what one judged item is, and a saved evaluator. The CLI and the MCP server set all three, so a coding agent can do it without the screen.
 
 | Step | CLI | MCP tool |
 |------|-----|----------|
+| Turn on a ready-made one | `langwatch monitor templates`, `langwatch monitor apply-template` | `platform_list_monitor_templates`, `platform_apply_monitor_template` |
 | Create the evaluator | `langwatch evaluator create` | `platform_create_evaluator` |
-| Check the query | `langwatch monitor check-query` | `platform_check_monitor_query` |
+| Check the query and its cost | `langwatch monitor check-query` | `platform_check_monitor_query` |
 | Create the online evaluation | `langwatch monitor create` | `platform_create_monitor` |
-| Change it | `langwatch monitor update` | `platform_update_monitor` |
+| Change it, switch it on or off | `langwatch monitor update` | `platform_update_monitor` |
+| Read the results | `langwatch query run` | `run_query` |
+| Change the evaluator, go back to a version | `langwatch evaluator update`, `langwatch evaluator restore` | `platform_update_evaluator`, `platform_restore_evaluator_version` |
 | Add the alert | `langwatch trigger create` | `platform_create_trigger` |
 
 ## Judge conversations, step by step
@@ -48,11 +51,27 @@ langwatch monitor check-query --level conversation \
 The answer has the variables the query gives the evaluator, about how many conversations matched a day over the last days, and what judging them costs. It has counts and issues, never trace content, and does not save the evaluation.
 </Step>
 
-<Step title="Create it">
+<Step title="Look at what it matches">
+Run the query yourself with a `LIMIT` to read a few of the traces it picks. The end rule, the conditions of `--only-when` and a batch's window are not part of the query, so they are not applied here.
+
+```bash
+(cat conversations.sql; echo "LIMIT 5") > sample.sql
+langwatch query run --sql-file sample.sql
+```
+</Step>
+
+<Step title="Create it switched off">
 ```bash
 langwatch monitor create "Request solved" --level conversation \
   --query-file conversations.sql --evaluator-id <evaluatorId> \
-  --sample 0.5 --daily-cap 5
+  --sample 0.5 --daily-cap 5 --disabled
+```
+</Step>
+
+<Step title="Switch it on">
+```bash
+langwatch monitor get <monitorId>
+langwatch monitor update <monitorId> --enabled true
 ```
 </Step>
 
@@ -71,6 +90,31 @@ langwatch trigger create "Request not solved" \
 A trace that names no origin is judged about five minutes after it arrives, once LangWatch counts it as application traffic.
 
 Over MCP the same fields are `level`, `query`, `evaluatorId`, `sample` and `dailyCapUsd` on `platform_create_monitor`, and `monitorId`, `query`, `action` and `actionParams` on `platform_create_trigger`.
+
+## Start from a template
+
+`langwatch monitor templates` lists the ready-made online evaluations. A template saves its own evaluator and online evaluation, which runs at once on every match. A template that calls a model gets a daily cap of 1 USD. One that judges with the query alone is free of charge and has no cap.
+
+```bash
+langwatch monitor apply-template task-resolved
+langwatch monitor apply-template required-tool-called --span search_orders
+```
+
+A template that judges one tool needs `--span`. The list ends with the tool spans your project sent in the last 7 days.
+
+## Judge only when a condition holds
+
+`--only-when` (`preconditions` over MCP) adds conditions a match must also meet, all of them. Pass the same ones to `check-query` and the count and the cost include them.
+
+```bash
+langwatch monitor check-query --evaluator-id <evaluatorId> \
+  --only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'
+
+langwatch monitor update <monitorId> \
+  --only-when '[{"field":"metadata.value","key":"plan","rule":"is","value":"pro"}]'
+```
+
+The rules are `is`, `contains`, `not_contains` and `matches_regex`. `--only-when none` removes the conditions. A batch does not read them: put the condition in its query.
 
 ## Levels
 
@@ -139,6 +183,20 @@ A create through the [REST API](/api-reference/monitors/overview) never adds a q
 | Sort into categories | `langevals/llm_category` | `model`, `prompt`, `categories` |
 | Judge with the query alone, with no model | `langwatch/query` | `resultType`, `column`, `failOnMatch` |
 
+A judge runs on an LLM or on a decision model, whichever `model` names. A judge on a decision model can answer up to 4 more questions in the same call, and pick a reason when it fails:
+
+```bash
+langwatch evaluator update <evaluatorId> --decision-asks '{
+  "questions": [
+    { "id": "tone", "kind": "boolean", "instructions": "Is the reply polite?" },
+    { "id": "effort", "kind": "score", "range": { "min": 1, "max": 5 }, "instructions": "How much effort did the user need?" }
+  ],
+  "reasons": { "options": [{ "name": "wrong_order", "description": "Changed the wrong order" }], "askWhen": "fail" }
+}'
+```
+
+For a check in Python, use `langwatch evaluator create "No card numbers" --code check.py --input output`.
+
 `--fail-on` (`failOn` over MCP) sets the answers that count as a fail, for example `--fail-on rude,dismissive` on a category judge. `langwatch evaluator types` lists the rest.
 
 ## Change an online evaluation
@@ -153,7 +211,29 @@ langwatch monitor update <monitorId> --enabled false
 
 There is one addition. A new query on a conversation that has no end rule and no idle timeout also gets the default end rule, because a conversation that never ends is never judged. The REST API does not add it: send `endRule` with the query.
 
-A change of query or level, or one CLI flag of a schedule or end rule, reads the saved evaluation first. The API key then needs `evaluations:view` as well as `evaluations:update`.
+A change of query, level or conditions, or one CLI flag of a schedule or end rule, reads the saved evaluation first. The API key then needs `evaluations:view` as well as `evaluations:update`.
+
+## Change the evaluator, and go back
+
+Each update that changes something saves a new version. An online evaluation runs the latest one, or the version a label points at.
+
+```bash
+langwatch evaluator update <evaluatorId> --settings '{"model":"openai/gpt-6-luna","prompt":"..."}' \
+  --commit-message "Shorter prompt"
+langwatch evaluator versions <evaluatorId>
+langwatch evaluator restore <evaluatorId> 2
+langwatch evaluator deploy <evaluatorId> production --version 2
+```
+
+`restore` brings the whole old version back as the newest one: name, settings, failing answers, extra questions, and the workflow of a workflow evaluator. When the evaluator already is that version, no new version is saved and the answer says so. A restore does not move a label.
+
+## Read the results
+
+Results are in `evaluations`. `EvaluatorId` holds the id of the monitor:
+
+```bash
+langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' LIMIT 20"
+```
 
 ## When a query is refused
 

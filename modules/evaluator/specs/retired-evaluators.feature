@@ -44,11 +44,34 @@ Feature: A retired evaluator is a judge with a prompt you can read
     Then the first of the project's own decision models is asked the same question
 
   @unit
-  Scenario: With no decision model the result says what to set up
-    Given an install with no LangWatch Instant and no decision model of its own
+  Scenario: With no decision model the project's normal model judges
+    Given a self-hosted install whose project has no decision model of its own
     When a call by the old id is evaluated
-    Then the result is an error that names Settings > Model Providers
+    Then the project's normal evaluator model is asked the same question as an LLM judge
+    And a reply in the wrong language answers not passed, and one in the right language passed
+    And the details name the judge and that model
+
+  @unit
+  Scenario: An online run sends only what the question names
+    Given a self-hosted install whose project has no decision model of its own
+    And an online evaluation that still names "lingua/language_detection"
+    When it is evaluated on a trace that carries the agent's system instructions
+    Then the normal model is sent the input and the output
+    And the system instructions are not sent
+
+  @unit
+  Scenario: With no model at all the result says what to set up
+    Given a self-hosted install whose project has no decision model and no normal model
+    When a call by the old id is evaluated
+    Then the result is an error that says the project has no model and names Settings > Model Providers
     And no text is reported as passed
+
+  @integration
+  Scenario: A self-hosted guardrail without a decision model still judges
+    Given a self-hosted install whose project has a normal model and no decision model
+    When a Dutch reply to a check that wants French is evaluated over the API as a guardrail, by the old id or saved
+    Then the project's normal model judges it, before and after the upgrade moved the check
+    And the guardrail does not pass the Dutch reply and passes a French one
 
   @unit
   Scenario: A used-up allowance is an error, not a free answer
@@ -92,7 +115,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
   Scenario: The budget and the variables of an unmoved online evaluation are its judge's
     Given an online evaluation that still names "lingua/language_detection"
     When it is evaluated
-    Then its budgets are asked for the decision model that will answer
+    Then its budgets are asked for the model that will answer, a decision model or the project's normal model
     And a query that does not select a field the question names records an error naming the field
 
   @unit

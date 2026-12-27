@@ -12,7 +12,13 @@ import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
 import { rightLanguageTemplate } from "../../features/evaluator-templates/rules/trace-templates.rules.ts";
-import { projectId, setup, judge } from "./evaluator-engine-move.fixture.ts";
+import {
+  PROJECT_MODEL,
+  organizationId,
+  projectId,
+  setup,
+  judge,
+} from "./evaluator-engine-move.fixture.ts";
 
 const OWN_MODEL = "fireworks/decisions:rune";
 /** The project's Instant Evals run on its own model, whose key is gone: still the one that runs. */
@@ -147,7 +153,6 @@ describe("EvaluatorEngineMoveService", () => {
         decisionModels: [LANGWATCH_WRITTEN_MODEL_ID, OWN_MODEL],
         model: OWN_MODEL,
       },
-      { isSaas: false, decisionModels: [], model: LANGWATCH_WRITTEN_MODEL_ID },
       { isSaas: true, column: OWN_COLUMN, model: OWN_COLUMN.model },
       { isSaas: false, decisionModels: [OWN_MODEL], column: OWN_COLUMN, model: OWN_COLUMN.model },
     ])("names $model with $decisionModels, hosted: $isSaas", async ({ model, ...install }) => {
@@ -158,6 +163,72 @@ describe("EvaluatorEngineMoveService", () => {
 
       const row = await repository.findById({ id: "plain", projectId });
       expect(row?.config).toMatchObject({ settings: { model } });
+    });
+
+    /** @scenario "A moved language check names a model the install can run" */
+    it("becomes an LLM judge on the project's normal model without a decision model", async () => {
+      const install = { isSaas: false, decisionModels: [LANGWATCH_WRITTEN_MODEL_ID] };
+      const { repository, service, create } = setup(install);
+      await create({ id: "plain", config: language({ min_words: 7 }) });
+
+      const report = await service.moveToEngines({ projectId, dryRun: false });
+      const second = await service.moveToEngines({ projectId, dryRun: false });
+
+      const [latest] = await repository.findVersions({ projectId, evaluatorId: "plain" });
+      expect(latest).toMatchObject({
+        version: 2,
+        config: {
+          evaluatorType: "langevals/llm_boolean",
+          settings: { model: PROJECT_MODEL, prompt: RIGHT_LANGUAGE_PROMPT },
+        },
+        engine: { kind: "llm_judge", resultType: "pass_fail", failOn: ["true"] },
+        commitMessage: "Moved to LangWatch's LLM judge by the upgrade",
+      });
+      expect(report.items[0]).toMatchObject({
+        outcome: "moved",
+        after: { engineKind: "llm_judge", version: 2 },
+      });
+      expect(second.items[0]).toMatchObject({ outcome: "already_moved" });
+    });
+
+    /** @scenario "A language check waits while the project's normal model cannot run" */
+    it("is left while the normal model's provider is off", async () => {
+      const { repository, service, create, install } = setup({ projectModelRuns: false });
+      await create({ id: "plain", config: language({ min_words: 7 }) });
+
+      const first = await service.moveToEngines({ projectId, dryRun: false });
+      const versions = await repository.findVersions({ projectId, evaluatorId: "plain" });
+      install.projectModelRuns = true;
+      const second = await service.moveToEngines({ projectId, dryRun: false });
+
+      expect(first.items).toMatchObject([{ outcome: "left", reason: "judge_model_unavailable" }]);
+      expect(versions).toHaveLength(1);
+      expect(second.items).toMatchObject([
+        { outcome: "moved", after: { engineKind: "llm_judge" } },
+      ]);
+    });
+
+    /** @scenario "A language check waits for a model where the project has none" */
+    it("is left until the project has a model, and holds no organization", async () => {
+      const { repository, service, create, install } = setup({ projectModel: null });
+      await create({ id: "plain", config: language({ min_words: 7 }) });
+      const pass = () => service.migrateOrganization({ tenantId: organizationId });
+
+      const first = await pass();
+      const versions = await repository.findVersions({ projectId, evaluatorId: "plain" });
+      install.projectModel = PROJECT_MODEL;
+      const second = await pass();
+
+      expect(first).toMatchObject({
+        status: "migrated",
+        report: { items: [{ outcome: "left", reason: "judge_model_unavailable" }] },
+      });
+      expect(first).not.toHaveProperty("heldReason");
+      expect(versions).toHaveLength(1);
+      expect(second).toMatchObject({
+        status: "finalized",
+        report: { items: [{ outcome: "moved", after: { engineKind: "llm_judge" } }] },
+      });
     });
 
     /** @scenario "A language check keeps the settings its runs read" */
@@ -174,7 +245,7 @@ describe("EvaluatorEngineMoveService", () => {
       expect(row?.config).toEqual({
         evaluatorType: "langevals/llm_boolean",
         settings: {
-          model: LANGWATCH_WRITTEN_MODEL_ID,
+          model: PROJECT_MODEL,
           prompt: expect.stringContaining("The right language is French."),
         },
       });

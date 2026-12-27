@@ -217,7 +217,7 @@ export type RetiredEvaluator = Readonly<{
   /** What its settings may hold, for a call that sends them and the editor of a row not moved. */
   settingsSchema: z.ZodType<Record<string, unknown>, Record<string, unknown>>;
   evaluatorType: "langevals/llm_boolean";
-  engine: EvaluatorJudgeEngine;
+  verdict: Pick<EvaluatorJudgeEngine, "resultType" | "failOn">;
   promptOf: (settings: unknown) => string;
   /** The template a new evaluator starts from in its place, when there is one. */
   templateName?: string;
@@ -227,7 +227,7 @@ const RETIRED_EVALUATORS: Readonly<Record<string, RetiredEvaluator>> = {
   [LANGUAGE_DETECTION]: {
     definition: {
       name: "Language Detection",
-      description: "Asks a decision model whether the output is in the right language.",
+      description: "Asks a model whether the output is in the right language.",
       category: "quality",
       isGuardrail: true,
       requiredFields: ["output"],
@@ -242,7 +242,7 @@ const RETIRED_EVALUATORS: Readonly<Record<string, RetiredEvaluator>> = {
     },
     settingsSchema: languageDetectionSettingsSchema,
     evaluatorType: "langevals/llm_boolean",
-    engine: { kind: "decision", resultType: "pass_fail", failOn: [...LANGUAGE_DETECTION_FAIL_ON] },
+    verdict: { resultType: "pass_fail", failOn: [...LANGUAGE_DETECTION_FAIL_ON] },
     promptOf: languageDetectionPromptOf,
     templateName: "Replies in the right language",
   },
@@ -261,7 +261,11 @@ export type RetiredEvaluatorReading =
   | Readonly<{
       kind: "retired";
       prompt: string;
-      judgeOn: (model: string) => RetiredEvaluatorJudge;
+      /** The question asked of a model: a decision model, or any other as an LLM judge. */
+      judgeOn: (judge: {
+        model: string;
+        kind: EvaluatorJudgeEngine["kind"];
+      }) => RetiredEvaluatorJudge;
     }>
   | Readonly<{ kind: "current" }>;
 
@@ -274,15 +278,15 @@ export function readRetiredEvaluator({
 }): RetiredEvaluatorReading {
   const [retired] = retiredRows(evaluatorType);
   if (!retired) return { kind: "current" };
-  const { engine, promptOf } = retired;
+  const { verdict, promptOf } = retired;
   const prompt = promptOf(settings);
   return {
     kind: "retired",
     prompt,
-    judgeOn: (model) => ({
+    judgeOn: ({ model, kind }) => ({
       evaluatorType: retired.evaluatorType,
       settings: { model, prompt },
-      engine,
+      engine: { kind, ...verdict },
     }),
   };
 }

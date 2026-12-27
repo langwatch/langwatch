@@ -2,7 +2,12 @@
 import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import type { EvaluatorConfig, EvaluatorEngine } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
-import type { DecisionModelResolution, ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  type DecisionModelResolution,
+  EvaluatorConfigError,
+  type ModelProviderApi,
+  ModelNotConfiguredError,
+} from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
@@ -11,6 +16,7 @@ import { EvaluatorEngineMoveService } from "../evaluator-engine-move.service.ts"
 
 export const projectId = "project-1";
 export const organizationId = "organization-1";
+export const PROJECT_MODEL = "openai/gpt-5-mini";
 
 /** One move service over the memory twin, with the install answers a test may change. */
 export function setup({
@@ -20,6 +26,8 @@ export function setup({
   piiAccess = { kind: "available" },
   decisionModels = [],
   column = { kind: "langwatch" },
+  projectModel = PROJECT_MODEL,
+  projectModelRuns = true,
 }: {
   isSaas?: boolean;
   flag?: FeatureFlagState | ((projectId: string) => FeatureFlagState);
@@ -30,9 +38,17 @@ export function setup({
   decisionModels?: string[];
   /** What the project's Instant Evals run on. */
   column?: DecisionModelResolution;
+  /** The project's normal evaluator model, or null where it has none. */
+  projectModel?: string | null;
+  /** Whether a provider that is on can run that model. */
+  projectModelRuns?: boolean;
 } = {}) {
   const repository = MemoryEvaluatorRepository.create();
-  const install: { piiAccess: PiiEvaluationAccess | Error } = { piiAccess };
+  const install: {
+    piiAccess: PiiEvaluationAccess | Error;
+    projectModel: string | null;
+    projectModelRuns: boolean;
+  } = { piiAccess, projectModel, projectModelRuns };
   const service = EvaluatorEngineMoveService.create({
     repository,
     privacy: createApiFixture<DataPrivacyApi>({
@@ -45,6 +61,28 @@ export function setup({
       resolveDecisionModel: async () => column,
       listDecisionModelsForProject: async () =>
         decisionModels.map((value) => ({ value, label: value })),
+      resolveModelForFeature: async ({ projectId: askedFor, featureKey }) => {
+        const role = "DEFAULT" as const;
+        const displayName = "New evaluator model";
+        if (install.projectModel === null) {
+          throw new ModelNotConfiguredError({
+            featureKey,
+            role,
+            featureDisplayName: displayName,
+            projectId: askedFor,
+          });
+        }
+        return {
+          model: install.projectModel,
+          source: "role_default",
+          scope: "project",
+          feature: { key: featureKey, role, displayName, description: "" },
+        };
+      },
+      assertEvaluatorModelEnabled: async ({ model }) => {
+        if (install.projectModelRuns) return;
+        throw new EvaluatorConfigError(`Provider ${model.split("/")[0]} is not enabled`);
+      },
     }),
     projects: createApiFixture<ProjectApi>({ listIdsByOrganization: async () => projectIds }),
     flags: createApiFixture<FeatureFlagApi>({

@@ -38,8 +38,14 @@ type Deps = Readonly<{
   flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
-  /** The decision model a moved language check names. */
-  models: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+  /** The model a moved language check names. */
+  models: Pick<
+    ModelProviderApi,
+    | "resolveDecisionModel"
+    | "listDecisionModelsForProject"
+    | "resolveModelForFeature"
+    | "assertEvaluatorModelEnabled"
+  >;
   /** The hosted product: a project waits for its editor flag there; self-hosted moves anyway. */
   isSaas: boolean;
 }>;

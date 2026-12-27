@@ -60,6 +60,7 @@ import type { EvaluationPlanReader } from "./evaluation-judge-refusal.service.ts
 import { EvaluationJudgingService } from "./evaluation-judging.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
+import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
   EvaluationMonitorReference,
@@ -93,6 +94,8 @@ export interface EvaluationExecutionDeps {
   privacy: Pick<DataPrivacyApi, "evaluatePiiOnModel">;
   /** The project's Instant Evals column: LangWatch's classifier or its own model (ADR-182). */
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+  /** The project's normal evaluator model, asked where no decision model can answer. */
+  projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
   /**
    * The hosted product, where LangWatch Instant answers when the project has no model of its own
    * for Instant Evals.
@@ -462,7 +465,7 @@ export class EvaluationExecutionService {
   }
 
   private async runRetired(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
-    const [judge] = await this.retired.judgesOf({
+    const [judge] = await this.retired.retiredJudgesOf({
       projectId: params.projectId,
       evaluatorType: params.evaluatorType,
       settings: params.settings,
@@ -471,9 +474,12 @@ export class EvaluationExecutionService {
     const { evaluatorType, settings, engine } = judge;
     const monitor = params.monitor && { ...params.monitor, engine };
     const reading = this.retired.readingOf({ judge, data: params.data.data });
-    if (reading.kind === "skipped") return reading.result;
+    if (reading.kind === "unasked") return reading.result;
+    // Its question names all it reads, so the agent's own instructions are not sent beside it.
+    const context = { systemInstructions: "", variables: undefined };
     const data = { ...params.data, data: reading.data };
-    const result = await this.runEvaluator({ ...params, evaluatorType, settings, monitor, data });
+    const asked = { ...params, ...context, evaluatorType, settings, monitor, data };
+    const result = await this.runEvaluator(asked);
     return this.retired.resultOf({ judge, result });
   }
 

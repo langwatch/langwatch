@@ -15,10 +15,10 @@ import {
 
 const MODEL = "langwatch/instant-evals";
 
-function judgeOf(settings?: Record<string, unknown>) {
+function judgeOf(settings?: Record<string, unknown>, kind: "decision" | "llm_judge" = "decision") {
   const read = readRetiredEvaluator({ evaluatorType: LANGUAGE_DETECTION, settings });
   if (read.kind !== "retired") throw new Error("the id is not in the table");
-  return read.judgeOn(MODEL);
+  return read.judgeOn({ model: MODEL, kind });
 }
 
 describe("the retired evaluators table", () => {
@@ -54,6 +54,16 @@ describe("the retired evaluators table", () => {
     expect(outputOnly.settings.prompt).not.toContain("{{input}}");
     expect(both.settings.prompt).toContain("The right language is Dutch, for both.");
     expect(both.settings.prompt).toContain("{{input}}");
+  });
+
+  it("asks a model that is no decision model the same question, failing on the same answer", () => {
+    const settings = { check_for: "output_matches_language", expected_language: "NL" };
+    const decision = judgeOf(settings);
+
+    expect(judgeOf(settings, "llm_judge")).toEqual({
+      ...decision,
+      engine: { ...decision.engine, kind: "llm_judge" },
+    });
   });
 
   /** @scenario "The settings no question reads are accepted" */

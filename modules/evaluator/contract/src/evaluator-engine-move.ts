@@ -22,13 +22,20 @@ export const EVALUATOR_ENGINE_MOVE_LEFT_REASONS = [
   "settings_on_monitor",
   /** Its monitors set different questions, so no one judge is what they all run. */
   "monitor_settings_differ",
+  /** A retired check whose project has no model to ask; it moves once one is set up. */
+  "judge_model_unavailable",
 ] as const;
 export const evaluatorEngineMoveLeftReasonSchema = z.enum(EVALUATOR_ENGINE_MOVE_LEFT_REASONS);
 export type EvaluatorEngineMoveLeftReason = z.infer<typeof evaluatorEngineMoveLeftReasonSchema>;
 
 /** Left reasons a later run may clear (a licence, a model, a setting): the tenant stays open. */
 export const EVALUATOR_ENGINE_MOVE_WAITING_REASONS: ReadonlySet<EvaluatorEngineMoveLeftReason> =
-  new Set(["pii_model_unavailable", "settings_on_monitor", "monitor_settings_differ"]);
+  new Set([
+    "pii_model_unavailable",
+    "settings_on_monitor",
+    "monitor_settings_differ",
+    "judge_model_unavailable",
+  ]);
 
 /** Left reasons from a failed read: the tenant is held pending and the move retries on its own. */
 export const EVALUATOR_ENGINE_MOVE_UNREADABLE_REASONS: ReadonlySet<EvaluatorEngineMoveLeftReason> =

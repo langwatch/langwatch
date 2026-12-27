@@ -32,7 +32,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     Then a new version is a yes or no question on a decision model, failing on true
     And with no expected language it is saved as a new evaluator of the "Replies in the right language" template is
     And with an expected language the question asks for that language
-    And its history line says it moved to a decision model question
+    And its history line says it moved to a decision model question, or to the LLM judge where that is what it became
     And a second move changes nothing
 
   @unit
@@ -41,7 +41,23 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     Then with an own decision model set for Instant Evals it names that model
     And otherwise on the hosted product it names LangWatch Instant
     And on a self-hosted install it names the project's first own decision model
-    And with no decision model of its own it names LangWatch Instant, whose error says what to set up
+    And with no decision model of its own it is an LLM judge on the project's normal model, asking the same question and failing on true
+
+  @unit
+  Scenario: A language check waits for a model where the project has none
+    Given a self-hosted install whose project has no decision model and no normal model
+    When the move runs on its language detection evaluator
+    Then the evaluator is left with reason "judge_model_unavailable" and nothing is written
+    And the organization ends migrated with no hold, the reason in its report
+    And a later run moves it once the project has a model
+
+  @unit
+  Scenario: A language check waits while the project's normal model cannot run
+    Given a self-hosted install whose project has no decision model
+    And a normal model whose provider is switched off
+    When the move runs on its language detection evaluator
+    Then the evaluator is left with reason "judge_model_unavailable" and nothing is written
+    And a later run moves it once the provider is on
 
   @unit
   Scenario: A language check keeps the settings its runs read
