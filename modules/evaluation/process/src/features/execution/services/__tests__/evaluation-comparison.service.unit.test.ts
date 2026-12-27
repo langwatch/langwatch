@@ -1,0 +1,319 @@
+/** @see specs/experiments/comparison.feature */
+import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
+import {
+  type EvaluatorApi,
+  type EvaluatorTypes,
+  JUDGE_PROMPT_GOLDEN_INPUT,
+  JUDGE_PROMPT_NO_GOLDEN_INPUT,
+  JUDGE_PROMPT_NO_GOLDEN_NO_INPUT,
+} from "@langwatch/evaluator-contract";
+import {
+  AiCallFailedError,
+  type ModelProviderApi,
+  type ModelProviderJudgeStructuredInput,
+} from "@langwatch/model-provider-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it } from "vitest";
+import type { z } from "zod";
+
+import { EvaluationComparisonService } from "../evaluation-comparison.service.ts";
+
+const MODEL = "openai/gpt-5-mini";
+const CALL_USD = 0.002;
+const CANDIDATES = [
+  { id: "variant_1", output: "Paris" },
+  { id: "variant_2", output: "The capital is Paris", cost: 0.0004, duration: 1.25 },
+  { id: "variant_3", output: "A concise answer: Paris" },
+];
+
+type Ask = ModelProviderJudgeStructuredInput<z.ZodType>;
+type Answer = { reasoning: string; winner: string };
+
+/** The prompt one call sent, and the label it gave each candidate. */
+function shownIn(ask: Ask) {
+  const [message] = ask.messages;
+  const [part] = message?.role === "user" ? message.content : [];
+  const text = part?.type === "text" ? part.text : "";
+  const slotOf = (id: string) => {
+    const output = CANDIDATES.find((candidate) => candidate.id === id)?.output ?? id;
+    return (
+      text
+        .split("\n")
+        .find((line) => line.includes(`: ${output}`))
+        ?.match(/C\d+/)?.[0] ?? ""
+    );
+  };
+  return { text, slotOf };
+}
+
+/** A judge that always picks the candidate of one id, whatever label it carries. */
+const picking = (id: string) => (ask: Ask) => {
+  const winner = shownIn(ask).slotOf(id);
+  return { reasoning: `${winner} is best`, winner };
+};
+/** A judge that picks whichever candidate is listed first. */
+const pickingFirst = () => ({ reasoning: "C1 is best, C2 is not", winner: "C1" });
+
+function setup(judge: (ask: Ask, call: number) => Answer) {
+  const asks: Ask[] = [];
+  const service = EvaluationComparisonService.create({
+    models: createApiFixture<ModelProviderApi>({
+      assertEvaluatorModelEnabled: async () => undefined,
+      judgeStructured: async (ask) => {
+        asks.push(ask);
+        const usage = {
+          inputTokens: 10,
+          cacheReadInputTokens: 0,
+          cacheWriteInputTokens: 0,
+          outputTokens: 5,
+          reasoningTokens: 0,
+        };
+        const object = ask.schema.parse(judge(ask, asks.length)) as never;
+        return { object, model: MODEL, usage, costUsd: CALL_USD };
+      },
+    }),
+    evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
+  });
+  const run = ({
+    settings = {},
+    data = {},
+    evaluatorType = "langevals/select_best_compare",
+    isQueued = false,
+  }: {
+    settings?: Record<string, unknown>;
+    data?: Record<string, unknown>;
+    evaluatorType?: EvaluatorTypes;
+    isQueued?: boolean;
+  } = {}) =>
+    service.run({
+      projectId: "project-1",
+      evaluatorType,
+      data: { input: "Capital of France?", candidates: CANDIDATES, row_index: 3, ...data },
+      settings: { model: MODEL, ...settings },
+      droppedCategories: [],
+      signal: undefined,
+      onlineEvaluation: undefined,
+      isQueued,
+    });
+  return { run, asks, textOf: (call = 0) => shownIn(asks[call]!).text };
+}
+
+const refusal = (message: string, facts: { retryable?: boolean; costUsd?: number } = {}) =>
+  new AiCallFailedError({
+    featureKey: "evaluator.create_default",
+    role: "DEFAULT",
+    featureDisplayName: "Evaluator",
+    model: MODEL,
+    originalErrorMessage: message,
+    ...facts,
+  });
+const failing = (error: Error) => () => {
+  throw error;
+};
+
+describe("given a row with three candidates", () => {
+  /** @scenario "Run produces one verdict per row from one judge call, or two that agree" */
+  it("judges twice, the second time in reversed order, and names the winner", async () => {
+    const { run, asks, textOf } = setup(picking("variant_2"));
+
+    const result = await run();
+
+    expect(result).toMatchObject({
+      status: "processed",
+      score: 1,
+      label: "variant_2",
+      details: "Confirmed by a second check in reversed order.\n\nvariant_2 is best",
+      cost: { currency: "USD", amount: CALL_USD * 2 },
+    });
+    const listed = (call: number) => textOf(call).match(/(?<=- C\d: ).*/g);
+    expect(asks).toHaveLength(2);
+    expect(listed(1)).toEqual(listed(0)?.toReversed());
+  });
+
+  /** @scenario "Run produces one verdict per row from one judge call, or two that agree" */
+  it("judges once with the second check off, and scores a tie halfway", async () => {
+    const { run, asks } = setup(() => ({ reasoning: "Equal", winner: "tie" }));
+
+    expect(await run({ settings: { swap_and_reconcile: false } })).toMatchObject({
+      score: 0.5,
+      label: "tie",
+      details: "Equal",
+      cost: { amount: CALL_USD },
+    });
+    expect(asks).toHaveLength(1);
+  });
+
+  /** @scenario "Candidate order is shuffled deterministically per row" */
+  it("shows one row in one order, and other rows in others", async () => {
+    const { run, textOf } = setup(pickingFirst);
+    const orderOf = async (row_index: number, settings = {}) => {
+      const before = await run({
+        data: { row_index },
+        settings: { swap_and_reconcile: false, ...settings },
+      });
+      return before.status === "processed" ? before.label : undefined;
+    };
+
+    const firsts = await Promise.all([0, 1, 2, 3, 4, 5, 6, 7].map((row) => orderOf(row)));
+    const again = await Promise.all([0, 1, 2, 3, 4, 5, 6, 7].map((row) => orderOf(row)));
+    expect(again).toEqual(firsts);
+    expect(new Set(firsts).size).toBeGreaterThan(1);
+    expect(await orderOf(5, { randomize_order: false })).toBe("variant_1");
+    expect(textOf()).toContain("- C1: ");
+  });
+
+  /** @scenario "The judge sees neutral labels and the reader sees candidates" */
+  it("hides the names from the judge and gives them back to the reader", async () => {
+    const { run, asks, textOf } = setup(() => ({
+      reasoning: "C3 is more complete than C1. A concise answer, unlike C9.",
+      winner: "C3",
+    }));
+
+    const result = await run({
+      settings: {
+        randomize_order: false,
+        swap_and_reconcile: false,
+        prompt: "Pick one, reply as {json}:\n{candidates}",
+      },
+    });
+
+    expect(result).toMatchObject({
+      label: "variant_3",
+      details: "variant_3 is more complete than variant_1. A concise answer, unlike C9.",
+    });
+    expect(textOf()).toBe(
+      "Pick one, reply as {json}:\n- C1: Paris\n- C2: The capital is Paris\n- C3: A concise answer: Paris",
+    );
+    expect(asks[0]?.system).toContain('by its slot label, such as "C1"');
+  });
+});
+
+describe("given a prompt nobody changed", () => {
+  const framed = (template: string) => template.split("\n")[0];
+
+  /** @scenario "Comparison judges candidates on their own merits without a golden answer" */
+  /** @scenario "Comparison uses the golden answer when one is set" */
+  /** @scenario "Comparison evaluates rows with or without task context" */
+  it.each([
+    { golden: "Paris", has_golden_answer: true, input: "Q", prompt: JUDGE_PROMPT_GOLDEN_INPUT },
+    { golden: " ", has_golden_answer: true, input: "Q", prompt: JUDGE_PROMPT_NO_GOLDEN_INPUT },
+    { golden: "Paris", has_golden_answer: false, input: "Q", prompt: JUDGE_PROMPT_NO_GOLDEN_INPUT },
+    { golden: "", has_golden_answer: true, input: "", prompt: JUDGE_PROMPT_NO_GOLDEN_NO_INPUT },
+  ])("fits golden '$golden' and input '$input'", async ({ has_golden_answer, prompt, ...data }) => {
+    const { run, textOf } = setup(pickingFirst);
+
+    await run({ settings: { has_golden_answer }, data });
+
+    expect(textOf().split("\n")[0]).toBe(framed(prompt));
+    expect(textOf().includes("Reference:")).toBe(prompt === JUDGE_PROMPT_GOLDEN_INPUT);
+  });
+
+  it("shows cost and duration only where they are asked for", async () => {
+    const { run, textOf } = setup(pickingFirst);
+
+    await run({ settings: { include_metrics: ["cost", "duration"] } });
+
+    expect(textOf()).toContain("The capital is Paris  [cost=$0.000400, duration=1.250s]");
+    expect(textOf()).toContain("Factor these into your decision");
+  });
+});
+
+describe("given a pairwise evaluator saved before Comparison", () => {
+  /** @scenario "Existing pairwise monitors keep running" */
+  it("runs as a comparison of two and names the winner", async () => {
+    const { run, textOf } = setup(picking("variant_2"));
+
+    const result = await run({
+      evaluatorType: "langevals/pairwise_compare",
+      settings: { prompt: "A: {candidate_a_output} B: {candidate_b_output}" },
+      data: {
+        candidates: undefined,
+        candidate_a_id: "variant_1",
+        candidate_a_output: "Paris",
+        candidate_b_id: "variant_2",
+        candidate_b_output: "The capital is Paris",
+      },
+    });
+
+    expect(result).toMatchObject({ status: "processed", score: 1, label: "variant_2" });
+    expect(textOf()).toContain("Pick the best of N candidate replies");
+  });
+});
+
+describe("given the two checks pick different candidates", () => {
+  /** @scenario "Each judge pass is translated with the slot order it actually saw" */
+  /** @scenario "An unsettled row's account is readable, not a wall of text" */
+  it("names no winner, says what each check picked, and reports both costs", async () => {
+    const { run } = setup(pickingFirst);
+
+    const result = await run({ settings: { randomize_order: false } });
+
+    expect(result).toEqual({
+      status: "skipped",
+      cost: { currency: "USD", amount: CALL_USD * 2 },
+      details: [
+        "The two checks disagree: this row does not establish a winner.",
+        "Original order picked variant_1:\nvariant_1 is best, variant_2 is not",
+        "Reversed order picked variant_3:\nvariant_3 is best, variant_2 is not",
+        "The second check asks the same question with the candidates in reversed order. Order or chance can change a close verdict.",
+      ].join("\n\n"),
+    });
+  });
+});
+
+describe("given a row or a judge that cannot be compared", () => {
+  it("skips a row with fewer than two answers, at no cost", async () => {
+    const { run, asks } = setup(pickingFirst);
+
+    const result = await run({ data: { candidates: [CANDIDATES[0], { id: "x", output: "" }] } });
+
+    expect(result).toEqual({
+      status: "skipped",
+      details: "A comparison needs at least 2 candidates with an answer (got 1).",
+    });
+    expect(asks).toEqual([]);
+  });
+
+  /** @scenario "A judge answer that names no winner is reported, not raised" */
+  it("reports no verdict and what both calls cost", async () => {
+    const { run } = setup((_, call) => {
+      if (call === 1) return pickingFirst();
+      throw refusal("The judge model answered without calling the verdict tool", {
+        costUsd: 0.001,
+      });
+    });
+
+    expect(await run()).toMatchObject({
+      status: "skipped",
+      details: "The judge answered without naming a winner, so this row has no verdict.",
+      cost: { amount: 0.003 },
+    });
+  });
+
+  /** @scenario "A judge answer that names no winner is reported, not raised" */
+  it("keeps a verdict that gives no reason", async () => {
+    const { run } = setup(() => ({ reasoning: " ", winner: "tie" }));
+
+    expect(await run({ settings: { swap_and_reconcile: false } })).toMatchObject({
+      status: "processed",
+      details: "The judge gave no explanation.",
+    });
+  });
+
+  /** @scenario "A judge call the provider refuses fails the row with its cause" */
+  it("fails the row with the cause of a refused call", async () => {
+    const { run } = setup(failing(refusal("Incorrect API key provided")));
+
+    expect(await run()).toMatchObject({
+      status: "error",
+      reason: "evaluator_credential_invalid",
+    });
+  });
+
+  /** @scenario "A judge call the provider refuses fails the row with its cause" */
+  it("hands a queued run's passing failure back to its queue", async () => {
+    const { run } = setup(failing(refusal("Rate limit reached (429)", { retryable: true })));
+
+    await expect(run({ isQueued: true })).rejects.toBeInstanceOf(EvaluatorExecutionError);
+  });
+});

@@ -53,6 +53,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     ownProof({ projectId }),
   );
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     traces: createApiFixture<TraceApi>({

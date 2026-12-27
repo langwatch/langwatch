@@ -110,6 +110,7 @@ function projectWith({
     throw new Error("no such call in these cases");
   };
   const execution = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     traces: { readTracesWithSpans: unused, readThreadsTraces: unused },

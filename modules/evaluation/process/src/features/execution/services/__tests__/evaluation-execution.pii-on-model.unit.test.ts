@@ -89,6 +89,7 @@ async function executionOver({
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+    comparisons: createApiFixture(),
     privacy,
     media: judgeFiles(),
   };

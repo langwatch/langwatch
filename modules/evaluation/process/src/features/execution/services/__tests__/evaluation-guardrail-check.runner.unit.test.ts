@@ -89,6 +89,7 @@ function guardrailsOver({
     workflowExecutor: { run: runWorkflow },
     judges: createApiFixture<InstantEvalJudgeApi>({}),
     decisionModels: createApiFixture<ModelProviderApi>({}),
+    comparisons: createApiFixture(),
     privacy: createApiFixture<DataPrivacyApi>({}),
     media: judgeFiles(),
     judgeRouting: {

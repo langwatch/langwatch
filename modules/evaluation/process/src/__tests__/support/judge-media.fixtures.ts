@@ -131,6 +131,7 @@ export function project({
     ...trace,
   } as Trace;
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media,
     traces: { readTracesWithSpans: async () => [judgedTrace], readThreadsTraces: unused },

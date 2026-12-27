@@ -97,6 +97,7 @@ export function buildInstantEvalMonitor({
       ...(level === "thread" ? { threadId: "thread-evaluation-test" } : {}),
     });
   const execution = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },

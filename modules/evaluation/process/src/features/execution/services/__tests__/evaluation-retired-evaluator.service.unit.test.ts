@@ -76,6 +76,7 @@ function setup({
 }) {
   const calls: InstantEvalJudgeCall[] = [];
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas,
     runs: { findTraceEvaluations: async () => [] },
     authz: createApiFixture(),

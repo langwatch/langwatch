@@ -1,0 +1,35 @@
+# ADR-291: The Comparison judge runs in TypeScript
+
+**Date:** 2026-12-27
+
+**Status:** Accepted. Extends [ADR-238](./238-online-llm-judge-runs-in-typescript.md).
+
+> One line: `langevals/select_best_compare` and the older `langevals/pairwise_compare` are judged by the evaluation module on the project's own model, and langevals is no longer asked.
+
+## Context
+
+- The Comparison evaluator asks a model which of two or more candidate answers is best. The experiments workbench, both SDKs, the evaluate API and online evaluations call it by id.
+- It was one of the last evaluators that needed the langevals service.
+- The Python judge labels the candidates "A", "B" and "C". "A" is also an English word, so it holds 200 lines of word lists to decide which letters of the explanation stand for a candidate, and some letters still reach the reader.
+
+## Decision
+
+1. **Same ids, same settings, same result.** A winner scores 1 with its id as the label, a tie scores 0.5, and two checks that disagree leave the row skipped with both costs. No caller changes.
+2. **One service on `judgeStructured`.** `EvaluationComparisonService` makes one call, or two at the same time with the second in reversed order. Provider failures read like those of every other judge.
+3. **Labels are "C1", "C2", "C3".** No ordinary sentence holds them, so each one is replaced by the candidate's id with no word list.
+4. **An answer outside the labels is no verdict.** The Python judge counted it as a win for the first candidate.
+5. **`pairwise_compare` is a comparison of two** wherever it is called from, as the evaluate API already did.
+
+## Consequences
+
+- The shuffle gives a row another order than Python's did. It is still the same order every time for one row.
+- A result no longer says that the order alone changed a verdict. It says that order or chance can.
+- The four default prompts stay equal to the Python ones until langevals is deleted, and a test compares them.
+
+## Alternatives
+
+- **Make it an LLM category judge.** Its categories would be the row's candidates, which change on every row, and the second check in reversed order has no place there.
+
+## References
+
+- [`specs/experiments/comparison.feature`](../../../specs/experiments/comparison.feature)

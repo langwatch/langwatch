@@ -32,6 +32,7 @@ export function instantEvalGuardrailCheckOver({
   costs?: EvaluationCostRecord[];
 }): Pick<EvaluationApi, "checkGuardrail"> {
   const execution = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },

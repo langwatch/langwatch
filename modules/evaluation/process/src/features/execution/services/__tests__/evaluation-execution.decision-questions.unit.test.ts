@@ -90,6 +90,7 @@ function buildService({
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const results = MemoryEvaluationInstantEvalResultsChannel.create();
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     traces: {
