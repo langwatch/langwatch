@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * The Presidio exchange over HTTP: which refusal each failed request is marked as.
+ * The model's exchange over HTTP: which refusal each failed request is marked as.
  * Spec: modules/data-privacy/specs/span-pii-redaction.feature
  */
 import { createServer, type RequestListener, type Server } from "node:http";

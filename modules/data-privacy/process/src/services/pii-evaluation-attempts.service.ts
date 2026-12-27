@@ -22,8 +22,8 @@ import {
   splitEvaluationOf,
 } from "../rules/pii-redaction-split.rules.ts";
 import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
-import type { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
 import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
+import type { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
 
 /** One try of a short check: its findings, or why it failed and what that says of the model. */
 type EvaluationAttempt =

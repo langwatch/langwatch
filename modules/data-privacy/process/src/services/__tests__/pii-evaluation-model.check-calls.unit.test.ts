@@ -11,7 +11,7 @@ import {
   MODEL_CALL_RULES,
   PII_REDACTION_MODEL_TIMEOUT_MS,
 } from "../../rules/pii-redaction-model.rules.ts";
-import { flush, presidioAnswer, setup } from "./pii-redaction-model.split-setup.fixture.ts";
+import { flush, setup } from "./pii-redaction-model.split-setup.fixture.ts";
 import { type FakeTurn, filler, type PlantedValue } from "./pii-redaction-split.fixture.ts";
 
 /** What a piece of 1,000 characters takes on the real model, about. */
@@ -57,7 +57,6 @@ describe("given a guardrail check of 8,000 characters", () => {
     /** @scenario "A guardrail is answered while every slot of trace redaction is taken" */
     it("answers while the span's calls still run", async () => {
       const process = setup({ splitTurnOf: () => "hold" });
-      process.presidio.answerWith(presidioAnswer(1));
       const clearing = process.clear([filler(40_000)]);
       await flush();
       const heldSlots = process.splitModel.inFlight();
@@ -135,7 +134,7 @@ describe("given a guardrail check of 8,000 characters", () => {
 
   describe("when one piece fails twice", () => {
     /** @scenario "A check fails as a whole when one of its pieces fails twice" */
-    it("fails the check, bills nothing and never asks Presidio", async () => {
+    it("fails the check, and bills nothing", async () => {
       const marked = `${filler(4_500)} zebra ${filler(3_400, 5_000)}`;
       const process = setup({
         checkTurnOf: (texts) => (texts.join("").includes("zebra") ? "refuse" : "answer"),
@@ -146,7 +145,7 @@ describe("given a guardrail check of 8,000 characters", () => {
       expect(answer).toEqual({ kind: "failed", reason: "error" });
       expect(process.checkModel.calls.flat().filter((t) => t.includes("zebra"))).toHaveLength(2);
       expect(process.priced).toEqual([]);
-      expect(process.presidioCalls()).toEqual([]);
+      expect(process.localChecks()).toEqual([]);
     });
   });
 });
@@ -158,7 +157,6 @@ describe("given the breakers of checks and of trace redaction", () => {
     /** @scenario "Failing long spans do not fail a check, nor failing checks a span" */
     it("still answers a check", async () => {
       const process = setup({ splitTurnOf: () => "throttle" });
-      process.presidio.answerWith(presidioAnswer(1));
       const clearing = process.clear([filler(40_000)]);
       // Eight throttles open the split breaker within 30 s; its probe waits a minute after that.
       await vi.advanceTimersByTimeAsync(30_000);
@@ -186,7 +184,7 @@ describe("given the breakers of checks and of trace redaction", () => {
 
       await process.clear([filler(9_000)]);
       expect(process.fallbacks).toEqual([]);
-      expect(process.presidioCalls()).toEqual([]);
+      expect(process.localChecks()).toEqual([]);
       expect((await process.evaluate(filler(1_000))).kind).toBe("answered");
     });
   });

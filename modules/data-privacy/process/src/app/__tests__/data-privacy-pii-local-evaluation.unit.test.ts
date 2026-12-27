@@ -29,7 +29,6 @@ describe("given an evaluator text checked in the process", () => {
       notLookedFor: [],
     });
     expect(org.modelCalls()).toEqual([]);
-    expect(org.presidioCalls()).toEqual([]);
     expect(await org.priced()).toEqual([]);
   });
 

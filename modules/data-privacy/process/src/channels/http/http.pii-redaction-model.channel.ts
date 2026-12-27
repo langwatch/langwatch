@@ -5,12 +5,12 @@ import {
 } from "@langwatch/evaluation-contract";
 import { markForeignText } from "@langwatch/observability";
 
-import { httpStatusDetailOf, withErrorDetail } from "../../rules/pii-redaction-model.rules.ts";
 import {
   PII_DETECTION_PATH,
   piiDetectionBody,
   readPiiDetectionAnswer,
 } from "../../rules/pii-detection-exchange.rules.ts";
+import { httpStatusDetailOf, withErrorDetail } from "../../rules/pii-redaction-model.rules.ts";
 import type { PiiRedactionModelChannel } from "../pii-redaction-model.channel.ts";
 
 /** The model over HTTP: one inline JSON POST per batch, never staged. */

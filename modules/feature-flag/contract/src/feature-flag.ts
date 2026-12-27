@@ -205,7 +205,7 @@ export const FEATURE_FLAGS = [
     scope: "PRODUCT",
     defaultValue: false,
     description:
-      "Lets the Strict PII check of an organization LangWatch pays for (release_pii_redaction_model_free) run past the monthly cap of 30 USD of model cost, where it otherwise stops until the 1st, UTC (spec: modules/data-privacy/specs/pii-model-financing.feature). Read once a minute per organization, so a stopped check starts again within a minute. It stays on in later months, where operators still get the alert at 20 USD. Off by default; enable per organization through an operator rule. LangWatch Cloud only; a self-hosted install never reads it.",
+      "Keeps the PII model running for an organization LangWatch pays for (release_pii_redaction_model_free) past the monthly cap of 30 USD of model cost, where it otherwise stops until the 1st, UTC, and the check inside LangWatch takes over (spec: modules/data-privacy/specs/pii-model-financing.feature). Read once a minute per organization, so a stopped model starts again within a minute. It stays on in later months, where operators still get the alert at 20 USD. Off by default; enable per organization through an operator rule. LangWatch Cloud only; a self-hosted install never reads it.",
   },
   {
     key: "release_pii_redaction_model_split_enabled",

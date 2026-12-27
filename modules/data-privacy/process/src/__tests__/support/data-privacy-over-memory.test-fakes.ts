@@ -31,7 +31,6 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 
 import { DataPrivacyModule } from "../../app/data-privacy.app.ts";
-import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
 import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
 import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
@@ -52,7 +51,7 @@ const FREE_FLAG = "release_pii_redaction_model_free";
 /** An example.com address, found with certainty, or an international phone number, at 0.75. */
 const PII = /(?<email>[a-z]+@example\.com)|\+\d{8,}/g;
 
-/** The model as a fake; like Presidio it counts offsets in code points. */
+/** The model as a fake; like the model it counts offsets in code points. */
 function piiFinderAnswer(request: PiiDetectionRequest): PiiDetectionOutcome {
   return {
     kind: "detected",
@@ -327,7 +326,6 @@ function spendOverMemory(app: DataPrivacyModule) {
 export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryOrganization = {}) {
   const model = modelOverMemory(organization);
   const peers = peersOf(organization);
-  const presidio = MemoryPiiRedactionModelChannel.create({ endpoint: "http://langevals:5562" });
   const outcomes = await outcomesOf(organization);
   const placement = {
     projectId: PROJECT_ID,
@@ -347,19 +345,13 @@ export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryO
     },
     dependencies: peers.dependencies,
     config: {
-      googleDlpDisabled: undefined,
       enforcement: undefined,
       nodeEnvironment: undefined,
       isSaas: !organization.selfHosted,
-      langevalsEndpoint: "http://langevals:5562",
-      enablePresidio: undefined,
       piiRedactionModelEndpoint: "http://pii-redaction-model:8080",
-      modelDataResidency: "any" as const,
     },
     channels: {
-      presidio,
       piiRedactionModel: model.channel,
-      dlp: MemoryGoogleDlpChannel.create(),
       apiKeys: createApiFixture<ApiKeyApi>({ listAll: async () => [] }),
     },
     secrets: new ScopedSecrets(async (_handle, build) => build("test-key-pepper")),
@@ -378,7 +370,6 @@ export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryO
     modelCalls: () => model.sent,
     /** The most model calls that ran at the same time. */
     mostCallsAtOnce: model.mostCallsAtOnce,
-    presidioCalls: () => presidio.batches.filter((batch) => batch.texts.length > 0),
     flagReads: peers.flagReads,
     /** The organizations operators were told cannot be charged. */
     notChargeable: peers.notChargeable,

@@ -1,6 +1,6 @@
 Feature: PII redaction model outcomes are tallied per day and organization
   Every Strict batch routed to the PII redaction model ends as answered ("ok"), held from an
-  earlier answer ("held"), or as a fallback to Presidio with its reason. data-privacy tallies
+  earlier answer ("held"), or as a fallback to the local check with its reason. data-privacy tallies
   those outcomes per UTC day, organization and outcome in its own table, so staff can read how
   often the model fell back without the metrics backend. Counts only: never a text or a finding.
   Each process sums its outcomes in memory and adds them to the table in one write per flush,

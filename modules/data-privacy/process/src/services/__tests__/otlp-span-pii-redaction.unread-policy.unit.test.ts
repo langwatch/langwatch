@@ -1,5 +1,5 @@
 /**
- * When a project's privacy policy cannot be read, the analysis service still answers, and the
+ * When a project's privacy policy cannot be read, the strict check still runs, and the
  * national IDs a check digit proves are masked first, needing no policy.
  * Spec: specs/data-privacy/pii-redaction.feature
  */
@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import type { DataPrivacyResolutionService } from "../data-privacy-resolution.service.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
-import type { PiiAnalysisService } from "../pii-analysis.service.ts";
+import type { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import { DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH } from "../pii-redaction-policy.service.ts";
 
 const TENANT = createTenantId("project-web-app");
@@ -22,19 +22,17 @@ const unreadable: Pick<DataPrivacyResolutionService, "getResolvedForProject"> = 
   },
 };
 
-/** The redaction service over an analysis service that leaves every text as it was sent. */
+/** The redaction service over a model that leaves every text as it was sent. */
 function makeService() {
   const sent: string[] = [];
-  const transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close"> = {
-    clearGoogleDlp: async () => ({ kind: "unchanged" }),
-    clearPresidio: async ({ texts }) => {
+  const model: Pick<PiiRedactionModelService, "findClearing"> = {
+    findClearing: async ({ texts }) => {
       sent.push(...texts);
       return texts.map(() => null);
     },
-    close: async () => undefined,
   };
   const service = OtlpSpanPiiRedactionService.create({
-    transport,
+    model,
     isProduction: false,
     nativePolicyEnforced: true,
     piiRedactionMaxAttributeLength: DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
@@ -66,7 +64,7 @@ const MASKED = "Aadhaar [IN_AADHAAR], CPF [BR_CPF], mail ana@example.com";
 describe("given a project whose privacy policy cannot be read", () => {
   describe("when a strict span holds an Aadhaar number and a CPF", () => {
     /** @scenario "National IDs are masked even when the project's policy cannot be read" */
-    it("masks both before the analysis service sees the text", async () => {
+    it("masks both before the model sees the text", async () => {
       const { service, sent } = makeService();
       const span = spanWith(TEXT);
 
@@ -117,7 +115,7 @@ describe("given a project whose privacy policy cannot be read", () => {
 
   describe("when the word Aadhaar stands beside a number whose check digit fails", () => {
     /** @scenario "The unread-policy pass reads a long value to its end and only on the check digit" */
-    it("leaves the number for the analysis service", async () => {
+    it("leaves the number for the strict check", async () => {
       const { service, sent } = makeService();
       const span = spanWith("Aadhaar 2345 6789 0125");
 

@@ -17,9 +17,9 @@ import {
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
 import type { PiiCheckPayerService } from "./pii-check-payer.service.ts";
 import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
+import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 import type { UsageLogger } from "./pii-redaction-model-usage.service.ts";
 import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
-import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 import { ProjectLookupCacheService } from "./project-lookup-cache.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-model");

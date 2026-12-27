@@ -12,7 +12,7 @@ import {
 import { PiiRedactionExample } from "../elements/pii-redaction-example.tsx";
 import { PiiRedactionModelPrice } from "../elements/pii-redaction-model-price.tsx";
 
-/** What Strict masks, or while the monthly limit stopped it, what is stored meanwhile. */
+/** What Strict masks, or while the monthly limit stopped its model, what is masked meanwhile. */
 function strictDetailOf({
   model,
   readsAroundPatterns,
@@ -25,7 +25,7 @@ function strictDetailOf({
   if (readsAroundPatterns === undefined) return `From ${until}, Strict stores this:`;
   const meanwhile = readsAroundPatterns
     ? "only likely names near the patterns are masked"
-    : "names and places are stored as sent";
+    : "our rule-based detector masks names and places, and misses more of them";
   return `Until ${until}, ${meanwhile}. After that, Strict stores this:`;
 }
 

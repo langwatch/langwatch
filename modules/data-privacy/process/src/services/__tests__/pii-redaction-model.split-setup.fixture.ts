@@ -1,8 +1,7 @@
-import { DATA_PRIVACY_PRESIDIO_TIMEOUT_MS, type PiiLevel } from "@langwatch/data-privacy-contract";
+import type { PiiLevel } from "@langwatch/data-privacy-contract";
 import type { PiiRedactionSpendPricedEventData } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { type BillingApi, STRICT_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
 import { entitlementOverMemory } from "@langwatch/entitlement-process/testing";
-import type { PiiDetectionOutcome } from "@langwatch/evaluation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ConcurrencyLimiter } from "@langwatch/limiter";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -13,9 +12,10 @@ import {
   dataPrivacyTestGraph,
   dataPrivacyTestPlacement,
 } from "../../app/__tests__/data-privacy.fixture.ts";
-import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
-import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
-import type { PiiRedactionModelChannel, SplittingPiiRedactionModelChannel } from "../../channels/pii-redaction-model.channel.ts";
+import type {
+  PiiRedactionModelChannel,
+  SplittingPiiRedactionModelChannel,
+} from "../../channels/pii-redaction-model.channel.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import type { PiiPieceAnswerRepository } from "../../repositories/pii-piece-answer.repository.ts";
 import { layoutOf } from "../../rules/pii-line-layout.rules.ts";
@@ -30,7 +30,6 @@ import {
 import { piiRedactionRequestIdKey } from "../../rules/pii-redaction-spend.rules.ts";
 import { packCalls, type SplitCall } from "../../rules/pii-redaction-split.rules.ts";
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
-import { GoogleDlpRedactionService } from "../google-dlp-redaction.service.ts";
 import type {
   PiiPieceAnswerOutcome,
   PiiRedactionModelFallbackDetail,
@@ -39,12 +38,8 @@ import type {
   PiiRedactionModelPressure,
   PiiSlotWait,
 } from "../pii-analysis-metrics-otel.service.ts";
-import {
-  PiiAnalysisService,
-  PRESIDIO_FALLBACK_FLAG,
-  type PresidioCallsLine,
-} from "../pii-analysis.service.ts";
 import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
+import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
 import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
 import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
@@ -52,14 +47,14 @@ import {
   type PiiRedactionSpendOutbox,
   PiiRedactionSpendService,
 } from "../pii-redaction-spend.service.ts";
-import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
 import { everyCheckPriced, financingOverMemory } from "./pii-model-financing.fixture.ts";
 import { type FakeTurn, fakePiiModel, type PlantedValue } from "./pii-redaction-split.fixture.ts";
 
 export const PROJECT_ID = dataPrivacyTestGraph.projectId;
 export const ORGANIZATION_ID = dataPrivacyTestGraph.organizationId;
 export const KEY = piiRedactionRequestIdKey("test-key-pepper");
-export const PRESIDIO_MASK = "presidio cleared it";
+/** What `clear` answers for each text of a batch the model did not take. */
+export const CHECKED_IN_PROCESS = "checked in the process";
 export const metrics = {
   analysisCalled: () => void 0,
   analysisObserved: () => void 0,
@@ -73,15 +68,6 @@ export function slotWaitsInto(waits: PiiSlotWait[]): PiiModelMetrics["slotWaitSt
     return (outcome) => waits.push({ context, outcome, waitedMs: performance.now() - askedAt });
   };
 }
-
-/** Presidio's answer for a batch of `count` texts: each one cleared to {@link PRESIDIO_MASK}. */
-export const presidioAnswer = (count: number): PiiDetectionOutcome => ({
-  kind: "detected",
-  results: Array.from({ length: count }, () => ({
-    status: "processed" as const,
-    raw_response: { anonymized: PRESIDIO_MASK },
-  })),
-});
 
 /** The calls a split batch of `texts` makes when nothing of it is held. */
 export function planSpanCalls(texts: readonly string[]): readonly SplitCall[] {
@@ -107,9 +93,6 @@ function observations() {
     contexts: [] as ModelCallContext[],
     warnings: [] as string[],
     splitFlagReads: 0,
-    /** The level of every batch Presidio analysed, and the error lines it logged. */
-    presidioLevels: [] as string[],
-    presidioLines: [] as { fields: PresidioCallsLine; message: string }[],
     /** Pieces counted per reuse outcome (ADR-213 v3). */
     pieceAnswers: {} as Partial<Record<PiiPieceAnswerOutcome, number>>,
   };
@@ -141,9 +124,8 @@ function modelChannel({
   return split ? splitting : single.channel;
 }
 
-/** The service graph under test: Presidio, the model over `channel`, and DLP. */
-function analysisOver({
-  presidio,
+/** The model's service over `channel`. */
+function modelOver({
   channel,
   slots,
   splitFlag,
@@ -152,7 +134,6 @@ function analysisOver({
   keyPepper,
   freeListed,
 }: {
-  presidio: MemoryPiiRedactionModelChannel;
   channel: PiiRedactionModelChannel;
   slots: ConcurrencyLimiter | undefined;
   splitFlag: boolean | "unreadable";
@@ -171,7 +152,7 @@ function analysisOver({
       return splitFlag;
     },
   });
-  const model = PiiRedactionModelService.create({
+  return PiiRedactionModelService.create({
     pieceAnswers:
       pieceAnswers &&
       PiiPieceAnswersService.create({
@@ -186,10 +167,9 @@ function analysisOver({
         log: { warn: (_fields, message) => seen.warnings.push(message) },
       }),
     model: PiiRedactionModelCallsService.create({
-      presidio: channel,
+      channel,
       metrics,
       timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
-      method: "pii_redaction_model",
     }),
     splitSlots: slots,
     featureFlags,
@@ -240,24 +220,6 @@ function analysisOver({
     },
     now: () => Date.now(),
   });
-  const analysis = PiiAnalysisService.create({
-    presidio: PiiRedactionModelCallsService.create({
-      presidio,
-      metrics,
-      timeoutMs: DATA_PRIVACY_PRESIDIO_TIMEOUT_MS,
-    }),
-    model,
-    metrics: { presidioCalled: (level) => seen.presidioLevels.push(level) },
-    featureFlags: { isEnabled: async (key) => key === PRESIDIO_FALLBACK_FLAG },
-    log: { error: (fields, message) => seen.presidioLines.push({ fields, message }) },
-    now: () => Date.now(),
-    dlp: GoogleDlpRedactionService.create({
-      dlp: MemoryGoogleDlpChannel.create(),
-      disabled: false,
-      metrics,
-    }),
-  });
-  return { analysis, model };
 }
 
 export function setup({
@@ -291,7 +253,6 @@ export function setup({
   splitTurnOf?: (texts: readonly string[]) => FakeTurn;
   checkTurnOf?: (texts: readonly string[]) => FakeTurn;
 } = {}) {
-  const presidio = MemoryPiiRedactionModelChannel.create({ endpoint: "http://langevals:5562" });
   const single = fakePiiModel({ planted, turnOf: singleTurnOf });
   const splitModel = fakePiiModel({ planted, turns, turnOf: splitTurnOf });
   const checkModel = fakePiiModel({ planted, turnOf: checkTurnOf });
@@ -299,8 +260,7 @@ export function setup({
   const channel = modelChannel({ single, splitModel, checkModel, split, seen });
   // Two slots keep the slot mechanics small to drive; the default count is the rules table's.
   const twoSlots = new ConcurrencyLimiter({ maxConcurrent: 2, maxQueued: 100 });
-  const { analysis, model } = analysisOver({
-    presidio,
+  const model = modelOver({
     channel,
     slots: slots ?? twoSlots,
     splitFlag,
@@ -328,7 +288,8 @@ export function setup({
       ...extra,
     });
 
-  const clear = (
+  const localChecks: string[][] = [];
+  const clear = async (
     texts: string[],
     extra: {
       spareNamesAndPlaces?: boolean[];
@@ -336,21 +297,25 @@ export function setup({
       effectivePiiLevel?: PiiLevel;
       fields?: (string | undefined)[];
     } = {},
-  ) =>
-    analysis.clearPresidio({
+  ) => {
+    const cleared = await model.findClearing({
       texts,
       piiRedactionLevel: "STRICT",
       effectivePiiLevel: "strict",
       projectId: PROJECT_ID,
       ...extra,
     });
+    if (cleared) return cleared;
+    localChecks.push(texts);
+    return texts.map(() => CHECKED_IN_PROCESS);
+  };
   return {
     clear,
-    /** The analysis graph itself, for a span redaction service to run over. */
-    analysis,
+    /** The model's service itself, for a span redaction service to run over. */
+    model,
     evaluate,
-    presidio,
-    presidioCalls: () => presidio.batches.filter((batch) => batch.texts.length > 0),
+    /** The batches the model did not take, left to the check in the process. */
+    localChecks: () => localChecks,
     single,
     splitModel,
     checkModel,
@@ -365,8 +330,6 @@ export function setup({
     warnings: seen.warnings,
     priced: seen.priced,
     freeCosts: seen.freeCosts,
-    presidioLevels: seen.presidioLevels,
-    presidioLines: seen.presidioLines,
     pieceAnswers: seen.pieceAnswers,
   };
 }

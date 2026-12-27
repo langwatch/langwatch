@@ -18,7 +18,6 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
-import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
 import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../../rules/pii-redaction-model.rules.ts";
 import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.fixture.ts";
@@ -49,7 +48,9 @@ async function piiCaller({
   thrown?: Error;
   isSpendConnected?: boolean;
 }) {
-  const model = MemoryPiiRedactionModelChannel.create({ endpoint: "http://pii-redaction-model:8080" });
+  const model = MemoryPiiRedactionModelChannel.create({
+    endpoint: "http://pii-redaction-model:8080",
+  });
   if (thrown) model.failWith(thrown);
   else
     model.answerWith({
@@ -77,9 +78,7 @@ async function piiCaller({
     },
     settings: { isSaas: true, piiRedactionModelEndpoint: "http://pii-redaction-model:8080" },
     channels: async () => ({
-      presidio: MemoryPiiRedactionModelChannel.create({ endpoint: "http://analyser:8080" }),
       piiRedactionModel: model,
-      dlp: MemoryGoogleDlpChannel.create(),
     }),
   });
   const eventStore = EventStoreMemory.createForTesting();

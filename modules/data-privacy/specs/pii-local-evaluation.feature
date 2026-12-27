@@ -12,7 +12,7 @@ Feature: Checking an evaluator's text inside the process
     When an evaluator's text is checked in the process
     Then every asked name, place and identifier is a finding with its entity and its range in code points
     And the text comes back with each finding masked as the model masks it
-    And no model and no Presidio is called, and no priced fact is recorded
+    And no model is called, and no priced fact is recorded
 
   @unit
   Scenario: Only the asked entities are answered

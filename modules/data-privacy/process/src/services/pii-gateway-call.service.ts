@@ -25,13 +25,13 @@ import { usageSizesOf } from "../rules/pii-redaction-outcome.rules.ts";
 import { piiRedactionPriceNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
 import type { PiiCheckCover, PiiCheckPayerService } from "./pii-check-payer.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
+import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 import type { PiiRedactionOutcomeTallyService } from "./pii-redaction-outcome-tally.service.ts";
 import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
 import type {
   PiiRedactionAnsweredCall,
   PiiRedactionSpendService,
 } from "./pii-redaction-spend.service.ts";
-import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 
 const NANO_USD_PER_USD = 1_000_000_000;
 

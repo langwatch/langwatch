@@ -9,10 +9,9 @@ import type { OtlpKeyValue, OtlpSpan } from "@langwatch/otlp/trace-request";
 import { describe, expect, it, vi } from "vitest";
 
 import { DataPrivacyResolutionFake } from "../../app/__tests__/data-privacy.fixture.ts";
-import type { PiiClearing } from "../../rules/pii-analysis.rules.ts";
 import type { DataPrivacyResolutionService } from "../data-privacy-resolution.service.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
-import type { PiiAnalysisService } from "../pii-analysis.service.ts";
+import type { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import type { PIICheckOptions } from "../pii-redaction-policy.service.ts";
 
 const TENANT = createTenantId("project-web-app");
@@ -20,7 +19,7 @@ const TENANT = createTenantId("project-web-app");
 const PROSE_THAT_MUST_BE_ANALYSED = "the ticket was raised by Jane Doe in Berlin";
 
 type Batch = (
-  texts: string[],
+  texts: readonly string[],
   options: PIICheckOptions,
   spared: readonly boolean[] | undefined,
 ) => Promise<(string | null)[]>;
@@ -41,37 +40,32 @@ class FailingResolution implements Pick<DataPrivacyResolutionService, "getResolv
 }
 
 /**
- * A redaction service whose only double is the analysis transport. `submittedForNames()` is every
+ * A redaction service whose only double is the model. `submittedForNames()` is every
  * string sent to a call that looks for people without being flagged to have name findings dropped.
  */
 function makeService({
   policy = STRICT_POLICY,
   dataPrivacy = new DataPrivacyResolutionFake(policy),
-  presidioFails = false,
+  modelTakes = true,
 }: {
   policy?: ResolvedDataPrivacy;
   dataPrivacy?: Pick<DataPrivacyResolutionService, "getResolvedForProject">;
-  presidioFails?: boolean;
+  /** Whether the model answers; the process checks the texts otherwise. */
+  modelTakes?: boolean;
 } = {}) {
   const batchSpy = vi.fn<Batch>(async (texts) => texts.map(() => null));
-  const dlpCalls: { text: string; spareNamesAndPlaces: boolean }[] = [];
-  const transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close"> = {
-    clearGoogleDlp: async ({ text, spareNamesAndPlaces }): Promise<PiiClearing> => {
-      dlpCalls.push({ text, spareNamesAndPlaces: spareNamesAndPlaces ?? false });
-      return { kind: "unchanged" };
-    },
-    clearPresidio: async ({ texts, piiRedactionLevel, entities, spareNamesAndPlaces }) => {
-      if (presidioFails) throw new Error("analysis service unavailable");
-      return batchSpy(
-        texts,
-        { piiRedactionLevel, mainMethod: "presidio", ...(entities ? { entities } : {}) },
-        spareNamesAndPlaces,
-      );
-    },
-    close: async () => undefined,
+  const model: Pick<PiiRedactionModelService, "findClearing"> = {
+    findClearing: async ({ texts, piiRedactionLevel, entities, spareNamesAndPlaces }) =>
+      modelTakes
+        ? batchSpy(
+            texts,
+            { piiRedactionLevel, ...(entities ? { entities } : {}) },
+            spareNamesAndPlaces,
+          )
+        : null,
   };
   const service = OtlpSpanPiiRedactionService.create({
-    transport,
+    model,
     isProduction: false,
     nativePolicyEnforced: true,
     piiRedactionMaxAttributeLength: 250_000,
@@ -101,7 +95,6 @@ function makeService({
   return {
     service,
     batchSpy,
-    dlpCalls,
     submitted,
     submittedForNames,
     sparedNames,
@@ -306,10 +299,10 @@ describe("given a model or tool name attribute", () => {
     );
   });
 
-  describe("when the analysis service fails", () => {
-    /** @scenario "The fallback detector also keeps a model name's name findings" */
-    it("asks the fallback detector to spare names on the model name only", async () => {
-      const { service, dlpCalls } = makeService({ presidioFails: true });
+  describe("when no model takes the span", () => {
+    /** @scenario "The check in the process also keeps a model name's name findings" */
+    it("masks the person in the note and keeps the model name", async () => {
+      const { service } = makeService({ modelTakes: false });
       const span = spanWith({
         "ai.model.id": "claude-sonnet-4-6",
         "app.support_note": PROSE_THAT_MUST_BE_ANALYSED,
@@ -317,10 +310,8 @@ describe("given a model or tool name attribute", () => {
 
       await service.redactSpan(strict(span));
 
-      const sparedFor = (text: string) =>
-        dlpCalls.find((call) => call.text === text)?.spareNamesAndPlaces;
-      expect(sparedFor("claude-sonnet-4-6")).toBe(true);
-      expect(sparedFor(PROSE_THAT_MUST_BE_ANALYSED)).toBe(false);
+      expect(attr(span, "ai.model.id")).toBe("claude-sonnet-4-6");
+      expect(attr(span, "app.support_note")).not.toMatch(/Jane|Doe|Berlin/);
     });
   });
 });

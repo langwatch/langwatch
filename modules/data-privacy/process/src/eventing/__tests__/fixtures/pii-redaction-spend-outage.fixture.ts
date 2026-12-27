@@ -30,7 +30,6 @@ import {
   createDataPrivacyTestApp,
   dataPrivacyTestPlacement,
 } from "../../../app/__tests__/data-privacy.fixture.ts";
-import { MemoryGoogleDlpChannel } from "../../../channels/memory/memory.google-dlp.channel.ts";
 import { MemoryPiiRedactionModelChannel } from "../../../channels/memory/memory.pii-redaction-model.channel.ts";
 import { MemoryDataPrivacyRepositories } from "../../../repositories/memory/memory.data-privacy.repositories.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../../../rules/pii-redaction-model.rules.ts";
@@ -96,9 +95,7 @@ async function paidApp({ organizationId, projectId }: { organizationId: string; 
     placements: [dataPrivacyTestPlacement({ organizationId, projectId })],
     settings: { isSaas: true, piiRedactionModelEndpoint: MODEL_ENDPOINT },
     channels: async () => ({
-      presidio: MemoryPiiRedactionModelChannel.create({ endpoint: "http://analyser:8080" }),
       piiRedactionModel: model,
-      dlp: MemoryGoogleDlpChannel.create(),
     }),
   });
   return { app, model };

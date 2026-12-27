@@ -14,7 +14,9 @@ describe("canSplit", () => {
       lambda: { send: async () => ({}) },
       functionArn: ARN,
     });
-    const http = HttpPiiRedactionModelChannel.create({ endpoint: "http://pii-redaction-model:8080" });
+    const http = HttpPiiRedactionModelChannel.create({
+      endpoint: "http://pii-redaction-model:8080",
+    });
 
     expect(canSplit(lambda)).toBe(true);
     expect(canSplit(http)).toBe(false);

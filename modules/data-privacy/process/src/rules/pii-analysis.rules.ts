@@ -47,9 +47,7 @@ export function piiEntitiesFor(
   level: PIIRedactionLevel,
   entities?: readonly string[],
 ): readonly string[] {
-  return (
-    entities ?? (level === "ESSENTIAL" ? ESSENTIAL_MODEL_ENTITIES : PRESIDIO_STRICT_ENTITIES)
-  );
+  return entities ?? (level === "ESSENTIAL" ? ESSENTIAL_MODEL_ENTITIES : PRESIDIO_STRICT_ENTITIES);
 }
 
 /** What the name/place model finds, and so what it misreads on a model id. */

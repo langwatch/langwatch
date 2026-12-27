@@ -17,7 +17,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the PII evaluator checks a text of 40 characters
       Then the model answers the check
       And one priced fact of 20,000 nano dollars is recorded for the organization and the project
-      And Presidio is not called
+      And the local check is not run
 
     @unit
     Scenario: No model flag or price acceptance is asked for an evaluator check
@@ -116,7 +116,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the check is refused with the code pii_model_plan_required
       And the model is not called
 
-  Rule: A check the model does not answer ends in error, never on Presidio
+  Rule: A check the model does not answer ends in error, never on the local check
 
     @unit
     Scenario: A model failure ends the check in error and is not billed
@@ -124,7 +124,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       And the model fails the call and its one retry
       When the PII evaluator checks a text
       Then data-privacy answers that the check failed
-      And nothing is recorded and Presidio is not called
+      And nothing is recorded and the local check is not run
 
     @unit
     Scenario: A model call that fails is tried once more before the check fails
@@ -158,7 +158,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given the model throttles every call
       When the PII evaluator checks a short or a long text with a deadline of 15 seconds
       Then data-privacy answers at 15 seconds that the check failed as a timeout
-      And nothing is sent after it, nothing is billed and Presidio is not called
+      And nothing is sent after it, nothing is billed and the local check is not run
 
     @unit
     Scenario: Throttles never open the breakers of checks
@@ -455,7 +455,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given the model refuses one piece of a check and answers the others
       When a guardrail checks the text
       Then the piece is sent twice and data-privacy answers that the check failed with an error
-      And nothing is billed and Presidio is not called
+      And nothing is billed and the local check is not run
 
     @unit
     Scenario: A model endpoint that takes one request at a time gets long pieces
@@ -746,18 +746,3 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given a Cloud organization on a paid plan
       When the model's anonymized text writes two side-by-side CPFs or regroups an Aadhaar number
       Then each found number is masked in the anonymized text
-
-  Rule: Every Presidio PII call that remains is logged at error and counted
-
-    @unit
-    Scenario: A redaction batch Presidio analyses logs an error line and counts the call
-      Given a trace redaction batch the PII model did not clear
-      When Presidio analyses it
-      Then one error line with the event pii_presidio_called and the PII level is logged
-      And the pii_presidio_calls counter goes up for that level
-
-    @unit
-    Scenario: Repeated Presidio calls log one line per level per minute
-      Given Presidio analysed many batches of one level within a minute
-      Then one error line is logged for that level, carrying how many batches it stands for
-      And every batch is counted

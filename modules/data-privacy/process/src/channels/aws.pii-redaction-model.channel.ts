@@ -12,16 +12,16 @@ import {
 } from "@langwatch/evaluation-contract";
 
 import {
+  PII_DETECTION_PATH,
+  piiDetectionBody,
+  readPiiDetectionAnswer,
+} from "../rules/pii-detection-exchange.rules.ts";
+import {
   httpStatusDetailOf,
   invokeFailureDetailOf,
   type ModelCallContext,
   withErrorDetail,
 } from "../rules/pii-redaction-model.rules.ts";
-import {
-  PII_DETECTION_PATH,
-  piiDetectionBody,
-  readPiiDetectionAnswer,
-} from "../rules/pii-detection-exchange.rules.ts";
 import type { SplittingPiiRedactionModelChannel } from "./pii-redaction-model.channel.ts";
 
 export class AwsPiiRedactionModelChannel implements SplittingPiiRedactionModelChannel {

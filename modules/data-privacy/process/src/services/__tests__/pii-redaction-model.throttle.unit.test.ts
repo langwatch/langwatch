@@ -10,7 +10,7 @@ import {
   PII_REDACTION_MODEL_TIMEOUT_MS,
   SINGLE_CALL_RULES,
 } from "../../rules/pii-redaction-model.rules.ts";
-import { PRESIDIO_MASK, presidioAnswer, setup } from "./pii-redaction-model.split-setup.fixture.ts";
+import { CHECKED_IN_PROCESS, setup } from "./pii-redaction-model.split-setup.fixture.ts";
 import type { FakeTurn } from "./pii-redaction-split.fixture.ts";
 
 const PLANTED = [{ value: "Ana", entity: "PERSON", score: 0.9 }];
@@ -44,7 +44,6 @@ function processOver(turns: FakeTurn[], rest: () => FakeTurn = () => "answer") {
       return left.shift() ?? rest();
     },
   });
-  for (let batch = 0; batch < 20; batch++) process.presidio.answerWith(presidioAnswer(1));
   return { ...process, clearShort: () => process.clear(["call Ana"]) };
 }
 
@@ -81,7 +80,7 @@ describe("given a short batch and a full model", () => {
 
       await expect(cleared).resolves.toEqual(MASKED);
       expect(waitsBetween()).toEqual(waits.map((seconds) => seconds * 1_000));
-      expect(process.presidioCalls()).toEqual([]);
+      expect(process.localChecks()).toEqual([]);
       expect(process.fallbacks).toEqual([]);
     });
 
@@ -123,9 +122,9 @@ describe("given a short batch and a full model", () => {
   });
 
   describe("when the model throttles every call", () => {
-    /** @scenario "A short batch throttled for two minutes goes to Presidio as throttled" */
+    /** @scenario "A short batch throttled for two minutes goes to the local check as throttled" */
     it.each([0, 0.37, 0.999])(
-      "goes to Presidio after two minutes of waits, with a jitter of %s",
+      "goes to the local check after two minutes of waits, with a jitter of %s",
       async (draw) => {
         jitter = draw;
         const process = processOver([], () => "throttle");
@@ -137,7 +136,7 @@ describe("given a short batch and a full model", () => {
           .finally(() => void (endedAfterMs = Date.now() - started));
         await vi.advanceTimersByTimeAsync(PAST_EVERY_WAIT_MS);
 
-        await expect(cleared).resolves.toEqual([PRESIDIO_MASK]);
+        await expect(cleared).resolves.toEqual([CHECKED_IN_PROCESS]);
         expect(endedAfterMs).toBe(SINGLE_CALL_RULES.redaction.throttleWaits.totalMs);
         expect(process.fallbacks).toEqual(["throttled"]);
         expect(process.usage[0]).toMatchObject({
@@ -152,7 +151,7 @@ describe("given a short batch and a full model", () => {
       },
     );
 
-    /** @scenario "A short batch throttled for two minutes goes to Presidio as throttled" */
+    /** @scenario "A short batch throttled for two minutes goes to the local check as throttled" */
     it("leaves the next batch on the model", async () => {
       let full = true;
       const process = processOver([], () => (full ? "throttle" : "answer"));
@@ -180,7 +179,7 @@ describe("given a short batch and a full model", () => {
       await expect(Promise.all(batches)).resolves.toEqual(batches.map(() => MASKED));
       expect(new Set(sentAt.slice(50)).size).toBe(50);
       expect(process.fallbacks).toEqual([]);
-      expect(process.presidioCalls()).toEqual([]);
+      expect(process.localChecks()).toEqual([]);
       expect(process.priced).toHaveLength(50);
     });
   });
@@ -205,7 +204,7 @@ describe("given a short batch and a full model", () => {
       { turn: "fail", retryOutcome: "error" },
       { turn: "hold", retryOutcome: "timeout" },
     ] as const)(
-      "goes to Presidio after two $turn turns, as throttled",
+      "goes to the local check after two $turn turns, as throttled",
       async ({ turn, retryOutcome }) => {
         const primed = primedFor(turn);
         const process = processOver([...primed, "throttle", turn, "throttle", turn]);
@@ -214,7 +213,7 @@ describe("given a short batch and a full model", () => {
         const cleared = process.clearShort();
         await vi.advanceTimersByTimeAsync(PAST_EVERY_WAIT_MS);
 
-        await expect(cleared).resolves.toEqual([PRESIDIO_MASK]);
+        await expect(cleared).resolves.toEqual([CHECKED_IN_PROCESS]);
         expect(sentAt).toHaveLength(4);
         expect(process.fallbacks).toEqual([...primed.map(() => "timeout"), "throttled"]);
         expect(process.usage[primed.length]).toMatchObject({ retried: true, retryOutcome });
@@ -223,8 +222,8 @@ describe("given a short batch and a full model", () => {
   });
 
   describe("when another batch times out and opens the breaker during its wait", () => {
-    /** @scenario "A throttled short batch that finds the breaker open after its wait goes to Presidio" */
-    it("is not sent again and goes to Presidio as throttled", async () => {
+    /** @scenario "A throttled short batch that finds the breaker open after its wait goes to the local check" */
+    it("is not sent again and goes to the local check as throttled", async () => {
       const process = processOver(["hold", "hold", "hold", "throttle", "hold"]);
       await timeOutTwice(process);
       const timingOut = process.clearShort();
@@ -232,7 +231,7 @@ describe("given a short batch and a full model", () => {
       const throttled = process.clearShort();
       await vi.advanceTimersByTimeAsync(1_000);
 
-      await expect(throttled).resolves.toEqual([PRESIDIO_MASK]);
+      await expect(throttled).resolves.toEqual([CHECKED_IN_PROCESS]);
       expect(sentAt).toHaveLength(3);
       expect(process.fallbacks).toEqual(["timeout", "timeout", "throttled"]);
       expect(process.usage[2]).not.toHaveProperty("retried");
@@ -266,7 +265,7 @@ describe("given a model skipped after a timeout", () => {
       await vi.advanceTimersByTimeAsync(100);
       const next = process.clearShort();
       await vi.advanceTimersByTimeAsync(100);
-      await expect(process.clearShort()).resolves.toEqual([PRESIDIO_MASK]);
+      await expect(process.clearShort()).resolves.toEqual([CHECKED_IN_PROCESS]);
 
       expect(sentAt).toHaveLength(2);
       expect(process.fallbacks).toEqual(["timeout", "timeout", "timeout", "breaker_open"]);
@@ -301,7 +300,7 @@ describe("given a short batch whose timeout, the third in a row, opened the brea
 
       const timedOut = process.clearShort();
       await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_TIMEOUT_MS + 2_000);
-      await expect(process.clearShort()).resolves.toEqual([PRESIDIO_MASK]);
+      await expect(process.clearShort()).resolves.toEqual([CHECKED_IN_PROCESS]);
       expect(sentAt).toHaveLength(3);
       await vi.advanceTimersByTimeAsync(1_000);
 
@@ -330,11 +329,11 @@ describe("given a short batch whose timeout, the third in a row, opened the brea
       const sends = sentAt.length;
       await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs - 45_000);
 
-      await expect(process.clearShort()).resolves.toEqual([PRESIDIO_MASK]);
+      await expect(process.clearShort()).resolves.toEqual([CHECKED_IN_PROCESS]);
       expect(sentAt).toHaveLength(sends);
       await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_TIMEOUT_MS);
-      await expect(timedOut).resolves.toEqual([PRESIDIO_MASK]);
-      await expect(process.clearShort()).resolves.toEqual([PRESIDIO_MASK]);
+      await expect(timedOut).resolves.toEqual([CHECKED_IN_PROCESS]);
+      await expect(process.clearShort()).resolves.toEqual([CHECKED_IN_PROCESS]);
       expect(sentAt).toHaveLength(sends);
       expect(process.fallbacks).toEqual([
         "timeout",
@@ -357,7 +356,7 @@ describe("given a short batch whose timeout, the third in a row, opened the brea
       await vi.advanceTimersByTimeAsync(
         PII_REDACTION_MODEL_TIMEOUT_MS + MODEL_CALL_RULES.single.coolDownMs - 1,
       );
-      await expect(process.clearShort()).resolves.toEqual([PRESIDIO_MASK]);
+      await expect(process.clearShort()).resolves.toEqual([CHECKED_IN_PROCESS]);
       const sends = sentAt.length;
       await vi.advanceTimersByTimeAsync(1);
 
@@ -366,8 +365,8 @@ describe("given a short batch whose timeout, the third in a row, opened the brea
       await vi.advanceTimersByTimeAsync(0);
       expect(sentAt).toHaveLength(sends + 1);
       await vi.advanceTimersByTimeAsync(PAST_EVERY_WAIT_MS);
-      await expect(timedOut).resolves.toEqual([PRESIDIO_MASK]);
-      await expect(next).resolves.toEqual([PRESIDIO_MASK]);
+      await expect(timedOut).resolves.toEqual([CHECKED_IN_PROCESS]);
+      await expect(next).resolves.toEqual([CHECKED_IN_PROCESS]);
       expect(process.fallbacks).toEqual([
         "timeout",
         "timeout",

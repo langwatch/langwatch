@@ -57,7 +57,7 @@ export function strictFreeNote({ licensed }: { licensed: boolean }): string {
 }
 
 /** While LangWatch's monthly limit has stopped the model; `until` as "1 January". */
-export const strictStoppedLabel = (until: string): string => `Stopped until ${until}`;
+export const strictStoppedLabel = (until: string): string => `Rule-based until ${until}`;
 
 const STRICT_SPLIT_NOTE = `A span over ${PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-US")} characters is sent to the model in several parts`;
 

@@ -13,8 +13,8 @@ import { MODEL_CALL_RULES } from "../../rules/pii-redaction-model.rules.ts";
 import { planEvaluationText } from "../../rules/pii-redaction-split.rules.ts";
 import { PiiEvaluationAttemptsService } from "../pii-evaluation-attempts.service.ts";
 import { PiiRedactionModelBreakersService } from "../pii-redaction-model-breakers.service.ts";
-import { PiiRedactionSplitCallsService } from "../pii-redaction-split-calls.service.ts";
 import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
+import { PiiRedactionSplitCallsService } from "../pii-redaction-split-calls.service.ts";
 import { metrics } from "./pii-redaction-model.split-setup.fixture.ts";
 import { filler } from "./pii-redaction-split.fixture.ts";
 
@@ -63,7 +63,7 @@ function busyProcess({
     ? slots.run({ task: () => new Promise<void>((done) => (release = done)) })
     : Promise.resolve();
   const breakers = PiiRedactionModelBreakersService.create({ now });
-  const model = PiiRedactionModelCallsService.create({ presidio: channel, metrics, timeoutMs: 60_000 });
+  const model = PiiRedactionModelCallsService.create({ channel, metrics, timeoutMs: 60_000 });
   const attempts = PiiEvaluationAttemptsService.create({
     model,
     splitCalls: PiiRedactionSplitCallsService.create({

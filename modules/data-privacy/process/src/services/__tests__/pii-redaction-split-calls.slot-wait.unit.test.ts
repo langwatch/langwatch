@@ -13,13 +13,12 @@ import { planEvaluationText } from "../../rules/pii-redaction-split.rules.ts";
 import type { PiiSlotWait } from "../pii-analysis-metrics-otel.service.ts";
 import { PiiEvaluationAttemptsService } from "../pii-evaluation-attempts.service.ts";
 import { PiiRedactionModelBreakersService } from "../pii-redaction-model-breakers.service.ts";
-import { PiiRedactionSplitCallsService } from "../pii-redaction-split-calls.service.ts";
 import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
+import { PiiRedactionSplitCallsService } from "../pii-redaction-split-calls.service.ts";
 import {
   flush,
   metrics,
   planSpanCalls,
-  presidioAnswer,
   setup,
   slotWaitsInto,
 } from "./pii-redaction-model.split-setup.fixture.ts";
@@ -51,7 +50,7 @@ function checkOver(slots: ConcurrencyLimiter) {
     }),
   };
   const breakers = PiiRedactionModelBreakersService.create({ now: () => Date.now() });
-  const model = PiiRedactionModelCallsService.create({ presidio: channel, metrics, timeoutMs: 60_000 });
+  const model = PiiRedactionModelCallsService.create({ channel, metrics, timeoutMs: 60_000 });
   const attempts = PiiEvaluationAttemptsService.create({
     model,
     splitCalls: PiiRedactionSplitCallsService.create({
@@ -144,8 +143,7 @@ describe("given a model call whose wait ends without a slot", () => {
   /** @scenario "A wait that ends without a slot still records how long it waited" */
   it("records the 15 minutes with the outcome timeout when the span's deadline passes", async () => {
     const { slots } = takenSlots();
-    const { clear, presidio, slotWaits } = setup({ slots });
-    presidio.answerWith(presidioAnswer(1));
+    const { clear, slotWaits } = setup({ slots });
     const clearing = clear([filler(9_000)]);
 
     await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);

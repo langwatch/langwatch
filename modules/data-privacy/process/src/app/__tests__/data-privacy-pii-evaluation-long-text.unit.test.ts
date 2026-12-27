@@ -28,7 +28,6 @@ describe("given an evaluator text checked on the PII model", () => {
         org.app.evaluatePiiOnModel({ ...CHECK, text: "x".repeat(1_000_001) }),
       ).rejects.toMatchObject({ code: "pii_text_too_long", httpStatus: 413 });
       expect(org.modelCalls()).toEqual([]);
-      expect(org.presidioCalls()).toEqual([]);
       expect(await org.priced()).toEqual([]);
     });
 
@@ -137,7 +136,6 @@ describe("given an evaluator text checked on the PII model", () => {
       const facts = await org.priced();
       expect(facts).toHaveLength(1);
       expect(facts[0]).toMatchObject({ characters: text.length, priceNanoUsd: text.length * 500 });
-      expect(org.presidioCalls()).toEqual([]);
     });
 
     /** @scenario "A long text's findings count code points, as a short text's do" */

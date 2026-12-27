@@ -13,7 +13,7 @@ import {
   PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
   PII_REDACTION_MODEL_TIMEOUT_MS,
 } from "../../rules/pii-redaction-model.rules.ts";
-import { PRESIDIO_MASK, presidioAnswer, setup } from "./pii-redaction-model.split-setup.fixture.ts";
+import { CHECKED_IN_PROCESS, setup } from "./pii-redaction-model.split-setup.fixture.ts";
 import { type FakeTurn, filler } from "./pii-redaction-split.fixture.ts";
 
 const MS_PER_CHARACTER = 2.5;
@@ -70,7 +70,7 @@ describe("given long spans of 10,000 to 1,000,000 characters and a stream of sho
   describe("when 31 long spans of 2,200,000 characters in all arrive together", () => {
     /** @scenario "Long spans of mixed sizes arriving together are all answered by the model" */
     it(
-      "answers every one within the deadline, none by Presidio, the oldest first",
+      "answers every one within the deadline, none by the local check, the oldest first",
       async () => {
         const process = processUnderLoad();
         const sizes = [
@@ -99,7 +99,7 @@ describe("given long spans of 10,000 to 1,000,000 characters and a stream of sho
         await Promise.all([...long, ...short]);
 
         expect(process.fallbacks).toEqual([]);
-        expect(process.presidioCalls()).toHaveLength(0);
+        expect(process.localChecks()).toHaveLength(0);
         expect(process.usage.every((line) => line.outcome === "ok")).toBe(true);
         expect(process.pressure).toContain("retry");
         const lastMs = Math.max(...answeredAfterMs.values());
@@ -124,7 +124,6 @@ describe("given long spans of 10,000 to 1,000,000 characters and a stream of sho
   /** Spans of mixed sizes at `perSecond` characters for an hour, then time for the last to end. */
   const hourAt = async (perSecond: number) => {
     const process = processUnderLoad();
-    for (let batch = 0; batch < 2_000; batch++) process.presidio.answerWith(presidioAnswer(1));
     const sizes = [10_000, 60_000, 20_000, 200_000, 10_000, 100_000];
     const spans: Promise<(string | null)[]>[] = [];
     for (let elapsedMs = 0; elapsedMs < 60 * 60_000;) {
@@ -136,36 +135,36 @@ describe("given long spans of 10,000 to 1,000,000 characters and a stream of sho
     }
     await vi.advanceTimersByTimeAsync(PII_REDACTION_MODEL_SPAN_DEADLINE_MS);
     const cleared = await Promise.all(spans);
-    return { process, onPresidio: cleared.filter(([text]) => text === PRESIDIO_MASK).length };
+    return { process, checkedHere: cleared.filter(([text]) => text === CHECKED_IN_PROCESS).length };
   };
 
   describe("when they arrive for an hour at 2,700 characters a second", () => {
     /** @scenario "Long spans of mixed sizes arriving together are all answered by the model" */
     it(
-      "keeps up, with no span on Presidio",
+      "keeps up, with no span on the local check",
       async () => {
-        const { process, onPresidio } = await hourAt(2_700);
+        const { process, checkedHere } = await hourAt(2_700);
 
         expect(process.fallbacks).toEqual([]);
-        expect(onPresidio).toBe(0);
+        expect(checkedHere).toBe(0);
       },
       SIMULATED_HOUR_TIMEOUT_MS,
     );
   });
 
   describe("when they arrive for an hour at 5,000 characters a second", () => {
-    /** @scenario "A process given more long text than it can clear sends the rest to Presidio early" */
+    /** @scenario "A process given more long text than it can clear sends the rest to the local check early" */
     it(
-      "falls behind and sends the spans it cannot clear to Presidio, most before any call",
+      "falls behind and sends the spans it cannot clear to the local check, most before any call",
       async () => {
-        const { process, onPresidio } = await hourAt(5_000);
+        const { process, checkedHere } = await hourAt(5_000);
 
-        expect(onPresidio).toBeGreaterThan(0);
-        expect(process.fallbacks).toHaveLength(onPresidio);
+        expect(checkedHere).toBeGreaterThan(0);
+        expect(process.fallbacks).toHaveLength(checkedHere);
         expect(["busy", "timeout", "throttled"]).toEqual(expect.arrayContaining(process.fallbacks));
         const shed = process.fallbackDetails.filter((detail) => detail === "backlog");
         expect(shed.length).toBe(process.fallbacks.filter((reason) => reason === "busy").length);
-        expect(shed.length).toBeGreaterThan(onPresidio * 0.8);
+        expect(shed.length).toBeGreaterThan(checkedHere * 0.8);
       },
       SIMULATED_HOUR_TIMEOUT_MS,
     );
@@ -191,8 +190,6 @@ describe("given a model that answers no split call for ten minutes", () => {
           return { slowMs: batchCharactersOf(texts) * MS_PER_CHARACTER };
         },
       });
-
-      process.presidio.answerWith(presidioAnswer(1));
 
       const spans = [0, 1, 2].map((span) => process.clear([distinct(80_000, span)]));
       await vi.advanceTimersByTimeAsync(OUTAGE_MS + 1_000);
@@ -242,7 +239,6 @@ describe("given four processes over one model that runs 16 calls at once", () =>
       }),
     );
     for (const one of processes) {
-      for (let batch = 0; batch < 500; batch++) one.presidio.answerWith(presidioAnswer(1));
     }
     const processOf = (turn: number) => {
       const one = processes[turn % PROCESSES];
@@ -255,7 +251,7 @@ describe("given four processes over one model that runs 16 calls at once", () =>
   describe("when long spans and short batches ask for more calls than that for ten minutes", () => {
     /** @scenario "Long and short batches that need more calls than the model runs at once" */
     it(
-      "answers every short batch, none by Presidio, each priced once",
+      "answers every short batch, none by the local check, each priced once",
       async () => {
         const { processes, processOf, throttles } = sharedModel();
         const long: Promise<unknown>[] = [];
@@ -277,7 +273,7 @@ describe("given four processes over one model that runs 16 calls at once", () =>
           .filter((line) => line.characters === 1_000);
         const outcomes = shortLines.map((line) => line.outcome);
         expect(outcomes.filter((outcome) => outcome !== "ok")).toEqual([]);
-        expect(cleared.filter(([text]) => text === PRESIDIO_MASK)).toEqual([]);
+        expect(cleared.filter(([text]) => text === CHECKED_IN_PROCESS)).toEqual([]);
         expect(shortLines).toHaveLength(600);
         expect(throttles.short).toBeGreaterThan(50);
         expect(
@@ -303,7 +299,7 @@ describe("given four processes over one model that runs 16 calls at once", () =>
   describe("when a burst of long spans arrives beside short batches for five minutes", () => {
     /** @scenario "A burst of long spans beside short batches is answered by a full model" */
     it(
-      "answers every long span and every short batch, none by Presidio, each priced once",
+      "answers every long span and every short batch, none by the local check, each priced once",
       async () => {
         const { processes, processOf, throttles } = sharedModel();
         const sizes = [80_000, 40_000, 40_000, 20_000, 10_000, 10_000];
@@ -321,7 +317,7 @@ describe("given four processes over one model that runs 16 calls at once", () =>
 
         const lines = processes.flatMap((one) => one.usage);
         expect(lines.filter((line) => line.outcome !== "ok")).toEqual([]);
-        expect(processes.flatMap((one) => one.presidioCalls())).toEqual([]);
+        expect(processes.flatMap((one) => one.localChecks())).toEqual([]);
         expect(processes.flatMap((one) => one.priced)).toHaveLength(batches.length);
         expect(throttles.long).toBeGreaterThan(50);
       },
@@ -334,17 +330,15 @@ describe("given one process and a burst of more long text than it clears in 15 m
   /** Spans of `sizes` arriving at `arrivalsMs` (0 when absent); each one's end and outcome. */
   const burst = async ({ sizes, arrivalsMs = [] }: { sizes: number[]; arrivalsMs?: number[] }) => {
     const process = processUnderLoad();
-    // Presidio reads a long text in windows, several to a request: an answer for each.
-    for (let batch = 0; batch < 3 * sizes.length; batch++) {
-      process.presidio.answerWith(presidioAnswer(1_000));
-    }
+    // the local check reads a long text in windows, several to a request: an answer for each.
+    for (let batch = 0; batch < 3 * sizes.length; batch++) {}
     const texts = sizes.map((size, span) => distinct(size, span));
     const started = Date.now();
     const ends = texts.map(async (text, span) => {
       const atMs = arrivalsMs[span] ?? 0;
       if (atMs > 0) await new Promise((wake) => setTimeout(wake, atMs));
       const [cleared] = await process.clear([text]);
-      const onModel = !cleared?.startsWith(PRESIDIO_MASK);
+      const onModel = !cleared?.startsWith(CHECKED_IN_PROCESS);
       return { span, onModel, doneMs: Date.now() - started - atMs };
     });
     await vi.advanceTimersByTimeAsync(
@@ -352,7 +346,7 @@ describe("given one process and a burst of more long text than it clears in 15 m
     );
     const spans = await Promise.all(ends);
     const answered = new Set(texts.filter((_, span) => spans[span]?.onModel));
-    // What the model ran for spans that still went to Presidio: wasted calls.
+    // What the model ran for spans that still went to the local check: wasted calls.
     const sent = process.splitModel.calls.flat();
     const wasted = sent.filter((piece) => ![...answered].some((text) => text.includes(piece)));
     const characters = (pieces: string[]) => pieces.reduce((sum, piece) => sum + piece.length, 0);
@@ -365,7 +359,7 @@ describe("given one process and a burst of more long text than it clears in 15 m
   };
 
   describe("when 20 spans of 300,000 characters and one of 1,000,000 arrive together", () => {
-    /** @scenario "A burst of long spans finishes oldest first, and only the tail goes to Presidio" */
+    /** @scenario "A burst of long spans finishes oldest first, and only the tail goes to the local check" */
     it(
       "answers the oldest within their deadline and sheds the rest before any call",
       async () => {
@@ -393,7 +387,7 @@ describe("given one process and a burst of more long text than it clears in 15 m
   });
 
   describe("when 29 spans of 100,000 characters arrive together and one more ten minutes later", () => {
-    /** @scenario "A burst of long spans finishes oldest first, and only the tail goes to Presidio" */
+    /** @scenario "A burst of long spans finishes oldest first, and only the tail goes to the local check" */
     it(
       "answers most of them within their deadline and sheds the rest before any call",
       async () => {

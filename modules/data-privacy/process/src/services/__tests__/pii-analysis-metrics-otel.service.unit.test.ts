@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PiiAnalysisMetricsOtelService,
   PII_ANALYSIS_DURATION_METRIC_NAME,
-  PII_ANALYSIS_EVALUATOR_TYPE,
   PII_ANALYSIS_STATUS_METRIC_NAME,
   PII_CHECKS_METRIC_NAME,
+  PII_REDACTION_MODEL_EVALUATOR_TYPE,
   PII_REDACTION_MODEL_FALLBACKS_METRIC_NAME,
   PII_REDACTION_MODEL_REPEATS_HELD_METRIC_NAME,
   PII_REDACTION_MODEL_SLOT_WAIT_METRIC_NAME,
@@ -28,28 +28,26 @@ describe("given the PII analysis metrics pushed over OTLP", () => {
     expect(PII_CHECKS_METRIC_NAME).toBe("pii_checks");
     expect(PII_ANALYSIS_DURATION_METRIC_NAME).toBe("evaluation_duration_milliseconds");
     expect(PII_ANALYSIS_STATUS_METRIC_NAME).toBe("evaluation_status_counter");
-    expect(PII_ANALYSIS_EVALUATOR_TYPE).toBe("presidio/pii_detection");
+    expect(PII_REDACTION_MODEL_EVALUATOR_TYPE).toBe("pii_redaction_model");
   });
 
   /** @scenario "An operator can see the analysis calls from either process" */
-  it("counts one analysis call per method, under the method label", () => {
+  it("counts each model call under its method label", () => {
     const adapter = PiiAnalysisMetricsOtelService.create();
 
-    adapter.analysisCalled("presidio");
-    adapter.analysisCalled("presidio");
-    adapter.analysisCalled("google_dlp");
+    adapter.analysisCalled();
+    adapter.analysisCalled();
 
-    expect(metrics.valueOf("pii_checks", { method: "presidio" })).toBe(2);
-    expect(metrics.valueOf("pii_checks", { method: "google_dlp" })).toBe(1);
+    expect(metrics.valueOf("pii_checks", { method: "pii_redaction_model" })).toBe(2);
   });
 
   /** @scenario "An operator can see the analysis calls from either process" */
   it("observes the batch duration under the evaluator label the App uses", () => {
-    PiiAnalysisMetricsOtelService.create().analysisObserved(42, "presidio");
+    PiiAnalysisMetricsOtelService.create().analysisObserved(42);
 
     expect(
       metrics.valuesOf("evaluation_duration_milliseconds", {
-        evaluator_type: "presidio/pii_detection",
+        evaluator_type: "pii_redaction_model",
       }),
     ).toEqual([42]);
   });
@@ -58,36 +56,16 @@ describe("given the PII analysis metrics pushed over OTLP", () => {
   it("counts each outcome separately, so an all-error batch cannot read as load", () => {
     const adapter = PiiAnalysisMetricsOtelService.create();
 
-    adapter.analysisFinished("processed", "presidio");
-    adapter.analysisFinished("error", "presidio");
-    adapter.analysisFinished("error", "presidio");
+    adapter.analysisFinished("processed");
+    adapter.analysisFinished("error");
+    adapter.analysisFinished("error");
 
     expect(
       metrics.valueOf("evaluation_status_counter", {
-        evaluator_type: "presidio/pii_detection",
+        evaluator_type: "pii_redaction_model",
         status: "error",
       }),
     ).toBe(2);
-    expect(
-      metrics.valueOf("evaluation_status_counter", {
-        evaluator_type: "presidio/pii_detection",
-        status: "processed",
-      }),
-    ).toBe(1);
-  });
-
-  /** @scenario "Each PII redaction model call leaves one usage log line" */
-  it("times and counts a PII redaction model call under its own evaluator label", () => {
-    const adapter = PiiAnalysisMetricsOtelService.create();
-
-    adapter.analysisObserved(1_200, "pii_redaction_model");
-    adapter.analysisFinished("processed", "pii_redaction_model");
-
-    expect(
-      metrics.valuesOf("evaluation_duration_milliseconds", {
-        evaluator_type: "pii_redaction_model",
-      }),
-    ).toEqual([1_200]);
     expect(
       metrics.valueOf("evaluation_status_counter", {
         evaluator_type: "pii_redaction_model",

@@ -6,7 +6,6 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DataPrivacyResolutionFake } from "../../app/__tests__/data-privacy.fixture.ts";
-import type { PiiClearing } from "../../rules/pii-analysis.rules.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
 import type { PIICheckOptions } from "../pii-redaction-policy.service.ts";
 import { DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH } from "../pii-redaction-policy.service.ts";
@@ -28,7 +27,7 @@ function flagSwitches(): { api: FeatureFlagApi; setFlag(key: string, value: bool
 
 /** The analysis-service batch call the strict level escalates to. */
 type BatchClearPIIFunction = (
-  texts: string[],
+  texts: readonly string[],
   options: PIICheckOptions,
 ) => Promise<(string | null)[]>;
 
@@ -66,14 +65,10 @@ function createMockBatchClearPII(): {
   return { mockBatchClearPII: batchSpy, batchSpy };
 }
 
-function transportFor(batch: BatchClearPIIFunction) {
+function modelFor(batch: BatchClearPIIFunction) {
   return {
-    clearGoogleDlp: async ({ text }: { text: string }): Promise<PiiClearing> => {
-      const redacted = (await batch([text], {} as PIICheckOptions))[0];
-      return redacted == null ? { kind: "unchanged" } : { kind: "redacted", text: redacted };
-    },
-    clearPresidio: async ({ texts }: { texts: string[] }) => batch(texts, {} as PIICheckOptions),
-    close: async () => undefined,
+    findClearing: async ({ texts }: { texts: readonly string[] }) =>
+      batch(texts, {} as PIICheckOptions),
   };
 }
 
@@ -88,7 +83,7 @@ describe("OtlpSpanPiiRedactionService", () => {
     const { mockBatchClearPII, batchSpy: spy } = createMockBatchClearPII();
     batchSpy = spy;
     service = OtlpSpanPiiRedactionService.create({
-      transport: transportFor(mockBatchClearPII),
+      model: modelFor(mockBatchClearPII),
       isProduction: false,
       nativePolicyEnforced: false,
       dataPrivacy: new DataPrivacyResolutionFake(PLATFORM_DEFAULT_DATA_PRIVACY),
@@ -497,25 +492,23 @@ describe("OtlpSpanPiiRedactionService", () => {
       });
     });
 
-    describe("given the PII service fails", () => {
-      it("propagates errors from batchClearPII", async () => {
-        const errorBatchClearPII = vi.fn().mockRejectedValue(new Error("PII service unavailable"));
-        const errorService = OtlpSpanPiiRedactionService.create({
-          transport: transportFor(errorBatchClearPII),
+    describe("given the model call throws", () => {
+      // supports: "A model call that breaks leaves the span to the check in the process"
+      it("masks the name in the process", async () => {
+        const failing = OtlpSpanPiiRedactionService.create({
+          model: modelFor(vi.fn().mockRejectedValue(new Error("connection reset"))),
           isProduction: false,
           nativePolicyEnforced: false,
           piiRedactionMaxAttributeLength: DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
           dataPrivacy: new DataPrivacyResolutionFake(PLATFORM_DEFAULT_DATA_PRIVACY),
         });
-        const span = createMockOtlpSpan([{ key: "gen_ai.prompt", value: { stringValue: "test" } }]);
+        const span = createMockOtlpSpan([
+          { key: "gen_ai.prompt", value: { stringValue: "I am John from New York" } },
+        ]);
 
-        await expect(
-          errorService.redactSpan({
-            span,
-            resource: null,
-            piiRedactionLevel: "STRICT",
-          }),
-        ).rejects.toThrow("PII service unavailable");
+        await failing.redactSpan({ span, resource: null, piiRedactionLevel: "STRICT" });
+
+        expect(span.attributes[0]!.value.stringValue).not.toMatch(/John|New York/);
       });
     });
   });
@@ -529,7 +522,7 @@ describe("OtlpSpanPiiRedactionService", () => {
       const { mockBatchClearPII, batchSpy: spy } = createMockBatchClearPII();
       maxLengthBatchSpy = spy;
       maxLengthService = OtlpSpanPiiRedactionService.create({
-        transport: transportFor(mockBatchClearPII),
+        model: modelFor(mockBatchClearPII),
         isProduction: false,
         nativePolicyEnforced: false,
         dataPrivacy: new DataPrivacyResolutionFake(PLATFORM_DEFAULT_DATA_PRIVACY),
@@ -597,13 +590,12 @@ describe("OtlpSpanPiiRedactionService", () => {
       expect(span.attributes).toHaveLength(2);
     });
   });
-
   describe("when no finite per-span budget is injected", () => {
     /** @scenario "A process that injected no usable limit uses 1,000,000 characters" */
     it("analyses a span at exactly the default limit and truncates one character more", async () => {
       const { mockBatchClearPII, batchSpy } = createMockBatchClearPII();
       const defaulted = OtlpSpanPiiRedactionService.create({
-        transport: transportFor(mockBatchClearPII),
+        model: modelFor(mockBatchClearPII),
         isProduction: false,
         nativePolicyEnforced: false,
         dataPrivacy: new DataPrivacyResolutionFake(PLATFORM_DEFAULT_DATA_PRIVACY),
@@ -632,7 +624,7 @@ describe("OtlpSpanPiiRedactionService", () => {
       return {
         batchSpy,
         service: OtlpSpanPiiRedactionService.create({
-          transport: transportFor(mockBatchClearPII),
+          model: modelFor(mockBatchClearPII),
           isProduction: false,
           nativePolicyEnforced: false,
           dataPrivacy: new DataPrivacyResolutionFake(PLATFORM_DEFAULT_DATA_PRIVACY),

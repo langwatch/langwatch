@@ -30,7 +30,7 @@ Feature: A PII redaction model call is priced per character, written to the spen
     @unit
     Scenario Outline: A batch the model did not answer is not priced
       Given an organization allowlisted for the PII redaction model
-      When a strict batch falls back to Presidio because of <reason>
+      When a strict batch falls back to the local check because of <reason>
       Then no priced fact is recorded
 
       Examples:
@@ -200,10 +200,10 @@ Feature: A PII redaction model call is priced per character, written to the spen
       Then the free list is not read again
 
     @unit
-    Scenario: A batch whose free list cannot be read goes to Presidio and is priced for nobody
+    Scenario: A batch whose free list cannot be read goes to the local check and is priced for nobody
       Given an organization whose free-list entry cannot be read
       When a strict batch of 1,000 characters is routed
-      Then Presidio answers it, the model is not called and no priced fact is recorded
+      Then the local check reads it, the model is not called and no priced fact is recorded
       And the batch is counted with the reason routing_error
 
     @unit
@@ -302,7 +302,7 @@ Feature: A PII redaction model call is priced per character, written to the spen
     Scenario: A span over the model's length cap is checked in the process and priced for nobody
       Given an organization with a Strict project, on the free list or not, and splitting off
       When it sends a span of 12,000 characters
-      Then the process checks the span and neither the model nor Presidio is called
+      Then the process checks the span and the model is not called
       And no priced fact is recorded
 
     @unit
@@ -321,7 +321,7 @@ Feature: A PII redaction model call is priced per character, written to the spen
     @unit
     Scenario: A split span with a failed call is priced for nobody
       Given a split span one of whose pieces fails all its tries
-      When Presidio redacts it instead
+      When the local check reads it instead
       Then no priced fact is recorded
 
     @unit
@@ -334,7 +334,7 @@ Feature: A PII redaction model call is priced per character, written to the spen
     Scenario: An organization that declined Strict at a price stays on Essential and is never priced
       Given an organization with the flag whose level stayed Essential, because it cancelled Strict's price
       When it sends a long span and a simple span
-      Then neither the model nor Presidio is called and no priced fact is recorded
+      Then the model is not called and no priced fact is recorded
 
     @integration
     Scenario: A paying organization's month reaches Stripe at 0.50 dollars per million characters

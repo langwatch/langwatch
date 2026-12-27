@@ -84,6 +84,7 @@ import { PiiReadAroundCountService } from "../services/pii-read-around-count.ser
 import { PiiReadAroundRedactionService } from "../services/pii-read-around-redaction.service.ts";
 import { PiiReadAroundService } from "../services/pii-read-around.service.ts";
 import { PiiRedactionModelAcceptanceService } from "../services/pii-redaction-model-acceptance.service.ts";
+import { PiiRedactionModelCallsService } from "../services/pii-redaction-model-calls.service.ts";
 import { PiiRedactionModelService } from "../services/pii-redaction-model.service.ts";
 import { PiiRedactionOutcomeTallyService } from "../services/pii-redaction-outcome-tally.service.ts";
 import { PiiRedactionPayerService } from "../services/pii-redaction-payer.service.ts";
@@ -93,7 +94,6 @@ import {
   PiiRedactionSpendNotConnectedError,
 } from "../services/pii-redaction-spend.service.ts";
 import { PiiWindowAnswersService } from "../services/pii-window-answers.service.ts";
-import { PiiRedactionModelCallsService } from "../services/pii-redaction-model-calls.service.ts";
 
 /** The spend pipeline's halves: bound when eventing registers it, before any redaction. */
 type SpendBinding = {

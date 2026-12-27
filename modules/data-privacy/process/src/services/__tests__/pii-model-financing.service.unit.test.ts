@@ -186,7 +186,7 @@ describe("given a financed organization near the cap", () => {
     expect(notices[1]).toMatchObject({ at: "2026-12-30T00:03Z", spentNanoUsd: 31 * USD });
   });
 
-  /** @scenario "An operator starts a stopped check again" */
+  /** @scenario "An operator starts a stopped model again" */
   it("pays again within a minute of the cap being lifted, and says nothing more", async () => {
     const { notices, operator, stateIn } = await nearCap(31);
     await expect(stateIn(0)).resolves.toBe("capped");

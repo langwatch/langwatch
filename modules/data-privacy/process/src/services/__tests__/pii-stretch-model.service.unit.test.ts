@@ -11,9 +11,9 @@ import { matcherOf } from "../../rules/pii-read-around.rules.ts";
 import { PiiDailySpendService } from "../pii-daily-spend.service.ts";
 import { PiiReadAroundService } from "../pii-read-around.service.ts";
 import { PiiRedactionModelBreakersService } from "../pii-redaction-model-breakers.service.ts";
+import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
 import { PiiRedactionSplitCallsService } from "../pii-redaction-split-calls.service.ts";
 import { PiiStretchModelService } from "../pii-stretch-model.service.ts";
-import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
 import { metrics } from "./pii-redaction-model.split-setup.fixture.ts";
 
 const NOW = Date.parse("2026-12-22T12:00:00Z");
@@ -29,7 +29,7 @@ describe("given a batch whose model calls the open breaker holds back", () => {
     const deadline = new AbortController();
     vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
     const detect = vi.fn<SplittingPiiRedactionModelChannel["detect"]>();
-    const presidio: SplittingPiiRedactionModelChannel = { splits: true, detect };
+    const channel: SplittingPiiRedactionModelChannel = { splits: true, detect };
     const breakers = PiiRedactionModelBreakersService.create({ now: () => NOW });
     breakers.open("split");
     const usage = {
@@ -46,7 +46,7 @@ describe("given a batch whose model calls the open breaker holds back", () => {
         usage,
         splitCalls: PiiRedactionSplitCallsService.create({
           model: PiiRedactionModelCallsService.create({
-            presidio,
+            channel,
             metrics,
             timeoutMs: 60_000,
           }),

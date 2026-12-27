@@ -2,11 +2,11 @@
 
 Strict finds names and places in the process from the generated files below. Each one is built from public data. No customer data is in them.
 
-| File in `src/rules/` | What it holds | Built from |
-| --- | --- | --- |
-| `pii-ordinary-names.rules.ts` | Ordinary words that are also a first name or surname | OpenTaal, SCOWL, Wikidata |
-| `pii-name-words.generated.ts` | How often a word is a first name, surname, place or ordinary word, and the names of places | Wikidata, Tatoeba |
-| `pii-name-weights.generated.ts` | How much each clue around a word counts for a person or a place | Nemotron-PII, PII Masking OpenPII 1M, Hermes Function Calling |
+| File in `src/rules/`            | What it holds                                                                              | Built from                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `pii-ordinary-names.rules.ts`   | Ordinary words that are also a first name or surname                                       | OpenTaal, SCOWL, Wikidata                                     |
+| `pii-name-words.generated.ts`   | How often a word is a first name, surname, place or ordinary word, and the names of places | Wikidata, Tatoeba                                             |
+| `pii-name-weights.generated.ts` | How much each clue around a word counts for a person or a place                            | Nemotron-PII, PII Masking OpenPII 1M, Hermes Function Calling |
 
 The word lists hold single words and place names, and counts of them. The weights hold short clues, such as the word before a name, and numbers. None of the files holds a sentence of the data it was built from. All of them are modified versions of their sources.
 

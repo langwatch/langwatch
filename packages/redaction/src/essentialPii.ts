@@ -473,8 +473,8 @@ export interface ProtectedRange {
 
 /**
  * Subtracts `protectedRanges` from one [start, end) interval, returning the sub-intervals
- * that remain maskable. Detected spans can overlap an exception-vetoed span (DLP and native
- * recognizers both find overlapping digit runs); masking must never eat into vetoed text.
+ * that remain maskable. Detected spans can overlap an exception-vetoed span (the
+ * recognizers find overlapping digit runs); masking must never eat into vetoed text.
  */
 export function subtractProtectedRanges(
   span: { start: number; end: number },

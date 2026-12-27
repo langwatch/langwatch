@@ -306,7 +306,10 @@ describe("browser-only UI never reaches backend code", () => {
   // annotation becomes a false leak.
   describe("given a dynamic import", () => {
     it("follows one in value position, so a deferred require cannot hide", () => {
-      const channel = join(mkdtempSync(join(tmpdir(), "frontend-boundary-")), "deferred.channel.ts");
+      const channel = join(
+        mkdtempSync(join(tmpdir(), "frontend-boundary-")),
+        "deferred.channel.ts",
+      );
       writeFileSync(channel, 'export const load = async () => await import("heavy-sdk");\n');
 
       const specifiers = valueImports({ file: channel }).map((entry) => entry.specifier);

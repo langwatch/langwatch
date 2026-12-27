@@ -102,7 +102,7 @@ Feature: Strict redaction sends the PII model only the lines it has not answered
   @unit
   Scenario: A failed span keeps no line
     Given a span whose call fails
-    When the span goes to Presidio
+    When the span goes to the local check
     Then no line answer is kept and the next span sends every line
 
   @integration

@@ -7,8 +7,8 @@
 import { describe, expect, it } from "vitest";
 
 import { dataPrivacyOverMemory } from "../../__tests__/testing.ts";
-import { PII_REDACTION_MODEL_FLAG } from "../../rules/pii-redaction-model.rules.ts";
 import { piiDetectionBody } from "../../rules/pii-detection-exchange.rules.ts";
+import { PII_REDACTION_MODEL_FLAG } from "../../rules/pii-redaction-model.rules.ts";
 
 /** 40 characters, holding one email address. */
 const TEXT = "Reach me at ana@example.com any weekday.";
@@ -35,7 +35,6 @@ describe("given an evaluator text checked on the PII model", () => {
         priceUsd: expect.closeTo(40 * 0.0000005, 12),
       });
       expect(org.modelCalls()).toHaveLength(1);
-      expect(org.presidioCalls()).toEqual([]);
       const facts = await org.priced();
       expect(facts).toHaveLength(1);
       expect(facts[0]).toMatchObject({
@@ -149,7 +148,6 @@ describe("given an evaluator text checked on the PII model", () => {
         httpStatus: 402,
       });
       expect(org.modelCalls()).toEqual([]);
-      expect(org.presidioCalls()).toEqual([]);
       expect(await org.priced()).toEqual([]);
     });
 

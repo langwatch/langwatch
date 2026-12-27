@@ -112,7 +112,7 @@ const LANGWATCH_PAYS =
   "LangWatch pays for PII redaction on your traces. PII evaluators, guardrails and the PII API are paid features.";
 const CHECKS_NEED_PLAN = "PII evaluators and guardrails also need a paid plan.";
 
-/** The day a check stopped at the monthly cap runs again, "1 January"; undefined while it runs. */
+/** The day a model stopped at the monthly cap runs again, "1 January"; undefined while it runs. */
 export function stoppedUntilDay(financing: PiiModelFinancing | undefined): string | undefined {
   if (financing?.kind !== "financed" && financing?.kind !== "kept_free") return undefined;
   if (!financing.stoppedUntil) return undefined;
@@ -124,7 +124,7 @@ export function stoppedUntilDay(financing: PiiModelFinancing | undefined): strin
 }
 
 /**
- * What the page says once the monthly cap stopped the Strict check: until when, what is stored
+ * What the page says once the monthly cap stopped the Strict model: until when, what masks names
  * meanwhile, and who can start it again. Null while it runs.
  */
 export function strictStoppedNotice({
@@ -132,27 +132,27 @@ export function strictStoppedNotice({
   readsAroundPatterns,
 }: {
   financing: PiiModelFinancing | undefined;
-  /** Some rule reads around patterns: its likely names are masked without the model. */
+  /** Some rule reads around patterns: only its likely names are masked without the model. */
   readsAroundPatterns: boolean;
 }): PiiFinancingNotice | null {
   const until = stoppedUntilDay(financing);
   if (!until || (financing?.kind !== "financed" && financing?.kind !== "kept_free")) return null;
-  const except = readsAroundPatterns
-    ? ", except likely names under a rule that reads around patterns"
+  const around = readsAroundPatterns
+    ? " Under a rule that reads around patterns, only likely names near them are masked."
     : "";
-  const text = `Strict reached LangWatch's monthly limit and is stopped until ${until}. Names and places in new traces, logs and metrics are stored as sent${except}. Emails, phone numbers, cards, IPs and national IDs are still masked.`;
+  const text = `Strict reached LangWatch's monthly limit for the model. Until ${until} our rule-based detector masks names and places in new traces, logs and metrics, and misses more of them.${around}`;
   const notice = { status: "warning", purpose: "restart" } as const;
   if (financing.kind === "kept_free") {
     return {
       ...notice,
-      text: `${text} Contact us to start it again sooner.`,
+      text: `${text} Contact us to start the model again sooner.`,
       action: contactLinkFor("Start Strict PII redaction again"),
     };
   }
   const who = financing.canAccept ? "Accept" : "An organization admin can accept";
   return {
     ...notice,
-    text: `${text} ${who} the price to start it again now.`,
+    text: `${text} ${who} the price to start the model again now.`,
     action: financing.canAccept ? "accept" : null,
   };
 }
@@ -209,7 +209,7 @@ const FINANCING_DESCRIPTIONS: Readonly<Record<PiiFinancingPurpose, string>> = {
   accept:
     "LangWatch has been paying for PII redaction on your organization's traces. To use PII evaluators, guardrails and the PII API, your organization pays for all of it from now on.",
   restart:
-    "LangWatch paid for Strict up to this month's limit. To start it again now, your organization pays for PII redaction from the next trace.",
+    "LangWatch paid for Strict's model up to this month's limit. To start it again now, your organization pays for PII redaction from the next trace.",
 };
 const FREE_PLAN_ACCEPT_DESCRIPTION =
   "LangWatch has been paying for PII redaction on your organization's traces. To use the PII API, your organization pays for both from now on.";

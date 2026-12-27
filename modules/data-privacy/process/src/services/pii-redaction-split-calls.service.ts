@@ -27,6 +27,7 @@ import {
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
 import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import type { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
+import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 import {
   PiiRedactionSplitTurnsService,
   type SpanQueue,
@@ -34,7 +35,6 @@ import {
   type Turn,
   type TurnHolder,
 } from "./pii-redaction-split-turns.service.ts";
-import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 
 type SplitCallsMetrics = Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaitStarted">;
 

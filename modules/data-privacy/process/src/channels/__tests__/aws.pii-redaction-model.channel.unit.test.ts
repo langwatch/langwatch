@@ -38,7 +38,7 @@ const batch = (texts: readonly string[] = ["hi Ana", "nothing"]) => ({
 describe("AwsPiiRedactionModelChannel", () => {
   describe("when the model answers a framed 2xx", () => {
     /** @scenario "The model's Lambda answer is read through the Web Adapter prelude" */
-    it("invokes the alias with an HTTP event for the Presidio route and reads the body", async () => {
+    it("invokes the alias with an HTTP event for the detection route and reads the body", async () => {
       const { channel, sent } = channelAnswering({
         Payload: framed({ status: 200, body: ANSWER }),
       });

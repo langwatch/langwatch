@@ -19,7 +19,6 @@ import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
-import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
 import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
 import type { PiiRedactionModelChannel } from "../../channels/pii-redaction-model.channel.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../../rules/pii-redaction-model.rules.ts";
@@ -96,14 +95,10 @@ async function strictOrganizationOnTheModel({ fields }: { fields?: string[] } = 
     },
     settings: {
       isSaas: true,
-      langevalsEndpoint: "http://langevals:5562",
       piiRedactionModelEndpoint: "http://pii-redaction-model:8080",
-      modelDataResidency: "any" as const,
     },
     channels: async () => ({
-      presidio: MemoryPiiRedactionModelChannel.create({ endpoint: "http://langevals:5562" }),
       piiRedactionModel: model,
-      dlp: MemoryGoogleDlpChannel.create(),
     }),
   });
   const eventStore = EventStoreMemory.createForTesting();

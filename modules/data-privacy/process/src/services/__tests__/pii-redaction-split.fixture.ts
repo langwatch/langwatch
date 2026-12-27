@@ -115,7 +115,7 @@ export type FakeTurn =
 type HeldCall = { release: () => void; throttle: () => void };
 
 /**
- * A stand-in for the PII redaction model that prepares each text as its Presidio route does
+ * A stand-in for the PII redaction model that prepares each text as its detection route does
  * (Python strip, JSON unfold), finds the planted values, and answers with code point offsets
  * and its own masked text, folded back for JSON. `lie` shifts every offset by one.
  */

@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  featureEnv,
-  LANGY_ENV_KEY,
-  resolveFeatures,
-} from "../src/shared/features.ts";
+import { featureEnv, LANGY_ENV_KEY, resolveFeatures } from "../src/shared/features.ts";
 
 describe("optional install pieces", () => {
   describe("when nothing is set", () => {

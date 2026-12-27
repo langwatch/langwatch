@@ -1,6 +1,6 @@
 /**
  * Strict where the PII redaction model does not take the span, from the module's operations down to
- * the HTTP channels: the process checks it, and calls Presidio only when an operator went back.
+ * the HTTP channels: the process checks it and calls nothing.
  */
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -11,12 +11,10 @@ import {
 import { entitlementOverMemory } from "@langwatch/entitlement-process/testing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
-import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { HttpDataPrivacyChannels } from "../../channels/http/http.data-privacy.channels.ts";
-import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../../rules/pii-redaction-model.rules.ts";
 import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.fixture.ts";
 
@@ -70,7 +68,6 @@ async function install({
   settings: Partial<DataPrivacyServerConfig>;
   enforcement?: string;
 }) {
-  const dlp = MemoryGoogleDlpChannel.create();
   const app = await createDataPrivacyTestApp({
     ...(enforcement ? { enforcement } : {}),
     dependencies: {
@@ -89,10 +86,8 @@ async function install({
     channels: async (config) => ({
       ...(await HttpDataPrivacyChannels.create({
         config,
-        secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
         bound: { apiKeys: createApiFixture<ApiKeyApi>() },
       })),
-      dlp,
     }),
   });
   const redact = async (text: string) => {
@@ -106,19 +101,16 @@ async function install({
     const isMarked = span.attributes.some(({ key }) => key === PRIVACY_PII_INCOMPLETE_MARKER_ATTR);
     return { text: span.attributes[0]?.value.stringValue, isMarked };
   };
-  return { app, dlp, redact };
+  return { app, redact };
 }
-
-/** A deployment that names langevals, whose Presidio nothing calls, and no model. */
-const NO_MODEL = { langevalsEndpoint: "http://localhost:5562" };
 
 describe("given a production install under a strict rule", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  describe("when it runs the model and names no LANGEVALS_ENDPOINT", () => {
-    /** @scenario "The model answers a strict span where no Presidio is set up" */
+  describe("when it runs the model", () => {
+    /** @scenario "The model answers a strict span" */
     it("stores what the model answered, unmarked", async () => {
       const urls = modelOverHttp();
       const { redact } = await install({
@@ -137,7 +129,7 @@ describe("given a production install under a strict rule", () => {
     /** @scenario "A strict span the model does not take is checked in the process" */
     it("stores the span masked by the process, unmarked, and calls nothing", async () => {
       const urls = modelOverHttp();
-      const { redact, dlp } = await install({ settings: NO_MODEL });
+      const { redact } = await install({ settings: {} });
 
       const stored = await redact("then Maria Lopez wrote to ana@example.com");
 
@@ -145,12 +137,11 @@ describe("given a production install under a strict rule", () => {
       expect(stored.text).toMatch(/^then .* wrote to \[EMAIL_ADDRESS\]$/);
       expect(stored.isMarked).toBe(false);
       expect(urls).toEqual([]);
-      expect(dlp.inspections).toEqual([]);
     });
 
     /** @scenario "Log records and metric points are checked in the process the same way" */
     it("masks the names of log records and metric points", async () => {
-      const { app } = await install({ settings: NO_MODEL });
+      const { app } = await install({ settings: {} });
       const log = { body: "then Maria wrote", attributes: {}, resourceAttributes: {} };
       const metric = { attributes: { note: "then Maria wrote" }, resourceAttributes: {} };
 
@@ -163,7 +154,7 @@ describe("given a production install under a strict rule", () => {
 
     /** @scenario "Log records and metric points are checked in the process the same way" */
     it("stores a name it misses in a log record as sent, adding no marker", async () => {
-      const { app } = await install({ settings: NO_MODEL });
+      const { app } = await install({ settings: {} });
       const log = { body: "maria lopez called", attributes: {}, resourceAttributes: {} };
 
       await app.redactLog(log, "STRICT", dataPrivacyTestGraph.projectId);
@@ -176,7 +167,7 @@ describe("given a production install under a strict rule", () => {
     /** @scenario "A strict span is checked in the process when the model does not answer" */
     it("stores the span masked by the process, unmarked", async () => {
       vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
-      const { redact, dlp } = await install({
+      const { redact } = await install({
         licensed: true,
         settings: { piiRedactionModelEndpoint: MODEL },
       });
@@ -184,7 +175,6 @@ describe("given a production install under a strict rule", () => {
       const stored = await redact("then Maria wrote to ana@example.com");
 
       expect(stored).toEqual({ text: "then [PERSON] wrote to [EMAIL_ADDRESS]", isMarked: false });
-      expect(dlp.inspections).toEqual([]);
     });
   });
 });

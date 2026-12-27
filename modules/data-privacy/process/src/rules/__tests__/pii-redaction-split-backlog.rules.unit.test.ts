@@ -25,7 +25,7 @@ describe("charactersAheadOf", () => {
   });
 
   describe("when the span is not admitted yet", () => {
-    /** @scenario "A long span that cannot finish behind the spans before it goes to Presidio before any call" */
+    /** @scenario "A long span that cannot finish behind the spans before it goes to the local check before any call" */
     it("counts it as the newest", () => {
       const queued = [span(0, 1_000), span(1, 200)];
 
@@ -35,7 +35,7 @@ describe("charactersAheadOf", () => {
 });
 
 describe("finishesWithin", () => {
-  /** @scenario "A long span that cannot finish behind the spans before it goes to Presidio before any call" */
+  /** @scenario "A long span that cannot finish behind the spans before it goes to the local check before any call" */
   it("fits what eight slots clear at 2.5 ms a character in its share of the time left", () => {
     const withinMs = PII_REDACTION_MODEL_SPAN_DEADLINE_MS;
     const fitting = Math.floor((withinMs * PII_REDACTION_SPLIT_BACKLOG_SHARE * 8) / 2.5);

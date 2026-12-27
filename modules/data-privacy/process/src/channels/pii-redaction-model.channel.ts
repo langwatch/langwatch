@@ -22,6 +22,8 @@ export interface SplittingPiiRedactionModelChannel extends PiiRedactionModelChan
   ): Promise<PiiDetectionOutcome>;
 }
 
-export function canSplit(channel: PiiRedactionModelChannel): channel is SplittingPiiRedactionModelChannel {
+export function canSplit(
+  channel: PiiRedactionModelChannel,
+): channel is SplittingPiiRedactionModelChannel {
   return "splits" in channel && channel.splits === true;
 }

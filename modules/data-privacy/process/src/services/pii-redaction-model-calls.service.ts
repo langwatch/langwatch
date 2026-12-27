@@ -3,7 +3,10 @@ import type { BatchEvaluationResult } from "@langwatch/evaluator-contract";
 import { markForeignText } from "@langwatch/observability";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
-import { canSplit, type PiiRedactionModelChannel } from "../channels/pii-redaction-model.channel.ts";
+import {
+  canSplit,
+  type PiiRedactionModelChannel,
+} from "../channels/pii-redaction-model.channel.ts";
 import { clearingOfAnswer, piiEntitiesFor } from "../rules/pii-analysis.rules.ts";
 import {
   type AttemptVerdict,

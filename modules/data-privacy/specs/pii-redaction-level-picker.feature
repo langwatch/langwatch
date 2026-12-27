@@ -402,7 +402,7 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
 
   @unit
   Scenario: The settings page names the model's own length limit
-    Given the process routes a span over PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS to Presidio
+    Given the process routes a span over PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS to the local check
     Then the fallback note names that same limit, read from the contract
-    And on LangWatch Cloud, whose model is a Lambda function, with long-span splitting on for the organization it names no limit, as no length sends a span to Presidio
+    And on LangWatch Cloud, whose model is a Lambda function, with long-span splitting on for the organization it names no limit, as no length sends a span to the local check
     And self-hosted it always names the limit, whatever the splitting flag says, as an HTTP model takes no split calls

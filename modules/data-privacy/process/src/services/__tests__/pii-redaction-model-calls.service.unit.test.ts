@@ -18,11 +18,11 @@ class RecordingMetrics implements Pick<
   PiiAnalysisMetricsOtelService,
   "analysisCalled" | "analysisObserved" | "analysisFinished"
 > {
-  readonly called: string[] = [];
   readonly finished: PiiAnalysisOutcome[] = [];
   observed = 0;
-  analysisCalled(method: string): void {
-    this.called.push(method);
+  called = 0;
+  analysisCalled(): void {
+    this.called += 1;
   }
   analysisObserved(): void {
     this.observed += 1;
@@ -35,20 +35,20 @@ class RecordingMetrics implements Pick<
 function setup(answer: (input: PiiDetectionRequest) => Promise<PiiDetectionOutcome>) {
   const requests: PiiDetectionRequest[] = [];
   const metrics = new RecordingMetrics();
-  const presidio = {
+  const channel = {
     detect: (input: PiiDetectionRequest) => {
       requests.push(input);
       return answer(input);
     },
   };
-  const service = PiiRedactionModelCallsService.create({ presidio, metrics, timeoutMs: 60_000 });
+  const service = PiiRedactionModelCallsService.create({ channel, metrics, timeoutMs: 60_000 });
   return { requests, metrics, service };
 }
 
 /** The model's service over a channel that takes split calls, recording each call's context. */
 function splittingSetup(answer: (input: PiiDetectionRequest) => Promise<PiiDetectionOutcome>) {
   const contexts: (ModelCallContext | undefined)[] = [];
-  const presidio: SplittingPiiRedactionModelChannel = {
+  const channel: SplittingPiiRedactionModelChannel = {
     splits: true,
     detect: (input, options) => {
       contexts.push(options?.context);
@@ -56,10 +56,9 @@ function splittingSetup(answer: (input: PiiDetectionRequest) => Promise<PiiDetec
     },
   };
   const service = PiiRedactionModelCallsService.create({
-    presidio,
+    channel,
     metrics: new RecordingMetrics(),
     timeoutMs: 60_000,
-    method: "pii_redaction_model",
   });
   return { contexts, service };
 }
@@ -77,7 +76,7 @@ function askPieces(service: PiiRedactionModelCallsService) {
 
 describe("PiiRedactionModelCallsService", () => {
   describe("when the pieces of a split span are asked (ADR-207)", () => {
-    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
+    /** @scenario "A piece that fails three times sends the whole span to the local check and nothing is stored unmasked" */
     it("pairs each piece with the model's findings and masked text, sent as a split call", async () => {
       const { contexts, service } = splittingSetup(async () => ({
         kind: "detected",
@@ -94,7 +93,7 @@ describe("PiiRedactionModelCallsService", () => {
       expect(contexts).toEqual(["split"]);
     });
 
-    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
+    /** @scenario "A piece that fails three times sends the whole span to the local check and nothing is stored unmasked" */
     it("refuses a channel that takes no split calls, sending nothing", async () => {
       const { requests, service } = setup(async () => ({ kind: "detected", results: [] }));
 
@@ -102,7 +101,7 @@ describe("PiiRedactionModelCallsService", () => {
       expect(requests).toHaveLength(0);
     });
 
-    /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
+    /** @scenario "A piece that fails three times sends the whole span to the local check and nothing is stored unmasked" */
     it("refuses a model that is not configured, a missing result and a failed one", async () => {
       const refusals: [PiiDetectionOutcome, string][] = [
         [{ kind: "not_configured" }, "the model is not configured"],
@@ -145,7 +144,6 @@ describe("PiiRedactionModelCallsService", () => {
       const { service } = splittingSetup(async () => failed);
       const input = { text: "Ana", projectId: "project-1", entities: ["PERSON"] };
       const calls = [
-        service.clear({ ...input, texts: ["Ana"], piiRedactionLevel: "ESSENTIAL" }),
         service.answer({ ...input, piiRedactionLevel: "ESSENTIAL" }),
         service.answerText({ ...input, minThreshold: 0.5 }),
       ];
@@ -161,117 +159,76 @@ describe("PiiRedactionModelCallsService", () => {
     });
   });
 
-  describe("when it sends a batch", () => {
-    /** @scenario "The analysis request is the one the service expects" */
+  describe("when it asks a call of pieces", () => {
+    const ask = (
+      service: PiiRedactionModelCallsService,
+      extra: { piiRedactionLevel: "ESSENTIAL" | "STRICT"; entities?: string[] },
+    ) =>
+      service.answersAttempt({
+        pieces: ["hi Ana", LONG],
+        textOf: (piece) => piece,
+        projectId: "project-1",
+        ...extra,
+      });
+    const LONG = `${"a".repeat(260_000)} reach ana@example.com`;
+
+    /** @scenario "The model request asks for the level's entities" */
     it("asks for the level's entities and sends every text whole", async () => {
       const { requests, metrics, service } = setup(async () => ({
         kind: "detected",
         results: [
-          { status: "processed", raw_response: { anonymized: "hi <PERSON>" } },
+          { status: "processed", raw_response: { anonymized: "hi <PERSON>", results: [] } },
           { status: "skipped" },
         ],
       }));
 
-      const long = `${"a".repeat(260_000)} reach ana@example.com`;
-      const cleared = await service.clear({
-        texts: ["hi Ana", long],
-        piiRedactionLevel: "ESSENTIAL",
-        projectId: "project-1",
-      });
+      const attempt = await ask(service, { piiRedactionLevel: "ESSENTIAL" });
 
-      expect(cleared).toEqual(["hi [PERSON]", null]);
+      expect(attempt).toMatchObject({
+        kind: "answered",
+        answers: [
+          { piece: "hi Ana", findings: [], anonymized: "hi <PERSON>" },
+          { piece: LONG, findings: [], anonymized: LONG },
+        ],
+      });
       expect(requests[0]!.projectId).toBe("project-1");
-      expect(requests[0]!.texts).toEqual(["hi Ana", long]);
-      expect(requests[0]!.texts[1]).toHaveLength(long.length);
+      expect(requests[0]!.texts).toEqual(["hi Ana", LONG]);
       expect(requests[0]!.entities).toContain("US_SSN");
       expect(requests[0]!.entities).not.toContain("PERSON");
-      expect(metrics.called).toEqual(["presidio"]);
+      expect(metrics.called).toBe(1);
       expect(metrics.finished).toEqual(["processed", "skipped"]);
     });
 
-    /** @scenario "The analysis request is the one the service expects" */
+    /** @scenario "The model request asks for the level's entities" */
     it("sends a custom level's chosen entities instead of the level's list", async () => {
       const { requests, service } = setup(async (input) => ({
         kind: "detected",
         results: input.texts.map(() => ({ status: "skipped" as const })),
       }));
 
-      await service.clear({ texts: [], piiRedactionLevel: "STRICT", entities: ["PERSON"] });
-      await service.clear({ texts: ["a"], piiRedactionLevel: "STRICT", entities: ["PERSON"] });
+      await ask(service, { piiRedactionLevel: "STRICT", entities: ["PERSON"] });
 
-      expect(requests).toHaveLength(1);
       expect(requests[0]!.entities).toEqual(["PERSON"]);
     });
 
-    it("counts a refused batch as an error and throws it on", async () => {
+    it("counts a refused call as an error", async () => {
+      const refusal = new LangevalsPiiDetectionError("the model broke");
       const { metrics, service } = setup(async () => {
-        throw new LangevalsPiiDetectionError("presidio exploded");
+        throw refusal;
       });
 
-      await expect(
-        service.clear({ texts: ["a"], piiRedactionLevel: "STRICT" }),
-      ).rejects.toBeInstanceOf(LangevalsPiiDetectionError);
+      await expect(ask(service, { piiRedactionLevel: "STRICT" })).resolves.toMatchObject({
+        kind: "failed",
+        reason: "error",
+        error: refusal,
+      });
       expect(metrics.finished).toEqual(["error"]);
       expect(metrics.observed).toBe(1);
     });
   });
 
-  describe("when a model name is spared name and place findings", () => {
-    const PERSON = { entity_type: "PERSON", start: 0, end: 6, score: 0.85 };
-    const PHONE = { entity_type: "PHONE_NUMBER", start: 18, end: 29, score: 0.75 };
-    const answering = (raw: { anonymized: string; results?: (typeof PERSON)[] }[]) =>
-      setup(async () => ({
-        kind: "detected",
-        results: raw.map((raw_response) => ({ status: "processed" as const, raw_response })),
-      }));
-
-    it("sends both texts in one request and drops the name on the flagged text only", async () => {
-      const { requests, service } = answering([
-        { anonymized: "<PERSON>-sonnet-4-6", results: [PERSON] },
-        { anonymized: "<PERSON> called", results: [PERSON] },
-      ]);
-
-      const cleared = await service.clear({
-        texts: ["claude-sonnet-4-6", "Jane called"],
-        piiRedactionLevel: "STRICT",
-        spareNamesAndPlaces: [true, false],
-      });
-
-      expect(requests).toHaveLength(1);
-      expect(cleared).toEqual([null, "[PERSON] called"]);
-    });
-
-    /** @scenario "A name found in a model name is dropped while a phone number beside it is redacted" */
-    it("replaces only the phone number with its marker", async () => {
-      const { service } = answering([
-        { anonymized: "<PERSON>-sonnet-4-6+<PHONE_NUMBER>", results: [PERSON, PHONE] },
-      ]);
-
-      const [cleared] = await service.clear({
-        texts: ["claude-sonnet-4-6+12345678901"],
-        piiRedactionLevel: "STRICT",
-        spareNamesAndPlaces: [true],
-      });
-
-      expect(cleared).toBe("claude-sonnet-4-6+[PHONE_NUMBER]");
-    });
-
-    /** @scenario "A model name whose findings cannot be placed keeps the full redaction" */
-    it("keeps the analysis service's own redaction when no finding positions came back", async () => {
-      const { service } = answering([{ anonymized: "<PERSON>-sonnet-4-6" }]);
-
-      const [cleared] = await service.clear({
-        texts: ["claude-sonnet-4-6"],
-        piiRedactionLevel: "STRICT",
-        spareNamesAndPlaces: [true],
-      });
-
-      expect(cleared).toBe("[PERSON]-sonnet-4-6");
-    });
-  });
-
-  describe("when asked whether the analysis service is configured", () => {
-    /** @scenario "Whether the analysis service is configured is asked once" */
+  describe("when asked whether the model is configured", () => {
+    /** @scenario "Whether the model is configured is asked once" */
     it("asks once with an empty batch and remembers the answer", async () => {
       const { requests, service } = setup(async () => ({ kind: "not_configured" }));
 
@@ -281,16 +238,16 @@ describe("PiiRedactionModelCallsService", () => {
       expect(requests[0]!.texts).toEqual([]);
     });
 
-    /** @scenario "Whether the analysis service is configured is asked once" */
+    /** @scenario "Whether the model is configured is asked once" */
     it("asks again after an answer failed", async () => {
       let calls = 0;
       const { service } = setup(async () => {
         calls += 1;
-        if (calls === 1) throw new Error("analysis service not ready");
+        if (calls === 1) throw new Error("model not ready");
         return { kind: "detected", results: [] };
       });
 
-      await expect(service.isConfigured()).rejects.toThrow("analysis service not ready");
+      await expect(service.isConfigured()).rejects.toThrow("model not ready");
       expect(await service.isConfigured()).toBe(true);
     });
   });

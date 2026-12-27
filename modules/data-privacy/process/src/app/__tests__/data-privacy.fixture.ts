@@ -75,10 +75,8 @@ export function createDataPrivacyTestScopes(): MemoryDataPrivacyProjectScopeRepo
 }
 
 /** `createApp` composes no secrets chain, so the module's one secret is answered here. */
-export function dataPrivacyTestSecrets({
-  googleCredentials,
-}: { googleCredentials?: string } = {}): ModuleSecretsScope {
-  return () => new ScopedSecrets(async (_handle, build) => build(googleCredentials));
+export function dataPrivacyTestSecrets(): ModuleSecretsScope {
+  return () => new ScopedSecrets(async (_handle, build) => build(undefined));
 }
 
 type DataPrivacyTestDependencies = Parameters<typeof DataPrivacyModule.create>[0]["dependencies"];
@@ -117,7 +115,7 @@ export async function createDataPrivacyTestApp({
   dependencies: Omit<DataPrivacyTestDependencies, "organizations" | "billing"> &
     Partial<Pick<DataPrivacyTestDependencies, "organizations" | "billing">>;
   enforcement?: string;
-  /** Deployment settings over the defaults, such as the analysis endpoints. */
+  /** Deployment settings over the defaults, such as where the model is. */
   settings?: Partial<DataPrivacyServerConfig>;
   /** Channels composed from the settings; memory channels when absent. */
   channels?: (config: DataPrivacyServerConfig) => Promise<Omit<DataPrivacyChannels, "apiKeys">>;
@@ -134,14 +132,10 @@ export async function createDataPrivacyTestApp({
 }): Promise<DataPrivacyModule> {
   const apiKeys = createApiFixture<ApiKeyApi>({ listAll: async () => organizationKeys });
   const config: DataPrivacyServerConfig = {
-    googleDlpDisabled: undefined,
     enforcement,
     nodeEnvironment: undefined,
     isSaas: true,
-    langevalsEndpoint: undefined,
-    enablePresidio: undefined,
     piiRedactionModelEndpoint: undefined,
-    modelDataResidency: "any" as const,
     ...settings,
   };
   return DataPrivacyModule.create({

@@ -45,6 +45,7 @@ import { PiiLineAnswersService } from "./pii-line-answers.service.ts";
 import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
 import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
+import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 import { PiiRedactionModelRetryService } from "./pii-redaction-model-retry.service.ts";
 import { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
 import {
@@ -57,7 +58,6 @@ import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts"
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
 import { PiiStretchModelService } from "./pii-stretch-model.service.ts";
-import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
 

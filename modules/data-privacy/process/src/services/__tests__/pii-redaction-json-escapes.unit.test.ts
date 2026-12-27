@@ -3,22 +3,20 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
-import type { PiiAnalysisService } from "../pii-analysis.service.ts";
+import type { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import { PiiRedactionPolicyService } from "../pii-redaction-policy.service.ts";
 
-/** The policy service over an analysis service that answers with `mask` of each text. */
+/** The policy service over a model that answers with `mask` of each text. */
 function setup({ mask }: { mask: (text: string) => string | null }) {
   const received: string[] = [];
-  const transport = createApiFixture<
-    Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close">
-  >({
-    clearPresidio: async ({ texts }) => {
+  const model = createApiFixture<Pick<PiiRedactionModelService, "findClearing">>({
+    findClearing: async ({ texts }) => {
       received.push(...texts);
       return texts.map(mask);
     },
   });
   const policy = PiiRedactionPolicyService.create({
-    transport,
+    model,
     isProduction: false,
     nativePolicyEnforced: true,
     piiRedactionMaxAttributeLength: 400_000,
@@ -28,7 +26,6 @@ function setup({ mask }: { mask: (text: string) => string | null }) {
     const { texts } = await policy.clearBatch([{ text, isNameExempt: false }], {
       piiRedactionLevel: "STRICT",
       effectivePiiLevel: "strict",
-      mainMethod: "presidio",
     });
     return texts[0];
   };

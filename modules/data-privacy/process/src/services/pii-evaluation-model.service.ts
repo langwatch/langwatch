@@ -35,12 +35,12 @@ import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.
 import { PiiEvaluationAttemptsService } from "./pii-evaluation-attempts.service.ts";
 import type { PiiPieceAnswersService } from "./pii-piece-answers.service.ts";
 import type { PiiRedactionModelBreakersService } from "./pii-redaction-model-breakers.service.ts";
+import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 import type { PiiRedactionModelRetryService } from "./pii-redaction-model-retry.service.ts";
 import type { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
 import type { PiiRedactionTallySizes } from "./pii-redaction-outcome-tally.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import type { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
-import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 
 /** The longest a check may wait for slots and run, whatever the caller's deadline. */
 const PII_EVALUATION_DEFAULT_DEADLINE_MS = 5 * 60 * 1000;

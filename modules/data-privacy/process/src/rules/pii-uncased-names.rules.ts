@@ -13,18 +13,18 @@ const COMMON = 2;
 
 export function uncasedNamesIn(text: string): LocalName[] {
   const tokens = nameTokensOf(text);
-  const names = tokens.flatMap((token, at) => {
+  const names = tokens.flatMap((token, at): LocalName[] => {
     if (token.shape !== "uncased") return [];
     const { start, end, facts } = token;
     if (isListedName(token)) {
       const before = tokens[at - 1];
       const isBesideName = [before, tokens[at + 1]].some((other) => other && isListedName(other));
       const isAfterCue = ["named", "title", "greeting"].includes(before?.cue ?? "");
-      if (isBesideName || isAfterCue) return [{ entity: "PERSON" as const, start, end }];
+      if (isBesideName || isAfterCue) return [{ entity: "PERSON", start, end }];
     }
     const isPlace =
       facts.place >= 2 && facts.ordinary <= COMMON && token.word.length >= MANY_LETTERS;
-    return isPlace ? [{ entity: "LOCATION" as const, start, end }] : [];
+    return isPlace ? [{ entity: "LOCATION", start, end }] : [];
   });
   return joined({ text, names });
 }
