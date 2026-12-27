@@ -2,6 +2,7 @@
  * What the project's policy drops is gone before a log record is prepared for storage.
  * Spec: modules/log/specs/log-processing.feature
  */
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { CanonicalLogService, type LogRedaction } from "../canonical-log.service.ts";
@@ -33,7 +34,7 @@ const request = {
 
 /** A policy that drops the `prompt` attribute, noting the order it was asked in. */
 function droppingPrompt(calls: string[]): LogRedaction {
-  return {
+  return createApiFixture<LogRedaction>({
     dropLogContent: async ({ resourceLogs }) => {
       calls.push("drop");
       for (const resourceLog of resourceLogs as typeof request.resourceLogs) {
@@ -47,7 +48,7 @@ function droppingPrompt(calls: string[]): LogRedaction {
     redactLog: async () => {
       calls.push("redact");
     },
-  };
+  });
 }
 
 function prepare(redaction: LogRedaction) {
@@ -78,12 +79,13 @@ describe("given a project whose policy cannot be read", () => {
   /** @scenario "A log request whose drop rules cannot be read is refused whole" */
   it("fails the preparation instead of counting the record as rejected", async () => {
     await expect(
-      prepare({
-        dropLogContent: async () => {
-          throw new Error("policy store down");
-        },
-        redactLog: async () => undefined,
-      }),
-    ).rejects.toThrow("policy store down");
+      prepare(
+        createApiFixture<LogRedaction>({
+          dropLogContent: async () => {
+            throw Object.assign(new Error("policy store down"), { code: "policy_unreadable" });
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "policy_unreadable" });
   });
 });

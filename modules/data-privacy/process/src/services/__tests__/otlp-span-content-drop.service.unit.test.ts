@@ -261,6 +261,26 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
         ]);
       });
 
+      /** @scenario "Numbered turns are dropped by their role" */
+      it("removes a system turn and tool calls spelled out in numbered attributes", () => {
+        const target = span([
+          { key: "llm.input_messages.0.message.role", value: { stringValue: "system" } },
+          { key: "llm.input_messages.0.message.content", value: { stringValue: "secret" } },
+          { key: "llm.input_messages.1.message.content", value: { stringValue: "kept" } },
+          { key: "gen_ai.completion.0.tool_calls.0.name", value: { stringValue: "secret" } },
+        ]);
+
+        pureDrop().stripSpanContent({
+          span: target,
+          policy: policy({ system: "drop", tools: "drop" }),
+        });
+
+        expect(keys(target)).toEqual([
+          "llm.input_messages.1.message.content",
+          PRIVACY_DROPPED_MARKER_ATTR,
+        ]);
+      });
+
       /** @scenario "A span event's attributes are dropped too" */
       it("strips the same keys from every event and link", () => {
         const target = span(
@@ -271,10 +291,15 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
           {
             traceId: "trace-2",
             spanId: "span-2",
-            attributes: [{ key: "gen_ai.prompt", value: { stringValue: "secret" } }],
+            attributes: [
+              { key: "gen_ai.prompt", value: { stringValue: "secret" } },
+              { key: "user_prompt", value: { stringValue: "secret" } },
+            ],
             droppedAttributesCount: 0,
           },
         ];
+
+        target.name = "claude_code.interaction";
 
         const result = pureDrop().stripSpanContent({
           span: target,
@@ -283,7 +308,7 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
 
         expect(target.events[0]!.attributes).toEqual([]);
         expect(target.links[0]!.attributes).toEqual([]);
-        expect(result.droppedCount).toBe(2);
+        expect(result.droppedCount).toBe(3);
       });
     });
   });

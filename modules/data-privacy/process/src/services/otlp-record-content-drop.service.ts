@@ -1,18 +1,26 @@
-import { detectCodingAgent } from "@langwatch/coding-agent-contract";
+import { isCodingAgentRecord, stripAgentPrefix } from "@langwatch/coding-agent-contract";
 import {
+  DROPPED_ATTRIBUTES_MARKER_MAX_KEYS,
+  PRIVACY_DROPPED_ATTRIBUTES_MARKER_ATTR,
   PRIVACY_DROPPED_MARKER_ATTR,
   type ContentCategory,
   type ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
 
-import { dropFromRequestBody, dropFromResponseBody } from "../rules/coding-agent-raw-body.rules.ts";
+import {
+  dropFromRequestBody,
+  dropFromResponseBody,
+  dropToolCallsFromMessage,
+} from "../rules/coding-agent-raw-body.rules.ts";
 import {
   AGENT_METRIC_TEXT_KEYS,
+  GEN_AI_TOOL_CALL_PATHS,
   logContentDrop,
-  rawBodyKindOf,
 } from "../rules/log-content-keys.rules.ts";
+import { keepPointsApart, pointIdentities } from "../rules/metric-point-identity.rules.ts";
 import {
   type ContentStripRules,
+  emptyTally,
   isUnknownRecord,
   type StripTally,
   stripAttributesOf,
@@ -28,7 +36,12 @@ interface OtlpRecordContentDropServiceOptions {
 }
 
 /** One project's policy, prepared for a request. */
-type DropPlan = Readonly<{ rules: ContentStripRules; dropped: ReadonlySet<ContentCategory> }>;
+type DropPlan = Readonly<{
+  rules: ContentStripRules;
+  /** For records that hold no AI content, where a plain `input` or `output` is not a prompt. */
+  applicationRules: ContentStripRules;
+  dropped: ReadonlySet<ContentCategory>;
+}>;
 
 function recordsOf(owner: unknown, field: string): Record<string, unknown>[] {
   if (!isUnknownRecord(owner)) return [];
@@ -48,17 +61,17 @@ function scopeNameOf(scoped: Record<string, unknown>): string {
     : "";
 }
 
-/** The event's name from its own field, else from the `event.name` attribute older SDKs send. */
-function eventNameOf(log: Record<string, unknown>): string {
-  if (typeof log.eventName === "string" && log.eventName !== "") return log.eventName;
+/** The event's names: its own field, and the `event.name` attribute older SDKs send. */
+function eventNamesOf(log: Record<string, unknown>): string[] {
   const named = recordsOf(log, "attributes").find(({ key }) => key === "event.name");
+  const own = typeof log.eventName === "string" ? log.eventName : "";
 
-  return textOf(named?.value);
+  return [...new Set([own, textOf(named?.value)])].filter((name) => name !== "");
 }
 
 /** An agent repeats the event's name as the body when it has nothing to say there. */
-function isEventMarker(body: string, eventName: string): boolean {
-  return eventName !== "" && (body === eventName || body.endsWith(`.${eventName}`));
+function isEventMarker(body: string, eventNames: readonly string[]): boolean {
+  return eventNames.some((name) => stripAgentPrefix(body) === stripAgentPrefix(name));
 }
 
 /**
@@ -87,9 +100,9 @@ export class OtlpRecordContentDropService {
     if (!plan) return;
     const { rules } = plan;
     for (const resourceLog of resourceLogs.filter(isUnknownRecord)) {
-      stripAttributesOf({ owner: resourceLog.resource, rules, tally: { droppedCount: 0 } });
+      stripAttributesOf({ owner: resourceLog.resource, rules, tally: emptyTally() });
       for (const scopeLog of recordsOf(resourceLog, "scopeLogs")) {
-        stripAttributesOf({ owner: scopeLog.scope, rules, tally: { droppedCount: 0 } });
+        stripAttributesOf({ owner: scopeLog.scope, rules, tally: emptyTally() });
         for (const log of recordsOf(scopeLog, "logRecords")) {
           this.stripLog({ log, scopeName: scopeNameOf(scopeLog), plan });
         }
@@ -108,9 +121,9 @@ export class OtlpRecordContentDropService {
     if (!plan) return;
     const { rules } = plan;
     for (const resourceMetric of resourceMetrics.filter(isUnknownRecord)) {
-      stripAttributesOf({ owner: resourceMetric.resource, rules, tally: { droppedCount: 0 } });
+      stripAttributesOf({ owner: resourceMetric.resource, rules, tally: emptyTally() });
       for (const scopeMetric of recordsOf(resourceMetric, "scopeMetrics")) {
-        stripAttributesOf({ owner: scopeMetric.scope, rules, tally: { droppedCount: 0 } });
+        stripAttributesOf({ owner: scopeMetric.scope, rules, tally: emptyTally() });
         for (const metric of recordsOf(scopeMetric, "metrics")) {
           this.stripMetric({ metric, scopeName: scopeNameOf(scopeMetric), plan });
         }
@@ -127,17 +140,23 @@ export class OtlpRecordContentDropService {
     if (!this.policies.dropsAnyContent(policy)) return undefined;
     const { roles, stripToolCalls } = this.policies.rolesDroppedFromChatArrays(policy);
 
+    const rules: ContentStripRules = {
+      droppedKeys: this.policies.droppedKeys(policy),
+      dropMatchers: this.policies.dropMatchers(policy),
+      isChatArrayKey: (key) => this.policies.isChatArrayKey(key),
+      roles,
+      stripToolCalls,
+      stripRoles:
+        roles.size > 0 || stripToolCalls
+          ? (json) => this.policies.deriveRoleStrippedChatArrayJson(json, roles, stripToolCalls)
+          : undefined,
+    };
+    const namespacedKeys = [...rules.droppedKeys].filter((key) => key.includes("."));
+
     return {
       dropped: new Set(this.policies.droppedCategories(policy)),
-      rules: {
-        droppedKeys: this.policies.droppedKeys(policy),
-        dropMatchers: this.policies.dropMatchers(policy),
-        isChatArrayKey: (key) => this.policies.isChatArrayKey(key),
-        stripRoles:
-          roles.size > 0 || stripToolCalls
-            ? (json) => this.policies.deriveRoleStrippedChatArrayJson(json, roles, stripToolCalls)
-            : undefined,
-      },
+      rules,
+      applicationRules: { ...rules, droppedKeys: new Set(namespacedKeys) },
     };
   }
 
@@ -150,36 +169,50 @@ export class OtlpRecordContentDropService {
     scopeName: string;
     plan: DropPlan;
   }): void {
-    const tally: StripTally = { droppedCount: 0 };
-    const eventName = eventNameOf(log);
-    const content = logContentDrop({ scopeName, eventName, dropped: plan.dropped });
-    const rawBody = rawBodyKindOf(eventName);
-    const keys = new Set(content.keys);
-    if (rawBody !== "none") {
-      // The payload has parts of several categories, so it is read rather than judged by its key.
-      keys.delete("body");
-      this.stripRawBody({ log, kind: rawBody, plan, tally });
+    const tally = emptyTally();
+    const eventNames = eventNamesOf(log);
+    const content = logContentDrop({ scopeName, eventNames, dropped: plan.dropped });
+    const rules = content.holdsAiContent ? plan.rules : plan.applicationRules;
+    for (const kind of content.rawBodies) {
+      this.stripRawBody({ log, kind, eventNames, plan, tally });
     }
-    stripAttributesOf({ owner: log, rules: withKeys(plan.rules, keys), tally });
+    stripAttributesOf({ owner: log, rules: withKeys(rules, content.keys), tally });
 
-    const isMarker = isEventMarker(textOf(log.body), eventName);
-    if (rawBody === "none" && content.dropsBody && !isMarker && log.body) {
+    if (content.dropsBody && log.body && !isEventMarker(textOf(log.body), eventNames)) {
       log.body = undefined;
       tally.droppedCount++;
     }
-    stripBodyValue({ body: log.body, rules: withKeys(plan.rules, content.bodyPaths), tally });
-    if (tally.droppedCount > 0) this.stampMarker(log, plan.dropped);
+    if (content.dropsBodyToolCalls) this.stripMessageText({ log, tally });
+    const bodyKeys = content.dropsBodyToolCalls ? GEN_AI_TOOL_CALL_PATHS : [];
+    stripBodyValue({ body: log.body, rules: withKeys(rules, bodyKeys), tally });
+    if (tally.droppedCount > 0) this.stampMarkers({ log, dropped: plan.dropped, tally });
+  }
+
+  /** The tool calls of a GenAI message whose body is JSON text rather than an object. */
+  private stripMessageText({
+    log,
+    tally,
+  }: {
+    log: Record<string, unknown>;
+    tally: StripTally;
+  }): void {
+    const result = dropToolCallsFromMessage(textOf(log.body));
+    if (result.kind === "kept") return;
+    tally.droppedCount++;
+    log.body = result.kind === "removed" ? undefined : { stringValue: result.json };
   }
 
   /** The raw request or answer, on the `body` attribute or, from some emitters, as the body. */
   private stripRawBody({
     log,
     kind,
+    eventNames,
     plan,
     tally,
   }: {
     log: Record<string, unknown>;
     kind: "request" | "response";
+    eventNames: readonly string[];
     plan: DropPlan;
     tally: StripTally;
   }): void {
@@ -197,8 +230,7 @@ export class OtlpRecordContentDropService {
 
       return value === undefined ? [] : [{ ...attribute, value }];
     });
-    const isMarker = isEventMarker(textOf(log.body), eventNameOf(log));
-    if (log.body && !isMarker) log.body = kept(log.body);
+    if (log.body && !isEventMarker(textOf(log.body), eventNames)) log.body = kept(log.body);
   }
 
   private stripMetric({
@@ -211,30 +243,47 @@ export class OtlpRecordContentDropService {
     plan: DropPlan;
   }): void {
     const name = typeof metric.name === "string" ? metric.name : "";
-    const isAgentMetric = detectCodingAgent({ scopeName, recordName: name }) !== "unknown";
+    const isAgentMetric = isCodingAgentRecord({ scopeName, recordName: name });
     const holdsText = (["input", "output", "tools"] as const).some((c) => plan.dropped.has(c));
-    const rules = withKeys(plan.rules, isAgentMetric && holdsText ? AGENT_METRIC_TEXT_KEYS : []);
-    const tally: StripTally = { droppedCount: 0 };
+    const rules = isAgentMetric
+      ? withKeys(plan.rules, holdsText ? AGENT_METRIC_TEXT_KEYS : [])
+      : plan.applicationRules;
+    const tally = emptyTally();
     stripAttributesOf({ owner: metric, rules, tally, field: "metadata" });
     for (const data of Object.values(metric)) {
-      for (const point of recordsOf(data, "dataPoints")) {
+      const points = recordsOf(data, "dataPoints");
+      const identities = pointIdentities(points);
+      for (const point of points) {
         stripAttributesOf({ owner: point, rules, tally });
         for (const exemplar of recordsOf(point, "exemplars")) {
           stripAttributesOf({ owner: exemplar, rules, tally, field: "filteredAttributes" });
         }
       }
+      if (tally.droppedCount > 0) keepPointsApart({ points, identities });
     }
   }
 
   /** Says on the record what the policy removed, as the span drop does. */
-  private stampMarker(log: Record<string, unknown>, dropped: ReadonlySet<ContentCategory>): void {
-    if (dropped.size === 0) return;
+  private stampMarkers({
+    log,
+    dropped,
+    tally,
+  }: {
+    log: Record<string, unknown>;
+    dropped: ReadonlySet<ContentCategory>;
+    tally: StripTally;
+  }): void {
+    const customKeys = [...tally.droppedAttributeKeys].slice(0, DROPPED_ATTRIBUTES_MARKER_MAX_KEYS);
+    const markers = [
+      { key: PRIVACY_DROPPED_MARKER_ATTR, names: [...dropped] },
+      { key: PRIVACY_DROPPED_ATTRIBUTES_MARKER_ATTR, names: customKeys },
+    ].filter(({ names }) => names.length > 0);
     const others = recordsOf(log, "attributes").filter(
-      ({ key }) => key !== PRIVACY_DROPPED_MARKER_ATTR,
+      ({ key }) => !markers.some((marker) => marker.key === key),
     );
     log.attributes = [
       ...others,
-      { key: PRIVACY_DROPPED_MARKER_ATTR, value: { stringValue: [...dropped].join(",") } },
+      ...markers.map(({ key, names }) => ({ key, value: { stringValue: names.join(",") } })),
     ];
   }
 }

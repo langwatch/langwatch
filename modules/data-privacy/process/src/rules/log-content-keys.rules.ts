@@ -1,35 +1,49 @@
 import {
+  AGENT_EVENT_FREE_TEXT_KEYS,
   isCodingAgentLog,
   LOG_CONTENT_GATES,
   logContentKeys,
   normalizeEventName,
+  stripAgentPrefix,
 } from "@langwatch/coding-agent-contract";
 import type { ContentCategory } from "@langwatch/data-privacy-contract";
 import { SPRING_AI_SCOPE_NAMES } from "@langwatch/span-normalisation";
 
 type DroppedCategories = ReadonlySet<ContentCategory>;
 
+type RawBodyKind = "request" | "response";
+
 /** The part of one log record that a policy removes, beside the keys it removes everywhere. */
 type LogContentDrop = Readonly<{
+  /** False for an application's own log, whose plain `input` or `output` is not a prompt. */
+  holdsAiContent: boolean;
+  /** Raw model payloads the record may carry, read part by part rather than judged by a key. */
+  rawBodies: readonly RawBodyKind[];
   keys: ReadonlySet<string>;
   dropsBody: boolean;
-  /** Entries to remove from a structured body that is otherwise kept. */
-  bodyPaths: readonly string[];
+  /** Whether the tool calls go from a GenAI message body that is otherwise kept. */
+  dropsBodyToolCalls: boolean;
 }>;
 
-const NOTHING: LogContentDrop = { keys: new Set(), dropsBody: false, bodyPaths: [] };
-
-/** The OpenTelemetry GenAI message events, whose body is one message of the conversation. */
-const GEN_AI_EVENT_GATES: Readonly<Record<string, readonly ContentCategory[]>> = {
-  "gen_ai.system.message": ["system"],
-  "gen_ai.user.message": ["input"],
-  "gen_ai.assistant.message": ["input", "output"],
-  "gen_ai.tool.message": ["output", "tools"],
-  "gen_ai.choice": ["output"],
+const NOTHING: LogContentDrop = {
+  holdsAiContent: false,
+  rawBodies: [],
+  keys: new Set(),
+  dropsBody: false,
+  dropsBodyToolCalls: false,
 };
 
+/** The OpenTelemetry GenAI message events, whose body is one message of the conversation. */
+const GEN_AI_EVENT_GATES: ReadonlyMap<string, readonly ContentCategory[]> = new Map([
+  ["gen_ai.system.message", ["system"]],
+  ["gen_ai.user.message", ["input"]],
+  ["gen_ai.assistant.message", ["input", "output"]],
+  ["gen_ai.tool.message", ["output", "tools"]],
+  ["gen_ai.choice", ["output"]],
+]);
+
 /** Where a GenAI message event holds the tool calls an assistant turn asked for. */
-const GEN_AI_TOOL_CALL_PATHS: readonly string[] = ["tool_calls", "message.tool_calls"];
+export const GEN_AI_TOOL_CALL_PATHS: readonly string[] = ["tool_calls", "message.tool_calls"];
 
 /** Text an agent event carries that the read gates do not know, with what it is made from. */
 const AGENT_EVENT_EXTRA_KEYS: Readonly<
@@ -40,6 +54,11 @@ const AGENT_EVENT_EXTRA_KEYS: Readonly<
   // Gemini: questions put to the person and their answers.
   tool_result: { metadata: ["output", "tools"] },
 };
+
+const RAW_BODY_EVENTS: ReadonlyMap<string, RawBodyKind> = new Map([
+  ["api_request_body", "request"],
+  ["api_response_body", "response"],
+]);
 
 /** The event that carries a session's whole system prompt. */
 const SYSTEM_PROMPT_EVENT = /(?:^|\.)system_prompt$/;
@@ -58,20 +77,30 @@ function agentLogDrop(eventName: string, dropped: DroppedCategories): LogContent
     ({ category }) => holdsSystemPrompt || isAnyDropped(LOG_CONTENT_GATES[category], dropped),
   );
   const extras = Object.entries(AGENT_EVENT_EXTRA_KEYS[normalizeEventName(eventName) ?? ""] ?? {});
+  const dropsFreeText = isAnyDropped(LOG_CONTENT_GATES.all, dropped);
   const keys = new Set([
     ...contentKeys.map(({ key }) => key),
     ...extras.filter(([, gates]) => isAnyDropped(gates, dropped)).map(([key]) => key),
+    ...(dropsFreeText ? AGENT_EVENT_FREE_TEXT_KEYS : []),
   ]);
+  const rawBody = RAW_BODY_EVENTS.get(stripAgentPrefix(eventName));
+  if (rawBody) keys.delete("body");
 
-  return { ...NOTHING, keys, dropsBody: keys.has("body") };
+  return {
+    ...NOTHING,
+    holdsAiContent: true,
+    rawBodies: rawBody ? [rawBody] : [],
+    keys,
+    dropsBody: keys.has("body"),
+  };
 }
 
 /**
- * What one log record loses under a policy. Only a coding agent's record, a GenAI message event
- * or Spring AI's prompt log has a known place for content; an application's own log line keeps
- * its text, as removing it cannot be undone.
+ * What one event of a log record loses under a policy. Only a coding agent's record, a GenAI
+ * message event or Spring AI's prompt log has a known place for content; an application's own
+ * log line keeps its text, as removing it cannot be undone.
  */
-export function logContentDrop({
+function eventContentDrop({
   scopeName,
   eventName,
   dropped,
@@ -80,26 +109,46 @@ export function logContentDrop({
   eventName: string;
   dropped: DroppedCategories;
 }): LogContentDrop {
-  const genAiGates = GEN_AI_EVENT_GATES[eventName];
+  const genAiGates = GEN_AI_EVENT_GATES.get(eventName);
   if (genAiGates) {
     return {
       ...NOTHING,
+      holdsAiContent: true,
       dropsBody: isAnyDropped(genAiGates, dropped),
-      bodyPaths: dropped.has("tools") ? GEN_AI_TOOL_CALL_PATHS : [],
+      dropsBodyToolCalls: dropped.has("tools"),
     };
   }
   if (SPRING_AI_SCOPE_NAMES.has(scopeName)) {
-    return { ...NOTHING, dropsBody: dropped.has(springAiGate(scopeName)) };
+    return { ...NOTHING, holdsAiContent: true, dropsBody: dropped.has(springAiGate(scopeName)) };
   }
 
   return isCodingAgentLog({ scopeName, eventName }) ? agentLogDrop(eventName, dropped) : NOTHING;
 }
 
-/** Which raw model payload an event carries. */
-export function rawBodyKindOf(eventName: string): "request" | "response" | "none" {
-  if (/(?:^|\.)api_request_body$/.test(eventName)) return "request";
+/**
+ * What a log record loses under a policy. A record can name its event twice, in its own field and
+ * in `event.name`; readers differ in which they trust, so what either name implies goes.
+ */
+export function logContentDrop({
+  scopeName,
+  eventNames,
+  dropped,
+}: {
+  scopeName: string;
+  eventNames: readonly string[];
+  dropped: DroppedCategories;
+}): LogContentDrop {
+  const drops = (eventNames.length > 0 ? eventNames : [""]).map((eventName) =>
+    eventContentDrop({ scopeName, eventName, dropped }),
+  );
 
-  return /(?:^|\.)api_response_body$/.test(eventName) ? "response" : "none";
+  return {
+    holdsAiContent: drops.some((drop) => drop.holdsAiContent),
+    rawBodies: drops.flatMap((drop) => drop.rawBodies),
+    keys: new Set(drops.flatMap((drop) => [...drop.keys])),
+    dropsBody: drops.some((drop) => drop.dropsBody),
+    dropsBodyToolCalls: drops.some((drop) => drop.dropsBodyToolCalls),
+  };
 }
 
 /** The error text an agent puts on a metric's data points; it can quote what was sent. */

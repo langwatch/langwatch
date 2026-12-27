@@ -13,6 +13,11 @@ const RESPONSE_METADATA_KEYS = ["id", "type", "role", "model", "stop_reason", "u
 /** `tool_use`, `tool_result` and the server-side spellings such as `web_search_tool_result`. */
 const TOOL_BLOCK = /(?:^|_)tool_(?:use|result)$/;
 
+const TOOL_RESULT_BLOCK = /(?:^|_)tool_result$/;
+
+/** What the agent itself puts inside a person's turn; the rest of the turn is theirs. */
+const SYSTEM_REMINDER = /<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/g;
+
 type ParsedBody = { kind: "read"; body: Record<string, unknown> } | { kind: "unreadable" };
 
 function parseBody(text: string): ParsedBody {
@@ -25,19 +30,50 @@ function parseBody(text: string): ParsedBody {
   }
 }
 
-function isToolBlock(block: unknown): boolean {
-  return isUnknownRecord(block) && typeof block.type === "string" && TOOL_BLOCK.test(block.type);
+function isBlockOf(block: unknown, kinds: RegExp): boolean {
+  return isUnknownRecord(block) && typeof block.type === "string" && kinds.test(block.type);
 }
 
-/** One message without its tool blocks, or undefined when it held nothing else. */
-function withoutToolBlocks(message: unknown): unknown {
+/** One message without the given blocks, or undefined when it held nothing else. */
+function withoutBlocks(message: unknown, kinds: RegExp): unknown {
+  if (!isUnknownRecord(message)) return message;
+  if (message.role === "tool" || message.role === "function") return undefined;
+  if (!Array.isArray(message.content)) return message;
+  const content = message.content.filter((block) => !isBlockOf(block, kinds));
+
+  return content.length === 0 ? undefined : { ...message, content };
+}
+
+function withoutToolCalls(message: unknown): unknown {
   if (!isUnknownRecord(message)) return message;
   const { tool_calls: _calls, ...rest } = message;
-  if (rest.role === "tool" || rest.role === "function") return undefined;
-  if (!Array.isArray(rest.content)) return rest;
-  const content = rest.content.filter((block) => !isToolBlock(block));
 
-  return content.length === 0 ? undefined : { ...rest, content };
+  return rest;
+}
+
+function withoutReminders(message: unknown): unknown {
+  if (!isUnknownRecord(message)) return message;
+  const cut = (text: unknown) =>
+    typeof text === "string" ? text.replace(SYSTEM_REMINDER, "") : text;
+  if (!Array.isArray(message.content)) return { ...message, content: cut(message.content) };
+  const content = message.content.map((block) =>
+    isUnknownRecord(block) && "text" in block ? { ...block, text: cut(block.text) } : block,
+  );
+
+  return { ...message, content };
+}
+
+/** The turns of a request without what the policy drops; a tool's result is output too. */
+function strippedMessages(messages: readonly unknown[], dropped: DroppedCategories): unknown[] {
+  let kept = messages.filter((message) => !hasDroppedRole(message, dropped));
+  if (dropped.has("system")) kept = kept.map(withoutReminders);
+  if (dropped.has("tools")) kept = kept.map(withoutToolCalls);
+  if (dropped.has("tools") || dropped.has("output")) {
+    const kinds = dropped.has("tools") ? TOOL_BLOCK : TOOL_RESULT_BLOCK;
+    kept = kept.map((message) => withoutBlocks(message, kinds));
+  }
+
+  return kept.filter((message) => message !== undefined);
 }
 
 function hasDroppedRole(message: unknown, dropped: DroppedCategories): boolean {
@@ -60,12 +96,21 @@ export function dropFromRequestBody(text: string, dropped: DroppedCategories): R
   if (parsed.kind === "unreadable") return { kind: "removed" };
   const { body } = parsed;
   if (dropped.has("system")) delete body.system;
-  if (Array.isArray(body.messages)) {
-    const messages = body.messages.filter((message) => !hasDroppedRole(message, dropped));
-    body.messages = dropped.has("tools")
-      ? messages.map(withoutToolBlocks).filter((message) => message !== undefined)
-      : messages;
-  }
+  if (Array.isArray(body.messages)) body.messages = strippedMessages(body.messages, dropped);
+
+  return { kind: "replaced", json: JSON.stringify(body) };
+}
+
+/** One GenAI message sent as JSON text, without its tool calls; plain text holds none. */
+export function dropToolCallsFromMessage(text: string): RawBodyDrop {
+  if (!text.trimStart().startsWith("{")) return { kind: "kept" };
+  const parsed = parseBody(text);
+  if (parsed.kind === "unreadable") return { kind: "removed" };
+  const { tool_calls: calls, ...body } = parsed.body;
+  const { message } = body;
+  const hasInner = isUnknownRecord(message) && message.tool_calls !== undefined;
+  if (calls === undefined && !hasInner) return { kind: "kept" };
+  if (hasInner) body.message = withoutToolCalls(message);
 
   return { kind: "replaced", json: JSON.stringify(body) };
 }
@@ -85,7 +130,7 @@ export function dropFromResponseBody(text: string, dropped: DroppedCategories): 
     };
   }
   if (Array.isArray(body.content)) {
-    body.content = body.content.filter((block) => !isToolBlock(block));
+    body.content = body.content.filter((block) => !isBlockOf(block, TOOL_BLOCK));
   }
 
   return { kind: "replaced", json: JSON.stringify(body) };

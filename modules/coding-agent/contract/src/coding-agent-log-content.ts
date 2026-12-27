@@ -1,5 +1,5 @@
 import type { CodingAgentEvent } from "./telemetry/coding-agent-definition.ts";
-import { detectCodingAgent, normalizeEventName } from "./telemetry/coding-agent-normalization.ts";
+import { isCodingAgentRecord, normalizeEventName } from "./telemetry/coding-agent-normalization.ts";
 
 // Mapping of log attributes to content categories, shared between read-path
 // enrichment and API redaction to prevent policy bypass; keyed on canonical
@@ -122,12 +122,13 @@ const CONTENT_KEYS_BY_RAW_EVENT: Readonly<Record<string, readonly LogContentKey[
   api_request_body: [{ key: BODY_ATTR, category: "input" }],
 };
 
-/** Free text agents put on events outside the table: error messages, hook runs, routing notes. */
-const OTHER_EVENT_TEXT_KEYS: readonly string[] = [
+/** Free text agents put on events of any kind: error messages, hook runs, routing notes. */
+export const AGENT_EVENT_FREE_TEXT_KEYS: readonly string[] = [
   "error.message",
   "error_message",
   "reasoning",
   "system_prompt",
+  "hook_definitions",
   "hook_input",
   "hook_output",
   "stdout",
@@ -141,7 +142,7 @@ const ALL_CONTENT_KEYS: readonly string[] = [
       .flatMap((entries) => entries.map((entry) => entry.key))
       .filter((key) => key !== BODY_ATTR),
   ),
-  ...OTHER_EVENT_TEXT_KEYS,
+  ...AGENT_EVENT_FREE_TEXT_KEYS,
   BODY_ATTR,
 ];
 
@@ -161,7 +162,9 @@ function pickContentKeys(eventName: string): readonly LogContentKey[] | undefine
   if (canonical !== null && CONTENT_KEYS_BY_EVENT[canonical]) {
     return CONTENT_KEYS_BY_EVENT[canonical];
   }
-  return CONTENT_KEYS_BY_RAW_EVENT[eventName];
+  return Object.hasOwn(CONTENT_KEYS_BY_RAW_EVENT, eventName)
+    ? CONTENT_KEYS_BY_RAW_EVENT[eventName]
+    : undefined;
 }
 
 /**
@@ -193,8 +196,8 @@ const AGENT_ONLY_EVENTS: ReadonlySet<CodingAgentEvent> = new Set<CodingAgentEven
 ]);
 
 /**
- * Whether a log record is a coding agent's. The service name is left out on purpose: a company's
- * own service can be called `support-copilot`, and its application logs are not agent content.
+ * Whether a log record is a coding agent's. Neither the service name nor a word in the scope is
+ * enough: a company's own service or logger can be called `support-copilot` or `gemini_client`.
  */
 export function isCodingAgentLog({
   scopeName,
@@ -203,7 +206,7 @@ export function isCodingAgentLog({
   scopeName: string;
   eventName: string;
 }): boolean {
-  if (detectCodingAgent({ scopeName, recordName: eventName }) !== "unknown") return true;
+  if (isCodingAgentRecord({ scopeName, recordName: eventName })) return true;
   const canonical = normalizeEventName(eventName);
   if (canonical !== null && AGENT_ONLY_EVENTS.has(canonical)) return true;
 

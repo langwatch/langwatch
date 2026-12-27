@@ -71,6 +71,65 @@ Feature: Dropping content from log records and metrics
     Then its message and attributes are kept
 
   @unit
+  Scenario: A logger named after an AI library is not a coding agent
+    Given a project that drops every content category
+    When an application logs under a scope such as "app.services.gemini_client"
+    Then its message, errors and attributes are kept
+    And the same is true of its metrics
+
+  @unit
+  Scenario: An application's own input and output fields are kept
+    Given a project that drops every content category
+    When a log that is not AI content carries the plain fields "input" and "output"
+    Then both are kept
+    And namespaced content such as "gen_ai.input.messages" is removed
+
+  @unit
+  Scenario: An event named twice loses what either name implies
+    Given a project that drops output
+    When a record's own field says it is a prompt and its "event.name" says it is a raw answer
+    Then the raw answer is removed
+
+  @unit
+  Scenario: Only the event's own name is kept as a body
+    Given a project that drops every content category
+    When a prompt event arrives whose body is a text that ends with the event's name
+    Then the body is removed
+
+  @unit
+  Scenario: A custom rule's removals are named on the record
+    Given a project whose only drop rule is an attribute pattern
+    When a record carries a matching attribute
+    Then the record names the attribute that was removed, never its value
+
+  @unit
+  Scenario: Numbered turns are dropped by their role
+    Given a project that drops system instructions and tool calls
+    When a conversation arrives with one attribute per part of each turn
+    Then every part of the system turn and of the tool calls is gone
+    And the person's turn is kept
+
+  @unit
+  Scenario: Tool calls are dropped from a message sent as JSON text
+    Given a project that drops tool calls
+    When a GenAI message event arrives with its body as JSON text
+    Then its tool calls are removed and its answer is kept
+    And a body that was cut off is removed whole
+
+  @unit
+  Scenario: A malformed entry does not refuse the other records
+    Given a project that drops system instructions
+    When one record of a request has an entry whose key is not a text
+    Then the other records still lose their dropped content
+
+  @unit
+  Scenario: Points that only dropped text told apart stay separate
+    Given a project whose rule drops an attribute
+    When a request carries two points that differ only by that attribute
+    Then both are kept, the later one with a number
+    And the same point sent twice still counts once
+
+  @unit
   Scenario: Metrics lose dropped attributes and keep their values
     Given a project that drops every content category and an attribute pattern
     When a coding agent's metric carries an error text and a matching attribute

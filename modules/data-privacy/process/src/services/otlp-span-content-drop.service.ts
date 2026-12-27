@@ -16,6 +16,7 @@ import { createLogger } from "@langwatch/observability";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 
 import { isIndexedDroppedKey } from "../rules/otlp-content-strip.rules.ts";
+import { indexedTurnMatcher } from "../rules/otlp-indexed-turns.rules.ts";
 import { ContentDropPolicyService } from "./content-drop-policy.service.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
 
@@ -121,8 +122,12 @@ export class OtlpSpanContentDropService {
         if (gates.some((gate) => categories.includes(gate))) keys.add(key);
       }
 
+      const isInDroppedTurn = indexedTurnMatcher({ attributes, ...roleStrip });
+      const turnsKept = attributes.filter(({ key }) => !isInDroppedTurn(key));
+      tally.droppedCount += attributes.length - turnsKept.length;
+
       return this.stripRoles(
-        this.stripKeys(attributes, { droppedKeys: keys, dropMatchers }, tally),
+        this.stripKeys(turnsKept, { droppedKeys: keys, dropMatchers }, tally),
         roleStrip,
         tally,
       );
@@ -137,7 +142,9 @@ export class OtlpSpanContentDropService {
       );
     }
 
-    for (const link of span.links) link.attributes = pass(link.attributes, {});
+    for (const link of span.links) {
+      link.attributes = pass(link.attributes, codingAgentSpanContentKeys({ spanName }));
+    }
 
     const droppedKeyList = [...tally.droppedAttributeKeys];
     this.stampMarkers(span, categories, droppedKeyList);
