@@ -5,6 +5,7 @@
 import { EXACT_CHECK_ENGINE_UNAVAILABLE, type ExactCheckType } from "@langwatch/evaluator-contract";
 import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
 import {
+  type FixedProgram,
   type StudioClientEvent,
   WorkflowEngineNotConfiguredError,
   WorkflowExecutionTimedOutError,
@@ -15,7 +16,9 @@ import { describe, expect, it } from "vitest";
 import { EvaluatorExactCheckService } from "../evaluator-exact-check.service.ts";
 
 const PASSED: WorkflowRunAnswer = { status: "success", result: { passed: true, score: 1 } };
-const RULES = { rules: [{ field: "output", rule: "contains", value: "refund" }] };
+/** A pattern, which only the sandbox judges. */
+const RULES = { rules: [{ field: "output", rule: "matches_regex", value: "ref.nd" }] };
+const PLAIN_RULES = { rules: [{ field: "output", rule: "contains", value: "refund" }] };
 
 const failed = (type: string, message: string): WorkflowRunAnswer => ({
   status: "error",
@@ -26,13 +29,26 @@ async function check({
   answer = () => PASSED,
   evaluatorType = "langevals/basic",
   settings = RULES,
+  data = { input: "where is it", output: "your refund" },
+  isGuardrail = false,
+  isDirectOnly = false,
 }: {
   answer?: () => WorkflowRunAnswer;
   evaluatorType?: ExactCheckType;
   settings?: Record<string, unknown>;
+  data?: Record<string, unknown>;
+  isGuardrail?: boolean;
+  isDirectOnly?: boolean;
 }) {
   const events: StudioClientEvent[] = [];
+  const programs: FixedProgram[] = [];
   const service = EvaluatorExactCheckService.create({
+    workflows: {
+      executeFixedProgramSync: async ({ program }) => {
+        programs.push(program);
+        return answer();
+      },
+    },
     codeExecution: {
       execute: async ({ event }) => {
         events.push(event);
@@ -46,9 +62,11 @@ async function check({
     evaluatorType,
     settings,
     timeoutMs: 30_000,
-    data: { input: "where is it", output: "your refund" },
+    isGuardrail,
+    isDirectOnly,
+    data,
   });
-  return { result, events };
+  return { result, events, programs };
 }
 
 describe("given an exact check with its stored settings", () => {
@@ -70,6 +88,16 @@ describe("given an exact check with its stored settings", () => {
       expect(event.payload.inputs).toEqual([{ input: "where is it", output: "your refund" }]);
     });
 
+    /** @scenario "Contexts reach the program as the list of texts langevals reads" */
+    it("hands a context check its lists as they are", async () => {
+      const data = { contexts: ["a", "b"], expected_contexts: ["a"] };
+      const { events } = await check({ evaluatorType: "ragas/context_f1", settings: {}, data });
+
+      const [event] = events;
+      if (event?.type !== "execute_flow") throw new Error("expected an execute_flow event");
+      expect(event.payload.inputs).toEqual([data]);
+    });
+
     /** @scenario "An exact check carries no key and no project secret into the sandbox" */
     it("asks for no trace, sends no key or secret and stops the code at its limit", async () => {
       const { events } = await check({});
@@ -85,6 +113,64 @@ describe("given an exact check with its stored settings", () => {
         type: "int",
         value: 30_000,
       });
+    });
+  });
+});
+
+describe("given a guardrail, which holds a request open", () => {
+  /** @scenario "A guardrail answers while its project's function is being updated" */
+  it("runs the same keyless program off the project's own function", async () => {
+    const guardrail = await check({ isGuardrail: true });
+    const program = exactCheckProgramOf({ evaluatorType: "langevals/basic", settings: RULES });
+
+    expect(guardrail.events).toEqual([]);
+    expect(guardrail.programs).toEqual([
+      {
+        name: "langevals/basic",
+        config: program.kind === "code" ? program.config : undefined,
+        data: { input: "where is it", output: "your refund" },
+        timeoutMs: 30_000,
+      },
+    ]);
+    expect(guardrail.result).toEqual({ status: "processed", passed: true, score: 1 });
+  });
+});
+
+describe("given a check this process can judge itself", () => {
+  /** @scenario "A check answered in our process starts no code" */
+  it.each([
+    { isGuardrail: false },
+    { isGuardrail: true },
+    { isGuardrail: true, isDirectOnly: true },
+  ])("answers basic rules and exact match with no run, for %j", async (call) => {
+    const rules = await check({ ...call, settings: PLAIN_RULES });
+    const match = await check({
+      ...call,
+      evaluatorType: "langevals/exact_match",
+      settings: {},
+      data: { input: "", output: "Paris", expected_output: "Rome" },
+    });
+
+    expect(rules).toEqual({
+      result: { status: "processed", passed: true, score: 1 },
+      events: [],
+      programs: [],
+    });
+    expect(match).toMatchObject({
+      result: { status: "processed", passed: false },
+      events: [],
+      programs: [],
+    });
+  });
+
+  /** @scenario "A streamed chunk is judged in our process, or stays on langevals" */
+  it("starts no code for a chunk whose check needs the sandbox", async () => {
+    const { result, events, programs } = await check({ isGuardrail: true, isDirectOnly: true });
+
+    expect([...events, ...programs]).toEqual([]);
+    expect(result).toMatchObject({
+      error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
+      details: "no_time_for_the_sandbox",
     });
   });
 });
@@ -162,6 +248,13 @@ describe("given a run that fails in another way", () => {
 
     expect(result).toMatchObject({ status: "error", details: message });
     expect(result).not.toMatchObject({ error_type: EXACT_CHECK_ENGINE_UNAVAILABLE });
+  });
+
+  /** @scenario "An exact check that gets no turn in the sandbox is tried again" */
+  it("answers that the sandbox was busy, not that it is unavailable", async () => {
+    const { result } = await check({ answer: () => failed("code_runner_busy", "no free slot") });
+
+    expect(result).toMatchObject({ status: "error", error_type: "CodeRunnerBusy" });
   });
 
   /** @scenario "Another failure of the code engine does not move the check to langevals" */

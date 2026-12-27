@@ -14,10 +14,9 @@ import {
   modelAcceptanceOf,
   organizationPiiLevel,
   organizationRule,
-  PII_REDACTION_MODEL_PRICE_UNIT,
   piiRedactionModelOfferOf,
-  piiRedactionModelPrice,
   piiRedactionModelPriceIn,
+  piiRedactionModelPriceUnit,
   PII_LEVEL_STEP_WAITING,
   ruleSaveStep,
   strictFallbackNote,
@@ -185,7 +184,7 @@ describe("given the deployment and the PII redaction model flags", () => {
       ).toEqual({ kind: "model", free: false, split: false, currency: "EUR" });
     });
 
-    /** @scenario "The price currency is the subscription's, read from its Growth plan" */
+    /** @scenario "The price currency is the subscription's, else the one detected for the reader" */
     it("quotes no price until the subscription's currency is read, loading or failed", () => {
       expect(
         piiRedactionModelOfferOf({
@@ -249,28 +248,16 @@ describe("given the deployment and the PII redaction model flags", () => {
 });
 
 describe("given the rate billing charges for the PII redaction model", () => {
-  describe("when it is 500 nano-dollars per character", () => {
-    /** @scenario The price is derived from the rate billing charges */
-    it("reads $0.50 per 1M characters", () => {
-      expect(piiRedactionModelPrice({ nanoUsdPerCharacter: 500, currency: "USD" })).toBe("$0.50");
-      expect(`${piiRedactionModelPriceIn("USD")} ${PII_REDACTION_MODEL_PRICE_UNIT}`).toBe(
-        "$0.50 per 1M characters excl. VAT, pay as you go",
-      );
-    });
+  /** @scenario The price is derived from the rate billing charges */
+  it("reads $0.50 per 1M characters in dollars, with no word on VAT", () => {
+    expect(piiRedactionModelPriceIn("USD")).toBe("$0.50");
+    expect(piiRedactionModelPriceUnit("USD")).toBe("per 1M characters, pay as you go");
   });
 
-  describe("when the rate changes", () => {
-    it("follows it", () => {
-      expect(piiRedactionModelPrice({ nanoUsdPerCharacter: 1_250, currency: "USD" })).toBe("$1.25");
-    });
-  });
-
-  describe("when the organization's subscription is in euros", () => {
-    /** @scenario "The euro price is 0.85 of the dollar rate" */
-    it("reads €0.425 per 1M characters, 0.85 of the dollar rate unrounded", () => {
-      expect(piiRedactionModelPrice({ nanoUsdPerCharacter: 500, currency: "EUR" })).toBe("€0.425");
-      expect(piiRedactionModelPrice({ nanoUsdPerCharacter: 1_000, currency: "EUR" })).toBe("€0.85");
-    });
+  /** @scenario "The euro price is 0.85 of the dollar rate" */
+  it("reads €0.425 per 1M characters in euros, excl. VAT", () => {
+    expect(piiRedactionModelPriceIn("EUR")).toBe("€0.425");
+    expect(piiRedactionModelPriceUnit("EUR")).toBe("per 1M characters excl. VAT, pay as you go");
   });
 });
 
@@ -345,7 +332,7 @@ describe("given the switch to the model, which records the acceptance and saves 
     expect(switchToModelConfirmation("USD")).toEqual({
       title: "Switch to the PII Redaction Model?",
       description:
-        "$0.50 per 1M characters excl. VAT, pay as you go. This covers every Strict rule in your organization: each one moves to the model and is billed. Your organization's level does not change.",
+        "$0.50 per 1M characters, pay as you go. This covers every Strict rule in your organization: each one moves to the model and is billed. Your organization's level does not change.",
       confirmLabel: "Accept and switch",
     });
   });
@@ -398,7 +385,7 @@ describe("given a change of the organization's level", () => {
       ).toEqual({
         title: "Turn on Strict?",
         description:
-          "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters excl. VAT, pay as you go. Turn it on?",
+          "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters, pay as you go. Turn it on?",
         confirmLabel: "Turn on Strict",
       });
     });
@@ -430,7 +417,7 @@ describe("given a change of the organization's level", () => {
         acceptance: "can-accept",
       });
       expect(asking?.description).toBe(
-        "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters excl. VAT, pay as you go. This covers every Strict rule in your organization: each one moves to the model and is billed. Turn it on?",
+        "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters, pay as you go. This covers every Strict rule in your organization: each one moves to the model and is billed. Turn it on?",
       );
       expect(
         levelChangeConfirmation({
@@ -479,7 +466,7 @@ describe("given a change of the organization's level", () => {
           acceptance: accepted,
         })?.description,
       ).toBe(
-        "This replaces your custom PII settings. Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters excl. VAT, pay as you go. Turn it on?",
+        "This replaces your custom PII settings. Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters, pay as you go. Turn it on?",
       );
     });
   });

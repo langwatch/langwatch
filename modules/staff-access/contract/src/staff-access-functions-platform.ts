@@ -11,6 +11,7 @@ import {
   isoTime,
   pageInput,
   rangeInput,
+  STAFF_ACCESS_FUNCTION_LIMITS,
   staffAccessPageSchema,
   type StaffAccessFunctionEntry,
 } from "./staff-access-function-shapes.ts";
@@ -64,6 +65,18 @@ const piiUses = {
   guardrail: piiTalliedFigures,
   api: piiTalliedFigures,
 };
+
+/** The forms of Liquid's {% %} tags a judge's prompt and messages can hold. */
+const promptTagCounts = z
+  .object({
+    /** {% if name %} closed by its {% endif %}. */
+    closedConditions: z.number().int(),
+    /** {% if name %} that nothing closes. */
+    unclosedConditions: z.number().int(),
+    /** Any other form; a whole block is one. */
+    otherTags: z.number().int(),
+  })
+  .strict();
 
 /** Runs of one evaluator type, or of all, split by whether they name the judging version. */
 const versionCoverageFigures = {
@@ -303,6 +316,61 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         .strict(),
     ),
   }),
+  "evaluators.prompt_conditions": entry({
+    title: "Saved judges whose prompt or messages hold {% %} tags, by form",
+    scope: "platform",
+    answers:
+      "How many saved LLM judges hold a {% if name %} closed by its {% endif %}, one that nothing " +
+      "closes, or any other {% %} form, in their latest version and in older ones, how many " +
+      "monitors do in a judge prompt of their own, and which evaluators and monitors they are. " +
+      "Ids and counts only, never prompt text. The totals come with the first page only, and " +
+      "judges.total counts its page.",
+    input: z.object({ ...pageInput }).strict(),
+    output: z
+      .object({
+        /** On the first page only; null on a page read from a cursor. */
+        totals: z
+          .object({
+            evaluators: z.number().int(),
+            monitors: z.number().int(),
+            /** Saved evaluators whose latest version holds each form; two forms count in both. */
+            evaluatorsByLatest: promptTagCounts,
+            /** Saved evaluators with an older version that holds each form. */
+            evaluatorsByOlderVersions: promptTagCounts,
+            /** Monitors that run a judge on their own settings, by the forms those hold. */
+            monitorsOnOwnSettings: promptTagCounts,
+          })
+          .strict()
+          .nullable(),
+        judges: staffAccessPageSchema(
+          z.discriminatedUnion("kind", [
+            z
+              .object({
+                kind: z.literal("evaluator"),
+                projectId: z.string(),
+                evaluatorId: z.string(),
+                isArchived: z.boolean(),
+                /** Tags in the latest version's prompt and messages. */
+                latest: promptTagCounts,
+                /** Older versions that hold each form. */
+                olderVersions: promptTagCounts,
+              })
+              .strict(),
+            z
+              .object({
+                kind: z.literal("monitor"),
+                projectId: z.string(),
+                monitorId: z.string(),
+                enabled: z.boolean(),
+                /** Tags in the prompt and messages of the monitor's own settings. */
+                tags: promptTagCounts,
+              })
+              .strict(),
+          ]),
+        ),
+      })
+      .strict(),
+  }),
   "evaluators.version_coverage": entry({
     title: "Evaluation runs with and without the evaluator version, per evaluator type",
     scope: "platform",
@@ -470,6 +538,63 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         })
         .strict(),
     ),
+  }),
+  "models.shutdown_projects": entry({
+    title: "Active projects with something running on a model shut down or about to be",
+    scope: "platform",
+    answers:
+      "Which projects to write to before a model shuts down: each project with a trace or an " +
+      "evaluation in the last `activeWithinDays` (30 by default) and, per model already shut " +
+      "down or shut down within `withinDays` (30 by default), what runs on it without a person: " +
+      "online evaluations, guardrails, published workflows and topic clusterings. Projects not " +
+      "active are left out. The limit counts projects before that, so a page can be short, empty " +
+      "or, with several models per project, longer; read on while nextCursor is set, and total " +
+      "counts this page.",
+    input: z
+      .object({
+        withinDays: z.number().int().min(0).max(365).optional(),
+        activeWithinDays: z
+          .number()
+          .int()
+          .min(1)
+          .max(STAFF_ACCESS_FUNCTION_LIMITS.maxRangeDays)
+          .optional(),
+        ...pageInput,
+      })
+      .strict(),
+    output: z
+      .object({
+        /** Organizations on this page whose traces, evaluations or plan could not be read. */
+        organizationsUnread: z.array(z.string()),
+        projects: staffAccessPageSchema(
+          z
+            .object({
+              organizationId: z.string(),
+              projectId: z.string(),
+              plan: z.string(),
+              paid: z.boolean(),
+              model: z.string(),
+              /** The provider's shutdown day, UTC, as YYYY-MM-DD. */
+              shutdownDate: z.string(),
+              isShutDown: z.boolean(),
+              /** The newest within `activeWithinDays`, null when there was none. */
+              lastTraceAt: isoTime.nullable(),
+              lastEvaluationAt: isoTime.nullable(),
+              /** Switched on, whether the model is their own or their saved evaluator's. */
+              onlineEvaluations: z.number().int(),
+              /** Switched on and run when the project's own code, or a gateway guardrail, asks. */
+              guardrailMonitors: z.number().int(),
+              /** Attached to a gateway key that works. */
+              gatewayGuardrails: z.number().int(),
+              /** Workflows whose published version, or an evaluator's pinned version, runs it. */
+              publishedWorkflows: z.number().int(),
+              /** The daily clustering that ran lately, and topic clustering online evaluations. */
+              topicClusterings: z.number().int(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
   }),
   "pii.redaction_fallbacks": entry({
     title: "Strict PII batches the model did not answer per day and reason, beside model batches",

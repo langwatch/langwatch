@@ -22,7 +22,7 @@ import type {
 import type { MonitorService } from "./monitor.service.ts";
 
 type MonitorSpendingServiceOptions = Readonly<{
-  monitors: Pick<MonitorService, "getById">;
+  monitors: Pick<MonitorService, "getById" | "assertSwitchableOn">;
   saves: Pick<MonitorSaveService, "assertCreatable" | "assertPatchable">;
   estimates: Pick<MonitorSpendingEstimateService, "lastEstimate">;
   /** Whether release_online_evaluations_editor is on for the project. */
@@ -73,6 +73,7 @@ export class MonitorSpendingService {
     by: MonitorSpendingAsker,
   ): Promise<MonitorSpendingPreview> {
     const monitor = await this.options.monitors.getById(input);
+    if (!monitor.enabled) await this.options.monitors.assertSwitchableOn(input);
     return this.preview({ monitor, changes: { enabled: true }, by });
   }
 

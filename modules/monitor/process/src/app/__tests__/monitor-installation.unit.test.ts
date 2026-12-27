@@ -4,6 +4,7 @@
  */
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { evaluatorSchema, EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -70,6 +71,7 @@ function process(role: "api" | "worker") {
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
       testPeer({ token: AnalyticsApi, instance: createApiFixture<AnalyticsApi>() }),
       testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>() }),
+      testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
       testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
     ],

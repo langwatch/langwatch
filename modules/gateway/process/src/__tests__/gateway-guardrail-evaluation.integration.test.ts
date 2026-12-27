@@ -110,6 +110,7 @@ const guardrailWire = GatewayGuardrailEvaluationService.create({
     checkGuardrail: async () => {
       throw new Error("the wire mapping tests never run an evaluator");
     },
+    isPiiGuardrailSwitchedOff: async () => false,
   },
 });
 
@@ -120,6 +121,7 @@ const serviceReturning = (result: SingleEvaluationResult) =>
     monitors,
     evaluations: {
       checkGuardrail: async () => ({ status: "evaluated", result }),
+      isPiiGuardrailSwitchedOff: async () => false,
     },
   });
 
@@ -407,6 +409,7 @@ describe.skipIf(!databaseUrl)("GatewayGuardrailEvaluationService against real PG
             status: "evaluated",
             result: settings.verdict === "fail" ? failing : passing,
           }),
+          isPiiGuardrailSwitchedOff: async () => false,
         },
       });
       const blocked = evaluated(

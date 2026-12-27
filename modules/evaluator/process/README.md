@@ -6,13 +6,13 @@ The server half of [evaluator](../README.md). Evaluators: their definitions, and
 
 ## Installation
 
-`defineProcessModule("evaluator").withRepositories(evaluatorRepositories).withChannels(evaluatorChannels).withApi(EvaluatorModule).withTransports(…, evaluatorTrpcTransport).provideMiddlewareContext(…).withEventing(evaluatorLifecycleEventing).withEventing(evaluatorWorkflowArchiveCascadeEventing).withMigrations(…)`, `src/evaluator.module.ts:20`.
+`defineProcessModule("evaluator").withRepositories(evaluatorRepositories).withApi(EvaluatorModule).withTransports(…, evaluatorTrpcTransport).provideMiddlewareContext(…).withEventing(evaluatorLifecycleEventing).withEventing(evaluatorWorkflowArchiveCascadeEventing).withMigrations(…)`, `src/evaluator.module.ts:19`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:127`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:152`; nothing else in this package is public.
 
 #### `executeCode`
 
@@ -54,12 +54,28 @@ Unarchived evaluators saved on any of the models, across every project (staff re
 countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
 ```
 
+#### `findModelUses`
+
+Evaluators saved on any of the models, across every project (staff reads). Archived ones are included, because an online evaluation or a guardrail still on one runs it.
+
+```typescript
+findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]>;
+```
+
 #### `findPinnedWorkflowVersionIds`
 
 Workflow versions unarchived evaluators are pinned to, across every project (staff reads).
 
 ```typescript
 findPinnedWorkflowVersionIds(): Promise<string[]>;
+```
+
+#### `findPromptConditions`
+
+Judges whose prompt or messages hold `{% %}` tags, in every project (staff reads), in the store's id order: every one, or the first `limit` after `afterEvaluatorId`.
+
+```typescript
+findPromptConditions(input: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]>;
 ```
 
 #### `getAll`
@@ -238,14 +254,6 @@ Updates an evaluator, refusing a code evaluator that carries no program.
 update(input: EvaluatorUpdateInput): Promise<Evaluator>;
 ```
 
-#### `previewUpdate`
-
-What {@link update} would let the online evaluations that are on cost, refused as it is.
-
-```typescript
-previewUpdate(input: EvaluatorUpdateInput): Promise<EvaluatorSpendingPreview>;
-```
-
 #### `useWorkflowVersion`
 
 Pins a workflow evaluator to the version its workflow publishes now (`workflowVersionId` names it), as a new evaluator version; a later publish leaves it there (ADR-269). Refused when the workflow publishes none, or another version than the one named.
@@ -268,6 +276,30 @@ The workflow version a run of `workflowId` as an evaluator uses: the one `evalua
 
 ```typescript
 resolveWorkflowVersion(input: { projectId: string; workflowId: string; evaluatorId?: string; version?: number | null; }): Promise<EvaluatorWorkflowRun>;
+```
+
+#### `addJudgeExample`
+
+Keeps a corrected result on the judge as an example it reads before judging, as a new version (ADR-283); the same correction replaces its own. Refused for no judge, or past the limit.
+
+```typescript
+addJudgeExample(input: EvaluatorLineageScope & { example: JudgeExample; caller: EvaluatorCaller }): Promise<JudgeExamplesHeld>;
+```
+
+#### `followJudgeExample`
+
+Brings every judge of the project holding the correction's example in line with it, each as one new version: the answer and note it has now, or no example where it has none or the judge cannot give it. A judge that holds none is left as it is.
+
+```typescript
+followJudgeExample(input: { projectId: string; annotationId: string; correction: Pick<JudgeExample, "expected" | "note"> | null; caller: EvaluatorCaller; }): Promise<void>;
+```
+
+#### `removeJudgeExample`
+
+Takes the example made from this correction off the judge, as a new version.
+
+```typescript
+removeJudgeExample(input: EvaluatorLineageScope & { annotationId: string; caller: EvaluatorCaller }): Promise<JudgeExamplesHeld>;
 ```
 
 #### `archive`
@@ -300,14 +332,6 @@ Points a deploy label at one of the evaluator's versions.
 
 ```typescript
 assignLabel(input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller }): Promise<EvaluatorLabel>;
-```
-
-#### `previewLabel`
-
-What {@link assignLabel} would move the online evaluations that run this label to.
-
-```typescript
-previewLabel(input: AssignEvaluatorLabelInput): Promise<EvaluatorSpendingPreview>;
 ```
 
 #### `removeLabel`
@@ -386,7 +410,7 @@ moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveRepor
 
 |             |                                              |
 | ----------- | -------------------------------------------- |
-| Declared at | `src/transport/evaluator.rest.ts:288`        |
+| Declared at | `src/transport/evaluator.rest.ts:220`        |
 | Base URL    | `/api/evaluators`, twin `/api/v1/evaluators` |
 | Addressing  | dated                                        |
 | Credential  | project                                      |
@@ -396,31 +420,31 @@ moveToEngines(input: EvaluatorEngineMoveInput): Promise<EvaluatorEngineMoveRepor
 
 Get all evaluators for a project
 
-Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:292`.
+Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:224`.
 
 Answers at `/api/evaluators`, `/api/v1/evaluators`; also, undocumented, `/api/evaluators/2026-08-07`, `/api/v1/evaluators/2026-08-07`, `/api/evaluators/latest`, `/api/v1/evaluators/latest`.
 
 ```typescript
-// Response: z.array(evaluatorWireSchema) (inline, src/transport/evaluator.rest.ts:294)
+// Response: z.array(evaluatorWireSchema) (inline, src/transport/evaluator.rest.ts:226)
 ```
 
 #### `GET /templates` · `getApiEvaluatorsTemplates`
 
 List evaluator templates
 
-Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:306`.
+Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:238`.
 
 Answers at `/api/evaluators/templates`, `/api/v1/evaluators/templates`; also, undocumented, `/api/evaluators/2026-08-07/templates`, `/api/v1/evaluators/2026-08-07/templates`, `/api/evaluators/latest/templates`, `/api/v1/evaluators/latest/templates`.
 
 ```typescript
-// Response: z.array(evaluatorTemplateSchema) (inline, src/transport/evaluator.rest.ts:308)
+// Response: z.array(evaluatorTemplateSchema) (inline, src/transport/evaluator.rest.ts:240)
 ```
 
 #### `GET /:idOrSlug` · `getApiEvaluatorsByIdOrSlug`
 
 Get a specific evaluator by ID or slug, at the latest version unless `label` or `version` is given. The address also takes a suffix: `toxicity:production`, `toxicity:2` or `toxicity:latest`.
 
-Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:316`.
+Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:248`.
 
 Answers at `/api/evaluators/:idOrSlug`, `/api/v1/evaluators/:idOrSlug`; also, undocumented, `/api/evaluators/2026-08-07/:idOrSlug`, `/api/v1/evaluators/2026-08-07/:idOrSlug`, `/api/evaluators/latest/:idOrSlug`, `/api/v1/evaluators/latest/:idOrSlug`.
 
@@ -441,7 +465,7 @@ type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluato
 
 Create a new evaluator: a built-in one, a custom code evaluator (`type: "code"`) or one that wraps a workflow (`type: "workflow"`)
 
-Permission `evaluations:create`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:345`.
+Permission `evaluations:create`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:277`.
 
 Answers at `/api/evaluators`, `/api/v1/evaluators`; also, undocumented, `/api/evaluators/2026-08-07`, `/api/v1/evaluators/2026-08-07`, `/api/evaluators/latest`, `/api/v1/evaluators/latest`.
 
@@ -454,7 +478,7 @@ type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluato
 
 Update an existing evaluator
 
-Permission `evaluations:update`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:370`.
+Permission `evaluations:update`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:302`.
 
 Answers at `/api/evaluators/:id`, `/api/v1/evaluators/:id`; also, undocumented, `/api/evaluators/2026-08-07/:id`, `/api/v1/evaluators/2026-08-07/:id`, `/api/evaluators/latest/:id`, `/api/v1/evaluators/latest/:id`.
 
@@ -471,7 +495,7 @@ type Response = z.infer<typeof evaluatorWireSchema>; // ../contract/src/evaluato
 
 Archive (soft-delete) an evaluator
 
-Permission `evaluations:delete`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:397`.
+Permission `evaluations:delete`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:328`.
 
 Answers at `/api/evaluators/:id`, `/api/v1/evaluators/:id`; also, undocumented, `/api/evaluators/2026-08-07/:id`, `/api/v1/evaluators/2026-08-07/:id`, `/api/evaluators/latest/:id`, `/api/v1/evaluators/latest/:id`.
 
@@ -487,7 +511,7 @@ interface Response {
 
 List an evaluator's versions, newest first, with the labels on each
 
-Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:422`.
+Permission `evaluations:view`. Declared at `src/transport/evaluator.rest.ts:353`.
 
 Answers at `/api/evaluators/:evaluatorId/versions`, `/api/v1/evaluators/:evaluatorId/versions`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/versions`, `/api/v1/evaluators/2026-08-07/:evaluatorId/versions`, `/api/evaluators/latest/:evaluatorId/versions`, `/api/v1/evaluators/latest/:evaluatorId/versions`.
 
@@ -503,7 +527,7 @@ type Response = z.infer<typeof evaluatorVersionListResponseSchema>; // ../contra
 
 Point a deploy label, such as production, at one of the evaluator's versions
 
-Permission `evaluators:deploy`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:442`.
+Permission `evaluators:deploy`. Credential `project`. Declared at `src/transport/evaluator.rest.ts:373`.
 
 Answers at `/api/evaluators/:evaluatorId/labels/:label`, `/api/v1/evaluators/:evaluatorId/labels/:label`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/v1/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/evaluators/latest/:evaluatorId/labels/:label`, `/api/v1/evaluators/latest/:evaluatorId/labels/:label`.
 
@@ -529,7 +553,7 @@ interface Response {
 
 Remove a deploy label from an evaluator
 
-Permission `evaluators:deploy`. Declared at `src/transport/evaluator.rest.ts:469`.
+Permission `evaluators:deploy`. Declared at `src/transport/evaluator.rest.ts:397`.
 
 Answers at `/api/evaluators/:evaluatorId/labels/:label`, `/api/v1/evaluators/:evaluatorId/labels/:label`; also, undocumented, `/api/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/v1/evaluators/2026-08-07/:evaluatorId/labels/:label`, `/api/evaluators/latest/:evaluatorId/labels/:label`, `/api/v1/evaluators/latest/:evaluatorId/labels/:label`.
 

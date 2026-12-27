@@ -1,4 +1,10 @@
-import { type EvaluationRunData, OTHER_TOPIC_LABEL } from "@langwatch/evaluation-contract";
+import { createHash } from "node:crypto";
+
+import {
+  type EvaluationRunData,
+  OTHER_TOPIC_LABEL,
+  type ReviewBatchItem,
+} from "@langwatch/evaluation-contract";
 
 import { UNJUDGED_SKIP_REASONS } from "../../rules/evaluation-backfill.rules.ts";
 import {
@@ -10,6 +16,7 @@ import {
   batchCountsOfRuns,
   batchItemOutcomeOf,
 } from "../../rules/evaluation-batch.rules.ts";
+import { isOnlineRun } from "../../rules/evaluation-online-origin.rules.ts";
 import {
   bucketStartOf,
   shownFailureReasons,
@@ -31,6 +38,7 @@ import {
   OnlineEvaluationResultsRepository,
   type OnlineEvaluationResultBucket,
   type OnlineEvaluationResultBucketQuery,
+  type OnlineEvaluationReviewSampleQuery,
   type OnlineEvaluationScoreQuery,
   type OnlineEvaluationScoreSpread,
   type OnlineEvaluationTopicCountsQuery,
@@ -41,10 +49,6 @@ import {
   type TopicItemCounts,
 } from "../online-evaluation-results.repository.ts";
 import type { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
-
-/** A run without an origin predates the column: online unless a guardrail, as in ClickHouse. */
-const isOnline = (run: EvaluationRunData): boolean =>
-  run.origin === "online" || run.origin === "backfill" || (run.origin == null && !run.isGuardrail);
 
 /** What the run counts as in its batch window. */
 const itemOf = ({
@@ -311,6 +315,28 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       .slice(0, input.limit);
   }
 
+  /** In an order the seed decides, as the ClickHouse read does; the two hash differently. */
+  async findReviewSample(input: OnlineEvaluationReviewSampleQuery): Promise<ReviewBatchItem[]> {
+    if (input.endMs <= input.startMs || input.limit < 1) return [];
+    const runs = this.windowRuns({ ...input, monitorIds: [input.monitorId] });
+    const counted = countedRuns({
+      runs,
+      conversationMonitorIds: input.byConversation ? [input.monitorId] : [],
+      batchItems: input.batchItems,
+    });
+    const orderOf = ({ evaluationId }: ReviewBatchItem): string =>
+      createHash("sha256").update(`${input.seed}:${evaluationId}`).digest("hex");
+    return [...counted]
+      .flatMap(({ evaluationId, traceId, status, evaluatorVersion = null, ...run }) => {
+        const answer = { passed: run.passed, score: run.score, label: run.label };
+        const answered = Object.values(answer).some((value) => value !== null);
+        if (status !== "processed" || !traceId || !answered) return [];
+        return evaluatorVersion === input.version ? [{ evaluationId, traceId, ...answer }] : [];
+      })
+      .toSorted((left, right) => byteOrder(orderOf(left), orderOf(right)))
+      .slice(0, input.limit);
+  }
+
   /** Each item's latest processed result under one evaluation, keyed as the ClickHouse read. */
   private latestPerItem(
     input: OnlineEvaluationTopicWindow & { withVerdict?: boolean },
@@ -358,7 +384,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
         monitors.has(run.evaluatorId) &&
         scheduledAt >= input.startMs &&
         scheduledAt < input.endMs &&
-        isOnline(run)
+        isOnlineRun(run)
       );
     });
   }

@@ -15,6 +15,7 @@ import {
 } from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
+import type { JudgeDraft, JudgeWrite } from "@langwatch/monitor-contract/draft";
 import { Maximize2, Minimize2, Play } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { createPortal } from "react-dom";
@@ -40,7 +41,6 @@ import {
 import { type VerdictReading, verdictReadingOf } from "../../model/judge-verdict.ts";
 import { type MonitorHostApi, useMonitorHost } from "../../model/monitor-host.ts";
 import type { EditOrigin } from "../../model/online-evaluation-edit.ts";
-import type { JudgeDraft, JudgeWrite } from "../../model/online-evaluation-judge.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import { testCostWordsOf } from "../../model/online-evaluation-test-range.ts";
 import { JudgeTestRowDetails } from "../blocks/judge-test-row-details.tsx";
@@ -171,6 +171,8 @@ function datasetAdderOf({
 
 type JudgeTestPanelProps = Readonly<{
   projectId: string;
+  /** Absent for a new evaluator. */
+  evaluatorId: string | undefined;
   judge: JudgeDraft;
   write: JudgeWrite;
   variables: readonly string[];
@@ -194,6 +196,7 @@ type JudgeTestPanelProps = Readonly<{
 
 export function JudgeTestPanel({
   projectId,
+  evaluatorId,
   judge,
   write,
   variables,
@@ -332,6 +335,7 @@ export function JudgeTestPanel({
       {isMounted(TRACES_SOURCE) && (
         <QuerySource
           projectId={projectId}
+          evaluatorId={evaluatorId}
           start={start}
           own={work.query}
           onOwnQuery={held.query}
@@ -348,6 +352,7 @@ export function JudgeTestPanel({
           <QuerySource
             key={origin.monitor.id}
             projectId={projectId}
+            evaluatorId={evaluatorId}
             origin={origin}
             judge={judge}
             variables={variables}

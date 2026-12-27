@@ -1,6 +1,7 @@
 /** A batch-level evaluation's windows for the Results tab, newest first (ADR-261). */
 
-import { batchesRefreshMsOf } from "../model/online-evaluation-batch.ts";
+import { batchesRefreshMsOf } from "@langwatch/monitor-contract/draft";
+
 import { monitorApi } from "./monitor-api.ts";
 
 export function useOnlineEvaluationBatches({

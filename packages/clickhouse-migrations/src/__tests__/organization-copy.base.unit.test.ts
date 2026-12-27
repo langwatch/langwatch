@@ -58,6 +58,7 @@ describe("given a target database that is Replicated", () => {
       ...tables,
       columns: ["`TenantId`", "`SpanCount`"],
       catchUp: { kind: "negate-sums", sums: ["SpanCount"] },
+      keyParts: 1,
       engine,
     });
 
@@ -79,6 +80,7 @@ describe("given a target database that is Replicated", () => {
       ...tables,
       columns: ["`TenantId`"],
       catchUp: { kind: "new-rows" },
+      keyParts: 1,
       engine,
     });
 
@@ -113,6 +115,7 @@ describe("given a copy whose caller compares both servers after it", () => {
       transport,
       columns,
       catchUp: { kind: "new-rows" },
+      keyParts: 1,
     });
 
     expect(others).toEqual([]);
@@ -130,6 +133,7 @@ describe("given a copy whose caller compares both servers after it", () => {
       transport: push,
       columns,
       catchUp: { kind: "negate-sums", sums: ["SpanCount"] },
+      keyParts: 1,
     });
 
     expect(statements).toEqual([
@@ -151,6 +155,7 @@ describe("given a target database that is not Replicated", () => {
       ...tables,
       columns: ["`TenantId`"],
       catchUp: { kind: "new-rows" },
+      keyParts: 1,
       engine: mergeTreeEngineOf({ replicated: false }),
     }).filter(({ query }) => query.startsWith("CREATE"));
 
@@ -167,8 +172,8 @@ describe("given a target that the source writes to", () => {
       const columns = ["`TenantId`"];
       const statements = [
         ...replaceStatements({ ...pushed, marks: [pending], columns: "`TenantId`" }),
-        ...catchUpStatements({ ...pushed, columns, catchUp: { kind: "new-rows" } }),
-        ...catchUpStatements({ ...pushed, columns, catchUp: { kind: "negate-sign" } }),
+        ...catchUpStatements({ ...pushed, columns, catchUp: { kind: "new-rows" }, keyParts: 1 }),
+        ...catchUpStatements({ ...pushed, columns, catchUp: { kind: "negate-sign" }, keyParts: 1 }),
       ];
 
       const onSource = statements.filter(({ runsOn }) => runsOn === "source");

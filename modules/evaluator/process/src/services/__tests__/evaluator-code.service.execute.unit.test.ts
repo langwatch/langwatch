@@ -50,6 +50,8 @@ function unusedRepository(): EvaluatorRepository {
     findAll: notUsedHere,
     countActiveByProjects: notUsedHere,
     countByModel: notUsedHere,
+    findModelUses: notUsedHere,
+    findPromptConditions: notUsedHere,
     findPinnedWorkflowVersionIds: notUsedHere,
     findCopies: notUsedHere,
     create: notUsedHere,
@@ -114,6 +116,32 @@ describe("EvaluatorCodeService execute", () => {
       if (result.status !== "error") throw new Error("unreachable");
       expect(result.details).toBe("intentional kaboom");
       expect(result.traceback?.[0]).toContain("Traceback");
+    });
+  });
+
+  describe("when the caller waits a set time for the answer", () => {
+    /** @scenario "A guardrail names its own time limit to the engine" */
+    it.each([
+      [28_000, 28_000],
+      [27_998.6, 27_998],
+      [0.4, 1],
+    ])("names %s ms on the engine call as %s", async (answerWithinMs, timeoutMs) => {
+      const waits: (number | undefined)[] = [];
+      const service = buildService({
+        execute: async (call) => {
+          waits.push(call.timeoutMs);
+          return { status: "success", result: { passed: true } };
+        },
+      });
+
+      await service.execute({
+        projectId: "test-project-id",
+        evaluatorId: "evaluator_code_errors_test",
+        data: { output: "hello" },
+        answerWithinMs,
+      });
+
+      expect(waits).toEqual([timeoutMs]);
     });
   });
 

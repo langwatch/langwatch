@@ -235,12 +235,123 @@ Feature: Platform ops functions
     Then only the models already shut down are answered
 
   @integration
+  Scenario: models.shutdown_projects answers the active projects that run a model that shuts down
+    Given a redeemed "ops:read" session naming "models.shutdown_projects" on 10 March 2027
+    And online evaluations, guardrails, gateway guardrails, a published workflow and a daily topic clustering run on GPT-5, which shut down on 11 December 2026, or on GPT-5.4 nano, which shuts down on 1 April 2027
+    And an online evaluation is pinned to a deploy label whose version is on another model
+    And an archived project has an online evaluation on GPT-5
+    And a gateway guardrail is attached directly to an LLM judge on GPT-5, which the gateway refuses to run
+    When the agent calls "models.shutdown_projects"
+    Then each project and model carries its shutdown date, how many of each kind run on it, the plan and whether it is paid, and the last trace and evaluation times
+    And the online evaluation on another version, the guardrail attached directly and the archived project are not counted
+    And no name, prompt text or evaluator setting
+
+  @integration
+  Scenario: models.shutdown_projects reads a page's projects only and leaves out the quiet ones
+    Given a redeemed "ops:read" session naming "models.shutdown_projects"
+    And the first project on a model had its last trace four months ago and no evaluation
+    When the agent calls "models.shutdown_projects" one project at a time
+    Then the first page is empty and carries a cursor, and the next page carries the next project
+    And each page read the traces and default models of its own project only
+
+  @integration
+  Scenario: models.shutdown_projects names an organization it cannot read and answers the rest
+    Given a page with three organizations, and the trace store of one of them does not answer
+    When the agent calls "models.shutdown_projects"
+    Then the answer names that organization as not read
+    And the projects of the other two are answered
+
+  @unit
+  Scenario: models.shutdown_projects reads at most eight organizations at once when reads fail
+    Given a page with twenty organizations whose traces cannot be read, and slow evaluation reads
+    When the agent calls "models.shutdown_projects"
+    Then at most eight evaluation reads run at the same time
+
+  @integration
+  Scenario: models.shutdown_projects counts topic clustering once when an online evaluation took it over
+    Given a project whose topics come from an online evaluation, on a default model that shuts down
+    When the agent calls "models.shutdown_projects"
+    Then the project carries one topic clustering, not two
+
+  @integration
+  Scenario: models.shutdown_projects leaves out a topic clustering that has not run lately
+    Given a project whose default model shuts down and whose daily topic clustering last ran two months ago
+    When the agent calls "models.shutdown_projects"
+    Then the project is not answered for its topic clustering
+
+  @integration
+  Scenario: What runs by itself on a model is read across every project
+    Given enabled and paused online evaluations and guardrails, on a model of their own or a saved evaluator's
+    And an archived evaluator with a deploy label
+    And guardrails attached to a working, a revoked and an expired gateway key, to a key whose calls go to another project or to none, and one attached to no key
+    And a workflow whose published version is not its latest one
+    When each module answers what runs on that model
+    Then the paused, the unattached and the unpublished ones are left out
+    And an evaluator answers which deploy labels run the model and which do not
+
+  @unit
+  Scenario: A monitor pinned to a deploy label runs the model of that version
+    Given a monitor with a model in its own settings, pinned to a deploy label of a saved evaluator
+    When monitor answers what runs by itself on that model
+    Then the monitor is on its own model only when the pinned version saves no settings
+    And the evaluator's latest version does not decide it
+
+  @unit
+  Scenario: A monitor pinned to a deploy label counts on the model of that version
+    Given a monitor with a model in its own settings, pinned to a deploy label of a saved evaluator
+    When monitor counts what is saved on that model
+    Then the monitor is counted only when the pinned version saves no settings
+
+  @unit
+  Scenario: The settings recovery switch decides whose model a monitor runs
+    Given a monitor with a model in its own settings, on a saved evaluator that keeps its settings at the top level of its config
+    When monitor answers what runs by itself on that model
+    Then the saved evaluator's settings apply while the recovery is on
+    And the monitor is on its own model once operators switch the recovery off
+    And settings the evaluator saves in their own place apply either way
+
+  @unit
+  Scenario: The settings recovery switch decides whether a monitor counts on a model of its own
+    Given a monitor with a model in its own settings, on a saved evaluator that keeps its settings at the top level of its config
+    When monitor counts what is saved on that model
+    Then the monitor is left out while the recovery is on
+    And it is counted once operators switch the recovery off
+
+  @integration
+  Scenario: evaluators.prompt_conditions answers the judges whose prompts hold tags, by form
+    Given a redeemed "ops:read" session naming "evaluators.prompt_conditions"
+    And a judge with closed and unclosed conditions, and an archived one with tags only in older versions
+    And a disabled monitor with tags in a judge prompt of its own
+    When the agent calls "evaluators.prompt_conditions" with a limit of 2, then with the cursor it answered
+    Then the first page carries how many evaluators hold each form in their latest version and in older ones, and how many monitors do
+    And each page carries its rows' project id, evaluator or monitor id and counts, and no prompt text
+
+  @integration
+  Scenario: evaluators.prompt_conditions reads each judge once over its pages
+    Given two evaluators and a monitor with tags
+    When the agent reads "evaluators.prompt_conditions" one judge at a time
+    Then the evaluators come first and then the monitor, each once
+
+  @integration
+  Scenario: models.shutdown_projects reads the guardrail monitor the gateway runs
+    Given a gateway guardrail on an evaluator with two guardrail monitors, the older one on another model
+    When the agent calls "models.shutdown_projects"
+    Then the newer monitor is counted as a guardrail monitor
+    And the gateway guardrail is not counted
+
+  @integration
   Scenario: Saved models are counted across every project from what still runs
     Given evaluators, an evaluator with a labelled older version, a prompt with a tagged older version, workflows in the current and older formats, an evaluator pinned to an older workflow version and a default model config saved on a model
     And an archived evaluator, a deleted prompt and an archived workflow on it, and an old untagged prompt version
     When each module counts what is saved on that model
     Then what still runs is counted once per project, and per organization for the default model configs
     And the archived, deleted and replaced ones are not
+
+  @integration
+  Scenario: A model under a monitor's nested settings is counted and found like one at the top
+    Given a monitor that names a model, or an embeddings model, under its nested settings
+    When monitor counts what is saved on that model, and answers what runs by itself on it
+    Then both name the monitor
 
   @integration
   Scenario: evaluators.projects_by_type answers each project that ran one evaluator type

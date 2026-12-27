@@ -41,6 +41,8 @@ export type CodeEvaluatorExecutionInput = {
   principal?: { userId: string } | undefined;
   /** The caller stopped waiting, as a guardrail does at its deadline: no run starts after it. */
   signal?: AbortSignal | undefined;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  answerWithinMs?: number | undefined;
   /**
    * Run as an online evaluation's code engine (ADR-242): every variable the code declares must
    * be supplied, the code is stopped after `timeoutMs`, and each result field must have its type.
@@ -122,6 +124,9 @@ export const EXACT_CHECK_TYPES = [
   "langevals/basic",
   "langevals/competitor_blocklist",
   "langevals/valid_format",
+  "ragas/context_precision",
+  "ragas/context_recall",
+  "ragas/context_f1",
 ] as const;
 
 export type ExactCheckType = (typeof EXACT_CHECK_TYPES)[number];

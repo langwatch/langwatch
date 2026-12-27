@@ -87,6 +87,9 @@ class TestGuardrailRepository extends GatewayGuardrailRepository {
   override findAll(): Promise<GatewayGuardrailResource[]> {
     return Promise.reject(new Error("not used by this test"));
   }
+  override findAttached(): Promise<never[]> {
+    return Promise.reject(new Error("not used by this test"));
+  }
   override findBundleEntries(): Promise<GatewayGuardrailBundleEntry[]> {
     return Promise.reject(new Error("not used by this test"));
   }
@@ -127,6 +130,7 @@ function testGuardrails(options?: {
           ? await options.runEvaluator()
           : { status: "processed", passed: true },
       }),
+      isPiiGuardrailSwitchedOff: async () => false,
     },
   });
 }

@@ -24,17 +24,20 @@ import {
 const KEYED_REQUEST_ID_PREFIX = "instantevaljudge_";
 
 /**
- * A redelivered evaluation carries the same retry key, so it lands on the same request id and
- * every row keyed by it stays one. A call with no key mints a fresh id: a retry is a new call.
+ * A redelivered evaluation the hosted classifier answers again lands on its retry key's one row.
+ * A routed call, or one with no key, mints a fresh id: its providers charge every attempt, so
+ * every attempt has a row (ADR-190 decision 20).
  */
 export function instantEvalJudgeSpendRequestId({
   requestKey,
+  isRouted,
   mint,
 }: {
   requestKey: string | undefined;
+  isRouted: boolean;
   mint: () => string;
 }): string {
-  return requestKey ? `${KEYED_REQUEST_ID_PREFIX}${requestKey}` : mint();
+  return requestKey && !isRouted ? `${KEYED_REQUEST_ID_PREFIX}${requestKey}` : mint();
 }
 
 /** What the call is priced at, and the fact that records it. */

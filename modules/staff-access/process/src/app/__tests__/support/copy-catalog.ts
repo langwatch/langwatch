@@ -18,7 +18,7 @@ import type { Project, ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi, VersionedPrompt } from "@langwatch/prompt-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
-import { modelPeers } from "./staff-access-model-peers.ts";
+import { modelPeers, modelRunPeers, promptConditionsAfter } from "./staff-access-model-peers.ts";
 
 const AT = new Date("2026-11-01T00:00:00Z");
 
@@ -297,6 +297,8 @@ export function copyCatalog() {
 
   const evaluators = createApiFixture<EvaluatorApi>({
     countByModel: modelPeers.evaluators,
+    findModelUses: modelRunPeers.evaluators,
+    findPromptConditions: promptConditionsAfter,
     findPinnedWorkflowVersionIds: modelPeers.pinnedVersions,
     getAll: async ({ projectId }) =>
       data.evaluators.filter((evaluator) => evaluator.projectId === projectId),

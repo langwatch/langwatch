@@ -44,6 +44,7 @@ import {
   type GatewayChangeWait,
   type GatewayCodexRefreshInput,
   type GatewayInternalCodexRefreshResult,
+  type GatewayAttachedGuardrail,
   type GatewayGuardrailCheckInput,
   type GatewayGuardrailCheckResult,
   type GatewayJwtClaimsInput,
@@ -2412,6 +2413,12 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
 
   resetBudget(input: ResetGatewayBudgetInput): Promise<GatewayBudgetResource> {
     return this.#dependencies.budgetDecisions.reset(input);
+  }
+
+  findAttachedGuardrails(input: {
+    evaluatorIds: readonly string[];
+  }): Promise<GatewayAttachedGuardrail[]> {
+    return this.#dependencies.budgetDecisions.findAttachedGuardrails(input.evaluatorIds);
   }
 
   listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]> {

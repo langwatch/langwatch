@@ -198,6 +198,8 @@ type RunEvaluationParams = {
   parentCausalityDepth?: number;
   idempotencyKey?: string;
   signal?: AbortSignal | undefined;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  answerWithinMs?: number | undefined;
   guardrailDirection?: GuardrailCheckDirection | undefined;
   isGuardrail?: boolean | undefined;
   monitor?: EvaluationMonitorRun | undefined;
@@ -478,7 +480,7 @@ export class EvaluationExecutionService {
     if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
     if (isExactCheckType(builtInType)) {
       const exactCheck = { ...run, evaluatorType: builtInType, evaluator };
-      return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail });
+      return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail, guardrailDirection });
     }
     return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
   }

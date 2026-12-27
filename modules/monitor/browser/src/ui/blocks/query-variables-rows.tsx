@@ -13,21 +13,21 @@ import {
 } from "@langwatch/design-system/primitives";
 import { VariablesSection } from "@langwatch/design-system/variable-mapping";
 import type { AvailableSource } from "@langwatch/design-system/variable-mapping";
+import {
+  conditionLabel,
+  type EditorLevel,
+  parseConditionWords,
+  type QueryParts,
+  withCondition,
+  withoutCondition,
+  withSpanOutputVariable,
+  withVariable,
+} from "@langwatch/monitor-contract/draft";
 import { MessagesSquare, Plus, ScrollText, X } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import {
-  conditionLabel,
-  conditionWords,
-  withCondition,
-  withoutCondition,
-  withSpanOutputVariable,
-  withVariable,
-  type EditorLevel,
-  type QueryParts,
-} from "../../model/online-evaluation-query-words.ts";
 import {
   expressionOfMapping,
   NO_PROJECT_FIELDS,
@@ -106,7 +106,7 @@ function FilterChip({
             size="xs"
             variant="ghost"
             fontWeight="normal"
-            title={conditionWords(condition) ? undefined : condition.text}
+            title={parseConditionWords(condition) ? undefined : condition.text}
           >
             {label}
           </Button>

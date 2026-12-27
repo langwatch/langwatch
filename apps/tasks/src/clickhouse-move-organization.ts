@@ -7,8 +7,10 @@ import process from "node:process";
 import type { ClickHouseClient } from "@clickhouse/client";
 import {
   AliasFence,
+  alignShapes,
   fenceLabelOf,
   assertDistinctCopyServers,
+  assertSameShapes,
   ClickHouseOrganizationCopy,
   describeEstimate,
   findManagedCopyTarget,
@@ -24,6 +26,7 @@ import {
   resolveOrganizationMoveEndpoints,
   RoleFence,
   ServerMemoryGate,
+  sayShapesToAlign,
 } from "@langwatch/clickhouse-migrations";
 import {
   OrganizationMoveLedger,
@@ -215,7 +218,7 @@ async function move({
   const { organizationId, label, direction, goneAfterMs, action } = parsed;
   const lwql =
     action === "run" && direction === "out"
-      ? await makeStagedReady({ endpoints, input, organizationId, openLwql })
+      ? await makeStagedReady({ servers: { endpoints, open }, input, organizationId, openLwql })
       : undefined;
   const [staged, shared] = [await open.staged(), await open.shared()];
   const [source, target] = direction === "out" ? [shared, staged] : [staged, shared];
@@ -225,6 +228,9 @@ async function move({
     sourceDatabase: source.server.database,
     targetDatabase: target.server.database,
   });
+  const servers = { source: source.server, target: target.server };
+  if (action === "plan" && direction === "out") await sayShapesToAlign({ ...servers, say });
+  else await assertSameShapes(servers);
   const memory = ServerMemoryGate.create({
     servers: [source.server, target.server],
     maxPercent: parsed.maxServerMemoryPercent,
@@ -248,6 +254,7 @@ async function move({
     copyOf: (request) => copyOf({ request, source, target, endpoints, memory, parsed }),
     memory,
     say,
+    copyBeganAt: parsed.copyBeganAt,
     timing: { ...timing, ...(goneAfterMs === undefined ? {} : { goneAfterMs }) },
     signal,
     afterStep: async (step) => {
@@ -270,12 +277,15 @@ async function move({
  * app's own user of a managed server, and LangWatchQL, which it returns where that is turned on.
  */
 async function makeStagedReady({
-  endpoints: { staged, isStagedManaged },
+  servers: {
+    endpoints: { staged, isStagedManaged },
+    open,
+  },
   input,
   organizationId,
   openLwql,
 }: {
-  endpoints: OrganizationMoveEndpoints;
+  servers: Pick<Servers, "endpoints" | "open">;
   input: MoveOrganizationInput;
   organizationId: string;
   openLwql: typeof openStagedLwql;
@@ -288,6 +298,9 @@ async function makeStagedReady({
     source: { ...input.environment },
     serverKind: isStagedManaged ? "managed" : "self-run",
   });
+  const { server: source } = await open.shared();
+  const { server: target } = await open.staged();
+  await alignShapes({ source, target, say });
   if (lwql === undefined) {
     say("LangWatchQL is not provisioned on the staged server: SKIP_LWQL_PROVISION is set");
     return undefined;
@@ -331,7 +344,8 @@ async function runMove({
   const { late, unchecked, isLateWatched } = await driver.run();
   if (areKeysLate()) say("LangWatchQL still waits for the app to write the keys of new projects");
   if (late.length > 0) throw new LateRowsError(late);
-  if (!isLateWatched) say("The move has ended; late rows were not looked for");
+  if (!isLateWatched)
+    say("The organization is switched, and late rows were not looked for: its record has no time");
   else if (unchecked.length === 0) say("The move has ended");
   else say(`The move has ended; late changes are not known for ${unchecked.join(", ")}`);
 }
@@ -426,7 +440,7 @@ function copyOf({
   memory: ServerMemoryGate;
   parsed: MoveOrganizationArguments;
 }): ClickHouseOrganizationCopy {
-  const { kind, tenantIds, window, only, written, replaced, limit, signal } = request;
+  const { kind, tenantIds, window, only, written, later, replaced, again, limit, signal } = request;
   const isLast = kind === "last";
   const { cluster, replicas } = target.server;
   return ClickHouseOrganizationCopy.create({
@@ -441,6 +455,8 @@ function copyOf({
     // The last copy adds to what the deltas left and deletes nothing, so it is short.
     targetTakesWrites: isLast || kind === "late",
     replaceExisting: kind === "full",
+    again,
+    say,
     targetMigrated: true,
     tablesAtOnce: TABLES_AT_ONCE[kind],
     signal,
@@ -451,6 +467,7 @@ function copyOf({
     ...(cluster === undefined ? {} : { targetCluster: cluster, targetReplicas: replicas }),
     ...(only === undefined ? {} : { only }),
     ...(written === undefined ? {} : { written }),
+    ...(later === undefined ? {} : { later }),
     ...(replaced === undefined ? {} : { replaced }),
     ...(limit === undefined ? {} : { limit }),
   });

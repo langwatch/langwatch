@@ -6,10 +6,10 @@ import { z } from "zod";
 
 import { ProjectRequiredError } from "../errors.ts";
 import type { RestIdentity } from "../hosting/api-door.ts";
+import type { ProtocolConnection } from "../protocol-connection.ts";
 import { recordProjectCredential } from "../rest/credential.ts";
 import { bindRestCredential } from "../rest/request.ts";
 import {
-  type ProtocolConnection,
   type WebSocketCaller,
   type WebSocketSessionCaller,
   WebSocketHost,

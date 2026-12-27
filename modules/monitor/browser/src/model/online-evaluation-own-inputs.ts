@@ -9,15 +9,15 @@ import {
   isLlmJudgeEvaluator,
   promptVariablesOf,
 } from "@langwatch/evaluator-contract";
-
-import type { EditOrigin } from "./online-evaluation-edit.ts";
 import {
+  type JudgeDraft,
   judgePromptText,
   judgeRunOf,
   judgeWriteOf,
-  type JudgeDraft,
-} from "./online-evaluation-judge.ts";
-import { savedRunTypeOf } from "./online-evaluation-saved-evaluator.ts";
+  savedRunTypeOf,
+} from "@langwatch/monitor-contract/draft";
+
+import type { EditOrigin } from "./online-evaluation-edit.ts";
 
 export type OwnInputs = Readonly<{
   evaluatorType: string;

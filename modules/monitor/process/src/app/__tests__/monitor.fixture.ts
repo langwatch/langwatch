@@ -5,6 +5,7 @@
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import {
   EvaluatorNotFoundError,
   evaluatorSchema,
@@ -197,6 +198,8 @@ export function createMonitorTestApp(
     modelProviders?: ModelProviderApi;
     /** What an estimate quoted a moment ago; nothing when absent. */
     estimates?: MonitorChannels["estimates"];
+    /** Whether the plan includes PII detection; absent, it does. */
+    piiAccess?: () => PiiEvaluationAccess;
   }> = {},
 ): MonitorModule {
   const evaluators = input.evaluators ?? new FakeMonitorEvaluators();
@@ -244,6 +247,9 @@ export function createMonitorTestApp(
       notifications: input.notifications ?? createApiFixture<NotificationService>(),
       analytics: input.analytics ?? createApiFixture<AnalyticsApi>(),
       modelProviders: input.modelProviders ?? createApiFixture<ModelProviderApi>(),
+      privacy: createApiFixture<DataPrivacyApi>({
+        getPiiEvaluationAccess: async () => input.piiAccess?.() ?? { kind: "available" },
+      }),
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorTestSetup["secrets"]>(),

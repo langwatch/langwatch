@@ -19,6 +19,24 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { EvaluatorJudgeResultType } from "@langwatch/evaluator-contract";
 import { ModelSelectorToken } from "@langwatch/model-provider-client";
 import { allModelOptions } from "@langwatch/model-provider-contract";
+import {
+  codeForVariables,
+  codeParametersOf,
+  isMessagesJudge,
+  isStarterCode,
+  type JudgeDraft,
+  type JudgeEngineKind,
+  type JudgeIssue,
+  type JudgeMessage,
+  type JudgePromptMode,
+  namesInUseOf,
+  type SavedEvaluator,
+  withMessages,
+  withPrompt,
+  withPromptMode,
+  withQueryColumnFor,
+  withResultType,
+} from "@langwatch/monitor-contract/draft";
 import { PromptTextareaToken } from "@langwatch/prompt-client";
 import { CodeBlockEditorToken } from "@langwatch/workflow-client";
 import { useId, type ReactNode } from "react";
@@ -32,22 +50,6 @@ import {
 } from "../../behavior/use-pii-redaction.ts";
 import { decisionModelRowsOf, decisionModelsListedOf } from "../../model/decision-models.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import { codeParametersOf, namesInUseOf } from "../../model/online-evaluation-code-names.ts";
-import { withQueryColumnFor } from "../../model/online-evaluation-deterministic.ts";
-import {
-  codeForVariables,
-  isMessagesJudge,
-  isStarterCode,
-  withMessages,
-  withPrompt,
-  withPromptMode,
-  withResultType,
-  type JudgeDraft,
-  type JudgeEngineKind,
-  type JudgeIssue,
-  type JudgeMessage,
-  type JudgePromptMode,
-} from "../../model/online-evaluation-judge.ts";
 import type { OwnInputs } from "../../model/online-evaluation-own-inputs.ts";
 import { type EngineKind, EnginePicker } from "../blocks/engine-picker.tsx";
 import { JudgeAnswers } from "../blocks/judge-answers.tsx";
@@ -438,6 +440,7 @@ export function HowToJudgeSection({
   projectId,
   judge,
   onChange,
+  onEvaluatorRead = () => undefined,
   variables,
   issues,
   savedNote,
@@ -462,6 +465,8 @@ export function HowToJudgeSection({
   defaultModel: DefaultJudgeModel;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
+  /** The picked evaluator as it was read again, where Specialised model is an engine here. */
+  onEvaluatorRead?: ((saved: SavedEvaluator) => void) | undefined;
   variables: readonly string[];
   /** What the judge reads while the query of a saved evaluation selects no variable. */
   ownInputs?: OwnInputs | undefined;
@@ -541,6 +546,7 @@ export function HowToJudgeSection({
             judge={judge}
             variables={variables}
             onChange={onChange}
+            onRead={onEvaluatorRead}
             error={issueOf(issues, "saved")}
             note={savedNote}
             uses={uses}

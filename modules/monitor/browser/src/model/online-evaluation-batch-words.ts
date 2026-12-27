@@ -4,9 +4,8 @@
  * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
  */
 import type { OnlineEvaluationBatch } from "@langwatch/evaluation-contract";
+import { batchItemOf, type BatchSchedule, periodNounOf } from "@langwatch/monitor-contract/draft";
 import { Temporal } from "@langwatch/time";
-
-import { batchItemOf, periodNounOf, type BatchSchedule } from "./online-evaluation-batch.ts";
 
 const count = (value: number) => value.toLocaleString("en-US");
 

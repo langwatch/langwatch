@@ -5,11 +5,14 @@
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 
-import type {
-  InstantEvalJudgeLlmKind,
-  InstantEvalJudgeReasoningEffort,
-  InstantEvalJudgeRouteTable,
-  InstantEvalQuestion,
+import {
+  isInstantEvalJudgeLlmKind,
+  type InstantEvalJudgeLlmKind,
+  type InstantEvalJudgeReasoningEffort,
+  type InstantEvalClassification,
+  type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteTable,
+  type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
 
@@ -19,10 +22,12 @@ import type {
 } from "../channels/instant-eval-classifier.channel.ts";
 import type { InstantEvalHostedDecisionsChannel } from "../channels/instant-eval-hosted-decisions.channel.ts";
 import type { InstantEvalLlmJudgeChannel } from "../channels/instant-eval-llm-judge.channel.ts";
+import { instantEvalJudgeLateSpendOf } from "../rules/instant-eval-judge-route-cost.rules.ts";
 import type {
   InstantEvalJudgeLeg as Leg,
   InstantEvalJudgeRoutePlan,
 } from "../rules/instant-eval-judge-route.rules.ts";
+import { instantEvalLlmPromptJobOf } from "../rules/instant-eval-llm-judge-wire.rules.ts";
 import { instantEvalLlmSurenessOf } from "../rules/instant-eval-llm-sureness.rules.ts";
 import { instantEvalScenarioLlmVerdictOf } from "../rules/instant-eval-scenario-judge.rules.ts";
 import { InstantEvalJudgeDecisionLegService } from "./instant-eval-judge-decision-leg.service.ts";
@@ -30,12 +35,16 @@ import { InstantEvalJudgeLlmLegService } from "./instant-eval-judge-llm-leg.serv
 import type { InstantEvalJudgeScenarioLeg } from "./instant-eval-judge-route-run.service.ts";
 import type { InstantEvalScenarioLlmVerdictCall } from "./instant-eval-scenario-llm-verdict.service.ts";
 
-/** One send's tokens; `isUsageUnread` when the call went out and no usage came back. */
+/**
+ * One send's tokens. `isUsageUnread`: the call went out and no usage came back.
+ * `mayStillBeCharged`: it was given up on while open, so its usage may be billed later.
+ */
 export type InstantEvalJudgeSendSpend = {
   backend: string;
   inputTokens: number;
   outputTokens: number;
   isUsageUnread?: boolean;
+  mayStillBeCharged?: true;
 };
 
 type InstantEvalJudgeBackendSendInput = Readonly<{
@@ -48,10 +57,13 @@ type InstantEvalJudgeBackendSendInput = Readonly<{
   plan: InstantEvalJudgeRoutePlan;
   signal: AbortSignal | undefined;
   logger: Pick<Logger, "error">;
+  pricing: InstantEvalJudgeRoutePricing;
+  /** Told what a given-up LLM or Decisions send cost once known; absent, that send is cut off. */
+  onLateSpend?: InstantEvalClassification["onLateSpend"];
   /** Adds a routing flag to the run's. */
   flag: (flag: string) => void;
   /** A scenario criterion's run: its LLM legs read the judge's shared verdict call. */
-  scenario?: InstantEvalJudgeScenarioLeg;
+  scenario?: InstantEvalJudgeScenarioLeg | undefined;
 }>;
 
 export class InstantEvalJudgeBackendSendService {
@@ -61,15 +73,24 @@ export class InstantEvalJudgeBackendSendService {
     return new InstantEvalJudgeBackendSendService(input);
   }
 
+  /** Prices a given-up send's tokens and reports them; undefined when the caller takes none. */
+  private get onLateUsage() {
+    const { onLateSpend, pricing } = this.input;
+    if (!onLateSpend) return undefined;
+    return (usage: Omit<InstantEvalJudgeSendSpend, "isUsageUnread" | "mayStillBeCharged">) =>
+      onLateSpend(instantEvalJudgeLateSpendOf({ ...usage, pricing }));
+  }
+
   /**
-   * `text` in place of the plan's view is the gate's framing of the case. `limitMs` shortens the
-   * backend's own timeout, for a guardrail. An LLM is asked how sure it is for `comparedIds`.
+   * `text` in place of the plan's view is the gate's framing of the case, or a later step's full
+   * trace. `limitMs`, a guardrail's, bounds the send and its wait on the limiter. An LLM says how
+   * sure it is for `comparedIds`.
    */
   async send({
     backend,
     questions,
     text,
-    limitMs = Infinity,
+    limitMs,
     comparedIds,
     paid,
   }: {
@@ -84,14 +105,15 @@ export class InstantEvalJudgeBackendSendService {
     if (!config) return { outcome: "failed", reason: "classifier_provider_unavailable" };
     // Switched off, by the table or at start for want of a price or a key: never called.
     if (!config.enabled) return { outcome: "failed", reason: "classifier_not_configured" };
-    const timeoutMs = Math.min(config.timeoutMs, limitMs);
-    if (config.kind !== "jev" && config.kind !== "decisions") {
+    const timeoutMs = Math.min(config.timeoutMs, limitMs ?? Infinity);
+    if (isInstantEvalJudgeLlmKind(config.kind)) {
       return this.askLlm({
         backend,
         wire: config.kind,
         model: config.model,
         questions,
         timeoutMs,
+        limitMs,
         reasoningEffort: config.reasoningEffort,
         maxOutputTokens: config.maxOutputTokens,
         comparedIds,
@@ -100,6 +122,8 @@ export class InstantEvalJudgeBackendSendService {
     }
     const { table, classifier, hostedDecisions, limiter, projectId, plan, signal, flag } =
       this.input;
+    const { onLateUsage } = this;
+    const { logger } = this.input;
     const leg = InstantEvalJudgeDecisionLegService.create({
       table,
       classifier,
@@ -110,9 +134,11 @@ export class InstantEvalJudgeBackendSendService {
       signal,
       flag,
       paid,
+      onLateUsage,
+      logger,
     });
-    const { kind, model } = config;
-    return leg.ask({ backend, kind, model, timeoutMs, questions, text });
+    const { kind, model, retries } = config;
+    return leg.ask({ backend, kind, model, timeoutMs, limitMs, retries, questions, text });
   }
 
   /** One LLM call per question, in parallel, or a scenario's shared verdict call. */
@@ -122,6 +148,7 @@ export class InstantEvalJudgeBackendSendService {
     model,
     questions,
     timeoutMs,
+    limitMs,
     reasoningEffort,
     maxOutputTokens,
     comparedIds,
@@ -132,6 +159,7 @@ export class InstantEvalJudgeBackendSendService {
     model: string | undefined;
     questions: readonly InstantEvalQuestion[];
     timeoutMs: number;
+    limitMs: number | undefined;
     reasoningEffort: InstantEvalJudgeReasoningEffort | undefined;
     maxOutputTokens: number | undefined;
     comparedIds: ReadonlySet<string> | undefined;
@@ -149,16 +177,21 @@ export class InstantEvalJudgeBackendSendService {
     const { scenario } = this.input;
     if (scenario)
       return this.readScenarioVerdict({ scenario, backend, call, questions, comparedIds, paid });
-    const { llmJudge, limiter, projectId, plan, signal, logger } = this.input;
+    const { llmJudge, limiter, projectId, plan, signal, logger, table } = this.input;
+    const { onLateUsage } = this;
+    const config = table.backends[backend];
     const leg = InstantEvalJudgeLlmLegService.create({
       llmJudge,
       limiter,
       projectId,
-      job: plan.job,
+      job: instantEvalLlmPromptJobOf({ backend: config, job: plan.job, kind: plan.kind }),
       text: plan.fullText,
       signal,
+      retries: config?.retries,
+      limitMs,
       logger,
       paid: (spend) => paid({ backend, ...spend }),
+      ...(onLateUsage ? { onLateUsage: (usage) => onLateUsage({ backend, ...usage }) } : {}),
     });
     const { answers, reason, isTimedOut } = await leg.ask({ call, questions, comparedIds });
     if (answers.size === 0) {

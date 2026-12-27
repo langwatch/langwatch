@@ -53,6 +53,9 @@ export type SavedEvaluatorResolution = Readonly<{
 /** One row addressed by the slug it carries inside a project. */
 export type EvaluationSlugLookup = Readonly<{ projectId: string; slug: string }>;
 
+/** The guardrails that run one saved evaluator. */
+export type EvaluationGuardrailsLookup = Readonly<{ projectId: string; evaluatorId: string }>;
+
 /** A row a slug resolved to, where only its identity is read. */
 export type EvaluationSlugMatch = Readonly<{ id: string }>;
 
@@ -70,6 +73,8 @@ export type RunEvaluatorInput = Readonly<{
   evaluatorVersion?: number | null;
   /** Aborts the downstream judge once the caller's deadline passes or its answer is moot. */
   signal?: AbortSignal | undefined;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  answerWithinMs?: number | undefined;
   /** Set only on a guardrail check: which part of the call it judges (ADR-174 decision 16). */
   guardrailDirection?: GuardrailCheckDirection | undefined;
   /** A guardrail run over REST or SDK: it blocks a request, so its judge has less time. */

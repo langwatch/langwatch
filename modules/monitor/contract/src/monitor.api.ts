@@ -1,3 +1,4 @@
+import type { EvaluatorPromptTagCounts } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 
 import type { MonitorQueryDefaults } from "./monitor-default-query.ts";
@@ -36,6 +37,7 @@ import type {
   MonitorToggleInput,
   MonitorUpdateInput,
   MonitorWithEvaluator,
+  MonitorsOfEvaluatorInput,
 } from "./monitor.ts";
 
 /** How many monitors of one project name one model in their own settings. */
@@ -43,6 +45,39 @@ export type MonitorModelCount = Readonly<{
   model: string;
   projectId: string;
   monitors: number;
+}>;
+
+/** Models, and the evaluators a caller knows run one of them. */
+export type MonitorModelRunQuery = Readonly<{
+  models: readonly string[];
+  evaluatorIds: readonly string[];
+}>;
+
+export type MonitorPromptConditionsQuery = Readonly<{
+  afterMonitorId?: string;
+  limit?: number;
+}>;
+
+/** One monitor that runs a judge on its own settings, and the `{% %}` tags they hold. */
+export type MonitorPromptConditions = Readonly<{
+  projectId: string;
+  monitorId: string;
+  enabled: boolean;
+  tags: EvaluatorPromptTagCounts;
+}>;
+
+/** An enabled monitor that runs one of the asked models, or one of the asked evaluators. */
+export type MonitorModelRun = Readonly<{
+  projectId: string;
+  evaluatorId: string | null;
+  /** The deploy label it runs its evaluator at; null runs the latest. */
+  evaluatorLabel: string | null;
+  /** False for an online evaluation, true for a guardrail a call asks for. */
+  isGuardrail: boolean;
+  /** Whether it runs its own settings, and not its saved evaluator's. */
+  isOnOwnSettings: boolean;
+  /** The asked models its own settings run; empty when its saved evaluator's settings apply. */
+  ownModels: readonly string[];
 }>;
 
 /**
@@ -107,10 +142,9 @@ export interface MonitorApi {
   /** The project's monitor carrying this slug, or none. */
   findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]>;
   /** The project's monitors that run one evaluator, by id and name. */
-  findByEvaluator(input: {
-    projectId: string;
-    evaluatorId: string;
-  }): Promise<{ id: string; name: string }[]>;
+  findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<{ id: string; name: string }[]>;
+  /** The guardrails that run one evaluator, on or off, each with the version it runs. */
+  findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]>;
   isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }>;
   /** Refuses by name when this check cannot run; answers nothing when it can. */
   assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void>;
@@ -132,10 +166,7 @@ export interface MonitorApi {
   /** What {@link toggle} would switch on when it enables. */
   previewEnable(input: MonitorIdInput, by: MonitorSpendingAsker): Promise<MonitorSpendingPreview>;
   /** The monitors that are on and run this evaluator, for whoever asks before it changes. */
-  findRunningByEvaluator(input: {
-    projectId: string;
-    evaluatorId: string;
-  }): Promise<MonitorRunningEvaluator[]>;
+  findRunningByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorRunningEvaluator[]>;
   upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor>;
   toggle(input: MonitorToggleInput): Promise<{ success: true }>;
   delete(input: MonitorIdInput): Promise<{ success: true }>;
@@ -167,6 +198,10 @@ export interface MonitorApi {
   moveToQueries(input: MonitorMoveInput): Promise<MonitorMoveReport>;
   /** Monitors with no saved evaluator whose own settings name a model, in every project. */
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
+  /** Enabled monitors on the models or the evaluators, in every project, oldest first (staff). */
+  findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]>;
+  /** Monitors whose own judge prompt holds `{% %}` tags, in every project, by id (staff). */
+  findPromptConditions(input: MonitorPromptConditionsQuery): Promise<MonitorPromptConditions[]>;
 }
 
 export const MonitorApi = moduleApi<MonitorApi>()("monitor");
