@@ -209,7 +209,13 @@ export class InstantEvalQueryJudgingService {
     const { oneRequestNanoUsd, rates } = bounds;
     return instantEvalRoutedQueryCeilingNanoUsd({
       queryTokenBudget,
-      ask: { requests, judgedTokens, askedQuestions, oneRequestNanoUsd, rates },
+      ask: {
+        requests,
+        judgedTokens: bounds.judgedTokens ?? judgedTokens,
+        askedQuestions,
+        oneRequestNanoUsd,
+        rates,
+      },
     });
   }
 
