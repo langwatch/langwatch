@@ -54,6 +54,14 @@ Feature: A lookup by id reads only the partitions its id index names
     And it is recorded as an index miss that found rows
     And one warning per table names the tenant and the table, never the id
 
+  @unit @integration
+  Scenario: a read of ids that are mostly new checks a miss by key before it reads
+    Given the index is ready and a fold reads its previous state for every new record
+    When it is looked up by an id the index has never seen
+    Then the recent window is asked by key alone whether it holds the id
+    And the full read is sent only when it does, so a new record costs no full read
+    And a found row is still returned and counted as a missing index row
+
   @unit
   Scenario: a ledger replay is never taken for a new request on an index miss alone
     Given the ledger's index is ready and has no row for a request
