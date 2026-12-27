@@ -26,6 +26,7 @@ import {
   type GatewayConfigGuardrailAttachment,
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
+  type ListedGatewayGuardrail,
   type GatewayResolvedBudget,
   type GatewayStoppedGuardrail,
   type ResetGatewayBudgetInput,
@@ -335,7 +336,13 @@ export class GatewayService {
     return this.guardrails.findStoppedBy(input);
   }
 
-  guardrailList(projectId: string): Promise<GatewayGuardrailResource[]> {
+  guardrailsMayAttach(
+    input: Parameters<GatewayGuardrailService["assertMayAttach"]>[0],
+  ): Promise<void> {
+    return this.guardrails.assertMayAttach(input);
+  }
+
+  guardrailList(projectId: string): Promise<ListedGatewayGuardrail[]> {
     return this.guardrails.list(projectId);
   }
 

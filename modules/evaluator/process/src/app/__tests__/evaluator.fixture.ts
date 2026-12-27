@@ -18,6 +18,7 @@ import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { vi } from "vitest";
 
+import type { EvaluatorChannels } from "../../channels/evaluator.channels.ts";
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
 import { EvaluatorModule, type EvaluatorGraph } from "../evaluator.app.ts";
 
@@ -88,6 +89,8 @@ export function createEvaluatorTestApp(
     privacy?: Partial<DataPrivacyApi>;
     /** What the gateway answers about its guardrails; a save stops none unless the case says so. */
     guardrails?: Partial<GatewayApi>;
+    /** The checks that run the project's evaluators; none unless the case names them. */
+    channels?: Partial<EvaluatorChannels>;
     /** The corrections a save's examples are made from. */
     corrections?: Partial<AnnotationApi>;
   }> = {},
@@ -141,15 +144,24 @@ export function createEvaluatorTestApp(
         }),
         privacy: createApiFixture<DataPrivacyApi>({
           getPiiEvaluationAccess: async () => ({ kind: "available" }),
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "licensed" },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: null,
+            pausedUntil: null,
+          }),
           ...input.privacy,
         }),
       },
       channels: {
         guardrails: createApiFixture<GatewayApi>({
           findGuardrailsStoppedBy: async () => [],
+          listGuardrails: async () => [],
           ...input.guardrails,
         }),
         corrections: createApiFixture<AnnotationApi>(input.corrections ?? {}),
+        monitors: { list: async () => [] },
+        ...input.channels,
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas: false },
       resources: new ResourceScope(),

@@ -368,7 +368,7 @@ archiveProjectA2aTarget(input: { id: string; projectId: string; actorUserId: str
 #### `listGuardrails`
 
 ```typescript
-listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]>;
+listGuardrails(projectId: string): Promise<ListedGatewayGuardrail[]>;
 ```
 
 #### `findGuardrail`
@@ -1861,7 +1861,7 @@ type Output = z.infer<typeof gatewayCacheRuleDtoSchema>; // ../contract/src/gate
 
 ### `gatewayGuardrails`
 
-Contract `../contract/src/gateway-guardrail.trpc.ts:54`, router `src/transport/gateway-guardrail.trpc.ts:12`.
+Contract `../contract/src/gateway-guardrail.trpc.ts:55`, router `src/transport/gateway-guardrail.trpc.ts:12`.
 
 | Procedure                            | Kind     | Gate                                  | Input                           | Output                            |
 | ------------------------------------ | -------- | ------------------------------------- | ------------------------------- | --------------------------------- |
@@ -1875,26 +1875,26 @@ Contract `../contract/src/gateway-guardrail.trpc.ts:54`, router `src/transport/g
 
 ```typescript
 // gatewayGuardrails.list
-// Input: projectScopeSchema, ../contract/src/gateway-guardrail.trpc.ts:18
+// Input: projectScopeSchema, ../contract/src/gateway-guardrail.trpc.ts:19
 interface Input {
   projectId: string;
 }
-// Output: gatewayGuardrailResourceSchema.array() (inline, ../contract/src/gateway-guardrail.trpc.ts:57)
+// Output: listedGatewayGuardrailSchema.array() (inline, ../contract/src/gateway-guardrail.trpc.ts:58)
 
 // gatewayGuardrails.get
-// Input: guardrailIdSchema, ../contract/src/gateway-guardrail.trpc.ts:19
+// Input: guardrailIdSchema, ../contract/src/gateway-guardrail.trpc.ts:20
 interface Input {
   projectId: string;
   id: string;
 }
-// Output: gatewayGuardrailResourceSchema.nullable() (inline, ../contract/src/gateway-guardrail.trpc.ts:61)
+// Output: gatewayGuardrailResourceSchema.nullable() (inline, ../contract/src/gateway-guardrail.trpc.ts:62)
 
 // gatewayGuardrails.evaluators
-type Input = z.infer<typeof projectScopeSchema>; // ../contract/src/gateway-guardrail.trpc.ts:18
-// Output: gatewayGuardrailEvaluatorSchema.array() (inline, ../contract/src/gateway-guardrail.trpc.ts:66)
+type Input = z.infer<typeof projectScopeSchema>; // ../contract/src/gateway-guardrail.trpc.ts:19
+// Output: gatewayGuardrailEvaluatorSchema.array() (inline, ../contract/src/gateway-guardrail.trpc.ts:67)
 
 // gatewayGuardrails.evaluatorAtLabel
-// Input: guardrailEvaluatorScopeSchema, ../contract/src/gateway-guardrail.trpc.ts:45
+// Input: guardrailEvaluatorScopeSchema, ../contract/src/gateway-guardrail.trpc.ts:46
 interface Input {
   projectId: string;
   evaluatorId: string;
@@ -1903,7 +1903,7 @@ interface Input {
 type Output = z.infer<typeof gatewayGuardrailEvaluatorSchema>; // ../contract/src/gateway-guardrail.ts:62
 
 // gatewayGuardrails.create
-// Input: guardrailCreateInputSchema, ../contract/src/gateway-guardrail.trpc.ts:21
+// Input: guardrailCreateInputSchema, ../contract/src/gateway-guardrail.trpc.ts:22
 interface Input {
   projectId: string;
   name: string;
@@ -1917,7 +1917,7 @@ interface Input {
 type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:108
 
 // gatewayGuardrails.update
-// Input: guardrailUpdateInputSchema, ../contract/src/gateway-guardrail.trpc.ts:32
+// Input: guardrailUpdateInputSchema, ../contract/src/gateway-guardrail.trpc.ts:33
 interface Input {
   projectId: string;
   id: string;
@@ -1933,8 +1933,8 @@ interface Input {
 type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:108
 
 // gatewayGuardrails.archive
-type Input = z.infer<typeof guardrailIdSchema>; // ../contract/src/gateway-guardrail.trpc.ts:19
-// Output: guardrailArchivedSchema, ../contract/src/gateway-guardrail.trpc.ts:52
+type Input = z.infer<typeof guardrailIdSchema>; // ../contract/src/gateway-guardrail.trpc.ts:20
+// Output: guardrailArchivedSchema, ../contract/src/gateway-guardrail.trpc.ts:53
 interface Output {
   ok: true;
 }

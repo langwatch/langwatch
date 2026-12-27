@@ -1,5 +1,9 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
+import {
+  type Evaluator,
+  type EvaluatorApi,
+  PII_DETECTION_EVALUATOR,
+} from "@langwatch/evaluator-contract";
 import {
   GatewayGuardrailChangedError,
   GatewayGuardrailEvaluatorInvalidError,
@@ -13,11 +17,13 @@ import {
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
   type GatewayStoppedGuardrail,
+  type ListedGatewayGuardrail,
   type UpdateGatewayGuardrailInput,
   parseVirtualKeyConfig,
   serializeRowForAudit,
 } from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
+import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { fromDate, nowInstant } from "@langwatch/time";
 
@@ -35,6 +41,8 @@ import type { GatewayVirtualKeyRepository } from "../repositories/gateway-virtua
 import type { GatewayGuardrailEvaluatorService } from "./gateway-guardrail-evaluator.service.ts";
 import { GatewayGuardrailPiiPlanService } from "./gateway-guardrail-pii-plan.service.ts";
 
+const logger = createLogger("langwatch:gateway:guardrails");
+
 export type GatewayGuardrailBundle = Pick<
   GatewayConfigBundlePersistence,
   "guardrails" | "attachments"
@@ -47,7 +55,7 @@ type GuardrailDependencies = {
   evaluators: EvaluatorApi;
   guardrailEvaluators: GatewayGuardrailEvaluatorService;
   monitors: MonitorApi;
-  privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
+  privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess" | "getPiiCheckTerms">;
   projects: ProjectApi;
   audit: GatewayAuditRepository;
   virtualKeys: Pick<GatewayVirtualKeyRepository, "findUnrevokedInOrganization">;
@@ -112,8 +120,59 @@ export class GatewayGuardrailService {
     return stopped.map(({ id, name }) => ({ id, name }));
   }
 
-  list(projectId: string): Promise<GatewayGuardrailResource[]> {
-    return this.repository.findAll(projectId);
+  async list(projectId: string): Promise<ListedGatewayGuardrail[]> {
+    const guardrails = await this.repository.findAll(projectId);
+    const detecting = await this.idsDetectingPii({ projectId, guardrails }).catch((error) => {
+      // The list is needed also where only what a guardrail detects cannot be read.
+      logger.warn({ projectId, error }, "guardrails listed without which ones detect PII");
+      return new Set<string>();
+    });
+    return guardrails.map((row) => ({ ...row, detectsPii: detecting.has(row.id) }));
+  }
+
+  /**
+   * Asked before a key is written, whichever door it came through: a guardrail that detects
+   * personal data is attached only where the plan includes it and its price is accepted. One the
+   * key already runs asks nothing.
+   */
+  async assertMayAttach({
+    projectId,
+    before,
+    after,
+  }: {
+    projectId: string;
+    before: readonly GatewayConfigGuardrailAttachment[];
+    after: readonly GatewayConfigGuardrailAttachment[];
+  }): Promise<void> {
+    const held = new Set(before.flatMap(({ guardrailIds }) => guardrailIds));
+    const added = new Set(
+      after.flatMap(({ guardrailIds }) => guardrailIds.filter((id) => !held.has(id))),
+    );
+    if (added.size === 0) return;
+    const all = await this.repository.findAll(projectId);
+    const guardrails = all.filter(({ id }) => added.has(id));
+    const detecting = await this.idsDetectingPii({ projectId, guardrails });
+    if (detecting.size > 0) await this.piiPlan.assertIncluded({ projectId });
+  }
+
+  /** By the version each runs: its own, or that of the online evaluation it was made on. */
+  private async idsDetectingPii(input: {
+    projectId: string;
+    guardrails: readonly GatewayGuardrailResource[];
+  }): Promise<ReadonlySet<string>> {
+    const { projectId, guardrails } = input;
+    const own = await this.guardrailEvaluators.idsDetectingPii(input);
+    const onMonitors = guardrails.filter(({ usesMonitor }) => usesMonitor);
+    if (onMonitors.length === 0) return own;
+    const monitors = await this.monitors.listEnabledGuardrailMonitors({
+      projectId,
+      evaluatorIds: [...new Set(onMonitors.map(({ evaluatorId }) => evaluatorId))],
+    });
+    const detecting = onMonitors.filter(({ evaluatorId }) => {
+      const runs = monitors.find((monitor) => monitor.evaluatorId === evaluatorId);
+      return runs?.checkType === PII_DETECTION_EVALUATOR;
+    });
+    return new Set([...own, ...detecting.map(({ id }) => id)]);
   }
 
   /** The project's guardrails a key's bundle carries, and its attachments that still name one. */

@@ -30,7 +30,11 @@ const { state, calls } = vi.hoisted(() => ({
 type Query = { useQuery: (input: unknown, options: { enabled: boolean }) => unknown };
 type TopicsClient = {
   useUtils: () => unknown;
-  monitors: { getById: { useQuery: () => unknown }; toggle: { useMutation: () => unknown } };
+  monitors: {
+    getById: { useQuery: () => unknown };
+    getPiiCheckTerms: { useQuery: () => unknown };
+    toggle: { useMutation: () => unknown };
+  };
   experiments: { getAllByProjectId: Query };
   plan: { getActivePlan: Query };
   evaluations: {
@@ -134,6 +138,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       useUtils: () => ({}),
       monitors: {
         getById: { useQuery: () => answered(MONITOR) },
+        getPiiCheckTerms: { useQuery: () => answered(undefined) },
         toggle: { useMutation: () => ({ mutate: vi.fn() }) },
       },
       experiments: { getAllByProjectId: { useQuery: () => answered([]) } },

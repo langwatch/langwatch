@@ -12,7 +12,7 @@ import "@testing-library/jest-dom/vitest";
 function PiiPriceQuestionDouble({ onConfirm, onClose }: PiiPriceQuestionProps) {
   return (
     <div data-testid="pii-price-question">
-      <button onClick={() => onConfirm({ confirmsPiiPrice: true })}>Switch on</button>
+      <button onClick={() => onConfirm({})}>Switch on</button>
       <button onClick={onClose}>Not now</button>
     </div>
   );
@@ -96,7 +96,6 @@ describe("given the previous drawer saves PII detection", () => {
     await user.click(screen.getByText("Switch on"));
 
     expect(mockUpdateMutate).toHaveBeenCalledExactlyOnceWith(SAVED);
-    expect(mockUpdateMutate.mock.calls[0]?.[0]).toMatchObject({ confirmsPiiPrice: true });
   });
 
   /** @scenario "The previous drawer shows the price before it switches PII detection on" */
@@ -115,7 +114,6 @@ describe("given the previous drawer saves PII detection", () => {
 
     expect(screen.queryByTestId("pii-price-question")).toBeNull();
     expect(mockUpdateMutate).toHaveBeenCalledExactlyOnceWith(SAVED);
-    expect(mockUpdateMutate.mock.calls[0]?.[0]).not.toHaveProperty("confirmsPiiPrice");
   });
 
   describe("when the evaluator's production label points at another version than the latest", () => {

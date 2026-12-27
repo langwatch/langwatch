@@ -256,7 +256,7 @@ update(input: EvaluatorUpdateInput): Promise<Evaluator>;
 
 #### `checkUpdate`
 
-Refuses what `update` would refuse, and writes nothing: a save asks before its first write.
+Refuses what `update` would refuse, but for the PII price, and writes nothing.
 
 ```typescript
 checkUpdate(input: EvaluatorUpdateInput): Promise<void>;

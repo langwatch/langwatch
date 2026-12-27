@@ -113,10 +113,20 @@ export function evaluatorOverMemory({
             if (piiAccess instanceof Error) throw piiAccess;
             return piiAccess;
           },
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "licensed" },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: null,
+            pausedUntil: null,
+          }),
         }),
       },
       channels: {
-        guardrails: createApiFixture<GatewayApi>({ findGuardrailsStoppedBy: async () => [] }),
+        guardrails: createApiFixture<GatewayApi>({
+          findGuardrailsStoppedBy: async () => [],
+          listGuardrails: async () => [],
+        }),
+        monitors: { list: async () => [] },
         corrections: { getById: unreachable("a correction") },
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas },

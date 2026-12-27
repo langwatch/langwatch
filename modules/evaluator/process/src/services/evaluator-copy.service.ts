@@ -24,7 +24,10 @@ type Dependencies = {
 
 export type EvaluatorCopyRef = { projectId: string; evaluatorId: string };
 
-export type EvaluatorCopyPush = EvaluatorCopyRef & {
+/** Writes the `source` given, where a check already read it, and else reads it. */
+export type EvaluatorCopySync = EvaluatorCopyRef & { source?: Evaluator };
+
+export type EvaluatorCopyPush = EvaluatorCopySync & {
   copyIds?: string[];
   allowedProjectIds?: string[];
 };
@@ -57,10 +60,8 @@ export class EvaluatorCopyService {
   async pushToCopies(
     input: EvaluatorCopyPush,
   ): Promise<{ pushedTo: number; selectedCopies: number }> {
-    const source = await this.#getById({
-      id: input.evaluatorId,
-      projectId: input.projectId,
-    });
+    const source =
+      input.source ?? (await this.#getById({ id: input.evaluatorId, projectId: input.projectId }));
     const copies = await this.#deps.repository.findCopies({
       evaluatorId: input.evaluatorId,
     });
@@ -88,15 +89,12 @@ export class EvaluatorCopyService {
     return { pushedTo: writable.length, selectedCopies: selected.length };
   }
 
-  async syncFromSource(input: EvaluatorCopyRef): Promise<{ ok: true }> {
+  async syncFromSource(input: EvaluatorCopySync): Promise<{ ok: true }> {
     const copy = await this.#getById({
       id: input.evaluatorId,
       projectId: input.projectId,
     });
-    const { source } = await this.getCopySource({
-      projectId: input.projectId,
-      evaluatorId: input.evaluatorId,
-    });
+    const source = input.source ?? (await this.getCopySource(input)).source;
     await this.#assertCopyKeepsGuardrails({ copy, source });
     await this.#writeFromSource({
       copy,

@@ -30,7 +30,7 @@ import { reasonTextOf, skipDetailOf } from "./online-evaluation-skip-words.ts";
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
 
 /** What the page says beside the status of PII detection; null when nothing. */
-export type PiiStatus = "off_guardrail" | "price_unconfirmed" | null;
+export type PiiStatus = "off_guardrail" | "price_unconfirmed" | "maximum_reached" | null;
 
 /** One row of the list: the monitor as stored and its last seven days, when it ran. */
 export type OnlineEvaluationSummaryRow = {

@@ -89,9 +89,12 @@ vi.mock("../../../behavior/gateway-api.ts", () => {
               isPending: false,
             });
           }
-          if (property === "invalidate") return state.readListAgain;
-          if (property === "useUtils") return () => node([]);
-          return node([...path, property]);
+          const utils: Record<string, unknown> = {
+            fetch: async (input: never) => reads[path.join(".")]?.(input),
+            invalidate: state.readListAgain,
+            useUtils: () => node([]),
+          };
+          return utils[property] ?? node([...path, property]);
         },
       },
     );

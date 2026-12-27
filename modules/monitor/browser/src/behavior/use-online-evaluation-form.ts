@@ -58,7 +58,6 @@ import {
   withSavedExamples,
   withStoredExamples,
 } from "../model/judge-examples.ts";
-import { useMonitorHost } from "../model/monitor-host.ts";
 import {
   asksPiiPriceOnSave,
   versionRunsPiiOf,
@@ -76,6 +75,7 @@ import { ownInputsOf, type OwnInputs } from "../model/online-evaluation-own-inpu
 import { keptConditionsIssueOf } from "../model/online-evaluation-preconditions.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
+import { piiChecksHavePrice } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
 import type { HeldDraft } from "./open-drafts.store.ts";
 import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts";
@@ -83,6 +83,7 @@ import { useDefaultJudgeModel, type DefaultJudgeModel } from "./use-default-judg
 import { useEvaluatorVersions } from "./use-evaluator-versions.ts";
 import { refreshEvaluatorsLeft } from "./use-evaluators-left.ts";
 import { useLatestPastLabel } from "./use-latest-past-label.ts";
+import { usePiiCheckTerms } from "./use-pii-check-terms.ts";
 import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
@@ -735,7 +736,7 @@ export function useOnlineEvaluationForm({
   const [start] = useState(openedStart);
   const [hasAttempted, setHasAttempted] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
-  const priceAnswer = useRef<PiiPriceAnswer>({});
+  const givenAnswer = useRef<PiiPriceAnswer>({});
   // A new evaluation whose evaluator saved and whose online evaluation did not keeps that
   // evaluator, so pressing Save again does not write a second one.
   const [savedEvaluator, setSavedEvaluator] = useState<WrittenEvaluator | undefined>(undefined);
@@ -807,7 +808,7 @@ export function useOnlineEvaluationForm({
     isJudgeChanged,
   });
   const reused = reusedEvaluatorOf(origin ? undefined : start);
-  const writer: Omit<SaveWriter, "onWritten" | "confirms"> = {
+  const writer: Omit<SaveWriter, "onWritten" | "priceAnswer"> = {
     projectId,
     write,
     savedWrite,
@@ -847,7 +848,7 @@ export function useOnlineEvaluationForm({
   const commit = async (version: SaveVersionInput | undefined): Promise<boolean> => {
     refusal.clear();
     setSaveState({ status: "saving" });
-    const confirms = priceAnswer.current;
+    const priceAnswer = givenAnswer.current;
     const examplesChange = await taught.readChange();
     if (!examplesChange) {
       setSaveState({ status: "failed" });
@@ -860,7 +861,7 @@ export function useOnlineEvaluationForm({
     };
     const ok = origin
       ? await saveEdit({
-          writer: { ...writer, examplesChange, onWritten, confirms },
+          writer: { ...writer, examplesChange, onWritten, priceAnswer },
           saved: origin,
           version,
           appended,
@@ -873,7 +874,7 @@ export function useOnlineEvaluationForm({
           onEvaluatorSaved,
         })
       : await saveNew({
-          writer: { ...writer, onWritten, confirms },
+          writer: { ...writer, onWritten, priceAnswer },
           savedEvaluator,
           onEvaluatorSaved,
         });
@@ -883,7 +884,7 @@ export function useOnlineEvaluationForm({
   };
 
   const answerPrice = (answer: PiiPriceAnswer) => {
-    priceAnswer.current = answer;
+    givenAnswer.current = answer;
   };
 
   const isBusy = saveState.status === "saving" || saveState.status === "waiting";
@@ -977,7 +978,6 @@ function usePiiPriceOnSave({
   label: string | undefined;
   isJudgeChanged: boolean;
 }): { asksPiiPrice: boolean; needsPriceAnswer: boolean } {
-  const isPriced = useMonitorHost().isPiiPriced();
   const evaluatorId = targetEvaluatorOf({ judge, origin });
   const writesVersion = isJudgeChanged && judge.engine !== "specialised";
   const versionRunsPii = useVersionRunsPii({
@@ -999,7 +999,9 @@ function usePiiPriceOnSave({
     savedVersionRunsPii,
     writesVersion,
   });
-  return { asksPiiPrice, needsPriceAnswer: isPriced && asksPiiPrice };
+  const read = usePiiCheckTerms({ projectId, enabled: asksPiiPrice });
+  const isFree = read.status === "ready" && !piiChecksHavePrice(read.terms);
+  return { asksPiiPrice, needsPriceAnswer: asksPiiPrice && !isFree };
 }
 
 /**
@@ -1084,8 +1086,8 @@ type SaveWriter = Readonly<{
   isJudgeChanged: boolean;
   /** The judge is replaced by a check or code that calls no model. */
   becomesFixedCheck: boolean;
-  /** The yes to the PII price, given in the dialog Save opened. */
-  confirms: PiiPriceAnswer;
+  /** What the PII price dialog Save opened adds: switched off, or nothing. */
+  priceAnswer: PiiPriceAnswer;
   /** The evaluator of the project picked as it is; a save points at it and writes nothing to it. */
   adopted: SavedEvaluator | undefined;
   /** An edit goes on running the evaluator it was saved with. */
@@ -1276,7 +1278,7 @@ async function saveNew({
   try {
     const created = await writer.api.createMonitor.mutateAsync({
       ...writer.fields,
-      ...writer.confirms,
+      ...writer.priceAnswer,
       checkType: checkTypeOf({ write: writer.write, evaluatorId: id, adopted: writer.adopted }),
       preconditions: [],
       evaluatorId: id,
@@ -1442,7 +1444,7 @@ async function updateSavedMonitor({
   try {
     await writer.api.updateMonitor.mutateAsync({
       ...writer.fields,
-      ...writer.confirms,
+      ...writer.priceAnswer,
       ...(keepsSavedCap ? { dailyCapUsd: saved.monitor.dailyCapUsd ?? null } : {}),
       checkType,
       id: saved.monitor.id,

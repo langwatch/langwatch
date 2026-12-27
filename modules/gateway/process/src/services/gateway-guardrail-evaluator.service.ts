@@ -10,6 +10,7 @@ import {
   defaultGatewayGuardrailVariables,
   type GatewayGuardrailDirection,
   type GatewayGuardrailEvaluator,
+  type GatewayGuardrailResource,
   GatewayGuardrailEngineNotAllowedError,
   GatewayGuardrailEvaluatorInvalidError,
   type GatewayGuardrailResource,
@@ -112,6 +113,32 @@ export class GatewayGuardrailEvaluatorService {
     });
     if (!atLabel) throw new GatewayGuardrailEvaluatorInvalidError();
     return choiceOf(atLabel);
+  }
+
+  /** The guardrails naming their own evaluator that detect personal data at their label. */
+  async idsDetectingPii({
+    projectId,
+    guardrails,
+  }: {
+    projectId: string;
+    guardrails: readonly GatewayGuardrailResource[];
+  }): Promise<ReadonlySet<string>> {
+    const naming = guardrails.filter(({ usesMonitor }) => !usesMonitor);
+    if (naming.length === 0) return new Set();
+    const evaluators = new Map(
+      (await this.deps.evaluators.getAll({ projectId })).map((row) => [row.id, row]),
+    );
+    const detecting = await Promise.all(
+      naming.map(async ({ id, evaluatorId, evaluatorLabel: label }) => {
+        const evaluator = evaluators.get(evaluatorId);
+        if (!evaluator) return [];
+        const version = label
+          ? await this.deps.evaluators.atLabelOrLatest({ evaluator, label })
+          : evaluator;
+        return detectsPii(version) ? [id] : [];
+      }),
+    );
+    return new Set(detecting.flat());
   }
 
   /**

@@ -7,8 +7,12 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import type {
   CreateBudgetInput,
   GatewayBudgetRepository,
-  GatewayBudgetScope,
 } from "../../../repositories/gateway-budget.repository.ts";
+import {
+  assertOrganizationScopeIsOwn,
+  toGatewayBudgetScope,
+  unreachableScopeTypeOf,
+} from "../../../rules/gateway-budget-scope.rules.ts";
 import {
   isGroupNotFound,
   isMemberNotFound,
@@ -125,29 +129,4 @@ export class GatewayBudgetScopeCheckService {
     const project = await this.#deps.projects.findWithTeam(projectId);
     assertProjectInOrganization({ project, organizationId });
   }
-}
-
-/** A budget is filed under the caller's organization, so an org scope must name that one. */
-function assertOrganizationScopeIsOwn(input: CreateBudgetInput): void {
-  if (input.scope.kind === "ORGANIZATION" && input.scope.organizationId !== input.organizationId) {
-    throw new GatewayScopeOrgMismatchError("organization");
-  }
-}
-
-function toGatewayBudgetScope(input: CreateBudgetInput["scope"]): GatewayBudgetScope {
-  switch (input.kind) {
-    case "TEAM":
-      return { scopeType: "TEAM", scopeId: input.teamId };
-    case "PROJECT":
-      return { scopeType: "PROJECT", scopeId: input.projectId };
-    case "GROUP":
-      return { scopeType: "GROUP", scopeId: input.groupId };
-    default:
-      throw new Error(`Scope ${input.kind} is not reach-checked`);
-  }
-}
-
-function unreachableScopeTypeOf(kind: "TEAM" | "PROJECT" | "GROUP") {
-  if (kind === "TEAM") return "team";
-  return kind === "PROJECT" ? "project" : "group";
 }

@@ -41,6 +41,7 @@ import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.
 import {
   EvaluatorCopyService,
   type EvaluatorCopyPush,
+  type EvaluatorCopySync,
   type EvaluatorCopyRef,
 } from "./evaluator-copy.service.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
@@ -400,7 +401,7 @@ export class EvaluatorService {
     return this.copies.pushToCopies(input);
   }
 
-  syncFromSource(input: EvaluatorCopyRef): Promise<{ ok: true }> {
+  syncFromSource(input: EvaluatorCopySync): Promise<{ ok: true }> {
     return this.copies.syncFromSource(input);
   }
 
