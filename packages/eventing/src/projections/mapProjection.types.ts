@@ -108,7 +108,7 @@ export interface BulkAppendContext {
 
   /**
    * Set when a retry sends exactly these records again. A store whose rows add up (a rollup)
-   * hands it to its insert, so the second write leaves no second copy (ADR-289).
+   * hands it to its insert: a replicated server then keeps one copy (ADR-289).
    */
   deduplicationToken?: string;
 }
@@ -127,4 +127,10 @@ export interface AppendStore<Record> {
    * tenant, so the context is tenant-scoped ({@link BulkAppendContext}).
    */
   bulkAppend?: (records: Record[], context: BulkAppendContext) => Promise<void>;
+
+  /**
+   * Its records add up, so one written twice counts twice. A batch of history writes it last,
+   * once every other store took its rows: a retry of an earlier failure never repeats it.
+   */
+  readonly addsUp?: true;
 }

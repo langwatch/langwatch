@@ -59,9 +59,9 @@ export function splitHistory<E extends Event>({
 }
 
 /**
- * Folds the whole history of many aggregates in memory and writes each projection once, as a
- * replay does. Every write is settled before a failure is thrown, so a retry never runs beside
- * one still in flight; the retry's rows replace these, and added-up rows carry the token.
+ * Folds the history of many aggregates in memory and writes each projection once, as a replay does.
+ * A store whose rows add up goes last: a retry replaces the rows of every other. Each write settles
+ * before a failure is thrown, so a retry never runs beside one still in flight.
  */
 export async function foldHistory<E extends Event>({
   events,
@@ -78,29 +78,32 @@ export async function foldHistory<E extends Event>({
   const deduplicationToken = createHash("sha256")
     .update(events.map(({ id }) => id).join("\n"), "utf8")
     .digest("hex");
-  const accumulators: ReplayAccumulator[] = [
+  const enabledMaps = maps.filter(({ definition }) => !definition.options?.disabled);
+  const openMap = (sealed: SealedMapProjection<E>): ReplayAccumulator =>
+    sealed.open((map) => new MapAccumulator(map, { ...retention, deduplicationToken }));
+  const replaced: ReplayAccumulator[] = [
     ...folds
       .filter(({ definition }) => !definition.options?.disabled)
       .map((sealed) =>
         replayFold(sealed).open((fold): ReplayAccumulator => new FoldAccumulator(fold, retention)),
       ),
-    ...maps
-      .filter(({ definition }) => !definition.options?.disabled)
-      .map((sealed) =>
-        sealed.open(
-          (map): ReplayAccumulator => new MapAccumulator(map, { ...retention, deduplicationToken }),
-        ),
-      ),
+    ...enabledMaps.filter((sealed) => !addsUp(sealed)).map(openMap),
   ];
+  const addedUp = enabledMaps.filter(addsUp).map(openMap);
   for (const event of events) {
     const replayed: ReplayEvent = {
       ...event,
       timestamp: event.createdAt,
       idempotencyKey: event.idempotencyKey ?? event.id,
     };
-    for (const accumulator of accumulators) accumulator.apply(replayed);
+    for (const accumulator of [...replaced, ...addedUp]) accumulator.apply(replayed);
   }
-  const written = await Promise.allSettled(accumulators.map((each) => each.flush()));
+  const written = await Promise.allSettled(replaced.map((each) => each.flush()));
   const failed = written.find((outcome) => outcome.status === "rejected");
   if (failed) throw failed.reason;
+  for (const each of addedUp) await each.flush();
+}
+
+function addsUp<E extends Event>(sealed: SealedMapProjection<E>): boolean {
+  return sealed.open((map) => map.store.addsUp === true);
 }

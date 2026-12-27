@@ -9,6 +9,8 @@ import type { TraceAnalyticsRollupRow } from "./trace-rollup.projection.ts";
  * onto the row's `_retention_days` column, then delegates to the repository.
  */
 export class TraceAnalyticsRollupStore implements AppendStore<TraceAnalyticsRollupRow> {
+  readonly addsUp = true;
+
   private constructor(
     private readonly storage: TraceAnalyticsRollupRepository,
     private readonly defaultRetentionDays: () => number,
