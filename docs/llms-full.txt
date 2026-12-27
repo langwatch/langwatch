@@ -6918,9 +6918,9 @@ How it differs from an OpenAI model:
 - **Refused before any charge** (`400`): a field the route does not take (`unsupported_parameter`, naming the field), `safety_identifier` or an `X-LangWatch-End-User-Id` or `X-Litellm-End-User-Id` header (`unsupported_parameter`: LangWatch models do not attribute calls to an end user yet), `"stream": true` (`operation_unsupported`; `false` is accepted), and any other LangWatch model (`model_not_allowed`).
 - **Routed Instant:** where LangWatch has turned it on for your organization, a call on Instant whose questions are all predicates, at most 20 of them, may be checked more than once. A call with a `choice`, or more than 20 questions, is answered as a single call.
 - **The answer to a routed Instant call:** the response has the same fields. `usage.input_tokens` sums every check, so it can be more than the text's own tokens, and `usage.cost_usd` is what the call was charged. A `probability` that was checked again is `0` or `1`.
-- **A call that could not finish:** when Evals or a routed Instant call was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`.
-- **A `503 hosted_service_unavailable`:** when LangWatch models answered that they could not run the call, it was not charged and can be retried. When the gateway gave up waiting for the answer, the message says the call may still have been charged: check usage before retrying, or a retry may be charged twice.
-- **Spend:** the call is charged once, on the key's project, as a LangWatch models call. A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) calls them too, and the price also counts against that key's budget.
+- **A call that could not finish:** when Evals or a routed Instant call was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`. The message says so when a model that did not answer in time may still be charged on top.
+- **A `503 hosted_service_unavailable`:** when the message says the call was not charged, it can be retried. When it says the models "did not answer in time", the call may already have been charged, or may be once they finish. That can take a few minutes, so an empty Usage right after the call does not rule a charge out. A retry is charged on its own.
+- **Spend:** the call is charged on the key's project, as a LangWatch models call. A model that answers after LangWatch stopped waiting for it may be charged as [a separate entry](/ai-gateway/langwatch-models#prices-and-credits). A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) calls them too, and the price also counts against that key's budget.
 
 ---
 
@@ -7330,7 +7330,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `json_schema_unsupported` | 400 | The JSON schema refers to itself, has a `$ref` that is not a plain pointer to a part of the schema (such as `#/$defs/name`: each part made of ASCII letters, digits, `_`, `.` and `-`, or the `~0` and `~1` escapes, and never just `.` or `..`) or whose target does not exist, uses `$dynamicRef` or `$recursiveRef`, or sets `$id` below its top level. The call is not charged. | Write the schema out without recursion, and point each `$ref` at `#/$defs/...`. |
 | `schema_needs_llm` | 400 | Only an LLM can write the JSON schema, and Instant has none. | Call `langwatch/evals-preview` or `langwatch/judge-preview`. |
 | `schema_unusable` | 400 | The JSON schema is not a valid schema of an object, or it uses `patternProperties`. | Send a valid schema whose top level is an object, without `patternProperties`. |
-| `llm_unavailable` | 503 | No LLM can write this JSON schema here just now. The call is not charged. | Retry later, or send a schema one decision can answer. |
+| `llm_unavailable` | 503 | No LLM can write this JSON schema here just now. The call is not charged. A call whose LLM did not answer in time gets `hosted_service_unavailable` instead, or `model_call_incomplete` when part of its work was already charged. | Retry later, or send a schema one decision can answer. |
 | `invalid_request` | 400 | A [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [PII](/ai-gateway/api/pii), [chat completions](/ai-gateway/api/chat-completions) or [Responses](/ai-gateway/api/responses) body is missing a field or breaks a rule, named in `message`. | Fix the field, and send the request again. |
 | `pii_checks_not_paid` | 402 | [PII](/ai-gateway/api/pii) calls are a paid feature on this plan, and there is no accepted price (`meta.reason` is `price_not_accepted`) or no bill to charge (`not_chargeable`). | Ask an organization admin to accept the price in Settings, Data privacy, or contact support@langwatch.ai. |
 | `pii_price_not_accepted` | 403 | No organization admin has accepted the PII Redaction 1 price, so [PII](/ai-gateway/api/pii) calls are refused and not charged. | Ask an organization admin to accept the price. |
@@ -7345,7 +7345,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `provider_credential_rejected` | 401 | The provider received the credential and refused it. | Check the key or service account is not revoked, expired, or short of permission for the model. |
 | `bad_request` | 400 | The request body or a required part failed validation. | Read `message` for the field, and send the request again. |
 | `payload_too_large` | 413 | The body is over the server's maximum request size. It is rejected at the edge, before auth and before any provider call. With a LangWatch API key the gateway answers it after auth: a body over 2 MiB, a System One call whose questions leave no room for any text or whose text is too large even after being cut (a long text is usually cut to fit and answered), or a PII text over 8,000 characters (UTF-16 code units). | Send a smaller body, or split the text across calls. |
-| `model_call_incomplete` | 422 | A LangWatch model was paid for and gave no answer. `usage` beside `error` shows what the call was charged. | Send the call again if you still need the answer; the retry is charged on its own. |
+| `model_call_incomplete` | 422 | A LangWatch model was paid for and gave no answer. `usage` beside `error` shows what the call was charged; `message` says when a model that did not answer in time may still be charged on top. | Send the call again if you still need the answer; the retry is charged on its own. |
 | `not_found` | 404 | The resource the request named does not exist. | Check the path. |
 | `provider_error` | 502 | An upstream provider failed and no credential in the chain answered. | Retry with backoff, then check the provider's status page. |
 | `provider_timeout` | 504 | The provider accepted the request and did not answer in time. | Retry with backoff. |
@@ -7354,7 +7354,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `circuit_open` | 503 | Repeated upstream failures opened the credential's circuit breaker, so the gateway declined to dial the provider. | Retry after the cooldown. Answered 4xx responses never open the breaker. |
 | `codex_session_expired` | 401 | The codex provider's OpenAI sign-in is dead. | Sign in with OpenAI again on the model provider. |
 | `request_abandoned` | 499 | The caller disconnected, or its deadline expired before the provider answered. | Send the request again if you still need the answer. |
-| `hosted_service_unavailable` | 503 | LangWatch could not answer a hosted call. On LangWatch models a call LangWatch could not answer is not charged; one that "did not answer in time" may have been. | Read `message`. Retry, after checking usage when it says the call may have been charged. |
+| `hosted_service_unavailable` | 503 | LangWatch could not answer a hosted call. On LangWatch models a call LangWatch could not answer is not charged; one that "did not answer in time" may already have been charged, or may be once the model finishes, which can be a few minutes later. | Read `message`. A retry is charged on its own, and an empty Usage right after the call does not rule a charge out. |
 | `auth_upstream_unavailable` | 503 | The gateway could not reach the LangWatch control plane to resolve the key. | Retry. |
 | `realtime_registry_unavailable` | 503 | The control plane could not record a realtime voice session, so the gateway did not mint a session. | Retry. |
 | `voice_broker_unavailable` | 503 | The gateway instance is at its limit of supervised voice calls, or is shutting down. No call was created. | Retry after the `Retry-After` header. |
@@ -8556,7 +8556,7 @@ Each call is charged once, by the characters of its text, at the price on [Model
 
 Replay with Idempotency-Key is not supported yet.
 
-A refusal is not charged, and neither is a call the model failed on, timed out on or answered unreadably: those answer `503 hosted_service_unavailable` and may be retried. The one exception is a `503` saying LangWatch models "did not answer in time": the gateway stopped waiting, so the call may have been charged. Check your usage before you retry it.
+A refusal is not charged, and neither is a call the model failed on, timed out on or answered unreadably: those answer `503 hosted_service_unavailable` and may be retried. The one exception is a `503` saying LangWatch models "did not answer in time": the gateway did not get the answer, so the call may have been charged. Check your usage before you retry it, because a retry is charged separately.
 
 ## Errors
 
@@ -9099,7 +9099,7 @@ A provider's own error is forwarded with its status and body, under `X-LangWatch
 
 ---
 title: POST /v1/systemone
-description: Ask questions about a text and get a verdict per question, on LangWatch models or on your own TypeSafe provider.
+description: Ask questions about a text and get a verdict per question, on LangWatch models or on your own TypeSafe or Azure provider.
 sidebarTitle: System One
 tag: "Preview"
 ---
@@ -9123,7 +9123,7 @@ One route, two callers. The key and the model you name decide which one answers:
 | Key                               | Who answers                                                                                                                           |
 | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
 | A LangWatch API key (`sk-lw-...`) | [LangWatch models](#with-a-langwatch-api-key): Instant or Evals answers each question with a verdict, and LangWatch charges the call. |
-| A virtual key (`vk-lw-...`)       | [Your TypeSafe provider](#with-a-virtual-key): the body is relayed to TypeSafe and the answer comes back as TypeSafe wrote it. With [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models), a body naming a `langwatch/*` model is answered by LangWatch models instead, as for a LangWatch API key. |
+| A virtual key (`vk-lw-...`)       | [Your TypeSafe or Azure provider](#with-a-virtual-key): the body is relayed to the provider and the answer comes back as the provider wrote it. With [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models), a body naming a `langwatch/*` model is answered by LangWatch models instead, as for a LangWatch API key. |
 
 A virtual key calls a LangWatch model only with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models); otherwise a body naming a `langwatch/*` model answers `400 model_not_allowed`. A LangWatch API key cannot reach a provider model: any other model answers `400 model_not_allowed`.
 
@@ -9198,7 +9198,7 @@ X-Langwatch-Route: decision
 
 ### What a call is charged
 
-Each call is charged once, on the project that owns the key, at the prices on [Models](/ai-gateway/api/models#langwatch-models). The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
+Each call is charged on the project that owns the key, at the prices on [Models](/ai-gateway/api/models#langwatch-models). A model that answers after LangWatch stopped waiting for it may be charged as [a separate entry](/ai-gateway/langwatch-models#prices-and-credits). The project's [gateway budgets](/ai-gateway/budgets) apply: a spent blocking budget answers `402 budget_exceeded` before the model runs.
 
 Replay with Idempotency-Key is not supported yet.
 
@@ -9208,8 +9208,8 @@ A refusal before the model runs is not charged: a bad body, a model the key cann
 
 | Response                                                   | Charged                                                                                  |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `422 model_call_incomplete`                                | Yes. The model was paid for and gave no answer. `usage` beside `error` shows the charge. |
-| `503 hosted_service_unavailable`, "did not answer in time" | Possibly. The gateway stopped waiting, so check your usage before you retry.             |
+| `422 model_call_incomplete`                                | Yes. The model was paid for and gave no answer. `usage` beside `error` shows the charge, and the message says when more may follow. |
+| `503 hosted_service_unavailable`, "did not answer in time" | Possibly. It may already have been charged, or a model may finish and be charged a few minutes later, so an empty Usage right after the call does not rule a charge out. A retry is charged on its own. |
 | `503 hosted_service_unavailable`, any other message        | No. Retry the call.                                                                      |
 | `429 rate_limited`, `413 payload_too_large`                | No. The model is busy, the questions leave no room for any text, or the text is too large for the model even after being cut.                                   |
 
@@ -9241,7 +9241,7 @@ A charged refusal:
 | `payload_too_large`          | 413  | The body is over 2 MiB, the questions leave no room for any text, or the text is too large for the model even after being cut.                                                           |
 | `model_call_incomplete`      | 422  | The model was paid for and gave no answer. `usage` shows the charge.                                                                                                                     |
 | `rate_limited`               | 429  | LangWatch models are busy. Retry soon.                                                                                                                                                   |
-| `hosted_service_unavailable` | 503  | LangWatch models could not answer. Read the message: a call that "did not answer in time" may have been charged.                                                                         |
+| `hosted_service_unavailable` | 503  | LangWatch models could not answer. Read the message: a call that "did not answer in time" may still be charged.                                                                         |
 
 Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
 
@@ -9249,7 +9249,7 @@ Every error uses the gateway's [error envelope](/ai-gateway/api/errors).
 
 A virtual key with [LangWatch models switched on](/ai-gateway/virtual-keys#langwatch-models) that names a `langwatch/*` model is answered as in [With a LangWatch API key](#with-a-langwatch-api-key), held to the key's budget.
 
-Otherwise a virtual key relays the call to the TypeSafe provider bound to it, on TypeSafe's own System One wire. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches TypeSafe as you wrote it, so see TypeSafe's documentation for the body.
+Otherwise a virtual key relays the call to the TypeSafe or Azure provider bound to it, on the System One wire both of them speak. The gateway reads only `model`: it resolves it through the key's aliases and allowlist, writes the bare model name in its place, and swaps the virtual key for the provider's API key. Every other field reaches the provider as you wrote it, so see the provider's documentation for the body.
 
 ### Request
 
@@ -9272,7 +9272,7 @@ curl https://gateway.langwatch.ai/v1/systemone \
 
 ### Response
 
-TypeSafe's answer, unchanged:
+The provider's answer, unchanged:
 
 ```json
 {
@@ -9286,7 +9286,12 @@ TypeSafe's answer, unchanged:
 
 ### Which providers serve it
 
-Only a TypeSafe provider. The call goes to the provider's base URL, written with or without `/v1`, and to `https://api.typesafe.ai` when none is set. The gateway never follows a redirect from it, so the provider key never travels to another host. A TypeSafe provider serves no other route.
+A TypeSafe or an Azure provider. A key with neither answers `400 model_provider_not_bound`.
+
+- **TypeSafe:** the call goes to the provider's base URL, written with or without `/v1`, and to `https://api.typesafe.ai` when none is set. A TypeSafe provider serves no other route.
+- **Azure:** the call goes to `https://<resource>.services.ai.azure.com/providers/microsoft/v1/systemone`, where Azure serves Microsoft's decision models, with the deployment name in `model` and the key in the `api-key` header. See [Azure OpenAI](/ai-gateway/providers/azure-openai#microsoft-decision-models).
+
+Prefix the model to pick the provider: `typesafe/jev-1.14.0` or `azure/decision-1.1`. The gateway never follows a redirect, so the provider key never travels to another host.
 
 ### Metering and tracing
 
@@ -9294,7 +9299,7 @@ Budgets and rate limits on the key are checked before the call; a virtual key's 
 
 ### Errors
 
-Codes the gateway raises before TypeSafe is called: `missing_model`, `model_not_allowed`, `model_not_recognized`, `model_provider_not_bound`, `bad_request` (all `400`), `budget_exceeded` (`402`), `payload_too_large` (`413`) and `rate_limited` (`429`). TypeSafe's own error is forwarded with its status, its body and its `Retry-After`. The full table is on [Errors](/ai-gateway/api/errors).
+Codes the gateway raises before the provider is called: `missing_model`, `model_not_allowed`, `model_not_recognized`, `model_provider_not_bound`, `provider_config_invalid`, `bad_request` (all `400`), `budget_exceeded` (`402`), `payload_too_large` (`413`) and `rate_limited` (`429`). The provider's own error is forwarded with its status, its body and its `Retry-After`. The full table is on [Errors](/ai-gateway/api/errors).
 
 ## Streaming
 
@@ -13122,7 +13127,9 @@ The helper calls `LANGWATCH_GATEWAY_URL` when it is set. Without it, the helper 
 
 ## Prices and credits
 
-Each call is charged once, to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
+Each call is charged to the project that owns the key. Prices are on [Models](/ai-gateway/api/models#langwatch-models); an Evals call is charged what it cost to answer, and its listed price is the average. Every answer says what it cost in `usage.cost_usd`. A call refused before the model runs is not charged.
+
+LangWatch may ask a second model when the first does not answer in time. If the first one finishes later, its cost may be charged too, as a separate entry in Usage, and `usage.cost_usd` in the answer does not include it.
 
 On LangWatch Cloud, [prepaid credits](/pricing/prepaid-credits) pay for these calls first. On a monthly usage plan, what credits do not cover goes on your monthly bill. Any other organization needs credits: without them a System One, Decisions, chat completions or Responses call answers `402 credits_required`, or `402 credits_exhausted` once they run out, and a PII call answers `402 pii_credits_required`. The project's [budgets](/ai-gateway/budgets) also apply: a spent blocking budget, or a used-up free LangWatch models allowance, answers `402 budget_exceeded`.
 
@@ -14162,6 +14169,27 @@ curl https://gateway.langwatch.ai/v1/decisions \
 
 When the key also holds an OpenAI provider, write `azure/gpt-6-luna` to pin the call to Azure.
 
+## Microsoft decision models
+
+`POST /v1/systemone` relays a [System One](/ai-gateway/api/systemone#with-a-virtual-key) call to a Microsoft decision model such as Microsoft-Decision-1.1. Deploy the model on an Azure AI Foundry resource, add the deployment name under **Custom Models**, and name it with the `azure/` prefix:
+
+```bash
+curl https://gateway.langwatch.ai/v1/systemone \
+  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "azure/decision-1.1",
+    "state": "Refund requested 12 days after delivery.",
+    "questions": {
+      "in_policy": { "type": "noul", "instructions": "Is the refund within a 30-day policy?" }
+    }
+  }'
+```
+
+The gateway sends it to `https://<resource>.services.ai.azure.com/providers/microsoft/v1/systemone`, the host that serves these models, also when the row's endpoint is the resource's `openai.azure.com` address. For an API Management or proxy endpoint, enter the base URL only: the gateway adds `/providers/microsoft/v1/systemone` to its path. These models answer on this route only: on `/v1/decisions` Azure answers `404`.
+
+Gateway budgets count Microsoft-Decision-1.1 at 0.05 USD per 1M input tokens, with output free. That is Azure's highest Data Zone price. A Global deployment costs 0.042 USD, and budgets still count 0.05 USD. LangWatch finds the price by the deployment name: names that start with `decision-1.1` or `Microsoft-Decision-1.1`, such as `decision-1.1-prod`, are priced. A call to a deployment whose name matches no price counts as zero cost in gateway budgets.
+
 ## Endpoints
 
 | Endpoint                                               | Served                                                                                                            |
@@ -14171,6 +14199,7 @@ When the key also holds an OpenAI provider, write `azure/gpt-6-luna` to pin the 
 | `POST /v1/messages`                                    | Yes, translated                                                                                                   |
 | `POST /v1/embeddings`                                  | Yes                                                                                                               |
 | `POST /v1/decisions`                                   | Yes, `gpt-6-luna` deployments                                                                                     |
+| `POST /v1/systemone`                                   | Yes, Microsoft decision model deployments                                                                         |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No. The gateway answers `400 provider_config_invalid` even when the deployment is on the row's Custom Models list |
 | `GET /v1/models`                                       | Yes, the names under Custom Models                                                                                |
 
@@ -25934,7 +25963,9 @@ When the statement matches more rows than the limit, the run judges the first pa
 | `failed`            | Rows the judge could not answer                                                     |
 | `skipped`           | Rows the judge declined, for instance because the text was too large                |
 | `tokens`            | Input tokens billed so far                                                          |
-| `priceUsd`          | What the run has cost you, written when it finishes                                 |
+| `priceUsd`          | What the run has been charged so far; the rows judged are added when it ends        |
+
+In rare failures a late charge is billed without being added to `priceUsd`; your usage counts it.
 
 `GET /api/v1/instant-evals` lists the project's runs newest first, paged with `before` as an ISO 8601 cursor.
 
@@ -25952,7 +25983,7 @@ The judged text is not stored. `GET /api/v1/instant-evals/{id}/sample?n=5` re-re
 
 ## Cancelling
 
-`POST /api/v1/instant-evals/{id}/cancel` stops a run that is still going. The page in flight finishes its current chunk, then the run ends as `CANCELLED` and is billed for what it judged. Cancelling a run that already ended answers `instant_eval_already_finished`.
+`POST /api/v1/instant-evals/{id}/cancel` stops a run that is still going. The page in flight finishes its current chunk, then the run ends as `CANCELLED` and is billed for what it judged. A check still under way at that moment may be added to `priceUsd` once it finishes. Cancelling a run that already ended answers `instant_eval_already_finished`.
 
 ## Querying Judgements Alongside Your Traces
 
@@ -38990,7 +39021,7 @@ Create an evaluator from the **Replies in the right language** template. It is a
 - **Speed:** on LangWatch Cloud, about 2 seconds for prose or chat messages of up to 8,000 characters, and 5 to 7 seconds for that much JSON with tool definitions. There, a check is read in parts of up to 1,000 characters, up to 10 at the same time, so longer texts take longer. A self-hosted model behind a URL reads up to 8,000 characters in one call, and the parts of a longer check one after another.
 - **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
 - **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint or a model failure, returns `status: "error"` with `passed: false`. One without the paid plan or licence returns `status: "skipped"` with `passed: true`, and its text goes through unchecked. Other evaluators that error return `passed: true`, except on a timeout, which returns `passed: false`.
-- **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
+- **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, also when its retry then fails with another error, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
 - **Off after an upgrade:** the upgrade that moves online evaluations to the new editor switches off, once, every PII evaluation and guardrail that is still on from before. One you switched on since then stays on. A project without the new editor keeps its own as they are until it moves. An organization whose online evaluations had already moved before this release keeps its own on.
 - **Switching PII detection on:** on LangWatch Cloud, the page shows the price first. Switching one on, or creating one that is on, needs the paid plan or the Enterprise license, and is refused with `pii_model_plan_required` without it.
 - **Switched on without checking yet:** PII detection can also be switched on when the server cannot read the plan, when no PII model is set up, or when an admin has yet to accept the price in Data privacy. Until that is settled, its runs do not check the text and are not billed.
@@ -43504,7 +43535,7 @@ An evaluator that ran and answered with only a score, and no pass or fail, answe
 
 A guardrail you switched off answers `skipped` with `passed: true`. So does a `presidio/pii_detection` check that is not paid for: its text goes through unchecked, so read `status` as well. A request that is refused before it runs, such as one with a wrong API key, answers a 4xx error with no `passed`: treat it as not passed.
 
-The Python SDK turns a call that got no answer, or most 4xx errors, into `status="error"` with `passed=True`. A call that ran out of time answers `passed=False`. To block those requests as well, check both fields:
+The Python SDK turns a call that got no answer, or most 4xx errors, into `status="error"` with `passed=True`. A call that ran out of time answers `passed=False`, also when a retry then fails with another error. To block those requests as well, check both fields:
 
 ```python
 import langwatch
@@ -46069,9 +46100,9 @@ On every plan, a gateway budget set to block on the project, the team or the org
 
 ## Where the spend shows up
 
-Every finished run and every judged query is one row on the same spend ledger the LangWatch AI Gateway writes, labelled Instant Evals on the [spend page](/ai-gateway/billing-events). A [gateway budget](/ai-gateway/budgets) on a project, a team or the organization counts Instant Evals against it the same way it counts gateway traffic, so one budget caps both.
+Every finished run and every judged query is a row on the same spend ledger the LangWatch AI Gateway writes, labelled Instant Evals on the [spend page](/ai-gateway/billing-events). A failed attempt that was tried again, or a model that answered after LangWatch stopped waiting for it, may add a row of its own. A [gateway budget](/ai-gateway/budgets) on a project, a team or the organization counts Instant Evals against it the same way it counts gateway traffic, so one budget caps both.
 
-If you cancel a run, you pay for the rows it judged before it stopped, and a run that judged no rows is free.
+If you cancel a run, you pay for the rows it judged before it stopped. On a routed run or query you also pay for the checks of an attempt that failed, and for a check that finishes after LangWatch stopped waiting for it. The price on the run includes these, and a late check can still raise it for a few minutes after the run ends.
 
 ## What is stored
 
@@ -83013,7 +83044,7 @@ For development, demos and small teams.
 
 - LangWatch App: 1 replica, 250m/1 CPU, 1Gi/3Gi memory
 - LangWatch Workers: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
-- LangWatch NLP: 1 replica, 100m/500m CPU, 512Mi/1Gi memory
+- LangWatch NLP: 1 replica, 100m/1 CPU, 512Mi/1Gi memory
 - LangEvals: 1 replica, 100m/500m CPU, 768Mi/4Gi memory
 - AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
@@ -83230,6 +83261,7 @@ Exact match, basic rule, blocklist and format guardrails run on LangEvals and do
 
 - The limit is 8 for each CPU the replica may use, counting at least 2 CPUs. A replica with the chart's 1 CPU limit runs 16 at once.
 - To change it, set `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS` in `langwatch_nlp.extraEnvs`. Each process takes about 14 MB before the memory your code uses, so raise the memory limit with it.
+- One short run takes about 0.25 CPU seconds, nearly all of it to start Python. A replica completes about 2 runs a second with a 500m CPU limit, 3 with 1 CPU and 6 with 2 CPUs. Plan for half of that: a replica that receives runs as fast as it can complete them does not catch up after a burst. Your own code adds to it.
 - A run waits for at most half of its time limit, or half of the time its caller waits if that is shorter.
 - A queued online evaluation with a code evaluator, a workflow evaluator or an exact check that gets no turn is tried again after 5 seconds, until its retry window ends. Every other run ends with an error that asks to try again.
 - The limit is soft. Code with an open connection to the host and port of the configured `LANGWATCH_ENDPOINT` does not count towards it, so that code which calls a workflow does not hold back that workflow's own code. When the connection closes the code counts again, and a replica can run more processes than the limit until enough of them end.
@@ -83894,7 +83926,7 @@ For an install that must prove the absence rather than derive it, set `app.conne
 | `connect_budget_exhausted` | The cap has been reached and hosted calls stop. | An organization admin raises the cap in Settings, Connect, up to the contract maximum. |
 | `license_sync_failed` | The daily sync did not complete. | It runs again in a day, or press Refresh license. Your seats and services are unchanged meanwhile. |
 | `rate_limited` | The license synced as often as LangWatch allows in a day. | Wait and refresh later; the daily sync is unaffected. |
-| `hosted_service_unavailable` | LangWatch did not answer. | No text was judged and no charge was made. Try again in a moment. |
+| `hosted_service_unavailable` | LangWatch did not answer. | Try again in a moment. A call that ran out of time may still be charged a few minutes later. |
 | `activation_code_*` | The code was refused: unknown, expired, already used, or bound to another install. | The message names which. Ask LangWatch for a new code. |
 
 ## How hosted usage is billed
@@ -84859,7 +84891,7 @@ images:
     tag: "3.37.0" # x-release-please-version
 ```
 
-Mirror and override the bundled services the same way: `gateway.image.repository`, `langyagent.image.repository`, `clickhouse.image.repository`, `postgresql.image.repository`, `redis.image.repository`, `prometheus.server.image.repository`, `cronjobs.image.repository` and `app.storedObjects.localFilesystem.serializeUpgradesImage` (the image the stored-objects upgrade hooks run).
+Mirror and override the bundled services the same way: `gateway.image.repository`, `langyagent.image.repository`, `clickhouse.image.repository`, `postgresql.image.repository`, `redis.image.repository`, `prometheus.server.image.repository`, `prometheus.configmapReload.prometheus.image.repository`, `cronjobs.image.repository` and `app.storedObjects.localFilesystem.serializeUpgradesImage` (the image the stored-objects upgrade hooks run). Two more only when you turn the feature on: `images.pii_redaction_model.repository` and `app.migrations.oldWritersGoneHookImage`. If your registry needs credentials and `app.migrations.oldWritersGoneHook` is on, also list the secret under `images.pullSecrets`: that hook has its own ServiceAccount.
 
 The chart has no chart-wide `imagePullSecrets` value. If your registry needs credentials, attach the pull secret to the ServiceAccount the pods run as. The NLP, LangEvals, gateway, Langy, PostgreSQL and Redis pods use the namespace `default` ServiceAccount. The app and workers use it too, unless `global.serviceAccount.create` or `global.serviceAccount.name` gives them their own, in which case patch that one as well:
 
@@ -89749,7 +89781,7 @@ description: "How to upgrade a self-hosted LangWatch to the latest version: what
 3. **Test in a staging environment** before upgrading production
 4. **Keep `CREDENTIALS_SECRET` unchanged.** A new value makes stored provider keys and integration secrets unreadable, and also invalidates API keys unless `API_KEY_PEPPER` is set. To replace it, follow [Rotating the credentials secret](/self-hosting/security#rotating-the-credentials-secret) as a separate change, not during an upgrade
 5. **On AWS S3, set the bucket's region.** Datasets are stored in object storage from this release. On AWS S3 with any credentials (access keys, IRSA or an instance role), set `app.dataplane.providers.awsS3.region` (`S3_REGION`) to your bucket's region, unless `AWS_REGION`, the AWS profile or a regional endpoint (`s3.<region>.amazonaws.com`) already names it. Otherwise LangWatch asks AWS where the bucket lives on first use, which works for commercial regions; GovCloud and China must set the region
-6. **Write the version 2 queue format first.** This release reads only version 2 GroupQueue jobs and drops a job an older release wrote in the earlier format. Before upgrading, set `GROUP_QUEUE_ENVELOPE_WRITES_ENABLED=true` on the running release and roll it out, or pause traffic and let the queue drain. After the upgrade, remove that variable and `ES_FOLD_TRUST_ABSENT_MISS`: this release reads neither
+6. **From 3.20 or earlier, write the version 2 queue format first.** Releases from 3.21 read only version 2 GroupQueue jobs and drop a job an older release wrote in the earlier format. Before upgrading, set `GROUP_QUEUE_ENVELOPE_WRITES_ENABLED=true` on the running release and roll it out, or pause traffic and let the queue drain. After the upgrade, remove that variable and `ES_FOLD_TRUST_ABSENT_MISS`: no release from 3.21 reads either. Coming from 3.21 or later, skip this step
 
 ### The ClickHouse `default` user on chart-managed installs
 
@@ -90184,11 +90216,11 @@ clickhouse:
 
 Don't let the disk run full. Traces go to S3 again when 1 GB is left, but ClickHouse's system logs and its index of the files on S3 are on the same disk and don't respect that limit. Once they use up the last 1 GB, inserts can fail.
 
-### Evaluator model calls refuse local addresses (Helm)
+### Evaluators and model servers on private addresses (Helm)
 
-LLM evaluators now follow the same outbound policy as workflows and the AI gateway, and the chart turns it on for them: `langevals.security.blockLocalHTTPCalls` defaults to `true`. Workflows (`langwatch_nlp`) and the gateway still default to `false`.
+LLM evaluators follow the same outbound policy as workflows. Leave `langevals.security.blockLocalHTTPCalls` unset and it takes the value of `langwatch_nlp.security.blockLocalHTTPCalls`, which is `false` by default, so an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Set `langwatch_nlp.security.blockLocalHTTPCalls: true` to refuse private addresses in both. A value under `langevals` decides for evaluators alone.
 
-After the upgrade, an evaluator whose model server sits on a private or loopback address, such as an Ollama or vLLM host on your network, an internal LiteLLM proxy or an Azure private endpoint, gets a "private or local address" error instead of an answer. To keep reaching it, list each such host in `langevals.security.allowedProxyHosts`:
+Charts 3.35.0 to 3.37.0 turned the block on for evaluators only. On those versions, an evaluator whose model server sits on a private or loopback address gets a "private or local address" error instead of an answer. List each such host in `langevals.security.allowedProxyHosts`, host name only:
 
 ```yaml
 langevals:
@@ -90197,7 +90229,7 @@ langevals:
       - ollama.internal.example.com
 ```
 
-Or set `langevals.security.blockLocalHTTPCalls: false` to keep the old behaviour. `helm upgrade` prints a note while the setting is on.
+Or set `langevals.security.blockLocalHTTPCalls: false`. `helm upgrade` prints a note while evaluators refuse private addresses. If you upgrade with `--reuse-values`, the old default stays in your release: set the value yourself.
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 

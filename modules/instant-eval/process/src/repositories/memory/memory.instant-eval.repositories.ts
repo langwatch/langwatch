@@ -4,6 +4,7 @@ import { MemoryEvalResultsFillRepository } from "./memory.eval-results-fill.repo
 import { MemoryEvalResultsRepository } from "./memory.eval-results.repository.ts";
 import { MemoryInstantEvalBudgetReservationsRepository } from "./memory.instant-eval-budget-reservations.repository.ts";
 import { MemoryInstantEvalJudgmentsRepository } from "./memory.instant-eval-judgments.repository.ts";
+import { MemoryInstantEvalPageAttemptsRepository } from "./memory.instant-eval-page-attempts.repository.ts";
 /**
  * The cancellation hint held in this process alone: what a deployment with no
  * Redis gets, where a run stops one page later off its recorded cancellation,
@@ -41,6 +42,7 @@ export class MemoryInstantEvalRepositories {
       evalResultsFill: MemoryEvalResultsFillRepository.create(),
       cancellations: MemoryInstantEvalCancellationRepository.create(),
       budgetReservations: MemoryInstantEvalBudgetReservationsRepository.create(),
+      pageAttempts: MemoryInstantEvalPageAttemptsRepository.create(),
     };
   }
 }

@@ -67,7 +67,7 @@ describe("given a run behind the query's eval chip that LangWatch could not reac
     render(<InstantEvalProgressBanner />, { wrapper });
 
     expect(screen.getByTestId("instant-eval-failure").textContent).toContain(
-      "Instant Evals could not reach LangWatch. Nothing was charged.",
+      "Instant Evals could not reach LangWatch. Nothing was charged so far.",
     );
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     expect(screen.queryByTestId("instant-eval-progress")).toBeNull();

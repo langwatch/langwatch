@@ -58,7 +58,11 @@ export class InstantEvalJudgeOwnModelUsageService {
     const { spend, logger, now, mintRequestId } = this.deps;
     if (!providerUsage || !spend) return;
     const occurredAt = now().epochMilliseconds;
-    const callId = instantEvalJudgeSpendRequestId({ requestKey, mint: mintRequestId });
+    const callId = instantEvalJudgeSpendRequestId({
+      isRouted: false,
+      requestKey,
+      mint: mintRequestId,
+    });
     const entry = {
       requestId: `${OWN_DECISION_MODEL_REQUEST_TYPE}:${callId}:${model}`,
       projectId,
