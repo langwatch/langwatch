@@ -237,10 +237,13 @@ every row the move writes, and so does this release with the editor flag turned 
     nothing on the monitor and hold the organization `pending`. It reads the version the
     monitor runs, and writes a new `updatedAt`, so a save that read it on is refused. Switching one on, or
     creating or saving one that is on, asks `DataPrivacyApi.getPiiEvaluationAccess`, is refused with
-    `pii_model_plan_required` without the paid plan or the licence, and otherwise stores
-    `Monitor.piiEnabledAt`. A row that has it is left on by every later pass. A yes to the price given
-    in the app is stored as `Monitor.piiPriceConfirmedAt` on that monitor alone. A write without one is
-    not refused, since the API, the MCP server and the CLI never ask, and the step clears it.
+    `pii_model_plan_required` without the paid plan or the licence, then asks `getPiiCheckTerms` and is
+    refused with `pii_checks_price_admin_only` until an organization admin accepted the price, whether
+    a person or an API key writes it. The app accepts the price with `acceptPiiChecksPrice` before it
+    writes. A switch on stores `Monitor.piiEnabledAt`, and a row that has it is left on by every later
+    pass. `Monitor.piiPriceConfirmedAt` is no longer read or written.
+    A self-hosted server has no price, so its checks stay on where `getPiiEvaluationAccess` says they
+    can run. Otherwise they go off, with `pii_licence_missing` or `pii_model_missing` beside the note.
     See `modules/monitor/specs/monitor-pii-switched-on.feature`.
 
 ## Rollback

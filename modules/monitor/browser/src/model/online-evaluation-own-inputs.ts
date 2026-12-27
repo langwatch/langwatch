@@ -11,6 +11,8 @@ import {
   promptVariablesOf,
 } from "@langwatch/evaluator-contract";
 import {
+  exactCheckReadsOf,
+  isExactCheck,
   type JudgeDraft,
   judgePromptText,
   judgeRunOf,
@@ -66,8 +68,8 @@ export function ownInputsOf({
 
 /**
  * The own inputs a run may leave out, as a backtest does for a field the dataset has no column
- * for: all but the ones the judge's prompt cannot do without. Code is called with every input it
- * declares.
+ * for: all but the ones the judge's prompt or check cannot do without. Code is called
+ * with every input it declares.
  */
 export function optionalInputsOf({
   ownInputs,
@@ -78,11 +80,21 @@ export function optionalInputsOf({
 }): string[] {
   const judge = judgeRunOf(draft);
   if (!ownInputs || judge.engine === "code") return [];
+  const { named, optional } = namedInputsOf(judge);
+  return ownInputs.variables.filter((name) => !named.includes(name) || optional.includes(name));
+}
+
+/** The inputs a judge names, in its prompt or in the check it runs, and those a prompt can miss. */
+function namedInputsOf(judge: JudgeDraft): {
+  named: readonly string[];
+  optional: readonly string[];
+} {
+  if (isExactCheck(judge.engine)) {
+    return { named: exactCheckReadsOf({ check: judge.engine, checks: judge.exact }), optional: [] };
+  }
   const isPrompted = judge.engine === "llm_judge" || judge.engine === "decision";
   const prompt = isPrompted ? judgePromptText(judge) : "";
-  const named = promptVariablesOf(prompt);
-  const optional = optionalPromptVariablesOf(prompt);
-  return ownInputs.variables.filter((name) => !named.includes(name) || optional.includes(name));
+  return { named: promptVariablesOf(prompt), optional: optionalPromptVariablesOf(prompt) };
 }
 
 /** Each mapped field the evaluator takes, over the mappings a run of it would use. */

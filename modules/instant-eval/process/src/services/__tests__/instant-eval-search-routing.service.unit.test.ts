@@ -15,6 +15,7 @@ import { InstantEvalSearchRoutingService } from "../instant-eval-search-routing.
 const SEARCH_FLAG = "release_instant_evals_search_router";
 const ROUTED_FLAG = "release_instant_evals_routed";
 const EVERY_CALL_FLAG = "release_instant_evals_routed_every_call";
+const CLASSIFIER_ONLY_FLAG = "instant_evals_hosted_classifier_only";
 const YES_NO: InstantEvalQuestion = { id: "q", kind: "boolean", instructions: "is it rude" };
 const SCORE: InstantEvalQuestion = {
   id: "s",
@@ -87,6 +88,16 @@ describe("InstantEvalSearchRoutingService", () => {
       projectId: "project-1",
       organizationId: "org-1",
     });
+  });
+
+  /** @scenario "A run and an evaluator of the organization are priced unrouted" */
+  it("routes no query or run of an organization kept on the hosted classifier", async () => {
+    const { routing } = routingWith({
+      on: [SEARCH_FLAG, ROUTED_FLAG, EVERY_CALL_FLAG, CLASSIFIER_ONLY_FLAG],
+    });
+
+    expect(await routing.isQueryRouted(ask)).toBe(false);
+    expect(await routing.isRunRouted(ask)).toBe(false);
   });
 
   /** @scenario "With the search router flag off a judged query sends no route" */

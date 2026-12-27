@@ -121,12 +121,19 @@ export const LLM_JUDGE_EVALUATOR_TYPES = [
 export const isLlmJudgeEvaluator = (evaluatorType: string): boolean =>
   (LLM_JUDGE_EVALUATOR_TYPES as readonly string[]).includes(evaluatorType);
 
-/** Whether a saved evaluator is edited on its own page: an LLM judge, code or PII detection. */
+/** The checks the evaluator page writes from plain choices: Exact match and Text rules. */
+export const PLAIN_CHECK_TYPES: ReadonlySet<string> = new Set([
+  "langevals/exact_match",
+  "langevals/basic",
+]);
+
+/** Whether a saved evaluator is edited on its own page, and not in the drawer. */
 export function hasEvaluatorPage({ type, config }: { type?: string; config: unknown }): boolean {
   if (type === "code") return true;
   const evaluatorType = (config as { evaluatorType?: unknown } | null)?.evaluatorType;
   if (typeof evaluatorType !== "string") return false;
-  return isLlmJudgeEvaluator(evaluatorType) || evaluatorType === PII_DETECTION_EVALUATOR;
+  if (isLlmJudgeEvaluator(evaluatorType)) return true;
+  return evaluatorType === PII_DETECTION_EVALUATOR || PLAIN_CHECK_TYPES.has(evaluatorType);
 }
 
 /*

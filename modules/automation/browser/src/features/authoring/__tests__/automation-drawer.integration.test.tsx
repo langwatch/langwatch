@@ -743,6 +743,62 @@ describe("AutomationDrawer", () => {
       });
     });
 
+    describe("given it adds a label or a review task on a query written by hand", () => {
+      const QUERY = "SELECT TraceId FROM traces WHERE TotalCost > 1";
+      const openOn = async (overrides: Record<string, unknown>) => {
+        mockTriggerRow = savedRow({ filters: "{}", query: QUERY, ...overrides });
+        renderDrawer({ automationId: "trigger-1" });
+        await waitFor(() => {
+          expect(useAutomationStore.getState().draft.name).toBe("Saved automation");
+        });
+      };
+      const QUEUE = {
+        action: "ADD_TO_ANNOTATION_QUEUE",
+        actionParams: { annotators: [{ id: "user-2", name: "Reviewer" }] },
+      };
+      const LABEL = {
+        action: "ADD_LABEL",
+        actionParams: { label: "needs-review", removeOnPass: false },
+      };
+
+      /** @scenario "The old editor saves a query automation without touching its query" */
+      it.each([QUEUE, LABEL])("saves a renamed $action automation with no filter", async (row) => {
+        const user = userEvent.setup();
+        await openOn(row);
+        // The step rail and the overview both name it.
+        expect(screen.getAllByText(`Query · ${QUERY}`)).not.toHaveLength(0);
+
+        fireEvent.change(screen.getByDisplayValue("Saved automation"), {
+          target: { value: "Renamed" },
+        });
+        await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+        const [input] = mockUpsertMutate.mock.calls[0]!;
+        expect(input).toMatchObject({
+          name: "Renamed",
+          filters: {},
+          filterQuery: null,
+          actionParams: row.actionParams,
+        });
+        expect(input).not.toHaveProperty("query");
+      });
+
+      /** @scenario "The old editor says that conditions replace a query" */
+      it.each([
+        { row: QUEUE, line: /If you add conditions, they replace it\./ },
+        { row: LABEL, line: /needs a query, so leave the conditions empty\./ },
+      ])("says what conditions do on $row.action", async ({ row, line }) => {
+        const user = userEvent.setup();
+        await openOn(row);
+        await user.click(
+          await screen.findByRole("button", { name: "Edit what this automation watches" }),
+        );
+
+        expect(await screen.findByText(line)).toBeInTheDocument();
+        expect(screen.getByText(QUERY)).toBeInTheDocument();
+      });
+    });
+
     describe("when the author closes the wizard without saving", () => {
       /** @scenario "Abandoning an edit persists nothing" */
       it("leaves the stored automation untouched", async () => {

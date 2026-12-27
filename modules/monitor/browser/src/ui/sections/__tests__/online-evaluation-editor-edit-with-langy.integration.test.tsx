@@ -103,6 +103,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               useQuery: (input: DescribeInput, options: { enabled: boolean }) =>
                 answered(options.enabled ? describeStatement(input) : undefined),
             },
+            getPiiCheckTerms: { useQuery: () => ({ data: undefined, isError: false }) },
             rewriteQuery: { useMutation: () => useRewriteDouble(store) },
             create: mutation("monitors.create", { id: "monitor_new" }),
             update: mutation("monitors.update", {}),
@@ -112,6 +113,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         evaluators: createApiFixture(
           {
             create: mutation("evaluators.create", { id: "evaluator_1" }),
+            checkUpdate: mutation("evaluators.checkUpdate", {}),
             update: mutation("evaluators.update", {}),
             assignLabel: mutation("evaluators.assignLabel", {}),
             getCreationAllowance: { useQuery: () => answered(undefined) },

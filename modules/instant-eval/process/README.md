@@ -129,7 +129,7 @@ findRunProgress(input: { projectId: string; runIds: readonly string[]; }): Promi
 One classification of a peer's own text rather than a run's rows, which is how the trace search bar routes a sentence. A judge that cannot answer skips, so the caller falls back instead of failing the read.
 
 ```typescript
-classify(input: { projectId: string; text: string; questions: readonly InstantEvalQuestion[]; /** Aborts the judgement when the caller has gone, as a hosted call's request does. */ signal?: AbortSignal; /** Told what a send cost when its usage came only after the call gave it up. */ onLateSpend?: (spend: InstantEvalLateSpend) => void; }): Promise<InstantEvalJudgement>;
+classify(input: { projectId: string; /** The caller's organization when it names no project; `projectId` is then its rate share. */ organizationId?: string; text: string; questions: readonly InstantEvalQuestion[]; /** Aborts the judgement when the caller has gone, as a hosted call's request does. */ signal?: AbortSignal; /** Told what a send cost when its usage came only after the call gave it up. */ onLateSpend?: (spend: InstantEvalLateSpend) => void; }): Promise<InstantEvalJudgement>;
 ```
 
 #### `judgeQuery`

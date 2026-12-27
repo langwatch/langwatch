@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 
 import type { LangWatchQLProtections } from "@langwatch/analytics-contract";
+import type { OnlineEvaluationReader } from "@langwatch/evaluation-contract";
 import { readsConversationsView } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 import {
@@ -303,6 +304,20 @@ export function protectionsFingerprint(protections: LangWatchQLProtections): str
     protections.contentCategories?.tools?.canSee !== false,
     [...protections.catalogue.permissions].toSorted(),
   ]);
+}
+
+/** The person who asked, or the key where no person owns it; none for a key with no id. */
+export function estimateAskersOf(by: OnlineEvaluationReader): string[] {
+  if ("id" in by) return [by.id];
+  const { credential } = by;
+  switch (credential.kind) {
+    case "apiKey":
+      return [credential.userId ?? credential.apiKeyId];
+    case "cliAccessToken":
+      return [credential.userId];
+    case "legacyProjectKey":
+      return [];
+  }
 }
 
 /** One cache key from its parts, hashed so a long WHERE never becomes a long key. */

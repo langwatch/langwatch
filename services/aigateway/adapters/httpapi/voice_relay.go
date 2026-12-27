@@ -104,6 +104,9 @@ type voiceSocket struct {
 	deps RouterDeps
 	w    http.ResponseWriter
 	r    *http.Request
+	// errorTypeField is the field this vendor's events carry their type in.
+	// Empty means "type".
+	errorTypeField string
 }
 
 // begin answers the bundle of an upgrade request this gateway can take, and
@@ -168,7 +171,11 @@ func (s voiceSocket) closeSocket(client *websocket.Conn, err error) {
 		body = herr.ErrorBody{Type: string(domain.ErrProviderError), Code: string(domain.ErrProviderError),
 			Message: "the provider refused the session"}
 	}
-	frame, marshalErr := sonic.Marshal(map[string]any{"type": "error", "error": body})
+	typeField := "type"
+	if s.errorTypeField != "" {
+		typeField = s.errorTypeField
+	}
+	frame, marshalErr := sonic.Marshal(map[string]any{typeField: "error", "error": body})
 	if marshalErr == nil {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(s.r.Context()), 5*time.Second)
 		_ = client.Write(ctx, websocket.MessageText, frame)

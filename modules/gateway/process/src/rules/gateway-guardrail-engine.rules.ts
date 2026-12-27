@@ -105,6 +105,42 @@ export function guardrailFieldsOf(evaluator: FieldsReading): GatewayGuardrailFie
   return [...declared, ...others.map((name) => ({ name, isOptional: !required.has(name) }))];
 }
 
+const IN_FLIGHT_SOURCES: ReadonlySet<unknown> = new Set(["input", "output"]);
+const LEGACY_SOURCES: ReadonlySet<unknown> = new Set(["trace.input", "trace.output"]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The names a monitor maps from the call's input or output, in its current or legacy shape. */
+function mappedNamesOf(mappings: unknown): string[] {
+  if (!isRecord(mappings)) return [];
+  if (!isRecord(mappings.mapping)) {
+    return Object.keys(mappings).filter((name) => LEGACY_SOURCES.has(mappings[name]));
+  }
+  return Object.entries(mappings.mapping)
+    .filter(([, mapped]) => isRecord(mapped) && IN_FLIGHT_SOURCES.has(mapped.source))
+    .map(([name]) => name);
+}
+
+/**
+ * Whether a guardrail made on a monitor can run a version. It gives the input and the output, and
+ * gives code and workflows the names its monitor maps from them; a query reads stored results.
+ */
+export function monitorGuardrailRuns({
+  evaluator,
+  mappings,
+}: {
+  evaluator: FieldsReading;
+  mappings: unknown;
+}): boolean {
+  if (guardrailEngineOf(evaluator).refusal === "deterministic") return false;
+  const mapped = evaluator.type === "evaluator" ? [] : mappedNamesOf(mappings);
+  const given = new Set([...CALL_FIELDS, ...mapped]);
+  const required = evaluator.fields.filter(({ optional }) => optional !== true);
+  const names = [...required.map(({ identifier }) => identifier), ...promptNamesOf(evaluator)];
+  return names.every((name) => given.has(name));
+}
+
 /** The settings an evaluator's version runs with. */
 export function guardrailSettingsOf({
   type,

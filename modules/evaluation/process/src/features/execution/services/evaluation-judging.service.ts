@@ -15,6 +15,7 @@ import {
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { instantEvalJudgeModelOf } from "@langwatch/instant-eval-contract";
 import {
+  INSTANT_EVAL_HOSTED_DISABLED_MESSAGE,
   instantEvalOwnDecisionModelOf,
   instantEvalUnavailableDecisionModelSkipOf,
   type InstantEvalJudgeApi,
@@ -44,6 +45,7 @@ import {
 import {
   instantEvalJudgeResult,
   instantEvalRecalledResultOf,
+  instantEvalRefusalResultOf,
   instantEvalSkipResultOf,
 } from "../../../rules/instant-eval-judge-result.rules.ts";
 import { settledJudgePromptOf } from "../../../rules/judge-prompt-conditions.rules.ts";
@@ -270,9 +272,12 @@ export class EvaluationJudgingService {
     // An organization LangWatch keeps on its own models never reaches the hosted judge.
     const organizationId = await organizationOf();
     const isOff = await this.deps.judgeRouting.isHostedOff({ projectId, organizationId });
-    return isOff
-      ? { kind: "none", result: instantEvalSkipResultOf("classifier_not_configured") }
-      : { kind: "offered" };
+    if (!isOff) return { kind: "offered" };
+    const result = instantEvalRefusalResultOf({
+      code: "instant_eval_hosted_disabled",
+      message: INSTANT_EVAL_HOSTED_DISABLED_MESSAGE,
+    });
+    return { kind: "none", result };
   }
 
   private async judged({
