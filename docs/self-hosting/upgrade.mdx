@@ -433,6 +433,22 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 ## Breaking Changes
 
+### ClickHouse cold storage keeps new data on the local disk (Helm)
+
+This applies only with `clickhouse.cold.enabled: true`, which is off by default. New data used to go straight to S3. It now stays on the local disk until it is older than `clickhouse.cold.defaultTtlDays` (49 days by default), and then moves to S3. Data already on S3 stays there.
+
+Before you upgrade, grow the `data` PersistentVolumeClaim of each ClickHouse pod so it holds that many days. See [Storage sizing](/self-hosting/configuration/sizing-and-scaling#storage-sizing) for how much that is.
+
+If the disk can't grow, make ClickHouse move its largest parts to S3 early. With `0.2` it does so once less than 20% of the disk is free:
+
+```yaml
+clickhouse:
+  env:
+    TIERED_MOVE_FACTOR: "0.2"
+```
+
+Don't let the disk run full. Traces go to S3 again when 1 GB is left, but ClickHouse's system logs and its index of the files on S3 are on the same disk and don't respect that limit. Once they use up the last 1 GB, inserts can fail.
+
 ### Evaluators and model servers on private addresses (Helm)
 
 LLM evaluators follow the same outbound policy as workflows. Leave `langevals.security.blockLocalHTTPCalls` unset and it takes the value of `langwatch_nlp.security.blockLocalHTTPCalls`, which is `false` by default, so an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Set `langwatch_nlp.security.blockLocalHTTPCalls: true` to refuse private addresses in both. A value under `langevals` decides for evaluators alone.

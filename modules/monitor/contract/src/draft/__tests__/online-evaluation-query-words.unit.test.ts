@@ -7,9 +7,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   conditionLabel,
-  conditionWords,
-  conditionWordsProblem,
-  conditionWordsProblemInput,
+  parseConditionWords,
+  describeConditionProblem,
+  detectProblemInput,
   expressionOf,
   printCondition,
   printStatement,
@@ -26,8 +26,8 @@ describe("given a Tool called condition with no tool named", () => {
   it("says to name the tool, beside the value", () => {
     const words: ConditionWords = { field: "tool", op: "=", value: " " };
 
-    expect(conditionWordsProblem(words)).toBe("Name the tool.");
-    expect(conditionWordsProblemInput(words)).toBe("value");
+    expect(describeConditionProblem(words)).toBe("Name the tool.");
+    expect(detectProblemInput(words)).toBe("value");
   });
 });
 
@@ -96,7 +96,7 @@ describe("given the conditions the editor writes", () => {
       for (const { words, text, label } of cases) {
         const printed = printCondition(words);
         expect(printed.text).toBe(text);
-        expect(conditionWords(printed)).toEqual(words);
+        expect(parseConditionWords(printed)).toEqual(words);
         expect(conditionLabel(printed)).toBe(label);
       }
     });
@@ -105,11 +105,11 @@ describe("given the conditions the editor writes", () => {
   describe("when an evaluation condition names its answer before the evaluation", () => {
     /** @scenario "A condition on another evaluation reads in either predicate order" */
     it("reads as the same evaluation and answer, so the editor knows what it runs after", () => {
-      const label = conditionWords({
+      const label = parseConditionWords({
         kind: "custom",
         text: "TraceId IN (SELECT TraceId FROM evaluations WHERE Label = 'unresolved' AND EvaluatorId = 'monitor_task')",
       });
-      const verdict = conditionWords({
+      const verdict = parseConditionWords({
         kind: "custom",
         text: "TraceId IN (SELECT TraceId FROM evaluations WHERE Passed = 0 AND EvaluatorId = 'monitor_task')",
       });
@@ -137,7 +137,7 @@ describe("given the conditions the editor writes", () => {
       expect(conditionLabel({ kind: "attribute", text: "Attributes['user.id'] = 'x'" })).toBe(
         "Attribute condition",
       );
-      expect(conditionWords({ kind: "custom", text: "SpanCount * 2 > 9" })).toBeUndefined();
+      expect(parseConditionWords({ kind: "custom", text: "SpanCount * 2 > 9" })).toBeUndefined();
     });
   });
 
@@ -154,7 +154,7 @@ describe("given the conditions the editor writes", () => {
       ];
 
       for (const condition of cases) {
-        expect(conditionWords(condition)).toBeUndefined();
+        expect(parseConditionWords(condition)).toBeUndefined();
         expect(conditionLabel(condition)).toBe(condition.label);
       }
     });
@@ -162,11 +162,11 @@ describe("given the conditions the editor writes", () => {
 
   describe("when a string value holds an escape the printer would not write back", () => {
     it("is not read as words, so Done cannot change the literal", () => {
-      expect(conditionWords({ kind: "trace_field", text: String.raw`TraceName = 'a\nb'` })).toBe(
-        undefined,
-      );
+      expect(
+        parseConditionWords({ kind: "trace_field", text: String.raw`TraceName = 'a\nb'` }),
+      ).toBe(undefined);
       const quoted = { kind: "trace_field" as const, text: String.raw`TraceName = 'it\'s'` };
-      const words = conditionWords(quoted);
+      const words = parseConditionWords(quoted);
       expect(words?.value).toBe("it's");
       expect(words && printCondition(words).text).toBe(quoted.text);
     });
@@ -180,10 +180,10 @@ describe("given the conditions the editor writes", () => {
         `${spans}SpanAttributes['LangWatch.Conversation.Ended'] = 'true')`,
         `${spans}SpanAttributes['langwatch.span.type'] = 'TOOL' AND SpanName = 'refund')`,
       ]) {
-        expect(conditionWords({ kind: "span", text })).toBe(undefined);
+        expect(parseConditionWords({ kind: "span", text })).toBe(undefined);
       }
       expect(
-        conditionWords({
+        parseConditionWords({
           kind: "span",
           text: `${spans.toLowerCase()}SpanAttributes['langwatch.conversation.ended'] = 'true')`,
         })?.field,
@@ -198,7 +198,7 @@ describe("given the conditions the editor writes", () => {
         "TotalCost > -1",
         "TraceName = 'first line\nsecond line'",
       ]) {
-        expect(conditionWords({ kind: "trace_field", text })).toBeUndefined();
+        expect(parseConditionWords({ kind: "trace_field", text })).toBeUndefined();
       }
     });
   });
@@ -210,7 +210,7 @@ describe("given the conditions the editor writes", () => {
         "Attributes['metadata.channel'] = ' web'",
         "positionCaseInsensitive(CapturedInput, 'refund ') > 0",
       ]) {
-        const words = conditionWords({ kind: "trace_field", text });
+        const words = parseConditionWords({ kind: "trace_field", text });
         expect(words && printCondition(words).text).toBe(text);
       }
     });
@@ -219,27 +219,29 @@ describe("given the conditions the editor writes", () => {
   describe("when a metadata key holds characters the form does not write", () => {
     it("is not read as words, so Done cannot change the key", () => {
       const text = "Attributes['metadata. channel '] = 'web'";
-      expect(conditionWords({ kind: "attribute", text })).toBeUndefined();
+      expect(parseConditionWords({ kind: "attribute", text })).toBeUndefined();
     });
   });
 
   describe("when the field no longer takes a metadata key", () => {
     it("does not check the key it left behind", () => {
       expect(
-        conditionWordsProblem({ field: "model", op: "=", value: "gpt-5-mini", key: "bad key" }),
+        describeConditionProblem({ field: "model", op: "=", value: "gpt-5-mini", key: "bad key" }),
       ).toBeUndefined();
     });
   });
 
   describe("when the words are incomplete", () => {
     it("says what is missing before printing", () => {
-      expect(conditionWordsProblem({ field: "metadata", op: "=", value: "web", key: "" })).toBe(
+      expect(describeConditionProblem({ field: "metadata", op: "=", value: "web", key: "" })).toBe(
         "Name the metadata key.",
       );
-      expect(conditionWordsProblem({ field: "cost", op: ">", value: "lots" })).toBe(
+      expect(describeConditionProblem({ field: "cost", op: ">", value: "lots" })).toBe(
         "Write a number.",
       );
-      expect(conditionWordsProblem({ field: "model", op: "=", value: " " })).toBe("Write a value.");
+      expect(describeConditionProblem({ field: "model", op: "=", value: " " })).toBe(
+        "Write a value.",
+      );
     });
 
     it("names the input each problem is about", () => {
@@ -247,9 +249,9 @@ describe("given the conditions the editor writes", () => {
       const noValue = { field: "metadata" as const, op: "=", value: "", key: "channel" };
       const complete = { field: "metadata" as const, op: "=", value: "web", key: "channel" };
 
-      expect(conditionWordsProblemInput(noKey)).toBe("key");
-      expect(conditionWordsProblemInput(noValue)).toBe("value");
-      expect(conditionWordsProblemInput(complete)).toBeUndefined();
+      expect(detectProblemInput(noKey)).toBe("key");
+      expect(detectProblemInput(noValue)).toBe("value");
+      expect(detectProblemInput(complete)).toBeUndefined();
     });
   });
 });
@@ -262,7 +264,7 @@ describe("given a value holding a quote", () => {
       const printed = printCondition(words);
 
       expect(printed.text).toBe("Attributes['metadata.note'] = 'it\\'s'");
-      expect(conditionWords(printed)).toEqual(words);
+      expect(parseConditionWords(printed)).toEqual(words);
     });
   });
 });
@@ -507,7 +509,7 @@ describe("given a custom condition written as SQL", () => {
   });
 
   it("asks for the SQL when there is none", () => {
-    expect(conditionWordsProblem({ field: "custom", op: "sql", value: " " })).toBe(
+    expect(describeConditionProblem({ field: "custom", op: "sql", value: " " })).toBe(
       "Write the condition in SQL.",
     );
   });

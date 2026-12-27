@@ -81373,6 +81373,18 @@ clickhouse:
 | Full        | `0 */12 * * *` (every 12h) | Complete database backup            |
 | Incremental | `0 * * * *` (every 1h)     | Only changes since the last backup  |
 
+A full backup is a complete copy of the data. Two a day kept for 7 days is about 15 copies, which can cost more than the disks. For a large install, run the full backup weekly and keep it for 21 days, which is about 3 copies:
+
+```yaml
+clickhouse:
+  backup:
+    retentionDays: 21
+    full:
+      schedule: "0 5 * * 0" # Sundays at 05:00
+```
+
+Set the lifecycle rule on the bucket's `clickhouse-backup/` prefix to 21 days too. With `retentionDays` left at 7, an incremental accepts a full backup for only 6 days, so incrementals fail every week from Saturday until Sunday's full backup finishes. If you use the backup alerts, raise `staleAfterHours` for the full backup to match.
+
 By default both run as Kubernetes CronJobs (`<release>-clickhouse-backup-full` and `<release>-clickhouse-backup-incremental`). Each job starts its own pod from the ClickHouse image and runs the backup against the first ClickHouse replica over the network. Each incremental is based on the newest backup since the newest full, so restoring it restores the whole chain.
 
 An incremental that finds no full stands down and succeeds, so a fresh install has no backup until its first full slot; run the full CronJob once by hand to start sooner.
@@ -81448,16 +81460,17 @@ The name to restore is the path after `Disk('backups', ...)`. Replace `default` 
 
 ## ClickHouse Cold Storage
 
-Cold storage is separate from backups, and optional. It moves older data from local disk to S3, which costs less to store but is slower to query. It is off by default, and most installs keep all their data on local disk.
+Cold storage is separate from backups, and optional. It moves older data from local disk to S3. It is off by default, and we recommend leaving it off: S3 requests usually cost more than the disk it frees, and older data is slower to query. [Give ClickHouse a larger local disk](/self-hosting/configuration/sizing-and-scaling#clickhouse-cold-storage-s3-optional) instead.
 
 ### How It Works
 
 1. New data is written to **hot storage** (local SSD on the ClickHouse pod)
 2. After the TTL period, data is moved to **cold storage** (S3)
 3. Queries transparently read from both hot and cold storage
-4. Cold data is cached locally for repeated reads
 
 ### Enable Cold Storage
+
+Decide before the first start: existing tables can't switch to it, and ClickHouse can't start if you turn it off again.
 
 ```yaml
 clickhouse:
@@ -83115,16 +83128,16 @@ How much trace data each profile can take. Each profile accepts spans faster tha
 
 | Profile | Accepts (spans per second) | Processes (spans per second) | Spans per day | Spans per month | ClickHouse disk per day | Redis memory limit |
 | --- | --- | --- | --- | --- | --- | --- |
-| `size-minimal.yaml` | ~250 | ~50 | ~4M | ~130M | ~4 GB | 512Mi |
-| `size-dev.yaml` | ~600 | ~200 | ~17M | ~520M | ~17 GB | 1Gi |
-| `size-prod.yaml` | ~2,500 | ~700 | ~60M | ~1.8B | ~60 GB | 3Gi |
-| `size-ha.yaml` | ~2,500 | ~800 | ~70M | ~2.1B | ~70 GB | 3Gi |
+| `size-minimal.yaml` | ~250 | ~50 | ~4M | ~130M | ~20 GB | 512Mi |
+| `size-dev.yaml` | ~600 | ~200 | ~17M | ~520M | ~80 GB | 1Gi |
+| `size-prod.yaml` | ~2,500 | ~700 | ~60M | ~1.8B | ~280 GB | 3Gi |
+| `size-ha.yaml` | ~2,500 | ~800 | ~70M | ~2.1B | ~330 GB | 3Gi |
 
 - These rates are for traffic from many projects. One project on its own processes about 60 spans per second under the default per-project limit: if most of your traffic comes from one project, [raise the limit](#per-project-limit).
 - Per day, per month and disk follow the processing rate, which is what the install keeps up with all day.
 - Treat these as ceilings and plan to run at about 70% of them. Long prompts and completions lower them.
 - Per day and per month assume the same rate around the clock. Size for your busiest hour.
-- Disk is an estimate at about 1 KB per span. `size-prod.yaml` gives ClickHouse 100Gi, which fills in under two days at full rate: give it more storage.
+- Disk is an estimate at about 4.7 KB per span, before free space for merges; short texts take less. `size-prod.yaml` gives ClickHouse 100Gi, which fills in about 9 hours at full rate: give it more storage. See [Storage sizing](#storage-sizing).
 - `size-minimal.yaml` and `size-dev.yaml` give Redis more memory than their rate needs, which leaves room for queued jobs when the workers fall behind. Keep at least the limit the profile ships.
 - `size-minimal.yaml` is held back by ClickHouse memory. Setting `clickhouse.memory` to 2Gi roughly doubles its processing rate.
 
@@ -83250,16 +83263,50 @@ spec:
 
 ### ClickHouse hot storage
 
-- ~1 KB per span (compressed, varies with payload size)
-- 100K traces/day with avg 5 spans = ~500 MB/day = ~15 GB/month
-- 1M traces/day with avg 5 spans = ~5 GB/day = ~150 GB/month
-- Size the disk for all the data you keep: it stays on local disk unless you turn on cold storage
+Disk use depends on how many spans a trace has and how long its inputs and outputs are. These are compressed sizes on one replica, for the tables that hold traces, spans and their events:
+
+| Spans per trace | GB per million traces, short texts | GB per million traces, average | Disk to provision, average |
+| --- | --- | --- | --- |
+| 1 | ~3 | ~6 | ~9 GB |
+| 3 | ~7 | ~16 | ~22 GB |
+| 6 | ~12 | ~30 | ~42 GB |
+| 10 | ~19 | ~48 | ~69 GB |
+| 20 | ~37 | ~95 | ~136 GB |
+| 50 | ~91 | ~236 | ~338 GB |
+
+- The average is about 1.4 KB per trace plus 4.7 KB per span, measured across all kinds of traffic, coding agents included. Short texts take about 1.8 KB per span. Long prompts, long tool results and retrieved documents can take 10 KB per span or more.
+- "Disk to provision" leaves 30% of the volume free. ClickHouse writes a merged copy before it deletes the originals, so a full disk stops merges and then inserts.
+- Each replica stores all the data. With `clickhouse.replicas: 3`, provision this size three times.
+- An online evaluation that runs on every trace adds at least 1 GB per million runs, more when it reads long inputs.
+- Not included: log records and metrics, which coding agents also send, stored files, and ClickHouse's own system logs.
+
+Multiply by the traces you keep. For 1 million traces a month at the average size, one replica needs:
+
+| Spans per trace | Disk, 90 days | Disk, 1 year | Disk, 5 years |
+| --- | --- | --- | --- |
+| 3 | ~65 GB | ~270 GB | ~1.3 TB |
+| 6 | ~125 GB | ~510 GB | ~2.5 TB |
+| 10 | ~210 GB | ~830 GB | ~4.1 TB |
+| 20 | ~400 GB | ~1.6 TB | ~8.2 TB |
+
+Set the size with `clickhouse.storage.size` when you install. On a running install, grow the `data` PersistentVolumeClaim of each ClickHouse pod: Kubernetes refuses a new size through the chart, and the storage class must allow volume expansion.
 
 ### ClickHouse cold storage (S3, optional)
 
-- Off by default, and not needed: local disk is the simpler setup to run
-- Opt in with `clickhouse.cold.enabled: true`, plus `clickhouse.objectStorage.bucket` and its `region` or `endpoint` if disk cost matters more than query speed on older data
-- Data older than `clickhouse.cold.defaultTtlDays` (49) then moves to S3. Keep it a multiple of 7, to match ClickHouse's weekly partitions
+Cold storage moves older data to S3. It is off by default, and we recommend leaving it off: it usually costs more than it saves. Give ClickHouse a larger local disk instead.
+
+- S3 charges for every request. ClickHouse rewrites whole parts on S3 when it merges them and when rows in them expire, and those requests can cost far more than storing the data.
+- Every replica writes its own copy to S3, so 3 replicas store the cold data three times and pay for the requests three times.
+- Queries without a date range read the old data from S3, which is much slower than local disk.
+
+If you still want it, set `clickhouse.cold.enabled: true`, plus `clickhouse.objectStorage.bucket` and its `region` or `endpoint`. Data older than `clickhouse.cold.defaultTtlDays` (49) then moves to S3. Keep it a multiple of 7, to match ClickHouse's weekly partitions, and size the local disk for the days before the move.
+
+<Warning>
+  Decide before the first start. ClickHouse refuses to switch an existing table to the cold storage policy. It also can't start once `clickhouse.cold.enabled` goes back to `false`, because the tables still use that policy. To stop moving data by age, raise `clickhouse.cold.defaultTtlDays` to `9999` instead.
+  Raise or remove any `CLICKHOUSE_COLD_STORAGE_<TABLE>_TTL_DAYS` you set too, since it takes precedence, then check the result with `SHOW CREATE TABLE`.
+
+  Keep the bucket: data already on S3 stays there, and new data still goes there when the local disk is full.
+</Warning>
 
 ### PostgreSQL
 
@@ -85908,13 +85955,13 @@ Users, teams, projects, configurations, prompt versions. Managed via Prisma; mig
 <Card title="Data Plane" icon="chart-bar">
 **ClickHouse**
 
-All traces, spans, evaluations, experiments, analytics. Hot storage on SSD, cold storage on S3. Auto-tuned via the clickhouse-serverless subchart.
+All traces, spans, evaluations, experiments, analytics. Stored on local SSD by default. Auto-tuned via the clickhouse-serverless subchart.
 
 </Card>
 <Card title="Queue & Storage" icon="layer-group">
 **Redis**: BullMQ job queue, caching, sessions.
 
-**S3**: ClickHouse cold storage, backups, datasets.
+**S3**: ClickHouse backups, datasets.
 
 </Card>
 </CardGroup>
@@ -85999,7 +86046,7 @@ The `clickhouse-serverless` subchart auto-tunes internal parameters from two inp
 
 The `langwatch/clickhouse-serverless` Docker image is a performance-tweaked ClickHouse build optimized for LangWatch's traffic patterns, high-throughput event ingestion with concurrent analytical queries.
 
-**Tiered storage**: hot data on local SSD, cold data on S3 after a configurable TTL (default 49 days). Native `BACKUP`/`RESTORE` to S3.
+**Storage**: all data on local SSD by default, with native `BACKUP`/`RESTORE` to S3. Moving older data to S3 is [optional and off by default](/self-hosting/configuration/sizing-and-scaling#clickhouse-cold-storage-s3-optional).
 
 ### Redis
 
@@ -86009,8 +86056,8 @@ The `langwatch/clickhouse-serverless` Docker image is a performance-tweaked Clic
 
 ### S3, Object Storage
 
-- ClickHouse cold storage (tiered after TTL)
 - ClickHouse backups (full + incremental)
+- ClickHouse cold storage (optional, off by default)
 - Dataset storage (optional)
 - **Stored objects**: externalized byte content (audio/image/video/document) content-addressed under `{projectId}/{sha256}` and served back via `GET /api/v1/files/:id`.
 
@@ -89021,7 +89068,7 @@ LangWatch includes Skynet, an internal event debugging tool that lets you inspec
 
 ### How much disk space does ClickHouse need?
 
-Roughly 1 KB per span (compressed). See [Sizing & Scaling](/self-hosting/configuration/sizing-and-scaling#storage-sizing) for detailed estimates.
+Roughly 2 to 5 KB per span (compressed), more with long texts. See [Sizing & Scaling](/self-hosting/configuration/sizing-and-scaling#storage-sizing) for detailed estimates.
 
 ### Can I use an existing PostgreSQL, Redis?
 
@@ -90121,6 +90168,22 @@ done
 When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too: it keeps the flag on whatever Ops says.
 
 ## Breaking Changes
+
+### ClickHouse cold storage keeps new data on the local disk (Helm)
+
+This applies only with `clickhouse.cold.enabled: true`, which is off by default. New data used to go straight to S3. It now stays on the local disk until it is older than `clickhouse.cold.defaultTtlDays` (49 days by default), and then moves to S3. Data already on S3 stays there.
+
+Before you upgrade, grow the `data` PersistentVolumeClaim of each ClickHouse pod so it holds that many days. See [Storage sizing](/self-hosting/configuration/sizing-and-scaling#storage-sizing) for how much that is.
+
+If the disk can't grow, make ClickHouse move its largest parts to S3 early. With `0.2` it does so once less than 20% of the disk is free:
+
+```yaml
+clickhouse:
+  env:
+    TIERED_MOVE_FACTOR: "0.2"
+```
+
+Don't let the disk run full. Traces go to S3 again when 1 GB is left, but ClickHouse's system logs and its index of the files on S3 are on the same disk and don't respect that limit. Once they use up the last 1 GB, inserts can fail.
 
 ### Evaluators and model servers on private addresses (Helm)
 

@@ -8,13 +8,13 @@ import {
   applicationTrafficConditionOf,
   isApplicationTrafficCondition,
 } from "@langwatch/evaluator-contract";
+
 import {
   MONITOR_DEFAULT_VARIABLES,
   printMonitorQuery,
   type MonitorConditionKind,
   type MonitorMatchPlan,
-} from "@langwatch/monitor-contract";
-
+} from "../index.ts";
 import { isPeriodCondition } from "./online-evaluation-batch.ts";
 
 /** One top-level AND condition of the WHERE, as source text, with its vocabulary kind. */
@@ -173,7 +173,7 @@ export function offeredConditionFields({
 }: {
   isMicrobatchOn: boolean;
   scope?: ConditionScope;
-}) {
+}): ConditionField[] {
   return CONDITION_FIELDS.filter(
     (field) =>
       (isMicrobatchOn || !MICROBATCH_FIELD_KEYS.includes(field.key)) &&
@@ -181,7 +181,8 @@ export function offeredConditionFields({
   );
 }
 
-export type ConditionFieldKey = (typeof CONDITION_FIELDS)[number]["key"];
+type ConditionField = (typeof CONDITION_FIELDS)[number];
+export type ConditionFieldKey = ConditionField["key"];
 
 /**
  * A condition as the popover edits it: a field, an operator, a value and a key: the metadata key,
@@ -194,7 +195,7 @@ export type ConditionWords = Readonly<{
   key?: string;
 }>;
 
-export function conditionField(key: ConditionFieldKey) {
+export function conditionField(key: ConditionFieldKey): ConditionField {
   return CONDITION_FIELDS.find((field) => field.key === key) ?? CONDITION_FIELDS[0];
 }
 
@@ -307,7 +308,7 @@ export function printSpanOutput(words: SpanOutputWords): string {
 }
 
 /** The span name and path of a `span_output` over TraceId; undefined for anything else. */
-export function readSpanOutput(expression: string): SpanOutputWords | undefined {
+export function parseSpanOutput(expression: string): SpanOutputWords | undefined {
   const match = new RegExp(
     String.raw`^span_output\(\s*TraceId\s*,\s*${STRING}\s*,\s*${STRING}\s*\)$`,
   ).exec(expression.trim());
@@ -316,7 +317,7 @@ export function readSpanOutput(expression: string): SpanOutputWords | undefined 
 }
 
 /** What stops a span output from being written; the server checks the path's grammar. */
-export function spanOutputProblem(words: SpanOutputWords): string | undefined {
+export function describeSpanOutputProblem(words: SpanOutputWords): string | undefined {
   if (!words.spanName.trim()) return "Name the span.";
   if (!words.path.trim().startsWith("$")) return "Start the path with $, such as $.status.";
   return undefined;
@@ -364,19 +365,19 @@ const CONVERSATION_TEXT_COLUMNS: Readonly<Record<string, ConditionFieldKey>> = {
 };
 
 /** The condition as a field, operator and value; undefined when its form could not write it. */
-export function conditionWords(condition: QueryCondition): ConditionWords | undefined {
+export function parseConditionWords(condition: QueryCondition): ConditionWords | undefined {
   const literals = condition.text.match(new RegExp(STRING, "g")) ?? [];
   const isReprintable = literals.every((literal) => PRINTED_ESCAPES.test(literal.slice(1, -1)));
   if (!isReprintable || /[\r\n]/.test(literals.join(""))) return undefined;
-  const words = readCondition(condition);
+  const words = parseCondition(condition);
   if (!words) return undefined;
   const offered: readonly string[] = conditionField(words.field).ops;
-  const isWritable = offered.includes(words.op) && conditionWordsProblem(words) === undefined;
+  const isWritable = offered.includes(words.op) && describeConditionProblem(words) === undefined;
   return isWritable ? words : undefined;
 }
 
 /** The condition keeping the live application's traffic, as each item prints it. */
-function readApplicationCondition(text: string): ConditionWords | undefined {
+function parseApplicationCondition(text: string): ConditionWords | undefined {
   for (const item of ["trace", "conversation"] as const) {
     if (isApplicationTrafficCondition({ condition: text, item })) {
       return { field: APPLICATION_FIELD_KEYS[item], op: "yes", value: "" };
@@ -385,9 +386,9 @@ function readApplicationCondition(text: string): ConditionWords | undefined {
   return undefined;
 }
 
-function readCondition(condition: QueryCondition): ConditionWords | undefined {
+function parseCondition(condition: QueryCondition): ConditionWords | undefined {
   const text = condition.text.trim();
-  const application = readApplicationCondition(text);
+  const application = parseApplicationCondition(text);
   if (application) return application;
   const lastTrace = LAST_TRACE.exec(text)?.[1];
   const metadata = METADATA.exec(lastTrace ?? text);
@@ -418,12 +419,12 @@ function readCondition(condition: QueryCondition): ConditionWords | undefined {
     return { field, op: "mentions", value: unquote(mentions[2] ?? "") };
   }
   return (
-    readConversationCondition(text) ?? readSpanCondition(text) ?? readEvaluationCondition(text)
+    parseConversationCondition(text) ?? parseSpanCondition(text) ?? parseEvaluationCondition(text)
   );
 }
 
 /** A condition on the `conversations` view: its traces, user, customer, labels or errors. */
-function readConversationCondition(text: string): ConditionWords | undefined {
+function parseConversationCondition(text: string): ConditionWords | undefined {
   const turns = new RegExp(String.raw`^TraceCount\s*${OPERATOR}\s*(\d+)$`).exec(text);
   if (turns) return { field: "turns", op: normaliseOp(turns[1] ?? ">"), value: turns[2] ?? "" };
   const named = new RegExp(String.raw`^(UserId|CustomerId)\s*${OPERATOR}\s*${STRING}$`).exec(text);
@@ -438,7 +439,7 @@ function readConversationCondition(text: string): ConditionWords | undefined {
 }
 
 /** A condition on the trace's spans: a span name, a tool called or the conversation's end. */
-function readSpanCondition(text: string): ConditionWords | undefined {
+function parseSpanCondition(text: string): ConditionWords | undefined {
   const span = new RegExp(
     String.raw`^TraceId\s+IN\s*\(\s*SELECT\s+TraceId\s+FROM\s+spans\s+WHERE\s+SpanName\s*=\s*${STRING}\s*\)$`,
     "i",
@@ -484,7 +485,7 @@ const ANSWER_FIRST = new RegExp(
  * `TraceId IN (SELECT TraceId FROM evaluations WHERE EvaluatorId = 'x' AND Label = 'y')`, with
  * the two predicates in either order, as the server reads the dependency.
  */
-function readEvaluationCondition(text: string): ConditionWords | undefined {
+function parseEvaluationCondition(text: string): ConditionWords | undefined {
   const idFirst = ID_FIRST.exec(text);
   const answerFirst = idFirst ? undefined : ANSWER_FIRST.exec(text);
   if (!idFirst && !answerFirst) return undefined;
@@ -509,7 +510,7 @@ function metadataTextOf({ words, value }: { words: ConditionWords; value: string
   return `Attributes[${key}] ${words.op} ${quoteLiteral(value)}`;
 }
 
-/** The condition text the words print to; the inverse of `conditionWords`. */
+/** The condition text the words print to; the inverse of `parseConditionWords`. */
 export function printCondition(words: ConditionWords): QueryCondition {
   const value = conditionField(words.field).numeric ? words.value.trim() : words.value;
   switch (words.field) {
@@ -587,10 +588,10 @@ export function customConditionWords(condition: QueryCondition): ConditionWords 
 }
 
 /** Why the words cannot be printed yet; undefined when they can. */
-export function conditionWordsProblem(words: ConditionWords): string | undefined {
+export function describeConditionProblem(words: ConditionWords): string | undefined {
   const field = conditionField(words.field);
   if (field.key === CUSTOM_FIELD_KEY && !words.value.trim()) return "Write the condition in SQL.";
-  if (field.key === EVALUATION_FIELD_KEY) return evaluationWordsProblem(words);
+  if (field.key === EVALUATION_FIELD_KEY) return describeEvaluationProblem(words);
   if (field.key === CONVERSATION_ENDED_FIELD_KEY || field.key === "error") return undefined;
   if (isApplicationField(field.key)) return undefined;
   if (field.key === "tool" && !words.value.trim()) return "Name the tool.";
@@ -598,14 +599,14 @@ export function conditionWordsProblem(words: ConditionWords): string | undefined
   if (field.needsKey && !/^[\w.-]*$/.test((words.key ?? "").trim())) {
     return "A metadata key holds letters, digits, dots, dashes and underscores.";
   }
-  return valueProblem({ field, value: words.value.trim() });
+  return describeValueProblem({ field, value: words.value.trim() });
 }
 
-function valueProblem({
+function describeValueProblem({
   field,
   value,
 }: {
-  field: ReturnType<typeof conditionField>;
+  field: ConditionField;
   value: string;
 }): string | undefined {
   if (!value) return "Write a value.";
@@ -614,23 +615,23 @@ function valueProblem({
   return undefined;
 }
 
-function evaluationWordsProblem(words: ConditionWords): string | undefined {
+function describeEvaluationProblem(words: ConditionWords): string | undefined {
   if (!(words.key ?? "").trim()) return "Pick an evaluation.";
   if (words.op === "=" && !words.value.trim()) return "Write the answer it gave.";
   return undefined;
 }
 
 /** Which input the problem is about: the metadata key or the value. */
-export function conditionWordsProblemInput(words: ConditionWords): "key" | "value" | undefined {
+export function detectProblemInput(words: ConditionWords): "key" | "value" | undefined {
   const key = (words.key ?? "").trim();
   if (words.field === EVALUATION_FIELD_KEY && !key) return "key";
   if (conditionField(words.field).needsKey && !/^[\w.-]+$/.test(key)) return "key";
-  return conditionWordsProblem(words) === undefined ? undefined : "value";
+  return describeConditionProblem(words) === undefined ? undefined : "value";
 }
 
 /** Whether a condition keeps only the live application's traffic. */
 export function isApplicationCondition(condition: QueryCondition): boolean {
-  const words = conditionWords(condition);
+  const words = parseConditionWords(condition);
   return words !== undefined && isApplicationField(words.field);
 }
 
@@ -642,7 +643,7 @@ export function conditionLabel(
   condition: QueryCondition,
   nameOf: (id: string) => string | undefined = () => undefined,
 ): string {
-  const words = conditionWords(condition);
+  const words = parseConditionWords(condition);
   if (words?.field === EVALUATION_FIELD_KEY) {
     const name = nameOf(words.key ?? "") ?? words.key ?? "";
     return words.op === "=" ? `${name} is ${words.value}` : `${name} ${words.op}`;
@@ -672,7 +673,7 @@ const KIND_LABELS: Readonly<Record<MonitorConditionKind, string>> = {
 };
 
 /** The source a variable's expression was picked from, when it is one the menu offers. */
-export function variableSource(
+export function detectVariableSource(
   variable: QueryVariable,
   level: EditorLevel = "trace",
 ): VariableSourceOption | undefined {
@@ -693,23 +694,23 @@ const SOURCE_WORDS: Readonly<Record<VariableSourceKey, string>> = {
 
 /** How the sentence reads a variable: "the input", "the trace as readable text as digest". */
 export function variableLabel(variable: QueryVariable, level: EditorLevel = "trace"): string {
-  const words = variableSourceWords(variable, level);
+  const words = describeVariableSource(variable, level);
   if (!words) return `${variable.expression} as ${variable.name}`;
-  const source = variableSource(variable, level);
+  const source = detectVariableSource(variable, level);
   return source && variable.name === source.key ? words : `${words} as ${variable.name}`;
 }
 
 /** What a variable reads in the customer's words, or undefined for an expression they wrote. */
-export function variableSourceWords(
+export function describeVariableSource(
   variable: QueryVariable,
   level: EditorLevel = "trace",
 ): string | undefined {
-  const spanOutput = readSpanOutput(variable.expression);
+  const spanOutput = parseSpanOutput(variable.expression);
   if (spanOutput) {
     const at = spanOutput.path === "$" ? "" : ` at ${spanOutput.path}`;
     return `the ${spanOutput.spanName} output${at}`;
   }
-  const source = variableSource(variable, level);
+  const source = detectVariableSource(variable, level);
   return source ? SOURCE_WORDS[source.key] : undefined;
 }
 
@@ -775,7 +776,7 @@ export function printsBack({
   parts: QueryParts;
   level?: EditorLevel;
   isBatch?: boolean;
-}) {
+}): boolean {
   const typed = comparable(statement);
   const printed = [
     printStatement(parts, level, { isBatch }),
@@ -924,7 +925,7 @@ export function partsForLevel({
   level: EditorLevel;
 }): QueryParts {
   const conditions = parts.conditions.flatMap((condition) => {
-    const words = conditionWords(condition);
+    const words = parseConditionWords(condition);
     if (words === undefined) return [];
     if (isApplicationField(words.field)) return [applicationTrafficOf(level)];
     if (isMetadataField(words.field)) {
@@ -933,7 +934,7 @@ export function partsForLevel({
     return isFieldInScope({ key: words.field, scope: level }) ? [condition] : [];
   });
   const variables = parts.variables.filter(
-    (variable) => variableSource(variable, level) !== undefined,
+    (variable) => detectVariableSource(variable, level) !== undefined,
   );
   return {
     conditions,
