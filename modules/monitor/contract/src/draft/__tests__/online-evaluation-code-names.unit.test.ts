@@ -143,6 +143,21 @@ describe("the variables a code judge takes", () => {
     const code = `class Code:\n    def __call__(self, ${parameters}):\n        return output\n`;
     expect(codeParametersOf(code)).toEqual(taken);
   });
+
+  /** @scenario "The variables are the ones the judge reads" */
+  it.each([
+    [
+      "a class inside a function",
+      "def build():\n    class Tone:\n        def __call__(self, tone):\n            return tone\n",
+    ],
+    [
+      "a class inside a class",
+      "class Rules:\n    class Tone:\n        def __call__(self, tone):\n            return tone\n",
+    ],
+  ])("reads the class that runs, not %s", (_name, before) => {
+    const code = codeOf({ variable: "output", lines: ["return output"] });
+    expect(codeParametersOf(before + code)).toEqual(["input", "output"]);
+  });
 });
 
 describe("the names a code judge uses for something else", () => {

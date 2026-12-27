@@ -53,8 +53,8 @@ Feature: Nothing reacts to an audit result
   # Every reader takes its results from evaluation_runs: the trace page, its API and a shared trace,
   # filters, custom charts and the graph alerts on them, automations that confirm a match, "this
   # conversation was judged", and the earlier results a judge reads. So an audit has no row there.
-  # Its event stays in the event log. The daily checks will keep its verdict in a table of their own,
-  # beside the check that asked for it. That table does not exist yet, and nothing sends an audit.
+  # Its event stays in the event log. The daily checks judge again without an event and keep the
+  # answer in EvaluationAuditResult (online-evaluation-daily-checks.feature), so nothing sends one.
 
   @unit
   Scenario: An audit result writes no row in evaluation_runs

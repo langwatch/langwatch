@@ -397,10 +397,16 @@ describe.skipIf(!clickHouseUrl)("erasing an experiment run's results (real Click
       const attempt = () => run.erase({ deliveryAttempt: 1_000 });
       await clickHouse.command({ query: "SYSTEM STOP MERGES experiment_runs" });
       try {
+        const waits = { waiting: true, retryAfterMs: expect.any(Number) };
+        // The run's events are deleted before its row, and may take several attempts themselves.
+        for (let asks = 0; asks < 60 && (await runRowDeletes(run)) === 0; asks += 1) {
+          await expect(attempt()).rejects.toMatchObject(waits);
+        }
+        expect(await runRowDeletes(run)).toBe(1);
         for (let asks = 0; asks < 2; asks += 1) {
           await expect(attempt()).rejects.toMatchObject({
-            waiting: true,
-            retryAfterMs: expect.any(Number),
+            ...waits,
+            message: "ClickHouse still runs a mutation on experiment_runs",
           });
         }
         expect(await runRowDeletes(run)).toBe(1);
@@ -417,7 +423,7 @@ describe.skipIf(!clickHouseUrl)("erasing an experiment run's results (real Click
       expect(await countedResults(run)).toEqual([1]);
       expect(await eventsHolding({ tenantId: run.tenantId, text: SECRET })).toBe(0);
       await run.close();
-    }, 120_000);
+    }, 180_000);
   });
 
   describe("when the first attempt stops between the erase and the rebuild", () => {

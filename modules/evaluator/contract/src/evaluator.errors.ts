@@ -273,6 +273,21 @@ export class EvaluatorVersionSelectorConflictError extends HandledError {
   }
 }
 
+/** A save after which gateway guardrails on the evaluator's latest version could not run it. */
+export class EvaluatorGuardrailsStoppedError extends HandledError {
+  declare readonly code: "evaluator_guardrails_stopped";
+
+  constructor({ evaluatorId, guardrails }: { evaluatorId: string; guardrails: string[] }) {
+    const names = guardrails.map((name) => `"${name}"`).join(", ");
+    super(
+      "evaluator_guardrails_stopped",
+      `Not saved: gateway guardrails run the latest version of this evaluator and could not run it after this change (${names}). Point them at a label on the current version, or remove them, then save again.`,
+      { httpStatus: 409, fault: "customer", meta: { evaluatorId, guardrails } },
+    );
+    this.name = "EvaluatorGuardrailsStoppedError";
+  }
+}
+
 /** Deleting an evaluator a deploy label points at needs `evaluators:deploy`. */
 export class EvaluatorDeployedLabelProtectedError extends HandledError {
   declare readonly code: "evaluator_deployed_label_protected";
@@ -306,6 +321,19 @@ export class EvaluatorExamplesUnavailableError extends HandledError {
       fault: "customer",
     });
     this.name = "EvaluatorExamplesUnavailableError";
+  }
+}
+
+/** A save adds an example whose correction was deleted, or no longer corrects anything. ADR-283. */
+export class EvaluatorExampleCorrectionGoneError extends HandledError {
+  declare readonly code: "evaluator_example_correction_gone";
+  constructor({ evaluatorId, annotationIds }: { evaluatorId: string; annotationIds: string[] }) {
+    super("evaluator_example_correction_gone", "The correction behind an example was deleted.", {
+      httpStatus: 409,
+      meta: { evaluatorId, annotationIds },
+      fault: "customer",
+    });
+    this.name = "EvaluatorExampleCorrectionGoneError";
   }
 }
 

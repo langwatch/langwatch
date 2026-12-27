@@ -18,8 +18,9 @@ Feature: The evaluator editor
   Scenario: A new evaluator starts as an LLM judge
     When the page opens on a new evaluator
     Then How to judge has LLM judge picked, with a prompt reading input and output
-    And it offers LLM judge, Decision model, Code, PII detection and Specialised model
-    And it does not offer Deterministic or Topic clustering, which read a query or a whole window
+    And it offers LLM judge, Decision model, Code, Exact checks, PII detection and Specialised model
+    And it does not offer Topic clustering, which reads a whole window
+    And Exact checks holds Exact match and Text rules there, without Query result, which reads a query
 
   @integration
   Scenario: A price shows once a decision model is picked
@@ -38,9 +39,10 @@ Feature: The evaluator editor
     And messages give the variables of every message
     And code gives the parameters of its __call__, without self
     And code with several classes gives those of the first, which is the one that runs
+    And a class inside another class or a function is not that one
     And code that takes **kwargs keeps its saved inputs beside the parameters it names
     And a name in a parameter's type or default is not one
-    And PII detection gives input and output
+    And PII detection gives input and output, Text rules what their rules read, Exact match the output and expected output
     And a prompt that names no variable gives input and output, as the judge is sent both
 
   @unit
@@ -125,6 +127,12 @@ Feature: The evaluator editor
     When the member presses Run
     Then every row is judged with the changed prompt
     And the line over the table counts the answers, with what the run cost and took
+
+  @integration
+  Scenario: Run judges the rows with the examples the evaluator learns from
+    Given a saved judge that holds an example of a corrected result
+    When the member changes the prompt and presses Run
+    Then every row is judged with the changed prompt and the example
 
   @unit
   Scenario: A trace's row is judged with the trace's files
@@ -367,6 +375,101 @@ Feature: The evaluator editor
     When the member saves
     Then the evaluator is written once, with the message
 
+  # The examples a judge learns from (ADR-283)
+
+  @integration
+  Scenario: A correction is added to the judge's examples
+    Given a saved judge without examples, and two results of it the team corrected
+    When the member opens Add from reviews, ticks one and adds it
+    Then it is listed under Examples with what was judged, what it should be and the note
+    And Run judges the rows with it, and nothing is saved
+    And Add from reviews offers the other one alone
+
+  @integration
+  Scenario: Added and removed examples are saved as one version
+    Given a saved judge that holds an example
+    When the member removes it, adds a correction and changes the prompt
+    Then the save dialog says 1 example added, 1 removed
+    When the member saves
+    Then the evaluator is written once, with the prompt, the example added and the one removed
+
+  @integration
+  Scenario: The page shows the answer a save stored
+    Given a correction added to the judge that changed before the save
+    When the member saves
+    Then the example shows the answer and note the evaluator now holds
+
+  @integration
+  Scenario: An example the result type cannot answer leaves with the save
+    Given a saved pass or fail judge that holds an example
+    When the member changes the result type to Score
+    Then the example says it is not used with this result type
+    And the save dialog says 1 example removed
+    When the member saves
+    Then the evaluator is written without the example and it is no longer listed
+
+  @unit
+  Scenario: An example says why the judge does not use it
+    Given a judge being edited that holds a pass or fail example, a label and a score
+    When the judge scores from 0 to 1, or picks from a list without that label
+    Then an example of another result type says it is not used with this result type
+    And a score of 5 says the judge scores from 0 to 1
+    And the label says its answer is not in the list
+
+  @integration
+  Scenario: A judge takes no more examples than it can hold
+    Given a saved judge that holds 7 of 8 examples, and two corrections
+    When the member ticks one correction
+    Then the other cannot be ticked
+    And once it is added, Add from reviews is off until an example is removed
+
+  @integration
+  Scenario: A ticked correction that is gone no longer counts
+    Given a judge with room for one more example, and one of two corrections ticked
+    When the list is read again without the ticked one
+    Then nothing is ticked, and the other one can be ticked and added
+
+  @integration
+  Scenario: Examples are not shown where there are none to use
+    Given a new evaluator, or a saved one without examples and without corrections
+    Then the page shows no Examples
+
+  @integration
+  Scenario: Corrections are read only for a member who can add them
+    Given a member who may not change evaluations, read traces or read annotations
+    When the member opens a saved evaluator that holds an example
+    Then the example is listed, the corrections are not read and none can be added
+
+  @integration
+  Scenario: Corrections leave the page with the permission to read them
+    Given a saved judge whose corrections are listed
+    When the member may no longer read traces
+    Then none can be added, and the examples the judge holds stay
+
+  @integration
+  Scenario: Adding a correction says who can read its text
+    Given a saved judge and a result of it the team corrected
+    When the member opens Add from reviews
+    Then it says the judged text is copied for everyone who can open the evaluator
+
+  @integration
+  Scenario: Older corrections left out of the list are said to be
+    Given a saved judge with more corrections than are listed
+    Then Add from reviews says only recent ones are listed
+    And without a recent one, Examples says older ones are not listed
+
+  @integration
+  Scenario: An example whose correction was deleted leaves the page
+    Given a judge being edited with two added corrections, one since deleted
+    When the member saves and the save is refused
+    Then that example leaves the page and the corrections are read again
+    And the next save writes the other one
+
+  @integration
+  Scenario: Corrections that cannot be read offer a retry
+    Given a saved evaluator whose corrections cannot be read
+    Then Examples says so and offers a retry
+
   @integration
   Scenario: A label is moved to the new version
     Given a guardrail follows the label production, which points at v3
@@ -390,6 +493,12 @@ Feature: The evaluator editor
     Given the query is saved and writing the version fails
     When the member saves again
     Then only the version is written
+
+  @integration
+  Scenario: A judge the server would refuse leaves the query as it was
+    Given a guardrail could not run the changed judge
+    When the member saves a changed query and the changed judge
+    Then the save is refused before the query is saved, and the page keeps both changes
 
   @integration
   Scenario: Leaving with a label left to move asks first

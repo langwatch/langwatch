@@ -6,6 +6,7 @@ package providers
 
 import (
 	"bytes"
+	"cmp"
 	"container/list"
 	"context"
 	"crypto/sha256"
@@ -29,6 +30,7 @@ import (
 
 	"github.com/bytedance/sonic"
 	bifrost "github.com/maximhq/bifrost/core"
+	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -308,13 +310,8 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	// model dispatch, no usage on the answer. It branches before the
 	// provider mapping because the route already named the vendor.
 	if req.Type == domain.RequestTypeRealtimeSession {
-		// The mint runs on a client shared by every tenant, so it cannot be
-		// pinned to one organization's private endpoint; refuse rather than
-		// resolve a bound name (ADR-203).
-		if ep, bound := boundEndpointForCredential(cred); bound {
-			return nil, herr.NewLight(ctx, domain.ErrBadRequest, herr.M{
-				"reason": "customer endpoint " + ep.Hostname + " is bound to a private endpoint, which realtime sessions cannot use yet",
-			})
+		if err := refuseBoundRealtimeEndpoint(ctx, cred); err != nil {
+			return nil, err
 		}
 		return r.dispatchRealtimeSession(ctx, req, cred)
 	}
@@ -433,6 +430,9 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	// "Unknown parameter: 'system'" back to the caller.
 	if req.Type == domain.RequestTypeMessages && !isAnthropicWireProvider(provider) {
 		return r.dispatchMessagesTranslated(ctx, req, provider, model, cred)
+	}
+	if req.Type == domain.RequestTypeMessages && forwardsEffort(req.Body, model) {
+		return r.dispatchMessagesForwarded(ctx, forwardedMessages{req: req, provider: provider, model: model, cred: cred})
 	}
 
 	// Managed-Bedrock with a per-request runtime endpoint (the customer's
@@ -1006,6 +1006,52 @@ func (r *BifrostRouter) dispatchMessagesStream(
 		rawFraming: true,
 		parseUsage: parseAnthropicPassthroughUsage,
 	})
+}
+
+// forwardedMessages is a /v1/messages request whose effort the gateway keeps.
+type forwardedMessages struct {
+	req      *domain.Request
+	provider bfschemas.ModelProvider
+	model    string
+	cred     domain.Credential
+}
+
+// dispatchMessagesForwarded builds the body and beta headers bifrost's raw lane
+// would send, puts back the effort it took out, and sends that itself, the way
+// the streamed lane does. The answer is the provider's own, as on the raw lane.
+func (r *BifrostRouter) dispatchMessagesForwarded(ctx context.Context, call forwardedMessages) (*domain.Response, error) {
+	inbound := stripDropTuningParams(call.req.Body)
+	bfCtx := bfschemas.NewBifrostContext(rawForwardCtx(withCredential(ctx, call.cred)), time.Time{})
+	body, berr := bfanthropic.BuildAnthropicChatRequestBody(bfCtx, &bfschemas.BifrostChatRequest{
+		Provider: bfschemas.Anthropic, Model: call.model, RawRequestBody: inbound,
+	}, bfanthropic.AnthropicRequestBuildConfig{Provider: bfschemas.Anthropic})
+	if berr != nil {
+		return nil, errFromBifrost(ctx, berr, nil)
+	}
+	body, err := sjson.SetRawBytes(body, "output_config.effort", []byte(gjson.GetBytes(inbound, "output_config.effort").Raw))
+	if err != nil {
+		return nil, classifyRequestBuildError(ctx, err)
+	}
+	headers := map[string]string{"content-type": "application/json", "accept": "application/json"}
+	if betas := bfanthropic.FilterBetaHeadersForProvider(bfanthropic.MergeBetaHeaders(bfCtx, nil), bfschemas.Anthropic); len(betas) > 0 {
+		headers[bfanthropic.AnthropicBetaHeader] = strings.Join(betas, ",")
+	}
+	resp, berr := r.bf.Passthrough(bfCtx, r.pinnedProvider(call.cred, call.provider), &bfschemas.BifrostPassthroughRequest{
+		Model: call.model, Method: http.MethodPost, Path: "/v1/messages", Body: body, SafeHeaders: headers,
+	})
+	if berr != nil {
+		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+	}
+	out := &domain.Response{
+		Body:       resp.Body,
+		StatusCode: cmp.Or(resp.StatusCode, http.StatusOK),
+		Headers:    forwardableUpstreamHeaders(resp.Headers),
+	}
+	if out.StatusCode < http.StatusMultipleChoices {
+		out.Usage = anthropicStreamedUsage(gjson.GetBytes(resp.Body, "usage"))
+		out.Usage.TotalTokens = out.Usage.PromptTokens + out.Usage.CompletionTokens
+	}
+	return out, nil
 }
 
 // maxPassthroughErrorBodyBytes bounds how much of a rejected passthrough

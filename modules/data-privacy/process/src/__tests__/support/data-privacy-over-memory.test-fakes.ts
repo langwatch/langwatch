@@ -98,6 +98,8 @@ type DataPrivacyOverMemoryOrganization = {
   sendChecksNotice?: () => Promise<boolean>;
   /** Billing's answer to whether PII can be charged to it. */
   chargeability?: () => Promise<PiiChargeability>;
+  /** Runs before each write of what staff set for its checks: marks, and the charge itself. */
+  checkTermsWrite?: () => Promise<void>;
   /** Whether the deployment names a PII model at all. */
   modelConfigured?: boolean;
   /** Whether the model's channel splits; an HTTP endpoint answers one request at a time. */
@@ -176,12 +178,14 @@ function peersOf({
   chargeability = async () => "chargeable",
   planRead,
   acceptancesRead = async () => undefined,
+  checkTermsWrite = async () => undefined,
   sendChecksNotice = async () => true,
 }: DataPrivacyOverMemoryOrganization) {
   const flagReads: string[] = [];
   const acceptances: { -readonly [Key in keyof PiiPriceAcceptances]: PiiPriceAcceptances[Key] } = {
     organizationAcceptedAt: accepted ? 1_000 : null,
     checksAcceptedAt: null,
+    checksSetByStaff: false,
   };
   const checksAcceptedBy: string[] = [];
   const checksNotices: PiiChecksMaximumNotice[] = [];
@@ -215,6 +219,19 @@ function peersOf({
       recordPiiChecksPriceAcceptance: async ({ userId }) => {
         checksAcceptedBy.push(userId);
         acceptances.checksAcceptedAt ??= nowInstant().epochMilliseconds;
+        acceptances.checksSetByStaff = false;
+      },
+      recordPiiChecksStaffCharge: async () => {
+        await checkTermsWrite();
+        if (acceptances.checksAcceptedAt !== null) return;
+        acceptances.checksAcceptedAt = nowInstant().epochMilliseconds;
+        acceptances.checksSetByStaff = true;
+      },
+      withdrawPiiChecksStaffCharge: async () => {
+        await checkTermsWrite();
+        if (!acceptances.checksSetByStaff || acceptances.organizationAcceptedAt !== null) return;
+        acceptances.checksAcceptedAt = null;
+        acceptances.checksSetByStaff = false;
       },
     }),
     billing: createApiFixture<BillingApi>({
@@ -336,9 +353,16 @@ export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryO
     isPersonal: false,
     departmentId: null,
   };
+  const repositories = MemoryDataPrivacyRepositories.create();
+  const { financing } = repositories;
+  const setCheckMarks = financing.setCheckMarks.bind(financing);
+  financing.setCheckMarks = async (input) => {
+    await organization.checkTermsWrite?.();
+    return setCheckMarks(input);
+  };
   const app = await DataPrivacyModule.create({
     repositories: {
-      ...MemoryDataPrivacyRepositories.create(),
+      ...repositories,
       outcomes,
       directory: MemoryDataPrivacyDirectoryRepository.create({
         scopeOrganizationId: ORGANIZATION_ID,

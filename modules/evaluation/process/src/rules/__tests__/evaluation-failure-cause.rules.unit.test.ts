@@ -33,6 +33,9 @@ const REASON_OF_CODE = [
   ["classifier_failed", "evaluator_error"],
   ["query_cost_ceiling", "evaluator_error"],
   ["instant_eval_project_unknown", "evaluator_error"],
+  ["instant_eval_hosted_disabled", "evaluator_hosted_models_off"],
+  ["instant_eval_hosted_classifier_only", "evaluator_hosted_models_off"],
+  ["instant_eval_hosted_unreadable", "evaluator_error"],
   ["instant_eval_free_budget_exhausted", "evaluator_free_evals_used_up"],
 ] as const;
 

@@ -9,6 +9,7 @@ import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import {
   EvaluationCorrectionFormToken,
   EvaluatorEditorPageToken,
+  PiiGuardrailsNoticeToken,
   PiiPriceQuestionToken,
 } from "@langwatch/monitor-client";
 
@@ -20,6 +21,11 @@ export const monitorWeb = defineBrowserModule("monitor")
   .lends(PiiPriceQuestionToken, {
     load: async () => ({
       default: (await import("./ui/sections/pii-price-question.tsx")).PiiPriceQuestion,
+    }),
+  })
+  .lends(PiiGuardrailsNoticeToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/pii-guardrails-notice.tsx")).PiiGuardrailsNotice,
     }),
   })
   .withScreens({

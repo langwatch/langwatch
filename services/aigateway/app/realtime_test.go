@@ -129,7 +129,7 @@ func TestSignedURLRouteRefusesAKeyWithNoElevenLabsCredential(t *testing.T) {
 	}
 }
 
-// @scenario "The client-secret route is served only by an OpenAI credential"
+// @scenario "The client-secret route is served only by an OpenAI or Azure OpenAI credential"
 func TestClientSecretRouteRefusesAKeyWithNoOpenAICredential(t *testing.T) {
 	t.Parallel()
 
@@ -522,6 +522,100 @@ func TestAnOpenAIMintBooksItsKindAndTranscriptionModel(t *testing.T) {
 	require.Len(t, registry.correlated, 1, "the expiry is recorded once the vendor has answered")
 	assert.Equal(t, expiresAt, registry.correlated[0].CredentialExpiresAt)
 	assert.Empty(t, registry.correlated[0].VendorConversationID)
+}
+
+func azureCredential() domain.Credential {
+	return domain.Credential{
+		ID: "azure_1", ProviderID: domain.ProviderAzure, APIKey: "azure-key",
+		Extra:         map[string]string{"endpoint": "https://acme.openai.azure.com"},
+		DeploymentMap: map[string]string{"gpt-realtime-2.1": "voice-prod", "gpt-4o-transcribe": "listen-prod"},
+	}
+}
+
+// mintRealtimeOn mints a client secret for a model as the resolver read it,
+// and answers the credential that served it.
+func mintRealtimeOn(t *testing.T, registry *mockRealtimeRegistry, resolved domain.ResolvedModel, creds ...domain.Credential) (string, error) {
+	t.Helper()
+	served := ""
+	application := New(
+		WithProviders(&mockProvider{dispatchFn: func(_ context.Context, _ *domain.Request, cred domain.Credential) (*domain.Response, error) {
+			served = cred.ID
+			return &domain.Response{StatusCode: 200, Body: []byte(`{"value":"ek_x"}`)}, nil
+		}}),
+		WithModels(&mockModels{resolveFn: func(context.Context, *domain.Request, domain.BundleConfig) (*domain.ResolvedModel, error) {
+			return &resolved, nil
+		}}),
+		WithRealtimeSessions(registry),
+		WithLogger(zap.NewNop()),
+	)
+	_, err := application.HandleRealtimeSession(context.Background(), elevenLabsBundle(creds...), RealtimeMintDispatch{
+		Body: []byte(`{"session":{"type":"realtime","model":"` + resolved.ModelID + `",` +
+			`"audio":{"input":{"transcription":{"model":"listen-prod"}}}}}`),
+		Model:   resolved.ModelID,
+		Session: domain.RealtimeSessionRequest{Vendor: domain.RealtimeVendorOpenAI},
+		Surface: domain.OpenAIRealtimeSurface(),
+	})
+	return served, err
+}
+
+// @scenario "Azure sessions are booked under Azure's own model ids"
+func TestAnAzureMintBooksAzuresOwnModelIDs(t *testing.T) {
+	t.Parallel()
+
+	for _, named := range []string{"gpt-realtime-2.1", "voice-prod"} {
+		registry := &mockRealtimeRegistry{}
+		served, err := mintRealtimeOn(t, registry,
+			domain.ResolvedModel{ModelID: named, ProviderID: domain.ProviderAzure}, azureCredential())
+		require.NoError(t, err, named)
+
+		assert.Equal(t, "azure_1", served, named)
+		require.Len(t, registry.reserved, 1, named)
+		assert.Equal(t, "azure/gpt-realtime-2.1", registry.reserved[0].Model, named)
+		assert.Equal(t, "azure/gpt-4o-transcribe", registry.reserved[0].TranscriptionModel, named)
+		assert.Equal(t, "azure_1", registry.reserved[0].ModelProviderID, named)
+		assert.Equal(t, domain.RealtimeVendorOpenAI, registry.reserved[0].Vendor, "the session family is the protocol, not the host")
+	}
+}
+
+// @scenario "A model named without a provider stays on the OpenAI credential"
+func TestABareRealtimeModelStaysOnOpenAI(t *testing.T) {
+	t.Parallel()
+
+	openai := domain.Credential{ID: "openai_1", ProviderID: domain.ProviderOpenAI, APIKey: "sk-1"}
+	bare := domain.ResolvedModel{ModelID: "gpt-realtime-2.1", Source: domain.ModelSourceImplicit}
+	registry := &mockRealtimeRegistry{}
+
+	served, err := mintRealtimeOn(t, registry, bare, azureCredential(), openai)
+	require.NoError(t, err)
+	assert.Equal(t, "openai_1", served, "Azure declares the model and comes first, and is still not asked")
+	assert.Equal(t, "gpt-realtime-2.1", registry.reserved[0].Model)
+
+	named := bare
+	named.ProviderID = domain.ProviderAzure
+	served, err = mintRealtimeOn(t, registry, named, openai, azureCredential())
+	require.NoError(t, err)
+	assert.Equal(t, "azure_1", served)
+
+	served, err = mintRealtimeOn(t, registry, bare, azureCredential())
+	require.NoError(t, err)
+	assert.Equal(t, "azure_1", served, "a key with Azure alone needs no prefix")
+}
+
+// @scenario "An Azure credential that cannot be dialed is refused before booking"
+func TestAnAzureCredentialWithNoEndpointOrKeyBooksNothing(t *testing.T) {
+	t.Parallel()
+
+	noEndpoint, noKey := azureCredential(), azureCredential()
+	noEndpoint.Extra = nil
+	noKey.APIKey = ""
+	for missing, cred := range map[string]domain.Credential{"endpoint": noEndpoint, "API key": noKey} {
+		registry := &mockRealtimeRegistry{}
+		_, err := mintRealtimeOn(t, registry, domain.ResolvedModel{ModelID: "gpt-realtime-2.1", ProviderID: domain.ProviderAzure}, cred)
+		require.Error(t, err, missing)
+		assert.True(t, herr.IsCode(err, domain.ErrProviderNotBound), missing)
+		assert.Contains(t, herr.Body(err).Message, missing)
+		assert.Empty(t, registry.reserved, missing)
+	}
 }
 
 func TestAHostedAgentMintIsBookedAsVendorReported(t *testing.T) {

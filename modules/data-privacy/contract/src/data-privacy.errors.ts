@@ -150,17 +150,40 @@ export class PiiChecksNotPaidError extends HandledError {
   }
 }
 
-/** The price for PII checks is accepted by an organization admin only, never by an API key. */
+/** The price for PII checks is not accepted, which only an organization admin does, in the app. */
 export class PiiChecksPriceAdminOnlyError extends HandledError {
   declare readonly code: "pii_checks_price_admin_only";
 
   constructor() {
     super(
       "pii_checks_price_admin_only",
-      "Only an organization admin can accept the price for PII checks.",
-      { httpStatus: 403, meta: { requiredPermission: "organization:manage" } },
+      "The price of PII checks is not accepted yet. An organization admin accepts it in the app, where a PII check is switched on.",
+      {
+        httpStatus: 403,
+        meta: { requiredPermission: "organization:manage" },
+        ...remediation("pii_checks_price_admin_only"),
+      },
     );
     this.name = "PiiChecksPriceAdminOnlyError";
+  }
+}
+
+/** Whether the price for PII checks is accepted could not be read; nothing was changed. */
+export class PiiCheckTermsUnreadError extends HandledError {
+  declare readonly code: "pii_check_terms_unread";
+
+  constructor({ cause }: { cause: unknown }) {
+    super(
+      "pii_check_terms_unread",
+      "Whether the price of PII checks is accepted could not be read. Try again.",
+      {
+        httpStatus: 503,
+        fault: "platform",
+        retryable: true,
+        reasons: cause instanceof Error ? [cause] : [],
+      },
+    );
+    this.name = "PiiCheckTermsUnreadError";
   }
 }
 

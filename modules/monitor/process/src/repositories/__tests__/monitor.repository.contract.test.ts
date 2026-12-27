@@ -611,28 +611,6 @@ function contractCases(backend: Backend): void {
       });
     });
 
-    /** @scenario "A yes to the price on its own leaves a paused evaluation paused" */
-    it("keeps the pause and its reason when only a yes to the price is written", async () => {
-      const written = await backend.repository().create(creation());
-      const key = { id: written.id, projectId: backend.projectId() };
-      await backend.repository().autoPause({
-        ...key,
-        revision: fromDate(written.updatedAt),
-        pausedAt: fromDate(new Date("2026-10-25T09:30:00.000Z")),
-        reason: "every evaluation failed",
-        cause: null,
-      });
-      const piiPriceConfirmedAt = fromDate(new Date("2026-12-26T06:00:00.000Z"));
-
-      await backend.repository().setEnabled({ ...key, piiPriceConfirmedAt });
-
-      await expect(backend.repository().findById(key)).resolves.toMatchObject({
-        enabled: false,
-        autoPausedReason: "every evaluation failed",
-        piiPriceConfirmedAt: new Date("2026-12-26T06:00:00.000Z"),
-      });
-    });
-
     it("refuses a pause naming a revision the monitor has moved past", async () => {
       const written = await backend.repository().create(creation());
 
@@ -971,7 +949,15 @@ function contractCases(backend: Backend): void {
         evaluators: new FakeMonitorEvaluators([backend.evaluatorId()]),
         featureFlags: new FakeRecoverySwitch(),
         users: { getProfiles: async () => [] },
-        privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
+        privacy: {
+          getPiiEvaluationAccess: async () => ({ kind: "available" }),
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "charged", by: "checks_price", since: 0 },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: 0,
+            pausedUntil: null,
+          }),
+        },
         generateId: () => id("monitor"),
       });
     const input = (name: string) => {
@@ -1053,6 +1039,38 @@ function contractCases(backend: Backend): void {
         limit: 1,
       });
       expect(read).toMatchObject({ id: runs.id, projectId: backend.projectId(), schedule });
+    });
+
+    /** @scenario "The daily clock lists every enabled evaluation of arriving traces" */
+    it("lists the enabled evaluations of arriving traces by id, across projects", async () => {
+      const create = (over: Partial<Parameters<MonitorRepository["create"]>[0]> = {}) =>
+        backend.repository().create({ ...creation(), ...over });
+      const plain = await create();
+      const conversation = await create({ ...query, level: "thread" });
+      const left = [
+        await create({ enabled: false }),
+        await create({ executionMode: "AS_GUARDRAIL" }),
+        await create({ ...query, level: "batch" }),
+      ];
+      const ours = new Set([plain, conversation, ...left].map((monitor) => monitor.id));
+
+      const listed: string[] = [];
+      let afterId: string | undefined;
+      for (;;) {
+        const page = await backend
+          .repository()
+          .findOnMessagePlaces({ ...(afterId ? { afterId } : {}), limit: 50 });
+        listed.push(
+          ...page
+            .filter(({ projectId }) => projectId === backend.projectId())
+            .map((monitor) => monitor.id),
+        );
+        if (page.length < 50) break;
+        afterId = page.at(-1)?.id;
+      }
+
+      expect(listed.filter((id) => ours.has(id))).toEqual([plain.id, conversation.id].toSorted());
+      expect(new Set(listed).size).toBe(listed.length);
     });
 
     /** @scenario "The query fields are stored beside the monitor and read back as written" */
@@ -1495,7 +1513,15 @@ describe.skipIf(!databaseUrl)("given the Postgres monitor repository", () => {
         evaluators: new FakeMonitorEvaluators([]),
         featureFlags: new FakeRecoverySwitch(),
         users: { getProfiles: async () => [] },
-        privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
+        privacy: {
+          getPiiEvaluationAccess: async () => ({ kind: "available" }),
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "charged", by: "checks_price", since: 0 },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: 0,
+            pausedUntil: null,
+          }),
+        },
         generateId: () => id("monitor"),
       });
 

@@ -27,6 +27,7 @@ import { evaluationReviewTrpcTransport } from "./transport/evaluation-review.trp
 import { evaluationTrpcTransport } from "./transport/evaluation.trpc.ts";
 import { evaluationsLegacyRest } from "./transport/evaluations-legacy.rest.ts";
 import { onlineEvaluationEstimateRest } from "./transport/online-evaluation-estimate.rest.ts";
+import { onlineEvaluationResultsRest } from "./transport/online-evaluation-results.rest.ts";
 
 export const evaluationProcessModule: PublishedProcessModule<
   "evaluation",
@@ -41,9 +42,10 @@ export const evaluationProcessModule: PublishedProcessModule<
     evaluationReviewTrpcTransport,
     evaluationsLegacyRest,
     onlineEvaluationEstimateRest,
+    onlineEvaluationResultsRest,
   )
   .provideMiddlewareContext({
-    onlineEvaluationEstimateCredential: (request) =>
+    onlineEvaluationReaderCredential: (request) =>
       credentialPrincipalOfToken(projectCredentialOfRequest(request)),
     guardrailCallCredential: (request) => ({
       principal: principalOfCredential(projectCredentialOfRequest(request)),

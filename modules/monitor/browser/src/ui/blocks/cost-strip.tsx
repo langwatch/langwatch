@@ -1,12 +1,13 @@
 /**
  * The strip under the editor: matched traces, model calls and cost a day for the statement, the
- * daily cap, and what they were counted on. ADR-243.
+ * daily cap, and what they were counted on. A judge without a model shows no calls. ADR-243.
  */
 import { HStack, Separator, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
 import { Clock } from "lucide-react";
 
 import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
+import { LangyLight } from "../elements/langy-light.tsx";
 import { DailyCap, type DailyCapField } from "./daily-cap.tsx";
 
 type Estimated = Extract<CostEstimate, { status: "estimated" }>;
@@ -70,8 +71,6 @@ function Cell({
 const PRICED_AS = {
   llm_judge: "priced as the LLM judge's model",
   decision: "priced as the Decision model",
-  code: "code calls no model",
-  query: "the query's own result calls no model",
   pii: "at most the LangWatch PII model's rate per character read; free-listed and self-hosted organizations pay nothing",
   specialised: "topic clustering uses the project's topic models",
 } as const;
@@ -85,8 +84,9 @@ const SKIPPED_NOTE: Partial<Record<string, string>> = {
 /** One name for the hosted model, the one the model picker shows. */
 const HOSTED_NAME = "Instant (preview)";
 
-function pricedAs({ estimate, engine }: Extract<CostEstimate, { status: "estimated" }>): string {
-  const kind = engine ?? "decision";
+/** What the calls are priced as, once an engine that calls a model is picked. */
+function pricedAs({ estimate, engine: kind }: Estimated): string | undefined {
+  if (!kind || kind === "code" || kind === "query") return undefined;
   if (kind === "specialised") return PRICED_AS.specialised;
   if (estimate.pricing.detail === "own_model") {
     return "your own decision model is billed by its provider";
@@ -103,7 +103,7 @@ function pricedAs({ estimate, engine }: Extract<CostEstimate, { status: "estimat
   }
   // The price is per call; the size of a call lets it be set against a price per million tokens.
   const { tokensPerCall } = estimate.pricing;
-  return tokensPerCall === null || kind === "code" || kind === "query"
+  return tokensPerCall === null
     ? priced
     : `${priced}, about ${COUNT.format(tokensPerCall)} tokens a call`;
 }
@@ -120,10 +120,9 @@ function noteOf(estimate: CostEstimate): string {
       if (estimate.withheld) return WITHHELD_NOTE[estimate.withheld];
       const skipped = estimate.engine && SKIPPED_NOTE[estimate.estimate.pricing.detail ?? ""];
       if (skipped) return skipped;
-      return [
-        `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`,
-        ...(estimate.engine ? [pricedAs(estimate)] : []),
-      ].join(", ");
+      const counted = `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`;
+      const priced = pricedAs(estimate);
+      return priced ? `${counted}, ${priced}` : counted;
     }
     case "refused":
       return estimate.message;
@@ -138,10 +137,13 @@ function noteOf(estimate: CostEstimate): string {
 
 export function CostStrip({
   estimate,
+  hasModelCalls,
   dailyCap,
   promptCacheShare,
 }: {
   estimate: CostEstimate;
+  /** Whether the judge picked calls a model; its calls are not shown when it calls none. */
+  hasModelCalls: boolean;
   /** The spend cap; absent for a judge that calls no model. */
   dailyCap?: DailyCapField | undefined;
   /** The share of the judge's input its saved runs read from the prompt cache (ADR-249). */
@@ -157,7 +159,7 @@ export function CostStrip({
     <HStack
       data-testid="cost-strip"
       gap={4}
-      flexWrap={{ base: "wrap", xl: "nowrap" }}
+      flexWrap="wrap"
       minHeight="56px"
       paddingLeft={6}
       // Clears the Ask Langy pill the shell pins to the bottom right corner.
@@ -175,12 +177,16 @@ export function CostStrip({
           isLoading={isLoading}
         />
         <Separator orientation="vertical" height="28px" />
-        <Cell
-          label="Model calls"
-          value={figures ? perDay(figures.calls) : empty}
-          isLoading={isLoading}
-        />
-        <Separator orientation="vertical" height="28px" />
+        {hasModelCalls && (
+          <>
+            <Cell
+              label="Model calls"
+              value={figures ? perDay(figures.calls) : empty}
+              isLoading={isLoading}
+            />
+            <Separator orientation="vertical" height="28px" />
+          </>
+        )}
         <Cell
           label="Estimated cost"
           value={
@@ -192,7 +198,9 @@ export function CostStrip({
       {dailyCap && (
         <>
           <Separator orientation="vertical" height="28px" />
-          <DailyCap cap={dailyCap} />
+          <LangyLight mark={dailyCap.mark} label="daily cap" testId="langy-daily-cap">
+            <DailyCap cap={dailyCap} />
+          </LangyLight>
         </>
       )}
       {cached && (
@@ -212,8 +220,8 @@ export function CostStrip({
         gap={1.5}
         color="fg.muted"
         minWidth={0}
-        // Below xl the note takes its own line, so it is read whole, not cut.
-        flex={{ base: "1 1 100%", xl: 1 }}
+        // Takes its own line where little room is left, as beside Langy's panel.
+        flex="1 1 240px"
         alignItems="flex-start"
       >
         <Clock size={12} aria-hidden style={{ flexShrink: 0, marginTop: 3 }} />

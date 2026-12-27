@@ -33,6 +33,9 @@ type PrivacyFunctionDeps = Readonly<{
   >;
 }>;
 
+const isoOf = (epochMs: number | null) =>
+  epochMs === null ? null : isoText(Temporal.Instant.fromEpochMilliseconds(epochMs));
+
 /** Data privacy refuses a project of another organization as not found, read or write. */
 export class StaffAccessPrivacyFunctionService {
   readonly reads: StaffAccessCalledFunctionRuns<keyof typeof STAFF_ACCESS_PRIVACY_FUNCTIONS>;
@@ -59,18 +62,27 @@ export class StaffAccessPrivacyFunctionService {
     input: StaffAccessFunctionInput<"privacy.set_pii_check_terms">;
     organizationId: string;
   }>): Promise<StaffAccessFunctionOutput<"privacy.set_pii_check_terms">> {
-    const written = await this.deps.dataPrivacy.setPiiCheckTerms(
-      kind === "none" || monthlyMaximumUsd === undefined
-        ? { organizationId, kind: "none" }
-        : { organizationId, kind, monthlyMaximumUsd },
-    );
-    const { terms, monthlyMaximumNanoUsd, usedNanoUsd, pausedUntil } = written;
+    const { dataPrivacy } = this.deps;
+    const { terms, monthlyMaximumNanoUsd, usedNanoUsd, pausedUntil } =
+      kind === "charged"
+        ? await dataPrivacy.setPiiCheckTerms({
+            organizationId,
+            kind,
+            ...(monthlyMaximumUsd === undefined ? {} : { monthlyMaximumUsd }),
+          })
+        : await dataPrivacy.setPiiCheckTerms(
+            kind === "none" || monthlyMaximumUsd === undefined
+              ? { organizationId, kind: "none" }
+              : { organizationId, kind, monthlyMaximumUsd },
+          );
+    const charged = terms.kind === "charged" ? terms : null;
     return {
       terms: terms.kind,
+      chargedBy: charged?.by ?? null,
+      chargedSince: isoOf(charged?.since ?? null),
       monthlyMaximumNanoUsd,
       usedNanoUsd,
-      pausedUntil:
-        pausedUntil === null ? null : isoText(Temporal.Instant.fromEpochMilliseconds(pausedUntil)),
+      pausedUntil: isoOf(pausedUntil),
     };
   }
 
