@@ -27,7 +27,7 @@ expect_wait() {
 
 # @scenario "The chart sets how long a write waits"
 test_async_insert_wait() {
-  local out values
+  local out values bad
   expect_wait "200 ms by default" 200
   expect_wait "the value reaches the container" 750 --set asyncInsertBusyTimeoutMs=750
   expect_wait "env wins and the name appears once" 1000 --set-string "env.$NAME=1000"
@@ -44,11 +44,14 @@ test_async_insert_wait() {
   fi
   echo "PASS: without the value the image's default applies"
 
-  if out="$(helm template t . -f tests/values-single.yaml --set asyncInsertBusyTimeoutMs=0 2>&1)"; then
-    fail "a wait of 0 must be refused"
-  fi
-  grep -q "asyncInsertBusyTimeoutMs must be" <<<"$out" || fail "the refusal must name the value: $out"
-  echo "PASS: a wait of 0 is refused"
+  for bad in 0 1.5 200ms; do
+    echo "asyncInsertBusyTimeoutMs: $bad" >"$values"
+    if out="$(helm template t . -f tests/values-single.yaml -f "$values" 2>&1)"; then
+      fail "a wait of $bad must be refused"
+    fi
+    grep -q "asyncInsertBusyTimeoutMs must be" <<<"$out" || fail "the refusal must name the value: $out"
+    echo "PASS: a wait of $bad is refused"
+  done
 }
 
 echo "--- async insert wait assertions ---"

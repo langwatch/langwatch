@@ -49,7 +49,7 @@ Feature: The clickhouse-serverless image renders every server setting from env
   Scenario: A write waits at most 200 ms for its batch unless told otherwise
     Given a worker job waits until ClickHouse has stored its write
     When the renderer writes the server configuration
-    Then ClickHouse holds a write for at most 200 ms before it stores the batch
+    Then ClickHouse holds a write for at most 200 ms before it starts to store the batch
     And the adaptive wait stays at the ClickHouse default
     And with ASYNC_INSERT_BUSY_TIMEOUT_MS set, that value is the longest wait instead
 
@@ -60,7 +60,7 @@ Feature: The clickhouse-serverless image renders every server setting from env
     Then the ClickHouse container carries asyncInsertBusyTimeoutMs, 200 by default, as ASYNC_INSERT_BUSY_TIMEOUT_MS
     And an ASYNC_INSERT_BUSY_TIMEOUT_MS under env wins, and the name appears once
     And values kept from a chart without the setting leave the image's default
-    And a value below 1 is refused, because ClickHouse rejects every write with it
+    And a value that is not a whole number, or is below 1, is refused
 
   @unit
   Scenario: Pool-entry thresholds follow an overridden background pool size

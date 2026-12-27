@@ -344,9 +344,9 @@ The client reads the file for each connection. Example values:
 ClickHouse holds small writes for a moment and stores them together. LangWatch
 waits for that before a job ends, so a longer wait keeps workers busy for longer.
 
-| Name                       | Description                                                                                                                                                                           | Default |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `asyncInsertBusyTimeoutMs` | Longest time ClickHouse holds a write, in milliseconds. Higher means fewer, larger parts and longer jobs. Sets `ASYNC_INSERT_BUSY_TIMEOUT_MS`; the same name under `env` wins over it | `200`   |
+| Name                       | Description                                                                                                                                                                                                        | Default |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `asyncInsertBusyTimeoutMs` | Longest time ClickHouse holds a write before it starts to store it, in milliseconds. Higher means fewer, larger parts and longer jobs. Sets `ASYNC_INSERT_BUSY_TIMEOUT_MS`; the same name under `env` wins over it | `200`   |
 
 ### Advanced
 
