@@ -25,14 +25,15 @@ export function JudgeExamplesField({
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
 }) {
-  const { corrections, retry } = useEvaluatorCorrections({ projectId, evaluatorId });
+  const { corrections, hasMore, retry } = useEvaluatorCorrections({ projectId, evaluatorId });
   const addable = addableCorrectionsOf({ judge, corrections });
-  if (judge.examples.length === 0 && addable.length === 0 && !retry) return null;
+  if (judge.examples.length === 0 && addable.length === 0 && !retry && !hasMore) return null;
   return (
     <JudgeExamples
       examples={draftExampleRowsOf(judge)}
       max={JUDGE_EXAMPLES_MAX}
       corrections={exampleRowsOf(addable)}
+      hasMore={hasMore}
       retry={retry}
       room={roomForExamplesOf(judge)}
       onAdd={(ids) =>

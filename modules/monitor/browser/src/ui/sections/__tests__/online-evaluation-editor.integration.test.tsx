@@ -15,7 +15,10 @@ import {
 } from "@langwatch/browser-host/capabilities";
 import { uiDeclarations } from "@langwatch/browser-host/declarations";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
-import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
+import {
+  applicationTrafficConditionOf,
+  EvaluatorExampleCorrectionGoneError,
+} from "@langwatch/evaluator-contract";
 import {
   OnlineEvaluationFollowUpActionsToken,
   type OnlineEvaluationFollowUpActionsProps,
@@ -134,6 +137,8 @@ const store = vi.hoisted(() => ({
   assignLabelFailures: 0,
   /** Procedures whose next call fails, once each. */
   failNext: [] as string[],
+  /** What such a call fails with, in place of a plain error. */
+  failure: undefined as Error | undefined,
   test: { kind: "answer" } as
     | { kind: "answer"; result?: unknown }
     | { kind: "fail"; message: string },
@@ -200,7 +205,7 @@ const store = vi.hoisted(() => ({
 const throwWhenFailing = vi.hoisted(() => (procedure: string) => {
   if (!store.failNext.includes(procedure)) return;
   store.failNext = store.failNext.filter((failing) => failing !== procedure);
-  throw new Error("write_failed");
+  throw store.failure ?? new Error("write_failed");
 });
 
 /** The selections between SELECT and FROM. */
@@ -441,7 +446,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             getById: invalidate,
           },
           evaluators: {
-            listVersions: invalidate,
+            listVersions: {
+              ...invalidate,
+              fetch: async () => {
+                throwWhenFailing("evaluators.listVersions");
+                return store.versions;
+              },
+            },
             getAll: invalidate,
             getCreationAllowance: {
               invalidate: (input: unknown, filters: unknown) => {
@@ -450,6 +461,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               },
             },
           },
+          evaluationReviews: { getCorrections: invalidate },
           dataPrivacy: Object.fromEntries(
             ["getPiiRedactionLevel", "getSnapshot", "getOrganizationSnapshot"].map((read) => [
               read,
@@ -740,6 +752,7 @@ beforeEach(() => {
   store.monitorCreateFailures = 0;
   store.assignLabelFailures = 0;
   store.failNext = [];
+  store.failure = undefined;
   store.test = { kind: "answer", result: TEST_RESULT };
   store.preview = undefined;
   store.previewFails = false;
@@ -1912,6 +1925,16 @@ describe("given Test it", () => {
         examplesOf: { evaluatorId: "evaluator_saved" },
       },
     });
+  });
+
+  /** @scenario "Test it names the saved judge only when it holds examples" */
+  it("names no evaluator to read examples from for a judge without any", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).not.toHaveProperty("draft.examplesOf");
   });
 
   /** @scenario "Test it judges with the examples as the member changed them" */
@@ -3137,6 +3160,113 @@ ORDER BY StartTime DESC`;
     await user().click(await screen.findByTestId("save-version"));
     await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
     expect(wrote("evaluators.update")[0]).not.toHaveProperty("examples");
+  });
+
+  describe("when a label holds the evaluation on an older version", () => {
+    const taught = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    const bare = SAVED_JUDGE.engine;
+    const row = {
+      config: SAVED_JUDGE.config,
+      type: "evaluator",
+      commitMessage: null,
+      author: null,
+      authorKind: "user",
+      createdAt: new Date("2026-12-12T10:00:00Z"),
+      labels: [],
+    };
+    /** Production on version 1, with version 2 the latest. */
+    function openOnLabel({ v1, v2 }: { v1: unknown; v2: unknown }) {
+      const evaluator = { ...SAVED_JUDGE, engine: v1, version: 1 };
+      store.saved = {
+        kind: "found",
+        monitor: savedMonitor({ evaluator, evaluatorLabel: "production" }),
+      };
+      store.versions = {
+        versions: [
+          { ...row, id: "v2", version: 2, engine: v2 },
+          { ...row, id: "v1", version: 1, engine: v1, labels: ["production"] },
+        ],
+        labels: [{ label: "production", version: 1 }],
+        availableLabels: ["production"],
+      };
+      return renderEdit();
+    }
+
+    /** @scenario "A save on a label writes the examples the editor shows" */
+    it.each([
+      {
+        has: "an example the latest lacks",
+        engines: { v1: taught, v2: bare },
+        words: "1 example added, compared with v2",
+        examples: { add: [CORRECTED], remove: [] },
+      },
+      {
+        has: "none of the latest one's",
+        engines: { v1: bare, v2: taught },
+        words: "1 example removed, compared with v2",
+        examples: { add: [], remove: ["annotation_1"] },
+      },
+    ])("says and sends the difference when it has $has", async ({ engines, words, examples }) => {
+      openOnLabel(engines);
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      expect(await screen.findByTestId("examples-change")).toHaveTextContent(words);
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+      expect(wrote("evaluators.update")[0]).toMatchObject({ examples });
+    });
+
+    /** @scenario "A save on a label compares with the version that is latest by then" */
+    it("counts a version another person added since the editor opened", async () => {
+      openOnLabel({ v1: taught, v2: taught });
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      await screen.findByTestId("save-version-dialog");
+      expect(screen.queryByTestId("examples-change")).not.toBeInTheDocument();
+      store.versions = {
+        ...store.versions,
+        versions: [{ ...row, id: "v3", version: 3, engine: bare }, ...store.versions.versions],
+      };
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+      expect(wrote("evaluators.update")[0]).toMatchObject({
+        examples: { add: [CORRECTED], remove: [] },
+      });
+    });
+
+    /** @scenario "A save on a label writes nothing while the latest version cannot be read" */
+    it("says so and writes nothing", async () => {
+      const { host } = openOnLabel({ v1: taught, v2: bare });
+      store.failNext = ["evaluators.listVersions"];
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      await user().click(await screen.findByTestId("save-version"));
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.fallbackTitle).toBe("Couldn't read the evaluator's latest version");
+      expect(store.writes).toEqual([]);
+
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    });
+
+    /** @scenario "An example whose correction is gone leaves the draft" */
+    it("takes it out when the save is refused, and saves without it", async () => {
+      const { host } = openOnLabel({ v1: taught, v2: bare });
+      store.failNext = ["evaluators.update"];
+      store.failure = new EvaluatorExampleCorrectionGoneError({
+        evaluatorId: "evaluator_saved",
+        annotationIds: ["annotation_1"],
+      });
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      await user().click(await screen.findByTestId("save-version"));
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      await waitFor(() => expect(screen.queryByTestId("examples-change")).toBeNull());
+
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(2));
+      expect(wrote("evaluators.update")[1]).not.toHaveProperty("examples");
+    });
   });
 
   /** @scenario "A member who cannot deploy evaluators saves a version without moving the label" */

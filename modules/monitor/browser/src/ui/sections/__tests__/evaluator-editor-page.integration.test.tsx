@@ -6,7 +6,10 @@
  * @see modules/monitor/specs/evaluator-editor.feature
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
-import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
+import {
+  EvaluatorExampleCorrectionGoneError,
+  type EvaluatorTemplate,
+} from "@langwatch/evaluator-contract";
 import { deriveMonitorMatchPlan, MonitorChangedError } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -65,6 +68,10 @@ const store = vi.hoisted(() => ({
   templates: [] as unknown[],
   corrections: [] as unknown[],
   correctionsFail: false,
+  hasMoreCorrections: false,
+  /** What the next write of the evaluator is refused with. */
+  updateRefusal: undefined as Error | undefined,
+  correctionsReread: 0,
   correctionsAsked: [] as unknown[],
   /** What the price read answers; none while undefined. */
   estimate: undefined as unknown,
@@ -218,6 +225,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         useUtils: (() => ({
           monitors: { getAllForProject: invalidate, getById: invalidate },
           evaluators: { ...invalidate, getAll: invalidate, getCreationAllowance: invalidate },
+          evaluationReviews: {
+            getCorrections: { invalidate: () => void (store.correctionsReread += 1) },
+          },
           dataPrivacy: {},
         })) as never,
         monitors: createApiFixture(
@@ -268,11 +278,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             },
             listTemplates: { useQuery: () => read(store.templates) },
             create: mutation("evaluators.create", () => ({ id: "evaluator_new" })),
-            update: mutation("evaluators.update", () => ({
-              id: "evaluator_1",
-              version:
-                3 + store.writes.filter((one) => one.procedure === "evaluators.update").length,
-            })),
+            update: mutation("evaluators.update", () => {
+              const { updateRefusal } = store;
+              store.updateRefusal = undefined;
+              if (updateRefusal) throw updateRefusal;
+              const wrote = store.writes.filter((one) => one.procedure === "evaluators.update");
+              return { id: "evaluator_1", version: 3 + wrote.length };
+            }),
             assignLabel: mutation("evaluators.assignLabel", () => ({})),
           } as never,
           "monitorApi.evaluators",
@@ -285,7 +297,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 store.correctionsAsked.push(input);
                 return store.correctionsFail
                   ? failedRead("corrections")
-                  : read({ examples: store.corrections });
+                  : read({ examples: store.corrections, hasMore: store.hasMoreCorrections });
               },
             },
           } as never,
@@ -456,6 +468,9 @@ beforeEach(() => {
   store.templates = [];
   store.corrections = [];
   store.correctionsFail = false;
+  store.hasMoreCorrections = false;
+  store.updateRefusal = undefined;
+  store.correctionsReread = 0;
   store.correctionsAsked = [];
   store.estimate = undefined;
   store.priced = [];
@@ -472,6 +487,7 @@ const GRANTS = [
   "evaluations:manage",
   "evaluations:update",
   "traces:view",
+  "annotations:view",
   "cost:view",
   "evaluators:deploy",
   "datasets:create",
@@ -1713,16 +1729,76 @@ describe("given the examples a judge learns from", () => {
   });
 
   /** @scenario "Corrections are read only for a member who can add them" */
-  it.each(["evaluations:update", "traces:view"])("asks for none without %s", async (missing) => {
+  it.each(["evaluations:update", "traces:view", "annotations:view"])(
+    "asks for none without %s",
+    async (missing) => {
+      store.corrections = [correctionOf("a")];
+      store.evaluator = { ...SAVED, engine: { ...SAVED.engine, examples: [EXAMPLE] } };
+      renderPage(
+        { evaluatorId: "evaluator_1" },
+        GRANTS.filter((grant) => grant !== missing),
+      );
+      expect(await examples()).toHaveTextContent("Orders ship.");
+      expect(screen.queryByTestId("add-from-reviews")).not.toBeInTheDocument();
+      expect(store.correctionsAsked).toEqual([]);
+    },
+  );
+
+  /** @scenario "Adding a correction says who can read its text" */
+  it("says the judged text is copied, above the corrections", async () => {
     store.corrections = [correctionOf("a")];
-    store.evaluator = { ...SAVED, engine: { ...SAVED.engine, examples: [EXAMPLE] } };
-    renderPage(
-      { evaluatorId: "evaluator_1" },
-      GRANTS.filter((grant) => grant !== missing),
+    renderSaved();
+    await user().click(await screen.findByTestId("add-from-reviews"));
+    const note = await screen.findByText(
+      "Copies the judged text into the evaluator, where everyone who can open it can read it.",
     );
-    expect(await examples()).toHaveTextContent("Orders ship.");
-    expect(screen.queryByTestId("add-from-reviews")).not.toBeInTheDocument();
-    expect(store.correctionsAsked).toEqual([]);
+    const listed = screen.getByRole("checkbox", { name: /Reply a/ });
+    expect(note.compareDocumentPosition(listed)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.queryByTestId("corrections-cut")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "Older corrections left out of the list are said to be" */
+  it("says only recent corrections are listed, also when none is", async () => {
+    store.hasMoreCorrections = true;
+    store.corrections = [correctionOf("a")];
+    const page = renderSaved();
+    await user().click(await screen.findByTestId("add-from-reviews"));
+    expect(await screen.findByTestId("corrections-cut")).toHaveTextContent(
+      "Only recent corrections are listed.",
+    );
+    page.unmount();
+
+    store.corrections = [];
+    renderSaved();
+    expect(await examples()).toHaveTextContent(
+      "No recent corrections to add. Older ones are not listed.",
+    );
+  });
+
+  /** @scenario "An example whose correction was deleted leaves the page" */
+  it("takes it out when the save is refused, and saves without it", async () => {
+    store.corrections = [correctionOf("a"), correctionOf("b")];
+    const { host } = renderSaved();
+    await addCorrection("a");
+    await addCorrection("b");
+    await save();
+    store.corrections = [correctionOf("b")];
+    store.updateRefusal = new EvaluatorExampleCorrectionGoneError({
+      evaluatorId: "evaluator_1",
+      annotationIds: ["annotation_a"],
+    });
+    await user().click(await screen.findByTestId("save-version"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(store.correctionsReread).toBe(1);
+    await waitFor(() =>
+      expect(screen.getByTestId("examples-change")).toHaveTextContent("1 example added"),
+    );
+
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(host.successes).toHaveLength(1));
+    expect(written("evaluators.update")[1]).toMatchObject({
+      examples: { add: [correctionOf("b")], remove: [] },
+    });
   });
 
   /** @scenario "Corrections that cannot be read offer a retry" */

@@ -23,6 +23,7 @@ export function useOnlineEvaluationReview({
       Promise.all([
         utils.evaluationReviews.getReviews.invalidate(evaluation),
         utils.evaluationReviews.getResult.invalidate(),
+        utils.evaluationReviews.getCorrections.invalidate({ projectId }),
       ]),
   });
   const reviews = monitorApi.evaluationReviews.getReviews.useQuery(evaluation);

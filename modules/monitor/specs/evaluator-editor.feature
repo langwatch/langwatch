@@ -422,9 +422,28 @@ Feature: The evaluator editor
 
   @integration
   Scenario: Corrections are read only for a member who can add them
-    Given a member who may not change evaluations, or may not read traces
+    Given a member who may not change evaluations, read traces or read annotations
     When the member opens a saved evaluator that holds an example
     Then the example is listed, the corrections are not read and none can be added
+
+  @integration
+  Scenario: Adding a correction says who can read its text
+    Given a saved judge and a result of it the team corrected
+    When the member opens Add from reviews
+    Then it says the judged text is copied for everyone who can open the evaluator
+
+  @integration
+  Scenario: Older corrections left out of the list are said to be
+    Given a saved judge with more corrections than are listed
+    Then Add from reviews says only recent ones are listed
+    And without a recent one, Examples says older ones are not listed
+
+  @integration
+  Scenario: An example whose correction was deleted leaves the page
+    Given a judge being edited with two added corrections, one since deleted
+    When the member saves and the save is refused
+    Then that example leaves the page and the corrections are read again
+    And the next save writes the other one
 
   @integration
   Scenario: Corrections that cannot be read offer a retry

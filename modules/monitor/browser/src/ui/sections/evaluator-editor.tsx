@@ -202,7 +202,7 @@ function SaveVersion({
         labels={versions.labels}
         pendingLabels={form.pendingLabels}
         variables={form.variables}
-        examplesWords={examplesChangeWordsOf(form.examplesChange)}
+        examplesWords={examplesChangeWordsOf({ change: form.examplesChange })}
         editedQueries={Object.fromEntries(
           form.changedQueries.map(({ origin, variables }) => [origin.monitor.id, variables]),
         )}

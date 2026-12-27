@@ -6,11 +6,16 @@ import { monitorApi } from "./monitor-api.ts";
 
 export type EvaluatorCorrections = Readonly<{
   corrections: readonly JudgeExample[];
+  /** Whether older corrections were left out. */
+  hasMore: boolean;
   /** Set when they could not be read. */
   retry: (() => void) | undefined;
 }>;
 
-/** Read only for a saved evaluator, by a person who may change it and read what was judged. */
+/** What the list needs: to change the evaluator, and to read what was judged and noted. */
+const NEEDED = ["evaluations:update", "traces:view", "annotations:view"] as const;
+
+/** Read only for a saved evaluator, by a person who may add what it lists. */
 export function useEvaluatorCorrections({
   projectId,
   evaluatorId,
@@ -19,13 +24,14 @@ export function useEvaluatorCorrections({
   evaluatorId: string | undefined;
 }): EvaluatorCorrections {
   const host = useMonitorHost();
-  const canAdd = host.hasPermission("evaluations:update") && host.hasPermission("traces:view");
+  const canAdd = NEEDED.every((permission) => host.hasPermission(permission));
   const read = monitorApi.evaluationReviews.getCorrections.useQuery(
     { projectId, evaluatorId: evaluatorId ?? "" },
     { enabled: canAdd && evaluatorId !== undefined },
   );
   return {
     corrections: read.data?.examples ?? [],
+    hasMore: read.data?.hasMore ?? false,
     retry: read.isError && !read.data ? () => void read.refetch() : undefined,
   };
 }

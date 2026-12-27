@@ -36,6 +36,7 @@ const { held, calls } = vi.hoisted(() => ({
     agree: vi.fn(),
     finishBatch: vi.fn(),
     readAgain: vi.fn(),
+    correctionsReread: vi.fn(),
   },
 }));
 
@@ -137,7 +138,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     monitorApi: createApiFixture<ReviewClient>(
       {
         useUtils: () => ({
-          evaluationReviews: { getReviews: { invalidate }, getResult: readAgain },
+          evaluationReviews: {
+            getReviews: { invalidate },
+            getResult: readAgain,
+            getCorrections: { invalidate: calls.correctionsReread },
+          },
           monitors: { getAllForProject: { setData: () => {} }, getById: { setData: () => {} } },
         }),
         monitors: {
@@ -698,6 +703,7 @@ describe("given a judge holding two examples", () => {
     await userEvent.click(screen.getAllByRole("button", { name: /^Remove example/ })[0]!);
 
     expect(calls.readAgain).toHaveBeenCalled();
+    expect(calls.correctionsReread).toHaveBeenCalledWith({ projectId: "proj-1" });
   });
 
   /** @scenario Someone who may only view reads reviews without changing them */

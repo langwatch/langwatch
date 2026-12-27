@@ -44,7 +44,14 @@ import {
 } from "@langwatch/monitor-contract/draft";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { examplesChangeOf, sentExamplesOf, withSavedExamples } from "../model/judge-examples.ts";
+import {
+  examplesChangeOf,
+  examplesChangeWordsOf,
+  goneCorrectionsOf,
+  sentExamplesOf,
+  updatedExamplesOf,
+  withSavedExamples,
+} from "../model/judge-examples.ts";
 import { useMonitorHost } from "../model/monitor-host.ts";
 import {
   asksPiiPriceOnSave,
@@ -68,6 +75,7 @@ import type { HeldDraft } from "./open-drafts.store.ts";
 import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts";
 import { useDefaultJudgeModel, type DefaultJudgeModel } from "./use-default-judge-model.ts";
 import { refreshEvaluatorsLeft } from "./use-evaluators-left.ts";
+import { useLatestPastLabel } from "./use-latest-past-label.ts";
 import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
@@ -139,8 +147,12 @@ export type OnlineEvaluationForm = Readonly<{
   /** Whether a save is writing, or waiting on the query check to write. */
   isSaving: boolean;
   write: JudgeWrite;
-  /** What a save changes of the examples of the evaluator it runs. */
-  examplesChange: JudgeExamplesChange;
+  /** What the version a save appends changes of the latest one's examples, in words. */
+  examplesWords: string;
+  /** Whether the member changed the examples and has not saved them. */
+  isExamplesChanged: boolean;
+  /** Reads again what a save is compared with, as its dialog opens. */
+  refreshLatest: () => void;
   /** What Save would write, less the default model the form filled in by itself. */
   written: WrittenForm;
   /** What this visit's saves already wrote, part by part: a save can stop half way. */
@@ -515,6 +527,76 @@ function useWrittenExamples({
   return { writtenExamples, settleExamples };
 }
 
+/** Takes the examples whose correction is gone out of the draft, once a save is refused. */
+function useGoneCorrections({
+  projectId,
+  edit,
+}: {
+  projectId: string;
+  edit: HeldDraft<EditorDraft>["edit"];
+}): (error: unknown) => void {
+  const utils = monitorApi.useUtils();
+  return (error) => {
+    const gone = goneCorrectionsOf(error);
+    if (gone.length === 0) return;
+    edit((draft) => {
+      const { examples } = draft.form.judge.judge;
+      const left = examples.filter(({ annotationId }) => !gone.includes(annotationId));
+      return replaceExamples({ draft, examples: left });
+    });
+    void utils.evaluationReviews.getCorrections.invalidate({ projectId });
+  };
+}
+
+/** What a save changes of the judge's examples, against the version it appends to. */
+function useExamplesOfSave({
+  projectId,
+  origin,
+  appended,
+  savedWrite,
+  write,
+  isJudgeChanged,
+  onFailed,
+}: {
+  projectId: string;
+  origin: EditOrigin | undefined;
+  /** The version an earlier save already appended, which this one goes on from. */
+  appended: AppendedVersion | undefined;
+  savedWrite: JudgeWrite | undefined;
+  write: JudgeWrite;
+  /** A judge left as it was appends no version, so nothing is read. */
+  isJudgeChanged: boolean;
+  onFailed: SaveFailed;
+}) {
+  const pastLabel = useLatestPastLabel({ projectId, origin });
+  const pastLatest = appended ? undefined : pastLabel.latest;
+  const appendsTo = appended?.write ?? pastLatest ?? savedWrite;
+  const change = examplesChangeOf({ from: appendsTo, to: write });
+  const memberChange = examplesChangeOf({ from: savedWrite, to: write });
+  /** The change against the version that is latest by now; none once that cannot be read. */
+  const readChange = async (): Promise<JudgeExamplesChange | undefined> => {
+    if (!isJudgeChanged || appended) return change;
+    try {
+      const from = (await pastLabel.readLatest()) ?? savedWrite;
+      return examplesChangeOf({ from, to: write });
+    } catch (error) {
+      onFailed(error, "Couldn't read the evaluator's latest version");
+      return undefined;
+    }
+  };
+  return {
+    change,
+    readChange,
+    words: examplesChangeWordsOf({
+      change,
+      updated: updatedExamplesOf({ from: appendsTo, to: write }),
+      against: pastLatest?.version,
+    }),
+    isChanged: sentExamplesOf(memberChange).examples !== undefined,
+    refreshLatest: pastLabel.refresh,
+  };
+}
+
 export function useOnlineEvaluationForm({
   projectId,
   held,
@@ -573,7 +655,16 @@ export function useOnlineEvaluationForm({
     ...inputs,
     judge,
   });
-  const examplesChange = examplesChangeOf({ from: appended?.write ?? savedWrite, to: write });
+  const taught = useExamplesOfSave({
+    projectId,
+    origin,
+    appended,
+    savedWrite,
+    write,
+    isJudgeChanged,
+    onFailed,
+  });
+  const dropGone = useGoneCorrections({ projectId, edit: held.edit });
   const cap = sentDailyCapOf({ dailyCap, judge });
   const refusal = useQueryRefusal({
     statement: what.statement,
@@ -611,7 +702,7 @@ export function useOnlineEvaluationForm({
     projectId,
     write,
     savedWrite,
-    examplesChange,
+    examplesChange: taught.change,
     isJudgeChanged,
     // Save asks for the price first wherever this is true, so reaching a write is the yes.
     confirms: needsPriceAnswer ? { confirmsPiiPrice: true } : {},
@@ -632,7 +723,10 @@ export function useOnlineEvaluationForm({
     reused,
     api,
     onSaved,
-    onFailed: refusal.onFailed,
+    onFailed: (error, ...titles) => {
+      dropGone(error);
+      refusal.onFailed(error, ...titles);
+    },
   };
 
   const written: WrittenForm = {
@@ -645,9 +739,14 @@ export function useOnlineEvaluationForm({
   const commit = async (version: SaveVersionInput | undefined): Promise<boolean> => {
     refusal.clear();
     setSaveState({ status: "saving" });
+    const examplesChange = await taught.readChange();
+    if (!examplesChange) {
+      setSaveState({ status: "failed" });
+      return false;
+    }
     const ok = origin
       ? await saveEdit({
-          writer: { ...writer, onWritten },
+          writer: { ...writer, examplesChange, onWritten },
           saved: origin,
           version,
           appended,
@@ -706,7 +805,9 @@ export function useOnlineEvaluationForm({
     save,
     saveState,
     write,
-    examplesChange,
+    examplesWords: taught.words,
+    isExamplesChanged: taught.isChanged,
+    refreshLatest: taught.refreshLatest,
     written,
     persisted,
   };

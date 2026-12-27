@@ -2,11 +2,21 @@
  * Why a judge being edited does not use an example it holds.
  * @see modules/monitor/specs/evaluator-editor.feature
  */
-import type { JudgeExample } from "@langwatch/evaluator-contract";
-import { DEFAULT_JUDGE, type JudgeDraft } from "@langwatch/monitor-contract/draft";
+import {
+  type EvaluatorEngine,
+  EvaluatorExampleCorrectionGoneError,
+  type JudgeExample,
+} from "@langwatch/evaluator-contract";
+import { DEFAULT_JUDGE, type JudgeDraft, judgeWriteOf } from "@langwatch/monitor-contract/draft";
 import { describe, expect, it } from "vitest";
 
-import { draftExampleRowsOf } from "../judge-examples.ts";
+import {
+  draftExampleRowsOf,
+  examplesChangeWordsOf,
+  goneCorrectionsOf,
+  runsOnExamples,
+  updatedExamplesOf,
+} from "../judge-examples.ts";
 
 const example = (annotationId: string, expected: JudgeExample["expected"]): JudgeExample => ({
   annotationId,
@@ -56,5 +66,64 @@ describe("given a judge being edited that holds examples of every result type", 
       label: "Not used: its answer is not in the list",
     });
     expect(withLabels("calm", "angry")).toMatchObject({ label: "" });
+  });
+});
+
+const writeWith = (...held: JudgeExample[]) =>
+  judgeWriteOf({
+    judge: { ...DEFAULT_JUDGE, prompt: "Is {{output}} polite?", examples: held },
+    variables: ["output"],
+  });
+
+describe("given a save that follows a version other than the one shown", () => {
+  /** @scenario "The save dialog names the version the examples are compared with" */
+  it("counts what is added and removed, and what keeps that version's correction", () => {
+    const changed = { ...example("a", { passed: false }), note: "Rude" };
+    const updated = updatedExamplesOf({
+      from: writeWith(example("a", { passed: false }), example("gone", { passed: true })),
+      to: writeWith(changed, example("new", { passed: true })),
+    });
+    expect(updated).toBe(1);
+    const change = { add: [example("new", { passed: true })], remove: ["gone"] };
+    expect(examplesChangeWordsOf({ change, updated, against: 2 })).toBe(
+      "1 example added, 1 removed, compared with v2. 1 example keeps its newer correction from v2",
+    );
+    expect(examplesChangeWordsOf({ change: { add: [], remove: [] }, updated: 2, against: 2 })).toBe(
+      "2 examples keep their newer correction from v2",
+    );
+  });
+
+  /** @scenario "The save dialog names the version the examples are compared with" */
+  it("says nothing when none changes", () => {
+    const same = writeWith(example("a", { passed: false }));
+    expect(updatedExamplesOf({ from: same, to: same })).toBe(0);
+    expect(examplesChangeWordsOf({ change: { add: [], remove: [] }, against: 2 })).toBe("");
+  });
+});
+
+describe("given the versions of a saved judge", () => {
+  const taught: EvaluatorEngine | null | undefined = writeWith(
+    example("a", { passed: false }),
+  ).engine;
+  const versions = [{ version: 2 }, { version: 1, engine: taught }];
+  const labels = [{ label: "production", version: 1 }];
+
+  /** @scenario "Test it names the saved judge only when it holds examples" */
+  it("reads the label's version, or the latest without a label", () => {
+    expect(runsOnExamples({ label: "production", versions, labels })).toBe(true);
+    expect(runsOnExamples({ label: undefined, versions, labels })).toBe(false);
+    expect(runsOnExamples({ label: undefined, versions: [], labels: [] })).toBe(false);
+  });
+});
+
+describe("given a save that was refused", () => {
+  /** @scenario "An example whose correction is gone leaves the draft" */
+  it("names the corrections that are gone, and none for another failure", () => {
+    const gone = new EvaluatorExampleCorrectionGoneError({
+      evaluatorId: "evaluator_1",
+      annotationIds: ["a", "b"],
+    });
+    expect(goneCorrectionsOf(gone)).toEqual(["a", "b"]);
+    expect(goneCorrectionsOf(new Error("write_failed"))).toEqual([]);
   });
 });

@@ -27,6 +27,7 @@ const { held, calls } = vi.hoisted(() => ({
     onClose: vi.fn(),
     onCorrected: vi.fn(),
     onSaved: vi.fn(),
+    correctionsReread: vi.fn(),
   },
 }));
 
@@ -65,7 +66,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     monitorApi: createApiFixture<FormClient>(
       {
         useUtils: () => ({
-          evaluationReviews: { getReviews: { invalidate }, getResult: { invalidate } },
+          evaluationReviews: {
+            getReviews: { invalidate },
+            getResult: { invalidate },
+            getCorrections: { invalidate: calls.correctionsReread },
+          },
         }),
         evaluationReviews: {
           getResult: {
@@ -154,6 +159,7 @@ describe("given a result that passed", () => {
       annotationId: "annotation_1",
     });
     expect(calls.onCorrected).toHaveBeenCalledOnce();
+    expect(calls.correctionsReread).toHaveBeenCalledWith({ projectId: "proj-1" });
     expect(calls.onSaved).toHaveBeenCalledWith(
       "Saved as an annotation and as example 1 of this judge.",
     );

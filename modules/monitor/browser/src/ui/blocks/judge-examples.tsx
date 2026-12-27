@@ -9,7 +9,7 @@ import { Button, HStack, Text, VStack } from "@langwatch/design-system/primitive
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
-import type { JudgeExampleRow } from "../../model/judge-examples.ts";
+import { EXAMPLE_COPY_NOTE, type JudgeExampleRow } from "../../model/judge-examples.ts";
 import type { ReviewExampleRow } from "../../model/online-evaluation-review.ts";
 import { FieldGroup } from "../elements/field-group.tsx";
 import { JudgeExampleLine } from "../elements/judge-example-line.tsx";
@@ -17,16 +17,21 @@ import { JudgeExampleLine } from "../elements/judge-example-line.tsx";
 /** The corrections to tick; the ticked ones are added together. */
 function CorrectionList({
   corrections,
+  hasMore,
   room,
   onAdd,
 }: {
   corrections: readonly ReviewExampleRow[];
+  hasMore: boolean;
   room: number;
   onAdd: (annotationIds: readonly string[]) => void;
 }) {
   const [ticked, setTicked] = useState<readonly string[]>([]);
   return (
     <VStack align="stretch" gap={3}>
+      <Text textStyle="2xs" color="fg.muted">
+        {EXAMPLE_COPY_NOTE}
+      </Text>
       <VStack align="stretch" gap={2} maxHeight="320px" overflowY="auto">
         {corrections.map((correction) => {
           const { annotationId } = correction;
@@ -51,6 +56,11 @@ function CorrectionList({
           );
         })}
       </VStack>
+      {hasMore && (
+        <Text textStyle="2xs" color="fg.muted" data-testid="corrections-cut">
+          Only recent corrections are listed.
+        </Text>
+      )}
       <Button
         size="xs"
         alignSelf="end"
@@ -66,11 +76,13 @@ function CorrectionList({
 
 function CorrectionPicker({
   corrections,
+  hasMore,
   retry,
   room,
   onAdd,
 }: {
   corrections: readonly ReviewExampleRow[];
+  hasMore: boolean;
   /** Set when the corrections could not be read. */
   retry: (() => void) | undefined;
   room: number;
@@ -84,7 +96,14 @@ function CorrectionPicker({
       </Button>
     );
   }
-  if (corrections.length === 0) return null;
+  if (corrections.length === 0) {
+    if (!hasMore) return null;
+    return (
+      <Text textStyle="xs" color="fg.muted" data-testid="corrections-cut">
+        No recent corrections to add. Older ones are not listed.
+      </Text>
+    );
+  }
   return (
     <Popover.Root
       open={isOpen}
@@ -102,6 +121,7 @@ function CorrectionPicker({
         <Popover.Body padding={3}>
           <CorrectionList
             corrections={corrections}
+            hasMore={hasMore}
             room={room}
             onAdd={(annotationIds) => {
               onAdd(annotationIds);
@@ -123,6 +143,8 @@ export function JudgeExamples({
   examples: readonly JudgeExampleRow[];
   max: number;
   corrections: readonly ReviewExampleRow[];
+  /** Whether older corrections were left out of the list. */
+  hasMore: boolean;
   /** Set when the corrections could not be read. */
   retry: (() => void) | undefined;
   /** How many more the judge can take. */

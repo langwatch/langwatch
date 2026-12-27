@@ -512,6 +512,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then evaluations.testOnlineEvaluation is asked with the other example alone
     And nothing is saved
 
+  @integration
+  Scenario: Test it names the saved judge only when it holds examples
+    Given a saved evaluation whose judge holds no example at the version that runs
+    When the member runs Test it
+    Then the test names no evaluator to read examples from
+
   @unit
   Scenario: A test leaves out an example the draft can no longer answer
     Given a saved category judge that holds an example for each of two categories
@@ -1033,6 +1039,40 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member removes the example and presses Save changes
     Then the save dialog says 1 example removed
     And saving tells the evaluator which example was removed
+
+  @integration
+  Scenario: A save on a label writes the examples the editor shows
+    Given an evaluation that follows production at v1, and a v2 whose judge holds other examples
+    When the member changes the prompt and presses Save changes
+    Then the save dialog says how the examples shown differ from v2
+    And saving adds the ones v2 lacks and removes the ones only v2 holds
+
+  @integration
+  Scenario: A save on a label compares with the version that is latest by then
+    Given an evaluation that follows production, open in the editor
+    When another person saves a newer version of its evaluator and the member saves
+    Then the examples written are the ones the editor shows
+
+  @integration
+  Scenario: A save on a label writes nothing while the latest version cannot be read
+    Given an evaluation that follows production at a version older than the latest
+    When the member saves and the evaluator's versions cannot be read
+    Then the editor says so and nothing is written
+    And pressing Save again saves
+
+  @unit
+  Scenario: The save dialog names the version the examples are compared with
+    Given v2 lacks one example shown, holds one that is not, and holds a third newly corrected
+    Then the dialog says 1 example added, 1 removed, compared with v2
+    And it says 1 example keeps its newer correction from v2
+    And it says nothing when no example changes
+
+  @integration
+  Scenario: An example whose correction is gone leaves the draft
+    Given a judge being edited whose added example's correction another person deleted
+    When the member saves and the save is refused
+    Then the example leaves the draft and the corrections are read again
+    And the next save goes through without it
 
   @integration
   Scenario: An example added elsewhere stays when the evaluation is saved

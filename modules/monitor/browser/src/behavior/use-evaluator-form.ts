@@ -11,10 +11,15 @@ import {
  * the labels to move; what it wrote is held, so Save after a failure finishes and repeats nothing.
  * @see modules/monitor/specs/evaluator-editor.feature
  */
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 
 import { evaluatorIssuesOf, variablesReadBy } from "../model/evaluator-variables.ts";
-import { examplesChangeOf, sentExamplesOf, withSavedExamples } from "../model/judge-examples.ts";
+import {
+  examplesChangeOf,
+  goneCorrectionsOf,
+  sentExamplesOf,
+  withSavedExamples,
+} from "../model/judge-examples.ts";
 import type { EditOrigin } from "../model/online-evaluation-edit.ts";
 import type { TemplateStart } from "../model/online-evaluation-templates.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -427,6 +432,27 @@ function writeOf({
   return judgeWriteOf({ judge, variables, base, evaluatorId: saved?.id });
 }
 
+/** Takes the examples whose correction is gone out of the draft, so the next save finishes. */
+function dropGoneCorrections({
+  error,
+  projectId,
+  api,
+  setJudge,
+}: {
+  error: unknown;
+  projectId: string;
+  api: SaveCalls["api"];
+  setJudge: Dispatch<SetStateAction<JudgeDraft>>;
+}): void {
+  const gone = goneCorrectionsOf(error);
+  if (gone.length === 0) return;
+  setJudge((held) => ({
+    ...held,
+    examples: held.examples.filter(({ annotationId }) => !gone.includes(annotationId)),
+  }));
+  void api.utils.evaluationReviews.getCorrections.invalidate({ projectId });
+}
+
 export function useEvaluatorForm({
   projectId,
   saved,
@@ -449,7 +475,15 @@ export function useEvaluatorForm({
   const [heldJudge, setJudge] = useState(() => startOf({ saved, start }).judge);
   const [hasAttempted, setHasAttempted] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const calls: SaveCalls = { api: useSaveApi(), projectId, onFailed };
+  const api = useSaveApi();
+  const calls: SaveCalls = {
+    api,
+    projectId,
+    onFailed: (failure) => {
+      dropGoneCorrections({ error: failure.error, projectId, api, setJudge });
+      onFailed(failure);
+    },
+  };
   const saver = useSaveEvaluator({ calls, saved, template: start?.ref, setJudge, onSaved });
   const { written } = saver;
 

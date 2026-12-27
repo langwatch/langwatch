@@ -103,6 +103,25 @@ export function versionRunsPiiOf({
   return reading.kind === "editable" && reading.judge.engine === "pii";
 }
 
+/** The latest version, when a label holds the evaluation on the older one its editor opened. */
+export function latestPastLabelOf<Row extends { version: number }>({
+  label,
+  opened,
+  versions,
+  labels,
+}: {
+  label: string | undefined;
+  /** The version the editor opened; absent, the one the label points at. */
+  opened: number | undefined;
+  versions: readonly Row[];
+  labels: readonly Readonly<{ label: string; version: number | null }>[];
+}): Row | undefined {
+  if (label === undefined) return undefined;
+  const latest = newestOf(versions);
+  const runs = opened ?? labels.find((row) => row.label === label)?.version;
+  return latest && typeof runs === "number" && runs !== latest.version ? latest : undefined;
+}
+
 function newestOf<Row extends { version: number }>(versions: readonly Row[]): Row | undefined {
   return versions.toSorted((a, b) => b.version - a.version)[0];
 }

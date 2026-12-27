@@ -3,11 +3,13 @@
  * @see modules/monitor/specs/evaluator-editor.feature
  */
 import {
+  type EvaluatorEngine,
   JUDGE_EXAMPLES_MAX,
   type JudgeExample,
   type JudgeExamplesChange,
   judgeExamplesOf,
 } from "@langwatch/evaluator-contract";
+import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import {
   answerableExamplesOf,
   type JudgeDraft,
@@ -15,6 +17,10 @@ import {
 } from "@langwatch/monitor-contract/draft";
 
 import { exampleRowsOf, type ReviewExampleRow } from "./online-evaluation-review.ts";
+
+/** Said where a correction is added, as an example shows what was judged. */
+export const EXAMPLE_COPY_NOTE =
+  "Copies the judged text into the evaluator, where everyone who can open it can read it.";
 
 const idsOf = (examples: readonly JudgeExample[]) =>
   new Set(examples.map(({ annotationId }) => annotationId));
@@ -108,13 +114,50 @@ export function withSavedExamples({
   };
 }
 
+type HoldsExamples = Readonly<{ engine?: EvaluatorEngine | null | undefined }> | undefined;
+
+/** Examples of the version a save appends to whose correction changed since the one shown. */
+export function updatedExamplesOf({ from, to }: { from: HoldsExamples; to: JudgeWrite }): number {
+  const answerOf = ({ expected, note }: JudgeExample) => JSON.stringify([expected, note]);
+  const shown = new Map(
+    judgeExamplesOf(to.engine).map((example) => [example.annotationId, answerOf(example)]),
+  );
+  return judgeExamplesOf(from?.engine).filter((example) => {
+    const answer = shown.get(example.annotationId);
+    return answer !== undefined && answer !== answerOf(example);
+  }).length;
+}
+
+/** The corrections a refused save says are gone; empty for any other failure. */
+export function goneCorrectionsOf(error: unknown): string[] {
+  const handled = readHandledError(error);
+  if (handled?.code !== "evaluator_example_correction_gone") return [];
+  const { annotationIds } = handled.meta;
+  return Array.isArray(annotationIds) ? annotationIds.filter((id) => typeof id === "string") : [];
+}
+
+/** Whether the version that runs, the label's or else the latest, holds examples. */
+export function runsOnExamples({
+  label,
+  versions,
+  labels,
+}: {
+  label: string | undefined;
+  versions: readonly Readonly<{ version: number; engine?: EvaluatorEngine | null | undefined }>[];
+  labels: readonly Readonly<{ label: string; version: number }>[];
+}): boolean {
+  const at = labels.find((row) => row.label === label)?.version;
+  const version = at ?? Math.max(...versions.map((row) => row.version));
+  return judgeExamplesOf(versions.find((row) => row.version === version)?.engine).length > 0;
+}
+
 /** What a save changes of the examples, so one another person added in the meantime stays. */
 export function examplesChangeOf({
   from,
   to,
 }: {
-  /** What was written last; absent for a new evaluator. */
-  from: JudgeWrite | undefined;
+  /** What was written last, or the version a save appends to; absent for a new evaluator. */
+  from: HoldsExamples;
   to: JudgeWrite;
 }): JudgeExamplesChange {
   const before = judgeExamplesOf(from?.engine);
@@ -132,10 +175,28 @@ export function sentExamplesOf(change: JudgeExamplesChange): { examples?: JudgeE
   return change.add.length + change.remove.length > 0 ? { examples: change } : {};
 }
 
-/** "1 example added, 2 removed"; empty when none changes. */
-export function examplesChangeWordsOf({ add, remove }: JudgeExamplesChange): string {
-  const noun = (count: number) => (count === 1 ? "1 example" : `${count} examples`);
-  if (add.length === 0) return remove.length === 0 ? "" : `${noun(remove.length)} removed`;
-  const added = `${noun(add.length)} added`;
-  return remove.length === 0 ? added : `${added}, ${remove.length} removed`;
+/** "1 example added, 2 removed, compared with v2"; empty when none changes. */
+export function examplesChangeWordsOf({
+  change: { add, remove },
+  updated = 0,
+  against,
+}: {
+  change: JudgeExamplesChange;
+  /** Examples the version compared with holds under a newer correction, which the save keeps. */
+  updated?: number;
+  /** The version compared with, where the one shown is another. */
+  against?: number | undefined;
+}): string {
+  const counts = [
+    { count: add.length, did: "added" },
+    { count: remove.length, did: "removed" },
+  ].filter(({ count }) => count > 0);
+  const nounOf = (count: number) => (count === 1 ? "example" : "examples");
+  const words = counts.map(({ count, did }, index) =>
+    index === 0 ? `${count} ${nounOf(count)} ${did}` : `${count} ${did}`,
+  );
+  if (words.length > 0 && against !== undefined) words.push(`compared with v${against}`);
+  const keeps = updated === 1 ? "keeps its" : "keep their";
+  const newer = `${updated} ${nounOf(updated)} ${keeps} newer correction from v${against}`;
+  return [words.join(", "), updated > 0 ? newer : ""].filter(Boolean).join(". ");
 }
