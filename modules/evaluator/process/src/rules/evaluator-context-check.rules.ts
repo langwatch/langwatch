@@ -21,6 +21,8 @@ type ContextCheckAnswer =
 const MAX_STEPS = 5_000_000;
 /** What a pair costs besides its characters. */
 const STEPS_OF_A_PAIR = 60;
+/** What each character costs before any pair is compared. */
+const STEPS_OF_A_CHARACTER = 5;
 
 /** What the program answers with no pair to compare. */
 const NOTHING_TO_COMPARE = {
@@ -64,9 +66,11 @@ function precisionOf(relevant: readonly boolean[]): number {
   return sum / (hits + 1e-10);
 }
 
-/** A number from 0 to 1 as Python writes it: a whole one keeps its decimal. */
-const pythonFloat = (value: number): string =>
-  Number.isInteger(value) ? value.toFixed(1) : String(value);
+/** A number from 0 to 1 as Python writes it: 1.0 for a whole one, 5e-05 for one under 0.0001. */
+function pythonFloat(value: number): string {
+  if (Number.isInteger(value)) return value.toFixed(1);
+  return value < 1e-4 ? value.toExponential().replace(/-(\d)$/, "-0$1") : String(value);
+}
 
 function f1Of({ precision, recall }: { precision: number; recall: number }): ContextAnswer {
   const both = precision + recall;
@@ -74,6 +78,24 @@ function f1Of({ precision, recall }: { precision: number; recall: number }): Con
     score: both > 0 ? (2 * (precision * recall)) / both : 0,
     details: `Precision: ${pythonFloat(precision)}, Recall: ${pythonFloat(recall)}`,
   };
+}
+
+/** Whether comparing every pair passes the limit, found without looking at more pairs than it. */
+function takesLong({
+  contexts,
+  expected,
+  steps,
+}: Contexts & { steps: (a: number, b: number) => number }): boolean {
+  if (contexts.length * expected.length * STEPS_OF_A_PAIR > MAX_STEPS) return true;
+  const characters = [...contexts, ...expected].reduce((sum, text) => sum + text.length, 0);
+  let needed = characters * STEPS_OF_A_CHARACTER;
+  for (const a of contexts) {
+    for (const b of expected) {
+      needed += STEPS_OF_A_PAIR + steps(a.length, b.length);
+      if (needed > MAX_STEPS) return true;
+    }
+  }
+  return false;
 }
 
 /** The program's answer on these contexts, unless comparing them would take long. */
@@ -87,10 +109,7 @@ export function contextCheckAnswerOf({
     return { kind: "answered", answer: NOTHING_TO_COMPARE[evaluatorType]({ contexts, expected }) };
   }
   const { similarity, steps } = TEXT_DISTANCES[distance];
-  let needed = 0;
-  for (const a of contexts)
-    for (const b of expected) needed += STEPS_OF_A_PAIR + steps(a.length, b.length);
-  if (needed > MAX_STEPS) return { kind: "left_to_program" };
+  if (takesLong({ contexts, expected, steps })) return { kind: "left_to_program" };
 
   const wanted = expected.map((text) => Array.from(text));
   const closeness = contexts.map((text) => {

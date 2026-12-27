@@ -271,6 +271,42 @@ describe("given the program of a context check", () => {
     }
   });
 
+  const manyCharacters = (from: number) =>
+    Array.from({ length: 40_000 }, (_, at) => String.fromCodePoint(from + at)).join("");
+
+  /** @scenario "A context check too large for our process is left at once" */
+  it.each([
+    ["30,000 contexts of one character", Array.from({ length: 30_000 }, () => "a")],
+    ["30,000 empty contexts", Array.from({ length: 30_000 }, () => "")],
+    ["5,000,000 empty contexts", Array.from({ length: 5_000_000 }, () => "")],
+    ["a text of 40,000 different characters", [manyCharacters(0x20000)]],
+  ])("leaves %s to the program in under a second", (_name, texts) => {
+    const config = configOf({ evaluatorType: "ragas/context_f1", settings: {} });
+    const start = performance.now();
+    const answer = directAnswerOf({ config, data: { contexts: texts, expected_contexts: texts } });
+
+    expect(answer).toEqual(LEFT);
+    expect(performance.now() - start).toBeLessThan(1_000);
+  });
+
+  /** @scenario "A context check too large for our process is left at once" */
+  it("answers a text of many different characters against a short one", () => {
+    const config = configOf({ evaluatorType: "ragas/context_recall", settings: {} });
+    const data = { contexts: [manyCharacters(0x20000)], expected_contexts: ["x"] };
+
+    expect(directAnswerOf({ config, data })).toEqual({ kind: "answered", answer: { score: 0 } });
+  });
+
+  /** @scenario "A context check answered in our process has the recorded verdict" */
+  it("writes a very small precision as Python does", () => {
+    const config = configOf({ evaluatorType: "ragas/context_f1", settings: {} });
+    const contexts = [...Array.from({ length: 9_999 }, () => "b"), "a"];
+
+    expect(directAnswerOf({ config, data: { contexts, expected_contexts: ["a"] } })).toMatchObject({
+      answer: { details: "Precision: 9.999999999e-05, Recall: 1.0" },
+    });
+  });
+
   /** @scenario "A context check answered in our process has the recorded verdict" */
   it("answers five retrieved contexts of usual length", () => {
     const texts = Array.from({ length: 5 }, (_, at) => String(at).repeat(1_500));
@@ -300,6 +336,15 @@ describe("given code that is not a fixed program this process knows", () => {
     const inputs = [...config.inputs, { identifier: "input", type: "str" }];
 
     expect(directAnswerOf({ config: { ...config, inputs }, data: DATA })).toEqual(LEFT);
+  });
+
+  /** @scenario "A check with changed code runs in the sandbox" */
+  it.each(CONTEXT_CHECKS)("leaves %s to the sandbox when its lists became texts", (type) => {
+    const config = configOf({ evaluatorType: type, settings: {} });
+    const inputs = config.inputs.map(({ identifier }) => ({ identifier, type: "str" }));
+    const data = { contexts: "a", expected_contexts: "b" };
+
+    expect(directAnswerOf({ config: { ...config, inputs }, data })).toEqual(LEFT);
   });
 
   /** @scenario "The other exact checks run in the sandbox" */

@@ -33,6 +33,8 @@ type DirectCheck = Readonly<{
 
 /** Longer code goes to the sandbox unread: finding out whether it is a program takes time too. */
 const MAX_CODE_CHARACTERS = 100_000;
+/** What a text of a list counts for besides its characters, so many empty ones are not free. */
+const SIZE_OF_A_TEXT = 10;
 
 const SWITCH = /^([A-Z_]+) = (True|False)$/gm;
 const RULE_LINE = /^ {4}(\{[^\n]*\}),$/gm;
@@ -52,13 +54,15 @@ const contextCheckOf = (evaluatorType: ContextCheckType): DirectCheck => ({
   settingsOf: (code) => ({
     distance_measure: DISTANCE_SETTING[DISTANCE.exec(code)?.[1] ?? ""],
   }),
-  judge: ({ settings, lists: { contexts = [], expected_contexts: expected = [] } }) =>
-    contextCheckAnswerOf({
-      evaluatorType,
-      distance: shape[evaluatorType].shape.settings.parse(settings).distance_measure,
-      contexts,
-      expected,
-    }),
+  judge: ({ settings, lists: { contexts, expected_contexts: expected } }) =>
+    contexts && expected
+      ? contextCheckAnswerOf({
+          evaluatorType,
+          distance: shape[evaluatorType].shape.settings.parse(settings).distance_measure,
+          contexts,
+          expected,
+        })
+      : LEFT_TO_PROGRAM,
 });
 
 const DIRECT_CHECKS: readonly DirectCheck[] = [
@@ -96,9 +100,11 @@ const DIRECT_CHECKS: readonly DirectCheck[] = [
   contextCheckOf("ragas/context_f1"),
 ];
 
-const namesOf = ({ inputs }: CodeEvaluatorConfig): string =>
+const MAX_CHARACTERS = Math.max(...DIRECT_CHECKS.map(({ maxCharacters }) => maxCharacters));
+
+const inputsOf = ({ inputs }: CodeEvaluatorConfig): string =>
   inputs
-    .map(({ identifier }) => identifier)
+    .map(({ identifier, type }) => `${identifier}: ${type}`)
     .toSorted()
     .join();
 
@@ -116,7 +122,7 @@ function findSettings({
     const isTheProgram =
       program.kind === "code" &&
       program.config.code === config.code &&
-      namesOf(program.config) === namesOf(config);
+      inputsOf(program.config) === inputsOf(config);
     return isTheProgram ? [settings] : [];
   } catch {
     // Code that only looks like the program, with a line that is no rule.
@@ -129,6 +135,15 @@ const isListOfTexts = (value: unknown): value is string[] =>
   Array.isArray(value) &&
   value.every((text) => typeof text === "string" && !/\p{Surrogate}/u.test(text));
 
+/** The characters of a value, counted before anything reads them. */
+function sizeOf(value: unknown): number {
+  if (typeof value === "string") return value.length;
+  if (!Array.isArray(value)) return 0;
+  const size = value.length * SIZE_OF_A_TEXT;
+  if (size > MAX_CHARACTERS) return size;
+  return value.reduce<number>((sum, text) => sum + sizeOf(text), size);
+}
+
 /** What a fixed program answers on these texts, when this process knows the program. */
 export function directAnswerOf({
   config,
@@ -138,19 +153,21 @@ export function directAnswerOf({
   data: Readonly<Record<string, unknown>>;
 }): DirectAnswer {
   if (config.code.length > MAX_CODE_CHARACTERS) return LEFT_TO_PROGRAM;
+  const characters = config.inputs.reduce(
+    (sum, { identifier }) => sum + sizeOf(data[identifier]),
+    0,
+  );
+  if (characters > MAX_CHARACTERS) return LEFT_TO_PROGRAM;
   const texts: Record<string, string> = {};
   const lists: Record<string, string[]> = {};
-  let characters = 0;
   for (const { identifier, type } of config.inputs) {
     const value = data[identifier];
     if (type === "list[str]" && isListOfTexts(value)) {
       lists[identifier] = value;
-      characters += value.join("").length;
       continue;
     }
     if (type === "list[str]" || typeof value !== "string") return LEFT_TO_PROGRAM;
     texts[identifier] = value;
-    characters += value.length;
   }
   for (const check of DIRECT_CHECKS) {
     if (characters > check.maxCharacters) continue;

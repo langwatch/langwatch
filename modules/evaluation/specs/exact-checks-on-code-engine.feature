@@ -46,12 +46,20 @@ Feature: Exact checks run on the code engine
       When our process compares the contexts
       Then the score and the details are the ones langevals gave
       And five contexts of 1,500 characters on each side are answered in our process
+      And a very small precision is written as Python writes it, such as 9.999999999e-05
 
     @unit
     Scenario: Contexts that take long to compare run in the sandbox
       Given long contexts, very many of them, or one with half of a character
       When a context check runs
       Then the sandbox runs the program
+
+    @unit
+    Scenario: A context check too large for our process is left at once
+      Given very many short or empty contexts, or long ones with many different characters
+      When our process works out what comparing them takes
+      Then it stops counting at its limit, before it compares or stores anything
+      And a long text with many different characters is still compared with a short one
 
     @unit
     Scenario: A pattern a member wrote runs in the sandbox
@@ -75,8 +83,8 @@ Feature: Exact checks run on the code engine
 
     @unit
     Scenario: A check with changed code runs in the sandbox
-      Given a code evaluator that holds the program of an exact match or of basic rules
-      When a member changes any of its code, or the inputs it reads
+      Given a code evaluator that holds the program of an exact match, basic rules or a context check
+      When a member changes any of its code, or the name or type of an input it reads
       Then the sandbox runs their code
       And our process answers it again once the change is undone
 
