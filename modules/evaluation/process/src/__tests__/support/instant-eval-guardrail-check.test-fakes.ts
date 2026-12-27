@@ -53,6 +53,7 @@ export function instantEvalGuardrailCheckOver({
     evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
     workflowExecutor: { run: unreachable("a workflow") },
     judges: { ...judges, routedSearchCall: async () => ({ outcome: "unrouted" }) },
+    projectModels: { findModelToCall: async () => null },
     decisionModels: {
       resolveDecisionModel: async () => ({ kind: "langwatch" }),
       listDecisionModelsForProject: async () => [],

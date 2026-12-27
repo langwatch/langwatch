@@ -263,6 +263,13 @@ describe("evaluatorResultFailureOf", () => {
     expect(evaluatorResultErrorTextOf({ details, error_type })).toBe(details);
   });
 
+  /** @scenario "Every error type our own code sets names its cause without its text" */
+  it("files a check the project has no model for under a disabled model", () => {
+    const result = { details: "column order_401 over quota", error_type: "model_not_configured" };
+
+    expect(evaluatorResultFailureOf(result).cause).toBe("evaluator_model_disabled");
+  });
+
   it("still redacts a key a customer's own message quotes", () => {
     const text = evaluatorResultErrorTextOf({
       details: "ValueError: sk-proj-abcd1234wxyz refused",

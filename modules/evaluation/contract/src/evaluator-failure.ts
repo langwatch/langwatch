@@ -361,6 +361,7 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   [CODE_ENGINE_ERROR_TYPES.busy, "evaluator_busy"],
   [CODE_EVALUATOR_ERROR_TYPE, "evaluator_error"],
   [WORKFLOW_ERROR_TYPE, "evaluator_error"],
+  ["model_not_configured", "evaluator_model_disabled"],
   ["classifier_not_configured", "evaluator_model_disabled"],
   ["classifier_key_invalid", "evaluator_credential_invalid"],
   ["classifier_rate_limited", "evaluator_rate_limited"],
