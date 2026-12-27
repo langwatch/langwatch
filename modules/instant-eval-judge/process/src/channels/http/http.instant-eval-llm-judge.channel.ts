@@ -384,7 +384,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     isBudgetExceeded: boolean;
   }): SkippedAnswer {
     const isGateway = Boolean(this.gatewayBaseUrl);
-    const { reason } = decisionFailureOf({
+    const { kind, reason } = decisionFailureOf({
       status,
       isOwnModel: false,
       isGatewayMetered: isGateway,
@@ -397,7 +397,8 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
         "Instant Evals gateway key was refused by the gateway; every gateway leg skips until it is fixed",
       );
     }
-    return this.skip({ wire, reason, status });
+    const refusal = this.skip({ wire, reason, status });
+    return kind === "retry" ? { ...refusal, isRetryable: true } : refusal;
   }
 
   /** A given-up send's tokens once its answer lands; one that never lands is logged unbilled. */

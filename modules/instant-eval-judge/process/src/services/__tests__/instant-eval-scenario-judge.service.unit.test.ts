@@ -1043,6 +1043,25 @@ describe("given a scenario turn decision call", () => {
   });
 });
 
+describe("given an LLM backend that sets a retry", () => {
+  describe("when the provider refuses the shared verdict call", () => {
+    /** @scenario "The shared verdict call is sent once to a backend that sets a retry" */
+    it("does not send it to that backend again", async () => {
+      const { service, llmJudge } = harness({
+        table: syntheticScenarioRouteTable({
+          backends: { "llm-a": { kind: "openai_responses", model: "llm-model-a", retries: 1 } },
+        }),
+        probabilities: { ...SURE, criterion_0: 0.6 },
+        toolCall: () => ({ ...LLM_DOWN, isRetryable: true }),
+      });
+
+      await service.judge(scenarioJudgeCall());
+
+      expect(llmJudge.calls).toHaveLength(1);
+    });
+  });
+});
+
 describe("given an LLM backend that sets its own output cap", () => {
   const table = syntheticScenarioRouteTable({
     backends: {
