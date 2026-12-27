@@ -48,12 +48,12 @@ import {
 } from "../../model/online-evaluation-results-words.ts";
 import { isTopicClusteringEvaluator } from "../../model/online-evaluation-topics.ts";
 import { PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
-import { ConfirmPiiPrice } from "../elements/confirm-pii-price.tsx";
 import { ModelNotice } from "../elements/model-notice.tsx";
 import {
   LabelDistribution,
   Sparkline,
 } from "../elements/online-evaluation-performance-preview.tsx";
+import { PiiRowStatus } from "../elements/pii-row-status.tsx";
 import {
   CostWords,
   EngineChip,
@@ -85,7 +85,7 @@ export type OnlineEvaluationSummariesTableProps = {
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
   onToggle: (monitorId: string) => void;
-  onConfirmPrice: (monitorId: string) => void;
+  onConfirmPrice: () => void;
   onDelete: (monitorId: string) => void;
 };
 
@@ -418,9 +418,7 @@ function SummaryRow({
             testId={`monitor-model-${row.id}`}
           />
           <ModelNotice notice={row.modelNotice} />
-          {canManage && row.piiStatus === "price_unconfirmed" && (
-            <ConfirmPiiPrice name={row.name} onConfirm={() => onConfirmPrice(row.id)} />
-          )}
+          <PiiRowStatus row={row} canManage={canManage} onConfirmPrice={onConfirmPrice} />
         </VStack>
       </ListTable.Cell>
       <ListTable.Cell>

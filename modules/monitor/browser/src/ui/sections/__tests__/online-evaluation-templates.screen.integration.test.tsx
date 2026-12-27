@@ -297,6 +297,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       }),
       monitors: {
         getAllForProject: { useQuery: () => answered(store.monitors) },
+        getPiiCheckTerms: { useQuery: () => ({ data: undefined, isError: false }) },
         rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
         describeQuery: {
           useQuery: (input: { query: string }, options: { enabled: boolean }) =>

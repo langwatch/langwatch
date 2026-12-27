@@ -27,6 +27,7 @@ import {
   type GatewayConfigGuardrailAttachment,
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
+  type ListedGatewayGuardrail,
   type GatewayResolvedBudget,
   type ResetGatewayBudgetInput,
   type UpdateGatewayCacheRuleInput,
@@ -47,8 +48,12 @@ import {
   type BudgetPageWithHealth,
   type CreateBudgetInput,
   type UpdateBudgetInput,
-  type GatewayBudgetScope,
 } from "../repositories/gateway-budget.repository.ts";
+import {
+  assertOrganizationScopeIsOwn,
+  toGatewayBudgetScope,
+  unreachableScopeTypeOf,
+} from "../rules/gateway-budget-scope.rules.ts";
 import { isGroupNotFound, isMemberNotFound } from "../rules/gateway-organization-peer.rules.ts";
 import { assertProjectInOrganization } from "../rules/gateway-project-scope.rules.ts";
 import type { GatewayCacheRuleService } from "./gateway-cache-rule.service.ts";
@@ -331,7 +336,13 @@ export class GatewayService {
     return this.guardrails.findAttached({ evaluatorIds });
   }
 
-  guardrailList(projectId: string): Promise<GatewayGuardrailResource[]> {
+  guardrailsMayAttach(
+    input: Parameters<GatewayGuardrailService["assertMayAttach"]>[0],
+  ): Promise<void> {
+    return this.guardrails.assertMayAttach(input);
+  }
+
+  guardrailList(projectId: string): Promise<ListedGatewayGuardrail[]> {
     return this.guardrails.list(projectId);
   }
 
@@ -463,26 +474,6 @@ export class GatewayService {
   }
 }
 
-/** A budget is filed under the caller's organization, so an org scope must name that one. */
-function assertOrganizationScopeIsOwn(input: CreateBudgetInput): void {
-  if (input.scope.kind === "ORGANIZATION" && input.scope.organizationId !== input.organizationId) {
-    throw new GatewayScopeOrgMismatchError("organization");
-  }
-}
-
-function toGatewayBudgetScope(input: CreateBudgetInput["scope"]): GatewayBudgetScope {
-  switch (input.kind) {
-    case "TEAM":
-      return { scopeType: "TEAM", scopeId: input.teamId };
-    case "PROJECT":
-      return { scopeType: "PROJECT", scopeId: input.projectId };
-    case "GROUP":
-      return { scopeType: "GROUP", scopeId: input.groupId };
-    default:
-      throw new Error(`Scope ${input.kind} is not reach-checked`);
-  }
-}
-
 export type {
   ArchiveBudgetInput,
   BudgetCheckInput,
@@ -492,8 +483,3 @@ export type {
   GatewayBudgetWithSeats,
   UpdateBudgetInput,
 };
-
-function unreachableScopeTypeOf(kind: "TEAM" | "PROJECT" | "GROUP") {
-  if (kind === "TEAM") return "team";
-  return kind === "PROJECT" ? "project" : "group";
-}

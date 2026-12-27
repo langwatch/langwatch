@@ -46,6 +46,7 @@ export function usePiiPriceAsk({
       Question && confirmed && projectId ? (
         <Question
           projectId={projectId}
+          offersOff
           onConfirm={(answer) => {
             setConfirmed(null);
             confirmed(answer);
