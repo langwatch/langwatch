@@ -26,3 +26,4 @@ export {
 } from "./langy-ask-token.ts";
 export { useFloatingLangyAtOpen } from "./use-floating-langy-at-open.ts";
 export { type AskLangy, useAskLangy } from "./use-ask-langy.ts";
+export { useRegisterLangyActions } from "./use-register-langy-actions.ts";

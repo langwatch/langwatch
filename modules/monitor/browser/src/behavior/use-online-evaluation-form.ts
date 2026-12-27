@@ -65,17 +65,23 @@ import {
   type SavedMonitor,
 } from "../model/online-evaluation-edit.ts";
 import {
+  keepsEvaluatorOf,
+  labelAfterJudge,
+  targetEvaluatorOf,
+} from "../model/online-evaluation-evaluator-target.ts";
+import {
   endRuleRefusalOf,
   hasIssues,
   queryRefusalOf,
   type FormIssues,
 } from "../model/online-evaluation-form-issues.ts";
+import { givenToJudgeOf } from "../model/online-evaluation-given.ts";
 import { savedLabelOf } from "../model/online-evaluation-opened-draft.ts";
-import { ownInputsOf, type OwnInputs } from "../model/online-evaluation-own-inputs.ts";
+import type { OwnInputs } from "../model/online-evaluation-own-inputs.ts";
 import { keptConditionsIssueOf } from "../model/online-evaluation-preconditions.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
-import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
 import { piiChecksHavePrice } from "../model/pii-price-words.ts";
+import type { DraftStep } from "./langy/langy-marks.ts";
 import { monitorApi } from "./monitor-api.ts";
 import type { HeldDraft } from "./open-drafts.store.ts";
 import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts";
@@ -123,6 +129,10 @@ export type OnlineEvaluationForm = Readonly<{
   /** Where the model a new LLM judge starts on stands. */
   defaultModel: DefaultJudgeModel;
   variables: readonly string[];
+  /** The variables the judge is given, each with what the query reads for it. */
+  given: readonly NamedExpression[];
+  /** What the judge's text is shown over once the query was read. */
+  selection: QuerySelection;
   /** What the saved evaluation reads while its query selects no variable (ADR-274). */
   ownInputs: OwnInputs | undefined;
   /** The share of matches judged, 0 to 1. */
@@ -163,6 +173,8 @@ export type OnlineEvaluationForm = Readonly<{
   isExamplesChanged: boolean;
   /** Reads again what a save is compared with, as its dialog opens. */
   refreshLatest: () => void;
+  /** Shows the examples of the version the draft runs after a change Langy made or an Undo. */
+  followExamples: (step: DraftStep) => void;
   /** Whether that version is being read, so `examplesWords` may be out of date. */
   isReadingLatest: boolean;
   /** What Save would write, less the default model the form filled in by itself. */
@@ -170,24 +182,6 @@ export type OnlineEvaluationForm = Readonly<{
   /** What this visit's saves already wrote, part by part: a save can stop half way. */
   persisted: Partial<WrittenForm>;
 }>;
-
-/** The saved evaluator an evaluation points at once saved; undefined for one a save creates. */
-function targetEvaluatorOf({
-  judge,
-  origin,
-}: {
-  judge: JudgeDraft;
-  origin: EditOrigin | undefined;
-}): string | undefined {
-  if (judge.engine === "specialised") return judge.saved?.id;
-  return origin?.isJudgeReadOnly ? undefined : origin?.evaluatorId;
-}
-
-/** Whether an edit keeps the evaluator it runs, writing it or not, rather than another one. */
-function keepsEvaluatorOf(input: { judge: JudgeDraft; origin: EditOrigin | undefined }): boolean {
-  const target = targetEvaluatorOf(input);
-  return target !== undefined && target === input.origin?.evaluatorId;
-}
 
 /** Whether the query's check answered that it cannot be saved, rather than not answering yet. */
 export function isQueryWrong(what: WhatToEvaluate): boolean {
@@ -249,58 +243,6 @@ function issuesOf({
         : "Sample between 1% and 100% of matches.",
     conditions: keptConditionsIssueOf(conditions),
   };
-}
-
-/**
- * Each variable the judge is given once: the query's, or the evaluation's own inputs while the
- * query selects none, then those of the evaluation it follows.
- */
-function givenVariablesOf({
-  what,
-  ownInputs,
-}: {
-  what: WhatToEvaluate;
-  ownInputs: OwnInputs | undefined;
-}): NamedExpression[] {
-  const named = (name: string) => ({ name, expression: name });
-  const read = ownInputs?.variables.map(named) ?? what.parts.variables;
-  const given = new Map<string, NamedExpression>();
-  for (const { name, expression } of [...read, ...upstreamVariablesOf(what.runsAfter).map(named)]) {
-    if (!given.has(name)) given.set(name, { name, expression });
-  }
-  return [...given.values()];
-}
-
-/** What the judge is given, and the selection its text is shown over once the query was read. */
-function readGiven({
-  what,
-  origin,
-  judge,
-}: {
-  what: WhatToEvaluate;
-  origin: EditOrigin | undefined;
-  judge: JudgeDraft;
-}): {
-  ownInputs: OwnInputs | undefined;
-  given: NamedExpression[];
-  variables: string[];
-  selection: QuerySelection;
-} {
-  const ownInputs = ownInputsOf({
-    origin,
-    judge,
-    hasQueryVariables: what.parts.variables.length > 0,
-    level: what.level,
-    isBatch: what.isBatch,
-    codeInputs: origin ? codeInputsOf(origin.base) : [],
-  });
-  const given = givenVariablesOf({ what, ownInputs });
-  const variables = given.map((variable) => variable.name);
-  const selection = {
-    level: what.variablesLevel,
-    variables: what.isRead ? variables : undefined,
-  };
-  return { ownInputs, given, variables, selection };
 }
 
 /**
@@ -465,23 +407,6 @@ function writtenJudgeOf(input: Parameters<typeof judgeSaveOf>[0]): string {
   return JSON.stringify(judgeSaveOf(input).write);
 }
 
-/** A label belongs to one evaluator, so another one starts on its latest version. */
-function labelAfterJudge({
-  label,
-  judge,
-  next,
-  origin,
-}: {
-  label: string | undefined;
-  judge: JudgeDraft;
-  next: JudgeDraft;
-  origin: EditOrigin | undefined;
-}): string | undefined {
-  const target = targetEvaluatorOf({ judge: next, origin });
-  if (target === targetEvaluatorOf({ judge, origin })) return label;
-  return target === origin?.evaluatorId ? savedLabelOf(origin) : undefined;
-}
-
 /** The member's edits of the form, each made on the draft as it is at that moment. */
 function formEditsOf({
   edit,
@@ -506,6 +431,7 @@ function formEditsOf({
   | "setDailyCap"
   | "setLabel"
   | "setConditions"
+  | "followExamples"
 > {
   return {
     setName: (name) => edit((draft) => setName({ draft, name })),
@@ -526,6 +452,13 @@ function formEditsOf({
     setLabel: (label) => {
       edit((draft) => setLabel({ draft, label }));
       if (keepsEvaluatorOf({ judge, origin })) showExamplesAt({ label, held: judge.examples });
+    },
+    followExamples: ({ before, after }) => {
+      const { judge: source, label } = after.form;
+      const isKept = keepsEvaluatorOf({ judge: source.judge, origin });
+      const wasKept = keepsEvaluatorOf({ judge: before.form.judge.judge, origin });
+      if (!isKept || (wasKept && before.form.label === label)) return;
+      showExamplesAt({ label, held: source.judge.examples });
     },
     setConditions: (conditions) =>
       edit((draft) => setConditions({ draft, conditions: { kind: "list", conditions } })),
@@ -752,8 +685,8 @@ export function useOnlineEvaluationForm({
 
   const api = useSaveApi();
 
-  const { ownInputs, given, variables, selection } = readGiven({
-    what,
+  const { ownInputs, given, variables, selection } = givenToJudgeOf({
+    reading: what,
     origin,
     judge: held.draft.form.judge.judge,
   });
@@ -911,6 +844,8 @@ export function useOnlineEvaluationForm({
     judge,
     defaultModel,
     variables,
+    given,
+    selection,
     ownInputs,
     sample,
     dailyCap,

@@ -91694,6 +91694,26 @@ langwatch evaluator list --format json
 
 Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
+## Fill In the Open Editor
+
+When the turn context says the online evaluation editor is open and accepts live actions, fill in that form instead of creating an evaluation from the CLI. The user watches it happen, checks it and saves it.
+
+```bash
+langwatch ui call monitor.getState --payload '{}'
+langwatch ui call monitor.update --payload-file update.json
+langwatch ui call monitor.preview --payload '{}'
+langwatch ui call monitor.test --payload '{}'
+```
+
+1. Read the state first. It holds the fields as the user left them and the `revision` to send back.
+2. Send the name, the query and the judge in one update, with `revision`. Change only what the user asked for. Run `langwatch ui actions` for the exact fields.
+3. Read `matchedPerDay` and `issues` in the answer. Nothing matched means the condition is wrong or there is no such traffic: say which.
+4. Preview the matching traces and check that they are the ones the user meant.
+5. Offer a test. The user is asked first, with the price. Then read each verdict with `monitor.getState` and say where the judge was wrong.
+6. Tell the user the form is ready, and which button saves it: "Turn on" for a new online evaluation, "Save changes" for an existing one. You cannot press it.
+
+Outside Langy, or with no editor open, create the evaluation as below.
+
 ## Create an Online Evaluation
 
 Discover the installed CLI contract first:
@@ -95549,6 +95569,26 @@ langwatch evaluator list --format json
 ```
 
 Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
+
+## Fill In the Open Editor
+
+When the turn context says the online evaluation editor is open and accepts live actions, fill in that form instead of creating an evaluation from the CLI. The user watches it happen, checks it and saves it.
+
+```bash
+langwatch ui call monitor.getState --payload '{}'
+langwatch ui call monitor.update --payload-file update.json
+langwatch ui call monitor.preview --payload '{}'
+langwatch ui call monitor.test --payload '{}'
+```
+
+1. Read the state first. It holds the fields as the user left them and the `revision` to send back.
+2. Send the name, the query and the judge in one update, with `revision`. Change only what the user asked for. Run `langwatch ui actions` for the exact fields.
+3. Read `matchedPerDay` and `issues` in the answer. Nothing matched means the condition is wrong or there is no such traffic: say which.
+4. Preview the matching traces and check that they are the ones the user meant.
+5. Offer a test. The user is asked first, with the price. Then read each verdict with `monitor.getState` and say where the judge was wrong.
+6. Tell the user the form is ready, and which button saves it: "Turn on" for a new online evaluation, "Save changes" for an existing one. You cannot press it.
+
+Outside Langy, or with no editor open, create the evaluation as below.
 
 ## Create an Online Evaluation
 

@@ -254,4 +254,23 @@ describe("LangyUiActionBackendService", () => {
       });
     });
   });
+
+  describe("when the online evaluation editor is not open", () => {
+    /** @scenario "Without the editor open Langy gets a link to it" */
+    it("answers a link to a new evaluation and writes nothing", async () => {
+      const result = await service().run({
+        ...CALLER,
+        kind: "monitor.update",
+        definition: definition({ backend: "transform", requiredPermission: "evaluations:manage" }),
+        payload: { name: "Apology check" },
+      });
+
+      expect(result).toEqual({
+        note: expect.stringContaining("nothing was read or written"),
+        href: `/${CALLER.projectSlug}/online-evaluations/new`,
+        label: "Open the online evaluation editor",
+      });
+      expect(backend.saves).toHaveLength(0);
+    });
+  });
 });

@@ -7,6 +7,7 @@ import { Clock } from "lucide-react";
 
 import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
+import { LangyLight } from "../elements/langy-light.tsx";
 import { DailyCap, type DailyCapField } from "./daily-cap.tsx";
 
 type Estimated = Extract<CostEstimate, { status: "estimated" }>;
@@ -158,7 +159,7 @@ export function CostStrip({
     <HStack
       data-testid="cost-strip"
       gap={4}
-      flexWrap={{ base: "wrap", xl: "nowrap" }}
+      flexWrap="wrap"
       minHeight="56px"
       paddingLeft={6}
       // Clears the Ask Langy pill the shell pins to the bottom right corner.
@@ -197,7 +198,9 @@ export function CostStrip({
       {dailyCap && (
         <>
           <Separator orientation="vertical" height="28px" />
-          <DailyCap cap={dailyCap} />
+          <LangyLight mark={dailyCap.mark} label="daily cap" testId="langy-daily-cap">
+            <DailyCap cap={dailyCap} />
+          </LangyLight>
         </>
       )}
       {cached && (
@@ -217,8 +220,8 @@ export function CostStrip({
         gap={1.5}
         color="fg.muted"
         minWidth={0}
-        // Below xl the note takes its own line, so it is read whole, not cut.
-        flex={{ base: "1 1 100%", xl: 1 }}
+        // Takes its own line where little room is left, as beside Langy's panel.
+        flex="1 1 240px"
         alignItems="flex-start"
       >
         <Clock size={12} aria-hidden style={{ flexShrink: 0, marginTop: 3 }} />
