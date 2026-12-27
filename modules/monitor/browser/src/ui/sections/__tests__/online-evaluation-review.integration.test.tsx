@@ -68,6 +68,7 @@ type ReviewClient = {
   plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
+    availableEvaluators: Query;
     listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationTopics: Query;
     listOnlineEvaluationBatches: Query;
@@ -180,6 +181,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         plan: { getActivePlan: { useQuery: () => answered(undefined) } },
         evaluations: {
           getOnlineEvaluationResults: { useQuery: () => answered(undefined) },
+          availableEvaluators: { useQuery: () => answered(undefined) },
           listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
           listOnlineEvaluationTopics: { useQuery: () => answered(undefined) },
           listOnlineEvaluationBatches: { useQuery: () => answered(undefined) },

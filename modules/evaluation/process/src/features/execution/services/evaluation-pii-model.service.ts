@@ -23,8 +23,8 @@ type EvaluationPiiModelDeps = {
 
 /**
  * The PII evaluator, always on the PII model (ADR-213): a failure is an error result, a check
- * with no payer is skipped. A free organization's refusal is thrown as the plan error, or skips a
- * guardrail, which passes it.
+ * with no payer or no model on the server is skipped. A free organization's refusal is thrown as
+ * the plan error, or skips a guardrail, which passes it.
  */
 export class EvaluationPiiModelService {
   static create(deps: EvaluationPiiModelDeps): EvaluationPiiModelService {
@@ -49,7 +49,7 @@ export class EvaluationPiiModelService {
     settings: Record<string, unknown> | undefined;
     idempotencyKey: string | undefined;
     signal: AbortSignal | undefined;
-    /** The check runs as a guardrail: one that is not paid for never blocks the text. */
+    /** The check runs as a guardrail: one that cannot run at all never blocks the text. */
     guardrail: boolean;
     droppedCategories: readonly string[];
     /** The online evaluation the check's spend row names (ADR-275). */

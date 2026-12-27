@@ -552,6 +552,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       When a member reads why it was skipped
       Then it reads "The monthly maximum for PII checks is reached", and never as a pass
 
+    @unit
+    Scenario: A PII check skipped with no PII model says so
+      Given a PII check skipped with the code "pii_model_not_configured"
+      When a member reads why it was skipped
+      Then it reads "The PII model is not set up on this server"
+
     @unit @regression
     Scenario: A skip code we do not know reads as it was stored
       Given a conversation skipped with a code that has no plain words, such as "constructor"

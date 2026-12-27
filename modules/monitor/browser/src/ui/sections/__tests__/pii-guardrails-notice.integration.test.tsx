@@ -16,12 +16,21 @@ const state = vi.hoisted(() => ({
     usedNanoUsd: 0 as number | null,
     pausedUntil: null as number | null,
   },
+  unavailable: undefined as { reason: string; howToEnable: string } | undefined,
 }));
 
 vi.mock("../../../behavior/monitor-api.ts", () => ({
   monitorApi: {
     monitors: {
       getPiiCheckTerms: { useQuery: () => ({ data: state.terms, isError: false }) },
+    },
+    evaluations: {
+      availableEvaluators: {
+        useQuery: () => ({
+          data: { "presidio/pii_detection": { unavailable: state.unavailable } },
+          isError: false,
+        }),
+      },
     },
   },
 }));
@@ -38,6 +47,7 @@ const CHARGED = {
 
 beforeEach(() => {
   state.terms = { ...CHARGED };
+  state.unavailable = undefined;
 });
 
 describe("given guardrails that detect PII", () => {
@@ -62,6 +72,17 @@ describe("given guardrails that detect PII", () => {
 
     expect(screen.getByTestId("pii-guardrails-notice")).toHaveTextContent(
       `Your organization ${says} for PII checks. They start again on 1 January. Until then guardrails that detect PII check nothing and let everything through, also those that fail closed.`,
+    );
+  });
+
+  /** @scenario "The guardrail list says why PII detection cannot run on this server" */
+  it("says the server has no PII model and that everything goes through", () => {
+    state.terms = { ...CHARGED, kind: "licensed" };
+    state.unavailable = { reason: "The model is not set up.", howToEnable: "Set its address." };
+    show();
+
+    expect(screen.getByTestId("pii-guardrails-notice")).toHaveTextContent(
+      "The model is not set up. Set its address. Until then guardrails that detect PII check nothing and let everything through, also those that fail closed.",
     );
   });
 

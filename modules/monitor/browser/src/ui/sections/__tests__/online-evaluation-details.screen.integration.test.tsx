@@ -948,6 +948,31 @@ describe("given PII detection that is switched off", () => {
     );
   });
 
+  /** @scenario "PII detection that is on says why it cannot run" */
+  it.each([
+    { mode: "ON_MESSAGE", says: "Traces until then are not checked." },
+    {
+      mode: "AS_GUARDRAIL",
+      says: "Until then this guardrail checks nothing and lets everything through.",
+    },
+  ])("says the server has no PII model, and what a $mode check does until then", (given) => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: given.mode };
+    state.piiUnavailable = { reason: "The model is not set up.", howToEnable: "Set its address." };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("pii-cannot-run")).toHaveTextContent(
+      `The model is not set up. Set its address. ${given.says}`,
+    );
+  });
+
+  /** @scenario "PII detection that is on says why it cannot run" */
+  it("does not say it of one that is off", () => {
+    state.piiUnavailable = { reason: "The model is not set up.", howToEnable: "Set its address." };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.queryByTestId("pii-cannot-run")).not.toBeInTheDocument();
+  });
+
   /** @scenario "The dialog waits until the server says whether PII detection can run" */
   it("keeps the button busy while the plan is read, so a click switches nothing on", async () => {
     state.piiRead = "loading";

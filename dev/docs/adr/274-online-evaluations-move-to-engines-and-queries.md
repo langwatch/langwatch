@@ -16,8 +16,8 @@
 > gives every online evaluation the every-trace query (trace level) or the conversation statement
 > with a quiet end (conversation level), and the runtime still checks the stored preconditions after
 > the query matches on the rows it marks. What has no exact move is left, with a reason in the
-> report. PII detection, which is paid, is switched off once (decision 13). Nothing else is disabled,
-> nothing is re-judged, and nothing changes how it is billed.
+> report. Nothing is switched on or off, PII detection included (decision 13), nothing is re-judged,
+> and nothing changes how it is billed.
 
 ## Context
 
@@ -100,7 +100,7 @@ every row the move writes, and so does this release with the editor flag turned 
    `{ onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: threadIdleTimeout / 60 }`: a
    `conversation_end` plan with no condition and no variable. Both keep the monitor's own mappings.
    The query, end rule and plan are written through the monitor's own query write path as the
-   system. The move never touches `enabled` (but for PII detection, decision 13), preconditions,
+   system. The move never touches `enabled`, preconditions,
    idle timeout, mappings, sample or parameters.
 
 6. **The preconditions stay, and the runtime checks them after the query matches on a marked
@@ -187,7 +187,7 @@ every row the move writes, and so does this release with the editor flag turned 
      query in place (decision 7), which no later pass repairs once the organization is finalized.
    - The evaluator step does not wait: an older process runs a moved evaluator on its legacy
      fields, and a version it saves afterwards runs the same way here (decision 4).
-   - Moved means enabled, but for PII detection (decision 13). The plan proposed saving moved evaluations disabled with one click to
+   - Moved means enabled. The plan proposed saving moved evaluations disabled with one click to
      enable. That disables a working evaluation, which breaks the first rule in the context, so
      Cloud projects with the flag turned off are held instead: no evaluator moves and no query is
      written for them.
@@ -202,7 +202,7 @@ every row the move writes, and so does this release with the editor flag turned 
 10. **Billing.**
     - `llm_*`: same judge, prompt, model and provider key. No change.
     - PII: already runs on the PII model, billed per character for paying organizations and free for
-      the free list (ADR-213). The price is the same; it is switched off until someone accepts it
+      the free list (ADR-213). The price is the same, and the move switches none on or off
       (decision 13).
     - Everything left keeps running where it ran and is billed as before.
 
@@ -230,21 +230,18 @@ every row the move writes, and so does this release with the editor flag turned 
       install with any steady tenant runs one pass an hour, which `identity:secret-heal` now does
       as well.
 
-13. **PII detection is switched off once.** It runs on a paid model, and its owner never had to accept the
-    price before. In a project it does not hold, the monitor step switches off every enabled PII
-    evaluation and guardrail, whatever the plan, and notes `pii_switched_off`. It leaves them on, and
-    notes `pii_left_on`, where `DataPrivacyApi.isPiiCheckLeftOn` says an admin accepted a price that
-    covers checks or staff keep them free (ADR-201 decision 15). Terms that cannot be read write
-    nothing on the monitor and hold the organization `pending`. It reads the version the
-    monitor runs, and writes a new `updatedAt`, so a save that read it on is refused. Switching one on, or
-    creating or saving one that is on, asks `DataPrivacyApi.getPiiEvaluationAccess`, is refused with
-    `pii_model_plan_required` without the paid plan or the licence, then asks `getPiiCheckTerms` and is
-    refused with `pii_checks_price_admin_only` until an organization admin accepted the price, whether
-    a person or an API key writes it. The app accepts the price with `acceptPiiChecksPrice` before it
-    writes. A switch on stores `Monitor.piiEnabledAt`, and a row that has it is left on by every later
-    pass. `Monitor.piiPriceConfirmedAt` is no longer read or written.
-    A self-hosted server has no price, so its checks stay on where `getPiiEvaluationAccess` says they
-    can run. Otherwise they go off, with `pii_licence_missing` or `pii_model_missing` beside the note.
+13. **PII detection stays on or off as it was.** The move changes nothing about it, whatever the plan,
+    the accepted price, the licence or the model. Who pays for a check is decided on every run, so
+    one the move leaves on costs LangWatch what it cost before.
+    What it could not do before is judge stored traces: an evaluation without a query has no
+    backfill. So a backfill of PII detection is refused with `pii_price_not_accepted` until its price
+    is accepted, unless its checks are free or licensed (ADR-277).
+    Switching one on, creating or saving one that is on, asks `DataPrivacyApi.getPiiEvaluationAccess`,
+    is refused with `pii_model_plan_required` without the paid plan or the licence, then asks
+    `getPiiCheckTerms` and is refused with `pii_checks_price_admin_only` until an organization admin
+    accepted the price, whether a person or an API key writes it. The app accepts the price with
+    `acceptPiiChecksPrice` before it writes. `Monitor.piiEnabledAt` and
+    `Monitor.piiPriceConfirmedAt` are no longer read or written.
     See `modules/monitor/specs/monitor-pii-switched-on.feature`.
 
 ## Rollback

@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 
 import {
+  EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
   EVALUATION_SPEND_SKIP_REASONS,
   type EvaluationResultColumns,
   type ExecuteEvaluationCommandData,
@@ -80,6 +81,7 @@ export const BACKFILL_CHANGED_SKIP =
 export const NOT_RUN_SKIP_REASONS = {
   unconfirmedOrganization: "organization_unconfirmed",
   azureNotConfigured: "azure_safety_not_configured",
+  piiModelNotConfigured: EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
 } as const;
 
 /** Skips by what stopped the evaluation, not by its evaluator: the trace was never judged. */

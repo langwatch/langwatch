@@ -64,10 +64,11 @@ export function guardrailFailureVerdict({
 }
 
 /**
- * PII detection skips only when it is not paid for. That never blocks the traffic, whatever the
- * failure mode, and the answer names the guardrail with why its text was not checked.
+ * PII detection skips only when it is not paid for or the server has no PII model. That never
+ * blocks the traffic, whatever the failure mode, and the answer names the guardrail with why its
+ * text was not checked.
  */
-function piiNotPaidVerdict({
+function piiNotCheckedVerdict({
   guardrail,
   result,
 }: {
@@ -99,7 +100,7 @@ export function guardrailVerdictOf({
   }
 
   if (result.status === "skipped") {
-    if (checkType === PII_DETECTION_EVALUATOR) return piiNotPaidVerdict({ guardrail, result });
+    if (checkType === PII_DETECTION_EVALUATOR) return piiNotCheckedVerdict({ guardrail, result });
     // One made on a monitor keeps passing what its evaluator skipped.
     if (guardrail.usesMonitor) return GUARDRAIL_ALLOW;
     const why = result.details ? `: ${result.details}` : "";

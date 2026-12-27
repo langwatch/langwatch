@@ -36,6 +36,7 @@ import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
 import { usePiiStatusTerms } from "../../behavior/use-pii-check-terms.ts";
 import { pricedSwitchOf, usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
+import { usePiiModelUnavailability } from "../../behavior/use-pii-redaction.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
@@ -65,7 +66,12 @@ import {
   topicTracesHrefOf,
   type TopicTiles,
 } from "../../model/online-evaluation-topics.ts";
-import { PII_GUARDRAIL_OFF, piiPausedTextOf, piiStatusOf } from "../../model/pii-price-words.ts";
+import {
+  PII_GUARDRAIL_OFF,
+  piiCannotRunTextOf,
+  piiPausedTextOf,
+  piiStatusOf,
+} from "../../model/pii-price-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
 import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
@@ -575,7 +581,7 @@ function ResultsLoadError({
   );
 }
 
-/** What a PII guardrail that is off does, the price still to accept, or the maximum reached. */
+/** What a PII guardrail that is off does, or what stops PII detection that is on. */
 function PiiStatusLine({
   monitor,
   projectId,
@@ -591,8 +597,22 @@ function PiiStatusLine({
 }) {
   const host = useMonitorHost();
   const terms = usePiiStatusTerms({ projectId, monitors: monitor ? [monitor] : undefined });
-  const status = monitor ? piiStatusOf({ ...monitor, terms }) : null;
-  if (!monitor || !status) return null;
+  const runsPii = !!monitor?.enabled && engineBadgeOf(monitor)?.kind === "pii";
+  const unavailable = usePiiModelUnavailability({
+    projectId: projectId ?? "",
+    enabled: runsPii && !!projectId,
+  });
+  if (!monitor) return null;
+  const checks = monitor.executionMode === "AS_GUARDRAIL" ? "guardrail" : "traces";
+  if (runsPii && unavailable) {
+    return (
+      <Text textStyle="sm" color="fg.muted" data-testid="pii-cannot-run">
+        {piiCannotRunTextOf({ unavailable, checks })}
+      </Text>
+    );
+  }
+  const status = piiStatusOf({ ...monitor, terms });
+  if (!status) return null;
   if (status === "off_guardrail") {
     return (
       <Text textStyle="sm" color="fg.muted" data-testid="pii-guardrail-off">
@@ -603,7 +623,6 @@ function PiiStatusLine({
   if (status === "maximum_reached") {
     if (!terms || terms.pausedUntil === null) return null;
     const { pausedUntil } = terms;
-    const checks = monitor.executionMode === "AS_GUARDRAIL" ? "guardrail" : "traces";
     return (
       <Text textStyle="sm" color="fg.muted" data-testid="pii-maximum-reached">
         {piiPausedTextOf({ ...terms, pausedUntil, timeZone: host.timeZone(), checks })}

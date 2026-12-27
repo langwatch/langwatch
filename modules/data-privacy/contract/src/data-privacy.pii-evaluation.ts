@@ -49,7 +49,7 @@ export type PiiModelFinding = Readonly<{
 /**
  * Why the model gave no answer: no model on this deployment, a full split queue, the breaker open,
  * a timeout (the model's or the caller's deadline), a throttle, a failed call, or an organization
- * that could not be read. The check ends in error and nothing is billed.
+ * that could not be read. Nothing is billed.
  */
 export type PiiEvaluationFailure =
   | "not_configured"
