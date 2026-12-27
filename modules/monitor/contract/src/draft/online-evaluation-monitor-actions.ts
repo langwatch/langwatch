@@ -138,7 +138,7 @@ export const monitorTestPayloadSchema: MonitorTestPayloadSchema =
 const monitorTestQuoteSchemaDefinition = z.discriminatedUnion("status", [
   z.object({
     status: z.literal("ready"),
-    /** Names this draft, its traces and its price: a yes covers no other. */
+    /** Names this draft, its range and number of traces and its price: a yes covers no other. */
     key: z.string().min(1),
     name: z.string(),
     /** One sentence for the member, such as "It runs on 5 traces and costs about $0.02.". */
@@ -171,8 +171,10 @@ export interface MonitorTestResultSchema extends Named<typeof monitorTestResultS
 export const monitorTestResultSchema: MonitorTestResultSchema = monitorTestResultSchemaDefinition;
 export type MonitorTestResult = z.infer<typeof monitorTestResultSchema>;
 
-/** Asks the open page for what a test would cost. Never listed, and never sent by a caller. */
+/** Asks the open page for what a test would cost. */
 export const MONITOR_TEST_QUOTE_KIND = "monitor.quoteTest";
+/** Starts the test the member said yes to. */
+export const MONITOR_TEST_START_KIND = "monitor.startTest";
 
 type MonitorActionDefinition = Readonly<{
   payloadSchema: z.ZodTypeAny;
@@ -183,12 +185,14 @@ type MonitorActionDefinition = Readonly<{
   /** Wall-clock budget for one execution, claim window included. */
   executeBudgetMs: number;
   /** Set where a run spends: the page quotes it, and the member says yes to the quote. */
-  confirms?: Readonly<{ quoteKind: string; resource: string; action: string }>;
+  confirms?: Readonly<{ quoteKind: string; startKind: string; resource: string; action: string }>;
   backend: "transform" | "read" | "run";
 }>;
 
-/** The page waits on a query check for up to this long before it answers. */
+/** The page waits on the query check and the match count for most of this before it answers. */
 export const MONITOR_ACTION_BUDGET_MS = 14_000;
+/** A test takes two steps in one command, which has 30 s in all. */
+const MONITOR_TEST_STEP_BUDGET_MS = 10_000;
 
 export const MONITOR_ACTIONS = {
   "monitor.getState": {
@@ -220,13 +224,26 @@ export const MONITOR_ACTIONS = {
     resultSchema: monitorTestResultSchema,
     requiredPermission: "evaluations:manage",
     alsoRequires: ["traces:view"],
-    executeBudgetMs: 8_000,
+    executeBudgetMs: MONITOR_TEST_STEP_BUDGET_MS,
     confirms: {
       quoteKind: MONITOR_TEST_QUOTE_KIND,
+      startKind: MONITOR_TEST_START_KIND,
       resource: "online evaluation",
       action: "test",
     },
     backend: "run",
+  },
+} as const satisfies Record<string, MonitorActionDefinition>;
+
+/** The two steps of a test, which the server sends the page itself: a caller cannot name them. */
+export const MONITOR_TEST_STEPS = {
+  [MONITOR_TEST_QUOTE_KIND]: {
+    ...MONITOR_ACTIONS["monitor.test"],
+    resultSchema: monitorTestQuoteSchema,
+  },
+  [MONITOR_TEST_START_KIND]: {
+    ...MONITOR_ACTIONS["monitor.test"],
+    payloadSchema: monitorConfirmedTestPayloadSchema,
   },
 } as const satisfies Record<string, MonitorActionDefinition>;
 

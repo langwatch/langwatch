@@ -273,6 +273,15 @@ describe("createLangyChatTransport", () => {
       });
       // An empty skills array is omitted, not sent as [].
       expect(input).not.toHaveProperty("skills");
+      expect(input).not.toHaveProperty("pageActions");
+    });
+
+    it("says which live actions the open page answers", async () => {
+      const { transport } = makeTransport({ conversationId: null, pageActions: ["monitor"] });
+      await transport.sendMessages(options());
+
+      const [, input] = mutation.mock.calls[0]!;
+      expect(input).toMatchObject({ pageActions: ["monitor"] });
     });
   });
 

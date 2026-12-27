@@ -421,7 +421,11 @@ export class LangyPanelConversationService {
       messages: input.messages,
       ...(input.modelOverride ? { modelOverride: input.modelOverride } : {}),
       isRetry: input.trigger === "regenerate-message",
-      turnContext: { pageContext: input.pageContext, skills: input.skills },
+      turnContext: {
+        pageContext: input.pageContext,
+        skills: input.skills,
+        pageActions: input.pageActions,
+      },
       ...(visibility ? { visibility } : {}),
     });
   }
