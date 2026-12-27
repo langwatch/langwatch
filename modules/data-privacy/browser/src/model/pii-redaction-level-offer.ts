@@ -140,10 +140,33 @@ export type PiiRedactionModelOffer =
   | { kind: "rule-based"; note: "licence"; activate: boolean }
   | null;
 
+type OfferInput = Parameters<typeof piiRedactionModelOfferOf>[0];
+
+/** On Cloud the flag gates the model and the free list prices it; with no flag, the note. */
+function cloudOfferOf({
+  modelFlag,
+  freeFlag,
+  stoppedUntil,
+  splitFlag,
+  currency,
+  readPrice,
+}: Omit<OfferInput, "isSaaS" | "licence" | "mayManageLicence">): PiiRedactionModelOffer {
+  if (modelFlag === undefined) return null;
+  if (!modelFlag) return { kind: "rule-based", note: "cloud" };
+  if (freeFlag) {
+    const free = { kind: "model", free: true, split: splitFlag, licensed: false } as const;
+    return stoppedUntil ? { ...free, stoppedUntil } : free;
+  }
+  const priced = { kind: "model", free: false, split: splitFlag } as const;
+  return currency === "unknown" || currency === "loading"
+    ? { ...priced, currency: "unknown", loading: currency === "loading", readPrice }
+    : { ...priced, currency };
+}
+
 /**
- * The Strict offer: on Cloud the flag gates the model and the free list prices it; with no flag,
- * the rule-based note. Self-hosted it comes with the Enterprise license, never priced: licensed with the flag,
- * the model; licensed without it, ask for it; unlicensed, the advert; a plan unread, nothing.
+ * The Strict offer. Self-hosted, the model comes with the Enterprise license, never priced:
+ * licensed with the flag, the model; licensed without it, ask for it; unlicensed, the advert;
+ * a plan unread, no offer.
  */
 export function piiRedactionModelOfferOf({
   isSaaS,
@@ -171,22 +194,7 @@ export function piiRedactionModelOfferOf({
   readPrice: () => Promise<void>;
 }): PiiRedactionModelOffer {
   if (isSaaS) {
-    if (modelFlag === undefined) return null;
-    if (!modelFlag) return { kind: "rule-based", note: "cloud" };
-    if (freeFlag) {
-      const free = { kind: "model", free: true, split: splitFlag, licensed: false } as const;
-      return stoppedUntil ? { ...free, stoppedUntil } : free;
-    }
-    return currency === "unknown" || currency === "loading"
-      ? {
-          kind: "model",
-          free: false,
-          split: splitFlag,
-          currency: "unknown",
-          loading: currency === "loading",
-          readPrice,
-        }
-      : { kind: "model", free: false, split: splitFlag, currency };
+    return cloudOfferOf({ modelFlag, freeFlag, stoppedUntil, splitFlag, currency, readPrice });
   }
   if (licence === "loading" || licence === "unknown" || modelFlag === undefined) return null;
   if (licence === "none")

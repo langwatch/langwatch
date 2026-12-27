@@ -56,20 +56,33 @@ export function nameEvidenceIn(text: string): WordEvidence[] {
   const words: WordEvidence[] = [];
   let smallCue: SmallWordCue = "no name";
   tokens.forEach((token, at) => {
-    const { isKey, key, isIdentifier } = keyAt(token.start);
+    const place = keyAt(token.start);
     const cues = cuesBefore({ tokens, at });
     if (token.shape === "small") smallCue = smallNameCue({ reading, at, cues, before: smallCue });
     else smallCue = "no name";
     const canBeName = token.shape === "small" ? smallCue !== "no name" : isWrittenAsName(token);
-    if (isKey || !canBeName || isInCode({ text, tokens, at })) return;
-    const isSmall = token.shape === "small";
-    if (isSmall && isIdentifier && isWholeValue({ text, ...token })) return;
-    if (isInIdentifier({ text, start: token.start, end: token.end, isSmall })) return;
+    if (place.isKey || !canBeName || isInCode({ text, tokens, at })) return;
+    if (isPartOfIdentifier({ text, token, isIdentifierValue: place.isIdentifier })) return;
     const runCue = smallCue === "no name" ? runCueOf({ reading, at }) : smallCue;
     if (isKnownOtherwise({ reading, at, runCue })) return;
-    words.push({ token, evidence: evidenceOf({ reading, at, key, cues, runCue }) });
+    words.push({ token, evidence: evidenceOf({ reading, at, key: place.key, cues, runCue }) });
   });
   return words;
+}
+
+function isPartOfIdentifier({
+  text,
+  token: { start, end, shape },
+  isIdentifierValue,
+}: {
+  text: string;
+  token: NameToken;
+  /** Whether the JSON key before the word says its value is an identifier. */
+  isIdentifierValue: boolean;
+}): boolean {
+  const isSmall = shape === "small";
+  if (isSmall && isIdentifierValue && isWholeValue({ text, start, end })) return true;
+  return isInIdentifier({ text, start, end, isSmall });
 }
 
 function isWrittenAsName({ shape, lower }: NameToken): boolean {
