@@ -51,6 +51,23 @@ describe("JudgePreviewAvailabilityService", () => {
     expect(answer).toEqual({ isAvailable: false, message });
   });
 
+  /** @scenario "A scenario run on LangWatch Judge is told to retry while a switch cannot be read" */
+  it.each(["instant_evals_hosted_disabled", "instant_evals_hosted_classifier_only"] as const)(
+    "is unavailable, to be retried, while %s cannot be read",
+    async (hostedSwitch) => {
+      const availability = judgePreviewAvailabilityFixture({
+        isSaas: true,
+        isFlagOn: true,
+        hostedSwitch,
+        hostedSwitchState: "unreadable",
+      });
+
+      await expect(availability.availabilityFor({ projectId: PROJECT_ID })).rejects.toMatchObject({
+        code: "judge_preview_unavailable",
+      });
+    },
+  );
+
   /** @scenario "A project outside an organization is refused" */
   it("is unavailable for a project with no organization, which no rule could name", async () => {
     const availability = judgePreviewAvailabilityFixture({

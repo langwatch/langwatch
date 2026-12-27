@@ -228,6 +228,33 @@ describe("given an organization kept on the hosted classifier", () => {
   });
 });
 
+describe("given a license key that names its organization and no project", () => {
+  const call = { ...CALL, projectId: "vk-managed", organizationId: ORGANIZATION_ID };
+
+  /** @scenario "A call through a license key that names no project is still judged" */
+  it("classifies on the key's own rate share", async () => {
+    const { app, classified } = await boot();
+
+    expect((await app.classify(call)).verdicts).toHaveLength(1);
+    expect(classified.mock.calls[0]?.[0]).toMatchObject({ projectId: "vk-managed" });
+  });
+
+  /** @scenario "A call through a license key that names no project obeys the switches" */
+  it("reads the organization's switches", async () => {
+    const off = await boot({ switches: { [HOSTED_DISABLED]: "on" } });
+    const kept = await boot({ switches: { [CLASSIFIER_ONLY]: "on" } });
+
+    expect(await off.app.classify(call)).toMatchObject({
+      verdicts: [],
+      skippedReason: "classifier_not_configured",
+    });
+    expectNothingSent(off);
+    await kept.app.classify({ ...call, route: { job: "llm_judge" } });
+    expect(kept.classified).toHaveBeenCalledTimes(1);
+    expect(kept.routedSends()).toBe(0);
+  });
+});
+
 describe("given an organization with LangWatch's hosted models switched off", () => {
   const switches = { [HOSTED_DISABLED]: "on" } as const;
 

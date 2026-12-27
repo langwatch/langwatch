@@ -129,19 +129,12 @@ export class InstantEvalJudgeService {
    * the organization's switches as a metered call does, and a refusal is a skip here.
    */
   async classifyUnmetered(input: InstantEvalClassification): Promise<InstantEvalJudgement> {
-    if (input.decisionModel) return this.classifyOnce(input);
-    const { projectId } = input;
+    if (input.decisionModel) return this.classify.classify(input);
+    const { projectId, organizationId } = input;
     const isRouted = (input.route ?? this.deps.defaultRoute) !== undefined;
-    const placed = await this.admission.placed({ projectId, isRouted });
+    const placed = await this.admission.placed({ projectId, organizationId, isRouted });
     if (placed.outcome === "refused") return instantEvalSkipped(instantEvalSkipReasonOf(placed));
-    return this.classifyOnce(placed.isClassifierOnly ? withoutRoute(input) : input);
-  }
-
-  /** One unmetered classify by whichever judge the call names; see the classify service. */
-  private classifyOnce(
-    input: Parameters<InstantEvalJudgeClassifyService["classify"]>[0],
-  ): Promise<InstantEvalJudgement> {
-    return this.classify.classify(input);
+    return this.classify.classify(placed.isClassifierOnly ? withoutRoute(input) : input);
   }
 
   async judge({
@@ -158,7 +151,7 @@ export class InstantEvalJudgeService {
   }): Promise<InstantEvalJudgeAnswer> {
     const { projectId, decisionModel } = asked;
     if (decisionModel) {
-      const judgement = await this.classifyOnce({ ...asked, requestKey, onlineEvaluation });
+      const judgement = await this.classify.classify({ ...asked, requestKey, onlineEvaluation });
       return { outcome: "judged", judgement, priceUsd: 0 };
     }
     // Set before admission and the hold, so both read the route the call is really sent on.
@@ -329,7 +322,7 @@ export class InstantEvalJudgeService {
     call: InstantEvalClassification;
   }): Promise<InstantEvalJudgement> {
     try {
-      return await this.classifyOnce({ ...call, onLateSpend: this.lateSpendOf(spend) });
+      return await this.classify.classify({ ...call, onLateSpend: this.lateSpendOf(spend) });
     } catch (error) {
       if (error instanceof InstantEvalJudgeStoppedError) {
         const { organizationId, projectId, spendModel, holdId, beforeRecord, billedAs } = spend;

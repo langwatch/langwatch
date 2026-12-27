@@ -75,6 +75,10 @@ const CASES = [
     "Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals. To keep judging, pick another model for this judge or contact us.",
     "evaluator_free_evals_used_up",
   ],
+  [
+    "Instant Evals could not judge this trace: instant_eval_hosted_disabled. LangWatch's hosted models are switched off for this organization. Contact LangWatch, or use a model of your own.",
+    "evaluator_hosted_models_off",
+  ],
   ["Evaluator cannot be reached", "evaluator_provider_unavailable"],
   ["Request timed out", "evaluator_timeout"],
   ["The security token included in the request is invalid.", "evaluator_credential_invalid"],

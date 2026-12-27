@@ -177,6 +177,11 @@ export type InstantEvalMediaPart =
 export interface InstantEvalClassification {
   /** Names the share of the rate the request draws on; the classifier never sees it. */
   readonly projectId: string;
+  /**
+   * The organization a caller authenticated when it names no project, as a license key may not:
+   * `classify` reads its hosted model switches for it, and `projectId` is the rate share alone.
+   */
+  readonly organizationId?: string;
   /** As long as the caller has it: the classifier cuts it to its own budget. */
   readonly text: string;
   readonly questions: readonly InstantEvalQuestion[];

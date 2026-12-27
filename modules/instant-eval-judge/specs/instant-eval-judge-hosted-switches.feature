@@ -73,6 +73,20 @@ Feature: An organization can be kept on one hosted model, or off all of them
       When a judge call names the organization's own decision model
       Then the own model answers it and no switch is read
 
+  Rule: A license key with no project answers to its organization's switches
+
+    @unit
+    Scenario: A call through a license key that names no project is still judged
+      Given a license key with no project, in an organization with no switch on
+      When it asks for a classification
+      Then the hosted model answers it
+
+    @unit
+    Scenario: A call through a license key that names no project obeys the switches
+      Given a license key with no project, in an organization with a switch on
+      When it asks for a classification
+      Then the switch applies as it does to a project's call
+
   Rule: A switch that cannot be read is never taken as off
 
     @unit
@@ -81,6 +95,13 @@ Feature: An organization can be kept on one hosted model, or off all of them
       When a judge call arrives
       Then it is refused as instant_eval_hosted_unreadable, to be retried
       And nothing is sent and nothing is charged
+
+    @unit
+    Scenario: A scenario run on LangWatch Judge is told to retry while a switch cannot be read
+      Given an organization with LangWatch Judge (preview) released
+      And one of its two switches cannot be read
+      When a scenario run asks whether LangWatch Judge may judge
+      Then the answer is unavailable, to be retried, and not a refusal
 
   Rule: Each door says why
 

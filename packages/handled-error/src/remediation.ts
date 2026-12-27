@@ -1263,7 +1263,7 @@ const registry = {
   hosted_model_restricted: {
     tips: [
       "Call langwatch/instant-preview with yes or no, score or category questions, or use a model of your own",
-      "Write to support@langwatch.ai to have the other hosted models switched on for your organization",
+      "Write to support@langwatch.ai if langwatch/instant-preview is refused too, or to have the other hosted models switched on for your organization",
       "Nothing was charged; the same call is refused until then",
     ],
   },

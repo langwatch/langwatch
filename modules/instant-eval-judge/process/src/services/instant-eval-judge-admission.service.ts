@@ -73,13 +73,18 @@ export class InstantEvalJudgeAdmissionService {
     return budget.outcome === "uncapped" ? placed : { ...placed, spentNanoUsd, posted };
   }
 
-  /** The admission before any budget, which an unmetered classify checks too. */
+  /**
+   * The admission before any budget, which an unmetered classify checks too. A caller that names
+   * its organization has no project to place.
+   */
   async placed({
     projectId,
+    organizationId: named,
     isRouted,
     needsLlm = false,
   }: {
     projectId: string;
+    organizationId?: string | undefined;
     isRouted: boolean;
     needsLlm?: boolean;
   }): Promise<InstantEvalJudgeAdmission> {
@@ -88,7 +93,9 @@ export class InstantEvalJudgeAdmissionService {
     if (!this.deps.isCloud || (!this.deps.classifier && !isRouted)) {
       return refused({ code: "classifier_not_configured", message: NOT_CONFIGURED_MESSAGE });
     }
-    const placement = await this.deps.repositories.projects.getPlacement({ projectId });
+    const placement = named
+      ? ({ outcome: "placed", organizationId: named } as const)
+      : await this.deps.repositories.projects.getPlacement({ projectId });
     if (placement.outcome === "unknown") {
       // The project catch-up teaches it: the log names the job, so the gap shows on first refusal.
       this.deps.logger.warn(

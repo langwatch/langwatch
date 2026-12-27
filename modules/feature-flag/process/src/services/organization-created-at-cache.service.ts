@@ -25,28 +25,21 @@ export class OrganizationCreatedAtCacheService {
   private constructor(private readonly organizations: OrganizationApi) {}
 
   /**
-   * Reads an organization's creation date, memoised per process. A failed read resolves to
-   * null, which matches no age rule — the same fail-closed choice the matcher makes for an
-   * unknown date, so a database blip cannot hand a rollout to organizations it excludes.
+   * An organization's creation date, memoised per process; null for an organization that has none.
+   * A failed read rejects and is not kept: it is a blip, not an answer.
    */
-  async findCreatedAt(organizationId: string): Promise<Instant | null> {
+  async readCreatedAt(organizationId: string): Promise<Instant | null> {
     const now = nowInstant().epochMilliseconds;
     const cached = this.organizationCreatedAt.get(organizationId);
     if (cached && cached.expiresAt > now) {
       return cached.createdAt;
     }
 
-    try {
-      const summary = await this.organizations.findProvisioningSummary(organizationId);
-      const createdAt = summary?.createdAt ?? null;
-      this.rememberOrganizationCreatedAt({ organizationId, createdAt, now });
+    const summary = await this.organizations.findProvisioningSummary(organizationId);
+    const createdAt = summary?.createdAt ?? null;
+    this.rememberOrganizationCreatedAt({ organizationId, createdAt, now });
 
-      return createdAt;
-    } catch {
-      // Deliberately not cached: a failed read is a blip, not an answer, and
-      // caching it would extend one bad minute across the whole window.
-      return null;
-    }
+    return createdAt;
   }
 
   private rememberOrganizationCreatedAt({

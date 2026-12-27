@@ -105,21 +105,29 @@ export class FeatureFlagService {
     flagKey: FeatureFlagKey,
     target: FeatureFlagTarget,
   ): Promise<FeatureFlagState> {
-    const resolved = await this.resolve(flagKey, target);
+    const resolved = await this.resolve(flagKey, target, { isAgeRequired: true });
     if (resolved === UNREADABLE_ROW) return "unreadable";
     return resolved ? "on" : "off";
   }
 
-  /** Override, then force-enable, then the stored row, then the default; a failed read says so. */
+  /**
+   * Override, then force-enable, then the stored row, then the default; a failed read says so.
+   * `isAgeRequired`: a creation date an age rule needs and cannot read is a failed read too.
+   */
   private async resolve(
     flagKey: FeatureFlagKey,
     target: FeatureFlagTarget,
+    { isAgeRequired = false }: { isAgeRequired?: boolean } = {},
   ): Promise<boolean | typeof UNREADABLE_ROW> {
     const definition = this.registry.getDefinition(flagKey);
     const override = this.config.overrides.get(flagKey);
     if (override !== undefined) return override;
     if (this.config.forceEnabled.has(flagKey)) return true;
-    const stored = await this.resolveStoredValue(flagKey, ruleContextForTarget(target));
+    const stored = await this.resolveStoredValue({
+      flagKey,
+      context: ruleContextForTarget(target),
+      isAgeRequired,
+    });
     if (stored === UNREADABLE_ROW || typeof stored === "boolean") return stored;
     return deploymentDefaultOf({ definition, isSaas: this.config.isSaas });
   }
@@ -378,20 +386,25 @@ export class FeatureFlagService {
     };
   }
 
-  private async resolveStoredValue(
-    flagKey: string,
-    context: RuleEvaluationContext = {},
-  ): Promise<boolean | null | typeof UNREADABLE_ROW> {
+  private async resolveStoredValue({
+    flagKey,
+    context,
+    isAgeRequired,
+  }: {
+    flagKey: string;
+    context: RuleEvaluationContext;
+    isAgeRequired: boolean;
+  }): Promise<boolean | null | typeof UNREADABLE_ROW> {
     const row = await this.renamed.findRow(flagKey);
     if (row === null || row === UNREADABLE_ROW) {
       return row;
     }
 
-    const ruleHit = deriveRuleOutcome(
-      row.rules,
-      await this.withOrganizationAge(row.rules, context, flagKey),
-      flagKey,
-    );
+    const aged = await this.withOrganizationAge(row.rules, context, flagKey);
+    if (aged === UNREADABLE_ROW && isAgeRequired) return UNREADABLE_ROW;
+    // An unknown date matches no age rule, so a database blip never widens a rollout.
+    const known = aged === UNREADABLE_ROW ? { ...context, organizationCreatedAt: null } : aged;
+    const ruleHit = deriveRuleOutcome(row.rules, known, flagKey);
 
     return ruleHit ?? row.enabled;
   }
@@ -404,7 +417,7 @@ export class FeatureFlagService {
     rules: FeatureFlagRules,
     context: RuleEvaluationContext,
     flagKey: string,
-  ): Promise<RuleEvaluationContext> {
+  ): Promise<RuleEvaluationContext | typeof UNREADABLE_ROW> {
     if (context.organizationCreatedAt !== undefined) {
       return context;
     }
@@ -417,10 +430,14 @@ export class FeatureFlagService {
       return context;
     }
 
-    return {
-      ...context,
-      organizationCreatedAt: await this.organizationAges.findCreatedAt(context.organizationId),
-    };
+    try {
+      const organizationCreatedAt = await this.organizationAges.readCreatedAt(
+        context.organizationId,
+      );
+      return { ...context, organizationCreatedAt };
+    } catch {
+      return UNREADABLE_ROW;
+    }
   }
 
   /**

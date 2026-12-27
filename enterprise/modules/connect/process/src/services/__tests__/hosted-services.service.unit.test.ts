@@ -45,7 +45,7 @@ const TERMS: ContractTerms = {
 };
 
 class RecordingJudge implements HostedJudge {
-  readonly seen: { projectId: string; text: string }[] = [];
+  readonly seen: { projectId: string; organizationId: string | undefined; text: string }[] = [];
   readonly signals: (AbortSignal | undefined)[] = [];
 
   constructor(
@@ -57,7 +57,8 @@ class RecordingJudge implements HostedJudge {
     input: Parameters<HostedJudge["classify"]>[0],
     signal?: AbortSignal,
   ): Promise<InstantEvalJudgement> {
-    this.seen.push({ projectId: input.projectId, text: input.text });
+    const { projectId, organizationId, text } = input;
+    this.seen.push({ projectId, organizationId, text });
     if (this.late) input.onLateSpend(this.late);
     this.signals.push(signal);
     if (this.judgement instanceof Error) throw this.judgement;
@@ -320,6 +321,7 @@ describe("HostedServicesService.classify", () => {
     });
 
     expect(judge.seen[0]?.projectId).toBe("vk-managed");
+    expect(judge.seen[0]?.organizationId).toBe(CALLER.organizationId);
   });
 });
 
