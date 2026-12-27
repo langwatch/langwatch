@@ -211,12 +211,34 @@ function lineOf({ code, at }: { code: string; at: number }) {
   return { start, indent, isFirst };
 }
 
-/** The `__call__` of the first class that has one, which is the one the runner calls. */
+/** Where the first top-level class with a `__call__` of its own names it; -1 without one. */
+function entryIndexOf({ code, tokens }: { code: string; tokens: readonly Token[] }): number {
+  let bodyIndent: number | undefined;
+  let isInClass = false;
+  for (const [index, token] of tokens.entries()) {
+    const line = lineOf({ code, at: token.at });
+    if (token.open === "" && line.isFirst && line.indent === 0) {
+      isInClass = token.text === "class";
+      bodyIndent = undefined;
+    } else if (isInClass && token.open === "" && line.isFirst) {
+      bodyIndent ??= line.indent;
+    }
+    const isCall = token.text === "__call__" && tokens[index - 1]?.text === "def";
+    if (isInClass && isCall && line.indent === bodyIndent) return index;
+  }
+  return -1;
+}
+
+/**
+ * The `__call__` the runner calls: that of the first top-level class with one of its own, or the
+ * first in the code when no class is laid out that way.
+ */
 function parseEntry(code: string): Entry | undefined {
   const tokens = tokensOf(code).filter((token) => token.kind !== "comment");
-  const index = tokens.findIndex(
-    (token, at) => token.text === "__call__" && tokens[at - 1]?.text === "def",
-  );
+  const own = entryIndexOf({ code, tokens });
+  const isCall = (token: Token, at: number) =>
+    token.text === "__call__" && tokens[at - 1]?.text === "def";
+  const index = own === -1 ? tokens.findIndex(isCall) : own;
   const opening = tokens[index + 1];
   if (index === -1 || opening?.text !== "(") return undefined;
   const signature = parametersFrom({ tokens, openIndex: index + 1 });

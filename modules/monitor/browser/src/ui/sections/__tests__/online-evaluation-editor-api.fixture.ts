@@ -22,12 +22,15 @@ export const store = {
   refuses: [] as string[],
   /** Each evaluator's versions and labels. */
   versions: {} as Record<string, unknown>,
+  /** The versions and labels could not be read. */
+  isVersionsReadFailed: false,
   /** What the server refuses of a query, by a text the query holds. */
   refusals: {} as Record<string, string>,
   /** Settles before a query Langy sends is read, for a check the test holds back. */
   queryRead: Promise.resolve() as Promise<void>,
   /** Settles before a write is answered, for a save the test holds back. */
   written: Promise.resolve() as Promise<void>,
+  releaseWrites: (() => {}) as () => void,
   /** The traces Test it lists. */
   listed: [LISTED] as readonly Readonly<Record<string, unknown>>[],
   /** What Edit with Langy answers, at once unless `held` is a list. */
@@ -50,11 +53,13 @@ export function resetStore(): void {
   store.evaluators = [];
   store.monitors = [];
   store.versions = {};
+  store.isVersionsReadFailed = false;
   store.refuses = [];
   store.evaluatorRead = Promise.resolve();
   store.refusals = {};
   store.queryRead = Promise.resolve();
   store.written = Promise.resolve();
+  store.releaseWrites = () => {};
   store.listed = [LISTED];
   store.estimate = undefined;
   store.answer = undefined;
@@ -160,9 +165,9 @@ export function monitorApiModule() {
             getCreationAllowance: { useQuery: () => answered(undefined) },
             listVersions: {
               useQuery: ({ evaluatorId }: { evaluatorId: string }) =>
-                answered(
-                  store.versions[evaluatorId] ?? { versions: [], labels: [], availableLabels: [] },
-                ),
+                store.isVersionsReadFailed
+                  ? { ...answered(undefined), isError: true }
+                  : answered(store.versions[evaluatorId] ?? NOTHING_HELD),
             },
             getAll: {
               useQuery: (_input: unknown, options: { enabled: boolean }) => ({

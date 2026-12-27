@@ -39,6 +39,7 @@ Feature: The evaluator editor
     And messages give the variables of every message
     And code gives the parameters of its __call__, without self
     And code with several classes gives those of the first, which is the one that runs
+    And a class inside another class or a function is not that one
     And code that takes **kwargs keeps its saved inputs beside the parameters it names
     And a name in a parameter's type or default is not one
     And PII detection gives input and output, Text rules what their rules read, Exact match the output and expected output

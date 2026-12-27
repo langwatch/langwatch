@@ -639,7 +639,7 @@ export function useOnlineEvaluationForm({
   held,
   what,
   origin,
-  assignedLabels = [],
+  assignedLabels,
   start: openedStart,
   onSaved,
   onFailed,
@@ -650,8 +650,8 @@ export function useOnlineEvaluationForm({
   held: HeldDraft<EditorDraft>;
   what: WhatToEvaluate;
   origin?: EditOrigin | undefined;
-  /** The saved evaluator's labels that point at a version. */
-  assignedLabels?: readonly string[];
+  /** The saved evaluator's labels that point at a version; undefined while they are not known. */
+  assignedLabels?: readonly string[] | undefined;
   /** The template a new evaluation starts from; its save records the template (ADR-265). */
   start?: TemplateStart | undefined;
   /** A ticked follow-up action misses its destination: Save marks it and writes nothing. */
@@ -1107,8 +1107,8 @@ type SaveEditInput = Readonly<{
   version: SaveVersionInput | undefined;
   appended: AppendedVersion | undefined;
   onAppended: (appended: AppendedVersion | undefined) => void;
-  /** The evaluator's labels that point at a version. */
-  assignedLabels: readonly string[];
+  /** The evaluator's labels that point at a version; undefined while they are not known. */
+  assignedLabels: readonly string[] | undefined;
   /** The evaluator a save that stopped half way created in place of the one it ran. */
   savedEvaluator: WrittenEvaluator | undefined;
   onEvaluatorSaved: (evaluator: WrittenEvaluator) => void;
@@ -1387,7 +1387,8 @@ async function updateSavedMonitor({
       mappings: saved.monitor.mappings ?? null,
       evaluatorId,
     });
-    writer.onWritten("evaluation");
+    // A cap that is still to be lifted counts as unsaved, so leaving asks about it.
+    if (!keepsSavedCap) writer.onWritten("evaluation");
     return true;
   } catch (error) {
     writer.onFailed(error, "Couldn't save the online evaluation");
@@ -1412,7 +1413,7 @@ async function writeKeptEvaluator(
   const { writer, saved, version, assignedLabels } = input;
   const savedLabel = saved.monitor.evaluatorLabel;
   // A label that points at no version runs the latest, so appending puts the judge live there too.
-  const isHeldByLabel = !!savedLabel && assignedLabels.includes(savedLabel);
+  const isHeldByLabel = !!savedLabel && !!assignedLabels?.includes(savedLabel);
   const stopped = { ok: false, version: null };
   const liftsCap = hasCapToLift({ writer, saved });
   const updateMonitor = () => updateSavedMonitor({ ...input, keepsSavedCap: liftsCap });
@@ -1447,13 +1448,16 @@ async function putJudgeLive({
   const { writer, evaluatorId, assignedLabels } = input;
   const { label } = writer;
   // The evaluation is written by now, so it follows the label picked, not the saved one.
-  const isPickHeld = !!label && assignedLabels.includes(label);
+  const isPickHeld = !!label && !!assignedLabels?.includes(label);
+  // With the labels not known, the one picked may still run the judge saved before.
+  const mayRunSavedJudge = !!label && (assignedLabels === undefined || isPickHeld);
   if (!!label && moveTo !== null) {
     const isJudgeLive = !isPickHeld;
     const moved = await moveLabel({ writer, label, evaluatorId, version: moveTo, isJudgeLive });
     if (!moved) return false;
     writer.onWritten("judge");
-  } else if (isPickHeld) {
+  } else if (mayRunSavedJudge) {
+    writer.onWritten("evaluation");
     return true;
   }
   return liftsCap ? updateSavedMonitor(input) : true;

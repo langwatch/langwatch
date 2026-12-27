@@ -230,6 +230,11 @@ function pickedEvaluatorOf({ engine, saved }: OnlineEvaluationForm["judge"]) {
 }
 
 /** The versions of the evaluator the edit opened, and of the one picked. */
+/** The labels that point at a version; undefined until they are read, or when they cannot be. */
+function knownLabelsOf({ labels, isRead, isFailed }: ReturnType<typeof useEvaluatorVersions>) {
+  return isRead && !isFailed ? labels.map((row) => row.label) : undefined;
+}
+
 type RunVersions = Record<"kept" | "picked", ReturnType<typeof useEvaluatorVersions>>;
 
 /** Whether the version a save runs holds examples to name; older servers refuse the field. */
@@ -663,7 +668,7 @@ export function OnlineEvaluationEditor({
     held,
     what,
     origin,
-    assignedLabels: versions.labels.map((row) => row.label),
+    assignedLabels: knownLabelsOf(versions),
     start,
     onSaved: async ({ monitorId, isNew, version }) => {
       // The follow-up actions save after the evaluation, which stays saved if they fail; a new

@@ -86,3 +86,9 @@ Feature: A save of an evaluator keeps the gateway guardrails that run it
       Given an evaluator changed into code, with a copy
       When it is pushed to the copy
       Then the copy is code, with the same program
+
+    @unit
+    Scenario: A copy with no workflow does not become a workflow evaluator
+      Given an evaluator changed into a workflow evaluator, with a copy made before that
+      When it is pushed to the copy, or the copy is synced
+      Then the write is refused for its missing workflow and the copy is as it was

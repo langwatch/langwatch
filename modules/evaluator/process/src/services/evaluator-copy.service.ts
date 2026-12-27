@@ -7,8 +7,10 @@ import {
   type Evaluator,
   type EvaluatorCopy,
 } from "@langwatch/evaluator-contract";
+import { ValidationError } from "@langwatch/handled-error";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
+import { checkWorkflowLink } from "../rules/evaluator-workflow-link.rules.ts";
 import { readOf } from "../rules/evaluator-write-read.rules.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import { EvaluatorFreshWriteService } from "./evaluator-fresh-write.service.ts";
@@ -75,7 +77,7 @@ export class EvaluatorCopyService {
     const allowed = input.allowedProjectIds ? new Set(input.allowedProjectIds) : undefined;
     const writable = allowed ? selected.filter((copy) => allowed.has(copy.projectId)) : selected;
     // Asked of every copy before one is written, so a refusal leaves them all as they were.
-    await Promise.all(writable.map((copy) => this.#assertCopyKeepsGuardrails({ copy, source })));
+    await Promise.all(writable.map((copy) => this.#assertCopyTakes({ copy, source })));
     await Promise.all(
       writable.map((copy) =>
         this.#writeFromSource({
@@ -95,7 +97,7 @@ export class EvaluatorCopyService {
       projectId: input.projectId,
     });
     const source = input.source ?? (await this.getCopySource(input)).source;
-    await this.#assertCopyKeepsGuardrails({ copy, source });
+    await this.#assertCopyTakes({ copy, source });
     await this.#writeFromSource({
       copy,
       source,
@@ -105,11 +107,16 @@ export class EvaluatorCopyService {
     return { ok: true };
   }
 
-  async #assertCopyKeepsGuardrails({
+  /** Refuses a type the copy has no workflow for, and a write that would stop a guardrail. */
+  async #assertCopyTakes({
     copy: { id, projectId },
     source: { type, config },
   }: Pick<CopyWrite, "copy" | "source">): Promise<void> {
     const before = await this.#getById({ id, projectId });
+    const link = checkWorkflowLink({ type, workflowId: before.workflowId });
+    if (type !== before.type && !link.isRight) {
+      throw new ValidationError(link.message, link.refusal);
+    }
     await this.#deps.guardrails.assertKeepsRunning({
       before,
       after: { ...before, type, config, engine: null },

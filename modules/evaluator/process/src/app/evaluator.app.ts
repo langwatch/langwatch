@@ -84,6 +84,7 @@ import {
 import type { EvaluatorRepositories } from "../repositories/evaluator.repositories.ts";
 import { assertNotRetired } from "../rules/evaluator-fields.rules.ts";
 import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
+import { checkWorkflowLink } from "../rules/evaluator-workflow-link.rules.ts";
 import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-data.rules.ts";
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
 import { EvaluatorCorrectionService } from "../services/evaluator-correction.service.ts";
@@ -719,7 +720,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     caller?: EvaluatorCaller;
   }): Promise<Evaluator> {
     const type = input.type ?? "evaluator";
-    assertWorkflowLink(type, input.workflowId);
+    const link = checkWorkflowLink({ type, workflowId: input.workflowId });
+    if (!link.isRight) throw new ValidationError(link.message, link.refusal);
     await this.#dependencies.creationCaps.assertCreationAllowed({ projectId: input.projectId });
     if (type !== "evaluator") {
       const created = await this.#createGuarded({
@@ -1119,23 +1121,6 @@ function usesDefaultModel(config: EvaluatorConfig): boolean {
   if (namesModel(config, "model")) return false;
   const model = declaredSettings(config).model;
   return model !== undefined && takesProjectModel(model);
-}
-
-/**
- * Only a workflow evaluator links a workflow, and it always does: an unlinked one would
- * fall back to native execution, and a linked code one would archive the workflow with it.
- */
-function assertWorkflowLink(type: EvaluatorType, workflowId: string | undefined): void {
-  if ((type === "workflow") === Boolean(workflowId)) return;
-
-  const message =
-    type === "workflow"
-      ? 'A "workflow" evaluator needs the workflowId of the workflow it wraps.'
-      : 'Only a "workflow" evaluator names a workflowId.';
-  throw new ValidationError(message, {
-    fault: "customer",
-    meta: { fieldErrors: { workflowId: [message] }, formErrors: [] },
-  });
 }
 
 /** Code evaluators carry their program on `config`; nothing else can run one. */

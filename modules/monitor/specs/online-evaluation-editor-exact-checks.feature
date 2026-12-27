@@ -83,6 +83,20 @@ Feature: Exact checks in the online evaluation editor
     Then the new version is written and the online evaluation keeps its daily cap
 
   @integration
+  Scenario: The daily cap stays when the labels could not be read
+    Given a saved online evaluation on the label production, with an LLM judge and a daily cap
+    And the evaluator's versions and labels could not be read
+    When the member picks Exact match and saves
+    Then the new version is written and the online evaluation keeps its daily cap
+
+  @integration
+  Scenario: A daily cap that could not be lifted counts as unsaved
+    Given a saved online evaluation with an LLM judge and a daily cap
+    When the member picks Exact match and saves, and lifting the daily cap fails
+    Then leaving the page asks about unsaved changes
+    And a second save lifts the cap
+
+  @integration
   Scenario: The daily cap is lifted once the label moves to the check
     Given a saved online evaluation on the label production, with an LLM judge and a daily cap
     When the member picks Exact match and saves, moving the label to the new version

@@ -241,5 +241,27 @@ describe("Feature: A save of an evaluator keeps the gateway guardrails that run 
 
       expect(await stored(app, "copy_1", copyProjectId)).toMatchObject({ ...code, version: 2 });
     });
+
+    /** @scenario "A copy with no workflow does not become a workflow evaluator" */
+    it("writes no copy when the source now runs a workflow the copy does not have", async () => {
+      const { app } = setup();
+      await create(app, TEXT_RULES);
+      await copyAs(app, "copy_1");
+      const data = { type: "workflow", workflowId: "workflow_1", config: {} } as const;
+      await app.update({ id: SOURCE, projectId, data, caller: ada });
+      const refused = { code: "validation_error" };
+
+      await expect(
+        app.pushToCopies({ projectId, evaluatorId: SOURCE, actorId: ada.id }),
+      ).rejects.toMatchObject(refused);
+      await expect(
+        app.syncFromSource({ projectId: copyProjectId, evaluatorId: "copy_1", actorId: ada.id }),
+      ).rejects.toMatchObject(refused);
+
+      expect(await stored(app, "copy_1", copyProjectId)).toMatchObject({
+        ...TEXT_RULES,
+        version: 1,
+      });
+    });
   });
 });

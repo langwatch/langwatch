@@ -19,6 +19,14 @@ vi.mock("../../../behavior/monitor-api.ts", async () =>
   (await import("./online-evaluation-editor-api.fixture.ts")).monitorApiModule(),
 );
 
+const page = vi.hoisted(() => ({ hasUnsavedChanges: (): boolean => false }));
+vi.mock("@langwatch/browser-host/unsaved-changes-guard", () => ({
+  UnsavedChangesGuard: ({ hasUnsavedChanges }: { hasUnsavedChanges: () => boolean }) => {
+    page.hasUnsavedChanges = hasUnsavedChanges;
+    return null;
+  },
+}));
+
 const GRANTS = new Set(["evaluations:view", "evaluations:manage", "analytics:view", "cost:view"]);
 const BOTH_OUTPUTS =
   "SELECT TraceId, CapturedOutput AS output, CapturedInput AS expected_output FROM traces";
@@ -291,6 +299,43 @@ describe("given a saved LLM judge with a daily cap", () => {
     expect(wrote("evaluators.update")).toHaveLength(1);
     expect(wrote("evaluators.assignLabel")).toEqual([]);
     expect(wrote("monitors.update")[0]).toMatchObject({ dailyCapUsd: 5 });
+  });
+
+  /** @scenario "The daily cap stays when the labels could not be read" */
+  it("keeps the cap when nothing says which version the label runs", async () => {
+    store.isVersionsReadFailed = true;
+    await openCapped({ evaluatorLabel: "production" });
+    await saveAsMatch();
+    await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    expect(wrote("monitors.update")).toMatchObject([{ dailyCapUsd: 5 }]);
+  });
+
+  /** @scenario "A daily cap that could not be lifted counts as unsaved" */
+  it("still asks before leaving when lifting the cap failed", async () => {
+    const holdWrites = () => {
+      const release = store.releaseWrites;
+      store.written = new Promise((resolve) => (store.releaseWrites = resolve));
+      release();
+    };
+    holdWrites();
+    await openCapped();
+    await saveAsMatch();
+    expect(wrote("evaluators.checkUpdate")).toHaveLength(1);
+    holdWrites();
+    await waitFor(() => expect(written()).toHaveLength(1));
+    expect(written()).toEqual(["monitors.update"]);
+
+    store.refuses = ["monitors.update"];
+    store.releaseWrites();
+    await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    await pause();
+    expect(wrote("monitors.update")).toMatchObject([{ dailyCapUsd: 5 }]);
+    expect(page.hasUnsavedChanges()).toBe(true);
+
+    store.refuses = [];
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(3));
+    expect(wrote("monitors.update")[2]).toMatchObject({ dailyCapUsd: null });
   });
 });
 
