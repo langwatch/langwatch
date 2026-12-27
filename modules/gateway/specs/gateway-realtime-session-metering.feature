@@ -40,6 +40,13 @@ Feature: Gateway realtime-session metering
       Given a session that declared a transcription model
       When a report priced as transcription arrives
       Then it is rated under the transcription model, not the session's model
+
+    @unit
+    Scenario: Transcription usage with no model named has no known cost
+      Given a session that declared no transcription model
+      When a report priced as transcription arrives and names no model
+      Then its quantities are recorded with no cost, marked as unpriced
+      And the session's own model does not price them
       And a report that names a model of its own is rated under that one
 
     @unit

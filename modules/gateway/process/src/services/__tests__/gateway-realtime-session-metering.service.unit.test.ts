@@ -11,6 +11,7 @@ import type {
   GatewayResolvedBudget,
   SpendUsage,
 } from "@langwatch/gateway-contract";
+import { isUnpricedRateVersion } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant, type Instant } from "@langwatch/time";
@@ -335,13 +336,20 @@ describe("a usage report of a realtime session", () => {
       ]);
     });
 
-    it("falls back to the session's model when it declared no transcription model", async () => {
-      const { spend, report } = await openSession();
+    /** @scenario "Transcription usage with no model named has no known cost" */
+    it.each([{ audio_ms: 1000 }, { input_tokens: 40, output_tokens: 12 }])(
+      "keeps %j and prices nothing when no transcription model is named",
+      async (usage) => {
+        const { spend, report } = await openSession();
 
-      await report({ reportKey: "item_1", pricedAs: "transcription", usage: { audio_ms: 1000 } });
+        const receipt = await report({ reportKey: "item_1", pricedAs: "transcription", usage });
 
-      expect(spend.sent[0]?.model).toBe(MODEL);
-    });
+        expect(receipt).toMatchObject({ status: "recorded", costNanoUsd: 0 });
+        expect(spend.sent[0]).toMatchObject({ cost_nano_usd: 0, usage });
+        expect(spend.sent[0]?.model).not.toBe(MODEL);
+        expect(isUnpricedRateVersion(spend.sent[0]?.rate_version ?? "")).toBe(true);
+      },
+    );
   });
 
   describe("when it is marked final", () => {

@@ -266,7 +266,7 @@ Client frames are never parsed or re-encoded, with three stated exceptions: the 
 
 The hop costs about 11 microseconds per frame at the median and 20 at the 95th percentile on loopback (`services/aigateway/BENCHMARKS.md`), against a target of 5 ms. What a client pays is the network distance to the gateway, which is why the relay is not the default.
 
-Input transcription on a relayed Realtime socket is rated under the session model: the transcription model is declared in a `session.update` frame, which the relay does not parse.
+Input transcription is rated under the transcription model the session runs, which the vendor states on the socket and the mint reads from its body. Transcription usage that names no model, on the session or on the report, is recorded with its quantities and no price. The voice model's rate would be a wrong bill that reads as a right one.
 
 ## References
 

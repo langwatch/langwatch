@@ -9,6 +9,11 @@ import { EMPTY_SPEND_USAGE } from "./gateway-spend-projection.rules.ts";
 
 /** The request type a usage report's spend record carries. */
 export const REALTIME_REPORT_REQUEST_TYPE = "realtime_response";
+/**
+ * The model of transcription usage that named none. No rate covers it, so the record keeps its
+ * quantities and says it is unpriced rather than taking the voice model's price.
+ */
+export const REALTIME_UNNAMED_TRANSCRIPTION_MODEL = "transcription-model-not-named";
 /** The longest a sanitised report key may be. */
 const REALTIME_REPORT_KEY_MAX_LENGTH = 128;
 /** The report key of a closing report that named none. */

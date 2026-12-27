@@ -24,6 +24,7 @@ import {
   REALTIME_FINAL_REPORT_KEY,
   REALTIME_LEDGER_LAG_MS,
   REALTIME_REPORT_REQUEST_TYPE,
+  REALTIME_UNNAMED_TRANSCRIPTION_MODEL,
   remainingRealtimeUsage,
   sanitiseRealtimeReportKey,
   sumRealtimeUsage,
@@ -518,7 +519,8 @@ function reportModelOf({
 }): string {
   if (model) return model;
 
-  return pricedAs === "transcription" ? session.transcriptionModel || session.model : session.model;
+  if (pricedAs !== "transcription") return session.model;
+  return session.transcriptionModel || REALTIME_UNNAMED_TRANSCRIPTION_MODEL;
 }
 
 function closeReasonOf(source: GatewayRealtimeMetering | undefined): string {
