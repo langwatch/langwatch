@@ -20,10 +20,10 @@ import {
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId, type SavedModelNotice } from "@langwatch/model-provider-contract";
+import { batchItemOf } from "@langwatch/monitor-contract/draft";
 import { Temporal } from "@langwatch/time";
 import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 
-import { batchItemOf } from "./online-evaluation-batch.ts";
 import { reasonTextOf, skipDetailOf } from "./online-evaluation-skip-words.ts";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];

@@ -10,14 +10,13 @@ import {
   type MonitorWithEvaluator,
   type StructuredMonitorPreconditionsSchema,
 } from "@langwatch/monitor-contract";
-
 import {
   DEFAULT_JUDGE,
-  judgeOfEvaluator,
-  judgeRunOf,
   type JudgeBase,
   type JudgeDraft,
-} from "./online-evaluation-judge.ts";
+  judgeOfEvaluator,
+  judgeRunOf,
+} from "@langwatch/monitor-contract/draft";
 
 /** The parts of a saved online evaluation the editor reads and writes back, as sent. */
 export type SavedMonitor = Pick<

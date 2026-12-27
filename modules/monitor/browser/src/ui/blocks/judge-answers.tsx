@@ -4,16 +4,16 @@
  */
 import { Button, IconButton, Input, Text, VStack, Wrap } from "@langwatch/design-system/primitives";
 import { proposeJudgeAnswers } from "@langwatch/evaluator-contract";
-import { Plus, Sparkles } from "lucide-react";
-import { useState } from "react";
-
 import {
   answersOf,
+  type JudgeDraft,
   judgePromptText,
   withCategories,
   withFailOnToggled,
-  type JudgeDraft,
-} from "../../model/online-evaluation-judge.ts";
+} from "@langwatch/monitor-contract/draft";
+import { Plus, Sparkles } from "lucide-react";
+import { useState } from "react";
+
 import { AnswerChip } from "../elements/answer-chip.tsx";
 import { FieldGroup } from "../elements/field-group.tsx";
 
