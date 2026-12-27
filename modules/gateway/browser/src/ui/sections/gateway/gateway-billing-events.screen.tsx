@@ -16,7 +16,7 @@ import {
 } from "@langwatch/design-system/primitives";
 import { Select } from "@langwatch/design-system/select";
 import { Tooltip as UITooltip } from "@langwatch/design-system/tooltip";
-import { ONLINE_EVALUATION_SPEND_LABEL } from "@langwatch/gateway-contract";
+import { isUnpricedRateVersion, ONLINE_EVALUATION_SPEND_LABEL } from "@langwatch/gateway-contract";
 import { toEpochMs } from "@langwatch/time";
 import { ReceiptText, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -49,7 +49,7 @@ const statusCollection = createListCollection({
     { label: "Confirmed", value: "confirmed" },
     { label: "Failed", value: "failed" },
     { label: "Admitted", value: "admitted" },
-    { label: "Settled", value: "settled" },
+    { label: "Cost not known", value: "settled" },
   ],
 });
 
@@ -68,6 +68,47 @@ function tokensSummary(row: SpendRow) {
   if (row.tokensCacheWrite > 0) parts.push(`${row.tokensCacheWrite} cw`);
   if (row.tokensReasoning > 0) parts.push(`${row.tokensReasoning} rsn`);
   return parts.join(" / ");
+}
+
+const COST_NOT_REPORTED = "No usage was reported for this request, so its cost is not known.";
+const COST_NOT_PRICED = "Usage was reported, but there is no price for this model.";
+
+/** Why the row has no cost to show, or nothing when its cost is known. */
+function unknownCostReason(row: SpendRow) {
+  if (row.status === "settled") return COST_NOT_REPORTED;
+  if (row.status === "confirmed" && isUnpricedRateVersion(row.rateVersion)) return COST_NOT_PRICED;
+  return undefined;
+}
+
+function SpendCost({ row }: { row: SpendRow }) {
+  const reason = unknownCostReason(row);
+  if (!reason) return formatCost(row.costUsd);
+  return (
+    <UITooltip content={reason}>
+      <Text as="span" color="fg.muted">
+        Not known
+      </Text>
+    </UITooltip>
+  );
+}
+
+function SpendTokens({ row }: { row: SpendRow }) {
+  if (row.status === "settled") {
+    return (
+      <Text fontSize="xs" color="fg.muted">
+        Not reported
+      </Text>
+    );
+  }
+  return (
+    <UITooltip
+      content={`${tokensSummary(row)} · input / output / cache read / cache write / reasoning`}
+    >
+      <Text fontSize="xs" truncate>
+        {tokensSummary(row)}
+      </Text>
+    </UITooltip>
+  );
 }
 
 function formatCost(costUsd: string) {
@@ -315,9 +356,9 @@ function SpendStatusBadge({ row }: { row: SpendRow }) {
   }
   if (row.status === "settled") {
     return (
-      <UITooltip content="Confirmation never arrived; cost unknown, flagged for reconciliation">
+      <UITooltip content={COST_NOT_REPORTED}>
         <Badge size="sm" colorPalette="yellow">
-          settled
+          cost not known
         </Badge>
       </UITooltip>
     );
@@ -378,16 +419,10 @@ function BillingEventRow({
         </VStack>
       </ListTable.Cell>
       <ListTable.Cell nowrap>
-        <UITooltip
-          content={`${tokensSummary(row)} · input / output / cache read / cache write / reasoning`}
-        >
-          <Text fontSize="xs" truncate>
-            {tokensSummary(row)}
-          </Text>
-        </UITooltip>
+        <SpendTokens row={row} />
       </ListTable.Cell>
       <ListTable.Cell align="end" nowrap>
-        {formatCost(row.costUsd)}
+        <SpendCost row={row} />
       </ListTable.Cell>
       <ListTable.Cell nowrap>
         <SpendStatusBadge row={row} />

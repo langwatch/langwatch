@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -120,8 +121,10 @@ type reportUsageAnswer struct {
 	} `json:"budget"`
 }
 
-// Reserve books a session, or answers why it may not open.
-func (c *Client) Reserve(ctx context.Context, r domain.RealtimeReservation) error {
+// Reserve books a session, or answers why it may not open. A key near its
+// limit of unreported sessions also gets the count to warn the caller with.
+func (c *Client) Reserve(ctx context.Context, r domain.RealtimeReservation) (domain.RealtimeUnreportedSessions, error) {
+	var unreported domain.RealtimeUnreportedSessions
 	payload, err := json.Marshal(reserveRequest{
 		SessionID:       r.SessionID,
 		ProjectID:       r.ProjectID,
@@ -141,34 +144,63 @@ func (c *Client) Reserve(ctx context.Context, r domain.RealtimeReservation) erro
 		CredentialExpiresAt: epochMillis(r.CredentialExpiresAt),
 	})
 	if err != nil {
-		return realtimeRegistryUnavailable(ctx, 0, err)
+		return unreported, realtimeRegistryUnavailable(ctx, 0, err)
 	}
 	status, body, err := c.realtimeCall(ctx, realtimeRequest{
 		method: http.MethodPost, path: realtimeSessionsPath, payload: payload,
 	})
 	if err != nil {
-		return realtimeRegistryUnavailable(ctx, 0, err)
+		return unreported, realtimeRegistryUnavailable(ctx, 0, err)
 	}
 	switch {
 	case status >= 200 && status < 300:
-		return nil
-	case status == http.StatusTooManyRequests:
-		var refusal struct {
-			Error struct {
-				Open  int `json:"open"`
+		var booked struct {
+			Unreported struct {
+				Count int `json:"count"`
 				Limit int `json:"limit"`
-			} `json:"error"`
+			} `json:"unreported_sessions"`
 		}
-		_ = json.Unmarshal(body, &refusal)
-		return herr.New(ctx, domain.ErrRealtimeSessionLimit, herr.M{
-			"message": "this virtual key already holds the most realtime voice sessions it may keep open at once. A session frees its slot when the call ends",
-			"fault":   "customer",
-			"open":    refusal.Error.Open,
-			"limit":   refusal.Error.Limit,
-		})
+		_ = json.Unmarshal(body, &booked)
+		return domain.RealtimeUnreportedSessions(booked.Unreported), nil
+	case status == http.StatusTooManyRequests:
+		return unreported, reservationRefused(ctx, body)
 	default:
-		return realtimeRegistryUnavailable(ctx, status, nil)
+		return unreported, realtimeRegistryUnavailable(ctx, status, nil)
 	}
+}
+
+// reservationRefused reads which of the key's two session limits refused a
+// booking: sessions open at once, or sessions nothing was reported for.
+func reservationRefused(ctx context.Context, body []byte) error {
+	var refusal struct {
+		Error struct {
+			Code       string   `json:"code"`
+			Open       int      `json:"open"`
+			Limit      int      `json:"limit"`
+			Unreported int      `json:"unreported"`
+			SessionIDs []string `json:"session_ids"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(body, &refusal)
+	if refusal.Error.Code == string(domain.ErrRealtimeUsageUnreported) {
+		return herr.New(ctx, domain.ErrRealtimeUsageUnreported, herr.M{
+			"message": fmt.Sprintf(
+				"this virtual key has a blocking budget and %d realtime voice sessions with no usage report in the budget's period, the most it may have. "+
+					"Report their usage on POST /v1/realtime/sessions/{session_id}/usage (the ids are in session_ids), and each report frees a place. "+
+					"Or connect through a route the gateway measures itself, which needs no report: a voice WebSocket opened on the gateway itself, POST /v1/realtime/calls or POST /v1/live/sessions",
+				refusal.Error.Unreported),
+			"fault":       "customer",
+			"unreported":  refusal.Error.Unreported,
+			"limit":       refusal.Error.Limit,
+			"session_ids": refusal.Error.SessionIDs,
+		})
+	}
+	return herr.New(ctx, domain.ErrRealtimeSessionLimit, herr.M{
+		"message": "this virtual key already holds the most realtime voice sessions it may keep open at once. A session frees its slot when the call ends",
+		"fault":   "customer",
+		"open":    refusal.Error.Open,
+		"limit":   refusal.Error.Limit,
+	})
 }
 
 // Correlate records what the mint answer said about a booking: the vendor's

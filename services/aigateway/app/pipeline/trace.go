@@ -101,7 +101,11 @@ func Trace(begin BeginSpanFunc, end EndSpanFunc) Interceptor {
 					return nil, err
 				}
 				if call.Request.Resolved != nil {
+					unreported := call.Meta.Snapshot().UnreportedSessions
 					end(spanCtx, domain.AITraceParams{
+						UnreportedSessions:     unreported.Count,
+						UnreportedSessionLimit: unreported.Limit,
+
 						ProjectID:          call.Bundle.ProjectID,
 						Model:              call.Request.Resolved.ModelID,
 						RequestedModel:     rewrittenFrom(call.Request),

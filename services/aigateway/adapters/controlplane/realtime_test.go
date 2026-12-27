@@ -7,6 +7,7 @@ package controlplane
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -47,7 +48,7 @@ func TestReserveCarriesHowTheSessionIsMetered(t *testing.T) {
 	t.Parallel()
 
 	cp, got := registryClient(t, http.StatusOK, `{}`)
-	err := cp.Reserve(context.Background(), domain.RealtimeReservation{
+	unreported, err := cp.Reserve(context.Background(), domain.RealtimeReservation{
 		SessionID: "req_1", ProjectID: "proj_1", OrganizationID: "org_1", VirtualKeyID: "vk_1",
 		ModelProviderID: "mp_1", Vendor: domain.RealtimeVendorElevenLabs,
 		Model: "eleven_multilingual_v2", RequestedModel: "eleven_multilingual_v2",
@@ -56,6 +57,7 @@ func TestReserveCarriesHowTheSessionIsMetered(t *testing.T) {
 		CredentialExpiresAt: time.UnixMilli(1790000900000),
 	})
 	require.NoError(t, err)
+	assert.Zero(t, unreported)
 
 	assert.Equal(t, "/api/internal/gateway/realtime-sessions", got.path)
 	assert.JSONEq(t, `{
@@ -70,14 +72,48 @@ func TestReserveLeavesUnknownMeteringOffTheWire(t *testing.T) {
 	t.Parallel()
 
 	cp, got := registryClient(t, http.StatusOK, `{}`)
-	require.NoError(t, cp.Reserve(context.Background(), domain.RealtimeReservation{
+	_, err := cp.Reserve(context.Background(), domain.RealtimeReservation{
 		SessionID: "req_1", Vendor: domain.RealtimeVendorOpenAI, Model: "gpt-realtime-2.1",
 		Kind: domain.RealtimeKindRealtime, Metering: domain.RealtimeMeteringClient,
-	}))
+	})
+	require.NoError(t, err)
 	assert.NotContains(t, got.body, "credential_expires_at",
 		"a zero would fail the control plane's positive-integer check")
 	assert.NotContains(t, got.body, "transcription_model")
 	assert.NotContains(t, got.body, "end_user_id")
+}
+
+// @scenario "A mint near the unreported limit carries a warning"
+func TestReserveReadsHowNearTheKeyIsToTheUnreportedLimit(t *testing.T) {
+	t.Parallel()
+
+	cp, _ := registryClient(t, http.StatusOK,
+		`{"session_id":"req_1","status":"OPEN","unreported_sessions":{"count":20,"limit":25}}`)
+	unreported, err := cp.Reserve(context.Background(), domain.RealtimeReservation{SessionID: "req_1"})
+	require.NoError(t, err)
+	assert.Equal(t, domain.RealtimeUnreportedSessions{Count: 20, Limit: 25}, unreported)
+}
+
+// @scenario "A mint past the unreported limit is refused with what to do about it"
+func TestReserveTellsTheTwoSessionLimitsApart(t *testing.T) {
+	t.Parallel()
+
+	cp, _ := registryClient(t, http.StatusTooManyRequests,
+		`{"error":{"code":"realtime_usage_unreported","unreported":25,"limit":25,"session_ids":["req_1","req_2"]}}`)
+	_, err := cp.Reserve(context.Background(), domain.RealtimeReservation{SessionID: "req_3"})
+	require.True(t, herr.IsCode(err, domain.ErrRealtimeUsageUnreported))
+	refusal, ok := errors.AsType[herr.E](err)
+	require.True(t, ok)
+	assert.Equal(t, []string{"req_1", "req_2"}, refusal.Meta["session_ids"])
+	assert.Equal(t, 25, refusal.Meta["limit"])
+	message, _ := refusal.Meta["message"].(string)
+	for _, route := range []string{"/v1/realtime/sessions/{session_id}/usage", "/v1/realtime/calls", "/v1/live/sessions"} {
+		assert.Contains(t, message, route)
+	}
+
+	cp, _ = registryClient(t, http.StatusTooManyRequests, `{"error":{"code":"realtime_session_limit","open":10,"limit":10}}`)
+	_, err = cp.Reserve(context.Background(), domain.RealtimeReservation{SessionID: "req_3"})
+	assert.True(t, herr.IsCode(err, domain.ErrRealtimeSessionLimit))
 }
 
 // @scenario "An OpenAI mint books what metering needs"

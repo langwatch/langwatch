@@ -12,6 +12,7 @@ import {
   type NewGatewayRealtimeSession,
   type NewGatewayRealtimeSessionReport,
   type ReserveResult,
+  type UnreportedSessionCap,
 } from "../gateway-realtime-session.repository.ts";
 
 /** The Postgres twin's rows in a map; a key's cap is what the test names, or none. */
@@ -56,10 +57,12 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     session,
     staleBefore,
     closeReason,
+    unreportedCap,
   }: {
     session: NewGatewayRealtimeSession;
     staleBefore: Instant;
     closeReason: string;
+    unreportedCap?: UnreportedSessionCap;
   }): Promise<ReserveResult> {
     const limit = this.maxOpenSessions[session.virtualKeyId];
     if (limit !== undefined) {
@@ -73,6 +76,18 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
         (row) => row.virtualKeyId === session.virtualKeyId && row.status === "OPEN",
       ).length;
       if (open >= limit) return { ok: false, reason: "session_limit", open, limit };
+    }
+    const unreported = unreportedCap
+      ? this.unreportedSessions({ virtualKeyId: session.virtualKeyId, cap: unreportedCap })
+      : [];
+    if (unreportedCap && unreported.length >= unreportedCap.limit) {
+      return {
+        ok: false,
+        reason: "usage_unreported",
+        unreported: unreported.length,
+        limit: unreportedCap.limit,
+        sessionIds: unreported,
+      };
     }
     const now = nowInstant();
     this.rows.set(session.id, {
@@ -91,7 +106,9 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       updatedAt: now,
     });
 
-    return { ok: true };
+    return unreportedCap
+      ? { ok: true, unreported: { count: unreported.length + 1, limit: unreportedCap.limit } }
+      : { ok: true };
   }
 
   async correlate(input: {
@@ -206,11 +223,15 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     projectId: string;
     closedAt: Instant;
     closeReason: string;
+    restates?: readonly string[];
     vendorCostRaw?: unknown;
     settledCostNanoUsd?: number;
   }): Promise<number> {
     const row = this.owned(input);
-    if (row?.status !== "OPEN" && row?.status !== "EXPIRED") return 0;
+    if (!row) return 0;
+    const isRestated =
+      row.status === "CLOSED" && (input.restates ?? []).includes(row.closeReason ?? "");
+    if (row.status !== "OPEN" && row.status !== "EXPIRED" && !isRestated) return 0;
     this.rows.set(row.id, {
       ...row,
       status: "CLOSED",
@@ -361,6 +382,42 @@ export class MemoryGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     closeReason: string;
   }): Promise<number> {
     return this.expire(input);
+  }
+
+  private unreportedSessions({
+    virtualKeyId,
+    cap,
+  }: {
+    virtualKeyId: string;
+    cap: UnreportedSessionCap;
+  }): string[] {
+    const waiting = this.all().filter(
+      (row) =>
+        row.virtualKeyId === virtualKeyId &&
+        row.metering === "client" &&
+        row.kind !== null &&
+        cap.kinds.includes(row.kind) &&
+        row.reportCount === 0 &&
+        (row.status === "OPEN" ||
+          (row.status === "EXPIRED" && row.closeReason === cap.expiredReason) ||
+          (row.status === "CLOSED" && cap.unreportedReasons.includes(row.closeReason ?? ""))),
+    );
+    const perWindow = cap.windows.map(({ since, endUserId }) =>
+      waiting
+        .filter(
+          (row) =>
+            row.mintedAt.epochMilliseconds >= since.epochMilliseconds &&
+            (endUserId === null || row.endUserId === endUserId),
+        )
+        .toSorted((a, b) => b.mintedAt.epochMilliseconds - a.mintedAt.epochMilliseconds)
+        .slice(0, cap.limit)
+        .map((row) => row.id),
+    );
+
+    return perWindow.reduce<string[]>(
+      (fullest, ids) => (ids.length > fullest.length ? ids : fullest),
+      [],
+    );
   }
 
   private expire(input: {

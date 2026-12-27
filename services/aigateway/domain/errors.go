@@ -231,6 +231,10 @@ const (
 	// A voice session bills for as long as it runs, so the arrival-rate
 	// limits do not bound it and this is the only cap that does.
 	ErrRealtimeSessionLimit = herr.Code("realtime_session_limit")
+	// ErrRealtimeUsageUnreported means the virtual key has a blocking budget
+	// and has left too many voice sessions without a usage report in that
+	// budget's period. Their cost is unknown, so the budget cannot be kept.
+	ErrRealtimeUsageUnreported = herr.Code("realtime_usage_unreported")
 	// ErrRealtimeRegistryUnavailable means the control plane could not
 	// record the session, so the gateway refused to mint one. This is a
 	// deliberate departure from the budget fail-open rule: an unrecorded

@@ -22,7 +22,11 @@ import {
 import { shortcutAriaKeys } from "@langwatch/design-system/shortcut-hint";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import { TriggerAnchor } from "@langwatch/design-system/trigger-anchor";
-import type { TraceHeader } from "@langwatch/trace-contract";
+import {
+  type TraceHeader,
+  USAGE_NOT_REPORTED_ATTRIBUTE,
+  USAGE_REPORTED_LATE_ATTRIBUTE,
+} from "@langwatch/trace-contract";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { LuArrowLeft, LuMaximize2, LuMinimize2, LuRefreshCw, LuShare2, LuX } from "react-icons/lu";
 
@@ -1125,6 +1129,14 @@ function HeaderActions({
   );
 }
 
+/** A voice session in this trace closed with no usage reported, and none came later. */
+function hasUnreportedUsage(trace: TraceHeader): boolean {
+  return (
+    trace.attributes[USAGE_NOT_REPORTED_ATTRIBUTE] === "true" &&
+    trace.attributes[USAGE_REPORTED_LATE_ATTRIBUTE] !== "true"
+  );
+}
+
 /**
  * The metrics line: duration, spans, cost, tokens, models. One line; whatever does not
  * fit sits behind a "+N" chip.
@@ -1212,6 +1224,21 @@ function HeaderMetricsRow({
             ) : (
               <MetricPill label="Cost" value={formatCost(billedCost)} />
             )}
+          </Box>
+        </Tooltip>
+      ),
+    });
+  }
+  if (hasUnreportedUsage(trace)) {
+    metrics.push({
+      id: "cost-not-known",
+      node: (
+        <Tooltip
+          content="The usage of this voice session was not reported, so its cost is not known."
+          positioning={{ placement: "top" }}
+        >
+          <Box>
+            <MetricPill label={grandCost > 0 ? "Voice session cost" : "Cost"} value="Not known" />
           </Box>
         </Tooltip>
       ),

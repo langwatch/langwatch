@@ -67,7 +67,7 @@ export class GatewayRealtimeSessionSweepService implements RealtimeSessionReconc
     session: GatewayRealtimeSession;
     orphaned: boolean;
     now: Instant;
-  }): Promise<"estimated" | "closed"> {
+  }): Promise<"unreported" | "closed"> {
     return this.#metering.settleUnreportedRealtimeSession({
       session: input.session,
       now: input.now,

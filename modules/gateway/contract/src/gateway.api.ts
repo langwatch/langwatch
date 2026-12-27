@@ -445,8 +445,16 @@ export type GatewayRealtimeReservation = {
 export type GatewayRealtimeMetering = "client" | "gateway";
 
 export type GatewayRealtimeReservationResult =
-  | { ok: true }
+  /** `unreported` is stated once the key is close to the most unreported sessions it may hold. */
+  | { ok: true; unreported?: { count: number; limit: number } }
   | { ok: false; reason: "session_limit"; open: number; limit: number }
+  | {
+      ok: false;
+      reason: "usage_unreported";
+      unreported: number;
+      limit: number;
+      sessionIds: string[];
+    }
   | { ok: false; reason: "unavailable" };
 
 /** What the mint learned after booking: either field alone, or both. */

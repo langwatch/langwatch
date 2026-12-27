@@ -167,6 +167,12 @@ type Params struct {
 	RequestBody  []byte
 	ResponseBody []byte
 
+	// UnreportedSessions and UnreportedSessionLimit say how near a voice session
+	// mint is to its key's limit of sessions without a usage report. Zero when
+	// the key is not near it.
+	UnreportedSessions     int
+	UnreportedSessionLimit int
+
 	// UpstreamStatusCode is the provider's terminal HTTP status when the
 	// request failed upstream (0 on success). Stamped on the customer span so
 	// the trace surfaces the failure instead of being silently dropped.

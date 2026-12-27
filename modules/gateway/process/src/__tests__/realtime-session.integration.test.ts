@@ -915,6 +915,7 @@ const meteredCollaborators: GatewayRealtimeSessionCollaborators = {
   },
   budgets: {
     checkBudget: (input) => budgetService.checkBudget(input),
+    resolveApplicableBudgets: (input) => budgetService.resolveApplicableBudgets(input),
   },
 };
 
@@ -996,7 +997,26 @@ async function budgetedChain(options: { endUserId?: string; model?: string } = {
     collaborators: meteredCollaborators,
   });
 
-  const report = (input: { usage?: Partial<SpendUsage>; reportKey?: string; final?: boolean }) =>
+  /** Books another session of the client's own on the same key. */
+  const mint = (id: string) =>
+    realtimeSessions.reserveRealtimeSession({
+      sessionId: id,
+      projectId,
+      organizationId: METERED_ORG_ID,
+      virtualKeyId,
+      modelProviderId: PROVIDER_ID,
+      vendor: "openai",
+      model: REALTIME_MODEL,
+      kind: "realtime",
+      metering: "client",
+      collaborators: meteredCollaborators,
+    });
+  const report = (input: {
+    usage?: Partial<SpendUsage>;
+    reportKey?: string;
+    final?: boolean;
+    sessionId?: string;
+  }) =>
     metering.reportRealtimeSessionUsage({
       sessionId,
       projectId,
@@ -1063,6 +1083,7 @@ async function budgetedChain(options: { endUserId?: string; model?: string } = {
     projectBudgetId,
     sessionId,
     traceId,
+    mint,
     report,
     ledger,
     nextRequest,
@@ -1346,33 +1367,101 @@ describe.skipIf(!databaseUrl || !chUrl)(
     });
 
     describe("when a realtime session never reported and outlived the open window", () => {
-      /** @scenario "An unreported realtime session settles at the estimate" */
-      it("confirms the estimate as its one report, debits it and closes", async () => {
+      /** @scenario "An unreported realtime session closes with its cost unknown" */
+      it("confirms nothing, debits nothing and closes", async () => {
         const chain = await budgetedChain();
         await chain.ageSessionPastTheWindow();
 
         const tick = await reconciler().poll();
 
-        // Ten minutes assumed: 6000 input audio tokens and 6000 output audio tokens.
-        const estimate = rating.rate({
-          model: REALTIME_MODEL,
-          usage: { ...EMPTY_SPEND_USAGE, input_audio_tokens: 6000, output_audio_tokens: 6000 },
-        }).costNanoUsd;
-        expect(estimate).toBeGreaterThan(0);
-        expect(tick.estimated).toBeGreaterThanOrEqual(1);
+        expect(tick.unreported).toBeGreaterThanOrEqual(1);
         const stored = await chain.session();
         expect(stored.status).toBe("CLOSED");
-        expect(stored.closeReason).toBe("estimated: no usage report arrived");
-        expect(stored.reportCount).toBe(1);
-        expect(Number(stored.reportedCostNanoUsd)).toBe(estimate);
-        expect(await chain.ledger(chain.keyBudgetId)).toEqual({
-          debits: [`${chain.sessionId}.estimate`],
-          spentNanoUsd: estimate,
+        expect(stored.closeReason).toBe("cost unknown: no usage report arrived");
+        expect(stored.reportCount).toBe(0);
+        expect(chain.confirmations()).toHaveLength(0);
+        const untouched = { debits: [], spentNanoUsd: 0 };
+        expect(await chain.ledger(chain.keyBudgetId)).toEqual(untouched);
+        expect(await chain.ledger(chain.projectBudgetId)).toEqual(untouched);
+      });
+
+      /** @scenario "A late report replaces the unknown cost of a session" */
+      it("debits a report that arrives afterwards and confirms the session's own record", async () => {
+        const chain = await budgetedChain();
+        await chain.ageSessionPastTheWindow();
+        await reconciler().poll();
+
+        const late = await chain.report({ reportKey: "resp_1", usage: usd(1) });
+
+        expect(late).toMatchObject({ status: "recorded", costNanoUsd: USD });
+        const debited = { debits: [`${chain.sessionId}.resp_1`], spentNanoUsd: USD };
+        expect(await chain.ledger(chain.keyBudgetId)).toEqual(debited);
+        expect(await chain.ledger(chain.projectBudgetId)).toEqual(debited);
+        expect(chain.confirmations().at(-1)).toMatchObject({
+          gateway_request_id: chain.sessionId,
+          cost_nano_usd: 0,
         });
-        expect(await chain.ledger(chain.projectBudgetId)).toEqual({
-          debits: [`${chain.sessionId}.estimate`],
-          spentNanoUsd: estimate,
+        const stored = await chain.session();
+        expect(stored.closeReason).toBe("usage reported after the session closed");
+        expect(Number(stored.reportedCostNanoUsd)).toBe(USD);
+      });
+    });
+
+    describe("when the key's sessions go unreported", () => {
+      /** @scenario "A reservation warns from the twentieth unreported session" */
+      /** @scenario "The next session is refused at twenty-five unreported sessions" */
+      it("warns from the twentieth and refuses the twenty-sixth", async () => {
+        const chain = await budgetedChain();
+        // Half of them stay open and half close without usage: both count.
+        for (let index = 2; index <= 19; index += 1) {
+          const id = `${chain.sessionId}-${index}`;
+          expect(await chain.mint(id)).toEqual({ ok: true });
+          if (index % 2 === 0) await chain.report({ sessionId: id, final: true });
+        }
+
+        expect(await chain.mint(`${chain.sessionId}-20`)).toEqual({
+          ok: true,
+          unreported: { count: 20, limit: 25 },
         });
+        // Six at once for the five places left: the count is taken under the key's lock.
+        const raced = await Promise.all(
+          [21, 22, 23, 24, 25, 26].map((index) => chain.mint(`${chain.sessionId}-${index}`)),
+        );
+
+        const refused = raced.filter((answer) => !answer.ok);
+        expect(refused).toHaveLength(1);
+        expect(refused[0]).toMatchObject({
+          reason: "usage_unreported",
+          unreported: 25,
+          limit: 25,
+          sessionIds: expect.arrayContaining([chain.sessionId, `${chain.sessionId}-20`]),
+        });
+        expect(
+          await prisma.gatewayRealtimeSession.count({
+            where: { virtualKeyId: chain.virtualKeyId },
+          }),
+        ).toBe(25);
+      });
+
+      /** @scenario "A usage report frees the place of its session" */
+      it("books again after a report, late or not, and not after a bare close", async () => {
+        const chain = await budgetedChain();
+        for (let index = 2; index <= 25; index += 1) {
+          await chain.mint(`${chain.sessionId}-${index}`);
+        }
+        await chain.report({ final: true });
+        expect(await chain.mint(`${chain.sessionId}-a`)).toMatchObject({ ok: false });
+
+        await chain.report({ reportKey: "resp_1", usage: { output_audio_tokens: 10 } });
+        expect(await chain.mint(`${chain.sessionId}-b`)).toMatchObject({ ok: true });
+        expect(await chain.mint(`${chain.sessionId}-c`)).toMatchObject({ ok: false });
+
+        await chain.report({
+          sessionId: `${chain.sessionId}-2`,
+          reportKey: "resp_1",
+          usage: { output_audio_tokens: 10 },
+        });
+        expect(await chain.mint(`${chain.sessionId}-d`)).toMatchObject({ ok: true });
       });
     });
 

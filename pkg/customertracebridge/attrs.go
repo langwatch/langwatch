@@ -61,6 +61,12 @@ const (
 	// budget buckets key on it.
 	AttrEndUserID = "langwatch.end_user_id"
 
+	// AttrUnreportedSessions and AttrUnreportedSessionLimit warn, on a voice
+	// session mint, how near its key is to being refused for sessions with no
+	// usage report.
+	AttrUnreportedSessions     = "langwatch.realtime.unreported_sessions"
+	AttrUnreportedSessionLimit = "langwatch.realtime.unreported_session_limit"
+
 	// AttrRequestMetadata is the caller's x-langwatch-metadata echo: a raw
 	// JSON object (4KB cap, validated at the edge) round-tripped verbatim
 	// into billing spend events so the caller's billing system can join

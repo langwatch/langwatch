@@ -3,6 +3,10 @@ import { createHash } from "node:crypto";
 
 import type { GatewayRealtimeSessionRecord, SpendUsage } from "@langwatch/gateway-contract";
 import { ATTR_KEYS as ATTR } from "@langwatch/span-normalisation";
+import {
+  USAGE_NOT_REPORTED_ATTRIBUTE,
+  USAGE_REPORTED_LATE_ATTRIBUTE,
+} from "@langwatch/trace-contract";
 
 type SettlementSpanAttribute =
   | { key: string; value: { doubleValue: number } }
@@ -15,6 +19,17 @@ type SettlementSpanAttribute =
  */
 export function settlementSpanId(sessionId: string): string {
   return createHash("sha256").update(`realtime-settlement:${sessionId}`).digest("hex").slice(0, 16);
+}
+
+/** The span one late report writes: its own id, since the session's settlement span is stored. */
+export function lateReportSpanId({
+  sessionId,
+  reportKey,
+}: {
+  sessionId: string;
+  reportKey: string;
+}): string {
+  return settlementSpanId(`${sessionId}:${reportKey}`);
 }
 
 function attr(key: string, value: string | number): SettlementSpanAttribute {
@@ -39,13 +54,7 @@ export function settlementSpanAttributes({
   // then be ignored, leaving the span visible at no cost, which is the
   // failure this whole change exists to remove.
   return [
-    attr(ATTR.SPAN_TYPE, "llm"),
-    // The model the mint's span recorded, so one call is one model on the
-    // trace surface. Falling back to the billing id keeps a session minted
-    // before this was carried from losing its model entirely.
-    attr(ATTR.GEN_AI_REQUEST_MODEL, session.requestedModel || session.model),
-    // `vendor` is the session's protocol; Azure OpenAI speaks OpenAI's and bills under its own ids.
-    attr(ATTR.GEN_AI_PROVIDER_NAME, session.model.startsWith("azure/") ? "azure" : session.vendor),
+    ...sessionAttributes(session),
     // Priority 2 in the cost cascade: a cost the emitter worked out itself
     // wins over the registry estimate. This is the figure the spend record
     // carries, so the two surfaces state one number.
@@ -60,6 +69,35 @@ export function settlementSpanAttributes({
     attr(ATTR.GEN_AI_USAGE_INPUT_AUDIO_TOKENS, usage.input_audio_tokens ?? 0),
     attr(ATTR.GEN_AI_USAGE_OUTPUT_AUDIO_TOKENS, usage.output_audio_tokens ?? 0),
     attr(ATTR.GEN_AI_USAGE_AUDIO_SECONDS, (usage.audio_ms ?? 0) / 1000),
+  ];
+}
+
+/** The attributes of a session nothing measured: what it was, no cost and no quantities. */
+export function unreportedSpanAttributes({
+  session,
+}: {
+  session: GatewayRealtimeSessionRecord;
+}): SettlementSpanAttribute[] {
+  return [...sessionAttributes(session), attr(USAGE_NOT_REPORTED_ATTRIBUTE, "true")];
+}
+
+/** The attributes of one report that arrived after its session closed unreported. */
+export function lateReportSpanAttributes(
+  input: Parameters<typeof settlementSpanAttributes>[0],
+): SettlementSpanAttribute[] {
+  return [...settlementSpanAttributes(input), attr(USAGE_REPORTED_LATE_ATTRIBUTE, "true")];
+}
+
+/** What every span of a session states about it, whatever is known of its usage. */
+function sessionAttributes(session: GatewayRealtimeSessionRecord): SettlementSpanAttribute[] {
+  return [
+    attr(ATTR.SPAN_TYPE, "llm"),
+    // The model the mint's span recorded, so one call is one model on the
+    // trace surface. Falling back to the billing id keeps a session minted
+    // before this was carried from losing its model entirely.
+    attr(ATTR.GEN_AI_REQUEST_MODEL, session.requestedModel || session.model),
+    // `vendor` is the session's protocol; Azure OpenAI speaks OpenAI's and bills under its own ids.
+    attr(ATTR.GEN_AI_PROVIDER_NAME, session.model.startsWith("azure/") ? "azure" : session.vendor),
     attr("langwatch.virtual_key_id", session.virtualKeyId),
     attr("langwatch.gateway_request_id", session.id),
   ];

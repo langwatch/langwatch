@@ -38,6 +38,20 @@ func hasAttr(span sdktrace.ReadOnlySpan, key attribute.Key) bool {
 	return false
 }
 
+// @scenario "A mint near the unreported limit carries a warning"
+func TestEndSpan_StampsHowNearAKeyIsToItsUnreportedSessionLimit(t *testing.T) {
+	near := attribute.NewSet(endSpanAttributes(context.Background(), aitrace.Params{
+		UnreportedSessions: 20, UnreportedSessionLimit: 25,
+	})...)
+	count, _ := near.Value(AttrUnreportedSessions)
+	limit, _ := near.Value(AttrUnreportedSessionLimit)
+	assert.Equal(t, int64(20), count.AsInt64())
+	assert.Equal(t, int64(25), limit.AsInt64())
+
+	far := attribute.NewSet(endSpanAttributes(context.Background(), aitrace.Params{})...)
+	assert.False(t, far.HasValue(AttrUnreportedSessions))
+}
+
 // @scenario "A structural key's span carries no message bodies"
 func TestEndSpan_StructuralTraceContentDropsMessageBodies(t *testing.T) {
 	t.Run("when the call answered", func(t *testing.T) {

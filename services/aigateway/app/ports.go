@@ -95,7 +95,8 @@ type MetricsRecorder interface {
 	RecordBudgetBlock(scope string)
 
 	// RecordRealtimeMint counts one session-mint attempt by vendor and
-	// outcome (minted, session_limit, registry_unavailable, provider_error).
+	// outcome (minted, session_limit, usage_unreported, registry_unavailable,
+	// provider_error).
 	// A minted session is admitted, not yet billed: the vendor's later
 	// report decides what it cost.
 	RecordRealtimeMint(vendor, outcome string)
@@ -136,8 +137,10 @@ type MetricsRecorder interface {
 type RealtimeSessionRegistry interface {
 	// Reserve counts the key's open sessions and books this one, in one
 	// transaction. It answers ErrRealtimeSessionLimit when the key is at
-	// its cap and ErrRealtimeRegistryUnavailable when it cannot decide.
-	Reserve(ctx context.Context, req domain.RealtimeReservation) error
+	// its cap, ErrRealtimeUsageUnreported when too many of its sessions went
+	// unreported and ErrRealtimeRegistryUnavailable when it cannot decide.
+	// A booking near the unreported limit answers how near.
+	Reserve(ctx context.Context, req domain.RealtimeReservation) (domain.RealtimeUnreportedSessions, error)
 	// Correlate records what the mint answer said about a reserved session:
 	// the vendor's conversation id, so the post-call report matches exactly,
 	// and when the credential expires.

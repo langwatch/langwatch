@@ -4,6 +4,8 @@
  * reservation stores and what a usage report answers.
  * Spec: modules/gateway/specs/gateway-realtime-session-metering.feature
  */
+import type { GatewayBudgetResource, GatewayResolvedBudget } from "@langwatch/gateway-contract";
+import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
@@ -30,7 +32,24 @@ class RecordingSpendConfirmation implements GatewaySpendConfirmation {
   }
 }
 
-function door() {
+/** One blocking budget on the key, or none. */
+function budgetsOf(applicable: GatewayBudgetResource[]) {
+  return {
+    checkBudget: async () => {
+      throw new Error("no budget read in this test");
+    },
+    resolveApplicableBudgets: async (): Promise<GatewayResolvedBudget[]> =>
+      applicable.map((budget) => ({
+        budget,
+        bucketScopeId: "key-1",
+        principalUserId: null,
+        groupId: null,
+        endUserId: null,
+      })),
+  };
+}
+
+function door({ budgets = [] }: { budgets?: GatewayBudgetResource[] } = {}) {
   const sessions = MemoryGatewayRealtimeSessionRepository.create();
   const spend = new RecordingSpendConfirmation();
   const app = mountGatewayInternalRest({
@@ -40,6 +59,7 @@ function door() {
       spendConfirmation: spend,
       erasedSpend: GatewayErasedSpendService.create({ traces: new ErasedTraces().api }),
       spanIngestion: { ingestNormalizedSpan: async () => {} },
+      budgets: budgets.length > 0 ? budgetsOf(budgets) : undefined,
     },
   });
   const send = async (input: { method: string; path: string; body: unknown }) => {
@@ -98,6 +118,45 @@ describe("the internal realtime reserve route", () => {
       expect(refused.status).toBe(400);
       expect(sessions.rows.size).toBe(0);
     });
+  });
+});
+
+describe("a reservation on a key whose sessions go unreported", () => {
+  /** @scenario "The internal reserve route answers the unreported limit" */
+  it("states the count from the twentieth and answers 429 past the limit", async () => {
+    const createdAt = nowInstant().subtract({ hours: 24 });
+    const blocking = {
+      id: "budget-1",
+      scopeType: "VIRTUAL_KEY",
+      window: "TOTAL",
+      onBreach: "BLOCK",
+      providerKey: null,
+      timezone: null,
+      cycleAnchorAt: null,
+      lastResetAt: null,
+      currentPeriodStartedAt: createdAt,
+      resetsAt: createdAt,
+    } as GatewayBudgetResource;
+    const { reserve } = door({ budgets: [blocking] });
+    const book = (index: number) =>
+      reserve({ session_id: `session-${index}`, kind: "realtime", metering: "client" });
+
+    const booked = [];
+    for (let index = 1; index <= 25; index += 1) booked.push(await book(index));
+    const refused = await book(26);
+
+    expect(booked[18]?.body).toEqual({ session_id: "session-19", status: "OPEN" });
+    expect(booked[19]?.body).toEqual({
+      session_id: "session-20",
+      status: "OPEN",
+      unreported_sessions: { count: 20, limit: 25 },
+    });
+    expect(refused.status).toBe(429);
+    expect(refused.body).toMatchObject({
+      error: { code: "realtime_usage_unreported", unreported: 25, limit: 25 },
+    });
+    const { error } = refused.body as { error: { session_ids: string[] } };
+    expect(error.session_ids).toHaveLength(25);
   });
 });
 

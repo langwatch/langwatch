@@ -2,8 +2,9 @@ Feature: Gateway realtime-session metering
 
   A realtime voice call runs for minutes while its client, or the gateway
   holding its socket, reports what each response used. Every report is its own
-  spend record, so the budgets on the key see the call's spend while it runs,
-  and a session that never reports is charged an estimate instead of nothing.
+  spend record, so the budgets on the key see the call's spend while it runs.
+  A session that never reports closes as cost unknown: nothing is charged for
+  it, and a key with a blocking budget may hold only so many of them.
   ADR-097 carries the reasoning.
 
   Rule: Each usage report is recorded once, as its own spend record
@@ -25,8 +26,8 @@ Feature: Gateway realtime-session metering
 
     @unit
     Scenario: A report after the session closed records nothing
-      Given a session that has closed
-      When a usage report arrives for it
+      Given a session that closed on a usage report
+      When another usage report arrives for it
       Then nothing is confirmed and the answer says already closed
 
     @unit
@@ -48,9 +49,18 @@ Feature: Gateway realtime-session metering
       And the session closes with its own record confirmed at no quantities
 
     @unit
-    Scenario: A bare close records no usage
+    Scenario: A bare close after reports closes the session at what they recorded
+      Given a session that recorded reports
       When a report marked final arrives with no usage
-      Then the session closes and no report is recorded
+      Then the session closes with its own record confirmed at no quantities
+      And no further report is recorded
+
+    @unit
+    Scenario: A client that closes its session without reporting usage leaves the cost unknown
+      Given a client-metered session with no reports
+      When the client closes it with no usage, or with a total of zero
+      Then the session closes for the reason that it closed without a usage report
+      And nothing is confirmed on its spend record
 
     @integration
     Scenario: The internal usage route answers what the report did and what it cost
@@ -123,10 +133,10 @@ Feature: Gateway realtime-session metering
       Then its spend record carries an empty end user id
 
     @unit
-    Scenario: An estimate is attributed to the mint's end user
-      Given a client-metered session whose mint named an end user and that never reported
-      When the session is settled
-      Then the estimate's spend record carries that end user id
+    Scenario: A late report is attributed to the mint's end user
+      Given a client-metered session whose mint named an end user and that closed unreported
+      When a usage report arrives for it
+      Then the report's spend record carries that end user id
 
     @unit
     Scenario: A report that exhausts the end user's budget says so
@@ -145,32 +155,32 @@ Feature: Gateway realtime-session metering
   Rule: A session that stops reporting is still settled
 
     @unit
-    Scenario: A client-metered session that never reported settles at an estimate
-      Given a client-metered realtime session past the open window with no reports
+    Scenario: A client-metered session that never reported closes with its cost unknown
+      Given a client-metered realtime, live, speech or transcription session past the open window with no reports
       When the reconciler runs
-      Then an estimate is recorded as the session's one report
+      Then no spend record is confirmed and no report is stored for it
       And the session closes for the reason that no usage report arrived
 
     @unit
-    Scenario: The estimate follows the session's kind and its credential's lifetime
-      Then a realtime session is charged ten input audio tokens a second and twenty output audio tokens a second for half the call
-      And a live, a speech-to-text socket and a batch speech-to-text session are charged their duration as audio
-      And a text-to-speech socket is charged fifteen characters a second
-      And the assumed call is the credential's lifetime, never under a minute or over an hour
-      And a kind with no rule is not estimated
+    Scenario: The span of an unreported session sits at the start of the session
+      Given a client-metered session that closes with no usage report
+      Then its settlement span starts and ends when the session was minted
+      And it states no cost and no token counts
+      And it is marked as usage not reported
 
     @unit
     Scenario: A session whose reports stopped closes at what was recorded
       Given a client-metered session past the open window that recorded reports
       When the reconciler runs
-      Then no estimate is recorded
+      Then no further report is recorded
       And the session closes with its own record confirmed at no quantities
+      And its settlement span ends when the session last reported
 
     @unit
-    Scenario: A gateway-metered session is never estimated
-      Given a gateway-metered session past the open window with no reports
+    Scenario: A gateway-metered session with no reports closes at nothing
+      Given a gateway-metered session that went silent with no reports
       When the reconciler runs
-      Then the session closes at what was recorded and no estimate is charged
+      Then the session closes with its own record confirmed at no quantities
 
     @unit
     Scenario: A session expired under the cap lock is still settled
@@ -179,7 +189,7 @@ Feature: Gateway realtime-session metering
       Then the expired session is settled and closed
 
     @unit
-    Scenario: A session released by the gateway is not estimated
+    Scenario: A session released by the gateway is not settled
       Given a metered session the gateway released because its credential was never used
       When the reconciler runs
       Then the session is left as released and nothing is charged
@@ -212,7 +222,105 @@ Feature: Gateway realtime-session metering
       And the session records when it was last heard from
 
     @unit
+    Scenario: Each settled session is counted by the reconciler
+      Given one session that recorded reports and one that never reported, both past the open window
+      When the reconciler runs
+      Then it answers two settled sessions, one of them unreported
+
+    @unit
     Scenario: The settlement span states the whole call
       Given a session with recorded reports is closed
       Then the one settlement span carries the reports' summed quantities and cost
       And what the session's own record confirmed is added to it
+
+  Rule: A report that arrives late replaces the unknown cost
+
+    @unit
+    Scenario: A late keyed report is recorded on a session that closed unreported
+      Given a session that closed with no usage report
+      When a report naming its response arrives
+      Then it is confirmed as its own spend record and the answer says recorded
+      And the session's own record is confirmed at no quantities, so its cost is no longer unknown
+      And the same report delivered again is a duplicate
+
+    @unit
+    Scenario: A late session total is recorded once
+      Given a session that closed with no usage report
+      When the session total arrives
+      Then what the session's reports have not recorded is confirmed
+      And a later report for the session answers already closed
+
+    @unit
+    Scenario: A late report writes its own span
+      Given a session that closed with no usage report and wrote its settlement span
+      When a late report is recorded
+      Then a second span states the report's cost and quantities, marked as reported late
+      And it starts when the session was minted and has an id of its own
+
+    @unit
+    Scenario: A late close with no usage changes nothing
+      Given a session that closed with no usage report
+      When a close with no usage arrives
+      Then the answer says already closed and the cost stays unknown
+
+  Rule: A key with a blocking budget may hold only so many unreported sessions
+
+    # A session nothing measures debits no budget, so a blocking budget cannot
+    # see it. The count is what stops a key from minting past its budget.
+
+    @integration
+    Scenario: The next session is refused at twenty-five unreported sessions
+      Given a blocking budget on the key and 25 client-metered sessions with no usage report in its period
+      When another client-metered session is reserved
+      Then it is refused as usage unreported, naming the count, the limit and the sessions
+      And open sessions and sessions that closed unreported both count
+
+    @integration
+    Scenario: A reservation warns from the twentieth unreported session
+      Given a blocking budget on the key
+      When the reservation that makes 20 unreported sessions is booked
+      Then its answer states the count and the limit
+      And the reservation before it stated neither
+
+    @integration
+    Scenario: A usage report frees the place of its session
+      Given a key held at the unreported limit
+      When usage is reported for one of the sessions, late or not
+      Then the next reservation is booked
+      And closing a session without usage frees nothing
+
+    @unit
+    Scenario: A key without a blocking budget is not held to the unreported limit
+      Given a key whose only budget warns
+      When its unreported sessions pass 25
+      Then the next session is booked with no warning
+
+    @unit
+    Scenario: Sessions before the budget's period do not count
+      Given a daily and a monthly blocking budget on the key
+      When unreported sessions are counted
+      Then the count starts at the earlier of the two periods
+      And a budget whose period never rolls over counts the last 31 days
+
+    @unit
+    Scenario: A budget per end user counts only that end user's sessions
+      Given a blocking budget per end user on the key
+      When a session is reserved for an end user
+      Then only that end user's unreported sessions count
+
+    @unit
+    Scenario: Gateway-metered and hosted-agent sessions are not held to the unreported limit
+      When a session the gateway or the vendor measures is reserved
+      Then no unreported sessions are counted for it
+
+    @unit
+    Scenario: A budget read that fails does not refuse the session
+      Given the key's budgets cannot be read
+      When a client-metered session is reserved
+      Then it is booked
+
+    @integration
+    Scenario: The internal reserve route answers the unreported limit
+      Given a key at the unreported limit
+      When the gateway posts a reservation for it
+      Then it answers 429 realtime_usage_unreported with the count, the limit and the session ids

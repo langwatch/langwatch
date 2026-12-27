@@ -12,6 +12,8 @@ import type {
   GatewayRealtimeSession,
   GatewayRealtimeSessionReport,
   GatewayRealtimeSessionStatus,
+  GatewayBudgetResolutionTarget,
+  GatewayResolvedBudget,
   SpendUsage,
 } from "@langwatch/gateway-contract";
 import { createLogger } from "@langwatch/observability";
@@ -21,8 +23,20 @@ import type { ConfirmSpendCommandData } from "../../../eventing/gateway-spend-co
 import type {
   GatewayRealtimeSessionRepository,
   ReserveResult,
+  UnreportedSessionCap,
 } from "../../../repositories/gateway-realtime-session.repository.ts";
-import { sumRealtimeUsage } from "../../../rules/gateway-realtime-session-metering.rules.ts";
+import {
+  REALTIME_BUDGET_READ_TIMEOUT_MS,
+  REALTIME_SETTLED_KINDS,
+  sumRealtimeUsage,
+} from "../../../rules/gateway-realtime-session-metering.rules.ts";
+import {
+  isClientMeteredRealtimeSession,
+  REALTIME_UNREPORTED_CLOSE_REASONS,
+  REALTIME_UNREPORTED_SESSION_LIMIT,
+  REALTIME_UNREPORTED_SESSION_WARNING,
+  realtimeUnreportedWindows,
+} from "../../../rules/gateway-realtime-unreported-session.rules.ts";
 import { EMPTY_SPEND_USAGE } from "../../../rules/gateway-spend-projection.rules.ts";
 import type { GatewayErasedSpendService } from "../../spend/services/gateway-erased-spend.service.ts";
 import type { GatewaySpendRating } from "../../spend/services/model-catalog-gateway-spend-rating.service.ts";
@@ -80,9 +94,17 @@ export type GatewayRealtimeSessionCollaborators = {
         }): Promise<GatewayRealtimeSessionAttribution>;
       }
     | undefined;
-  /** The budget read a usage report answers with. Absent, the verdict is unknown. */
+  /**
+   * The budget read a usage report answers with, and the budgets that hold a reservation to the
+   * unreported limit. Absent, the verdict is unknown and no reservation is held to it.
+   */
   budgets?:
-    | { checkBudget(input: GatewayBudgetCheckInput): Promise<GatewayBudgetCheckResult> }
+    | {
+        checkBudget(input: GatewayBudgetCheckInput): Promise<GatewayBudgetCheckResult>;
+        resolveApplicableBudgets?(
+          input: GatewayBudgetResolutionTarget,
+        ): Promise<GatewayResolvedBudget[]>;
+      }
     | undefined;
 };
 
@@ -122,14 +144,15 @@ export class GatewayRealtimeSessionService {
   private constructor() {}
 
   /**
-   * Books a session, deciding the per-key cap in the same transaction that inserts the row. The
-   * advisory lock is what makes the cap a cap: without it two racing mints both read the count
-   * before either insert lands. The limit is read here, so count and limit share one instant.
+   * Books a session, deciding both per-key limits (open and unreported sessions) in the same
+   * transaction that inserts the row. Without its advisory lock two racing mints would both read
+   * the count before either insert lands. The limit is read here, at the same instant.
    */
   async reserveRealtimeSession(
     input: ReserveInput & { collaborators: GatewayRealtimeSessionCollaborators },
   ): Promise<ReserveResult> {
-    return input.collaborators.sessions.reserve({
+    const unreportedCap = await this.findUnreportedCap(input);
+    const reserved = await input.collaborators.sessions.reserve({
       session: {
         id: input.sessionId,
         projectId: input.projectId,
@@ -149,7 +172,67 @@ export class GatewayRealtimeSessionService {
       },
       staleBefore: nowInstant().subtract({ milliseconds: REALTIME_OPEN_SESSION_WINDOW_MS }),
       closeReason: REALTIME_EXPIRY_CLOSE_REASON,
+      ...(unreportedCap ? { unreportedCap } : {}),
     });
+    const isNearLimit =
+      reserved.ok && (reserved.unreported?.count ?? 0) >= REALTIME_UNREPORTED_SESSION_WARNING;
+
+    return reserved.ok && !isNearLimit ? { ok: true } : reserved;
+  }
+
+  /**
+   * How many unreported sessions the blocking budgets on a reservation let the key hold; none
+   * for a session its client does not measure. A budget read that fails or runs long holds the
+   * key to nothing: the session is still booked, and its report still debits every budget.
+   */
+  private async findUnreportedCap(
+    input: ReserveInput & { collaborators: GatewayRealtimeSessionCollaborators },
+  ): Promise<UnreportedSessionCap | undefined> {
+    const { collaborators } = input;
+    const budgets = collaborators.budgets;
+    if (!budgets?.resolveApplicableBudgets || !isClientMeteredRealtimeSession(input)) return void 0;
+    const endUserId = input.endUserId || null;
+
+    const read = async (): Promise<UnreportedSessionCap | undefined> => {
+      const attribution = await this.findRealtimeSessionAttribution({
+        session: input,
+        collaborators,
+      });
+      const applicable = await budgets.resolveApplicableBudgets?.({
+        organizationId: input.organizationId,
+        teamId: attribution.teamId,
+        projectId: input.projectId,
+        virtualKeyId: input.virtualKeyId,
+        principalUserId: attribution.principalUserId,
+        endUserId,
+      });
+      const windows = realtimeUnreportedWindows({
+        budgets: applicable ?? [],
+        providerKey: input.modelProviderId,
+        endUserId,
+        now: nowInstant(),
+      });
+      if (windows.length === 0) return void 0;
+
+      return {
+        limit: REALTIME_UNREPORTED_SESSION_LIMIT,
+        windows,
+        kinds: REALTIME_SETTLED_KINDS,
+        expiredReason: REALTIME_EXPIRY_CLOSE_REASON,
+        unreportedReasons: Object.values(REALTIME_UNREPORTED_CLOSE_REASONS),
+      };
+    };
+
+    try {
+      return await settleWithin({ work: read(), timeoutMs: REALTIME_BUDGET_READ_TIMEOUT_MS });
+    } catch (error) {
+      logger.warn(
+        { error, sessionId: input.sessionId },
+        "the budgets of a realtime reservation could not be read; its key is not held to the unreported limit",
+      );
+
+      return void 0;
+    }
   }
 
   /** Records what the mint learned after booking: the conversation id, the credential's expiry. */
@@ -261,6 +344,8 @@ export class GatewayRealtimeSessionService {
     vendorCostRaw?: unknown;
     occurredAt?: Instant;
     durationMs?: number;
+    /** When the call ended, for its span; when it is settled otherwise. */
+    endedAt?: Instant;
     reason: string;
     /** Already joined by the caller; otherwise read here. */
     attribution?: GatewayRealtimeSessionAttribution;
@@ -320,11 +405,46 @@ export class GatewayRealtimeSessionService {
       usage: sumRealtimeUsage({ usages: [...reports.map((report) => report.usage), usage] }),
       costNanoUsd: reports.reduce((total, report) => total + report.costNanoUsd, rated.costNanoUsd),
       durationMs: params.durationMs ?? 0,
-      occurredAt,
+      occurredAt: params.endedAt ?? occurredAt,
       spanIngestion: collaborators.spanIngestion,
     });
 
     return { closed: true, costNanoUsd: rated.costNanoUsd };
+  }
+
+  /**
+   * Confirms the own record of a session that closed for a reason in `restates` at nothing, its
+   * reports holding what it cost, and says why it is closed now. Both steps repeat safely.
+   */
+  async restateRealtimeSession(params: {
+    session: GatewayRealtimeSessionRecord;
+    reason: string;
+    restates: readonly string[];
+    attribution: GatewayRealtimeSessionAttribution;
+    occurredAt: Instant;
+    collaborators: GatewayRealtimeSessionCollaborators;
+  }): Promise<void> {
+    const { session, collaborators } = params;
+    const usage = EMPTY_SPEND_USAGE;
+    await this.confirmRealtimeSpend({
+      session,
+      gatewayRequestId: session.id,
+      requestType: "realtime_session",
+      model: session.model,
+      usage,
+      rated: collaborators.spendRating.rate({ model: session.model, usage }),
+      durationMs: 0,
+      occurredAt: params.occurredAt,
+      attribution: params.attribution,
+      collaborators,
+    });
+    await collaborators.sessions.close({
+      sessionId: session.id,
+      projectId: session.projectId,
+      closedAt: params.occurredAt,
+      closeReason: params.reason,
+      restates: params.restates,
+    });
   }
 
   /**
@@ -409,6 +529,22 @@ export class GatewayRealtimeSessionService {
       closeReason: REALTIME_EXPIRY_CLOSE_REASON,
     });
   }
+}
+
+/** Resolves with `work`, or rejects once `timeoutMs` has passed. */
+export async function settleWithin<T>({
+  work,
+  timeoutMs,
+}: {
+  work: Promise<T>;
+  timeoutMs: number;
+}): Promise<T> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+
+  return Promise.race([work, timedOut]);
 }
 
 /**

@@ -1,7 +1,7 @@
 /**
  * @see ADR-097
- * How a realtime voice session's usage reports are named, summed and, when none arrived,
- * estimated. Each report is its own spend record, so budgets see a call's spend while it runs.
+ * How a realtime voice session's usage reports are named and summed. Each report is its own
+ * spend record, so budgets see a call's spend while it runs.
  */
 import type { SpendUsage } from "@langwatch/gateway-contract";
 
@@ -13,8 +13,6 @@ export const REALTIME_REPORT_REQUEST_TYPE = "realtime_response";
 const REALTIME_REPORT_KEY_MAX_LENGTH = 128;
 /** The report key of a closing report that named none. */
 export const REALTIME_FINAL_REPORT_KEY = "final";
-/** The report key of the estimate recorded for a session that never reported. */
-export const REALTIME_ESTIMATE_REPORT_KEY = "estimate";
 /** Sessions settled per reconcile tick. */
 export const REALTIME_SETTLEMENT_BATCH_SIZE = 25;
 /** How recent a report must be for the budget ledger to possibly not hold its debit yet. */
@@ -24,28 +22,14 @@ export const REALTIME_LEDGER_LAG_MS = 60_000;
  * gives the whole report 3 s, so the read leaves room for the writes around it.
  */
 export const REALTIME_BUDGET_READ_TIMEOUT_MS = 1_000;
-/** The shortest call an estimate assumes. */
-const REALTIME_ESTIMATE_MIN_DURATION_MS = 60_000;
-/** The longest call an estimate assumes. */
-const REALTIME_ESTIMATE_MAX_DURATION_MS = 60 * 60_000;
-/** Input audio tokens an unreported `realtime` session is assumed to take each second. */
-const REALTIME_ESTIMATE_INPUT_AUDIO_TOKENS_PER_SECOND = 10;
-/** Output audio tokens an unreported `realtime` session is assumed to produce per spoken second. */
-const REALTIME_ESTIMATE_OUTPUT_AUDIO_TOKENS_PER_SECOND = 20;
-/** The share of an unreported `realtime` call the model is assumed to be speaking. */
-const REALTIME_ESTIMATE_OUTPUT_SHARE = 0.5;
-/** Characters an unreported `tts_socket` session is assumed to synthesise each second. */
-const REALTIME_ESTIMATE_TTS_CHARS_PER_SECOND = 15;
-/** The duration assumed for each kind when the credential's lifetime is unknown. */
-const REALTIME_ESTIMATE_DEFAULT_DURATION_MS: Readonly<Record<string, number>> = {
-  realtime: 600_000,
-  live: 600_000,
-  tts_socket: 300_000,
-  stt_socket: 300_000,
-  stt_batch: 300_000,
-};
 /** The kinds a session past its window is settled for; any other waits on its vendor report. */
-export const REALTIME_SETTLED_KINDS = Object.keys(REALTIME_ESTIMATE_DEFAULT_DURATION_MS);
+export const REALTIME_SETTLED_KINDS: readonly string[] = [
+  "realtime",
+  "live",
+  "tts_socket",
+  "stt_socket",
+  "stt_batch",
+];
 
 /** How long a gateway-held session may go without a report before it counts as orphaned. */
 export const REALTIME_ORPHAN_SILENCE_MS = 3 * 60_000;
@@ -104,65 +88,4 @@ export function remainingRealtimeUsage({
   }
 
   return remainder;
-}
-
-/** What a session that never reported is charged; a kind with no rule is not estimated. */
-export type RealtimeUsageEstimate =
-  | { estimated: true; usage: SpendUsage; durationMs: number }
-  | { estimated: false };
-
-/**
- * Estimates the usage of a session that never reported. The call is assumed to have run for
- * the credential's lifetime, clamped to a plausible call.
- */
-export function estimateUnreportedRealtimeUsage({
-  kind,
-  mintedAtMs,
-  credentialExpiresAtMs,
-}: {
-  kind: string | null;
-  mintedAtMs: number;
-  credentialExpiresAtMs: number | null;
-}): RealtimeUsageEstimate {
-  const defaultMs = kind === null ? undefined : REALTIME_ESTIMATE_DEFAULT_DURATION_MS[kind];
-  if (kind === null || defaultMs === undefined) return { estimated: false };
-
-  const assumedMs = credentialExpiresAtMs === null ? defaultMs : credentialExpiresAtMs - mintedAtMs;
-  const durationMs = Math.min(
-    REALTIME_ESTIMATE_MAX_DURATION_MS,
-    Math.max(REALTIME_ESTIMATE_MIN_DURATION_MS, assumedMs),
-  );
-  const seconds = Math.round(durationMs / 1000);
-
-  return {
-    estimated: true,
-    usage: { ...EMPTY_SPEND_USAGE, ...estimatedQuantities({ kind, seconds, durationMs }) },
-    durationMs,
-  };
-}
-
-function estimatedQuantities({
-  kind,
-  seconds,
-  durationMs,
-}: {
-  kind: string;
-  seconds: number;
-  durationMs: number;
-}): Partial<SpendUsage> {
-  switch (kind) {
-    case "realtime":
-      return {
-        input_audio_tokens: seconds * REALTIME_ESTIMATE_INPUT_AUDIO_TOKENS_PER_SECOND,
-        output_audio_tokens: Math.round(
-          seconds *
-            REALTIME_ESTIMATE_OUTPUT_SHARE *
-            REALTIME_ESTIMATE_OUTPUT_AUDIO_TOKENS_PER_SECOND,
-        ),
-      };
-    case "tts_socket":
-      return { input_chars: seconds * REALTIME_ESTIMATE_TTS_CHARS_PER_SECOND };
-    default:
-      return { audio_ms: durationMs };
-  }
 }

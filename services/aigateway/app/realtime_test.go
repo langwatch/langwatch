@@ -19,6 +19,7 @@ import (
 // voice sessions.
 type mockRealtimeRegistry struct {
 	reserveErr   error
+	unreported   domain.RealtimeUnreportedSessions
 	correlateErr error
 	reserved     []domain.RealtimeReservation
 	correlated   []domain.RealtimeCorrelation
@@ -33,13 +34,13 @@ type mockRealtimeRegistry struct {
 	events []string
 }
 
-func (m *mockRealtimeRegistry) Reserve(_ context.Context, r domain.RealtimeReservation) error {
+func (m *mockRealtimeRegistry) Reserve(_ context.Context, r domain.RealtimeReservation) (domain.RealtimeUnreportedSessions, error) {
 	if m.reserveErr != nil {
-		return m.reserveErr
+		return domain.RealtimeUnreportedSessions{}, m.reserveErr
 	}
 	m.reserved = append(m.reserved, r)
 	m.events = append(m.events, "reserve")
-	return nil
+	return m.unreported, nil
 }
 
 func (m *mockRealtimeRegistry) Correlate(_ context.Context, c domain.RealtimeCorrelation) error {
@@ -648,7 +649,7 @@ func TestAnExpiryThatCannotBeRecordedDoesNotRefuseTheMint(t *testing.T) {
 		Session: domain.RealtimeSessionRequest{Vendor: domain.RealtimeVendorOpenAI},
 		Surface: domain.OpenAIRealtimeSurface(),
 	})
-	require.NoError(t, err, "the expiry only sizes an estimate, so losing it costs no call")
+	require.NoError(t, err, "no cost is worked out from the expiry, so losing it costs no call")
 	assert.Empty(t, registry.released)
 }
 

@@ -6,10 +6,32 @@ import type {
 } from "@langwatch/gateway-contract";
 import type { Instant } from "@langwatch/time";
 
+import type { RealtimeUnreportedWindow } from "../rules/gateway-realtime-unreported-session.rules.ts";
+
 /** What a reserve attempt answers. */
 export type ReserveResult =
-  | { ok: true }
-  | { ok: false; reason: "session_limit"; open: number; limit: number };
+  | { ok: true; unreported?: { count: number; limit: number } }
+  | { ok: false; reason: "session_limit"; open: number; limit: number }
+  | {
+      ok: false;
+      reason: "usage_unreported";
+      unreported: number;
+      limit: number;
+      /** The sessions still waiting for a usage report, newest first. */
+      sessionIds: string[];
+    };
+
+/** How many sessions with no usage report the key may hold, and which of them count. */
+export type UnreportedSessionCap = Readonly<{
+  limit: number;
+  /** Each window is held to the limit on its own; the fullest one decides. */
+  windows: readonly RealtimeUnreportedWindow[];
+  kinds: readonly string[];
+  /** The reason the open window closes a session for; an expired one still counts. */
+  expiredReason: string;
+  /** The reasons a session closed with its cost unknown carries. */
+  unreportedReasons: readonly string[];
+}>;
 
 /** The columns a mint writes onto a new session row. */
 export type NewGatewayRealtimeSession = {
@@ -79,6 +101,8 @@ export abstract class GatewayRealtimeSessionRepository {
     /** Rows minted before this are expired first, under the same lock. */
     staleBefore: Instant;
     closeReason: string;
+    /** Absent for a session whose usage something other than its client measures. */
+    unreportedCap?: UnreportedSessionCap;
   }): Promise<ReserveResult>;
   /** Records what the mint learned after booking. Answers whether the session exists. */
   abstract correlate(input: {
@@ -126,12 +150,16 @@ export abstract class GatewayRealtimeSessionRepository {
     projectId: string;
     virtualKeyId: string;
   }): Promise<GatewayRealtimeSession | null>;
-  /** Closes an OPEN or EXPIRED session. Answers how many rows it closed. */
+  /**
+   * Closes an OPEN or EXPIRED session, or one already closed for a reason in `restates`.
+   * Answers how many rows it closed.
+   */
   abstract close(input: {
     sessionId: string;
     projectId: string;
     closedAt: Instant;
     closeReason: string;
+    restates?: readonly string[];
     vendorCostRaw?: unknown;
     /** What the session's own record confirmed, added to its recorded total by the same write. */
     settledCostNanoUsd?: number;

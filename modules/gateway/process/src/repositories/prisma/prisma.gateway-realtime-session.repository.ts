@@ -20,6 +20,7 @@ import {
   type NewGatewayRealtimeSession,
   type NewGatewayRealtimeSessionReport,
   type ReserveResult,
+  type UnreportedSessionCap,
 } from "../gateway-realtime-session.repository.ts";
 
 /** A settled erased session drops its end user: billing no longer needs it (ADR-217 §10). */
@@ -83,10 +84,12 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     session,
     staleBefore,
     closeReason,
+    unreportedCap,
   }: {
     session: NewGatewayRealtimeSession;
     staleBefore: Instant;
     closeReason: string;
+    unreportedCap?: UnreportedSessionCap;
   }): Promise<ReserveResult> {
     return this.database.$transaction(async (tx) => {
       // An advisory lock names no table and reads no row, so the raw-query
@@ -126,6 +129,22 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
         }
       }
 
+      const unreported = unreportedCap
+        ? await findUnreportedSessions(tx, {
+            virtualKeyId: session.virtualKeyId,
+            cap: unreportedCap,
+          })
+        : [];
+      if (unreportedCap && unreported.length >= unreportedCap.limit) {
+        return {
+          ok: false as const,
+          reason: "usage_unreported" as const,
+          unreported: unreported.length,
+          limit: unreportedCap.limit,
+          sessionIds: unreported,
+        };
+      }
+
       await tx.gatewayRealtimeSession.create({
         data: {
           ...session,
@@ -136,7 +155,12 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
         },
       });
 
-      return { ok: true as const };
+      return unreportedCap
+        ? {
+            ok: true as const,
+            unreported: { count: unreported.length + 1, limit: unreportedCap.limit },
+          }
+        : { ok: true as const };
     });
   }
 
@@ -293,6 +317,7 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     projectId,
     closedAt,
     closeReason,
+    restates = [],
     vendorCostRaw,
     settledCostNanoUsd,
   }: {
@@ -300,6 +325,7 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     projectId: string;
     closedAt: Instant;
     closeReason: string;
+    restates?: readonly string[];
     vendorCostRaw?: unknown;
     settledCostNanoUsd?: number;
   }): Promise<number> {
@@ -317,7 +343,10 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
              "updatedAt" = now()
        WHERE "id" = ${sessionId}
          AND "projectId" = ${projectId}
-         AND "status" IN ('OPEN', 'EXPIRED')
+         AND (
+           "status" IN ('OPEN', 'EXPIRED')
+           OR ("status" = 'CLOSED' AND "closeReason" = ANY(${[...restates]}::text[]))
+         )
     `;
 
     return closed;
@@ -549,6 +578,37 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       closeReason,
     });
   }
+}
+
+/** The key's sessions still without a usage report, in the fullest of the cap's windows. */
+async function findUnreportedSessions(
+  database: Pick<Prisma.TransactionClient, "gatewayRealtimeSession">,
+  { virtualKeyId, cap }: { virtualKeyId: string; cap: UnreportedSessionCap },
+): Promise<string[]> {
+  let fullest: string[] = [];
+  for (const { since, endUserId } of cap.windows) {
+    const rows = await database.gatewayRealtimeSession.findMany({
+      where: {
+        virtualKeyId,
+        metering: "client",
+        kind: { in: [...cap.kinds] },
+        reportCount: 0,
+        mintedAt: { gte: toDate(since) },
+        ...(endUserId === null ? {} : { endUserId }),
+        OR: [
+          { status: "OPEN" },
+          { status: "EXPIRED", closeReason: cap.expiredReason },
+          { status: "CLOSED", closeReason: { in: [...cap.unreportedReasons] } },
+        ],
+      },
+      select: { id: true },
+      orderBy: { mintedAt: "desc" },
+      take: cap.limit,
+    });
+    if (rows.length > fullest.length) fullest = rows.map(({ id }) => id);
+  }
+
+  return fullest;
 }
 
 /** OPEN sessions minted before `staleBefore` become EXPIRED; one key's, or the fleet's. */

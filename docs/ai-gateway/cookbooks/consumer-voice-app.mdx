@@ -86,7 +86,7 @@ Your backend sends `X-LangWatch-End-User-Id: <your user id>` on every request, v
 | Speak a reply as it is generated | [`POST /v1/audio/speech`](/ai-gateway/api/audio#speech) or [`POST /v1/text-to-speech/{voice_id}/stream`](/ai-gateway/api/elevenlabs#streaming) | Through the gateway, streamed | The gateway |
 | Transcribe a recording | [`POST /v1/audio/transcriptions`](/ai-gateway/api/audio#transcription) | Through the gateway | The gateway |
 
-Prefer the routes the gateway meters. A client that reports its own usage can stop reporting, and the gateway then charges an estimate for the session instead of what it used.
+Prefer the routes the gateway meters. A client that reports its own usage can stop reporting, and the budget then does not see what the session used. A key with a blocking budget is [refused new sessions](/ai-gateway/api/realtime#the-limit-of-unreported-sessions) after 25 without a report.
 
 ## A call, end to end
 
@@ -128,6 +128,7 @@ What the client has to handle:
 |---|---|---|
 | `402 budget_exceeded` on the create | A budget is at its limit. `error.meta.budget_scope` says which: `virtual_key` or `attributed_user` is the person's own, `project` is the product's. | Show the out of credit screen. |
 | `429 realtime_session_limit` | The key already has its maximum open calls. | Offer to end the other call. |
+| `403 realtime_usage_unreported` on a client-metered mint | The key has a blocking budget and too many sessions without a usage report. | Report the sessions in `error.meta.session_ids`, then mint again. |
 | `503 voice_broker_unavailable` | That gateway instance is full or restarting. | Retry after `Retry-After`. |
 | The `oai-events` data channel closes during a call (a Live call receives `session.closed` on it first). The peer connection itself can stay `connected` for some seconds more, so watch the data channel. | The call was ended: by the vendor, or by the gateway because the budget ran out, the key was revoked or the instance was replaced. | Create a new session. A `402` on that create means the budget ended the call. |
 

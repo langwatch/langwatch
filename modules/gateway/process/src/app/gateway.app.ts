@@ -2151,7 +2151,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     confirmed: number;
     expired: number;
     settled: number;
-    estimated: number;
+    unreported: number;
   }> {
     return this.#voice.reconciliation.poll();
   }

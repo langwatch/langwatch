@@ -121,8 +121,8 @@ Feature: Brokered realtime voice sessions on the AI Gateway
     Scenario: A session with no report is left for the settlement sweeper
       Given a session was minted and no report ever arrived
       Then the mint emitted no confirmation of its own
-      # The spend record stays admitted. A hosted-agent session settles as
-      # cost unknown at the grace; a metered kind settles at its estimate.
+      # The spend record stays admitted and settles as cost unknown at the
+      # grace. Nothing is charged for usage nothing reported.
 
     @integration
     Scenario: A report arriving after the session closed still confirms it
@@ -277,11 +277,39 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And its own spend record is confirmed, not left to settle as cost unknown
 
     @integration
-    Scenario: An unreported realtime session settles at the estimate
+    Scenario: An unreported realtime session closes with its cost unknown
       Given a client-metered realtime session past the open window that never reported
       When the reconciler runs
-      Then an estimate is confirmed as the session's one report and debited to its budgets
+      Then nothing is confirmed for it and no budget is debited
       And the session is CLOSED for the reason that no usage report arrived
+
+    @integration
+    Scenario: A late report replaces the unknown cost of a session
+      Given a client-metered session that closed with no usage report
+      When the client reports its usage afterwards
+      Then the report is confirmed and debited to every budget on the key's chain
+      And the session's own spend record is confirmed, not left as cost unknown
+
+    # A client that connects straight to the provider can stop reporting, and
+    # the gateway cannot measure what it cannot see. A blocking budget on such
+    # a key is kept by counting the sessions nothing was reported for.
+
+    @unit
+    Scenario: A mint past the unreported limit is refused with what to do about it
+      Given a key with a blocking budget and 25 sessions with no usage report in its period
+      When the client mints another session
+      Then the response is 403 realtime_usage_unreported and no provider is called
+      And the message names the usage route to report to and the routes the gateway measures itself
+      And it lists the sessions still waiting for a report
+
+    @unit
+    Scenario: A mint near the unreported limit carries a warning
+      Given a key with a blocking budget and 19 sessions with no usage report in its period
+      When the client mints another session
+      Then the session is minted
+      And the response body carries a warning with the count and the limit beside the session id
+      And the response carries an X-LangWatch-Usage-Warning header
+      And the mint's trace span carries the same count and limit
 
     @integration
     Scenario: A single report with no report key closes the session as it always did
@@ -495,7 +523,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
 
     # POST /v1/single-use-token/{token_type} mirrors the vendor's path. The
     # token opens a socket client to vendor, so the session is metered by what
-    # the client reports and estimated when it reports nothing.
+    # the client reports, and its cost is unknown when it reports nothing.
 
     @unit
     Scenario: An ElevenLabs single-use token is minted for each socket type
@@ -569,8 +597,8 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       When the client mints a session that declares an input transcription model
       Then the booking carries kind realtime, client metering and the transcription model as a catalog id
       And the credential expiry the vendor answered is recorded after the mint
-      # The expiry only sizes the estimate for a session that never reports,
-      # so a failure to record it does not refuse the mint.
+      # The expiry only documents the session, so a failure to record it
+      # does not refuse the mint.
 
     @unit
     Scenario: A mint books the end user its request named

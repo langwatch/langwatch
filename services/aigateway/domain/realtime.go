@@ -83,7 +83,7 @@ func (r RealtimeSessionRequest) Kind() RealtimeSessionKind {
 }
 
 // RealtimeSessionKind is the pricing family of a booked session. The control
-// plane reads it to rate reports and to estimate a session that never reports.
+// plane reads it to rate reports.
 type RealtimeSessionKind string
 
 const (
@@ -160,6 +160,14 @@ func (t ElevenLabsTokenType) DefaultModel() string {
 	return elevenLabsTokenDefaultModels[t]
 }
 
+// RealtimeUnreportedSessions is how many of a key's voice sessions have no
+// usage report in the period of its blocking budget, and how many it may have.
+// Zero when the key is not near the limit or has no blocking budget.
+type RealtimeUnreportedSessions struct {
+	Count int
+	Limit int
+}
+
 // RealtimeReservation is a session booking: everything the control plane
 // needs to enforce the cap and, later, to find this session again from a
 // vendor's post-call report.
@@ -185,8 +193,7 @@ type RealtimeReservation struct {
 	// the settlement can write the call's cost back into the same trace.
 	// Empty when the request carried no trace context.
 	TraceID string
-	// Kind is the pricing family, which also picks the estimate a session
-	// that never reports settles at.
+	// Kind is the pricing family the session's reports are rated under.
 	Kind RealtimeSessionKind
 	// Metering names who reports usage. Empty when the vendor does, as on a
 	// hosted agent.
