@@ -278,6 +278,8 @@ export type InstantEvalRoutedSearchCall =
       ceilingNanoUsd: number;
       isOnlyAnswer?: true;
       runCeiling?: InstantEvalSearchCeilingRates;
+      /** Where an LLM is asked first, the input tokens it reads, the text once per question. */
+      judgedTokens?: number;
     }>;
 
 /** The text and questions of a call to be estimated, and the route it would send, if any. */

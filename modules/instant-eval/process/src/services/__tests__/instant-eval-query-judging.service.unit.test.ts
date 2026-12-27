@@ -1083,6 +1083,24 @@ describe("given a routed query whose rows and prices size its ceiling", () => {
   });
 
   /** @scenario "A routed query's ceiling comes from its rows and the deployed prices" */
+  it("sizes a query by what an LLM asked first reads of its texts", async () => {
+    const { service, events } = harness({
+      isSearchRouted: true,
+      bounds: {
+        outcome: "bounded",
+        oneRequestNanoUsd: 0,
+        rates: { usdPerMillionTokens: 0.15, usdPerMillionQuestions: 0 },
+        judgedTokens: 5_000_000,
+      },
+    });
+
+    await service.judgeQuery(query);
+
+    const held = Number(events[0]?.split(" ")[1]);
+    expect(held).toBeCloseTo(0.75 * INSTANT_EVAL_PRICING.markup, 9);
+  });
+
+  /** @scenario "A routed query's ceiling comes from its rows and the deployed prices" */
   it("goes past the flat ceiling where the prices say its rows cost more, so none is skipped", async () => {
     // Half a dollar a question: two rows cost 1 USD, which 0.60 USD would stop at the second.
     const sendNanoUsd = 0.5 * NANO;

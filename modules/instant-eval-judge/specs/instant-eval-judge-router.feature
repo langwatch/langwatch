@@ -281,6 +281,14 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And any other refusal, or a backend that sets no retry, is sent once
 
   @unit
+  Scenario: A routed call says how much of a long text its first models read
+    Given a question whose route asks an LLM first
+    When a call on a text longer than the classifier's cut is read
+    Then its judged tokens count the text as the LLM keeps it, once per question
+    And a question a decision model answers first counts the classifier's cut
+    And a call no LLM is asked first of names no judged tokens
+
+  @unit
   Scenario: A retry waits as long as the refusal asks
     Given a backend whose table entry sets one retry
     When the provider refuses a call with a `Retry-After` that ends within the backend's timeout and a guardrail's limit
