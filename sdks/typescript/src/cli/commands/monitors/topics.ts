@@ -25,9 +25,11 @@ const refuseUnreadOutcome = ({
   answer: MonitorTopics;
 }): void => {
   if (asked === undefined || topics.length === 0 || outcome?.monitorId === asked) return;
-  const usable = outcomes.map(({ monitorId, name }) => `${monitorId} (${name})`).join(", ");
+  const usable = outcomes
+    .map(({ monitorId, name }) => `${monitorId} (${sanitizeTerminalText(name)})`)
+    .join(", ");
   throw refusal(
-    `--outcome "${asked}" judged none of these items. ${usable ? `Pass one of these ids: ${usable}` : "Leave it out: no other online evaluation judged them"}`,
+    `--outcome "${sanitizeTerminalText(asked)}" judged none of these items. ${usable ? `Pass one of these ids: ${usable}` : "Leave it out: no other online evaluation judged them"}`,
     ["outcome"],
   );
 };

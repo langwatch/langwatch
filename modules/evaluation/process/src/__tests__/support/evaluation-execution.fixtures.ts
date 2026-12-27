@@ -271,6 +271,8 @@ export interface EvaluationExecutionFixtureOptions {
   retryWindowMs?: number;
   /** The evaluator versions a micro-batch match may read back; none by default. */
   evaluatorVersions?: readonly Evaluator[];
+  /** A self-hosted project's normal evaluator model; the hosted product unless a test names one. */
+  selfHostedModel?: string;
 }
 
 /** Reads one of the given evaluator versions, refusing any other as the evaluator module does. */
@@ -326,11 +328,12 @@ export function buildExecutionDeps(
       isEnabled: async () => (options.settingsRecoveryDisabled ?? (async () => false))(),
     }),
     retiredJudges: EvaluationRetiredEvaluatorService.create({
+      projectModels: { findModelToCall: async () => options.selfHostedModel ?? null },
       decisionModels: {
         resolveDecisionModel: async () => ({ kind: "langwatch" }),
         listDecisionModelsForProject: async () => [],
       },
-      isSaas: true,
+      isSaas: options.selfHostedModel === undefined,
     }),
     confirmedOrganization: { allowsUnattendedSpend: async () => true },
     inputsOffload: {
