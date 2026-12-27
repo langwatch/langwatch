@@ -109,6 +109,18 @@ describe("given an organization on a paid plan whose admins accepted no price", 
       monthlyMaximumNanoUsd: 2.35 * USD,
     });
   });
+
+  /** @scenario "Staff cannot charge checks nobody could bill" */
+  it("tells operators about an admin's refused acceptance, never about a refused staff charge", async () => {
+    const org = await dataPrivacyOverMemory({ chargeability: async () => "not_chargeable" });
+    const refused = { code: "pii_financing_not_chargeable" };
+
+    await expect(org.app.setPiiCheckTerms(CHARGE)).rejects.toMatchObject(refused);
+    expect(org.notChargeable).toEqual([]);
+
+    await expect(org.app.acceptPiiChecksPrice(ACCEPT)).rejects.toMatchObject(refused);
+    expect(org.notChargeable).toEqual([ORGANIZATION.organizationId]);
+  });
 });
 
 describe("given a store that fails while staff change who pays", () => {
@@ -120,7 +132,6 @@ describe("given a store that fails while staff change who pays", () => {
   it.each([
     { from: KEEP_FREE, to: CHARGE_25, write: 1, left: FREE, since: LATER },
     { from: KEEP_FREE, to: CHARGE_25, write: 2, left: FREE, since: LATER },
-    { from: KEEP_FREE, to: CHARGE_25, write: 3, left: CHARGED, since: NOW },
     { from: CHARGE_25, to: KEEP_FREE, write: 1, left: CHARGED },
     { from: CHARGE_25, to: KEEP_FREE, write: 2, left: CHARGED },
     { from: CHARGE_25, to: KEEP_FREE, write: 3, left: FREE },
@@ -148,6 +159,51 @@ describe("given a store that fails while staff change who pays", () => {
       });
     },
   );
+
+  /** @scenario "A charge that started is answered, not failed" */
+  it("answers the charge when only clearing the free amount fails", async () => {
+    let writesLeft = Infinity;
+    const org = await dataPrivacyOverMemory({
+      checkTermsWrite: async () => {
+        writesLeft -= 1;
+        if (writesLeft < 0) throw new Error("the store is down");
+      },
+    });
+    await org.app.setPiiCheckTerms(KEEP_FREE);
+
+    writesLeft = 2;
+    await expect(org.app.setPiiCheckTerms(CHARGE_25)).resolves.toMatchObject(CHARGED);
+    writesLeft = Infinity;
+
+    await expect(org.app.getPiiCheckTerms(PROJECT)).resolves.toMatchObject(CHARGED);
+    await expect(org.app.setPiiCheckTerms(NONE)).resolves.toMatchObject({
+      terms: { kind: "not_accepted" },
+      monthlyMaximumNanoUsd: 100 * USD,
+    });
+  });
+
+  /** @scenario "A charge that started is answered, not failed" */
+  it("answers the charge when the store fails right after it is recorded", async () => {
+    let writes = 0;
+    const failOnceCharged = async () => {
+      if (writes >= 2) throw new Error("the store is down");
+    };
+    const org = await dataPrivacyOverMemory({
+      acceptancesRead: failOnceCharged,
+      checkTermsWrite: async () => {
+        await failOnceCharged();
+        writes += 1;
+      },
+    });
+
+    await expect(org.app.setPiiCheckTerms(CHARGE_25)).resolves.toEqual({
+      terms: { kind: "charged", by: "staff", since: NOW },
+      monthlyMaximumNanoUsd: 25 * USD,
+      usedNanoUsd: null,
+      pausedUntil: null,
+    });
+    expect(org.acceptances.checksAcceptedAt).toBe(NOW);
+  });
 });
 
 describe("given an organization whose checks staff charge", () => {

@@ -238,7 +238,9 @@ monthly maximum of their own, apart from traces (decision 15).
     from it as from an acceptance and never earlier. It is refused on the free plan and when neither
     the bill nor credits can be charged. Staff can take it away until an admin accepts either price:
     what the meter already sent stays billed, a report under way may still arrive with use from
-    before, and nothing after that is billed. Charged again in the same month, new use is billed
+    before, and nothing after that is billed. Prepaid credits are different: the balance is worked
+    out on every read and counts PII only from the stored date, so the credits used since the charge
+    come back when staff take it away. Charged again in the same month, new use is billed
     once it passes what was already sent. For an organization on the free list the cost of free
     checks counts towards the monthly cap on what LangWatch pays, which its traces share. A late trace refused at the maximum is not sent again. Self-hosted has
     neither price nor maximum. Spec:

@@ -188,13 +188,20 @@ Feature: PII checks have a price of their own and a monthly maximum
       When staff charge its checks
       Then it is refused with pii_model_plan_required, pii_financing_not_chargeable or hosted_service_unavailable
       And its terms stay as they were
+      And LangWatch's team is not told that an admin's acceptance was refused
 
     @integration
     Scenario: A change of who pays that stops halfway leaves whole terms
       Given an organization whose checks staff keep free, or charge with a maximum
-      When staff change one into the other, and any one of the writes fails
+      When staff change one into the other, and a write fails before the change is complete
       Then the call fails, and the terms and the amount are the ones before or the ones asked for
       And the same call again completes the change
+
+    @integration
+    Scenario: A charge that started is answered, not failed
+      Given staff charge an organization's checks and the charge is recorded
+      When clearing an earlier free amount fails, or the terms cannot be read back
+      Then the call answers that staff charge its checks from that moment, with the maximum they set
 
     @integration
     Scenario: Staff take their charge away
@@ -202,6 +209,7 @@ Feature: PII checks have a price of their own and a monthly maximum
       When staff set its terms to none, or keep its checks free
       Then its checks are no longer charged
       And a later charge starts from its own moment, never from the first one's
+      And in the same month it bills only use that passes what was already sent
 
     @integration
     Scenario: An admin's yes takes a staff charge over

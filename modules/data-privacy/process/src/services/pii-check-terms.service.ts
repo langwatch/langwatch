@@ -6,6 +6,7 @@
 import {
   type PiiCheckTerms,
   type PiiCheckTermsWrite,
+  PII_CHECKS_DEFAULT_MAXIMUM_NANO_USD,
   PiiChecksPriceAdminOnlyError,
   PiiChecksPriceAlreadyAcceptedError,
   PiiModelPlanRequiredError,
@@ -143,7 +144,7 @@ export class PiiCheckTermsService {
     }
     const { checksPriceAccepted, checksSetByStaff } = await this.#termsOf({ organizationId });
     if (checksPriceAccepted && !checksSetByStaff) return this.#describe({ organizationId });
-    await this.#assertPayable({ organizationId });
+    await this.#assertPayable({ organizationId, by: "admin" });
     await this.deps.organizations.recordPiiChecksPriceAcceptance({ organizationId, userId });
     this.forgetStates();
     return this.#describe({ organizationId });
@@ -163,9 +164,10 @@ export class PiiCheckTermsService {
       throw new PiiChecksPriceAlreadyAcceptedError();
     }
     const starts = write.kind === "charged" && terms.kind !== "charged";
-    if (starts) await this.#assertPayable({ organizationId });
+    if (starts) await this.#assertPayable({ organizationId, by: "staff" });
     try {
-      await this.#save({ write, starts });
+      if (starts) return await this.#startCharge(write);
+      await this.#save(write);
     } finally {
       this.forgetStates();
     }
@@ -177,18 +179,12 @@ export class PiiCheckTermsService {
    * it decides which one counts, so stopped at any write nobody is charged up to an amount staff
    * did not set. The same call again completes it.
    */
-  async #save({ write, starts }: { write: PiiCheckTermsWrite; starts: boolean }): Promise<void> {
+  async #save(write: PiiCheckTermsWrite): Promise<void> {
     const { organizationId, kind } = write;
     const { organizations, repository } = this.deps;
     const marks = checkMarksOf(write);
-    const before = await repository.getCheckMarks({ organizationId });
-    if (starts) {
-      const { freeMonthlyNanoUsd } = before;
-      await repository.setCheckMarks({ organizationId, marks: { ...marks, freeMonthlyNanoUsd } });
-      await organizations.recordPiiChecksStaffCharge({ organizationId });
-    }
     if (kind === "kept_free") {
-      const { maximumNanoUsd } = before;
+      const { maximumNanoUsd } = await repository.getCheckMarks({ organizationId });
       await repository.setCheckMarks({ organizationId, marks: { ...marks, maximumNanoUsd } });
     }
     if (kind === "kept_free" || kind === "none") {
@@ -197,11 +193,48 @@ export class PiiCheckTermsService {
     await repository.setCheckMarks({ organizationId, marks });
   }
 
+  /**
+   * The amount first, then the charge, which switches to it. Once the charge is recorded this no
+   * longer throws: an error would read as if nobody were charged.
+   */
+  async #startCharge(write: PiiCheckTermsWrite): Promise<PiiCheckTerms> {
+    const { organizationId } = write;
+    const { organizations, repository } = this.deps;
+    const marks = checkMarksOf(write);
+    const { freeMonthlyNanoUsd } = await repository.getCheckMarks({ organizationId });
+    await repository.setCheckMarks({ organizationId, marks: { ...marks, freeMonthlyNanoUsd } });
+    await organizations.recordPiiChecksStaffCharge({ organizationId });
+    const since = this.deps.now();
+    if (freeMonthlyNanoUsd !== null) {
+      // The free amount no longer counts beside a charge, and the next change replaces it.
+      await repository.setCheckMarks({ organizationId, marks }).catch((error: unknown) => {
+        const reason = failureName(error);
+        logger.warn({ organizationId, reason }, "a charged organization keeps its free amount");
+      });
+    }
+    return this.#describe({ organizationId }).catch((error: unknown) => {
+      const reason = failureName(error);
+      logger.warn({ organizationId, reason }, "charged, but its terms could not be read back");
+      return {
+        terms: { kind: "charged", by: "staff", since },
+        monthlyMaximumNanoUsd: marks.maximumNanoUsd ?? PII_CHECKS_DEFAULT_MAXIMUM_NANO_USD,
+        usedNanoUsd: null,
+        pausedUntil: null,
+      };
+    });
+  }
+
   /** A price nobody could bill is refused before anything is saved. */
-  async #assertPayable({ organizationId }: { organizationId: string }): Promise<void> {
+  async #assertPayable({
+    organizationId,
+    by,
+  }: {
+    organizationId: string;
+    by: "admin" | "staff";
+  }): Promise<void> {
     const plan = await this.deps.entitlements.getActivePlan({ organizationId });
     if (plan.free) throw new PiiModelPlanRequiredError({ selfHosted: false });
-    await this.#charge.assertChargeable({ organizationId });
+    await this.#charge.assertChargeable({ organizationId, by });
   }
 
   async #describe({ organizationId }: { organizationId: string }): Promise<PiiCheckTerms> {

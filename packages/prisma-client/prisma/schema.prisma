@@ -1513,9 +1513,10 @@ model Organization {
   piiRedactionModelAcceptedAt DateTime?
   /// The admin who accepted it, so the record names a person.
   piiRedactionModelAcceptedByUserId String?
-  /// When an organization admin accepted the PII price for checks alone: PII
-  /// evaluators, guardrails and /v1/pii (ADR-201 decision 15). Traces keep
-  /// waiting for the acceptance above. Billing counts from the earlier one.
+  /// When an organization admin accepted the PII price for checks alone, or
+  /// LangWatch staff set it: PII evaluators, guardrails and /v1/pii (ADR-201
+  /// decision 15). Traces keep waiting for the acceptance above. Billing
+  /// counts from the earlier one.
   piiChecksPriceAcceptedAt DateTime?
   /// The admin who accepted it. Null beside a date: LangWatch staff set the
   /// charge, and can take it away until an admin accepts.

@@ -192,7 +192,7 @@ getPiiCheckTerms(input: { projectId: string }): Promise<PiiCheckTerms>;
 
 #### `isPiiCheckLeftOn`
 
-Whether the project's PII checks may stay switched on: an admin accepted a price that covers them, or staff keep them free. False self-hosted. Throws when the terms cannot be read.
+Whether the project's PII checks may stay switched on: an admin accepted a price that covers them, or staff charge them or keep them free. False self-hosted. Throws when the terms cannot be read.
 
 ```typescript
 isPiiCheckLeftOn(input: { projectId: string }): Promise<boolean>;

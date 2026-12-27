@@ -278,7 +278,9 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
     output: z.object({ keptFree: z.boolean(), onFreeList: z.boolean() }).strict(),
   }),
   "privacy.set_pii_check_terms": entry({
-    title: "Set what the organization's PII checks may use in a month (changes settings)",
+    title:
+      "Set who pays for the organization's PII checks, and their monthly maximum " +
+      "(can start billing it)",
     scope: "org",
     writes: true,
     answers:
@@ -288,8 +290,8 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
       "from now, set by LangWatch without an admin's yes and never for earlier checks; the " +
       "amount is optional (100 USD), and it is refused on the free plan or when neither the " +
       "bill nor credits can be charged. maximum: the amount alone, whoever pays. none: back to " +
-      "100 USD, and a charge set here ends; one an admin accepted stays. Each replaces the one " +
-      "before. Traces have no part in it, but free checks count towards the 30 USD a month " +
+      "100 USD, and a charge set here ends, which gives back the prepaid credits it used; one " +
+      "an admin accepted stays. Each replaces the one before. Traces have no part in it, but free checks count towards the 30 USD a month " +
       "LangWatch pays for the PII model of an organization on the free list, traces included.",
     input: z
       .object({
