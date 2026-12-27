@@ -566,6 +566,7 @@ describe("RedisCachedFoldStore", () => {
         expect(await store.getWithApplied("agg-1", CONTEXT)).toEqual({
           state: { count: 9, UpdatedAt: 300 },
           appliedEventIds: ["e1", "e2"],
+          cacheRead: "hit",
         });
         expect(inner.calls.get).toEqual([]);
         expect(redis.values.get(CACHE_KEY)?.ttlSeconds).toBe(liveTtl);

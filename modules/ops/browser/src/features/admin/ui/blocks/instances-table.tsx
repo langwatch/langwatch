@@ -140,17 +140,30 @@ function ReleaseCell({ instance }: { instance: SelfHostedInstance }) {
   );
 }
 
+/** A number the last report carried, or that it carried none: a missing number is not a zero. */
+function countText({ value, unit }: { value: number | null; unit: string }): string {
+  return value === null ? `${unit} not reported` : `${value} ${unit}`;
+}
+
 function SizeCell({ instance }: { instance: SelfHostedInstance }) {
   const users = reportNumber(instance.latestReport, "users");
   const projects = reportNumber(instance.latestReport, "projects");
   if (users === null && projects === null) return <EmptyCell />;
   return (
     <VStack align="start" gap={0}>
-      <Text>{users ?? 0} users</Text>
+      <Text>{countText({ value: users, unit: "users" })}</Text>
       <Text fontSize="xs" color="fg.muted">
-        {projects ?? 0} projects
+        {countText({ value: projects, unit: "projects" })}
       </Text>
     </VStack>
+  );
+}
+
+function TraceCount({ traces }: { traces: number }) {
+  return (
+    <>
+      <FormattedNumber value={traces} /> traces
+    </>
   );
 }
 
@@ -168,11 +181,9 @@ function UsageCell({ instance }: { instance: SelfHostedInstance }) {
   if (traces === null && activeUsers === null) return <EmptyCell />;
   return (
     <VStack align="start" gap={0}>
-      <Text>
-        <FormattedNumber value={traces ?? 0} /> traces
-      </Text>
+      <Text>{traces === null ? "traces not reported" : <TraceCount traces={traces} />}</Text>
       <Text fontSize="xs" color="fg.muted">
-        {activeUsers ?? 0} active users
+        {countText({ value: activeUsers, unit: "active users" })}
       </Text>
     </VStack>
   );

@@ -444,6 +444,7 @@
     "FilterTooComplexError",
     "FilterValueRefusedError",
     "FoldCacheEntryUnreadableError",
+    "FoldCacheWriteRefusedError",
     "FoldStateNotVisibleError",
     "ForbiddenError",
     "ForgedAuthorizationError",
