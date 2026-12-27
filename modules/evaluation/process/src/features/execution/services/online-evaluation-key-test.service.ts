@@ -18,6 +18,8 @@ import {
 } from "@langwatch/evaluation-contract";
 import { canReadEvaluationContent } from "@langwatch/trace-contract";
 
+import { DRAFT_TOPIC_TEST_TRACES } from "../../../rules/evaluation-draft-test.rules.ts";
+import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import { testCostIsReadable } from "../../../rules/online-evaluation-test-spending.rules.ts";
 import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
 import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
@@ -95,7 +97,7 @@ export class OnlineEvaluationKeyTestService {
         projectId,
         ...scope,
         limit,
-        ...(window === undefined ? {} : { window }),
+        ...windowOf({ window, level: scope.level }),
         ...(judge === undefined || mappings === undefined
           ? {}
           : {
@@ -129,7 +131,7 @@ export class OnlineEvaluationKeyTestService {
         projectId,
         draft,
         limit,
-        ...(window === undefined ? {} : { window }),
+        ...windowOf({ window, level: draft.level }),
         ...(traceIds === undefined ? {} : { traceIds }),
         ...(conversationIds === undefined ? {} : { conversationIds }),
       },
@@ -237,7 +239,7 @@ export class OnlineEvaluationKeyTestService {
       ...(saved === undefined
         ? { subject: "evaluator", name: judge.name }
         : { subject: "online evaluation", name: saved.name }),
-      most: mostJudgedBy(input),
+      most: mostJudged({ input, judge }),
       isCostReadable: testCostIsReadable({
         evaluatorType: judge.resolved.evaluatorType,
         engine: judge.engine,
@@ -327,12 +329,36 @@ function namesJudge({ monitorId, evaluatorId, evaluator }: OnlineEvaluationTestS
   return monitorId !== undefined || evaluatorId !== undefined || evaluator !== undefined;
 }
 
-function mostJudgedBy(
-  input: Readonly<{ rows: readonly unknown[] }> | Readonly<{ limit: number; datasetId?: string }>,
-): string {
+/** The window asked for, else the newest of the last 7 days; a batch reads its own latest one. */
+function windowOf({
+  window,
+  level,
+}: {
+  window: OnlineEvaluationRestTestInput["window"];
+  level: Draft["level"];
+}): Pick<OnlineEvaluationRestTestInput, "window"> {
+  if (window !== undefined) return { window };
+  return level === "batch" ? {} : { window: { days: 7 } };
+}
+
+/** The most a run judges, in words. Traces picked by id are all judged, whatever the limit. */
+function mostJudged({
+  input,
+  judge,
+}: {
+  input: OnlineEvaluationTestSpendingRequest["input"];
+  judge: OnlineEvaluationTestJudge;
+}): string {
   if ("rows" in input) return counted({ count: input.rows.length, noun: "row" });
-  const noun = input.datasetId === undefined ? "trace" : "dataset row";
-  return counted({ count: input.limit, noun });
+  if ("datasetId" in input) return counted({ count: input.limit, noun: "dataset row" });
+  if (isTopicClusteringEngine(judge.engine)) {
+    return counted({ count: DRAFT_TOPIC_TEST_TRACES, noun: "trace" });
+  }
+  const picked = input.traceIds;
+  return counted({
+    count: picked === undefined ? input.limit : new Set(picked).size,
+    noun: "trace",
+  });
 }
 
 function counted({ count, noun }: { count: number; noun: string }): string {

@@ -4,6 +4,7 @@ import {
   onlineEvaluationTestInputSchema,
 } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import { ValidationError } from "@langwatch/handled-error";
 import {
   type MonitorApi,
   type MonitorWithEvaluator,
@@ -130,6 +131,11 @@ export class OnlineEvaluationTestSubjectService {
     const picksVersion = evaluatorLabel !== undefined || evaluatorVersion !== undefined;
     const id = evaluatorId ?? (picksVersion ? saved?.evaluatorId : undefined);
     if (id == null) {
+      if (picksVersion) {
+        throw new ValidationError(
+          "This online evaluation has no saved evaluator, so it has no label or version to pick. Send evaluatorId.",
+        );
+      }
       if (saved === undefined) throw new Error("The request names no evaluator to judge with");
       return saved;
     }

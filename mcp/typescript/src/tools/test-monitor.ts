@@ -68,6 +68,12 @@ export const detailsOf = (details: string | null): string =>
 const NO_MATCH =
   "The query matched no trace in this window, so nothing was judged. Raise days, or check the query with platform_check_monitor_query.";
 
+/** What to say when no row came back. Grouping the window into topics may still have cost. */
+const noRowsText = (spending: MonitorTestSpending): string =>
+  spending.judgeCalls === 0
+    ? NO_MATCH
+    : ["No row to show for the traces asked for.", ...spendingLines(spending)].join("\n");
+
 /** Handles platform_preview_monitor: the newest traces a query picks. Runs no judge. */
 export async function handlePreviewMonitor(
   params: PreviewMonitorParams,
@@ -91,9 +97,12 @@ export async function handlePreviewMonitor(
 }
 
 /** Handles platform_test_monitor: the judge on the newest matches, storing no result. */
-export async function handleTestMonitor(params: TestMonitorParams): Promise<MonitorToolResult> {
-  const result = await testMonitor(bodyOf(params));
-  if (result.traces.length === 0) return monitorToolText(NO_MATCH);
+export async function handleTestMonitor(
+  params: TestMonitorParams,
+  signal?: AbortSignal,
+): Promise<MonitorToolResult> {
+  const result = await testMonitor(bodyOf(params), signal);
+  if (result.traces.length === 0) return monitorToolText(noRowsText(result));
   return monitorToolText(
     [
       "Judged, and stored no result:",
@@ -113,9 +122,12 @@ export const agreementLine = (
     ? `- Agreement: no ${comparedWith} to compare with`
     : `- Agreement: ${matched} of ${compared} match the ${comparedWith}`;
 
-async function backtestOnTraces(params: TestMonitorParams): Promise<MonitorToolResult> {
-  const result = await backtestMonitor(bodyOf(params));
-  if (result.rows.length === 0) return monitorToolText(NO_MATCH);
+async function backtestOnTraces(
+  params: TestMonitorParams,
+  signal: AbortSignal | undefined,
+): Promise<MonitorToolResult> {
+  const result = await backtestMonitor(bodyOf(params), signal);
+  if (result.rows.length === 0) return monitorToolText(noRowsText(result));
   return monitorToolText(
     [
       "Judged past traces, and stored no result:",
@@ -144,10 +156,13 @@ const TRACE_FIELDS = [
  */
 export async function handleBacktestMonitor(
   params: BacktestMonitorParams,
+  signal?: AbortSignal,
 ): Promise<MonitorToolResult> {
   const { datasetId, columns, expectedColumn, ...onTraces } = params;
   if (datasetId === undefined) {
-    if (columns === undefined && expectedColumn === undefined) return backtestOnTraces(onTraces);
+    if (columns === undefined && expectedColumn === undefined) {
+      return backtestOnTraces(onTraces, signal);
+    }
     return monitorToolError("columns and expectedColumn need datasetId. Nothing was judged.");
   }
   const refused = TRACE_FIELDS.filter((name) => params[name] !== undefined);
@@ -163,18 +178,21 @@ export async function handleBacktestMonitor(
   }
   const { monitorId, evaluatorId, evaluatorLabel, evaluatorVersion, evaluator } = params;
   const { limit, limitUsd } = params;
-  const result = await backtestMonitorOnDataset({
-    monitorId,
-    evaluatorId,
-    evaluatorLabel,
-    evaluatorVersion,
-    evaluator,
-    datasetId,
-    columns,
-    expectedColumn,
-    limit,
-    limitUsd,
-  });
+  const result = await backtestMonitorOnDataset(
+    {
+      monitorId,
+      evaluatorId,
+      evaluatorLabel,
+      evaluatorVersion,
+      evaluator,
+      datasetId,
+      columns,
+      expectedColumn,
+      limit,
+      limitUsd,
+    },
+    signal,
+  );
   return monitorToolText(
     [
       "Judged the dataset's rows, and stored no result:",

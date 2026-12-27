@@ -122,7 +122,7 @@ langwatch monitor backtest --evaluator-id <evaluatorId> --dataset answers \
 | Judge rows you send beside the answers you expect | `evaluator test` | `platform_test_evaluator` | `POST /api/v1/evaluators/test` |
 | Judge a dataset beside its expected answers | `monitor backtest --dataset` | `platform_backtest_monitor` with `datasetId` | `POST /api/v1/monitors/backtest/dataset` |
 
-One run judges at most 50 rows and answers within about a minute. For more rows, [run an experiment](/evaluations/experiments/overview).
+One run judges at most 50 rows and answers within about a minute. A topic evaluation is different: its test groups up to 100 texts with one call. For more rows, [run an experiment](/evaluations/experiments/overview).
 
 ### Test an evaluator on its own rows
 
@@ -138,7 +138,9 @@ langwatch evaluator test <evaluatorId> --limit-usd 0.5 \
 
 ### What a test costs
 
-Judge calls are paid. An evaluator that can cost money needs a spending limit: `--limit-usd`, or `limitUsd` over MCP and REST. Without one the request is refused before any trace is read. No call starts once the calls made and still running could pass the limit; the rows left out come back as `skipped` and `stoppedAtLimit` is true. Budgets that block apply as well.
+Judge calls are paid. An evaluator that can cost money needs a spending limit: `--limit-usd`, or `limitUsd` over MCP and REST. Without one the request is refused before any trace is read. No call starts once the calls made and still running are expected to go over the limit; the rows left out come back as `skipped` and `stoppedAtLimit` is true. Budgets that block apply as well.
+
+LangWatch estimates the price of a call before it runs, and then uses what the calls really cost. A call can cost more than its estimate, and the first call on a dataset has no estimate, so the total can end a little above the limit.
 
 - **Unknown cost**: LangWatch cannot read what a workflow or custom code evaluator spends. The answer then has `totalCostUsd` as `null`, never 0, and `unknownCostCalls` counts those calls. The limit cannot stop them: the number of rows is the only cap.
 - **A lost connection**: do not send the request again without checking. It may have run, and a second request is a new paid run. A client that disconnects stops new judge calls; those already running finish and are paid.

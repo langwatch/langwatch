@@ -207,6 +207,17 @@ Feature: MCP online evaluation tools
     Then the answer has each verdict and what the calls cost beside the limit
 
   @unit
+  Scenario: Agent tests traces the query no longer matches
+    Given a topic evaluation that groups the window and answers no row for them
+    When the agent calls platform_test_monitor
+    Then the answer still has what the calls cost
+
+  @unit
+  Scenario: Agent stops a paid run
+    When the agent cancels platform_test_monitor or platform_backtest_monitor
+    Then the request to the platform is closed, so no new judge call starts
+
+  @unit
   Scenario: Agent tests an evaluator whose cost cannot be read
     Given a workflow evaluator that answers no cost
     When the agent calls platform_test_monitor

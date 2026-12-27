@@ -66,15 +66,23 @@ export function testCostSentence({
     : `It judges at most ${most}. LangWatch cannot read its cost, so the limit of USD ${limitUsd} cannot stop it.`;
 }
 
-/** What a judge call cost. A row skipped without a cost asked no judge. */
+/** What a judge call cost. A row skipped without a cost asked no judge; no cost is below 0. */
 export function judgeCallCostOf(result: SingleEvaluationResult): TestCallCost {
   if (result.status === "error") return { kind: "unknown" };
   const { cost } = result;
-  if (cost && cost.currency.toUpperCase() === "USD") return { kind: "known", usd: cost.amount };
+  if (cost && cost.currency.toUpperCase() === "USD" && isAmount(cost.amount)) {
+    return { kind: "known", usd: cost.amount };
+  }
   return result.status === "skipped" && !cost ? { kind: "none" } : { kind: "unknown" };
 }
 
 /** What one grouping of a window's texts into topics cost. */
 export function topicCallCostOf({ costUsd }: TopicWindowClusteringResult): TestCallCost {
-  return costUsd === null ? { kind: "unknown" } : { kind: "known", usd: costUsd };
+  return costUsd === null || !isAmount(costUsd)
+    ? { kind: "unknown" }
+    : { kind: "known", usd: costUsd };
+}
+
+function isAmount(usd: number): boolean {
+  return Number.isFinite(usd) && usd >= 0;
 }

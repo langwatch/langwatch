@@ -24,6 +24,12 @@ Feature: Preview, test and backtest an online evaluation over the API
       Then the traces it matches are answered
 
     @integration
+    Scenario: Without a window the newest matches are read
+      Given a saved online evaluation at trace level
+      When a key previews or tests it without a window
+      Then the newest matches of the last 7 days are read
+
+    @integration
     Scenario: A query sent beside a saved evaluation is the one previewed
       Given a saved online evaluation
       When a key sends its id with another query
@@ -96,6 +102,12 @@ Feature: Preview, test and backtest an online evaluation over the API
       Then the three are judged, the total cost is null and three calls have an unknown cost
 
     @integration
+    Scenario: A cost below zero is unknown
+      Given a workflow evaluator that answers a cost of -5 USD a call
+      When a key tests it
+      Then the total cost is unknown and makes no room under the limit
+
+    @integration
     Scenario: A spent budget that blocks refuses the test
       Given an organization budget that blocks and is spent
       When a key tests an evaluation with a limit
@@ -137,6 +149,11 @@ Feature: Preview, test and backtest an online evaluation over the API
       When Langy backtests an evaluation on past traces, or a judge on a dataset
       Then each request is refused with langy_confirmation_required and no judge runs
       And the card says how many traces or dataset rows it judges at most
+
+    @integration
+    Scenario: The card counts the traces picked by id
+      When Langy tests an evaluation on two trace ids with a limit of 1 row
+      Then the card says it judges at most 2 traces
 
     @integration
     Scenario: The card says when the limit cannot stop a run

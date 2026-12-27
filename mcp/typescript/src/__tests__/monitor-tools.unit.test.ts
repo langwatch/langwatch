@@ -768,6 +768,39 @@ describe("platform_test_monitor", () => {
     expect(text).toContain("limitUsd cannot stop such calls");
   });
 
+  /** @scenario Agent tests traces the query no longer matches */
+  it("answers what grouping the topics cost when no row came back", async () => {
+    answers[TEST] = () => ({ traces: [], ...SPENT });
+
+    const { text } = await call("platform_test_monitor", { monitorId: "monitor_1", limitUsd: 0.5 });
+
+    expect(text).not.toContain("nothing was judged");
+    expect(text).toContain("Cost: 0.0008 USD");
+  });
+
+  /** @scenario Agent stops a paid run */
+  it.each([
+    ["platform_test_monitor", {}],
+    ["platform_backtest_monitor", {}],
+    ["platform_backtest_monitor", { datasetId: "dataset_1", columns: { input: "question" } }],
+  ])("closes the request of %s when the call is cancelled", async (name, fields) => {
+    const stop = new AbortController();
+    let closed: Promise<unknown> | undefined;
+    vi.mocked(makeRequest).mockImplementation(async (_method, _path, _body, options) => {
+      const signal = options?.signal;
+      closed = new Promise((resolve) => signal?.addEventListener("abort", resolve));
+      stop.abort();
+      await closed;
+      throw new Error("aborted");
+    });
+
+    const args = { monitorId: "monitor_1", limitUsd: 0.5, ...fields };
+    const called = client.callTool({ name, arguments: args }, undefined, { signal: stop.signal });
+
+    await expect(called).rejects.toThrow(/abort/i);
+    await expect(closed).resolves.toBeDefined();
+  });
+
   /** @scenario The paid tools tell the agent not to repeat a call that was lost */
   it("says a second call is a new paid run", async () => {
     const { tools } = await client.listTools();

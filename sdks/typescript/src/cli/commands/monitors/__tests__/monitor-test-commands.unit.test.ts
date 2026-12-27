@@ -148,7 +148,27 @@ describe("previewMonitorCommand()", () => {
       window: { days: 3 },
     });
     expect((result as Result).data.next).toEqual([
-      `langwatch monitor test --query '${QUERY}' --level trace --evaluator-id evaluator_1 --limit-usd <usd>`,
+      `langwatch monitor test --query '${QUERY}' --level trace --evaluator-id evaluator_1 --days 3 --limit-usd <usd>`,
+    ]);
+  });
+
+  /** @scenario Preview a query that is not saved */
+  it("asks for a judge in the next command, and prints no control characters", async () => {
+    const hostile = { traceId: "trace\u001b[2J", variables: { "in\u001b[2J": "text\u001b[2J" } };
+    platform({
+      "/api/v1/monitors/preview": {
+        window: WINDOW,
+        cutToDays: null,
+        traces: [hostile],
+        hasMore: false,
+      },
+    });
+
+    const result = await previewMonitorCommand(undefined, { query: "SELECT", limit: "1" });
+
+    expect(printed(result)).not.toContain("\u001b[2J");
+    expect((result as Result).data.next).toEqual([
+      "langwatch monitor test --query SELECT --evaluator-id <id> --limit 1 --limit-usd <usd>",
     ]);
   });
 });
@@ -251,6 +271,8 @@ describe("testMonitorCommand()", () => {
     ["monitor_1", { limitUsd: "0" }, "--limit-usd must be an amount in USD above 0"],
     ["monitor_1", { limitUsd: "lots" }, "--limit-usd must be an amount in USD above 0"],
     ["monitor_1", { limit: "51" }, "--limit must be a whole number from 1 to 50"],
+    ["monitor_1", { traceIds: "," }, "--trace-ids names no id"],
+    ["monitor_1", { conversationIds: "" }, "--conversation-ids names no id"],
     ["monitor_1", { settings: "{}" }, "--settings needs --evaluator-type"],
     ["monitor_1", { evaluatorType: "a/b", settings: "[1]" }, "--settings must be a JSON object"],
   ])("refuses %s with %o", async (reference, flags, message) => {

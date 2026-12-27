@@ -2575,10 +2575,10 @@ function registerMonitorTools(server: McpServer): void {
     "platform_test_monitor",
     `Judge the newest traces an online evaluation picks, before it is saved or turned on, and answer each verdict and what it cost. Preview first with platform_preview_monitor. Stores no result. ${MONITOR_PAID_RUN_DESCRIPTION}`,
     monitorTestFields,
-    withToolLogging("platform_test_monitor", async (params) => {
+    withToolLogging("platform_test_monitor", async (params, extra) => {
       requireApiKey();
       const { handleTestMonitor } = await import("./tools/test-monitor.ts");
-      return handleTestMonitor(params);
+      return handleTestMonitor(params, extra.signal);
     }),
   );
 
@@ -2602,10 +2602,10 @@ function registerMonitorTools(server: McpServer): void {
         .optional()
         .describe("With datasetId, the column with the expected answer"),
     },
-    withToolLogging("platform_backtest_monitor", async (params) => {
+    withToolLogging("platform_backtest_monitor", async (params, extra) => {
       requireApiKey();
       const { handleBacktestMonitor } = await import("./tools/test-monitor.ts");
-      return handleBacktestMonitor(params);
+      return handleBacktestMonitor(params, extra.signal);
     }),
   );
 

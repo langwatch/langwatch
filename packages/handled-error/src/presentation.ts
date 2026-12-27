@@ -3748,7 +3748,7 @@ const presentations = {
   online_evaluation_test_budget_spent: {
     title: "The budget is spent",
     describe: () =>
-      "A budget that blocks spending is used up, so nothing was judged. Raise it or wait until it resets, then test again.",
+      "A budget that blocks spending is used up, so nothing was judged. Raise it, or wait if it resets on its own, then test again.",
   },
   online_evaluation_test_limit_required: {
     title: "A spending limit is needed",
