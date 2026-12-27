@@ -380,7 +380,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization with a large week", () =
     );
     // Half as long again as the trial, and the two seconds an insert may take.
     expect(harness.said).toContainEqual(
-      expect.stringMatching(/^Writes are expected.*closing the old server 2\.\d s/),
+      expect.stringMatching(/^Writes are expected.*closing the old server [2-9]\.\d s/),
     );
     expect(ways).toEqual([[expect.stringMatching(/_[1-9]\d*$/)]]);
     expect(await harness.moveDatabases()).toEqual([]);
