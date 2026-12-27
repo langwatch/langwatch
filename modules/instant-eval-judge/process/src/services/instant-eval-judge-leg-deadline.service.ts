@@ -21,6 +21,7 @@ export class InstantEvalJudgeLegDeadlineService {
   private constructor(
     private remainingMs: number,
     private readonly limit: AbortSignal | undefined,
+    private readonly limitAtMs: number,
   ) {}
 
   /** Starts the clock at once: a leg's deadline exists only while the leg runs. */
@@ -32,7 +33,8 @@ export class InstantEvalJudgeLegDeadlineService {
     limitMs?: number | undefined;
   }): InstantEvalJudgeLegDeadlineService {
     const limit = limitMs === undefined ? undefined : AbortSignal.timeout(limitMs);
-    const deadline = new InstantEvalJudgeLegDeadlineService(timeoutMs, limit);
+    const limitAtMs = nowInstant().epochMilliseconds + (limitMs ?? Infinity);
+    const deadline = new InstantEvalJudgeLegDeadlineService(timeoutMs, limit, limitAtMs);
     deadline.resume();
     return deadline;
   }
@@ -40,6 +42,13 @@ export class InstantEvalJudgeLegDeadlineService {
   /** Whether the leg's own clock ran out, whatever the channel threw for it. */
   get isTimedOut(): boolean {
     return this.controller.signal.aborted || this.limit?.aborted === true;
+  }
+
+  /** What the leg may still take before its timeout or its limit ends it. */
+  get leftMs(): number {
+    const now = nowInstant().epochMilliseconds;
+    const runMs = this.timer === undefined ? 0 : now - this.startedAtMs;
+    return Math.min(this.remainingMs - runMs, this.limitAtMs - now);
   }
 
   /** What the channel is handed: the leg's timeout, and the caller's stop when there is one. */

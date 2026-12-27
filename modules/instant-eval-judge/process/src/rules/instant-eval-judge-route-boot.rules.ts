@@ -117,19 +117,23 @@ export function routedBackendNamesOf(table: InstantEvalJudgeRouteTable): Set<str
 const QUERY_HOLD_JOBS: readonly InstantEvalJudgeJob[] = ["search", "llm_judge"];
 
 /**
- * An unrouted judged query's hold: the dearest base input rate a search or LLM-judge route can
- * reach (a scenario route's backends are left out), never below the classifier's, at the one
- * markup (ADR-190 decision 7). A routed query is held at its cost ceiling (decision 13).
+ * An unrouted judged query's hold (ADR-190 decision 7): the classifier's rate where one answers
+ * it. With none, the dearest base input rate a search or LLM-judge route can reach (a scenario
+ * route's backends are left out), never below the classifier's. A routed one has its ceiling.
  */
 export function instantEvalJudgeQueryHoldPricingOf({
   table,
   pricing,
   classifierPricing = INSTANT_EVAL_PRICING,
+  hasHostedClassifier,
 }: {
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
   classifierPricing?: InstantEvalPricing;
+  /** Whether the hosted classifier answers a query that sends no route. */
+  hasHostedClassifier: boolean;
 }): InstantEvalPricing {
+  if (hasHostedClassifier) return classifierPricing;
   const rates = [...reachableBackendsOf(table, QUERY_HOLD_JOBS)].map(
     (name) => pricing.backends[name]?.usdPerMillionInputTokens ?? 0,
   );
