@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { GatewayBudgetCheckResult } from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
@@ -175,6 +176,7 @@ function serviceFor(result: GatewayBudgetCheckResult): {
         evaluators: createApiFixture<EvaluatorApi>(),
         guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: unusedMonitors(),
+        privacy: createApiFixture<DataPrivacyApi>(),
         projects,
         audit: new NullGatewayAudit(),
         virtualKeys: { findUnrevokedInOrganization: async () => [] },
@@ -216,6 +218,7 @@ function serviceOverCatalogues({
       evaluators: createApiFixture<EvaluatorApi>(),
       guardrailEvaluators: guardrailEvaluatorsWith(),
       monitors: unusedMonitors(),
+      privacy: createApiFixture<DataPrivacyApi>(),
       projects,
       audit: new NullGatewayAudit(),
       virtualKeys: { findUnrevokedInOrganization: async () => [] },

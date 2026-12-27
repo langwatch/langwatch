@@ -55,6 +55,24 @@ export function isSameGuardrailCheck({
   );
 }
 
+/** Whether saving the form starts PII detection in a guardrail that does not run it yet. */
+export function startsPiiDetection({
+  guardrail,
+  savedVersion,
+  version,
+  choice,
+}: {
+  /** The guardrail being edited; null for a new one. */
+  guardrail: EditableGuardrail | null;
+  /** What it runs today; undefined until read. */
+  savedVersion: GatewayGuardrailEvaluator | undefined;
+  version: GatewayGuardrailEvaluator | undefined;
+  choice: { evaluatorId: string; label: string | null };
+}): boolean {
+  if (!version?.detectsPii || savedVersion?.detectsPii) return false;
+  return guardrail?.evaluatorId !== choice.evaluatorId || guardrail.evaluatorLabel !== choice.label;
+}
+
 /** What an edit sends: only what changed, and what the check runs as one choice. */
 export function changesOfGuardrail({
   guardrail,

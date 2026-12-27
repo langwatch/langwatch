@@ -3,6 +3,7 @@
  * What the move does to paid PII detection (ADR-274).
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
+import { MONITOR_MOVED_QUERY, monitorMoveReportSchema } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
 import { moveSwitchesOff } from "../../rules/monitor-pii.rules.ts";
@@ -12,6 +13,7 @@ import {
   itemOf,
   JUDGE,
   monitorRow,
+  ORGANIZATION,
   PII,
   PROJECT,
 } from "./monitor-move.fixture.ts";
@@ -81,6 +83,56 @@ describe("given PII detection that is on when the move runs", () => {
 
     await move();
 
+    expect((await stored("pii-evaluation"))?.enabled).toBe(false);
+  });
+
+  /** @scenario "The move leaves PII detection on where its price is accepted or staff keep it free" */
+  it("leaves it on, with a yes given before, where the organization's terms cover checks", async () => {
+    const confirmed = new Date("2026-12-20T00:00:00.000Z");
+    const { stored, move } = await harness({
+      seed: [{ ...evaluation(), piiPriceConfirmedAt: confirmed }],
+      evaluators: { pii: PII },
+      piiLeftOn: async ({ projectId }) => projectId === PROJECT,
+    });
+
+    const report = await move();
+
+    expect(await stored("pii-evaluation")).toMatchObject({
+      enabled: true,
+      piiPriceConfirmedAt: confirmed,
+    });
+    const notes = itemOf(report.items, "pii-evaluation")?.query.notes;
+    expect(notes).toContain("pii_left_on");
+    expect(notes).not.toContain("pii_switched_off");
+  });
+
+  /** @scenario "Terms that cannot be read leave PII detection for the next pass" */
+  it("writes nothing while the terms cannot be read, and decides on the next pass", async () => {
+    let isReadable = false;
+    const { app, stored } = await harness({
+      seed: [evaluation(), monitorRow({ id: "judge", evaluatorId: "judge" })],
+      evaluators: { pii: PII, judge: JUDGE },
+      piiLeftOn: async () => {
+        if (!isReadable) throw new Error("the database is not there");
+        return false;
+      },
+    });
+
+    const first = await app.moveTenantToQueries({ tenantId: ORGANIZATION });
+
+    expect(first).toMatchObject({ status: "migrated", heldReason: "pending" });
+    expect(await stored("pii-evaluation")).toMatchObject({ enabled: true, query: null });
+    expect((await stored("judge"))?.query).toBe(MONITOR_MOVED_QUERY);
+    const { items } = monitorMoveReportSchema.parse(first.report);
+    expect(itemOf(items, "pii-evaluation")?.query).toMatchObject({
+      outcome: "held",
+      reason: "pii_terms_unreadable",
+    });
+
+    isReadable = true;
+    const second = await app.moveTenantToQueries({ tenantId: ORGANIZATION });
+
+    expect(second).toMatchObject({ status: "finalized" });
     expect((await stored("pii-evaluation"))?.enabled).toBe(false);
   });
 

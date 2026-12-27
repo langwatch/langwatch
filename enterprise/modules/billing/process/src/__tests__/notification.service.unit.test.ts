@@ -116,6 +116,46 @@ describe("NotificationService", () => {
     });
   });
 
+  describe("sendSlackPiiChecksMaximum()", () => {
+    const noticed = {
+      organizationId: "organization_acme",
+      alert: "warning" as const,
+      at: "2026-12-18T09:05Z",
+      month: "2026-12",
+      usedNanoUsd: 80_130_000_000,
+      maximumNanoUsd: 100_000_000_000,
+      guardrails: true,
+    };
+
+    /** @scenario "One warning at 80 percent and one message at the maximum" */
+    it("posts the use, the maximum and what a guardrail does then to the plan-limit channel", async () => {
+      const withChannel = createService({
+        config: { ...config, slackPlanLimitChannel: "https://hooks.slack.test/plan-limit" },
+        errorReporter,
+        usageLimitEmail,
+      });
+
+      await expect(withChannel.sendSlackPiiChecksMaximum(noticed)).resolves.toBe(true);
+
+      expect(mockSlackSend).toHaveBeenCalledTimes(1);
+      for (const told of [
+        "organization_acme",
+        "$80.13",
+        "$100.00",
+        "at the maximum, texts pass unchecked",
+        "privacy.set_pii_check_terms",
+      ]) {
+        expect(sentJson()).toContain(told);
+      }
+    });
+
+    /** @scenario "A notice that could not be sent is tried again" */
+    it("answers false when no channel is configured", async () => {
+      await expect(service.sendSlackPiiChecksMaximum(noticed)).resolves.toBe(false);
+      expect(mockSlackSend).not.toHaveBeenCalled();
+    });
+  });
+
   describe("sendSlackPiiFinancingCap()", () => {
     const passedCap = {
       organizationId: "organization_acme",

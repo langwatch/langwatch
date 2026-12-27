@@ -11,10 +11,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
 import { legacyReadAnswering } from "../../features/export/services/__tests__/support/trace-legacy-read.support.ts";
-import {
-  HIDDEN_ORIGINS_PARAM,
-  HIDDEN_ORIGINS_TRACE_IDS_PARAM,
-} from "../../rules/trace-filter-hidden-origins.rules.ts";
+import { HIDDEN_ORIGINS_PARAM } from "../../rules/trace-filter-hidden-origins.rules.ts";
 import type { TraceAppDependencies, TracesListReader } from "../trace.app.ts";
 import { createTraceAppHarness } from "./support/trace-app.harness.ts";
 
@@ -122,7 +119,7 @@ describe("TraceModule hidden origins", () => {
       expect(filters).toHaveLength(2);
       for (const filter of filters) {
         expect(filter?.params[HIDDEN_ORIGINS_PARAM]).toEqual([LANGY_TRACE_ORIGIN]);
-        expect(filter?.params[HIDDEN_ORIGINS_TRACE_IDS_PARAM]).toEqual(["trace-1", "trace-2"]);
+        expect(filter?.params.traceIds).toEqual(["trace-1", "trace-2"]);
       }
     });
 
@@ -130,7 +127,7 @@ describe("TraceModule hidden origins", () => {
       const [filter] = await exportFilters({});
 
       expect(filter?.params[HIDDEN_ORIGINS_PARAM]).toEqual([LANGY_TRACE_ORIGIN]);
-      expect(filter?.params).not.toHaveProperty(HIDDEN_ORIGINS_TRACE_IDS_PARAM);
+      expect(filter?.params).not.toHaveProperty("traceIds");
     });
   });
 

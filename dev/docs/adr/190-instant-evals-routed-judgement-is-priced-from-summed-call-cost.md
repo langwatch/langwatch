@@ -24,6 +24,8 @@
 
 **Amended:** 2026-12-25: every send a provider charges for is billed (decision 20).
 
+**Amended:** 2026-12-26: a route can pass on uncertain answers more than once (decision 21).
+
 ## Context
 
 - ADR-174 makes an Instant Evals judgement one classifier call, priced from the tokens the classifier billed, with one pricing rule that moved into the judge leaf unchanged (decisions 6, 8 and 13).
@@ -124,6 +126,19 @@
     - **A run's maximum can be passed by a late answer.** While a page is open, a send given up on holds its worst case in the worker's memory only. If it reports and is billed, and the worker dies before the page is recorded, the page is judged again without counting that charge, so the run can end above its maximum by it. Keeping it at once would count it twice for every page that does finish.
     - **The free dollar can be passed by a late answer.** A call's hold ends with the call, so a send given up on can report after the next call was admitted. A free organization is charged nothing for it, and each send is at most the worst case its own call held.
     - **Rolling deploy.** An older worker knows neither the failed attempts nor the new event. A run whose page fails on a new worker and is judged again on an older one can pass its maximum by that attempt, until the release has rolled out.
+
+21. **A route can pass on uncertain answers more than once (2026-12-26).** An entry may list `steps`, two or three backends in order, in place of `primary`, `escalateTo` and `threshold`. Each step but the last has its own `threshold`. An entry written the old way still parses and is read as two steps.
+    - **An answer is held to the threshold of the step that gave it.** An answer under it goes to the next step, whose answer replaces it. The last step's answer is final. Only the questions still unsure go on. The thresholds, timeouts and models are in the route table only, so another setting is a deployment and no code change.
+    - **A failed step leaves its questions to the next.** When the first fails, the second is asked and its own threshold holds. When the second fails, the third is asked whatever the first answered. When the last gives no answer, the latest answer stands, flagged `escalation_failed`. When none answers, the call is skipped.
+    - **System One is a backend kind of its own.** `systemone` names a model that the gateway's `/v1/systemone` serves. It has no route without the gateway, so there it is switched off as `route_needs_gateway`.
+    - **One retry, set per backend.** `retries: 1` sends a call refused with a 429 or a 5xx once more, inside the backend's own timeout. A timeout is not sent again: the next step is asked. A scenario judgement's shared verdict call takes no retry: its refusal goes to the next step.
+    - **One prompt for searches and evaluators, set per backend.** `yesNoAsSearch` sends an LLM backend's yes or no questions with the search prompt, for a model measured on that prompt only.
+    - **Decisions calls on LangWatch's key send `prompt_cache_options: { mode: "explicit" }`.** The prompts are sent once, so an automatic cache write would be paid for and never read.
+    - **Billing.** Each step that was asked is a paid leg of the summed cost, at the one markup. A cost ceiling and a hold count the worst case of every step. An estimate adds each later step at its `expectedShare`, the measured share of calls that reach it, and in full where it names none. An escalation written the old way is still left out of the estimate.
+    - **A guardrail takes every step too** (amends decision 18's "at most one more model" for an entry with steps). The first step has at most 5 s, and a second step with a third after it ends by 6 s into the check. A step's fallbacks share its time and never use up a later step's turn. While every question it would be asked has an unsure answer, the third starts only with 2.5 s left before 9 s, and at 9 s the latest answer is returned, flagged. When only some questions have an answer, the third has until 11.5 s, and then the answers there are returned. The gateway's own 12 s can end before that. With no answer held, the third has what is left of the 12 s, and a check with no answer is `classifier_timed_out`, never a pass.
+    - **Steps are for a route's own kind of question.** The yes or no slots can list them while score and category slots keep one model. A step's fallback may not be another step.
+    - **Rejected:** thresholds in code, which would need a release for each new measurement; and a chain of `escalateTo` on the backends, where one backend could not have two thresholds in two routes.
+    - **Rolling deploy.** The previous release refuses a table with `steps` or a `systemone` backend and starts unrouted. Deploy this release everywhere before a table that uses them.
 
 ## Relation to ADR-174
 

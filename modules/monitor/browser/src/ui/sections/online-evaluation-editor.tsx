@@ -88,6 +88,7 @@ import { SaveIssues } from "../elements/save-issues.tsx";
 import { SectionRule } from "../elements/section-rule.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
 import { PiiPriceDialog } from "./pii-price-dialog.tsx";
+import { SavePiiVersionDialog } from "./save-pii-version-dialog.tsx";
 import { TemplateOriginSection } from "./template-origin.tsx";
 import { type ListedRow, TestItPanel, type TestPreview } from "./test-it-panel.tsx";
 import { type UsesVersion, VersionHistoryDialog } from "./version-history-dialog.tsx";
@@ -445,10 +446,12 @@ function VersionDialogs({
   isHistoryOpen,
   onHistoryClose,
   uses,
+  versions,
 }: {
   projectId: string;
   evaluatorId: string;
   uses: UsesVersion;
+  versions: ReturnType<typeof useEvaluatorVersions>;
   form: OnlineEvaluationForm;
   nextVersion: number | null;
   isVersionOpen: boolean;
@@ -457,22 +460,32 @@ function VersionDialogs({
   onHistoryClose: () => void;
 }) {
   const canMoveLabel = useMonitorHost().hasPermission("evaluators:deploy");
+  const saveVersion: Parameters<typeof SaveVersionDialog>[0] = {
+    open: isVersionOpen,
+    onClose: onVersionClose,
+    nextVersion,
+    examplesWords: form.examplesWords,
+    label: form.label,
+    canMoveLabel,
+    isSaving: form.isSaving,
+    onSave: (input) => {
+      void form.save(input).then((ok) => {
+        if (ok) onVersionClose();
+      });
+    },
+  };
   return (
     <>
-      <SaveVersionDialog
-        open={isVersionOpen}
-        onClose={onVersionClose}
-        nextVersion={nextVersion}
-        examplesWords={form.examplesWords}
-        label={form.label}
-        canMoveLabel={canMoveLabel}
-        isSaving={form.isSaving}
-        onSave={(input) => {
-          void form.save(input).then((ok) => {
-            if (ok) onVersionClose();
-          });
-        }}
-      />
+      {form.judge.engine === "pii" && !form.asksPiiPrice ? (
+        <SavePiiVersionDialog
+          {...saveVersion}
+          projectId={projectId}
+          evaluatorId={evaluatorId}
+          versions={versions}
+        />
+      ) : (
+        <SaveVersionDialog {...saveVersion} />
+      )}
       <VersionHistoryDialog
         open={isHistoryOpen}
         onClose={onHistoryClose}
@@ -681,7 +694,14 @@ export function OnlineEvaluationEditor({
     if (!form.canSave || hasIssues(form.issues)) scrollToFirstIssue(formPane.current);
   };
   const piiPrice = usePiiPriceConfirm();
-  const onSave = () => piiPrice.ask({ isPii: asksPrice(form), run: save });
+  const onSave = () =>
+    piiPrice.ask({
+      isPii: asksPrice(form),
+      run: (answer) => {
+        form.answerPrice(answer);
+        save();
+      },
+    });
 
   return (
     <UpstreamEvaluationsProvider value={upstream}>
@@ -841,6 +861,7 @@ export function OnlineEvaluationEditor({
             isHistoryOpen={isHistoryOpen}
             onHistoryClose={() => setIsHistoryOpen(false)}
             uses={usesVersionOf({ form, versions })}
+            versions={versions}
           />
         )}
       </Box>

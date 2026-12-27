@@ -22,6 +22,7 @@ import {
   type DocsPlaygroundPolicy,
   type OrganizationCurrency,
   ORGANIZATION_KIND,
+  type PiiPriceAcceptances,
 } from "@langwatch/organization-contract";
 import { nowInstant, Temporal, toDate, type Instant } from "@langwatch/time";
 
@@ -375,6 +376,29 @@ export class MemoryOrganizationRepository extends OrganizationRepository {
     if (!organization || organization.piiRedactionModelAcceptedAt) return;
     organization.piiRedactionModelAcceptedAt = input.at;
     organization.piiRedactionModelAcceptedByUserId = input.userId;
+  }
+
+  async getPiiPriceAcceptances({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<PiiPriceAcceptances> {
+    const organization = this.memory.organizations.get(organizationId);
+    return {
+      organizationAcceptedAt: organization?.piiRedactionModelAcceptedAt?.epochMilliseconds ?? null,
+      checksAcceptedAt: organization?.piiChecksPriceAcceptedAt?.epochMilliseconds ?? null,
+    };
+  }
+
+  async recordPiiChecksPriceAcceptance(input: {
+    organizationId: string;
+    userId: string;
+    at: Instant;
+  }): Promise<void> {
+    const organization = this.memory.organizations.get(input.organizationId);
+    if (!organization || organization.piiChecksPriceAcceptedAt) return;
+    organization.piiChecksPriceAcceptedAt = input.at;
+    organization.piiChecksPriceAcceptedByUserId = input.userId;
   }
 
   async saveJoinSetting({

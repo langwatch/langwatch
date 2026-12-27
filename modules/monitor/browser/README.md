@@ -26,7 +26,7 @@ None.
 
 ## Calls
 
-- Client packages (package.json): `@langwatch/analytics-client`, `@langwatch/dataset-client`, `@langwatch/langy-client`, `@langwatch/model-provider-client`, `@langwatch/monitor-client`, `@langwatch/prompt-client`, `@langwatch/trace-client`, `@langwatch/workflow-client`.
+- Client packages (package.json): `@langwatch/analytics-client`, `@langwatch/dataset-client`, `@langwatch/gateway-client`, `@langwatch/langy-client`, `@langwatch/model-provider-client`, `@langwatch/monitor-client`, `@langwatch/prompt-client`, `@langwatch/trace-client`, `@langwatch/workflow-client`.
 - Lends: `PiiPriceQuestionToken`, `EvaluationCorrectionFormToken`, `EvaluatorEditorPageToken`.
 - Host APIs it requires: `MonitorHostApi`.
 

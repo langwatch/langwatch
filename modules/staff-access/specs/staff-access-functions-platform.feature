@@ -297,12 +297,25 @@ Feature: Platform ops functions
     And the evaluator's latest version does not decide it
 
   @unit
+  Scenario: A monitor pinned to a deploy label counts on the model of that version
+    Given a monitor with a model in its own settings, pinned to a deploy label of a saved evaluator
+    When monitor counts what is saved on that model
+    Then the monitor is counted only when the pinned version saves no settings
+
+  @unit
   Scenario: The settings recovery switch decides whose model a monitor runs
     Given a monitor with a model in its own settings, on a saved evaluator that keeps its settings at the top level of its config
     When monitor answers what runs by itself on that model
     Then the saved evaluator's settings apply while the recovery is on
     And the monitor is on its own model once operators switch the recovery off
     And settings the evaluator saves in their own place apply either way
+
+  @unit
+  Scenario: The settings recovery switch decides whether a monitor counts on a model of its own
+    Given a monitor with a model in its own settings, on a saved evaluator that keeps its settings at the top level of its config
+    When monitor counts what is saved on that model
+    Then the monitor is left out while the recovery is on
+    And it is counted once operators switch the recovery off
 
   @integration
   Scenario: evaluators.prompt_conditions answers the judges whose prompts hold tags, by form
@@ -333,6 +346,12 @@ Feature: Platform ops functions
     When each module counts what is saved on that model
     Then what still runs is counted once per project, and per organization for the default model configs
     And the archived, deleted and replaced ones are not
+
+  @integration
+  Scenario: A model under a monitor's nested settings is counted and found like one at the top
+    Given a monitor that names a model, or an embeddings model, under its nested settings
+    When monitor counts what is saved on that model, and answers what runs by itself on it
+    Then both name the monitor
 
   @integration
   Scenario: evaluators.projects_by_type answers each project that ran one evaluator type

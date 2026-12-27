@@ -1,4 +1,3 @@
-import { resolveEvaluatorEngine } from "@langwatch/evaluation-contract";
 import {
   type Evaluator,
   type EvaluatorApi,
@@ -21,7 +20,8 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import {
-  guardrailConfigOf,
+  detectsPii,
+  guardrailCheckTypeOf,
   guardrailEngineOf,
   guardrailFieldsOf,
   guardrailSettingsOf,
@@ -103,8 +103,11 @@ export class GatewayGuardrailEvaluatorService {
     return choiceOf(atLabel);
   }
 
-  /** The variables a guardrail saves, defaulted when none are named; refuses what cannot run. */
-  async variablesFor({
+  /**
+   * What a guardrail saves: its variables, defaulted when none are named, and whether the version
+   * detects personal data. Refuses what cannot run.
+   */
+  async checkedChoice({
     projectId,
     evaluatorId,
     label,
@@ -116,7 +119,7 @@ export class GatewayGuardrailEvaluatorService {
     label: string | null;
     direction: GatewayGuardrailDirection;
     variables: GatewayGuardrailVariables | undefined;
-  }): Promise<GatewayGuardrailVariables> {
+  }): Promise<{ variables: GatewayGuardrailVariables; detectsPii: boolean }> {
     const { fields, ...engine } = await this.getAt({ projectId, evaluatorId, label });
     const { engineKind } = engine;
     const { refusal } = readGatewayGuardrailRefusal({ ...engine, direction });
@@ -127,7 +130,23 @@ export class GatewayGuardrailEvaluatorService {
     if (Object.keys(problems).length > 0) {
       throw new GatewayGuardrailVariablesInvalidError(problems);
     }
-    return chosen;
+    return { variables: chosen, detectsPii: engine.detectsPii };
+  }
+
+  /** Whether a saved guardrail's evaluator detects personal data at its label today. */
+  async runsPii({
+    projectId,
+    evaluatorId,
+    evaluatorLabel,
+  }: {
+    projectId: string;
+    evaluatorId: string;
+    evaluatorLabel: string | null;
+  }): Promise<boolean> {
+    const found = await this.deps.evaluators.findById({ id: evaluatorId, projectId });
+    if (!found || found.archivedAt) return false;
+    const label = evaluatorLabel;
+    return detectsPii(await this.deps.evaluators.atLabelOrLatest({ evaluator: found, label }));
   }
 
   /**
@@ -174,6 +193,7 @@ function choiceOf(evaluator: EvaluatorWithFields): GatewayGuardrailEvaluator {
     name: evaluator.name,
     slug: evaluator.slug,
     ...guardrailEngineOf(evaluator),
+    detectsPii: detectsPii(evaluator),
     labels: (evaluator.labels ?? []).map(({ label }) => label),
     fields: guardrailFieldsOf(evaluator),
   };
@@ -183,11 +203,7 @@ function runOf(evaluator: Evaluator): GuardrailEvaluatorRun {
   const verdict = readVerdictEngine(evaluator);
   return {
     evaluatorId: evaluator.id,
-    checkType: resolveEvaluatorEngine({
-      config: guardrailConfigOf(evaluator.config),
-      checkType: "",
-      evaluator,
-    }),
+    checkType: guardrailCheckTypeOf(evaluator),
     settings: guardrailSettingsOf(evaluator),
     workflowId: evaluator.type === "workflow" ? evaluator.workflowId : null,
     evaluatorVersion: evaluator.version ?? null,

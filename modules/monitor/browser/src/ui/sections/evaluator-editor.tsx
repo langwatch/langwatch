@@ -26,10 +26,11 @@ import {
 } from "../../behavior/use-evaluator-form.ts";
 import { useEvaluatorTemplates } from "../../behavior/use-evaluator-templates.ts";
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
+import { useGatewayGuardrails } from "../../behavior/use-gateway-guardrails.ts";
 import { modelPriceOf, useJudgeEstimate } from "../../behavior/use-judge-estimate.ts";
 import { useJudgeTestWork } from "../../behavior/use-judge-test-work.ts";
+import { useKeptPriceConfirmations } from "../../behavior/use-kept-price-confirmations.ts";
 import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
-import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { useUnsavedChanges } from "../../behavior/use-unsaved-changes.ts";
 import {
   type AssignedLabel,
@@ -143,52 +144,56 @@ function SaveButton({
 
 /**
  * The save dialog of a changed judge, once the versions it names were read or could not be. A
- * version that starts PII detection in an evaluation that is on asks for the price before it saves.
+ * version that starts PII detection in an evaluation or a gateway guardrail asks for the price
+ * before it saves.
  */
 function SaveVersion({
   projectId,
   saved,
   monitors,
+  gateway,
   form,
   versions,
   uses,
   isAsked,
   onClose,
+  onPriceAnswer,
 }: {
   projectId: string;
   saved: SavedEvaluator;
   monitors: readonly SavedMonitor[];
+  gateway: ReturnType<typeof useGatewayGuardrails>;
   form: EvaluatorForm;
   versions: ReturnType<typeof useEvaluatorVersions>;
   uses: readonly EvaluatorUse[];
   isAsked: boolean;
   onClose: () => void;
+  /** The evaluations a written version got a yes for; none when it needed no yes. */
+  onPriceAnswer: (monitorIds: readonly string[]) => void;
 }) {
   const host = useMonitorHost();
   const piiPrice = usePiiPriceConfirm();
-  const { confirmPiiPrice } = useToggleMonitor({
-    projectId,
-    onError: (error) => host.failed({ error, fallbackTitle: "Couldn't confirm the price" }),
-  });
   if (!isAsked || !form.isJudgeChanged || !versions.isRead) return null;
 
   const onSave = (input: SaveEvaluatorInput) => {
-    const starting = startsPiiIn({
-      monitors,
+    const isPii = form.judge.engine === "pii";
+    const wasPii = saved.judge.engine === "pii";
+    const version = {
       evaluatorId: saved.id,
-      isPii: form.judge.engine === "pii",
-      wasPii: saved.judge.engine === "pii",
+      isPii,
+      wasPii,
       movedLabels: input.labels,
       versions: versions.versions,
       labels: versions.labels,
-    });
+    };
+    const starting = startsPiiIn({ ...version, monitors });
     const save = async ({ confirmsPiiPrice }: PiiPriceAnswer) => {
       if (!(await form.save(input))) return;
       onClose();
-      // The yes is kept on each evaluation it was given for, once the version it runs is written.
-      if (confirmsPiiPrice) for (const id of starting) confirmPiiPrice(id);
+      onPriceAnswer(confirmsPiiPrice ? starting : []);
     };
-    piiPrice.ask({ isPii: starting.length > 0, run: (answer) => void save(answer) });
+    const asksPrice = starting.length > 0 || gateway.mayStartPii(version);
+    piiPrice.ask({ isPii: asksPrice, run: (answer) => void save(answer) });
   };
 
   return (
@@ -285,6 +290,7 @@ export function EvaluatorEditor({
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isTestWide, setIsTestWide] = useState(false);
   const versions = useEvaluatorVersions({ projectId, evaluatorId: saved?.id });
+  const gateway = useGatewayGuardrails({ projectId, enabled: saved !== undefined });
   const shared = useSharedQueries();
   const test = useJudgeTestWork({ evaluatorId: saved?.id });
   const form = useEvaluatorForm({
@@ -300,6 +306,10 @@ export function EvaluatorEditor({
       host.navigate(`${listHref}/${evaluatorId}`);
     },
     onFailed: (failure) => host.failed(failure),
+  });
+  const keepPriceAnswer = useKeptPriceConfirmations({
+    projectId,
+    isSaved: !form.isSaving && form.pendingLabels.length === 0,
   });
   const price = useJudgePrice({ projectId, form });
   const unsaved = useUnsavedChanges({
@@ -444,11 +454,13 @@ export function EvaluatorEditor({
               projectId={projectId}
               saved={saved}
               monitors={monitors}
+              gateway={gateway}
               form={form}
               versions={versions}
               uses={uses}
               isAsked={isVersionOpen}
               onClose={() => setIsVersionOpen(false)}
+              onPriceAnswer={keepPriceAnswer}
             />
             <VersionHistoryDialog
               open={isHistoryOpen}

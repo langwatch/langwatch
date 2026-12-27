@@ -3,6 +3,7 @@ import IORedis, { type Redis } from "ioredis";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GroupQueueRuntimeDefinition } from "../contracts.ts";
+import { GroupQueueError } from "../errors.ts";
 import { GroupQueueProcessor, JOB_RETRY_CONFIG } from "../groupQueue.ts";
 import { encodeJobEnvelope, withJobAttempt } from "../jobEnvelope.ts";
 import { GroupStagingScripts } from "../scripts.ts";
@@ -80,17 +81,20 @@ describe("GroupQueueProcessor — decode-drop durability (#5538)", () => {
     processFn,
     consumerEnabled,
     objectStore,
+    keepsPlace,
   }: {
     name: string;
     processFn: (payload: TestPayload) => Promise<void>;
     consumerEnabled: boolean;
     objectStore: InMemoryObjectStore;
+    keepsPlace?: (payload: TestPayload) => boolean;
   }): GroupQueueProcessor<TestPayload> {
     const definition: GroupQueueRuntimeDefinition<TestPayload> = {
       name,
       groupKey: (p) => p.groupId,
       identify: (p) => p.id,
       process: processFn,
+      keepsPlace,
     };
     const queue = new GroupQueueProcessor<TestPayload>(definition, redis, {
       consumerEnabled,
@@ -604,6 +608,55 @@ describe("GroupQueueProcessor — decode-drop durability (#5538)", () => {
         // transient errors too.
         expect(await dropsFor(name)).toHaveLength(0);
       }, 20000);
+    });
+  });
+
+  describe("given a job that keeps its place, waits, and then cannot be read for a moment", () => {
+    describe("when another job of its group is due", () => {
+      /** @scenario "A job that keeps its place stays first while its body cannot be read" */
+      it("runs the other job only after the one that keeps its place", async () => {
+        const name = freshName();
+        const groupId = `${TENANT}/keeps-place`;
+        class FailsOnceAfterWait extends InMemoryObjectStore {
+          failuresLeft = 0;
+          override async get(uri: string) {
+            if (this.failuresLeft > 0) {
+              this.failuresLeft -= 1;
+              throw new Error("transient ECONNRESET");
+            }
+            return super.get(uri);
+          }
+        }
+        const objectStore = new FailsOnceAfterWait();
+        const runs: string[] = [];
+        const queue = newQueue({
+          name,
+          processFn: async ({ id }) => {
+            runs.push(id);
+            if (runs.length > 1) return;
+            objectStore.failuresLeft = 1;
+            throw new GroupQueueError({
+              queueName: name,
+              operation: "process",
+              message: "the work this job waits on is still running",
+              waiting: true,
+              retryAfterMs: 1_000,
+            });
+          },
+          consumerEnabled: true,
+          objectStore,
+          keepsPlace: ({ id }) => id === "held",
+        });
+        await queue.waitUntilReady();
+
+        await queue.send({ id: "held", groupId, value: OFFLOADABLE_S3_VALUE() });
+        await vi.waitFor(() => expect(runs).toEqual(["held"]), { timeout: 10_000, interval: 20 });
+        await queue.send({ id: "other", groupId, value: "small" });
+
+        await vi.waitFor(() => expect(runs).toHaveLength(3), { timeout: 15_000, interval: 50 });
+        expect(objectStore.failuresLeft).toBe(0);
+        expect(runs).toEqual(["held", "held", "other"]);
+      }, 30_000);
     });
   });
 
