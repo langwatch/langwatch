@@ -53,6 +53,42 @@ describe("given a text checked for names and places in this process", () => {
     expect(hidden("my name is john smith")).toBe("my name is john smith");
   });
 
+  /** @scenario "A name ends where its sentence ends" */
+  it.each([
+    ["My name is Julia Brandt. The order was late", "My name is [PERSON]. The order was late"],
+    ["My name is Julia Brandt! The order was late", "My name is [PERSON]! The order was late"],
+    ["Did you ask Julia Brandt? The order was late", "Did you ask [PERSON]? The order was late"],
+    ["My name is Julia Brandt.\nThe order was late", "My name is [PERSON].\nThe order was late"],
+    ["Ich heiße Julia Brandt. Die Bestellung fehlt", "Ich heiße [PERSON]. Die Bestellung fehlt"],
+    ["Me llamo Ana Ruiz. El pedido llegó tarde", "Me llamo [PERSON]. El pedido llegó tarde"],
+    ["Je m'appelle Marie Dupont. La commande manque", "Je m'appelle [PERSON]. La commande manque"],
+    ["Il mio nome è Marco Rossi. Il pacco manca", "Il mio nome è [PERSON]. Il pacco manca"],
+    ["He lives in Rotterdam. The order was late", "He lives in [LOCATION]. The order was late"],
+  ])("ends the name with its sentence in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
+  /** @scenario "A name ends where its sentence ends" */
+  it.each([
+    ["I am Julia Brandt. Peter called", "I am [PERSON]. [PERSON] called"],
+    ["I am Julia Brandt. Peter Smith called", "I am [PERSON]. [PERSON] called"],
+    ["She moved to New York. Julia stayed", "She moved to [LOCATION]. [PERSON] stayed"],
+  ])("finds two names in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
+  /** @scenario "A name ends where its sentence ends" */
+  it.each([
+    ["My name is J. Brandt", "My name is [PERSON]"],
+    ["My name is J.Brandt", "My name is [PERSON]"],
+    ["I spoke to Dr. Brandt", "I spoke to [PERSON]"],
+    ["My name is Maria J. Silva", "My name is [PERSON]"],
+    ["My name is Wm. Smith", "My name is [PERSON]"],
+    ["He is from St. Louis", "He is from [LOCATION]"],
+  ])("keeps the name whole in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
   /** @scenario "Ordinary words with a capital stay readable" */
   it.each([
     "What is the refund policy for orders placed on Monday?",

@@ -109,6 +109,18 @@ export function nameTokensOf(text: string): NameToken[] {
   return tokens;
 }
 
+/** "J. Smith" and "St. Moritz" are one name; the full stop of "Brandt. The" ends a sentence. */
+const LONGEST_SHORT_FORM = 3;
+
+/** Whether the full stop between a word and the next ends a sentence, not a short form. */
+export function isSentenceEnd({ before, gap }: { before: NameToken; gap: string }): boolean {
+  if (!/^\. ?$/.test(gap) || before.word.length === 1) return false;
+  if (before.cue === "title" || before.cue === "street") return false;
+  if (before.word.length > LONGEST_SHORT_FORM) return true;
+  const { given, surname } = before.facts;
+  return given + surname > 0;
+}
+
 function shapeOf(word: string): WordShape {
   const first = word[0] ?? "";
   if (/^\p{N}/u.test(word)) return "number";

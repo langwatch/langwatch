@@ -10,6 +10,7 @@ import {
   type WordEvidence,
 } from "./pii-name-evidence.rules.ts";
 import type { TextRange } from "./pii-name-rule.rules.ts";
+import { isSentenceEnd } from "./pii-name-tokens.rules.ts";
 import { NAME_WEIGHTS } from "./pii-name-weights.generated.ts";
 import { uncasedNamesIn } from "./pii-uncased-names.rules.ts";
 import { chineseNamesIn } from "./pii-unspaced-names.rules.ts";
@@ -34,9 +35,6 @@ const SURE = 1;
 const BESIDE_A_NAME = -1.5;
 
 const BESIDE = /^(?: |-|\. ?)$/;
-
-/** "J.Smith" and "St.Moritz" are one name; the full stop of "Brandt.She" ends a sentence. */
-const LONGEST_SHORT_FORM = 3;
 
 /** What joins two found words into one name: "van der", "aan den", an initial's dot. */
 const JOINS =
@@ -169,7 +167,7 @@ function gapAfter({
   const [first, second] = [words[at]?.token, words[at + 1]?.token];
   if (!first || !second) return "\n";
   const gap = text.slice(first.end, second.start);
-  return gap === "." && first.word.length > LONGEST_SHORT_FORM ? "\n" : gap;
+  return isSentenceEnd({ before: first, gap }) ? "\n" : gap;
 }
 
 /** "SMITH, JOHN": a listed name in capitals after a found surname in capitals. */

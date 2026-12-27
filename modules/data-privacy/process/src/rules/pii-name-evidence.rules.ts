@@ -4,7 +4,12 @@
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
 import { isIdentifierKey, isInIdentifier, isWholeValue } from "./pii-identifiers.rules.ts";
-import { type CueKind, type NameToken, nameTokensOf } from "./pii-name-tokens.rules.ts";
+import {
+  type CueKind,
+  isSentenceEnd,
+  type NameToken,
+  nameTokensOf,
+} from "./pii-name-tokens.rules.ts";
 import { isPlacePhrase, startsPlacePhrase } from "./pii-name-words.rules.ts";
 
 /** A word and its evidence; none for a word that cannot be a name where it stands. */
@@ -35,8 +40,14 @@ const REGION_CODES: ReadonlySet<string> = new Set(
 /** The most ordinary a word can be: "she", "was", "late". */
 const EVERYDAY = 3;
 
-/** Capitalised words in a row: where it starts, its length, its ordinary words, any listed name. */
-type Run = Readonly<{ first: number; length: number; ordinary: number; hasName: boolean }>;
+/** Capitalised words in a row: its length, its ordinary words, any listed name. */
+type Run = Readonly<{
+  /** Where the row starts, or the sentence of the word inside it. */
+  first: number;
+  length: number;
+  ordinary: number;
+  hasName: boolean;
+}>;
 
 const NO_RUN: Run = { first: -1, length: 0, ordinary: 0, hasName: false };
 
@@ -207,7 +218,13 @@ function runsOf(tokens: readonly NameToken[]): Run[] {
     const members = tokens.slice(first, end);
     const ordinary = members.filter(({ kind }) => kind === "o").length;
     const hasName = members.some((word) => !isDateOrProduct(word) && "GSg".includes(word.kind));
-    runs.fill({ first, length: members.length, ordinary, hasName }, first, end);
+    const run = { length: members.length, ordinary, hasName };
+    let start = first;
+    for (const [index, { gap }] of members.entries()) {
+      const before = members[index - 1];
+      if (before && isSentenceEnd({ before, gap })) start = first + index;
+      runs[first + index] = { ...run, first: start };
+    }
     first = Math.max(end, first + 1);
   }
   return runs;
@@ -331,7 +348,10 @@ function evidenceOf({
   const isFresh = previous === undefined || FRESH_START.test(gap);
   const isAlsoSmall = shape !== "small" && small.has(lower);
   const run = runs[at] ?? NO_RUN;
-  const left = neighbourOf({ token: previous, gap });
+  // The name that ends the sentence before says no more of "The" or "She".
+  const isApart =
+    ordinary === EVERYDAY && previous !== undefined && isSentenceEnd({ before: previous, gap });
+  const left = isApart ? "_" : neighbourOf({ token: previous, gap });
   const right = neighbourOf({ token: next, gap: next?.gap });
   const farLeft = left === "_" ? "_" : neighbourOf({ token: tokens[at - 2], gap: previous?.gap });
   const farRight =

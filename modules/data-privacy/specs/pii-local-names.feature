@@ -56,6 +56,15 @@ Feature: Finding names and places inside the process
     And the parts of a dotted name in code are not
 
   @unit
+  Scenario: A name ends where its sentence ends
+    Given a name or a city at the end of a sentence, and another sentence after it
+    When the process looks for names and places
+    Then the finding stops before the full stop, the exclamation mark, the question mark or the line break
+    And an everyday word that starts the next sentence stays readable, in English, German, Spanish, French and Italian
+    And a name that starts the next sentence is a finding of its own
+    And a name with an initial, a title or a short form such as "St." in it is one finding
+
+  @unit
   Scenario: A Chinese name is found after words that announce it or before a title
     Given a Chinese sentence that says "my name is", and one with a surname before a title
     When the process looks for names and places
