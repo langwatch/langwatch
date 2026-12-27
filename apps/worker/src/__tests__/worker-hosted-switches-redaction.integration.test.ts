@@ -124,6 +124,12 @@ async function tenantFor({ worker, kind }: { worker: LiveWorker; kind: Kind }): 
   if (kind !== "first" && kind !== "firstOnModel") {
     await setLevel({ worker, organizationId, level: "strict" });
   }
+  if (kind === "model") {
+    // A guardrail that finds personal data is only made once its price is settled.
+    await worker.application
+      .service(DataPrivacyApi)
+      .setPiiCheckTerms({ organizationId, kind: "kept_free", monthlyMaximumUsd: 1 });
+  }
   if (kind === "payer") {
     await worker.application
       .service(OrganizationApi)
@@ -193,7 +199,13 @@ describe("given an organization's hosted judge models are switched off or restri
   });
 
   /** Sends one span holding personal data and reads back the span as stored. */
-  async function storedSpan({ projectId, reference }: { projectId: string; reference: string }) {
+  async function storedSpan({
+    projectId,
+    references: [input = "", output = ""],
+  }: {
+    projectId: string;
+    references: string[];
+  }) {
     const traceId = randomBytes(16).toString("hex");
     const now = Date.now();
     const span = {
@@ -204,8 +216,11 @@ describe("given an organization's hosted judge models are switched off or restri
       startTimeUnixNano: `${now - 1000}000000`,
       endTimeUnixNano: `${now}000000`,
       attributes: [
-        { key: "langwatch.input", value: { stringValue: personalText(reference) } },
-        { key: "langwatch.output", value: { stringValue: `Hello ${NAME}` } },
+        { key: "langwatch.input", value: { stringValue: personalText(input) } },
+        {
+          key: "langwatch.output",
+          value: { stringValue: `Hello ${NAME}, about ${output}` },
+        },
       ],
     };
     const body = JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans: [span] }] }] });
@@ -226,15 +241,21 @@ describe("given an organization's hosted judge models are switched off or restri
   }
 
   /** Sends one log record holding personal data and reads back the record as stored. */
-  async function storedLog({ tenant, reference }: { tenant: Tenant; reference: string }) {
+  async function storedLog({
+    tenant,
+    references: [body = "", note = ""],
+  }: {
+    tenant: Tenant;
+    references: string[];
+  }) {
     const { projectId, teamId, organizationId } = tenant;
     const traceId = randomBytes(16).toString("hex");
     const logRecord = {
       traceId,
       spanId: randomBytes(8).toString("hex"),
       timeUnixNano: `${Date.now()}000000`,
-      body: { stringValue: personalText(reference) },
-      attributes: [{ key: "customer.note", value: { stringValue: `From ${NAME}` } }],
+      body: { stringValue: personalText(body) },
+      attributes: [{ key: "customer.note", value: { stringValue: `From ${NAME}, about ${note}` } }],
     };
     const answer = await worker.application.service(LogApi).receiveOtlpLogs({
       request: {
@@ -262,23 +283,37 @@ describe("given an organization's hosted judge models are switched off or restri
     return JSON.stringify((await stored())[0]);
   }
 
-  /** Both signals of one organization, each under its own reference. */
+  /** Both signals of one organization, each text under its own reference. */
   async function storedSignals(tenant: Tenant) {
-    const spanReference = newReference();
-    const logReference = newReference();
-    const span = await storedSpan({ projectId: tenant.projectId, reference: spanReference });
-    const log = await storedLog({ tenant, reference: logReference });
+    const ofSpan = [newReference(), newReference()];
+    const ofLog = [newReference(), newReference()];
+    const span = await storedSpan({ projectId: tenant.projectId, references: ofSpan });
+    const log = await storedLog({ tenant, references: ofLog });
     return [
-      { reference: spanReference, stored: span },
-      { reference: logReference, stored: log },
+      { references: ofSpan, stored: span },
+      { references: ofLog, stored: log },
     ];
   }
 
-  /** Names, emails and cards all masked, and the rest of the text kept. */
-  function expectMasked({ reference, stored }: { reference: string; stored: string }) {
-    expect(stored).toContain(reference);
+  /** Names, emails and cards all masked, and the rest of every text kept. */
+  function expectMasked({ references, stored }: { references: string[]; stored: string }) {
+    for (const reference of references) expect(stored).toContain(reference);
     expect(stored).toContain("[PERSON]");
     for (const personal of [NAME, EMAIL, CARD]) expect(stored).not.toContain(personal);
+  }
+
+  /** Every text went to the one service and none to the other. */
+  function expectSentOnly({
+    references,
+    to,
+    never,
+  }: {
+    references: string[];
+    to: PiiService;
+    never: PiiService;
+  }) {
+    expect(references.filter((reference) => !to.wasSent(reference))).toEqual([]);
+    expect(references.filter((reference) => never.wasSent(reference))).toEqual([]);
   }
 
   function runPiiEvaluator({ projectId }: Tenant) {
@@ -335,8 +370,7 @@ describe("given an organization's hosted judge models are switched off or restri
     it("stores a span and a log masked by the default detector", async () => {
       for (const signal of await storedSignals(tenantOf({ switched, kind: "detector" }))) {
         expectMasked(signal);
-        expect(detector.wasSent(signal.reference)).toBe(true);
-        expect(model.wasSent(signal.reference)).toBe(false);
+        expectSentOnly({ references: signal.references, to: detector, never: model });
       }
     });
 
@@ -344,8 +378,7 @@ describe("given an organization's hosted judge models are switched off or restri
     it("stores a span and a log masked by the PII model", async () => {
       for (const signal of await storedSignals(tenantOf({ switched, kind: "model" }))) {
         expectMasked(signal);
-        expect(model.wasSent(signal.reference)).toBe(true);
-        expect(detector.wasSent(signal.reference)).toBe(false);
+        expectSentOnly({ references: signal.references, to: model, never: detector });
       }
     });
 
@@ -386,9 +419,13 @@ describe("given an organization's hosted judge models are switched off or restri
 
       for (const signal of await storedSignals(tenant)) {
         expectMasked(signal);
-        expect(detector.wasSent(signal.reference)).toBe(true);
+        expectSentOnly({ references: signal.references, to: detector, never: model });
       }
-      expect(await runPiiEvaluator(tenant)).toEqual(await runPiiEvaluator(withoutSwitch));
+      for (const checked of [tenant, withoutSwitch]) {
+        await expect(runPiiEvaluator(checked)).rejects.toMatchObject({
+          code: "pii_model_plan_required",
+        });
+      }
     });
   });
 });

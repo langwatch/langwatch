@@ -182,8 +182,8 @@ Feature: An organization can be kept on one hosted model, or off all of them
 
     @integration
     Scenario: The rules on who pays change nothing about masking under a switch
-      Given it accepted the PII model's price, and has neither credits nor a bill to charge
+      Given it is on the free plan, accepted the PII model's price, and has neither credits nor a bill to charge
       And the flags that ask who pays for PII checks, Strict and model calls are on
       When a span and a log with a name, an email address and a card number arrive
       Then all three are masked in what is stored, by the default detector
-      And a PII evaluator answers as it does for the same organization without a switch
+      And a PII evaluator is refused for want of a paid plan, with a switch or without one
