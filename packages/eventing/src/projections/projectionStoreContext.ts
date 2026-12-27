@@ -83,6 +83,9 @@ export interface ProjectionStoreContext {
    */
   isDeliveryContinuation?: boolean;
 
+  /** True when the state being stored was folded on one read from the fold cache. */
+  isFoldedOnCachedState?: boolean;
+
   /**
    * True when a replay, not live delivery, writes this state, as on
    * `SubscriberDispatchContext.isReplay`. A store's side effects on a commit

@@ -12,7 +12,7 @@ import {
   observeEsFoldCacheGetDuration,
   observeEsFoldCacheStoreDuration,
 } from "../metrics.ts";
-import { ConfigurationError } from "../services/errorHandling.ts";
+import { ConfigurationError, FoldCacheWriteRefusedError } from "../services/errorHandling.ts";
 import { decodeFoldCacheEntry, encodeFoldCacheEntry } from "./foldCache/foldCacheEntry.ts";
 import { foldCacheKey } from "./foldCache/foldCacheRead.ts";
 import {
@@ -43,6 +43,12 @@ export interface RedisCachedFoldStoreOptions<State = unknown> {
 const FOLD_CACHE_REPLICATION_LAG_SECONDS = 300;
 const DEFAULT_FOLD_CACHE_TTL_SECONDS = FOLD_CACHE_REPLICATION_LAG_SECONDS;
 const MIN_FOLD_CACHE_TTL_SECONDS = FOLD_CACHE_REPLICATION_LAG_SECONDS;
+
+/**
+ * How long an entry is kept for a batch that runs again after Redis refused its newer state. Longer
+ * than the queue's longest wait between two runs: without the entry the batch is counted twice.
+ */
+const REFUSED_WRITE_ENTRY_TTL_SECONDS = 3_600;
 
 /**
  * The TTL is resolved on every construction (and thus potentially every fold
@@ -154,6 +160,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
      * it undeclared would silently disable that on a routine field refactor.
      */
     miss?: "absent" | "undecodable";
+    isCached?: boolean;
   }> {
     // The executor's read-window fallback re-reads moments after its windowed
     // attempt already consulted the cache — a second Redis read is a
@@ -173,6 +180,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
       return {
         state: cached.state,
         appliedEventIds: cached.appliedEventIds,
+        isCached: true,
       };
     }
 
@@ -311,9 +319,9 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
   }
 
   /**
-   * A cache write failure is logged, not thrown: the durable write already
-   * succeeded, so the next read falls through to state that is genuinely
-   * there. The loss (read-your-writes window, applied-set) is counted.
+   * A refused cache write is counted. It fails the job when the older entry is still there, since
+   * the next batch would continue from it; else the next read falls through to the durable row,
+   * and the failure is logged only.
    */
   private async cache(
     state: State,
@@ -327,11 +335,39 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
       clearStaleFoldCacheEntry({ redis: this.redis, key });
     } catch (error) {
       incrementEsFoldCacheRedisError(this.keyPrefix, "set");
-      logger.warn(
-        { aggregateId, error },
-        "Fold cache write failed after the durable write — reads fall through to the durable store",
+      logger.warn({ aggregateId, error }, "Fold cache write failed after the durable write");
+      const isOlderKept = await this.keepOlderEntry(key, context);
+      markFoldCacheEntryStale({
+        redis: this.redis,
+        key,
+        ttlSeconds: isOlderKept
+          ? Math.max(this.ttlSeconds, REFUSED_WRITE_ENTRY_TTL_SECONDS)
+          : this.ttlSeconds,
+      });
+      if (!isOlderKept) return;
+      throw new FoldCacheWriteRefusedError({
+        keyPrefix: this.keyPrefix,
+        aggregateId,
+        cause: error,
+      });
+    }
+  }
+
+  /**
+   * Whether a queued batch folded on the older entry can run again from it; keeps it that long. An
+   * entry that expired meanwhile is no base to run again from. Redis allows EXPIRE when it is full.
+   */
+  private async keepOlderEntry(key: string, context: ProjectionStoreContext): Promise<boolean> {
+    if (!context.isFoldedOnCachedState || context.deliveryAttempt === undefined) return false;
+    try {
+      const kept = await this.redis.expire(
+        key,
+        Math.max(this.ttlSeconds, REFUSED_WRITE_ENTRY_TTL_SECONDS),
       );
-      markFoldCacheEntryStale({ redis: this.redis, key, ttlSeconds: this.ttlSeconds });
+      return kept === 1;
+    } catch {
+      incrementEsFoldCacheRedisError(this.keyPrefix, "expire");
+      return true;
     }
   }
 

@@ -381,6 +381,7 @@ export class FoldProjectionExecutor {
     state: State | null;
     appliedEventIds: string[];
     miss?: "absent" | "undecodable";
+    isCached?: boolean;
   }> {
     const projectionName = projection.name;
     const store = projection.store;
@@ -390,6 +391,7 @@ export class FoldProjectionExecutor {
       state: State | null;
       appliedEventIds: string[];
       miss?: "absent" | "undecodable";
+      isCached?: boolean;
     }> => {
       if (store.getWithApplied) {
         return store.getWithApplied(key, readContext);
@@ -586,6 +588,7 @@ export class FoldProjectionExecutor {
       state: loaded,
       appliedEventIds,
       miss,
+      isCached,
     } = await this.loadWithApplied({
       projection,
       key,
@@ -646,7 +649,7 @@ export class FoldProjectionExecutor {
     await projection.store.store(
       state,
       withAppliedEventIds(
-        context,
+        isCached ? { ...context, isFoldedOnCachedState: true } : context,
         this.appliedIdsForCommit({
           context,
           loadedAppliedIds: appliedEventIds,
@@ -951,6 +954,7 @@ export class FoldProjectionExecutor {
       state: loaded,
       appliedEventIds,
       miss,
+      isCached,
     } = await this.loadWithApplied({
       projection,
       key,
@@ -1025,7 +1029,7 @@ export class FoldProjectionExecutor {
     await projection.store.store(
       state,
       withAppliedEventIds(
-        context,
+        isCached ? { ...context, isFoldedOnCachedState: true } : context,
         this.appliedIdsForCommit({
           context,
           loadedAppliedIds: appliedEventIds,

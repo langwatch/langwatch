@@ -211,16 +211,28 @@ Feature: Fold projections read back their own state
     Then it is told that nothing is cached, so it asks the durable store
     And it is given the cached state again after the next write that reaches the cache, or a replay
 
-  Scenario: a batch delivered again after a rejected fold cache write is counted once
-    Given a fold cached a state, and a batch was stored whose cache write was rejected
-    And the durable store does not record which events it holds
-    When the same batch is delivered again
-    Then the fold continues from the cached state, and each event is counted once
+  # Completing the job would let the next batch continue from the older entry, without this batch.
+  Scenario: a batch folded on a cached state runs again when its cache write is rejected
+    Given a fold cached a state
+    When a batch folded on that state is stored and its cache write is rejected
+    Then the job fails, and the older entry is kept for as long as the job may wait to run again
+    And the batch runs again from that entry, and each event is counted once
+    And the next batch is counted on top of it
+
+  Scenario: a rejected fold cache write with no older entry completes the job
+    Given a batch folded on a state that did not come from the cache, or whose entry has expired since
+    When its cache write is rejected
+    Then the job completes, and the next batch continues from the durable row
 
   Scenario: a rejected fold cache write keeps a state that only the cache holds
     Given a fold cached a state that its durable store declines to write, such as a trace with no span
     When the cache write of a later state is rejected
-    Then the cached state is still there for the next event of that aggregate
+    Then the job fails, and runs again from the state the cache still holds
+
+  Scenario: a long refusal does not use up the runs of a fold's batch
+    Given a Redis that refuses writes for 30 minutes
+    When a batch keeps failing because its cached state is refused
+    Then each failure asks for a wait of at least 30 seconds, which the queue's longer budget covers
 
   Scenario: the event log is read only for a deliberate rebuild
     Given a projection whose logic version has changed

@@ -198,5 +198,7 @@ export interface FoldProjectionStore<State> {
     // Why state is null: `absent` = no row, `undecodable` = row refused (version
     // gate). Distinction is load-bearing; executor re-reads unwindowed for absent only.
     miss?: "absent" | "undecodable";
+    /** The state came from a cache in front of the durable store. */
+    isCached?: boolean;
   }>;
 }
