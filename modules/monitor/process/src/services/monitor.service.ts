@@ -151,8 +151,8 @@ export class MonitorService {
 
   /** Monitors on one of the models by their own settings, counted per model and project. */
   async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
-    const recoveryDisabled = await this.parameters.readRecoveryDisabled();
-    return this.options.repository.countByOwnModel({ models, recoveryDisabled });
+    const rows = await this.options.repository.findNamingModels({ models });
+    return this.parameters.ownModelCountsOf({ rows, models });
   }
 
   /** Reads on until `limit` monitors run their own prompt: one that does not never ends paging. */

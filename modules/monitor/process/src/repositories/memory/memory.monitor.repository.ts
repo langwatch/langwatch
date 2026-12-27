@@ -29,7 +29,6 @@ import {
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
   type MonitorsOfEvaluatorInput,
-  type MonitorModelCount,
   type MonitorModelRunQuery,
   type MonitorPromptConditionsQuery,
   type MonitorUsageCount,
@@ -39,8 +38,8 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import {
-  countMonitorsByOwnModel,
   type MonitorModelRunRow,
+  type MonitorOwnModelRow,
   namesOwnModel,
 } from "../../rules/monitor-model-count.rules.ts";
 import { piiSwitchOf, type PiiSwitch, switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
@@ -106,12 +105,17 @@ export class MemoryMonitorRepository implements MonitorRepository {
     };
   }
 
-  async countByOwnModel(input: {
-    models: readonly string[];
-    recoveryDisabled: boolean;
-  }): Promise<MonitorModelCount[]> {
-    const rows = this.#rows.map((row) => this.#withEvaluator(row));
-    return countMonitorsByOwnModel({ rows, ...input });
+  async findNamingModels({ models }: { models: readonly string[] }): Promise<MonitorOwnModelRow[]> {
+    return this.#rows
+      .filter(({ parameters }) => namesOwnModel({ parameters, models }))
+      .map((row) => this.#withEvaluator(row))
+      .map(({ projectId, parameters, evaluator, evaluatorId, evaluatorLabel = null }) => ({
+        projectId,
+        parameters,
+        evaluatorId,
+        evaluatorLabel,
+        evaluator: evaluator ? { type: evaluator.type, config: evaluator.config } : null,
+      }));
   }
 
   async findWithPromptTags({

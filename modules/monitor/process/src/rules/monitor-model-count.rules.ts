@@ -42,6 +42,10 @@ export function namesOwnModel({
   );
 }
 
+/** A monitor whose own settings name a model, and the saved evaluator that may come first. */
+export type MonitorOwnModelRow = MonitorModelSettings &
+  Pick<MonitorModelRun, "projectId" | "evaluatorId" | "evaluatorLabel">;
+
 /** A monitor with its settings, and its saved evaluator's, that say which model it runs. */
 export type MonitorModelRunRow = MonitorModelSettings &
   Omit<MonitorModelRun, "isGuardrail" | "isOnOwnSettings" | "ownModels"> & {

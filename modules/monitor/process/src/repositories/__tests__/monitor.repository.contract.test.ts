@@ -22,7 +22,10 @@ import { fromDate, type Instant, Temporal, toDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
-import { monitorModelRunOf } from "../../rules/monitor-model-count.rules.ts";
+import {
+  countMonitorsByOwnModel,
+  monitorModelRunOf,
+} from "../../rules/monitor-model-count.rules.ts";
 import { MonitorService } from "../../services/monitor.service.ts";
 import { MemoryMonitorRepository } from "../memory/memory.monitor.repository.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -230,9 +233,12 @@ function contractCases(backend: Backend): void {
         await repository.create({ ...creation({ evaluatorId }), parameters: { model } });
       }
 
-      await expect(
-        repository.countByOwnModel({ models: [model], recoveryDisabled: false }),
-      ).resolves.toEqual([{ model, projectId: backend.projectId(), monitors: 2 }]);
+      const models = [model];
+      const rows = await repository.findNamingModels({ models });
+      expect(rows).toHaveLength(4);
+      expect(countMonitorsByOwnModel({ rows, models, recoveryDisabled: false })).toEqual([
+        { model, projectId: backend.projectId(), monitors: 2 },
+      ]);
     });
 
     /** @scenario "A model under a monitor's nested settings is counted and found like one at the top" */
@@ -243,9 +249,9 @@ function contractCases(backend: Backend): void {
       const { evaluatorId: _saved, ...withoutEvaluator } = creation();
       await repository.create({ ...withoutEvaluator, parameters: { settings: { [name]: model } } });
 
-      await expect(
-        repository.countByOwnModel({ models, recoveryDisabled: false }),
-      ).resolves.toEqual([{ model, projectId: backend.projectId(), monitors: 1 }]);
+      await expect(repository.findNamingModels({ models })).resolves.toMatchObject([
+        { projectId: backend.projectId(), evaluatorId: null, evaluatorLabel: null },
+      ]);
       const rows = await repository.findEnabledOnModels({ models, evaluatorIds: [] });
       expect(
         rows.map((row) => monitorModelRunOf({ row, models, recoveryDisabled: false })),

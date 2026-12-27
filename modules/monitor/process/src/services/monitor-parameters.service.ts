@@ -16,6 +16,7 @@ import {
   MonitorParametersUnusedError,
   monitorSettingsSchema,
   type EnabledGuardrailMonitor,
+  type MonitorModelCount,
   type MonitorModelRun,
   type MonitorPromptConditions,
   type MonitorPatchInput,
@@ -23,7 +24,12 @@ import {
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
-import { type MonitorModelRunRow, monitorModelRunOf } from "../rules/monitor-model-count.rules.ts";
+import {
+  countMonitorsByOwnModel,
+  type MonitorModelRunRow,
+  monitorModelRunOf,
+  type MonitorOwnModelRow,
+} from "../rules/monitor-model-count.rules.ts";
 import {
   findMonitorPromptConditions,
   type MonitorPromptRow,
@@ -113,6 +119,18 @@ export class MonitorParametersService {
     const recoveryDisabled = await this.readRecoveryDisabled();
     const labelled = await this.atTheirLabels(rows);
     return labelled.map((row) => monitorModelRunOf({ row, models, recoveryDisabled }));
+  }
+
+  /** How many monitors run each model from their own settings, per project. */
+  async ownModelCountsOf(input: {
+    rows: readonly MonitorOwnModelRow[];
+    models: readonly string[];
+  }): Promise<MonitorModelCount[]> {
+    const { rows, models } = input;
+    if (rows.length === 0) return [];
+    const recoveryDisabled = await this.readRecoveryDisabled();
+    const labelled = await this.atTheirLabels(rows);
+    return countMonitorsByOwnModel({ rows: labelled, models, recoveryDisabled });
   }
 
   /** The tags in the judge prompts monitors run from their own settings. */

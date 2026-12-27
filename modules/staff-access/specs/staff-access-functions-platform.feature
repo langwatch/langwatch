@@ -297,6 +297,12 @@ Feature: Platform ops functions
     And the evaluator's latest version does not decide it
 
   @unit
+  Scenario: A monitor pinned to a deploy label counts on the model of that version
+    Given a monitor with a model in its own settings, pinned to a deploy label of a saved evaluator
+    When monitor counts what is saved on that model
+    Then the monitor is counted only when the pinned version saves no settings
+
+  @unit
   Scenario: The settings recovery switch decides whose model a monitor runs
     Given a monitor with a model in its own settings, on a saved evaluator that keeps its settings at the top level of its config
     When monitor answers what runs by itself on that model

@@ -5,10 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { FakeMonitorEvaluators } from "../../app/__tests__/monitor.fixture.ts";
 import type { MonitorRepository } from "../../repositories/monitor.repository.ts";
-import {
-  countMonitorsByOwnModel,
-  type MonitorModelRunRow,
-} from "../../rules/monitor-model-count.rules.ts";
+import type { MonitorModelRunRow } from "../../rules/monitor-model-count.rules.ts";
 import { MonitorService } from "../monitor.service.ts";
 
 const OWN = "openai/gpt-5.4-nano";
@@ -36,7 +33,7 @@ function serviceOver({
   return MonitorService.create({
     repository: createApiFixture<MonitorRepository>({
       findEnabledOnModels: async () => [row],
-      countByOwnModel: async (input) => countMonitorsByOwnModel({ rows: [row], ...input }),
+      findNamingModels: async () => [row],
     }),
     evaluators,
     featureFlags: createApiFixture<FeatureFlagApi>({
@@ -117,6 +114,25 @@ describe("which model a monitor pinned to a deploy label runs", () => {
       await expect(service.findEnabledOnModels(input)).resolves.toMatchObject([
         { ownModels: [OWN], evaluatorLabel: "production" },
       ]);
+    });
+  });
+
+  describe("when staff count the monitors on a model of their own", () => {
+    const saved = { type: "evaluator", config: { settings: { model: SAVED } } };
+    const counted = [{ model: OWN, projectId: "project_1", monitors: 1 }];
+
+    /** @scenario "A monitor pinned to a deploy label counts on the model of that version" */
+    it("counts it when the pinned version saves no settings and the latest does", async () => {
+      const service = serviceOver({ row: { ...pinned, evaluator: saved }, atLabel: {} });
+
+      await expect(service.countByOwnModel({ models: [OWN] })).resolves.toEqual(counted);
+    });
+
+    /** @scenario "A monitor pinned to a deploy label counts on the model of that version" */
+    it("leaves it out when the pinned version saves its own settings and the latest does not", async () => {
+      const service = serviceOver({ row: pinned, atLabel: saved.config });
+
+      await expect(service.countByOwnModel({ models: [OWN] })).resolves.toEqual([]);
     });
   });
 });

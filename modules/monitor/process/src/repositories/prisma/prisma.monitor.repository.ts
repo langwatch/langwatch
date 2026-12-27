@@ -19,10 +19,8 @@ import {
   MonitorNotFoundError,
   type MonitorEndRule,
   type MonitorMatchPlan,
-  type MonitorModelCount,
   type MonitorModelRunQuery,
   type MonitorPromptConditionsQuery,
-  type MonitorModelSettings,
   type MonitorUsageCount,
   monitorEndRuleSchema,
   monitorEndsOnArrival,
@@ -37,9 +35,9 @@ import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
-import {
-  countMonitorsByOwnModel,
-  type MonitorModelRunRow,
+import type {
+  MonitorModelRunRow,
+  MonitorOwnModelRow,
 } from "../../rules/monitor-model-count.rules.ts";
 import { piiSwitchOf, type PiiSwitch, switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
 import type { MonitorPromptRow } from "../../rules/monitor-prompt-conditions.rules.ts";
@@ -156,8 +154,6 @@ function queryColumns(input: {
   };
 }
 
-type MonitorModelRow = MonitorModelSettings & { projectId: string };
-
 /** The monitor delegate, plus the raw read the batch clock makes across projects. */
 export type PrismaMonitorDatabase = Pick<PrismaClient, "monitor" | "$queryRaw">;
 
@@ -225,15 +221,9 @@ export class PrismaMonitorRepository
     return rows.map(mapMonitorWithEvaluator);
   }
 
-  async countByOwnModel({
-    models,
-    recoveryDisabled,
-  }: {
-    models: readonly string[];
-    recoveryDisabled: boolean;
-  }): Promise<MonitorModelCount[]> {
-    const rows = await this.database.$queryRaw<MonitorModelRow[]>`
-      SELECT m."projectId", m."parameters",
+  async findNamingModels({ models }: { models: readonly string[] }): Promise<MonitorOwnModelRow[]> {
+    return this.database.$queryRaw<MonitorOwnModelRow[]>`
+      SELECT m."projectId", m."evaluatorId", m."evaluatorLabel", m."parameters",
         CASE WHEN e."id" IS NOT NULL
           THEN jsonb_build_object('type', e."type", 'config', e."config") END AS "evaluator"
       FROM "Monitor" m
@@ -244,7 +234,6 @@ export class PrismaMonitorRepository
         SKIP_TENANT_CHECK: true,
       })}
     `;
-    return countMonitorsByOwnModel({ rows, models, recoveryDisabled });
   }
 
   async findEnabledOnModels({
