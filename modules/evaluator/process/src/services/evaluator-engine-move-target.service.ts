@@ -183,7 +183,7 @@ export class EvaluatorEngineMoveTargetService {
 
   async #isAzureSafetySetUp(projectId: string): Promise<boolean> {
     const providers = await this.deps.models.getExecutionProviders({ projectId });
-    return azureSafetyKeysOf(providers) !== undefined;
+    return azureSafetyKeysOf(providers).kind === "configured";
   }
 
   /** What a run by the retired id asks today (ADR-286). */

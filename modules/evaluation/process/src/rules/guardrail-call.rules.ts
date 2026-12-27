@@ -14,8 +14,7 @@ import {
   type StoredResultsEngine,
 } from "@langwatch/evaluation-contract";
 import {
-  AVAILABLE_EVALUATORS,
-  type EvaluatorTypes,
+  findEvaluatorDefinitions,
   judgeTextOf,
   promptVariablesOf,
   QUERY_EVALUATOR_TYPE,
@@ -101,7 +100,7 @@ export function deriveStoredResultsEngine({
 
 /** Whether a built-in evaluator takes the conversation as a list of turns, not as text. */
 function takesTurns(checkType: string): boolean {
-  const definition = AVAILABLE_EVALUATORS[checkType as EvaluatorTypes];
+  const [definition] = findEvaluatorDefinitions(checkType);
   const fields: readonly string[] = [
     ...(definition?.requiredFields ?? []),
     ...(definition?.optionalFields ?? []),
@@ -151,7 +150,7 @@ export function withStoredConversation({
 
 /** The fields of a built-in evaluator that needs one of them, whichever the call sends. */
 function anyOfFieldsOf(checkType: string): readonly string[] {
-  const definition = AVAILABLE_EVALUATORS[checkType as EvaluatorTypes];
+  const [definition] = findEvaluatorDefinitions(checkType);
 
   return definition?.requiredFields.length === 0 ? definition.optionalFields : [];
 }

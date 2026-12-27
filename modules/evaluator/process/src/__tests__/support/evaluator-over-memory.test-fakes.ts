@@ -9,7 +9,7 @@ import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privac
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { ModelProviderApi, ModelProviderExecution } from "@langwatch/model-provider-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -19,20 +19,13 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import { EvaluatorModule, type EvaluatorGraph } from "../../app/evaluator.app.ts";
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
+import { AZURE_SAFETY_PROVIDER } from "./azure-safety-provider.fixture.ts";
 
 function unreachable(what: string): () => never {
   return () => {
     throw new Error(`an evaluator over memory never reaches ${what}`);
   };
 }
-
-const AZURE_SAFETY = {
-  enabled: true,
-  customKeys: {
-    AZURE_CONTENT_SAFETY_ENDPOINT: "https://acme.cognitiveservices.azure.com",
-    AZURE_CONTENT_SAFETY_KEY: "key",
-  },
-} as unknown as ModelProviderExecution;
 
 /** `EvaluatorApi` as the evaluator module answers it; `workflows` adds what a run reaches. */
 export function evaluatorOverMemory({
@@ -83,7 +76,8 @@ export function evaluatorOverMemory({
         modelProviders: createApiFixture<ModelProviderApi>({
           resolveDecisionModel: async () => ({ kind: "langwatch" }),
           listDecisionModelsForProject: async () => [],
-          getExecutionProviders: async () => (azureSafety ? { azure_safety: AZURE_SAFETY } : {}),
+          getExecutionProviders: async () =>
+            azureSafety ? { azure_safety: AZURE_SAFETY_PROVIDER } : {},
           resolveModelForFeature: async ({ featureKey }) => ({
             model: "openai/gpt-5-mini",
             source: "role_default",

@@ -468,7 +468,7 @@ describe("a run that names a retired evaluator", () => {
     /** @scenario "A check whose service was never set up still judges nothing" */
     it.each([
       { evaluatorType: "azure/content_safety", env: AZURE },
-      { evaluatorType: "openai/moderation", env: OPENAI, isSaas: false },
+      { evaluatorType: "openai/moderation", env: OPENAI, isSaas: false, own: [OWN_MODEL] },
     ])("asks its judge for $evaluatorType where it was", async ({ evaluatorType, ...install }) => {
       const { run, calls } = setup({ judge: answering(0.9), ...install });
 

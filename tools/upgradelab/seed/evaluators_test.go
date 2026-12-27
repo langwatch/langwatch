@@ -106,10 +106,10 @@ func retiredEvaluators(t *testing.T) map[string]*productEvaluator {
 	return retired
 }
 
-// retiredRows reads RetiredRowsFile; a row that spreads another starts from what that one says.
-func retiredRows(t *testing.T) map[string]*productEvaluator {
+// retiredRows reads one of RetiredRowsFiles; a row that spreads another starts from what that one says.
+func retiredRows(t *testing.T, file string) map[string]*productEvaluator {
 	t.Helper()
-	lines := sourceLines(t, RetiredRowsFile)
+	lines := sourceLines(t, file)
 	rows := readEvaluators(lines, func(line string) (string, bool) {
 		match := retiredRow.FindStringSubmatch(line)
 		if match == nil {
@@ -131,8 +131,8 @@ func retiredRows(t *testing.T) map[string]*productEvaluator {
 			retired[match[1]] = rows[match[2]]
 		}
 	}
-	if len(retired) < 11 {
-		t.Fatalf("read only %d retired evaluators from %s: its shape changed", len(retired), RetiredRowsFile)
+	if len(retired) == 0 {
+		t.Fatalf("read no retired evaluator from %s: its shape changed", file)
 	}
 	return retired
 }
@@ -145,7 +145,9 @@ func TestEveryEvaluatorTypeHasACase(t *testing.T) {
 	}
 	listed := productEvaluators(t)
 	maps.Copy(listed, retiredEvaluators(t))
-	maps.Copy(listed, retiredRows(t))
+	for _, file := range RetiredRowsFiles {
+		maps.Copy(listed, retiredRows(t, file))
+	}
 	for index := range cases {
 		each := &cases[index]
 		product, ok := listed[each.Type]

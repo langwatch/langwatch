@@ -22,8 +22,7 @@ export class AzureSafetyCredentialsService {
     const providers = await this.modelProviders.getExecutionProviders({
       projectId: input.tenantId,
     });
-    const credentials = azureSafetyKeysOf(providers);
-    return credentials ? { kind: "configured", credentials } : { kind: "unconfigured" };
+    return azureSafetyKeysOf(providers);
   }
 }
 

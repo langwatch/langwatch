@@ -6,26 +6,18 @@ import {
   type DecisionModelResolution,
   EvaluatorConfigError,
   type ModelProviderApi,
-  type ModelProviderExecution,
   ModelNotConfiguredError,
 } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
+import { AZURE_SAFETY_PROVIDER } from "../../__tests__/support/azure-safety-provider.fixture.ts";
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
 import { EvaluatorEngineMoveService } from "../evaluator-engine-move.service.ts";
 
 export const projectId = "project-1";
 export const organizationId = "organization-1";
 export const PROJECT_MODEL = "openai/gpt-5-mini";
-
-const AZURE_SAFETY = {
-  enabled: true,
-  customKeys: {
-    AZURE_CONTENT_SAFETY_ENDPOINT: "https://acme.cognitiveservices.azure.com",
-    AZURE_CONTENT_SAFETY_KEY: "key",
-  },
-} as unknown as ModelProviderExecution;
 
 /** One move service over the memory twin, with the install answers a test may change. */
 export function setup({
@@ -75,7 +67,8 @@ export function setup({
       resolveDecisionModel: async () => column,
       listDecisionModelsForProject: async () =>
         decisionModels.map((value) => ({ value, label: value })),
-      getExecutionProviders: async () => (azureSafety ? { azure_safety: AZURE_SAFETY } : {}),
+      getExecutionProviders: async () =>
+        azureSafety ? { azure_safety: AZURE_SAFETY_PROVIDER } : {},
       resolveModelForFeature: async ({ projectId: askedFor, featureKey }) => {
         const role = "DEFAULT" as const;
         const displayName = "New evaluator model";
