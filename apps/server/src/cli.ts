@@ -152,7 +152,6 @@ program
     // An abort ends through `shutdown`, so the stores already started are stopped too.
     const predepsDone = runPredeps({
       config: orchestrator,
-      yes: opts.yes,
       version: VERSION,
       skip: ownStores,
       onReady: (ready) => predepArrived({ ready, gate, door }),
@@ -290,8 +289,8 @@ function shouldOpenBrowser({
 }
 
 /**
- * Feeds every event to the boot page. Ready is the backend healthy, whatever LangEvals is
- * doing: the door forwards to it once, and every later event goes to `onEventAfterReady`.
+ * Feeds every event to the boot page. Ready is the backend healthy: the door forwards to it
+ * once, and every later event goes to `onEventAfterReady`.
  */
 function watchForReady({
   door,
@@ -419,7 +418,6 @@ program
     const ports = allocatePorts(installedPortBase({ env }));
     const run = await runPredeps({
       config: orchestrator,
-      yes: opts.yes,
       version: VERSION,
       // A database the .env already points elsewhere is not downloaded.
       skip: ownDatabases({ env, ports }),

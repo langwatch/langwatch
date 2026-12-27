@@ -63,8 +63,3 @@ export function postgresLogLevel(level: string): string {
 export function redisLogLevel(level: string): string {
   return REDIS_LEVELS[level] ?? "warning";
 }
-
-/** Python's logging names, which LangEvals reads (WARN is an alias Python knows). */
-export function pythonLogLevel(level: string): string {
-  return level === "trace" ? "DEBUG" : level.toUpperCase();
-}

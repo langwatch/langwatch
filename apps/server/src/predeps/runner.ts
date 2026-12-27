@@ -22,8 +22,6 @@ export type PredepRun =
 
 export type PredepOptions = {
   config: LocalOrchestratorConfig;
-  yes?: boolean;
-  skipConfirm?: boolean;
   version: string;
   /** Predeps this install does without: the databases the person brings (10-database-choice). */
   skip?: readonly PredepId[];
@@ -109,8 +107,6 @@ export type PredepGate = ReturnType<typeof predepGate>;
 /** Never exits the process: an abort is returned so the caller stops what already started. */
 export async function runPredeps({
   config,
-  yes = false,
-  skipConfirm = false,
   version,
   skip = [],
   onReady,
@@ -135,14 +131,6 @@ export async function runPredeps({
 
   if (missing.length === 0) {
     return { outcome: "done", predeps: collectResult(predeps, detection, {}) };
-  }
-
-  // Only `uv` warrants a confirmation: it installs into the user's home
-  // (`~/.local/bin/uv`) rather than `~/.langwatch/bin`, where every other
-  // predep lives and `rm -rf ~/.langwatch` fully cleans up.
-  if (!skipConfirm && !yes && missing.some((p) => p.id === "uv")) {
-    const refusal = await confirmUvInstallPrompt();
-    if (refusal) return refusal;
   }
 
   const installResults: Record<string, { version: string; resolvedPath: string }> = {};
@@ -172,27 +160,6 @@ async function detectAll(predeps: Predep[]) {
     }),
   );
   return out;
-}
-
-async function confirmUvInstallPrompt(): Promise<Aborted | null> {
-  let isCancelled = false;
-  const { ok } = await prompts(
-    {
-      type: "confirm",
-      name: "ok",
-      message: "LangWatch needs to install `uv` (Astral's Python package manager) — proceed?",
-      initial: true,
-    },
-    {
-      onCancel: () => {
-        isCancelled = true;
-      },
-    },
-  );
-  if (isCancelled) return CANCELLED;
-  if (ok) return null;
-  console.error(chalk.red("Aborted — `uv` is required to run langevals."));
-  return { outcome: "aborted", exitCode: 1, reason: "`uv` is required to run langevals" };
 }
 
 /** Installs until each predep is in or skipped; an abort is returned, never exited on. */

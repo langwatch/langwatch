@@ -210,42 +210,21 @@ Feature: Service orchestration after pre-deps are installed
     Then no browser is launched
 
   # =========================================================================
-  # LangEvals, off unless LANGWATCH_ENABLE_LANGEVALS=true: LangWatch runs its evaluators itself
+  # Upgrading an install whose .env still configures LangEvals
   # =========================================================================
 
   @unit
-  Scenario: LangEvals and uv are left out by default
-    Given LANGWATCH_ENABLE_LANGEVALS is not set
-    When the CLI installs and starts LangWatch
-    Then uv is not installed and no Python environment is built
-    And LangEvals is not started
-    And a new .env holds no LANGEVALS_ENDPOINT
-
-  @unit
-  Scenario: An .env written by an earlier version does not point the app at a stopped LangEvals
+  Scenario: The LangEvals address an earlier version wrote to .env is not handed to the app
     Given the .env holds "LANGEVALS_ENDPOINT=http://localhost:5562" from an earlier version
-    When the CLI starts the backend without LangEvals
+    When the CLI starts the backend
     Then the backend's env has no LANGEVALS_ENDPOINT
     But an address on another machine is passed on unchanged
 
   @unit
-  Scenario: LANGWATCH_ENABLE_LANGEVALS=true starts LangEvals as before
-    Given LANGWATCH_ENABLE_LANGEVALS is "true"
+  Scenario: An .env that still turns LangEvals or Presidio on starts LangWatch
+    Given the .env or the shell sets LANGWATCH_ENABLE_LANGEVALS or LANGWATCH_ENABLE_PRESIDIO to "true"
     When the CLI installs and starts LangWatch
-    Then uv is installed, LangEvals' environment is built and LangEvals starts
-    And the backend's env has LANGEVALS_ENDPOINT at the LangEvals port
-
-  @unit
-  Scenario: LangEvals' environment is reused while nothing it depends on changed
-    Given LangEvals' environment was built for the current lockfile and evaluator toggles
-    When the CLI starts again
-    Then "uv sync" is not run again
-
-  @unit
-  Scenario: A changed evaluator toggle rebuilds LangEvals' environment
-    Given LangEvals' environment was built without the PII detection evaluator
-    When the user turns that evaluator on and starts again
-    Then "uv sync" runs again with the PII detection extra
+    Then the start succeeds with the same services as an install without that line
 
   # =========================================================================
   # Re-entrancy guard

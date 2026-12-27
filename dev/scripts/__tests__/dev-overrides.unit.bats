@@ -46,7 +46,6 @@ teardown() {
   [[ "$result" == *"REDIS_URL=redis://redis:6379"* ]]
   [[ "$result" == *"CLICKHOUSE_URL=http://default:langwatch@clickhouse:8123/langwatch"* ]]
   [[ "$result" != *"LANGWATCH_NLP_SERVICE"* ]]
-  [[ "$result" != *"LANGEVALS_ENDPOINT"* ]]
   [[ "$result" != *"S3_BUCKET_NAME"* ]]
 }
 
@@ -60,7 +59,6 @@ teardown() {
   [[ "$result" == *"REDIS_URL=redis://redis:6379"* ]]
   [[ "$result" == *"CLICKHOUSE_URL=http://default:langwatch@clickhouse:8123"* ]]
   [[ "$result" == *"LANGWATCH_NLP_SERVICE=http://langwatch_nlp:5561"* ]]
-  [[ "$result" != *"LANGEVALS_ENDPOINT"* ]]
   [[ "$result" != *"S3_BUCKET_NAME"* ]]
 }
 
@@ -92,7 +90,6 @@ teardown() {
   write_dev_overrides dev-storage "$OUT"
   result=$(cat "$OUT")
   [[ "$result" != *"LANGWATCH_NLP_SERVICE"* ]]
-  [[ "$result" != *"LANGEVALS_ENDPOINT"* ]]
 }
 
 # --- dev-infra ---
@@ -187,7 +184,6 @@ teardown() {
   [[ "$result" == *"REDIS_URL"* ]]
   [[ "$result" == *"CLICKHOUSE_URL"* ]]
   [[ "$result" == *"LANGWATCH_NLP_SERVICE"* ]]
-  [[ "$result" != *"LANGEVALS_ENDPOINT"* ]]
 }
 
 @test "full-local does not add storage env vars (uses local-FS fallback)" {

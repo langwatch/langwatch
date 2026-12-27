@@ -98,17 +98,15 @@ describe("the prebuilt app archive", () => {
     });
 
     /** @scenario "The tokenizer files arrive with the app" */
-    it("fetches both tokenizer directories into the archive with the image's script, and the check requires them", () => {
+    it("fetches the tokenizer files into the archive with the image's script, and the check requires them", () => {
       const builder = read("dev/scripts/build-app-archive.sh");
       const dockerfile = read("infra/docker/Dockerfile");
 
       expect(dockerfile).toContain("download-tiktoken-encodings.mjs");
       expect(builder).toMatch(
-        /cd "\$APP\/modules\/trace\/process" && node "\$ROOT\/dev\/scripts\/download-tiktoken-encodings\.mjs" \\\n\s+"\$APP\/tiktoken" "\$APP\/tiktoken-python"/,
+        /cd "\$APP\/modules\/trace\/process" && node "\$ROOT\/dev\/scripts\/download-tiktoken-encodings\.mjs" "\$APP\/tiktoken"\)/,
       );
-      expect(requiredPaths()).toEqual(
-        expect.arrayContaining(["tiktoken/cl100k_base.tiktoken", "tiktoken-python"]),
-      );
+      expect(requiredPaths()).toContain("tiktoken/cl100k_base.tiktoken");
     });
   });
 

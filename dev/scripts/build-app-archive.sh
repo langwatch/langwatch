@@ -9,7 +9,7 @@
 #
 # The tree is the production image's: the same workspace manifests are installed for production and
 # the same built trees are laid over them, both pruned by infra/docker/prune-runtime-tree.sh. On top
-# come the Python sources uv prepares on the user's machine and the tokenizer files.
+# come the tokenizer files.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -100,16 +100,12 @@ echo "→ laying the built trees over the production install"
 (cd "$BUILT" && tar -cf - .) | (cd "$APP" && tar -xf -)
 node infra/docker/check-links.mjs "$APP"
 
-# What the npx install adds to the image's tree: the Python sources uv prepares on the user's
-# machine, and the script a checkout uses to fill its tokenizer cache.
-copy_tracked "$APP" services/langevals sdks/python/pyproject.toml sdks/python/README.md sdks/python/src \
-  dev/scripts/download-tiktoken-encodings.mjs LICENSE.md
-find "$APP/services/langevals" "$APP/sdks/python" -type d \( -name tests -o -name __pycache__ \) -prune -exec rm -rf {} +
+# What the npx install adds to the image's tree.
+copy_tracked "$APP" dev/scripts/download-tiktoken-encodings.mjs LICENSE.md
 
-# The tokenizer files, as the image fetches them at build: tiktoken/ for the app (TIKTOKENS_PATH)
-# and tiktoken-python/ for LangEvals (TIKTOKEN_CACHE_DIR), so a first start downloads neither.
-(cd "$APP/modules/trace/process" && node "$ROOT/dev/scripts/download-tiktoken-encodings.mjs" \
-  "$APP/tiktoken" "$APP/tiktoken-python")
+# The tokenizer files (TIKTOKENS_PATH), as the image fetches them at build, so a first start
+# downloads none.
+(cd "$APP/modules/trace/process" && node "$ROOT/dev/scripts/download-tiktoken-encodings.mjs" "$APP/tiktoken")
 
 # Written last: the CLI treats a tree without it as an interrupted install.
 printf '%s %s\n' "$VERSION" "$SLUG" > "$APP/.langwatch-app-complete"

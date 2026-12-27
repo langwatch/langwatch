@@ -63,14 +63,9 @@ required=(
   mcp/typescript/dist/create-mcp-server.js
   feature-map.json
   node_modules/.pnpm
-  # What uv prepares on the user's machine, and the tokenizer download script.
-  services/langevals/pyproject.toml
-  services/langevals/uv.lock
-  sdks/python/pyproject.toml
+  # The tokenizer download script, and its files, so a first start downloads none.
   dev/scripts/download-tiktoken-encodings.mjs
-  # The tokenizer files, so a first start downloads none (app and LangEvals).
   tiktoken/cl100k_base.tiktoken
-  tiktoken-python
   LICENSE.md
 )
 for path in "${required[@]}"; do
@@ -91,8 +86,7 @@ check_absent() {
 check_absent "secret-shaped files" '(^|/)\.env($|\.)|\.(pem|key|p12|pfx)$|(^|/)\.npmrc$|(^|/)id_(rsa|ed25519)' "$ours"
 # The SDK and MCP bundles keep their maps, as in the image; the prune drops every other one.
 check_absent "source maps" '^(apps|packages|modules|enterprise|node_modules)/.*\.map$'
-check_absent "tests" '^(apps|packages|modules|enterprise|services)/.*((^|/)(__tests__|tests?)/|\.(test|spec)\.[cm]?[jt]sx?$)' "$ours"
-check_absent "Python caches or virtualenvs" '(^|/)(__pycache__|\.venv)/'
+check_absent "tests" '^(apps|packages|modules|enterprise)/.*((^|/)(__tests__|tests?)/|\.(test|spec)\.[cm]?[jt]sx?$)' "$ours"
 check_absent "the workspace definition (pnpm would try to install)" '^pnpm-workspace\.yaml$'
 check_absent "development tools" '^node_modules/\.pnpm/(vitest|@vitest\+|oxlint|@oxlint\+|oxfmt|@playwright\+test)@'
 rm -f "$listing" "$ours"

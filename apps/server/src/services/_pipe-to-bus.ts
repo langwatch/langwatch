@@ -7,7 +7,7 @@ import { execa, type Options as ExecaOptions, type ResultPromise } from "execa";
 import type { EventBus } from "./event-bus.ts";
 
 /**
- * The log file for an install step. Step names like `prepare:langevals` carry a colon, which
+ * The log file for an install step. Step names like `prepare:langwatch` carry a colon, which
  * Windows file systems and actions/upload-artifact refuse, so every such character becomes `-`.
  */
 export function logFileName(service: string): string {
