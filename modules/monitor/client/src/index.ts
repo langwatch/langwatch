@@ -1,9 +1,11 @@
 export { monitorClient, type MonitorInputs, type MonitorOutputs } from "./monitor-client.ts";
 export {
+  EvaluationCorrectionFormToken,
   EvaluatorEditorPageToken,
   OnlineEvaluationDeleteNoteToken,
   OnlineEvaluationFollowUpActionsToken,
   OnlineEvaluationReplicateNoteToken,
+  type EvaluationCorrectionFormProps,
   PiiPriceQuestionToken,
   type EvaluatorEditorPageProps,
   type OnlineEvaluationDeleteNoteProps,

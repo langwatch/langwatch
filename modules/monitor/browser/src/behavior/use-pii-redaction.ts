@@ -8,9 +8,9 @@ import {
  * Data privacy, with the action that turns redaction on (modules/data-privacy/adrs/002).
  */
 import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
+import type { PiiRedactionLevel } from "@langwatch/monitor-contract/draft";
 
 import { useMonitorHost } from "../model/monitor-host.ts";
-import type { PiiRedactionLevel } from "../model/online-evaluation-pii.ts";
 import { monitorApi } from "./monitor-api.ts";
 
 /** Where the Data privacy settings live, where the Turn on redaction action lands. */

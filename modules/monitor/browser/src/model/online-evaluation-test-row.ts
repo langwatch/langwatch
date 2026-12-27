@@ -1,7 +1,8 @@
 /** The two lines a Test it row shows for a trace, read from the variables its query selected. */
 
+import { unquote } from "@langwatch/monitor-contract/draft";
+
 import type { JudgedOn } from "./online-evaluation-judged-on.ts";
-import { unquote } from "./online-evaluation-query-words.ts";
 
 const NUMBER = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 

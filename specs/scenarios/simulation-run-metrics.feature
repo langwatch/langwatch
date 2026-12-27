@@ -78,6 +78,55 @@ Feature: Simulation Run Cost and Latency Metrics
     When the trace settles
     Then no computeRunMetrics command is dispatched
 
+  # Every span of every trace is offered to this subscriber. A job per trace
+  # that only finds out the trace is no simulation takes a worker slot and
+  # several trace_summaries reads, so ordinary traffic must not start one.
+  @unit
+  Scenario: Only a span that names a simulation run starts the metrics sync
+    Given spans arrive on trace's pipeline
+    When scenario's span metrics sync is offered them
+    Then a span carrying scenario.run_id is admitted
+    And a span without one, or with an empty one, starts no job and no read
+
+  # The scenario SDKs set the id on the turn and run spans. An OpenTelemetry
+  # exporter may set it on the resource, or nest it under a "scenario" key: the
+  # trace summary reads all three.
+  @unit
+  Scenario: The run id starts the metrics sync wherever the trace summary reads it
+    Given a span with scenario.run_id on the span, on its resource or nested under "scenario"
+    When scenario's span metrics sync is offered it
+    Then the span is admitted
+
+  # The first span of a trace need not be the one that names the run, and one
+  # that does is enough: the metrics are read from the whole trace summary.
+  @unit
+  Scenario: A run id on a later span still starts the metrics sync
+    Given a trace whose first span has no scenario.run_id
+    When a later span of the trace carries it
+    Then the sync starts for the trace and reads the summary of all its spans
+
+  # An agent called over HTTP sends its own spans, without the run id, and may
+  # send them after the first pass has read the summary.
+  @unit
+  Scenario: Spans that arrive after the first pass still reach the run's metrics
+    Given a simulation trace whose metrics were computed 60 seconds after its last marked span
+    When 10 minutes have passed since that span
+    Then the summary is read once more and computeRunMetrics is dispatched again
+    And the run shows the second result in place of the first, not the sum of both
+
+  @unit
+  Scenario: A repeated metrics pass is recorded on the run once
+    Given a metrics pass whose result is already on the run
+    When the same pass is delivered again
+    Then its event carries the same idempotency key
+    And the run is not written again
+
+  @unit
+  Scenario: A metrics sync queued before the filter existed still runs
+    Given a job queued by the previous release whose data holds no readable span
+    When scenario's span metrics sync handles it
+    Then it reads the trace summary and dispatches computeRunMetrics for a simulation trace
+
   # ---------------------------------------------------------------------------
   # Simulation-side subscriber: pull-based on RunFinished
   # ---------------------------------------------------------------------------

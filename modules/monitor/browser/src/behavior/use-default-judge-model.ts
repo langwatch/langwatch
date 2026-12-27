@@ -3,9 +3,9 @@
  * written into the editor. @see online-evaluation-editor-how-to-judge.feature
  */
 import { defaultChatModelOf } from "@langwatch/model-provider-contract";
+import type { JudgeDraft } from "@langwatch/monitor-contract/draft";
 import { useState } from "react";
 
-import type { JudgeDraft } from "../model/online-evaluation-judge.ts";
 import { monitorApi } from "./monitor-api.ts";
 
 export type DefaultJudgeModel =

@@ -1,4 +1,5 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
+import { AnnotationApi } from "@langwatch/annotation-contract";
 import { internalActor } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
@@ -65,10 +66,15 @@ import { openAiApiKey, Secret } from "@langwatch/secrets";
 import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { nowInstant } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
+import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluationChannels } from "../channels/evaluation.channels.ts";
 import type { EvaluationBatchPipeline } from "../eventing/evaluation-batch.pipeline.ts";
+import {
+  buildEvaluationCorrectionPipeline,
+  type EvaluationCorrectionPipeline,
+} from "../eventing/evaluation-correction.pipeline.ts";
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
 import type { EvaluationMicrobatchPipeline } from "../eventing/evaluation-microbatch.pipeline.ts";
@@ -152,6 +158,9 @@ import { EvaluationMonitorLookupService } from "../features/monitors/services/ev
 import { MonitorErrorRateService } from "../features/monitors/services/monitor-error-rate.service.ts";
 import { MonitorTrendService } from "../features/monitors/services/monitor-trend.service.ts";
 import { OnlineEvaluationResultsService } from "../features/results/services/online-evaluation-results.service.ts";
+import { EvaluationCorrectionService } from "../features/review/services/evaluation-correction.service.ts";
+import { EvaluationExampleFollowService } from "../features/review/services/evaluation-example-follow.service.ts";
+import { EvaluationReviewBatchService } from "../features/review/services/evaluation-review-batch.service.ts";
 import type { EvaluationRepositories } from "../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../repositories/evaluation.repository.ts";
 import { CONVERSATION_MARK_LOOKBACK_DAYS } from "../rules/evaluation-conversation.rules.ts";
@@ -421,6 +430,10 @@ export class EvaluationModule implements EvaluationApiContract {
     notifications: NotificationService,
     /** Runs the PII evaluator on the PII redaction model where routed; a leaf here (ADR-213). */
     privacy: DataPrivacyApi,
+    /** Where a person's correction of a result is kept (ADR-283). */
+    annotations: AnnotationApi,
+    /** The names of the people who reviewed a batch. */
+    users: UserApi,
     /** The images and audio a trace refers to, which its judge is sent (ADR-238 decision 9). */
     storedObjects: StoredObjectApi,
   };
@@ -453,6 +466,9 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #monitorTrend: MonitorTrendService;
   readonly #estimates: OnlineEvaluationEstimateService;
   readonly #onlineResults: OnlineEvaluationResultsService;
+  readonly #reviewBatches: EvaluationReviewBatchService;
+  readonly #corrections: EvaluationCorrectionService;
+  readonly #exampleFollow: EvaluationExampleFollowService;
   readonly #executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
   readonly #eventing: EvaluationProcessingStoresAdapter;
   readonly #erasedTraces: EvaluationErasedTraceService;
@@ -468,6 +484,7 @@ export class EvaluationModule implements EvaluationApiContract {
     dependencies,
     estimateCache,
     onlineResults,
+    reviewBatches,
     batchWindows,
     members,
     commands,
@@ -484,6 +501,7 @@ export class EvaluationModule implements EvaluationApiContract {
     dependencies: EvaluationSetup["dependencies"];
     estimateCache: EvaluationRepositories["estimateCache"];
     onlineResults: EvaluationRepositories["onlineResults"];
+    reviewBatches: EvaluationRepositories["reviewBatches"];
     batchWindows: EvaluationRepositories["batchWindows"];
     members: EvaluationInfrastructure;
     commands: EvaluationCommandDispatcherService | undefined;
@@ -532,6 +550,38 @@ export class EvaluationModule implements EvaluationApiContract {
         flags: dependencies.featureFlags,
         projects: dependencies.projects,
       }),
+    });
+    const editorFlag = EvaluationEditorFlagService.create({
+      flags: dependencies.featureFlags,
+      projects: dependencies.projects,
+    });
+    this.#exampleFollow = EvaluationExampleFollowService.create({
+      annotations: dependencies.annotations,
+      evaluators: dependencies.evaluators,
+    });
+    this.#reviewBatches = EvaluationReviewBatchService.create({
+      examples: this.#exampleFollow,
+      batches: reviewBatches,
+      results: onlineResults,
+      runs: service,
+      windows: batchWindows,
+      monitors: dependencies.monitors,
+      evaluators: dependencies.evaluators,
+      users: dependencies.users,
+      traces: dependencies.traces,
+      annotations: dependencies.annotations,
+      editorFlag,
+    });
+    this.#corrections = EvaluationCorrectionService.create({
+      runs: service,
+      annotations: dependencies.annotations,
+      monitors: dependencies.monitors,
+      evaluators: dependencies.evaluators,
+      traces: dependencies.traces,
+      users: dependencies.users,
+      batches: this.#reviewBatches,
+      examples: this.#exampleFollow,
+      editorFlag,
     });
     this.#lifecycle = lifecycle;
     this.#clustering = clustering;
@@ -1015,7 +1065,12 @@ export class EvaluationModule implements EvaluationApiContract {
     dependencies: EvaluationSetup["dependencies"];
     repositories: Pick<
       EvaluationRepositories,
-      "runs" | "monitorPerformance" | "estimateCache" | "onlineResults" | "batchWindows"
+      | "runs"
+      | "monitorPerformance"
+      | "estimateCache"
+      | "onlineResults"
+      | "reviewBatches"
+      | "batchWindows"
     >;
     commands?: EvaluationCommandDispatcherService;
     /** Absent where a suite composes none; the app then holds no lifecycle pipeline. */
@@ -1061,6 +1116,7 @@ export class EvaluationModule implements EvaluationApiContract {
       dependencies,
       estimateCache: repositories.estimateCache,
       onlineResults: repositories.onlineResults,
+      reviewBatches: repositories.reviewBatches,
       batchWindows: repositories.batchWindows,
       members,
       commands,
@@ -1190,6 +1246,14 @@ export class EvaluationModule implements EvaluationApiContract {
     input,
     by,
   ) => this.#onlineResults.listSummaries(input, by);
+  /** evaluation_correction: a judge's example follows the correction it was made from (ADR-283). */
+  correctionPipeline(): EvaluationCorrectionPipeline {
+    return buildEvaluationCorrectionPipeline({ examples: this.#exampleFollow });
+  }
+
+  /** The review door's two halves (ADR-283); no peer calls them, so neither is on the contract. */
+  reviewBatches = (): EvaluationReviewBatchService => this.#reviewBatches;
+  corrections = (): EvaluationCorrectionService => this.#corrections;
   getOnlineEvaluationResults: EvaluationApiContract["getOnlineEvaluationResults"] = (input, by) =>
     this.#onlineResults.getResults(input, by);
   listOnlineEvaluationLatestResults: EvaluationApiContract["listOnlineEvaluationLatestResults"] = (
@@ -1218,6 +1282,8 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#onlineResults.listTopics(input);
   countEvaluatorOutcomes: EvaluationApiContract["countEvaluatorOutcomes"] = (input) =>
     this.#service.countEvaluatorOutcomes(input);
+  findLastEvaluations: EvaluationApiContract["findLastEvaluations"] = (input) =>
+    this.#service.findLastEvaluations(input);
   countEvaluatorUsageByType: EvaluationApiContract["countEvaluatorUsageByType"] = (input) =>
     this.#service.countEvaluatorUsageByType(input);
   countEvaluatorVersionCoverage: EvaluationApiContract["countEvaluatorVersionCoverage"] = (input) =>

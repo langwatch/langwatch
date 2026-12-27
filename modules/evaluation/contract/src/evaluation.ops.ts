@@ -15,6 +15,9 @@ export const evaluatorOutcomeCountQuerySchema: EvaluatorOutcomeCountQuerySchema 
   evaluatorOutcomeCountQuerySchemaDefinition;
 export type EvaluatorOutcomeCountQuery = z.infer<typeof evaluatorOutcomeCountQuerySchema>;
 
+/** When a project's newest run in the asked range was scheduled, epoch milliseconds. */
+export type ProjectLastEvaluation = Readonly<{ projectId: string; lastEvaluationAt: number }>;
+
 const evaluatorErrorCodeCountSchemaDefinition = z.object({
   code: z.string(),
   count: z.number().int().nonnegative(),

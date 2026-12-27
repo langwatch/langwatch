@@ -1,15 +1,19 @@
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { TopicApi, TopicHealth } from "@langwatch/topic-contract";
+import type { TopicApi, TopicDefaultEvaluation, TopicHealth } from "@langwatch/topic-contract";
 
 export type TopicPeerState = {
   /** Each project's health by id; a project without an entry stores nothing. */
   health: Map<string, Omit<TopicHealth, "projectId">>;
   /** The project ids of every health read, as topic was asked. */
   asks: string[][];
+  /** When each project's daily clustering last ran, epoch milliseconds. */
+  lastRunAt: Map<string, number>;
+  /** Projects whose topics come from an online evaluation instead of the daily clustering. */
+  defaultEvaluations: TopicDefaultEvaluation[];
 };
 
 export function topicPeerState(): TopicPeerState {
-  return { health: new Map(), asks: [] };
+  return { health: new Map(), asks: [], lastRunAt: new Map(), defaultEvaluations: [] };
 }
 
 const EMPTY = {
@@ -36,5 +40,9 @@ export function topicPeer(state: TopicPeerState): TopicApi {
         ...(state.health.get(projectId) ?? EMPTY),
       }));
     },
+    getClusteringStatus: async ({ projectId }) =>
+      ({ lastRunAt: state.lastRunAt.get(projectId) ?? null }) as never,
+    findDefaultEvaluations: async ({ projectId }) =>
+      state.defaultEvaluations.filter((evaluation) => evaluation.projectId === projectId),
   });
 }

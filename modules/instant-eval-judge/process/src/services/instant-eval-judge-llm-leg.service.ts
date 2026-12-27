@@ -17,6 +17,7 @@ import type {
   InstantEvalLlmJudgeAnswer,
   InstantEvalLlmJudgeChannel,
   InstantEvalLlmJudgeRequest,
+  InstantEvalLlmLateUsage,
 } from "../channels/instant-eval-llm-judge.channel.ts";
 import {
   instantEvalJudgeLegPermitOf,
@@ -24,6 +25,7 @@ import {
 } from "../rules/instant-eval-judge-route.rules.ts";
 import { findInstantEvalLlmVerdicts } from "../rules/instant-eval-judge-sureness.rules.ts";
 import { instantEvalLlmSurenessOf } from "../rules/instant-eval-llm-sureness.rules.ts";
+import type { InstantEvalJudgeSendSpend } from "./instant-eval-judge-backend-send.service.ts";
 
 type InstantEvalJudgeLlmCall = Pick<
   InstantEvalLlmJudgeRequest,
@@ -45,10 +47,23 @@ type InstantEvalJudgeLlmLegInput = Readonly<{
   /** The full trace: an LLM leg never reads a shorter view. */
   text: string;
   signal: AbortSignal | undefined;
+  /** The most one send may take, its wait on the limiter included. */
+  limitMs?: number | undefined;
   logger: Pick<Logger, "error">;
-  /** Bills one answer's tokens into the run's spend; `isUsageUnread` when none came back. */
-  paid: (spend: { inputTokens: number; outputTokens: number; isUsageUnread?: boolean }) => void;
+  /** Bills one answer's tokens into the run's spend, or tells it a send went out unread. */
+  paid: (spend: Omit<InstantEvalJudgeSendSpend, "backend">) => void;
+  /** Told the tokens of a send given up on, once they are known. */
+  onLateUsage?: InstantEvalLlmLateUsage | undefined;
 }>;
+
+/** A send whose limit ran out while it waited on the limiter: nothing was sent or billed. */
+const WAITED_TOO_LONG: InstantEvalLlmJudgeAnswer = {
+  outcome: "skipped",
+  reason: "classifier_provider_unavailable",
+  isTimedOut: true,
+  inputTokens: 0,
+  outputTokens: 0,
+};
 
 export class InstantEvalJudgeLlmLegService {
   private constructor(private readonly input: InstantEvalJudgeLlmLegInput) {}
@@ -107,7 +122,10 @@ export class InstantEvalJudgeLlmLegService {
     question: InstantEvalQuestion;
     asksSureness: boolean;
   }): Promise<InstantEvalLlmJudgeAnswer> {
-    const { llmJudge, limiter, projectId, job, text, signal } = this.input;
+    const { llmJudge, limiter, projectId, job, text, signal, limitMs, onLateUsage } = this.input;
+    const limit = limitMs === undefined ? undefined : AbortSignal.timeout(limitMs);
+    const startedAt = performance.now();
+    let isSent = false;
     try {
       const permit = instantEvalJudgeLegPermitOf({
         projectId,
@@ -115,19 +133,58 @@ export class InstantEvalJudgeLlmLegService {
         text,
         questions: [question],
       });
-      await limiter.acquire(permit, signal);
+      const stops = [signal, limit].filter((stop) => stop !== undefined);
+      await limiter.acquire(permit, stops.length > 0 ? AbortSignal.any(stops) : undefined);
+      const leftMs = Math.floor((limitMs ?? Infinity) - (performance.now() - startedAt));
+      if (leftMs <= 0) return WAITED_TOO_LONG;
       const answer = await llmJudge.judge(
-        { ...call, job, question, text, ...(asksSureness ? { asksSureness } : {}) },
+        {
+          ...call,
+          timeoutMs: Math.min(call.timeoutMs, leftMs),
+          job,
+          question,
+          text,
+          ...(asksSureness ? { asksSureness } : {}),
+          ...(onLateUsage ? { onLateUsage } : {}),
+          onSent: () => {
+            isSent = true;
+          },
+        },
         ...(signal ? [signal] : []),
       );
-      const { inputTokens, outputTokens } = answer;
-      const isUsageUnread = answer.outcome === "skipped" && answer.isUsageUnread === true;
-      this.input.paid({ inputTokens, outputTokens, ...(isUsageUnread ? { isUsageUnread } : {}) });
+      this.bill(answer);
       return answer;
     } catch (error) {
-      if (signal?.aborted) throw error;
+      if (signal?.aborted) throw this.stopped({ error, isSent });
+      if (limit?.aborted) return WAITED_TOO_LONG;
       this.input.logger.error({ wire: call.wire, error }, "Instant Evals LLM judge leg threw");
       return { outcome: "skipped", reason: "classifier_failed", inputTokens: 0, outputTokens: 0 };
     }
+  }
+
+  private bill(answer: InstantEvalLlmJudgeAnswer): void {
+    const { inputTokens, outputTokens } = answer;
+    const isUsageUnread = answer.outcome === "skipped" && answer.isUsageUnread === true;
+    const late = isUsageUnread && "isTimedOut" in answer ? this.lateCharge : {};
+    this.input.paid({
+      inputTokens,
+      outputTokens,
+      ...(isUsageUnread ? { isUsageUnread } : {}),
+      ...late,
+    });
+  }
+
+  /** The caller's stop; a call already out was charged an amount not known yet, so it says so. */
+  private stopped({ error, isSent }: { error: unknown; isSent: boolean }): unknown {
+    if (isSent) {
+      const unread = { inputTokens: 0, outputTokens: 0, isUsageUnread: true };
+      this.input.paid({ ...unread, ...this.lateCharge });
+    }
+    return error;
+  }
+
+  /** Marks a send given up on while open, when its usage is still told once it comes. */
+  private get lateCharge(): Pick<InstantEvalJudgeSendSpend, "mayStillBeCharged"> {
+    return this.input.onLateUsage ? { mayStillBeCharged: true } : {};
   }
 }
