@@ -41,7 +41,6 @@ async function moveOn(access: PiiEvaluationAccess) {
       },
     },
     projects: createApiFixture<ProjectApi>({ listIdsByOrganization: async () => [PROJECT] }),
-    holds: { holdsOf: async () => [] },
     pii: MonitorMovePiiService.create({
       isPiiCheckLeftOn: async () => false,
       getPiiCheckTerms: async () => LICENSED,

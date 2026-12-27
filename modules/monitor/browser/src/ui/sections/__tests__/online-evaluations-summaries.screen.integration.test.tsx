@@ -700,7 +700,7 @@ describe("given a project with online evaluations", () => {
     /** @scenario A built-in check that follows fixed rules shows Code as its engine */
     it("names a rule-based check's engine Code", () => {
       state.monitors = [monitor({ checkType: "langevals/competitor_blocklist" })];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       expect(within(rowOf("mon_judge")).getByText("Code")).toBeInTheDocument();
       expect(within(rowOf("mon_judge")).queryByText("Specialised model")).toBeNull();

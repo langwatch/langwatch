@@ -600,14 +600,9 @@ function guardrailTimeoutAnswer({
   guardrail: GuardrailOf;
 }): LegacyAnswer {
   const { status, body } = canonicalErrorFor(timedOut, getOtelSpanContext() ?? {});
-  const passed = guardrailPassesWhenUnrun({
-    evaluatorType,
-    kind: "evaluator_timeout",
-    cause: "evaluator_timeout",
-  });
-  logger.warn({ evaluatorType, passed }, "guardrail answered 504 before its judge finished");
+  logger.warn({ evaluatorType }, "guardrail answered 504 before its judge finished");
 
-  return answer({ ...body, passed }, status);
+  return answer({ ...body, passed: false }, status);
 }
 
 async function* settledEvaluation({

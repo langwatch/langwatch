@@ -75,15 +75,6 @@ export type PlannedQuerySave = Readonly<{
 /** What an update that states `query: null` writes: the query-born columns cleared. */
 const CLEARED_QUERY = { query: null, matchPlan: null, monitorId: null, queryMigration: null };
 
-/** Whether it says which traces by a filter query or by structured filters. */
-function statesTraceFilter(
-  condition: Pick<AutomationApiUpsertInput, "filterQuery" | "filters">,
-): boolean {
-  return (
-    (condition.filterQuery ?? "").trim() !== "" || hasActionableTriggerFilters(condition.filters)
-  );
-}
-
 const jsonObjectSchema = z.record(z.string(), z.unknown());
 
 export class AutomationUpsertService {

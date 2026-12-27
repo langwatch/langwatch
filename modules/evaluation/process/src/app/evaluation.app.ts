@@ -835,8 +835,6 @@ export class EvaluationModule implements EvaluationApiContract {
         isSaas: config.isSaas,
       }),
       queryMatch: EvaluationQueryMatchService.create({
-        flags: dependencies.featureFlags,
-        projects: dependencies.projects,
         traces: dependencies.traces,
         microbatchQueue,
         conversationMarks: EvaluationConversationMarkService.create({
