@@ -616,7 +616,7 @@ type Params = z.infer<typeof onlineEvaluationRestParamsSchema>; // ../contract/s
 interface Query {
   limit?: number;
 }
-type Response = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:423
+type Response = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:425
 ```
 
 #### `GET /:monitorId/topics` · `getApiMonitorsByMonitorIdTopics`
@@ -636,7 +636,7 @@ interface Query {
   end?: number;
   outcomeMonitorId?: string;
 }
-type Response = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:514
+type Response = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:516
 ```
 
 ## tRPC transport
@@ -921,7 +921,7 @@ interface Input {
   monitorId: string;
   limit?: number;
 }
-type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:423
+type Output = z.infer<typeof onlineEvaluationBatchesSchema>; // ../contract/src/evaluation.performance.ts:425
 
 // evaluations.getOnlineEvaluationBackfill
 // Input: onlineEvaluationBackfillStateInputSchema, ../contract/src/online-evaluation-backfill.ts:141
@@ -962,7 +962,7 @@ interface Input {
 type Output = z.infer<typeof onlineEvaluationBackfillSchema>; // ../contract/src/online-evaluation-backfill.ts:172
 
 // evaluations.listOnlineEvaluationTopics
-// Input: onlineEvaluationTopicsInputSchema, ../contract/src/evaluation.performance.ts:456
+// Input: onlineEvaluationTopicsInputSchema, ../contract/src/evaluation.performance.ts:458
 interface Input {
   projectId: string;
   monitorId: string;
@@ -970,7 +970,7 @@ interface Input {
   end: number;
   outcomeMonitorId?: string;
 }
-type Output = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:514
+type Output = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src/evaluation.performance.ts:516
 ```
 
 ## Sockets
@@ -1070,8 +1070,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:445`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:446`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:454`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:455`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:46` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:47` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:48` |
