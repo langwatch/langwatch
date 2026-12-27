@@ -235,6 +235,23 @@ export class PiiFinancingAcceptanceRequiredError extends HandledError {
   }
 }
 
+/**
+ * A rule that starts hiding names or places on LangWatch Cloud before an organization admin
+ * accepted the price (pii-names-need-price.feature). Nothing was changed.
+ */
+export class PiiNamesPriceNotAcceptedError extends HandledError {
+  declare readonly code: "pii_names_price_not_accepted";
+
+  constructor() {
+    super(
+      "pii_names_price_not_accepted",
+      "Hiding names and places needs an accepted price. Ask an organization admin to accept it in Settings, Data privacy.",
+      { httpStatus: 409, ...remediation("pii_names_price_not_accepted") },
+    );
+    this.name = "PiiNamesPriceNotAcceptedError";
+  }
+}
+
 /** The PII model gave no usable answer, failed or is off; nothing was charged, so a retry may. */
 export class PiiModelUnansweredError extends HandledError {
   declare readonly code: "hosted_service_unavailable";

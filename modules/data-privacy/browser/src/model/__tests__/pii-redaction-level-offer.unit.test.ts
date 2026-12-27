@@ -602,13 +602,35 @@ describe("given a rule saved from the drawer", () => {
         after: { pii: { level: "essential" } },
       }),
     ).toEqual(save);
-    // Strict saved by a member who cannot accept stays rule-based, so nothing is billed.
+    // A member who cannot accept is not asked: the server refuses the save until an admin accepts.
     expect(ruleSaveStep({ offer: model, acceptance: "awaiting-admin", ...turnsStrictOn })).toEqual(
       save,
     );
     expect(
       ruleSaveStep({ offer: priceUnknown, acceptance: "awaiting-admin", ...turnsStrictOn }),
     ).toEqual(save);
+  });
+});
+
+describe("given a Custom rule saved from the drawer", () => {
+  const model = { kind: "model", free: false, split: false, currency: "USD" } as const;
+  const custom = (...entities: string[]) => ({ pii: { level: "custom" as const, entities } });
+  const names = { before: custom("EMAIL_ADDRESS"), after: custom("EMAIL_ADDRESS", "PERSON") };
+
+  /** @scenario Saving a rule asks for the price only when it turns Strict on at a price */
+  it("asks only an admin who starts hiding names before the price is accepted", () => {
+    const stepOf = (input: Partial<Parameters<typeof ruleSaveStep>[0]>) =>
+      ruleSaveStep({ offer: model, acceptance: "can-accept", ...names, ...input }).kind;
+
+    expect(stepOf({})).toBe("ask");
+    expect(stepOf({ offer: { ...model, currency: "unknown", loading: false, readPrice } })).toBe(
+      "wait",
+    );
+    expect(stepOf({ acceptance: "accepted" })).toBe("save");
+    expect(stepOf({ acceptance: "awaiting-admin" })).toBe("save");
+    expect(stepOf({ before: { pii: { level: "strict" } } })).toBe("save");
+    expect(stepOf({ after: custom("EMAIL_ADDRESS") })).toBe("save");
+    expect(stepOf({ offer: { kind: "rule-based", note: "cloud" } })).toBe("save");
   });
 });
 

@@ -1312,6 +1312,14 @@ const registry = {
     ],
   },
 
+  pii_names_price_not_accepted: {
+    tips: [
+      "An organization admin accepts the price of the LangWatch PII Redaction Model in Settings, then Data privacy; an API key cannot",
+      "Nothing was changed; send the same write again once the price is accepted",
+      "Rules that already hide names keep working and can still be edited; Essential needs no price",
+    ],
+  },
+
   pii_price_not_accepted: {
     tips: [
       "An organization admin accepts the PII Redaction 1 price in Settings, then Data privacy",

@@ -25,6 +25,7 @@ import {
   STRICT_ADDED_PII_SUMMARY,
 } from "../../model/pii-entity-labels.ts";
 import {
+  NAMES_AWAIT_ADMIN_NOTE,
   type PiiRedactionModelOffer,
   RULE_BASED_LIMIT,
   STRICT_AWAITS_ADMIN_NOTE,
@@ -193,7 +194,9 @@ export function PiiRedactionFields({
           />
           {NAME_ENTITIES.some((entity) => form.piiEntities.includes(entity)) && (
             <Text fontSize="xs" color="fg.muted">
-              {RULE_BASED_LIMIT}
+              {piiRedactionModelOffer?.kind === "model" && piiRedactionModelAwaitsAcceptance
+                ? `${NAMES_AWAIT_ADMIN_NOTE} ${RULE_BASED_LIMIT}`
+                : RULE_BASED_LIMIT}
             </Text>
           )}
         </VStack>

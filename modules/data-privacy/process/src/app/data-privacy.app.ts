@@ -83,6 +83,7 @@ import { PiiDailySpendService } from "../services/pii-daily-spend.service.ts";
 import { PiiGatewayCallService } from "../services/pii-gateway-call.service.ts";
 import { PiiLocalCheckService } from "../services/pii-local-check.service.ts";
 import { PiiModelFinancingService } from "../services/pii-model-financing.service.ts";
+import { PiiNamesPriceService } from "../services/pii-names-price.service.ts";
 import { PiiPatternCacheService } from "../services/pii-pattern-cache.service.ts";
 import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts";
 import { PiiReadAroundCountService } from "../services/pii-read-around-count.service.ts";
@@ -452,6 +453,13 @@ export class DataPrivacyModule implements DataPrivacyApi {
         permissions,
         scopes: projectScopes,
         financing,
+        namesPrice: PiiNamesPriceService.create({
+          rules: privacy,
+          acceptance,
+          financing,
+          featureFlags: dependencies.featureFlags,
+          selfHosted: !config.isSaas,
+        }),
         isReadAroundStaffOnly: config.isSaas,
       }),
       contentDrop: ContentDropPolicyService.create(),

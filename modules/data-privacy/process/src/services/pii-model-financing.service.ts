@@ -55,14 +55,14 @@ const STATE_TTL_MS = 60_000;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-type RuleTarget = Readonly<{
+export type RuleTarget = Readonly<{
   organizationId: string;
   scope: DataPrivacyScope;
   personalOnly: boolean;
 }>;
 
 /** A rule's PII settings after a write, given its config before. */
-type PiiAfter = (stored: DataPrivacyConfig | undefined) => DataPrivacyConfig["pii"];
+export type PiiAfter = (stored: DataPrivacyConfig | undefined) => DataPrivacyConfig["pii"];
 
 type FinancingAlert = Readonly<{
   organizationId: string;

@@ -5430,6 +5430,11 @@ const presentations = {
     describe: () =>
       "Your PII settings were not changed and still apply. We will contact you to set it up, or write to support@langwatch.ai.",
   },
+  pii_names_price_not_accepted: {
+    title: "An organization admin must accept the price first",
+    describe: () =>
+      "A new rule can hide names and places once an organization admin accepts the price of the LangWatch PII Redaction Model in Settings, then Data privacy. Ask an organization admin to accept it, then save again. Nothing was changed.",
+  },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",
     describe: () =>

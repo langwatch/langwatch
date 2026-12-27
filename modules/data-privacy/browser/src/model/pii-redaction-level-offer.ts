@@ -4,10 +4,11 @@
  * modules/data-privacy/specs/pii-redaction-level-picker.feature
  */
 
-import type {
-  DataPrivacyConfig,
-  DataPrivacyRule,
-  PiiLevel,
+import {
+  type DataPrivacyConfig,
+  type DataPrivacyRule,
+  hidesNames,
+  type PiiLevel,
 } from "@langwatch/data-privacy-contract";
 import {
   PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
@@ -97,7 +98,10 @@ export const STRICT_BILLED_NOTE =
 export const STRICT_RULE_BASED_BADGE = "Currently on rule-based, no charge";
 export const SWITCH_TO_MODEL_LABEL = "Switch to the PII Redaction Model";
 export const STRICT_ACCEPTANCE_NOTE = `Switching to the model asks an organization admin to accept its price first. ${RULE_BASED_LIMIT_NOTE}`;
-export const STRICT_AWAITS_ADMIN_NOTE = `Strict stays rule-based, at no charge, until an organization admin accepts the model's price. ${RULE_BASED_LIMIT_NOTE}`;
+/** Shown for Strict and for a Custom rule that ticks names, until the price is accepted. */
+export const NAMES_AWAIT_ADMIN_NOTE =
+  "A new rule can hide names and places once an organization admin accepts the model's price. A rule that already hides them keeps the rule-based detector, at no charge.";
+export const STRICT_AWAITS_ADMIN_NOTE = `${NAMES_AWAIT_ADMIN_NOTE} ${RULE_BASED_LIMIT_NOTE}`;
 
 /**
  * The model on offer: priced in the subscription's currency; priced before that currency is read,
@@ -283,6 +287,13 @@ export const switchToModelConfirmation = (
   confirmLabel: "Accept and switch",
 });
 
+/** A Custom rule never runs the model, but hiding names from now on needs its price accepted. */
+const customNamesConfirmation = (currency: PrivacyBillingCurrency): LevelChangeConfirmation => ({
+  title: "Hide names and places?",
+  description: `Hiding names and places needs your organization to accept the price of the ${PII_REDACTION_MODEL_NAME}: ${piiRedactionModelPriceIn(currency)} ${piiRedactionModelPriceUnit(currency)}. ${ACCEPTANCE_COVERS}A Custom rule keeps the rule-based detector and is not billed.`,
+  confirmLabel: "Accept and save",
+});
+
 export function levelChangeConfirmation({
   from,
   to,
@@ -403,9 +414,9 @@ export function switchToModelStep(model: PiiRedactionModel): PiiLevelStep {
 }
 
 /**
- * A rule turned to Strict where the model has a price asks first, quoting it; before the
- * subscription's currency is read it waits rather than saving unasked. A reader who cannot
- * accept the price is not asked: their Strict stays rule-based, unbilled. Anything else saves.
+ * A rule turned to Strict asks first, quoting the model's price, and waits while its currency is
+ * unread; a Custom rule asks only for the acceptance. A reader who cannot accept is not asked:
+ * the server refuses the save and the page says why.
  */
 export function ruleSaveStep({
   offer,
@@ -418,8 +429,14 @@ export function ruleSaveStep({
   before: DataPrivacyConfig | undefined;
   after: DataPrivacyConfig;
 }): PiiLevelStep {
-  if (after.pii?.level !== "strict" || before?.pii?.level === "strict") return { kind: "save" };
   if (offer?.kind !== "model" || acceptance === "awaiting-admin") return { kind: "save" };
+  if (after.pii?.level === "custom") {
+    const asks = acceptance === "can-accept" && hidesNames(after.pii) && !hidesNames(before?.pii);
+    if (!asks || offer.free) return { kind: "save" };
+    if (offer.currency === "unknown") return { kind: "wait" };
+    return { kind: "ask", confirmation: customNamesConfirmation(offer.currency) };
+  }
+  if (after.pii?.level !== "strict" || before?.pii?.level === "strict") return { kind: "save" };
   return levelChangeStep({ from: "essential", to: "strict", model: offer, acceptance });
 }
 

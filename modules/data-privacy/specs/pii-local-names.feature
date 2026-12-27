@@ -52,6 +52,12 @@ Feature: Finding names and places inside the process
     And a custom rule, which lists what it hides, leaves it
 
   @unit
+  Scenario: A Strict rule with exceptions still hides a number found by its name
+    Given a Strict rule with an exception for order numbers
+    When a span, a log record and a metric point hold a passport number after its name and an order number
+    Then the passport number is hidden in each and the order number stays
+
+  @unit
   Scenario: A number is hidden by the field name that stands before it
     Given a policy, claim, customer, file, patient, passport or citizen service number under a field name, in English or Dutch
     When the name is in snake case, camel case, Pascal case, kebab case or capitals

@@ -303,7 +303,8 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
   @unit
   Scenario: Saving a rule asks for the price only when it turns Strict on at a price
     Then a rule already on Strict, a free organization, a self-hosted deployment and a level other than Strict save without asking
-    And so does a member who cannot accept the price while no organization admin has accepted it
+    And so does a member who cannot accept the price, whose save the server refuses until an admin accepts it
+    And a Custom rule asks only an admin who ticks names or locations before the price is accepted
 
   # No Custom rule reaches the model, so its names are always looked for by the rule-based detector.
   @integration
@@ -370,8 +371,9 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     And no organization admin accepted the model's price
     And the caller cannot write a rule at the organization scope
     When the caller sets a project rule's PII redaction to Strict in the drawer
-    Then the drawer says Strict stays rule-based, at no charge, until an organization admin accepts its price
-    And the rule is saved without a price confirmation and nothing is accepted
+    Then the drawer says a new rule can hide names once an organization admin accepts the price
+    And the save goes out without a price confirmation and nothing is accepted
+    And the server refuses it (pii-names-need-price.feature)
 
   @integration
   Scenario: An admin saving a rule at Strict accepts the price with the confirmation
