@@ -77,10 +77,12 @@ export class LangWatchQLReaderModelService {
           });
     const reader = names.restrictedUser;
     const named = policiesNamedByReader
-      ? model.rowPolicies.map((policy) => ({
-          ...policy,
-          name: policyNameOfReader({ reader, name: policy.name }),
-        }))
+      ? model.rowPolicies.map((policy) =>
+          // One on a system table has the reader in its name on every server.
+          policy.database === "system"
+            ? policy
+            : { ...policy, name: policyNameOfReader({ reader, name: policy.name }) },
+        )
       : model.rowPolicies;
     // Named by the reader too: a policy of the same name would replace another reader's.
     // Restrictive, so a policy the server gives every user cannot show the rows again.

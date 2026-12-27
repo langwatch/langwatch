@@ -475,6 +475,13 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then the reader has the policies that carry its name and none of the former ones
     And a policy with the former name that applies to another user too stays
 
+  @unit
+  Scenario: A former row policy stays until every replica has the new one
+    Given a managed server of three replicas where two show the reader's new policy
+    When the former policy is to be dropped
+    Then it goes once the third replica shows the new one
+    And it stays when that replica never does
+
   @integration
   Scenario: The set-up stops when the database has another reader
     Given a database on a managed server that another organization's reader may read
