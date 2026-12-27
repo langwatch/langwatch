@@ -95,6 +95,20 @@ func TestRenderAll_SettingDefaults(t *testing.T) {
 	}
 }
 
+// @scenario "Small parts are merged together before a large part is rewritten with them"
+func TestRenderAll_SmallPartsStayInTheirMerge(t *testing.T) {
+	const setting = "merge_selector_enable_heuristic_to_remove_small_parts_at_right"
+
+	dir := t.TempDir()
+	renderInto(t, testInput(), dir)
+	assertValue(t, "merge_tree", section(t, readYAML(t, dir, "config.d/limits.yaml"), "merge_tree"), setting, 0)
+
+	t.Setenv("MERGE_SELECTOR_ENABLE_HEURISTIC_TO_REMOVE_SMALL_PARTS_AT_RIGHT", "1")
+	dir = t.TempDir()
+	renderInto(t, testInput(), dir)
+	assertValue(t, "merge_tree", section(t, readYAML(t, dir, "config.d/limits.yaml"), "merge_tree"), setting, 1)
+}
+
 // @scenario "Each server and profile setting follows its env var"
 func TestRenderAll_SettingEnvOverrides(t *testing.T) {
 	t.Setenv("MERGE_MAX_BLOCK_SIZE_BYTES", "268435456")

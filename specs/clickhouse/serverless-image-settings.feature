@@ -46,6 +46,13 @@ Feature: The clickhouse-serverless image renders every server setting from env
     Then each setting carries the value its env var gave
 
   @unit
+  Scenario: Small parts are merged together before a large part is rewritten with them
+    Given a table whose new parts are about a hundredth of its main part
+    When the renderer writes the server configuration
+    Then ClickHouse's cut of small parts from the end of a merge is off, so the main part is not rewritten for every insert
+    And MERGE_SELECTOR_ENABLE_HEURISTIC_TO_REMOVE_SMALL_PARTS_AT_RIGHT=1 turns it back on
+
+  @unit
   Scenario: Pool-entry thresholds follow an overridden background pool size
     Given BACKGROUND_POOL_SIZE overrides the pool size computed from CPU
     When the renderer writes the server configuration
