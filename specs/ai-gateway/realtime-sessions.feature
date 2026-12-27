@@ -1118,6 +1118,19 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       Then the interaction is not completed
 
     @unit
+    Scenario: Seconds billed by the clock are not billed again when Google states them
+      Given a duplex session billed by the gateway's clock while Google was silent
+      When Google states those seconds later, as audio or as video
+      Then only the seconds beyond the clock's are added
+
+    @unit
+    Scenario: A duplex session is billed in full when the client's socket breaks
+      Given a duplex client whose socket breaks without a close
+      When the gateway can no longer send it a frame
+      Then the gateway asks Google to end the interaction
+      And the final totals Google states are billed
+
+    @unit
     Scenario: A resumed duplex session is not billed twice
       Given an interaction billed on an earlier connection
       When Google's totals on the new connection include the earlier one

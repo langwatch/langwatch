@@ -8,6 +8,7 @@ import (
 	"github.com/bytedance/sonic"
 	"github.com/coder/websocket"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/voicesession"
@@ -112,7 +113,11 @@ func readInteractionOpening(r *http.Request, client *websocket.Conn) (interactio
 		if model == "" {
 			return refuse("model is required in interaction.create")
 		}
-		return interactionOpening{model: model, body: frame}, nil
+		body, err := sjson.SetBytes(frame, "model", model)
+		if err != nil {
+			return refuse("interaction.create is not valid JSON")
+		}
+		return interactionOpening{model: model, body: body}, nil
 	case "interaction.connect":
 		model := strings.TrimSpace(r.URL.Query().Get("model"))
 		if model == "" {

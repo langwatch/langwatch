@@ -137,7 +137,13 @@ func (m *Manager) Relay(w http.ResponseWriter, req *http.Request, call RelayCall
 
 // dialRelay opens the vendor socket through the endpoint policy client.
 func (m *Manager) dialRelay(ctx context.Context, call RelayCall) (*websocket.Conn, error) {
-	target := m.relayEndpoint(call.Ticket.Session.Credential, call.Path)
+	cred := call.Ticket.Session.Credential
+	if m.checkCredential != nil {
+		if err := m.checkCredential(ctx, cred); err != nil {
+			return nil, err
+		}
+	}
+	target := m.relayEndpoint(cred, call.Path)
 	if call.RawQuery != "" {
 		target += "?" + call.RawQuery
 	}
@@ -464,6 +470,10 @@ func (r *relay) pump(from relaySide) {
 			return
 		}
 		side, err := r.forward(relayMessage{from: from, kind: kind, first: first}, reader, &buf)
+		if err != nil && from == sideVendor && side == sideClient {
+			r.loseClient(reader)
+			err = nil
+		}
 		if err != nil {
 			r.ended <- pumpEnd{pump: from, side: side, err: err}
 			return
@@ -473,6 +483,14 @@ func (r *relay) pump(from relaySide) {
 			buf = bytes.Buffer{}
 		}
 	}
+}
+
+// loseClient notes a client that takes no more frames. The client's own pump
+// ends the call, and the vendor is read on for what it still states.
+func (r *relay) loseClient(rest io.Reader) {
+	r.clientGone.Store(true)
+	_ = r.conns[sideClient].CloseNow()
+	_, _ = io.Copy(io.Discard, rest)
 }
 
 // relayMessage is one message on its way through: where it came from, its
@@ -508,11 +526,11 @@ func (r *relay) forward(message relayMessage, reader io.Reader, buf *bytes.Buffe
 		}
 	}
 	frame := buf.Bytes()
-	if err := r.write(from.other(), message.kind, r.outgoing(message, frame)); err != nil {
-		return from.other(), err
-	}
 	if from == sideVendor && r.carriesEvents(message) {
 		r.observe(frame)
+	}
+	if err := r.write(from.other(), message.kind, r.outgoing(message, frame)); err != nil {
+		return from.other(), err
 	}
 	return from, nil
 }
@@ -554,8 +572,8 @@ func (r *relay) clientFrame(frame []byte, first bool) []byte {
 	return frame
 }
 
-// observe peeks at a vendor event already sent on to the client. Only ids
-// and usage counts are read, and nothing of the frame is kept.
+// observe peeks at a vendor event before it goes to the client, so usage
+// counts even when the client takes no more. Nothing of the frame is kept.
 func (r *relay) observe(frame []byte) {
 	if !r.observes() || r.s.skips(frame[:min(len(frame), eventHeadBytes)]) {
 		return

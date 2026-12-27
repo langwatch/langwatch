@@ -57,6 +57,17 @@ func TestInteractionsSocketIsRelayedToGoogle(t *testing.T) {
 	assert.Equal(t, "cred-gemini", booked.ModelProviderID)
 }
 
+func TestInteractionsSocketSendsTheModelItBooked(t *testing.T) {
+	t.Parallel()
+	g := newSocketGateway(t, &brokerWorld{}, nil)
+	client, _, err := g.dial(interactionsRoute, bearer(socketVirtualKey))
+	require.NoError(t, err)
+	create := `{"event_type":"interaction.create","model":" gemini/gemini-live-duplex-1 "}`
+	require.NoError(t, client.Write(context.Background(), websocket.MessageText, []byte(create)))
+	assert.Equal(t, "gemini-live-duplex-1", gjson.Get(g.vendor.frame(), "model").String())
+	assert.Equal(t, "gemini-live-duplex-1", g.reservation().Model)
+}
+
 // @scenario "A duplex client resumes an interaction on a new connection"
 func TestInteractionsSocketResumesAnInteraction(t *testing.T) {
 	t.Parallel()

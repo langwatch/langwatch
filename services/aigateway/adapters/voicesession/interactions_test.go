@@ -228,6 +228,55 @@ func TestInteractionClockFillsOnlyWhatGoogleDidNotState(t *testing.T) {
 	assert.InDelta(t, 15, meter.latest.VideoSeconds, 0.001, "a session that streams video is taken to go on doing so")
 }
 
+// @scenario "Seconds billed by the clock are not billed again when Google states them"
+func TestInteractionClockCoversWhatGoogleStatesLater(t *testing.T) {
+	t.Parallel()
+	start := time.Now()
+	meter := newInteractionMeter(InteractionCall{Model: "gemini-live-duplex-1"}, start)
+	meter.observeClock(start.Add(45 * time.Second))
+	assert.InDelta(t, 45, meter.latest.AudioSeconds, 0.001)
+
+	meter.observe(InteractionTotals{VideoSeconds: 46}, true, start.Add(46*time.Second))
+	assert.InDelta(t, 46, meter.latest.seconds(), 0.001, "one second was still unbilled")
+	assert.InDelta(t, 1, meter.latest.VideoSeconds, 0.001)
+}
+
+func TestInteractionReportsWaitWhileTheQueueIsFull(t *testing.T) {
+	t.Parallel()
+	r := newInteractionRig(t, false, nil)
+	now := time.Now()
+	s := &session{
+		manager: r.manager, seen: map[string]struct{}{},
+		interaction: newInteractionMeter(InteractionCall{Model: "gemini-live-duplex-1"}, now),
+	}
+	s.queue = make([]domain.RealtimeUsageReport, maxQueuedReports-interactionQueueReserve+1)
+	s.interaction.observe(InteractionTotals{VideoSeconds: 20}, false, now)
+	s.offerInteraction(now, false)
+	assert.Len(t, s.queue, maxQueuedReports-interactionQueueReserve+1)
+
+	s.queue = s.queue[:0]
+	s.offerInteraction(now, false)
+	require.Len(t, s.queue, 1)
+	assert.InDelta(t, 20, s.queue[0].Usage.AudioSeconds, 0.001, "the seconds that waited are reported in full")
+}
+
+// @scenario "A duplex session is billed in full when the client's socket breaks"
+func TestInteractionIsBilledInFullWhenTheClientBreaks(t *testing.T) {
+	t.Parallel()
+	r := newInteractionRig(t, false, nil)
+	client, vendor := r.dial()
+	r.vendor.frame()
+	pass(t, vendor, client, usageEvent("interaction.status_update", 15, ""))
+	require.NoError(t, client.CloseNow())
+	send(t, vendor, websocket.MessageText, []byte(`{"event_type":"output.audio.append","data":"QUJD"}`))
+	send(t, vendor, websocket.MessageText, []byte(`{"event_type":"output.audio.append","data":"QUJD"}`))
+
+	assert.JSONEq(t, interactionCompleteFrame, string(r.vendor.frame().data))
+	send(t, vendor, websocket.MessageText, []byte(usageEvent("interaction.completed", 21, "")))
+	assert.Equal(t, ReasonClientClosed, r.metrics.awaitEnded(t))
+	assert.InDelta(t, 21, billed(r.registry.snapshot())[""].AudioSeconds, 0.001)
+}
+
 // @scenario "A duplex session is billed by the seconds Google reports"
 func TestObserveInteractionEventReadsBatchedAndBinaryFrames(t *testing.T) {
 	t.Parallel()

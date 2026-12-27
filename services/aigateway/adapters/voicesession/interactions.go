@@ -14,6 +14,10 @@ import (
 // usage as running totals of the whole interaction: seconds of session time by
 // what was streamed, and the tokens the model spent thinking.
 const (
+	// interactionQueueReserve is two rounds of the four reports a session can
+	// have due: audio, video, standby and thinking.
+	interactionQueueReserve = 8
+
 	interactionEventStatus    = "interaction.status_update"
 	interactionEventCompleted = "interaction.completed"
 	interactionEventCancelled = "interaction.cancelled"
@@ -151,6 +155,10 @@ type interactionMeter struct {
 	baseline *InteractionTotals
 	latest   InteractionTotals
 	reported InteractionTotals
+	// stated is the seconds the vendor stated. estimated is what the clock
+	// billed that the vendor has not stated since.
+	stated    InteractionTotals
+	estimated float64
 
 	lastStated time.Time
 	lastSent   time.Time
@@ -181,12 +189,22 @@ func (m *interactionMeter) observe(totals InteractionTotals, final bool, now tim
 	}
 	m.lastStated, m.final = now, m.final || final
 	used := subtractTotals(totals, *m.baseline)
-	m.latest.AudioSeconds = max(m.latest.AudioSeconds, used.AudioSeconds)
-	m.latest.VideoSeconds = max(m.latest.VideoSeconds, used.VideoSeconds)
-	m.latest.StandbySeconds = max(m.latest.StandbySeconds, used.StandbySeconds)
+	m.latest.AudioSeconds += m.unbilled(&m.stated.AudioSeconds, used.AudioSeconds)
+	m.latest.VideoSeconds += m.unbilled(&m.stated.VideoSeconds, used.VideoSeconds)
+	m.latest.StandbySeconds += m.unbilled(&m.stated.StandbySeconds, used.StandbySeconds)
 	if used.Thinking.TotalTokens > m.latest.Thinking.TotalTokens {
 		m.latest.Thinking = used.Thinking
 	}
+}
+
+// unbilled is what a newly stated total adds to the bill. Seconds the clock
+// billed already are covered, whichever part of the session they belong to.
+func (m *interactionMeter) unbilled(stated *float64, total float64) float64 {
+	grown := max(total-*stated, 0)
+	*stated += grown
+	covered := min(grown, m.estimated)
+	m.estimated -= covered
+	return grown - covered
 }
 
 // observeClock bills the seconds the socket has been open and the vendor has
@@ -195,11 +213,13 @@ func (m *interactionMeter) observeClock(now time.Time) {
 	missing := m.elapsed(now) - m.latest.seconds()
 	switch {
 	case m.refused || missing <= 0:
+		return
 	case m.latest.VideoSeconds > 0:
 		m.latest.VideoSeconds += missing
 	default:
 		m.latest.AudioSeconds += missing
 	}
+	m.estimated += missing
 }
 
 func (m *interactionMeter) elapsed(now time.Time) float64 {
@@ -281,7 +301,15 @@ func (s *session) observeInteraction(event Event) {
 	}
 	now := time.Now()
 	meter.observe(*event.Totals, event.Closed, now)
-	s.enqueueInteraction(now, event.Closed)
+	s.offerInteraction(now, event.Closed)
+}
+
+// offerInteraction queues what is due while the queue has room for it and for
+// the final reports. Otherwise it stays in the meter for the next time.
+func (s *session) offerInteraction(now time.Time, force bool) {
+	if len(s.queue) <= maxQueuedReports-interactionQueueReserve {
+		s.enqueueInteraction(now, force)
+	}
 }
 
 func (s *session) enqueueInteraction(now time.Time, force bool) {
@@ -295,10 +323,12 @@ func (s *session) enqueueInteraction(now time.Time, force bool) {
 // checkInteractionClock bills the gateway's own clock while the vendor states
 // no usage, so the key's budget still ends the session.
 func (s *session) checkInteractionClock(now time.Time) {
-	if s.interaction != nil && now.Sub(s.interaction.lastStated) >= s.manager.timing.InteractionSilence {
-		s.interaction.observeClock(now)
-		s.enqueueInteraction(now, false)
+	meter := s.interaction
+	if meter == nil || meter.final || now.Sub(meter.lastStated) < s.manager.timing.InteractionSilence {
+		return
 	}
+	meter.observeClock(now)
+	s.offerInteraction(now, false)
 }
 
 // settleInteraction completes the bill of a socket that ended without the
