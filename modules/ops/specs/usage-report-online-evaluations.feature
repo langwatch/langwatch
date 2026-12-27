@@ -26,6 +26,14 @@ Feature: The online evaluation counts the usage report carries
     Then it carries none of the online evaluation counts
 
   @unit
+  Scenario: A failed online evaluation count leaves only its own figures out
+    Given an install whose count of online evaluations fails or takes too long
+    When the report is taken
+    Then it is still taken with every other figure
+    And it carries none of the online evaluation counts
+    And the log names the kind of error, never its text
+
+  @unit
   Scenario: A report with or without the online evaluation counts is accepted
     Given a report from an install older than the counts
     And a report that carries them, one of its engines unknown to this receiver
