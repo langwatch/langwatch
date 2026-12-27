@@ -29403,6 +29403,273 @@ func (e PostApiMonitors201JSONResponseBodyMatchPlan0Version) Valid() bool {
 	}
 }
 
+// Defines values for PostApiMonitorsBacktestJSONBodyLevel.
+const (
+	PostApiMonitorsBacktestJSONBodyLevelBatch        PostApiMonitorsBacktestJSONBodyLevel = "batch"
+	PostApiMonitorsBacktestJSONBodyLevelConversation PostApiMonitorsBacktestJSONBodyLevel = "conversation"
+	PostApiMonitorsBacktestJSONBodyLevelThread       PostApiMonitorsBacktestJSONBodyLevel = "thread"
+	PostApiMonitorsBacktestJSONBodyLevelTrace        PostApiMonitorsBacktestJSONBodyLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsBacktestJSONBodyLevel enum.
+func (e PostApiMonitorsBacktestJSONBodyLevel) Valid() bool {
+	switch e {
+	case PostApiMonitorsBacktestJSONBodyLevelBatch:
+		return true
+	case PostApiMonitorsBacktestJSONBodyLevelConversation:
+		return true
+	case PostApiMonitorsBacktestJSONBodyLevelThread:
+		return true
+	case PostApiMonitorsBacktestJSONBodyLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsBacktestJSONBodyPreconditionsField0.
+const (
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0AnnotationsHasAnnotation             PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "annotations.hasAnnotation"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsEvaluatorId               PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "evaluations.evaluator_id"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsEvaluatorIdGuardrailsOnly PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "evaluations.evaluator_id.guardrails_only"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasLabel       PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_label"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasPassed      PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_passed"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasScore       PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_score"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsLabel                     PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "evaluations.label"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsPassed                    PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "evaluations.passed"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsScore                     PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "evaluations.score"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsState                     PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "evaluations.state"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0EventsEventDetailsKey                PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "events.event_details.key"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0EventsEventType                      PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "events.event_type"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0EventsMetricsKey                     PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "events.metrics.key"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0EventsMetricsValue                   PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "events.metrics.value"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataCustomerId                   PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "metadata.customer_id"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataKey                          PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "metadata.key"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataLabels                       PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "metadata.labels"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataPromptIds                    PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "metadata.prompt_ids"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataThreadId                     PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "metadata.thread_id"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataUserId                       PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "metadata.user_id"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataValue                        PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "metadata.value"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0SpansModel                           PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "spans.model"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0SpansType                            PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "spans.type"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0TopicsSubtopics                      PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "topics.subtopics"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0TopicsTopics                         PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "topics.topics"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0TracesError                          PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "traces.error"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0TracesName                           PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "traces.name"
+	PostApiMonitorsBacktestJSONBodyPreconditionsField0TracesOrigin                         PostApiMonitorsBacktestJSONBodyPreconditionsField0 = "traces.origin"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsBacktestJSONBodyPreconditionsField0 enum.
+func (e PostApiMonitorsBacktestJSONBodyPreconditionsField0) Valid() bool {
+	switch e {
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0AnnotationsHasAnnotation:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsEvaluatorId:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsEvaluatorIdGuardrailsOnly:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasLabel:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasPassed:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasScore:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsLabel:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsPassed:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsScore:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0EvaluationsState:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0EventsEventDetailsKey:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0EventsEventType:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0EventsMetricsKey:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0EventsMetricsValue:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataCustomerId:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataKey:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataLabels:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataPromptIds:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataThreadId:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataUserId:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0MetadataValue:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0SpansModel:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0SpansType:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0TopicsSubtopics:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0TopicsTopics:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0TracesError:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0TracesName:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField0TracesOrigin:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsBacktestJSONBodyPreconditionsField1.
+const (
+	PostApiMonitorsBacktestJSONBodyPreconditionsField1Input PostApiMonitorsBacktestJSONBodyPreconditionsField1 = "input"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsBacktestJSONBodyPreconditionsField1 enum.
+func (e PostApiMonitorsBacktestJSONBodyPreconditionsField1) Valid() bool {
+	switch e {
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField1Input:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsBacktestJSONBodyPreconditionsField2.
+const (
+	PostApiMonitorsBacktestJSONBodyPreconditionsField2Output PostApiMonitorsBacktestJSONBodyPreconditionsField2 = "output"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsBacktestJSONBodyPreconditionsField2 enum.
+func (e PostApiMonitorsBacktestJSONBodyPreconditionsField2) Valid() bool {
+	switch e {
+	case PostApiMonitorsBacktestJSONBodyPreconditionsField2Output:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsBacktestJSONBodyPreconditionsRule.
+const (
+	PostApiMonitorsBacktestJSONBodyPreconditionsRuleContains     PostApiMonitorsBacktestJSONBodyPreconditionsRule = "contains"
+	PostApiMonitorsBacktestJSONBodyPreconditionsRuleIs           PostApiMonitorsBacktestJSONBodyPreconditionsRule = "is"
+	PostApiMonitorsBacktestJSONBodyPreconditionsRuleMatchesRegex PostApiMonitorsBacktestJSONBodyPreconditionsRule = "matches_regex"
+	PostApiMonitorsBacktestJSONBodyPreconditionsRuleNotContains  PostApiMonitorsBacktestJSONBodyPreconditionsRule = "not_contains"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsBacktestJSONBodyPreconditionsRule enum.
+func (e PostApiMonitorsBacktestJSONBodyPreconditionsRule) Valid() bool {
+	switch e {
+	case PostApiMonitorsBacktestJSONBodyPreconditionsRuleContains:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsRuleIs:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsRuleMatchesRegex:
+		return true
+	case PostApiMonitorsBacktestJSONBodyPreconditionsRuleNotContains:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsBacktest200JSONResponseBodyContentHidden.
+const (
+	PostApiMonitorsBacktest200JSONResponseBodyContentHiddenTrue PostApiMonitorsBacktest200JSONResponseBodyContentHidden = true
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsBacktest200JSONResponseBodyContentHidden enum.
+func (e PostApiMonitorsBacktest200JSONResponseBodyContentHidden) Valid() bool {
+	switch e {
+	case PostApiMonitorsBacktest200JSONResponseBodyContentHiddenTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatus.
+const (
+	PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatusError     PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatus = "error"
+	PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatusProcessed PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatus = "processed"
+	PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatusSkipped   PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatus = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatus enum.
+func (e PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatus) Valid() bool {
+	switch e {
+	case PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatusError:
+		return true
+	case PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatusProcessed:
+		return true
+	case PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsBacktest200JSONResponseBodyRowsStatus.
+const (
+	PostApiMonitorsBacktest200JSONResponseBodyRowsStatusError     PostApiMonitorsBacktest200JSONResponseBodyRowsStatus = "error"
+	PostApiMonitorsBacktest200JSONResponseBodyRowsStatusProcessed PostApiMonitorsBacktest200JSONResponseBodyRowsStatus = "processed"
+	PostApiMonitorsBacktest200JSONResponseBodyRowsStatusSkipped   PostApiMonitorsBacktest200JSONResponseBodyRowsStatus = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsBacktest200JSONResponseBodyRowsStatus enum.
+func (e PostApiMonitorsBacktest200JSONResponseBodyRowsStatus) Valid() bool {
+	switch e {
+	case PostApiMonitorsBacktest200JSONResponseBodyRowsStatusError:
+		return true
+	case PostApiMonitorsBacktest200JSONResponseBodyRowsStatusProcessed:
+		return true
+	case PostApiMonitorsBacktest200JSONResponseBodyRowsStatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsBacktestDataset200JSONResponseBodyContentHidden.
+const (
+	PostApiMonitorsBacktestDataset200JSONResponseBodyContentHiddenTrue PostApiMonitorsBacktestDataset200JSONResponseBodyContentHidden = true
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsBacktestDataset200JSONResponseBodyContentHidden enum.
+func (e PostApiMonitorsBacktestDataset200JSONResponseBodyContentHidden) Valid() bool {
+	switch e {
+	case PostApiMonitorsBacktestDataset200JSONResponseBodyContentHiddenTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatus.
+const (
+	PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatusError     PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatus = "error"
+	PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatusProcessed PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatus = "processed"
+	PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatusSkipped   PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatus = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatus enum.
+func (e PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatus) Valid() bool {
+	switch e {
+	case PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatusError:
+		return true
+	case PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatusProcessed:
+		return true
+	case PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiMonitorsDefaultsParamsLevel.
 const (
 	GetApiMonitorsDefaultsParamsLevelBatch        GetApiMonitorsDefaultsParamsLevel = "batch"
@@ -30047,94 +30314,94 @@ func (e PostApiMonitorsEstimateJSONBodyLevel) Valid() bool {
 
 // Defines values for PostApiMonitorsEstimateJSONBodyPreconditionsField0.
 const (
-	AnnotationsHasAnnotation             PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "annotations.hasAnnotation"
-	EvaluationsEvaluatorId               PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id"
-	EvaluationsEvaluatorIdGuardrailsOnly PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.guardrails_only"
-	EvaluationsEvaluatorIdHasLabel       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_label"
-	EvaluationsEvaluatorIdHasPassed      PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_passed"
-	EvaluationsEvaluatorIdHasScore       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_score"
-	EvaluationsLabel                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.label"
-	EvaluationsPassed                    PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.passed"
-	EvaluationsScore                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.score"
-	EvaluationsState                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.state"
-	EventsEventDetailsKey                PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.event_details.key"
-	EventsEventType                      PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.event_type"
-	EventsMetricsKey                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.metrics.key"
-	EventsMetricsValue                   PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.metrics.value"
-	MetadataCustomerId                   PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.customer_id"
-	MetadataKey                          PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.key"
-	MetadataLabels                       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.labels"
-	MetadataPromptIds                    PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.prompt_ids"
-	MetadataThreadId                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.thread_id"
-	MetadataUserId                       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.user_id"
-	MetadataValue                        PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.value"
-	SpansModel                           PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "spans.model"
-	SpansType                            PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "spans.type"
-	TopicsSubtopics                      PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "topics.subtopics"
-	TopicsTopics                         PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "topics.topics"
-	TracesError                          PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "traces.error"
-	TracesName                           PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "traces.name"
-	TracesOrigin                         PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "traces.origin"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0AnnotationsHasAnnotation             PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "annotations.hasAnnotation"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsEvaluatorId               PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsEvaluatorIdGuardrailsOnly PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.guardrails_only"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasLabel       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_label"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasPassed      PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_passed"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasScore       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_score"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsLabel                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.label"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsPassed                    PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.passed"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsScore                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.score"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsState                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.state"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0EventsEventDetailsKey                PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.event_details.key"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0EventsEventType                      PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.event_type"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0EventsMetricsKey                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.metrics.key"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0EventsMetricsValue                   PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.metrics.value"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataCustomerId                   PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.customer_id"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataKey                          PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.key"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataLabels                       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.labels"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataPromptIds                    PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.prompt_ids"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataThreadId                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.thread_id"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataUserId                       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.user_id"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataValue                        PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.value"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0SpansModel                           PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "spans.model"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0SpansType                            PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "spans.type"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0TopicsSubtopics                      PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "topics.subtopics"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0TopicsTopics                         PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "topics.topics"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0TracesError                          PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "traces.error"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0TracesName                           PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "traces.name"
+	PostApiMonitorsEstimateJSONBodyPreconditionsField0TracesOrigin                         PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "traces.origin"
 )
 
 // Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyPreconditionsField0 enum.
 func (e PostApiMonitorsEstimateJSONBodyPreconditionsField0) Valid() bool {
 	switch e {
-	case AnnotationsHasAnnotation:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0AnnotationsHasAnnotation:
 		return true
-	case EvaluationsEvaluatorId:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsEvaluatorId:
 		return true
-	case EvaluationsEvaluatorIdGuardrailsOnly:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsEvaluatorIdGuardrailsOnly:
 		return true
-	case EvaluationsEvaluatorIdHasLabel:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasLabel:
 		return true
-	case EvaluationsEvaluatorIdHasPassed:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasPassed:
 		return true
-	case EvaluationsEvaluatorIdHasScore:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasScore:
 		return true
-	case EvaluationsLabel:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsLabel:
 		return true
-	case EvaluationsPassed:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsPassed:
 		return true
-	case EvaluationsScore:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsScore:
 		return true
-	case EvaluationsState:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0EvaluationsState:
 		return true
-	case EventsEventDetailsKey:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0EventsEventDetailsKey:
 		return true
-	case EventsEventType:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0EventsEventType:
 		return true
-	case EventsMetricsKey:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0EventsMetricsKey:
 		return true
-	case EventsMetricsValue:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0EventsMetricsValue:
 		return true
-	case MetadataCustomerId:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataCustomerId:
 		return true
-	case MetadataKey:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataKey:
 		return true
-	case MetadataLabels:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataLabels:
 		return true
-	case MetadataPromptIds:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataPromptIds:
 		return true
-	case MetadataThreadId:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataThreadId:
 		return true
-	case MetadataUserId:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataUserId:
 		return true
-	case MetadataValue:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0MetadataValue:
 		return true
-	case SpansModel:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0SpansModel:
 		return true
-	case SpansType:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0SpansType:
 		return true
-	case TopicsSubtopics:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0TopicsSubtopics:
 		return true
-	case TopicsTopics:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0TopicsTopics:
 		return true
-	case TracesError:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0TracesError:
 		return true
-	case TracesName:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0TracesName:
 		return true
-	case TracesOrigin:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField0TracesOrigin:
 		return true
 	default:
 		return false
@@ -30173,22 +30440,22 @@ func (e PostApiMonitorsEstimateJSONBodyPreconditionsField2) Valid() bool {
 
 // Defines values for PostApiMonitorsEstimateJSONBodyPreconditionsRule.
 const (
-	Contains     PostApiMonitorsEstimateJSONBodyPreconditionsRule = "contains"
-	Is           PostApiMonitorsEstimateJSONBodyPreconditionsRule = "is"
-	MatchesRegex PostApiMonitorsEstimateJSONBodyPreconditionsRule = "matches_regex"
-	NotContains  PostApiMonitorsEstimateJSONBodyPreconditionsRule = "not_contains"
+	PostApiMonitorsEstimateJSONBodyPreconditionsRuleContains     PostApiMonitorsEstimateJSONBodyPreconditionsRule = "contains"
+	PostApiMonitorsEstimateJSONBodyPreconditionsRuleIs           PostApiMonitorsEstimateJSONBodyPreconditionsRule = "is"
+	PostApiMonitorsEstimateJSONBodyPreconditionsRuleMatchesRegex PostApiMonitorsEstimateJSONBodyPreconditionsRule = "matches_regex"
+	PostApiMonitorsEstimateJSONBodyPreconditionsRuleNotContains  PostApiMonitorsEstimateJSONBodyPreconditionsRule = "not_contains"
 )
 
 // Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyPreconditionsRule enum.
 func (e PostApiMonitorsEstimateJSONBodyPreconditionsRule) Valid() bool {
 	switch e {
-	case Contains:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsRuleContains:
 		return true
-	case Is:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsRuleIs:
 		return true
-	case MatchesRegex:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsRuleMatchesRegex:
 		return true
-	case NotContains:
+	case PostApiMonitorsEstimateJSONBodyPreconditionsRuleNotContains:
 		return true
 	default:
 		return false
@@ -30327,6 +30594,195 @@ func (e PostApiMonitorsEstimate200JSONResponseBody1Valid) Valid() bool {
 	}
 }
 
+// Defines values for PostApiMonitorsPreviewJSONBodyLevel.
+const (
+	PostApiMonitorsPreviewJSONBodyLevelBatch        PostApiMonitorsPreviewJSONBodyLevel = "batch"
+	PostApiMonitorsPreviewJSONBodyLevelConversation PostApiMonitorsPreviewJSONBodyLevel = "conversation"
+	PostApiMonitorsPreviewJSONBodyLevelThread       PostApiMonitorsPreviewJSONBodyLevel = "thread"
+	PostApiMonitorsPreviewJSONBodyLevelTrace        PostApiMonitorsPreviewJSONBodyLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsPreviewJSONBodyLevel enum.
+func (e PostApiMonitorsPreviewJSONBodyLevel) Valid() bool {
+	switch e {
+	case PostApiMonitorsPreviewJSONBodyLevelBatch:
+		return true
+	case PostApiMonitorsPreviewJSONBodyLevelConversation:
+		return true
+	case PostApiMonitorsPreviewJSONBodyLevelThread:
+		return true
+	case PostApiMonitorsPreviewJSONBodyLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsPreviewJSONBodyPreconditionsField0.
+const (
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0AnnotationsHasAnnotation             PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "annotations.hasAnnotation"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsEvaluatorId               PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "evaluations.evaluator_id"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsEvaluatorIdGuardrailsOnly PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "evaluations.evaluator_id.guardrails_only"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasLabel       PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_label"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasPassed      PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_passed"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasScore       PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_score"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsLabel                     PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "evaluations.label"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsPassed                    PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "evaluations.passed"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsScore                     PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "evaluations.score"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsState                     PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "evaluations.state"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0EventsEventDetailsKey                PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "events.event_details.key"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0EventsEventType                      PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "events.event_type"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0EventsMetricsKey                     PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "events.metrics.key"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0EventsMetricsValue                   PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "events.metrics.value"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataCustomerId                   PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "metadata.customer_id"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataKey                          PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "metadata.key"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataLabels                       PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "metadata.labels"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataPromptIds                    PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "metadata.prompt_ids"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataThreadId                     PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "metadata.thread_id"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataUserId                       PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "metadata.user_id"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataValue                        PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "metadata.value"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0SpansModel                           PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "spans.model"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0SpansType                            PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "spans.type"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0TopicsSubtopics                      PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "topics.subtopics"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0TopicsTopics                         PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "topics.topics"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0TracesError                          PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "traces.error"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0TracesName                           PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "traces.name"
+	PostApiMonitorsPreviewJSONBodyPreconditionsField0TracesOrigin                         PostApiMonitorsPreviewJSONBodyPreconditionsField0 = "traces.origin"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsPreviewJSONBodyPreconditionsField0 enum.
+func (e PostApiMonitorsPreviewJSONBodyPreconditionsField0) Valid() bool {
+	switch e {
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0AnnotationsHasAnnotation:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsEvaluatorId:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsEvaluatorIdGuardrailsOnly:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasLabel:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasPassed:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasScore:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsLabel:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsPassed:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsScore:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0EvaluationsState:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0EventsEventDetailsKey:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0EventsEventType:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0EventsMetricsKey:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0EventsMetricsValue:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataCustomerId:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataKey:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataLabels:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataPromptIds:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataThreadId:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataUserId:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0MetadataValue:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0SpansModel:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0SpansType:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0TopicsSubtopics:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0TopicsTopics:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0TracesError:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0TracesName:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField0TracesOrigin:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsPreviewJSONBodyPreconditionsField1.
+const (
+	PostApiMonitorsPreviewJSONBodyPreconditionsField1Input PostApiMonitorsPreviewJSONBodyPreconditionsField1 = "input"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsPreviewJSONBodyPreconditionsField1 enum.
+func (e PostApiMonitorsPreviewJSONBodyPreconditionsField1) Valid() bool {
+	switch e {
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField1Input:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsPreviewJSONBodyPreconditionsField2.
+const (
+	PostApiMonitorsPreviewJSONBodyPreconditionsField2Output PostApiMonitorsPreviewJSONBodyPreconditionsField2 = "output"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsPreviewJSONBodyPreconditionsField2 enum.
+func (e PostApiMonitorsPreviewJSONBodyPreconditionsField2) Valid() bool {
+	switch e {
+	case PostApiMonitorsPreviewJSONBodyPreconditionsField2Output:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsPreviewJSONBodyPreconditionsRule.
+const (
+	PostApiMonitorsPreviewJSONBodyPreconditionsRuleContains     PostApiMonitorsPreviewJSONBodyPreconditionsRule = "contains"
+	PostApiMonitorsPreviewJSONBodyPreconditionsRuleIs           PostApiMonitorsPreviewJSONBodyPreconditionsRule = "is"
+	PostApiMonitorsPreviewJSONBodyPreconditionsRuleMatchesRegex PostApiMonitorsPreviewJSONBodyPreconditionsRule = "matches_regex"
+	PostApiMonitorsPreviewJSONBodyPreconditionsRuleNotContains  PostApiMonitorsPreviewJSONBodyPreconditionsRule = "not_contains"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsPreviewJSONBodyPreconditionsRule enum.
+func (e PostApiMonitorsPreviewJSONBodyPreconditionsRule) Valid() bool {
+	switch e {
+	case PostApiMonitorsPreviewJSONBodyPreconditionsRuleContains:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsRuleIs:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsRuleMatchesRegex:
+		return true
+	case PostApiMonitorsPreviewJSONBodyPreconditionsRuleNotContains:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsPreview200JSONResponseBodyContentHidden.
+const (
+	PostApiMonitorsPreview200JSONResponseBodyContentHiddenTrue PostApiMonitorsPreview200JSONResponseBodyContentHidden = true
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsPreview200JSONResponseBodyContentHidden enum.
+func (e PostApiMonitorsPreview200JSONResponseBodyContentHidden) Valid() bool {
+	switch e {
+	case PostApiMonitorsPreview200JSONResponseBodyContentHiddenTrue:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiMonitorsResultsSummary200JSONResponseBodyContentHidden.
 const (
 	GetApiMonitorsResultsSummary200JSONResponseBodyContentHiddenTrue GetApiMonitorsResultsSummary200JSONResponseBodyContentHidden = true
@@ -30372,6 +30828,216 @@ func (e GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric) Valid(
 	case GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetricPassRate:
 		return true
 	case GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetricScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsTestJSONBodyLevel.
+const (
+	PostApiMonitorsTestJSONBodyLevelBatch        PostApiMonitorsTestJSONBodyLevel = "batch"
+	PostApiMonitorsTestJSONBodyLevelConversation PostApiMonitorsTestJSONBodyLevel = "conversation"
+	PostApiMonitorsTestJSONBodyLevelThread       PostApiMonitorsTestJSONBodyLevel = "thread"
+	PostApiMonitorsTestJSONBodyLevelTrace        PostApiMonitorsTestJSONBodyLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsTestJSONBodyLevel enum.
+func (e PostApiMonitorsTestJSONBodyLevel) Valid() bool {
+	switch e {
+	case PostApiMonitorsTestJSONBodyLevelBatch:
+		return true
+	case PostApiMonitorsTestJSONBodyLevelConversation:
+		return true
+	case PostApiMonitorsTestJSONBodyLevelThread:
+		return true
+	case PostApiMonitorsTestJSONBodyLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsTestJSONBodyPreconditionsField0.
+const (
+	PostApiMonitorsTestJSONBodyPreconditionsField0AnnotationsHasAnnotation             PostApiMonitorsTestJSONBodyPreconditionsField0 = "annotations.hasAnnotation"
+	PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsEvaluatorId               PostApiMonitorsTestJSONBodyPreconditionsField0 = "evaluations.evaluator_id"
+	PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsEvaluatorIdGuardrailsOnly PostApiMonitorsTestJSONBodyPreconditionsField0 = "evaluations.evaluator_id.guardrails_only"
+	PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasLabel       PostApiMonitorsTestJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_label"
+	PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasPassed      PostApiMonitorsTestJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_passed"
+	PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasScore       PostApiMonitorsTestJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_score"
+	PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsLabel                     PostApiMonitorsTestJSONBodyPreconditionsField0 = "evaluations.label"
+	PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsPassed                    PostApiMonitorsTestJSONBodyPreconditionsField0 = "evaluations.passed"
+	PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsScore                     PostApiMonitorsTestJSONBodyPreconditionsField0 = "evaluations.score"
+	PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsState                     PostApiMonitorsTestJSONBodyPreconditionsField0 = "evaluations.state"
+	PostApiMonitorsTestJSONBodyPreconditionsField0EventsEventDetailsKey                PostApiMonitorsTestJSONBodyPreconditionsField0 = "events.event_details.key"
+	PostApiMonitorsTestJSONBodyPreconditionsField0EventsEventType                      PostApiMonitorsTestJSONBodyPreconditionsField0 = "events.event_type"
+	PostApiMonitorsTestJSONBodyPreconditionsField0EventsMetricsKey                     PostApiMonitorsTestJSONBodyPreconditionsField0 = "events.metrics.key"
+	PostApiMonitorsTestJSONBodyPreconditionsField0EventsMetricsValue                   PostApiMonitorsTestJSONBodyPreconditionsField0 = "events.metrics.value"
+	PostApiMonitorsTestJSONBodyPreconditionsField0MetadataCustomerId                   PostApiMonitorsTestJSONBodyPreconditionsField0 = "metadata.customer_id"
+	PostApiMonitorsTestJSONBodyPreconditionsField0MetadataKey                          PostApiMonitorsTestJSONBodyPreconditionsField0 = "metadata.key"
+	PostApiMonitorsTestJSONBodyPreconditionsField0MetadataLabels                       PostApiMonitorsTestJSONBodyPreconditionsField0 = "metadata.labels"
+	PostApiMonitorsTestJSONBodyPreconditionsField0MetadataPromptIds                    PostApiMonitorsTestJSONBodyPreconditionsField0 = "metadata.prompt_ids"
+	PostApiMonitorsTestJSONBodyPreconditionsField0MetadataThreadId                     PostApiMonitorsTestJSONBodyPreconditionsField0 = "metadata.thread_id"
+	PostApiMonitorsTestJSONBodyPreconditionsField0MetadataUserId                       PostApiMonitorsTestJSONBodyPreconditionsField0 = "metadata.user_id"
+	PostApiMonitorsTestJSONBodyPreconditionsField0MetadataValue                        PostApiMonitorsTestJSONBodyPreconditionsField0 = "metadata.value"
+	PostApiMonitorsTestJSONBodyPreconditionsField0SpansModel                           PostApiMonitorsTestJSONBodyPreconditionsField0 = "spans.model"
+	PostApiMonitorsTestJSONBodyPreconditionsField0SpansType                            PostApiMonitorsTestJSONBodyPreconditionsField0 = "spans.type"
+	PostApiMonitorsTestJSONBodyPreconditionsField0TopicsSubtopics                      PostApiMonitorsTestJSONBodyPreconditionsField0 = "topics.subtopics"
+	PostApiMonitorsTestJSONBodyPreconditionsField0TopicsTopics                         PostApiMonitorsTestJSONBodyPreconditionsField0 = "topics.topics"
+	PostApiMonitorsTestJSONBodyPreconditionsField0TracesError                          PostApiMonitorsTestJSONBodyPreconditionsField0 = "traces.error"
+	PostApiMonitorsTestJSONBodyPreconditionsField0TracesName                           PostApiMonitorsTestJSONBodyPreconditionsField0 = "traces.name"
+	PostApiMonitorsTestJSONBodyPreconditionsField0TracesOrigin                         PostApiMonitorsTestJSONBodyPreconditionsField0 = "traces.origin"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsTestJSONBodyPreconditionsField0 enum.
+func (e PostApiMonitorsTestJSONBodyPreconditionsField0) Valid() bool {
+	switch e {
+	case PostApiMonitorsTestJSONBodyPreconditionsField0AnnotationsHasAnnotation:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsEvaluatorId:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsEvaluatorIdGuardrailsOnly:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasLabel:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasPassed:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsEvaluatorIdHasScore:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsLabel:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsPassed:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsScore:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0EvaluationsState:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0EventsEventDetailsKey:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0EventsEventType:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0EventsMetricsKey:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0EventsMetricsValue:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0MetadataCustomerId:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0MetadataKey:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0MetadataLabels:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0MetadataPromptIds:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0MetadataThreadId:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0MetadataUserId:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0MetadataValue:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0SpansModel:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0SpansType:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0TopicsSubtopics:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0TopicsTopics:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0TracesError:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0TracesName:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsField0TracesOrigin:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsTestJSONBodyPreconditionsField1.
+const (
+	PostApiMonitorsTestJSONBodyPreconditionsField1Input PostApiMonitorsTestJSONBodyPreconditionsField1 = "input"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsTestJSONBodyPreconditionsField1 enum.
+func (e PostApiMonitorsTestJSONBodyPreconditionsField1) Valid() bool {
+	switch e {
+	case PostApiMonitorsTestJSONBodyPreconditionsField1Input:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsTestJSONBodyPreconditionsField2.
+const (
+	PostApiMonitorsTestJSONBodyPreconditionsField2Output PostApiMonitorsTestJSONBodyPreconditionsField2 = "output"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsTestJSONBodyPreconditionsField2 enum.
+func (e PostApiMonitorsTestJSONBodyPreconditionsField2) Valid() bool {
+	switch e {
+	case PostApiMonitorsTestJSONBodyPreconditionsField2Output:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsTestJSONBodyPreconditionsRule.
+const (
+	PostApiMonitorsTestJSONBodyPreconditionsRuleContains     PostApiMonitorsTestJSONBodyPreconditionsRule = "contains"
+	PostApiMonitorsTestJSONBodyPreconditionsRuleIs           PostApiMonitorsTestJSONBodyPreconditionsRule = "is"
+	PostApiMonitorsTestJSONBodyPreconditionsRuleMatchesRegex PostApiMonitorsTestJSONBodyPreconditionsRule = "matches_regex"
+	PostApiMonitorsTestJSONBodyPreconditionsRuleNotContains  PostApiMonitorsTestJSONBodyPreconditionsRule = "not_contains"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsTestJSONBodyPreconditionsRule enum.
+func (e PostApiMonitorsTestJSONBodyPreconditionsRule) Valid() bool {
+	switch e {
+	case PostApiMonitorsTestJSONBodyPreconditionsRuleContains:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsRuleIs:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsRuleMatchesRegex:
+		return true
+	case PostApiMonitorsTestJSONBodyPreconditionsRuleNotContains:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsTest200JSONResponseBodyContentHidden.
+const (
+	PostApiMonitorsTest200JSONResponseBodyContentHiddenTrue PostApiMonitorsTest200JSONResponseBodyContentHidden = true
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsTest200JSONResponseBodyContentHidden enum.
+func (e PostApiMonitorsTest200JSONResponseBodyContentHidden) Valid() bool {
+	switch e {
+	case PostApiMonitorsTest200JSONResponseBodyContentHiddenTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsTest200JSONResponseBodyTracesStatus.
+const (
+	PostApiMonitorsTest200JSONResponseBodyTracesStatusError     PostApiMonitorsTest200JSONResponseBodyTracesStatus = "error"
+	PostApiMonitorsTest200JSONResponseBodyTracesStatusProcessed PostApiMonitorsTest200JSONResponseBodyTracesStatus = "processed"
+	PostApiMonitorsTest200JSONResponseBodyTracesStatusSkipped   PostApiMonitorsTest200JSONResponseBodyTracesStatus = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsTest200JSONResponseBodyTracesStatus enum.
+func (e PostApiMonitorsTest200JSONResponseBodyTracesStatus) Valid() bool {
+	switch e {
+	case PostApiMonitorsTest200JSONResponseBodyTracesStatusError:
+		return true
+	case PostApiMonitorsTest200JSONResponseBodyTracesStatusProcessed:
+		return true
+	case PostApiMonitorsTest200JSONResponseBodyTracesStatusSkipped:
 		return true
 	default:
 		return false
@@ -42230,13 +42896,13 @@ func (e PostApiScenarioEventsJSONBody2Messages2Parts7Type) Valid() bool {
 
 // Defines values for PostApiScenarioEventsJSONBody2Messages2Parts8Type.
 const (
-	PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
+	Image PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarioEventsJSONBody2Messages2Parts8Type enum.
 func (e PostApiScenarioEventsJSONBody2Messages2Parts8Type) Valid() bool {
 	switch e {
-	case PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage:
+	case Image:
 		return true
 	default:
 		return false
@@ -67195,6 +67861,173 @@ type PostApiMonitors201JSONResponseBody_Query struct {
 	union json.RawMessage
 }
 
+// PostApiMonitorsBacktestJSONBody defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktestJSONBody struct {
+	// ConversationIds At conversation level, the conversations of the traces in traceIds.
+	ConversationIds *[]string `json:"conversationIds,omitempty"`
+
+	// Evaluator An evaluator that is not saved, in place of evaluatorId.
+	Evaluator *struct {
+		// EvaluatorType A built-in evaluator, e.g. langevals/llm_boolean.
+		EvaluatorType string `json:"evaluatorType"`
+
+		// Settings Its settings, such as model and prompt.
+		Settings *map[string]interface{} `json:"settings,omitempty"`
+	} `json:"evaluator,omitempty"`
+
+	// EvaluatorId A saved evaluator, in place of the online evaluation's own.
+	EvaluatorId *string `json:"evaluatorId,omitempty"`
+
+	// EvaluatorLabel The evaluator's deploy label to run. Default: its latest version.
+	EvaluatorLabel *string `json:"evaluatorLabel,omitempty"`
+
+	// EvaluatorVersion The evaluator's version to run, in place of a label.
+	EvaluatorVersion *int `json:"evaluatorVersion,omitempty"`
+
+	// Level What one result is about: trace, conversation or batch. Default: trace.
+	Level *PostApiMonitorsBacktestJSONBodyLevel `json:"level,omitempty"`
+
+	// Limit How many past traces to judge, newest first, 1 to 50.
+	Limit *int `json:"limit,omitempty"`
+
+	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.
+	LimitUsd *float32 `json:"limitUsd,omitempty"`
+
+	// MonitorId A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.
+	MonitorId *string `json:"monitorId,omitempty"`
+
+	// Preconditions Conditions a matched trace must also meet, as POST /api/v1/monitors takes them.
+	Preconditions *[]struct {
+		Field  PostApiMonitorsBacktestJSONBody_Preconditions_Field `json:"field"`
+		Key    *string                                             `json:"key,omitempty"`
+		Rule   PostApiMonitorsBacktestJSONBodyPreconditionsRule    `json:"rule"`
+		Subkey *string                                             `json:"subkey,omitempty"`
+		Value  string                                              `json:"value"`
+	} `json:"preconditions,omitempty"`
+
+	// Query The LangWatchQL query that picks the traces; its aliased selections are the evaluator's variables. Needed without monitorId.
+	Query *string `json:"query,omitempty"`
+
+	// Schedule At batch level, the schedule whose latest closed window is read. Default: the last day.
+	Schedule *PostApiMonitorsBacktestJSONBody_Schedule `json:"schedule,omitempty"`
+
+	// TraceIds Judge these traces of the preview in place of the latest matches. One the query does not match is left out.
+	TraceIds *[]string `json:"traceIds,omitempty"`
+
+	// Window The last days, or from and to as ISO 8601 instants, 90 days at most. Default: the last 7 days.
+	Window *PostApiMonitorsBacktestJSONBody_Window `json:"window,omitempty"`
+}
+
+// PostApiMonitorsBacktestJSONBodyLevel defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktestJSONBodyLevel string
+
+// PostApiMonitorsBacktestJSONBodyPreconditionsField0 defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktestJSONBodyPreconditionsField0 string
+
+// PostApiMonitorsBacktestJSONBodyPreconditionsField1 defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktestJSONBodyPreconditionsField1 string
+
+// PostApiMonitorsBacktestJSONBodyPreconditionsField2 defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktestJSONBodyPreconditionsField2 string
+
+// PostApiMonitorsBacktestJSONBody_Preconditions_Field defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktestJSONBody_Preconditions_Field struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsBacktestJSONBodyPreconditionsRule defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktestJSONBodyPreconditionsRule string
+
+// PostApiMonitorsBacktestJSONBodySchedule0 defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktestJSONBodySchedule0 struct {
+	Cron       string `json:"cron"`
+	Timezone   string `json:"timezone"`
+	WindowDays *int   `json:"windowDays,omitempty"`
+}
+
+// PostApiMonitorsBacktestJSONBody_Schedule defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktestJSONBody_Schedule struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsBacktestJSONBodyWindow0 defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktestJSONBodyWindow0 struct {
+	Days int `json:"days"`
+}
+
+// PostApiMonitorsBacktestJSONBodyWindow1 defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktestJSONBodyWindow1 struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+}
+
+// PostApiMonitorsBacktestJSONBody_Window defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktestJSONBody_Window struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsBacktest200JSONResponseBodyContentHidden defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktest200JSONResponseBodyContentHidden bool
+
+// PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatus defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatus string
+
+// PostApiMonitorsBacktest200JSONResponseBodyRowsStatus defines parameters for PostApiMonitorsBacktest.
+type PostApiMonitorsBacktest200JSONResponseBodyRowsStatus string
+
+// PostApiMonitorsBacktestDatasetJSONBody defines parameters for PostApiMonitorsBacktestDataset.
+type PostApiMonitorsBacktestDatasetJSONBody struct {
+	// Columns The dataset column each of the evaluator's variables reads, by variable name.
+	Columns map[string]string `json:"columns"`
+
+	// DatasetId The dataset's id or slug.
+	DatasetId string `json:"datasetId"`
+
+	// Evaluator An evaluator that is not saved, in place of evaluatorId.
+	Evaluator *struct {
+		// EvaluatorType A built-in evaluator, e.g. langevals/llm_boolean.
+		EvaluatorType string `json:"evaluatorType"`
+
+		// Settings Its settings, such as model and prompt.
+		Settings *map[string]interface{} `json:"settings,omitempty"`
+	} `json:"evaluator,omitempty"`
+
+	// EvaluatorId A saved evaluator, in place of the online evaluation's own.
+	EvaluatorId *string `json:"evaluatorId,omitempty"`
+
+	// EvaluatorLabel The evaluator's deploy label to run. Default: its latest version.
+	EvaluatorLabel *string `json:"evaluatorLabel,omitempty"`
+
+	// EvaluatorVersion The evaluator's version to run, in place of a label.
+	EvaluatorVersion *int `json:"evaluatorVersion,omitempty"`
+
+	// ExpectedColumn The column with the expected answer. Left out, nothing is compared.
+	ExpectedColumn *PostApiMonitorsBacktestDatasetJSONBody_ExpectedColumn `json:"expectedColumn,omitempty"`
+
+	// Limit How many rows to judge, from the first, 1 to 50.
+	Limit *int `json:"limit,omitempty"`
+
+	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.
+	LimitUsd *float32 `json:"limitUsd,omitempty"`
+
+	// MonitorId A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.
+	MonitorId *string `json:"monitorId,omitempty"`
+}
+
+// PostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0 defines parameters for PostApiMonitorsBacktestDataset.
+type PostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0 = string
+
+// PostApiMonitorsBacktestDatasetJSONBody_ExpectedColumn defines parameters for PostApiMonitorsBacktestDataset.
+type PostApiMonitorsBacktestDatasetJSONBody_ExpectedColumn struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsBacktestDataset200JSONResponseBodyContentHidden defines parameters for PostApiMonitorsBacktestDataset.
+type PostApiMonitorsBacktestDataset200JSONResponseBodyContentHidden bool
+
+// PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatus defines parameters for PostApiMonitorsBacktestDataset.
+type PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatus string
+
 // GetApiMonitorsDefaultsParams defines parameters for GetApiMonitorsDefaults.
 type GetApiMonitorsDefaultsParams struct {
 	// Level trace, conversation (or thread, its older name), or batch.
@@ -67646,6 +68479,105 @@ type PostApiMonitorsEstimate200JSONResponseBody struct {
 	union json.RawMessage
 }
 
+// PostApiMonitorsPreviewJSONBody defines parameters for PostApiMonitorsPreview.
+type PostApiMonitorsPreviewJSONBody struct {
+	// Evaluator An evaluator that is not saved, in place of evaluatorId.
+	Evaluator *struct {
+		// EvaluatorType A built-in evaluator, e.g. langevals/llm_boolean.
+		EvaluatorType string `json:"evaluatorType"`
+
+		// Settings Its settings, such as model and prompt.
+		Settings *map[string]interface{} `json:"settings,omitempty"`
+	} `json:"evaluator,omitempty"`
+
+	// EvaluatorId A saved evaluator, in place of the online evaluation's own.
+	EvaluatorId *string `json:"evaluatorId,omitempty"`
+
+	// EvaluatorLabel The evaluator's deploy label to run. Default: its latest version.
+	EvaluatorLabel *string `json:"evaluatorLabel,omitempty"`
+
+	// EvaluatorVersion The evaluator's version to run, in place of a label.
+	EvaluatorVersion *int `json:"evaluatorVersion,omitempty"`
+
+	// Level What one result is about: trace, conversation or batch. Default: trace.
+	Level *PostApiMonitorsPreviewJSONBodyLevel `json:"level,omitempty"`
+
+	// Limit How many traces to list, newest first, 1 to 50.
+	Limit *int `json:"limit,omitempty"`
+
+	// MonitorId A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.
+	MonitorId *string `json:"monitorId,omitempty"`
+
+	// Preconditions Conditions a matched trace must also meet, as POST /api/v1/monitors takes them.
+	Preconditions *[]struct {
+		Field  PostApiMonitorsPreviewJSONBody_Preconditions_Field `json:"field"`
+		Key    *string                                            `json:"key,omitempty"`
+		Rule   PostApiMonitorsPreviewJSONBodyPreconditionsRule    `json:"rule"`
+		Subkey *string                                            `json:"subkey,omitempty"`
+		Value  string                                             `json:"value"`
+	} `json:"preconditions,omitempty"`
+
+	// Query The LangWatchQL query that picks the traces; its aliased selections are the evaluator's variables. Needed without monitorId.
+	Query *string `json:"query,omitempty"`
+
+	// Schedule At batch level, the schedule whose latest closed window is read. Default: the last day.
+	Schedule *PostApiMonitorsPreviewJSONBody_Schedule `json:"schedule,omitempty"`
+
+	// Window The last days, or from and to as ISO 8601 instants, 90 days at most. Default: the last 7 days, or a batch's latest window.
+	Window *PostApiMonitorsPreviewJSONBody_Window `json:"window,omitempty"`
+}
+
+// PostApiMonitorsPreviewJSONBodyLevel defines parameters for PostApiMonitorsPreview.
+type PostApiMonitorsPreviewJSONBodyLevel string
+
+// PostApiMonitorsPreviewJSONBodyPreconditionsField0 defines parameters for PostApiMonitorsPreview.
+type PostApiMonitorsPreviewJSONBodyPreconditionsField0 string
+
+// PostApiMonitorsPreviewJSONBodyPreconditionsField1 defines parameters for PostApiMonitorsPreview.
+type PostApiMonitorsPreviewJSONBodyPreconditionsField1 string
+
+// PostApiMonitorsPreviewJSONBodyPreconditionsField2 defines parameters for PostApiMonitorsPreview.
+type PostApiMonitorsPreviewJSONBodyPreconditionsField2 string
+
+// PostApiMonitorsPreviewJSONBody_Preconditions_Field defines parameters for PostApiMonitorsPreview.
+type PostApiMonitorsPreviewJSONBody_Preconditions_Field struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsPreviewJSONBodyPreconditionsRule defines parameters for PostApiMonitorsPreview.
+type PostApiMonitorsPreviewJSONBodyPreconditionsRule string
+
+// PostApiMonitorsPreviewJSONBodySchedule0 defines parameters for PostApiMonitorsPreview.
+type PostApiMonitorsPreviewJSONBodySchedule0 struct {
+	Cron       string `json:"cron"`
+	Timezone   string `json:"timezone"`
+	WindowDays *int   `json:"windowDays,omitempty"`
+}
+
+// PostApiMonitorsPreviewJSONBody_Schedule defines parameters for PostApiMonitorsPreview.
+type PostApiMonitorsPreviewJSONBody_Schedule struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsPreviewJSONBodyWindow0 defines parameters for PostApiMonitorsPreview.
+type PostApiMonitorsPreviewJSONBodyWindow0 struct {
+	Days int `json:"days"`
+}
+
+// PostApiMonitorsPreviewJSONBodyWindow1 defines parameters for PostApiMonitorsPreview.
+type PostApiMonitorsPreviewJSONBodyWindow1 struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+}
+
+// PostApiMonitorsPreviewJSONBody_Window defines parameters for PostApiMonitorsPreview.
+type PostApiMonitorsPreviewJSONBody_Window struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsPreview200JSONResponseBodyContentHidden defines parameters for PostApiMonitorsPreview.
+type PostApiMonitorsPreview200JSONResponseBodyContentHidden bool
+
 // GetApiMonitorsResultsSummaryParams defines parameters for GetApiMonitorsResultsSummary.
 type GetApiMonitorsResultsSummaryParams struct {
 	// TimeZone The IANA time zone days are cut in, e.g. Europe/Amsterdam. Default: UTC.
@@ -67672,6 +68604,117 @@ type PostApiMonitorsTemplatesApplyJSONBody struct {
 		TemplateId string  `json:"templateId"`
 	} `json:"templates"`
 }
+
+// PostApiMonitorsTestJSONBody defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTestJSONBody struct {
+	// ConversationIds At conversation level, the conversations of the traces in traceIds.
+	ConversationIds *[]string `json:"conversationIds,omitempty"`
+
+	// Evaluator An evaluator that is not saved, in place of evaluatorId.
+	Evaluator *struct {
+		// EvaluatorType A built-in evaluator, e.g. langevals/llm_boolean.
+		EvaluatorType string `json:"evaluatorType"`
+
+		// Settings Its settings, such as model and prompt.
+		Settings *map[string]interface{} `json:"settings,omitempty"`
+	} `json:"evaluator,omitempty"`
+
+	// EvaluatorId A saved evaluator, in place of the online evaluation's own.
+	EvaluatorId *string `json:"evaluatorId,omitempty"`
+
+	// EvaluatorLabel The evaluator's deploy label to run. Default: its latest version.
+	EvaluatorLabel *string `json:"evaluatorLabel,omitempty"`
+
+	// EvaluatorVersion The evaluator's version to run, in place of a label.
+	EvaluatorVersion *int `json:"evaluatorVersion,omitempty"`
+
+	// Level What one result is about: trace, conversation or batch. Default: trace.
+	Level *PostApiMonitorsTestJSONBodyLevel `json:"level,omitempty"`
+
+	// Limit How many traces to judge, newest first, 1 to 50.
+	Limit *int `json:"limit,omitempty"`
+
+	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.
+	LimitUsd *float32 `json:"limitUsd,omitempty"`
+
+	// MonitorId A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.
+	MonitorId *string `json:"monitorId,omitempty"`
+
+	// Preconditions Conditions a matched trace must also meet, as POST /api/v1/monitors takes them.
+	Preconditions *[]struct {
+		Field  PostApiMonitorsTestJSONBody_Preconditions_Field `json:"field"`
+		Key    *string                                         `json:"key,omitempty"`
+		Rule   PostApiMonitorsTestJSONBodyPreconditionsRule    `json:"rule"`
+		Subkey *string                                         `json:"subkey,omitempty"`
+		Value  string                                          `json:"value"`
+	} `json:"preconditions,omitempty"`
+
+	// Query The LangWatchQL query that picks the traces; its aliased selections are the evaluator's variables. Needed without monitorId.
+	Query *string `json:"query,omitempty"`
+
+	// Schedule At batch level, the schedule whose latest closed window is read. Default: the last day.
+	Schedule *PostApiMonitorsTestJSONBody_Schedule `json:"schedule,omitempty"`
+
+	// TraceIds Judge these traces of the preview in place of the latest matches. One the query does not match is left out.
+	TraceIds *[]string `json:"traceIds,omitempty"`
+
+	// Window The last days, or from and to as ISO 8601 instants, 90 days at most. Default: the last 7 days, or a batch's latest window.
+	Window *PostApiMonitorsTestJSONBody_Window `json:"window,omitempty"`
+}
+
+// PostApiMonitorsTestJSONBodyLevel defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTestJSONBodyLevel string
+
+// PostApiMonitorsTestJSONBodyPreconditionsField0 defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTestJSONBodyPreconditionsField0 string
+
+// PostApiMonitorsTestJSONBodyPreconditionsField1 defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTestJSONBodyPreconditionsField1 string
+
+// PostApiMonitorsTestJSONBodyPreconditionsField2 defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTestJSONBodyPreconditionsField2 string
+
+// PostApiMonitorsTestJSONBody_Preconditions_Field defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTestJSONBody_Preconditions_Field struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsTestJSONBodyPreconditionsRule defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTestJSONBodyPreconditionsRule string
+
+// PostApiMonitorsTestJSONBodySchedule0 defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTestJSONBodySchedule0 struct {
+	Cron       string `json:"cron"`
+	Timezone   string `json:"timezone"`
+	WindowDays *int   `json:"windowDays,omitempty"`
+}
+
+// PostApiMonitorsTestJSONBody_Schedule defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTestJSONBody_Schedule struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsTestJSONBodyWindow0 defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTestJSONBodyWindow0 struct {
+	Days int `json:"days"`
+}
+
+// PostApiMonitorsTestJSONBodyWindow1 defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTestJSONBodyWindow1 struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+}
+
+// PostApiMonitorsTestJSONBody_Window defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTestJSONBody_Window struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsTest200JSONResponseBodyContentHidden defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTest200JSONResponseBodyContentHidden bool
+
+// PostApiMonitorsTest200JSONResponseBodyTracesStatus defines parameters for PostApiMonitorsTest.
+type PostApiMonitorsTest200JSONResponseBodyTracesStatus string
 
 // GetApiMonitorsById200JSONResponseBodyExecutionMode defines parameters for GetApiMonitorsById.
 type GetApiMonitorsById200JSONResponseBodyExecutionMode string
@@ -78435,14 +79478,26 @@ type PutApiModelProvidersByProviderJSONRequestBody PutApiModelProvidersByProvide
 // PostApiMonitorsJSONRequestBody defines body for PostApiMonitors for application/json ContentType.
 type PostApiMonitorsJSONRequestBody PostApiMonitorsJSONBody
 
+// PostApiMonitorsBacktestJSONRequestBody defines body for PostApiMonitorsBacktest for application/json ContentType.
+type PostApiMonitorsBacktestJSONRequestBody PostApiMonitorsBacktestJSONBody
+
+// PostApiMonitorsBacktestDatasetJSONRequestBody defines body for PostApiMonitorsBacktestDataset for application/json ContentType.
+type PostApiMonitorsBacktestDatasetJSONRequestBody PostApiMonitorsBacktestDatasetJSONBody
+
 // PostApiMonitorsDescribeQueryJSONRequestBody defines body for PostApiMonitorsDescribeQuery for application/json ContentType.
 type PostApiMonitorsDescribeQueryJSONRequestBody PostApiMonitorsDescribeQueryJSONBody
 
 // PostApiMonitorsEstimateJSONRequestBody defines body for PostApiMonitorsEstimate for application/json ContentType.
 type PostApiMonitorsEstimateJSONRequestBody PostApiMonitorsEstimateJSONBody
 
+// PostApiMonitorsPreviewJSONRequestBody defines body for PostApiMonitorsPreview for application/json ContentType.
+type PostApiMonitorsPreviewJSONRequestBody PostApiMonitorsPreviewJSONBody
+
 // PostApiMonitorsTemplatesApplyJSONRequestBody defines body for PostApiMonitorsTemplatesApply for application/json ContentType.
 type PostApiMonitorsTemplatesApplyJSONRequestBody PostApiMonitorsTemplatesApplyJSONBody
+
+// PostApiMonitorsTestJSONRequestBody defines body for PostApiMonitorsTest for application/json ContentType.
+type PostApiMonitorsTestJSONRequestBody PostApiMonitorsTestJSONBody
 
 // PatchApiMonitorsByIdJSONRequestBody defines body for PatchApiMonitorsById for application/json ContentType.
 type PatchApiMonitorsByIdJSONRequestBody PatchApiMonitorsByIdJSONBody
@@ -133134,6 +134189,228 @@ func (t *PostApiMonitors201JSONResponseBody_Query) UnmarshalJSON(b []byte) error
 	return err
 }
 
+// AsPostApiMonitorsBacktestJSONBodyPreconditionsField0 returns the union data inside the PostApiMonitorsBacktestJSONBody_Preconditions_Field as a PostApiMonitorsBacktestJSONBodyPreconditionsField0
+func (t PostApiMonitorsBacktestJSONBody_Preconditions_Field) AsPostApiMonitorsBacktestJSONBodyPreconditionsField0() (PostApiMonitorsBacktestJSONBodyPreconditionsField0, error) {
+	var body PostApiMonitorsBacktestJSONBodyPreconditionsField0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsBacktestJSONBodyPreconditionsField0 overwrites any union data inside the PostApiMonitorsBacktestJSONBody_Preconditions_Field as the provided PostApiMonitorsBacktestJSONBodyPreconditionsField0
+func (t *PostApiMonitorsBacktestJSONBody_Preconditions_Field) FromPostApiMonitorsBacktestJSONBodyPreconditionsField0(v PostApiMonitorsBacktestJSONBodyPreconditionsField0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsBacktestJSONBodyPreconditionsField0 performs a merge with any union data inside the PostApiMonitorsBacktestJSONBody_Preconditions_Field, using the provided PostApiMonitorsBacktestJSONBodyPreconditionsField0
+func (t *PostApiMonitorsBacktestJSONBody_Preconditions_Field) MergePostApiMonitorsBacktestJSONBodyPreconditionsField0(v PostApiMonitorsBacktestJSONBodyPreconditionsField0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsBacktestJSONBodyPreconditionsField1 returns the union data inside the PostApiMonitorsBacktestJSONBody_Preconditions_Field as a PostApiMonitorsBacktestJSONBodyPreconditionsField1
+func (t PostApiMonitorsBacktestJSONBody_Preconditions_Field) AsPostApiMonitorsBacktestJSONBodyPreconditionsField1() (PostApiMonitorsBacktestJSONBodyPreconditionsField1, error) {
+	var body PostApiMonitorsBacktestJSONBodyPreconditionsField1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsBacktestJSONBodyPreconditionsField1 overwrites any union data inside the PostApiMonitorsBacktestJSONBody_Preconditions_Field as the provided PostApiMonitorsBacktestJSONBodyPreconditionsField1
+func (t *PostApiMonitorsBacktestJSONBody_Preconditions_Field) FromPostApiMonitorsBacktestJSONBodyPreconditionsField1(v PostApiMonitorsBacktestJSONBodyPreconditionsField1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsBacktestJSONBodyPreconditionsField1 performs a merge with any union data inside the PostApiMonitorsBacktestJSONBody_Preconditions_Field, using the provided PostApiMonitorsBacktestJSONBodyPreconditionsField1
+func (t *PostApiMonitorsBacktestJSONBody_Preconditions_Field) MergePostApiMonitorsBacktestJSONBodyPreconditionsField1(v PostApiMonitorsBacktestJSONBodyPreconditionsField1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsBacktestJSONBodyPreconditionsField2 returns the union data inside the PostApiMonitorsBacktestJSONBody_Preconditions_Field as a PostApiMonitorsBacktestJSONBodyPreconditionsField2
+func (t PostApiMonitorsBacktestJSONBody_Preconditions_Field) AsPostApiMonitorsBacktestJSONBodyPreconditionsField2() (PostApiMonitorsBacktestJSONBodyPreconditionsField2, error) {
+	var body PostApiMonitorsBacktestJSONBodyPreconditionsField2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsBacktestJSONBodyPreconditionsField2 overwrites any union data inside the PostApiMonitorsBacktestJSONBody_Preconditions_Field as the provided PostApiMonitorsBacktestJSONBodyPreconditionsField2
+func (t *PostApiMonitorsBacktestJSONBody_Preconditions_Field) FromPostApiMonitorsBacktestJSONBodyPreconditionsField2(v PostApiMonitorsBacktestJSONBodyPreconditionsField2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsBacktestJSONBodyPreconditionsField2 performs a merge with any union data inside the PostApiMonitorsBacktestJSONBody_Preconditions_Field, using the provided PostApiMonitorsBacktestJSONBodyPreconditionsField2
+func (t *PostApiMonitorsBacktestJSONBody_Preconditions_Field) MergePostApiMonitorsBacktestJSONBodyPreconditionsField2(v PostApiMonitorsBacktestJSONBodyPreconditionsField2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsBacktestJSONBody_Preconditions_Field) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsBacktestJSONBody_Preconditions_Field) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsBacktestJSONBodySchedule0 returns the union data inside the PostApiMonitorsBacktestJSONBody_Schedule as a PostApiMonitorsBacktestJSONBodySchedule0
+func (t PostApiMonitorsBacktestJSONBody_Schedule) AsPostApiMonitorsBacktestJSONBodySchedule0() (PostApiMonitorsBacktestJSONBodySchedule0, error) {
+	var body PostApiMonitorsBacktestJSONBodySchedule0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsBacktestJSONBodySchedule0 overwrites any union data inside the PostApiMonitorsBacktestJSONBody_Schedule as the provided PostApiMonitorsBacktestJSONBodySchedule0
+func (t *PostApiMonitorsBacktestJSONBody_Schedule) FromPostApiMonitorsBacktestJSONBodySchedule0(v PostApiMonitorsBacktestJSONBodySchedule0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsBacktestJSONBodySchedule0 performs a merge with any union data inside the PostApiMonitorsBacktestJSONBody_Schedule, using the provided PostApiMonitorsBacktestJSONBodySchedule0
+func (t *PostApiMonitorsBacktestJSONBody_Schedule) MergePostApiMonitorsBacktestJSONBodySchedule0(v PostApiMonitorsBacktestJSONBodySchedule0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsBacktestJSONBody_Schedule) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsBacktestJSONBody_Schedule) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsBacktestJSONBodyWindow0 returns the union data inside the PostApiMonitorsBacktestJSONBody_Window as a PostApiMonitorsBacktestJSONBodyWindow0
+func (t PostApiMonitorsBacktestJSONBody_Window) AsPostApiMonitorsBacktestJSONBodyWindow0() (PostApiMonitorsBacktestJSONBodyWindow0, error) {
+	var body PostApiMonitorsBacktestJSONBodyWindow0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsBacktestJSONBodyWindow0 overwrites any union data inside the PostApiMonitorsBacktestJSONBody_Window as the provided PostApiMonitorsBacktestJSONBodyWindow0
+func (t *PostApiMonitorsBacktestJSONBody_Window) FromPostApiMonitorsBacktestJSONBodyWindow0(v PostApiMonitorsBacktestJSONBodyWindow0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsBacktestJSONBodyWindow0 performs a merge with any union data inside the PostApiMonitorsBacktestJSONBody_Window, using the provided PostApiMonitorsBacktestJSONBodyWindow0
+func (t *PostApiMonitorsBacktestJSONBody_Window) MergePostApiMonitorsBacktestJSONBodyWindow0(v PostApiMonitorsBacktestJSONBodyWindow0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsBacktestJSONBodyWindow1 returns the union data inside the PostApiMonitorsBacktestJSONBody_Window as a PostApiMonitorsBacktestJSONBodyWindow1
+func (t PostApiMonitorsBacktestJSONBody_Window) AsPostApiMonitorsBacktestJSONBodyWindow1() (PostApiMonitorsBacktestJSONBodyWindow1, error) {
+	var body PostApiMonitorsBacktestJSONBodyWindow1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsBacktestJSONBodyWindow1 overwrites any union data inside the PostApiMonitorsBacktestJSONBody_Window as the provided PostApiMonitorsBacktestJSONBodyWindow1
+func (t *PostApiMonitorsBacktestJSONBody_Window) FromPostApiMonitorsBacktestJSONBodyWindow1(v PostApiMonitorsBacktestJSONBodyWindow1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsBacktestJSONBodyWindow1 performs a merge with any union data inside the PostApiMonitorsBacktestJSONBody_Window, using the provided PostApiMonitorsBacktestJSONBodyWindow1
+func (t *PostApiMonitorsBacktestJSONBody_Window) MergePostApiMonitorsBacktestJSONBodyWindow1(v PostApiMonitorsBacktestJSONBodyWindow1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsBacktestJSONBody_Window) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsBacktestJSONBody_Window) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0 returns the union data inside the PostApiMonitorsBacktestDatasetJSONBody_ExpectedColumn as a PostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0
+func (t PostApiMonitorsBacktestDatasetJSONBody_ExpectedColumn) AsPostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0() (PostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0, error) {
+	var body PostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0 overwrites any union data inside the PostApiMonitorsBacktestDatasetJSONBody_ExpectedColumn as the provided PostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0
+func (t *PostApiMonitorsBacktestDatasetJSONBody_ExpectedColumn) FromPostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0(v PostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0 performs a merge with any union data inside the PostApiMonitorsBacktestDatasetJSONBody_ExpectedColumn, using the provided PostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0
+func (t *PostApiMonitorsBacktestDatasetJSONBody_ExpectedColumn) MergePostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0(v PostApiMonitorsBacktestDatasetJSONBodyExpectedColumn0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsBacktestDatasetJSONBody_ExpectedColumn) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsBacktestDatasetJSONBody_ExpectedColumn) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiMonitorsDefaults200JSONResponseBodyEndRule0 returns the union data inside the GetApiMonitorsDefaults200JSONResponseBody_EndRule as a GetApiMonitorsDefaults200JSONResponseBodyEndRule0
 func (t GetApiMonitorsDefaults200JSONResponseBody_EndRule) AsGetApiMonitorsDefaults200JSONResponseBodyEndRule0() (GetApiMonitorsDefaults200JSONResponseBodyEndRule0, error) {
 	var body GetApiMonitorsDefaults200JSONResponseBodyEndRule0
@@ -133590,6 +134867,378 @@ func (t PostApiMonitorsEstimate200JSONResponseBody) MarshalJSON() ([]byte, error
 }
 
 func (t *PostApiMonitorsEstimate200JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsPreviewJSONBodyPreconditionsField0 returns the union data inside the PostApiMonitorsPreviewJSONBody_Preconditions_Field as a PostApiMonitorsPreviewJSONBodyPreconditionsField0
+func (t PostApiMonitorsPreviewJSONBody_Preconditions_Field) AsPostApiMonitorsPreviewJSONBodyPreconditionsField0() (PostApiMonitorsPreviewJSONBodyPreconditionsField0, error) {
+	var body PostApiMonitorsPreviewJSONBodyPreconditionsField0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsPreviewJSONBodyPreconditionsField0 overwrites any union data inside the PostApiMonitorsPreviewJSONBody_Preconditions_Field as the provided PostApiMonitorsPreviewJSONBodyPreconditionsField0
+func (t *PostApiMonitorsPreviewJSONBody_Preconditions_Field) FromPostApiMonitorsPreviewJSONBodyPreconditionsField0(v PostApiMonitorsPreviewJSONBodyPreconditionsField0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsPreviewJSONBodyPreconditionsField0 performs a merge with any union data inside the PostApiMonitorsPreviewJSONBody_Preconditions_Field, using the provided PostApiMonitorsPreviewJSONBodyPreconditionsField0
+func (t *PostApiMonitorsPreviewJSONBody_Preconditions_Field) MergePostApiMonitorsPreviewJSONBodyPreconditionsField0(v PostApiMonitorsPreviewJSONBodyPreconditionsField0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsPreviewJSONBodyPreconditionsField1 returns the union data inside the PostApiMonitorsPreviewJSONBody_Preconditions_Field as a PostApiMonitorsPreviewJSONBodyPreconditionsField1
+func (t PostApiMonitorsPreviewJSONBody_Preconditions_Field) AsPostApiMonitorsPreviewJSONBodyPreconditionsField1() (PostApiMonitorsPreviewJSONBodyPreconditionsField1, error) {
+	var body PostApiMonitorsPreviewJSONBodyPreconditionsField1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsPreviewJSONBodyPreconditionsField1 overwrites any union data inside the PostApiMonitorsPreviewJSONBody_Preconditions_Field as the provided PostApiMonitorsPreviewJSONBodyPreconditionsField1
+func (t *PostApiMonitorsPreviewJSONBody_Preconditions_Field) FromPostApiMonitorsPreviewJSONBodyPreconditionsField1(v PostApiMonitorsPreviewJSONBodyPreconditionsField1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsPreviewJSONBodyPreconditionsField1 performs a merge with any union data inside the PostApiMonitorsPreviewJSONBody_Preconditions_Field, using the provided PostApiMonitorsPreviewJSONBodyPreconditionsField1
+func (t *PostApiMonitorsPreviewJSONBody_Preconditions_Field) MergePostApiMonitorsPreviewJSONBodyPreconditionsField1(v PostApiMonitorsPreviewJSONBodyPreconditionsField1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsPreviewJSONBodyPreconditionsField2 returns the union data inside the PostApiMonitorsPreviewJSONBody_Preconditions_Field as a PostApiMonitorsPreviewJSONBodyPreconditionsField2
+func (t PostApiMonitorsPreviewJSONBody_Preconditions_Field) AsPostApiMonitorsPreviewJSONBodyPreconditionsField2() (PostApiMonitorsPreviewJSONBodyPreconditionsField2, error) {
+	var body PostApiMonitorsPreviewJSONBodyPreconditionsField2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsPreviewJSONBodyPreconditionsField2 overwrites any union data inside the PostApiMonitorsPreviewJSONBody_Preconditions_Field as the provided PostApiMonitorsPreviewJSONBodyPreconditionsField2
+func (t *PostApiMonitorsPreviewJSONBody_Preconditions_Field) FromPostApiMonitorsPreviewJSONBodyPreconditionsField2(v PostApiMonitorsPreviewJSONBodyPreconditionsField2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsPreviewJSONBodyPreconditionsField2 performs a merge with any union data inside the PostApiMonitorsPreviewJSONBody_Preconditions_Field, using the provided PostApiMonitorsPreviewJSONBodyPreconditionsField2
+func (t *PostApiMonitorsPreviewJSONBody_Preconditions_Field) MergePostApiMonitorsPreviewJSONBodyPreconditionsField2(v PostApiMonitorsPreviewJSONBodyPreconditionsField2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsPreviewJSONBody_Preconditions_Field) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsPreviewJSONBody_Preconditions_Field) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsPreviewJSONBodySchedule0 returns the union data inside the PostApiMonitorsPreviewJSONBody_Schedule as a PostApiMonitorsPreviewJSONBodySchedule0
+func (t PostApiMonitorsPreviewJSONBody_Schedule) AsPostApiMonitorsPreviewJSONBodySchedule0() (PostApiMonitorsPreviewJSONBodySchedule0, error) {
+	var body PostApiMonitorsPreviewJSONBodySchedule0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsPreviewJSONBodySchedule0 overwrites any union data inside the PostApiMonitorsPreviewJSONBody_Schedule as the provided PostApiMonitorsPreviewJSONBodySchedule0
+func (t *PostApiMonitorsPreviewJSONBody_Schedule) FromPostApiMonitorsPreviewJSONBodySchedule0(v PostApiMonitorsPreviewJSONBodySchedule0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsPreviewJSONBodySchedule0 performs a merge with any union data inside the PostApiMonitorsPreviewJSONBody_Schedule, using the provided PostApiMonitorsPreviewJSONBodySchedule0
+func (t *PostApiMonitorsPreviewJSONBody_Schedule) MergePostApiMonitorsPreviewJSONBodySchedule0(v PostApiMonitorsPreviewJSONBodySchedule0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsPreviewJSONBody_Schedule) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsPreviewJSONBody_Schedule) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsPreviewJSONBodyWindow0 returns the union data inside the PostApiMonitorsPreviewJSONBody_Window as a PostApiMonitorsPreviewJSONBodyWindow0
+func (t PostApiMonitorsPreviewJSONBody_Window) AsPostApiMonitorsPreviewJSONBodyWindow0() (PostApiMonitorsPreviewJSONBodyWindow0, error) {
+	var body PostApiMonitorsPreviewJSONBodyWindow0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsPreviewJSONBodyWindow0 overwrites any union data inside the PostApiMonitorsPreviewJSONBody_Window as the provided PostApiMonitorsPreviewJSONBodyWindow0
+func (t *PostApiMonitorsPreviewJSONBody_Window) FromPostApiMonitorsPreviewJSONBodyWindow0(v PostApiMonitorsPreviewJSONBodyWindow0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsPreviewJSONBodyWindow0 performs a merge with any union data inside the PostApiMonitorsPreviewJSONBody_Window, using the provided PostApiMonitorsPreviewJSONBodyWindow0
+func (t *PostApiMonitorsPreviewJSONBody_Window) MergePostApiMonitorsPreviewJSONBodyWindow0(v PostApiMonitorsPreviewJSONBodyWindow0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsPreviewJSONBodyWindow1 returns the union data inside the PostApiMonitorsPreviewJSONBody_Window as a PostApiMonitorsPreviewJSONBodyWindow1
+func (t PostApiMonitorsPreviewJSONBody_Window) AsPostApiMonitorsPreviewJSONBodyWindow1() (PostApiMonitorsPreviewJSONBodyWindow1, error) {
+	var body PostApiMonitorsPreviewJSONBodyWindow1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsPreviewJSONBodyWindow1 overwrites any union data inside the PostApiMonitorsPreviewJSONBody_Window as the provided PostApiMonitorsPreviewJSONBodyWindow1
+func (t *PostApiMonitorsPreviewJSONBody_Window) FromPostApiMonitorsPreviewJSONBodyWindow1(v PostApiMonitorsPreviewJSONBodyWindow1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsPreviewJSONBodyWindow1 performs a merge with any union data inside the PostApiMonitorsPreviewJSONBody_Window, using the provided PostApiMonitorsPreviewJSONBodyWindow1
+func (t *PostApiMonitorsPreviewJSONBody_Window) MergePostApiMonitorsPreviewJSONBodyWindow1(v PostApiMonitorsPreviewJSONBodyWindow1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsPreviewJSONBody_Window) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsPreviewJSONBody_Window) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsTestJSONBodyPreconditionsField0 returns the union data inside the PostApiMonitorsTestJSONBody_Preconditions_Field as a PostApiMonitorsTestJSONBodyPreconditionsField0
+func (t PostApiMonitorsTestJSONBody_Preconditions_Field) AsPostApiMonitorsTestJSONBodyPreconditionsField0() (PostApiMonitorsTestJSONBodyPreconditionsField0, error) {
+	var body PostApiMonitorsTestJSONBodyPreconditionsField0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsTestJSONBodyPreconditionsField0 overwrites any union data inside the PostApiMonitorsTestJSONBody_Preconditions_Field as the provided PostApiMonitorsTestJSONBodyPreconditionsField0
+func (t *PostApiMonitorsTestJSONBody_Preconditions_Field) FromPostApiMonitorsTestJSONBodyPreconditionsField0(v PostApiMonitorsTestJSONBodyPreconditionsField0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsTestJSONBodyPreconditionsField0 performs a merge with any union data inside the PostApiMonitorsTestJSONBody_Preconditions_Field, using the provided PostApiMonitorsTestJSONBodyPreconditionsField0
+func (t *PostApiMonitorsTestJSONBody_Preconditions_Field) MergePostApiMonitorsTestJSONBodyPreconditionsField0(v PostApiMonitorsTestJSONBodyPreconditionsField0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsTestJSONBodyPreconditionsField1 returns the union data inside the PostApiMonitorsTestJSONBody_Preconditions_Field as a PostApiMonitorsTestJSONBodyPreconditionsField1
+func (t PostApiMonitorsTestJSONBody_Preconditions_Field) AsPostApiMonitorsTestJSONBodyPreconditionsField1() (PostApiMonitorsTestJSONBodyPreconditionsField1, error) {
+	var body PostApiMonitorsTestJSONBodyPreconditionsField1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsTestJSONBodyPreconditionsField1 overwrites any union data inside the PostApiMonitorsTestJSONBody_Preconditions_Field as the provided PostApiMonitorsTestJSONBodyPreconditionsField1
+func (t *PostApiMonitorsTestJSONBody_Preconditions_Field) FromPostApiMonitorsTestJSONBodyPreconditionsField1(v PostApiMonitorsTestJSONBodyPreconditionsField1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsTestJSONBodyPreconditionsField1 performs a merge with any union data inside the PostApiMonitorsTestJSONBody_Preconditions_Field, using the provided PostApiMonitorsTestJSONBodyPreconditionsField1
+func (t *PostApiMonitorsTestJSONBody_Preconditions_Field) MergePostApiMonitorsTestJSONBodyPreconditionsField1(v PostApiMonitorsTestJSONBodyPreconditionsField1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsTestJSONBodyPreconditionsField2 returns the union data inside the PostApiMonitorsTestJSONBody_Preconditions_Field as a PostApiMonitorsTestJSONBodyPreconditionsField2
+func (t PostApiMonitorsTestJSONBody_Preconditions_Field) AsPostApiMonitorsTestJSONBodyPreconditionsField2() (PostApiMonitorsTestJSONBodyPreconditionsField2, error) {
+	var body PostApiMonitorsTestJSONBodyPreconditionsField2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsTestJSONBodyPreconditionsField2 overwrites any union data inside the PostApiMonitorsTestJSONBody_Preconditions_Field as the provided PostApiMonitorsTestJSONBodyPreconditionsField2
+func (t *PostApiMonitorsTestJSONBody_Preconditions_Field) FromPostApiMonitorsTestJSONBodyPreconditionsField2(v PostApiMonitorsTestJSONBodyPreconditionsField2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsTestJSONBodyPreconditionsField2 performs a merge with any union data inside the PostApiMonitorsTestJSONBody_Preconditions_Field, using the provided PostApiMonitorsTestJSONBodyPreconditionsField2
+func (t *PostApiMonitorsTestJSONBody_Preconditions_Field) MergePostApiMonitorsTestJSONBodyPreconditionsField2(v PostApiMonitorsTestJSONBodyPreconditionsField2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsTestJSONBody_Preconditions_Field) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsTestJSONBody_Preconditions_Field) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsTestJSONBodySchedule0 returns the union data inside the PostApiMonitorsTestJSONBody_Schedule as a PostApiMonitorsTestJSONBodySchedule0
+func (t PostApiMonitorsTestJSONBody_Schedule) AsPostApiMonitorsTestJSONBodySchedule0() (PostApiMonitorsTestJSONBodySchedule0, error) {
+	var body PostApiMonitorsTestJSONBodySchedule0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsTestJSONBodySchedule0 overwrites any union data inside the PostApiMonitorsTestJSONBody_Schedule as the provided PostApiMonitorsTestJSONBodySchedule0
+func (t *PostApiMonitorsTestJSONBody_Schedule) FromPostApiMonitorsTestJSONBodySchedule0(v PostApiMonitorsTestJSONBodySchedule0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsTestJSONBodySchedule0 performs a merge with any union data inside the PostApiMonitorsTestJSONBody_Schedule, using the provided PostApiMonitorsTestJSONBodySchedule0
+func (t *PostApiMonitorsTestJSONBody_Schedule) MergePostApiMonitorsTestJSONBodySchedule0(v PostApiMonitorsTestJSONBodySchedule0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsTestJSONBody_Schedule) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsTestJSONBody_Schedule) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsTestJSONBodyWindow0 returns the union data inside the PostApiMonitorsTestJSONBody_Window as a PostApiMonitorsTestJSONBodyWindow0
+func (t PostApiMonitorsTestJSONBody_Window) AsPostApiMonitorsTestJSONBodyWindow0() (PostApiMonitorsTestJSONBodyWindow0, error) {
+	var body PostApiMonitorsTestJSONBodyWindow0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsTestJSONBodyWindow0 overwrites any union data inside the PostApiMonitorsTestJSONBody_Window as the provided PostApiMonitorsTestJSONBodyWindow0
+func (t *PostApiMonitorsTestJSONBody_Window) FromPostApiMonitorsTestJSONBodyWindow0(v PostApiMonitorsTestJSONBodyWindow0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsTestJSONBodyWindow0 performs a merge with any union data inside the PostApiMonitorsTestJSONBody_Window, using the provided PostApiMonitorsTestJSONBodyWindow0
+func (t *PostApiMonitorsTestJSONBody_Window) MergePostApiMonitorsTestJSONBodyWindow0(v PostApiMonitorsTestJSONBodyWindow0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsTestJSONBodyWindow1 returns the union data inside the PostApiMonitorsTestJSONBody_Window as a PostApiMonitorsTestJSONBodyWindow1
+func (t PostApiMonitorsTestJSONBody_Window) AsPostApiMonitorsTestJSONBodyWindow1() (PostApiMonitorsTestJSONBodyWindow1, error) {
+	var body PostApiMonitorsTestJSONBodyWindow1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsTestJSONBodyWindow1 overwrites any union data inside the PostApiMonitorsTestJSONBody_Window as the provided PostApiMonitorsTestJSONBodyWindow1
+func (t *PostApiMonitorsTestJSONBody_Window) FromPostApiMonitorsTestJSONBodyWindow1(v PostApiMonitorsTestJSONBodyWindow1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsTestJSONBodyWindow1 performs a merge with any union data inside the PostApiMonitorsTestJSONBody_Window, using the provided PostApiMonitorsTestJSONBodyWindow1
+func (t *PostApiMonitorsTestJSONBody_Window) MergePostApiMonitorsTestJSONBodyWindow1(v PostApiMonitorsTestJSONBodyWindow1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsTestJSONBody_Window) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsTestJSONBody_Window) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -163026,6 +164675,16 @@ type ClientInterface interface {
 
 	PostApiMonitors(ctx context.Context, body PostApiMonitorsJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PostApiMonitorsBacktestWithBody request with any body
+	PostApiMonitorsBacktestWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostApiMonitorsBacktest(ctx context.Context, body PostApiMonitorsBacktestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PostApiMonitorsBacktestDatasetWithBody request with any body
+	PostApiMonitorsBacktestDatasetWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostApiMonitorsBacktestDataset(ctx context.Context, body PostApiMonitorsBacktestDatasetJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetApiMonitorsDefaults request
 	GetApiMonitorsDefaults(ctx context.Context, params *GetApiMonitorsDefaultsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -163039,6 +164698,11 @@ type ClientInterface interface {
 
 	PostApiMonitorsEstimate(ctx context.Context, body PostApiMonitorsEstimateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PostApiMonitorsPreviewWithBody request with any body
+	PostApiMonitorsPreviewWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostApiMonitorsPreview(ctx context.Context, body PostApiMonitorsPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetApiMonitorsResultsSummary request
 	GetApiMonitorsResultsSummary(ctx context.Context, params *GetApiMonitorsResultsSummaryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -163049,6 +164713,11 @@ type ClientInterface interface {
 	PostApiMonitorsTemplatesApplyWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	PostApiMonitorsTemplatesApply(ctx context.Context, body PostApiMonitorsTemplatesApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PostApiMonitorsTestWithBody request with any body
+	PostApiMonitorsTestWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostApiMonitorsTest(ctx context.Context, body PostApiMonitorsTestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteApiMonitorsById request
 	DeleteApiMonitorsById(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -168784,6 +170453,54 @@ func (c *Client) PostApiMonitors(ctx context.Context, body PostApiMonitorsJSONRe
 	return c.Client.Do(req)
 }
 
+func (c *Client) PostApiMonitorsBacktestWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiMonitorsBacktestRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiMonitorsBacktest(ctx context.Context, body PostApiMonitorsBacktestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiMonitorsBacktestRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiMonitorsBacktestDatasetWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiMonitorsBacktestDatasetRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiMonitorsBacktestDataset(ctx context.Context, body PostApiMonitorsBacktestDatasetJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiMonitorsBacktestDatasetRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) GetApiMonitorsDefaults(ctx context.Context, params *GetApiMonitorsDefaultsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiMonitorsDefaultsRequest(c.Server, params)
 	if err != nil {
@@ -168844,6 +170561,30 @@ func (c *Client) PostApiMonitorsEstimate(ctx context.Context, body PostApiMonito
 	return c.Client.Do(req)
 }
 
+func (c *Client) PostApiMonitorsPreviewWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiMonitorsPreviewRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiMonitorsPreview(ctx context.Context, body PostApiMonitorsPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiMonitorsPreviewRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) GetApiMonitorsResultsSummary(ctx context.Context, params *GetApiMonitorsResultsSummaryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiMonitorsResultsSummaryRequest(c.Server, params)
 	if err != nil {
@@ -168882,6 +170623,30 @@ func (c *Client) PostApiMonitorsTemplatesApplyWithBody(ctx context.Context, cont
 
 func (c *Client) PostApiMonitorsTemplatesApply(ctx context.Context, body PostApiMonitorsTemplatesApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostApiMonitorsTemplatesApplyRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiMonitorsTestWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiMonitorsTestRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiMonitorsTest(ctx context.Context, body PostApiMonitorsTestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiMonitorsTestRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -185544,6 +187309,86 @@ func NewPostApiMonitorsRequestWithBody(server string, contentType string, body i
 	return req, nil
 }
 
+// NewPostApiMonitorsBacktestRequest calls the generic PostApiMonitorsBacktest builder with application/json body
+func NewPostApiMonitorsBacktestRequest(server string, body PostApiMonitorsBacktestJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostApiMonitorsBacktestRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPostApiMonitorsBacktestRequestWithBody generates requests for PostApiMonitorsBacktest with any type of body
+func NewPostApiMonitorsBacktestRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/monitors/backtest")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPostApiMonitorsBacktestDatasetRequest calls the generic PostApiMonitorsBacktestDataset builder with application/json body
+func NewPostApiMonitorsBacktestDatasetRequest(server string, body PostApiMonitorsBacktestDatasetJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostApiMonitorsBacktestDatasetRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPostApiMonitorsBacktestDatasetRequestWithBody generates requests for PostApiMonitorsBacktestDataset with any type of body
+func NewPostApiMonitorsBacktestDatasetRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/monitors/backtest/dataset")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetApiMonitorsDefaultsRequest generates requests for GetApiMonitorsDefaults
 func NewGetApiMonitorsDefaultsRequest(server string, params *GetApiMonitorsDefaultsParams) (*http.Request, error) {
 	var err error
@@ -185690,6 +187535,46 @@ func NewPostApiMonitorsEstimateRequestWithBody(server string, contentType string
 	return req, nil
 }
 
+// NewPostApiMonitorsPreviewRequest calls the generic PostApiMonitorsPreview builder with application/json body
+func NewPostApiMonitorsPreviewRequest(server string, body PostApiMonitorsPreviewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostApiMonitorsPreviewRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPostApiMonitorsPreviewRequestWithBody generates requests for PostApiMonitorsPreview with any type of body
+func NewPostApiMonitorsPreviewRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/monitors/preview")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetApiMonitorsResultsSummaryRequest generates requests for GetApiMonitorsResultsSummary
 func NewGetApiMonitorsResultsSummaryRequest(server string, params *GetApiMonitorsResultsSummaryParams) (*http.Request, error) {
 	var err error
@@ -185792,6 +187677,46 @@ func NewPostApiMonitorsTemplatesApplyRequestWithBody(server string, contentType 
 	}
 
 	operationPath := fmt.Sprintf("/api/v1/monitors/templates/apply")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPostApiMonitorsTestRequest calls the generic PostApiMonitorsTest builder with application/json body
+func NewPostApiMonitorsTestRequest(server string, body PostApiMonitorsTestJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostApiMonitorsTestRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPostApiMonitorsTestRequestWithBody generates requests for PostApiMonitorsTest with any type of body
+func NewPostApiMonitorsTestRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/monitors/test")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -195256,6 +197181,16 @@ type ClientWithResponsesInterface interface {
 
 	PostApiMonitorsWithResponse(ctx context.Context, body PostApiMonitorsJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsResponse, error)
 
+	// PostApiMonitorsBacktestWithBodyWithResponse request with any body
+	PostApiMonitorsBacktestWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsBacktestResponse, error)
+
+	PostApiMonitorsBacktestWithResponse(ctx context.Context, body PostApiMonitorsBacktestJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsBacktestResponse, error)
+
+	// PostApiMonitorsBacktestDatasetWithBodyWithResponse request with any body
+	PostApiMonitorsBacktestDatasetWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsBacktestDatasetResponse, error)
+
+	PostApiMonitorsBacktestDatasetWithResponse(ctx context.Context, body PostApiMonitorsBacktestDatasetJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsBacktestDatasetResponse, error)
+
 	// GetApiMonitorsDefaultsWithResponse request
 	GetApiMonitorsDefaultsWithResponse(ctx context.Context, params *GetApiMonitorsDefaultsParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsDefaultsResponse, error)
 
@@ -195269,6 +197204,11 @@ type ClientWithResponsesInterface interface {
 
 	PostApiMonitorsEstimateWithResponse(ctx context.Context, body PostApiMonitorsEstimateJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsEstimateResponse, error)
 
+	// PostApiMonitorsPreviewWithBodyWithResponse request with any body
+	PostApiMonitorsPreviewWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsPreviewResponse, error)
+
+	PostApiMonitorsPreviewWithResponse(ctx context.Context, body PostApiMonitorsPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsPreviewResponse, error)
+
 	// GetApiMonitorsResultsSummaryWithResponse request
 	GetApiMonitorsResultsSummaryWithResponse(ctx context.Context, params *GetApiMonitorsResultsSummaryParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsResultsSummaryResponse, error)
 
@@ -195279,6 +197219,11 @@ type ClientWithResponsesInterface interface {
 	PostApiMonitorsTemplatesApplyWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsTemplatesApplyResponse, error)
 
 	PostApiMonitorsTemplatesApplyWithResponse(ctx context.Context, body PostApiMonitorsTemplatesApplyJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsTemplatesApplyResponse, error)
+
+	// PostApiMonitorsTestWithBodyWithResponse request with any body
+	PostApiMonitorsTestWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsTestResponse, error)
+
+	PostApiMonitorsTestWithResponse(ctx context.Context, body PostApiMonitorsTestJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsTestResponse, error)
 
 	// DeleteApiMonitorsByIdWithResponse request
 	DeleteApiMonitorsByIdWithResponse(ctx context.Context, id string, reqEditors ...RequestEditorFn) (*DeleteApiMonitorsByIdResponse, error)
@@ -218378,6 +220323,178 @@ func (r PostApiMonitorsResponse) ContentType() string {
 	return ""
 }
 
+type PostApiMonitorsBacktestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Agreement struct {
+			Compared int `json:"compared"`
+			Matched  int `json:"matched"`
+		} `json:"agreement"`
+
+		// ContentHidden true when the project hides captured content from this key.
+		ContentHidden *PostApiMonitorsBacktest200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+
+		// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+		HasLateCosts bool `json:"hasLateCosts"`
+		HasMore      bool `json:"hasMore"`
+
+		// JudgeCalls How many judge calls were started.
+		JudgeCalls int `json:"judgeCalls"`
+
+		// LimitUsd The spending limit that was sent; null for an evaluator that costs nothing.
+		LimitUsd *float32 `json:"limitUsd"`
+		Rows     []struct {
+			Agrees         *bool    `json:"agrees"`
+			ConversationId *string  `json:"conversationId,omitempty"`
+			CostUsd        *float32 `json:"costUsd"`
+			Details        *string  `json:"details"`
+			Label          *string  `json:"label"`
+			Passed         *bool    `json:"passed"`
+			Previous       *struct {
+				Label  *string                                                      `json:"label"`
+				Passed *bool                                                        `json:"passed"`
+				Score  *float32                                                     `json:"score"`
+				Status PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatus `json:"status"`
+			} `json:"previous"`
+			Score     *float32                                             `json:"score"`
+			Status    PostApiMonitorsBacktest200JSONResponseBodyRowsStatus `json:"status"`
+			TraceId   string                                               `json:"traceId"`
+			Variables map[string]interface{}                               `json:"variables"`
+		} `json:"rows"`
+
+		// StoppedAtLimit Whether rows were left unjudged, as skipped, because of limitUsd.
+		StoppedAtLimit bool `json:"stoppedAtLimit"`
+
+		// TotalCostUsd What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them.
+		TotalCostUsd *float32 `json:"totalCostUsd"`
+
+		// UnknownCostCalls Calls that may have cost money and answered no cost. They are not in totalCostUsd.
+		UnknownCostCalls int `json:"unknownCostCalls"`
+		Window           struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		} `json:"window"`
+	}
+	JSON402 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON403 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r PostApiMonitorsBacktestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostApiMonitorsBacktestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostApiMonitorsBacktestResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PostApiMonitorsBacktestDatasetResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Agreement struct {
+			Compared int `json:"compared"`
+			Matched  int `json:"matched"`
+		} `json:"agreement"`
+
+		// ContentHidden true when the project hides captured content from this key.
+		ContentHidden *PostApiMonitorsBacktestDataset200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+
+		// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+		HasLateCosts bool `json:"hasLateCosts"`
+
+		// JudgeCalls How many judge calls were started.
+		JudgeCalls int `json:"judgeCalls"`
+
+		// LimitUsd The spending limit that was sent; null for an evaluator that costs nothing.
+		LimitUsd *float32 `json:"limitUsd"`
+		RowCount int      `json:"rowCount"`
+		Rows     []struct {
+			Agrees    *bool                                                       `json:"agrees"`
+			CostUsd   *float32                                                    `json:"costUsd"`
+			Details   *string                                                     `json:"details"`
+			Expected  *string                                                     `json:"expected"`
+			Label     *string                                                     `json:"label"`
+			Passed    *bool                                                       `json:"passed"`
+			RowId     string                                                      `json:"rowId"`
+			Score     *float32                                                    `json:"score"`
+			Status    PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatus `json:"status"`
+			Variables map[string]interface{}                                      `json:"variables"`
+		} `json:"rows"`
+
+		// StoppedAtLimit Whether rows were left unjudged, as skipped, because of limitUsd.
+		StoppedAtLimit bool `json:"stoppedAtLimit"`
+
+		// TotalCostUsd What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them.
+		TotalCostUsd *float32 `json:"totalCostUsd"`
+
+		// UnknownCostCalls Calls that may have cost money and answered no cost. They are not in totalCostUsd.
+		UnknownCostCalls int `json:"unknownCostCalls"`
+	}
+	JSON402 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON403 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r PostApiMonitorsBacktestDatasetResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostApiMonitorsBacktestDatasetResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostApiMonitorsBacktestDatasetResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetApiMonitorsDefaultsResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -218482,6 +220599,64 @@ func (r PostApiMonitorsEstimateResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PostApiMonitorsEstimateResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PostApiMonitorsPreviewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		CheckedMatches *int `json:"checkedMatches,omitempty"`
+
+		// ContentHidden true when the project hides captured content from this key.
+		ContentHidden *PostApiMonitorsPreview200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+		CutToDays     *int                                                    `json:"cutToDays"`
+		HasMore       bool                                                    `json:"hasMore"`
+		Traces        []struct {
+			ConversationId *string                `json:"conversationId,omitempty"`
+			TraceId        string                 `json:"traceId"`
+			Variables      map[string]interface{} `json:"variables"`
+		} `json:"traces"`
+		Window struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		} `json:"window"`
+	}
+	JSON402 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON403 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r PostApiMonitorsPreviewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostApiMonitorsPreviewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostApiMonitorsPreviewResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -218641,6 +220816,85 @@ func (r PostApiMonitorsTemplatesApplyResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PostApiMonitorsTemplatesApplyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PostApiMonitorsTestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		// ContentHidden true when the project hides captured content from this key.
+		ContentHidden *PostApiMonitorsTest200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+
+		// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+		HasLateCosts bool `json:"hasLateCosts"`
+		HasMore      bool `json:"hasMore"`
+
+		// JudgeCalls How many judge calls were started.
+		JudgeCalls int `json:"judgeCalls"`
+
+		// LimitUsd The spending limit that was sent; null for an evaluator that costs nothing.
+		LimitUsd *float32 `json:"limitUsd"`
+
+		// StoppedAtLimit Whether rows were left unjudged, as skipped, because of limitUsd.
+		StoppedAtLimit bool `json:"stoppedAtLimit"`
+
+		// TotalCostUsd What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them.
+		TotalCostUsd *float32 `json:"totalCostUsd"`
+		Traces       []struct {
+			ConversationId *string                                            `json:"conversationId,omitempty"`
+			CostUsd        *float32                                           `json:"costUsd"`
+			Details        *string                                            `json:"details"`
+			Label          *string                                            `json:"label"`
+			Passed         *bool                                              `json:"passed"`
+			Score          *float32                                           `json:"score"`
+			Status         PostApiMonitorsTest200JSONResponseBodyTracesStatus `json:"status"`
+			TraceId        string                                             `json:"traceId"`
+			Variables      map[string]interface{}                             `json:"variables"`
+		} `json:"traces"`
+
+		// UnknownCostCalls Calls that may have cost money and answered no cost. They are not in totalCostUsd.
+		UnknownCostCalls int `json:"unknownCostCalls"`
+		Window           struct {
+			From string `json:"from"`
+			To   string `json:"to"`
+		} `json:"window"`
+	}
+	JSON402 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON403 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r PostApiMonitorsTestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostApiMonitorsTestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostApiMonitorsTestResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -233928,6 +236182,40 @@ func (c *ClientWithResponses) PostApiMonitorsWithResponse(ctx context.Context, b
 	return ParsePostApiMonitorsResponse(rsp)
 }
 
+// PostApiMonitorsBacktestWithBodyWithResponse request with arbitrary body returning *PostApiMonitorsBacktestResponse
+func (c *ClientWithResponses) PostApiMonitorsBacktestWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsBacktestResponse, error) {
+	rsp, err := c.PostApiMonitorsBacktestWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiMonitorsBacktestResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostApiMonitorsBacktestWithResponse(ctx context.Context, body PostApiMonitorsBacktestJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsBacktestResponse, error) {
+	rsp, err := c.PostApiMonitorsBacktest(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiMonitorsBacktestResponse(rsp)
+}
+
+// PostApiMonitorsBacktestDatasetWithBodyWithResponse request with arbitrary body returning *PostApiMonitorsBacktestDatasetResponse
+func (c *ClientWithResponses) PostApiMonitorsBacktestDatasetWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsBacktestDatasetResponse, error) {
+	rsp, err := c.PostApiMonitorsBacktestDatasetWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiMonitorsBacktestDatasetResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostApiMonitorsBacktestDatasetWithResponse(ctx context.Context, body PostApiMonitorsBacktestDatasetJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsBacktestDatasetResponse, error) {
+	rsp, err := c.PostApiMonitorsBacktestDataset(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiMonitorsBacktestDatasetResponse(rsp)
+}
+
 // GetApiMonitorsDefaultsWithResponse request returning *GetApiMonitorsDefaultsResponse
 func (c *ClientWithResponses) GetApiMonitorsDefaultsWithResponse(ctx context.Context, params *GetApiMonitorsDefaultsParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsDefaultsResponse, error) {
 	rsp, err := c.GetApiMonitorsDefaults(ctx, params, reqEditors...)
@@ -233971,6 +236259,23 @@ func (c *ClientWithResponses) PostApiMonitorsEstimateWithResponse(ctx context.Co
 	return ParsePostApiMonitorsEstimateResponse(rsp)
 }
 
+// PostApiMonitorsPreviewWithBodyWithResponse request with arbitrary body returning *PostApiMonitorsPreviewResponse
+func (c *ClientWithResponses) PostApiMonitorsPreviewWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsPreviewResponse, error) {
+	rsp, err := c.PostApiMonitorsPreviewWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiMonitorsPreviewResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostApiMonitorsPreviewWithResponse(ctx context.Context, body PostApiMonitorsPreviewJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsPreviewResponse, error) {
+	rsp, err := c.PostApiMonitorsPreview(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiMonitorsPreviewResponse(rsp)
+}
+
 // GetApiMonitorsResultsSummaryWithResponse request returning *GetApiMonitorsResultsSummaryResponse
 func (c *ClientWithResponses) GetApiMonitorsResultsSummaryWithResponse(ctx context.Context, params *GetApiMonitorsResultsSummaryParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsResultsSummaryResponse, error) {
 	rsp, err := c.GetApiMonitorsResultsSummary(ctx, params, reqEditors...)
@@ -234004,6 +236309,23 @@ func (c *ClientWithResponses) PostApiMonitorsTemplatesApplyWithResponse(ctx cont
 		return nil, err
 	}
 	return ParsePostApiMonitorsTemplatesApplyResponse(rsp)
+}
+
+// PostApiMonitorsTestWithBodyWithResponse request with arbitrary body returning *PostApiMonitorsTestResponse
+func (c *ClientWithResponses) PostApiMonitorsTestWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsTestResponse, error) {
+	rsp, err := c.PostApiMonitorsTestWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiMonitorsTestResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostApiMonitorsTestWithResponse(ctx context.Context, body PostApiMonitorsTestJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsTestResponse, error) {
+	rsp, err := c.PostApiMonitorsTest(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiMonitorsTestResponse(rsp)
 }
 
 // DeleteApiMonitorsByIdWithResponse request returning *DeleteApiMonitorsByIdResponse
@@ -261065,6 +263387,206 @@ func ParsePostApiMonitorsResponse(rsp *http.Response) (*PostApiMonitorsResponse,
 	return response, nil
 }
 
+// ParsePostApiMonitorsBacktestResponse parses an HTTP response from a PostApiMonitorsBacktestWithResponse call
+func ParsePostApiMonitorsBacktestResponse(rsp *http.Response) (*PostApiMonitorsBacktestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostApiMonitorsBacktestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Agreement struct {
+				Compared int `json:"compared"`
+				Matched  int `json:"matched"`
+			} `json:"agreement"`
+
+			// ContentHidden true when the project hides captured content from this key.
+			ContentHidden *PostApiMonitorsBacktest200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+
+			// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+			HasLateCosts bool `json:"hasLateCosts"`
+			HasMore      bool `json:"hasMore"`
+
+			// JudgeCalls How many judge calls were started.
+			JudgeCalls int `json:"judgeCalls"`
+
+			// LimitUsd The spending limit that was sent; null for an evaluator that costs nothing.
+			LimitUsd *float32 `json:"limitUsd"`
+			Rows     []struct {
+				Agrees         *bool    `json:"agrees"`
+				ConversationId *string  `json:"conversationId,omitempty"`
+				CostUsd        *float32 `json:"costUsd"`
+				Details        *string  `json:"details"`
+				Label          *string  `json:"label"`
+				Passed         *bool    `json:"passed"`
+				Previous       *struct {
+					Label  *string                                                      `json:"label"`
+					Passed *bool                                                        `json:"passed"`
+					Score  *float32                                                     `json:"score"`
+					Status PostApiMonitorsBacktest200JSONResponseBodyRowsPreviousStatus `json:"status"`
+				} `json:"previous"`
+				Score     *float32                                             `json:"score"`
+				Status    PostApiMonitorsBacktest200JSONResponseBodyRowsStatus `json:"status"`
+				TraceId   string                                               `json:"traceId"`
+				Variables map[string]interface{}                               `json:"variables"`
+			} `json:"rows"`
+
+			// StoppedAtLimit Whether rows were left unjudged, as skipped, because of limitUsd.
+			StoppedAtLimit bool `json:"stoppedAtLimit"`
+
+			// TotalCostUsd What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them.
+			TotalCostUsd *float32 `json:"totalCostUsd"`
+
+			// UnknownCostCalls Calls that may have cost money and answered no cost. They are not in totalCostUsd.
+			UnknownCostCalls int `json:"unknownCostCalls"`
+			Window           struct {
+				From string `json:"from"`
+				To   string `json:"to"`
+			} `json:"window"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 402:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON402 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePostApiMonitorsBacktestDatasetResponse parses an HTTP response from a PostApiMonitorsBacktestDatasetWithResponse call
+func ParsePostApiMonitorsBacktestDatasetResponse(rsp *http.Response) (*PostApiMonitorsBacktestDatasetResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostApiMonitorsBacktestDatasetResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Agreement struct {
+				Compared int `json:"compared"`
+				Matched  int `json:"matched"`
+			} `json:"agreement"`
+
+			// ContentHidden true when the project hides captured content from this key.
+			ContentHidden *PostApiMonitorsBacktestDataset200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+
+			// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+			HasLateCosts bool `json:"hasLateCosts"`
+
+			// JudgeCalls How many judge calls were started.
+			JudgeCalls int `json:"judgeCalls"`
+
+			// LimitUsd The spending limit that was sent; null for an evaluator that costs nothing.
+			LimitUsd *float32 `json:"limitUsd"`
+			RowCount int      `json:"rowCount"`
+			Rows     []struct {
+				Agrees    *bool                                                       `json:"agrees"`
+				CostUsd   *float32                                                    `json:"costUsd"`
+				Details   *string                                                     `json:"details"`
+				Expected  *string                                                     `json:"expected"`
+				Label     *string                                                     `json:"label"`
+				Passed    *bool                                                       `json:"passed"`
+				RowId     string                                                      `json:"rowId"`
+				Score     *float32                                                    `json:"score"`
+				Status    PostApiMonitorsBacktestDataset200JSONResponseBodyRowsStatus `json:"status"`
+				Variables map[string]interface{}                                      `json:"variables"`
+			} `json:"rows"`
+
+			// StoppedAtLimit Whether rows were left unjudged, as skipped, because of limitUsd.
+			StoppedAtLimit bool `json:"stoppedAtLimit"`
+
+			// TotalCostUsd What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them.
+			TotalCostUsd *float32 `json:"totalCostUsd"`
+
+			// UnknownCostCalls Calls that may have cost money and answered no cost. They are not in totalCostUsd.
+			UnknownCostCalls int `json:"unknownCostCalls"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 402:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON402 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetApiMonitorsDefaultsResponse parses an HTTP response from a GetApiMonitorsDefaultsWithResponse call
 func ParseGetApiMonitorsDefaultsResponse(rsp *http.Response) (*GetApiMonitorsDefaultsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -261163,6 +263685,78 @@ func ParsePostApiMonitorsEstimateResponse(rsp *http.Response) (*PostApiMonitorsE
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePostApiMonitorsPreviewResponse parses an HTTP response from a PostApiMonitorsPreviewWithResponse call
+func ParsePostApiMonitorsPreviewResponse(rsp *http.Response) (*PostApiMonitorsPreviewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostApiMonitorsPreviewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			CheckedMatches *int `json:"checkedMatches,omitempty"`
+
+			// ContentHidden true when the project hides captured content from this key.
+			ContentHidden *PostApiMonitorsPreview200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+			CutToDays     *int                                                    `json:"cutToDays"`
+			HasMore       bool                                                    `json:"hasMore"`
+			Traces        []struct {
+				ConversationId *string                `json:"conversationId,omitempty"`
+				TraceId        string                 `json:"traceId"`
+				Variables      map[string]interface{} `json:"variables"`
+			} `json:"traces"`
+			Window struct {
+				From string `json:"from"`
+				To   string `json:"to"`
+			} `json:"window"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 402:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON402 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	}
 
@@ -261310,6 +263904,99 @@ func ParsePostApiMonitorsTemplatesApplyResponse(rsp *http.Response) (*PostApiMon
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePostApiMonitorsTestResponse parses an HTTP response from a PostApiMonitorsTestWithResponse call
+func ParsePostApiMonitorsTestResponse(rsp *http.Response) (*PostApiMonitorsTestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostApiMonitorsTestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			// ContentHidden true when the project hides captured content from this key.
+			ContentHidden *PostApiMonitorsTest200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+
+			// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+			HasLateCosts bool `json:"hasLateCosts"`
+			HasMore      bool `json:"hasMore"`
+
+			// JudgeCalls How many judge calls were started.
+			JudgeCalls int `json:"judgeCalls"`
+
+			// LimitUsd The spending limit that was sent; null for an evaluator that costs nothing.
+			LimitUsd *float32 `json:"limitUsd"`
+
+			// StoppedAtLimit Whether rows were left unjudged, as skipped, because of limitUsd.
+			StoppedAtLimit bool `json:"stoppedAtLimit"`
+
+			// TotalCostUsd What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them.
+			TotalCostUsd *float32 `json:"totalCostUsd"`
+			Traces       []struct {
+				ConversationId *string                                            `json:"conversationId,omitempty"`
+				CostUsd        *float32                                           `json:"costUsd"`
+				Details        *string                                            `json:"details"`
+				Label          *string                                            `json:"label"`
+				Passed         *bool                                              `json:"passed"`
+				Score          *float32                                           `json:"score"`
+				Status         PostApiMonitorsTest200JSONResponseBodyTracesStatus `json:"status"`
+				TraceId        string                                             `json:"traceId"`
+				Variables      map[string]interface{}                             `json:"variables"`
+			} `json:"traces"`
+
+			// UnknownCostCalls Calls that may have cost money and answered no cost. They are not in totalCostUsd.
+			UnknownCostCalls int `json:"unknownCostCalls"`
+			Window           struct {
+				From string `json:"from"`
+				To   string `json:"to"`
+			} `json:"window"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 402:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON402 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	}
 

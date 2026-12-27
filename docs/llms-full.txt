@@ -26397,6 +26397,24 @@ openapi: "POST /api/v1/monitors/{id}/toggle"
 
 ---
 
+# FILE: ./api-reference/monitors/backtest-an-online-evaluation-on-a-dataset.mdx
+
+---
+title: "Backtest an online evaluation on a dataset"
+openapi: "POST /api/v1/monitors/backtest/dataset"
+---
+
+---
+
+# FILE: ./api-reference/monitors/backtest-an-online-evaluation-on-past-traces.mdx
+
+---
+title: "Backtest an online evaluation on past traces"
+openapi: "POST /api/v1/monitors/backtest"
+---
+
+---
+
 # FILE: ./api-reference/monitors/check-a-query.mdx
 
 ---
@@ -26500,6 +26518,15 @@ Manage online evaluation monitors that automatically evaluate traces as they arr
 
 ---
 
+# FILE: ./api-reference/monitors/preview-the-traces-an-online-evaluation-picks.mdx
+
+---
+title: "Preview the traces an online evaluation picks"
+openapi: "POST /api/v1/monitors/preview"
+---
+
+---
+
 # FILE: ./api-reference/monitors/read-a-topic-evaluation-s-topics.mdx
 
 ---
@@ -26523,6 +26550,15 @@ openapi: "GET /api/v1/monitors/{monitorId}/results"
 ---
 title: "Read every online evaluation's week"
 openapi: "GET /api/v1/monitors/results/summary"
+---
+
+---
+
+# FILE: ./api-reference/monitors/test-an-online-evaluation-on-recent-traces.mdx
+
+---
+title: "Test an online evaluation on recent traces"
+openapi: "POST /api/v1/monitors/test"
 ---
 
 ---
