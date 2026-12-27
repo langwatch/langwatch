@@ -156,6 +156,9 @@ export type MonitorBatchSchedule = Readonly<{
   batchStartsAtMs?: number | null;
 }>;
 
+/** Where a monitor is, for a clock that walks every project's. */
+export type MonitorPlace = Readonly<{ id: string; projectId: string }>;
+
 /** The periods the editor offers, each one cron; a window is one period long. ADR-261. */
 export const MONITOR_BATCH_PERIODS = {
   hourly: "0 * * * *",

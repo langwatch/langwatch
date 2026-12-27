@@ -226,6 +226,14 @@ Every enabled, per-message batch evaluation with a query and a readable schedule
 listBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;
 ```
 
+#### `listOnMessageMonitors`
+
+Every enabled evaluation of arriving traces, across projects, by id, for the daily checks.
+
+```typescript
+listOnMessageMonitors(input: { afterId?: string; limit: number }): Promise<MonitorPlace[]>;
+```
+
 #### `findDependents`
 
 The enabled per-message evaluations whose query reads this one's result (ADR-254).
@@ -385,7 +393,7 @@ Answers at `/api/monitors/describe-query`, `/api/v1/monitors/describe-query`; al
 
 ```typescript
 // Body: monitorDescribeQueryInputSchema.omit({ projectId: true }) (inline, src/transport/monitor.rest.ts:250)
-type Response = z.infer<typeof monitorQueryDescriptionSchema>; // ../contract/src/monitor-query.ts:357
+type Response = z.infer<typeof monitorQueryDescriptionSchema>; // ../contract/src/monitor-query.ts:360
 ```
 
 #### `POST /templates/apply` · `postApiMonitorsTemplatesApply`
@@ -590,12 +598,12 @@ interface Input {
 type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:176
 
 // monitors.describeQuery
-type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:283
-type Output = z.infer<typeof monitorQueryDescriptionSchema>; // ../contract/src/monitor-query.ts:357
+type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:286
+type Output = z.infer<typeof monitorQueryDescriptionSchema>; // ../contract/src/monitor-query.ts:360
 
 // monitors.rewriteQuery
-type Input = z.infer<typeof monitorRewriteQueryInputSchema>; // ../contract/src/monitor-query.ts:321
-type Output = z.infer<typeof monitorQueryRewriteSchema>; // ../contract/src/monitor-query.ts:338
+type Input = z.infer<typeof monitorRewriteQueryInputSchema>; // ../contract/src/monitor-query.ts:324
+type Output = z.infer<typeof monitorQueryRewriteSchema>; // ../contract/src/monitor-query.ts:341
 
 // monitors.applyTemplates
 // Input: monitorApplyTemplatesInputSchema, ../contract/src/monitor-template.ts:57

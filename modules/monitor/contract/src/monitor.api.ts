@@ -5,6 +5,7 @@ import type { MonitorQueryDefaults } from "./monitor-default-query.ts";
 import type { MonitorMoveInput, MonitorMoveReport } from "./monitor-move.ts";
 import type {
   MonitorBatchSchedule,
+  MonitorPlace,
   MonitorDescribeQueryInput,
   MonitorLevelInput,
   MonitorQueryDescription,
@@ -183,6 +184,8 @@ export interface MonitorApi {
    * projects, oldest id first, for the batch clock (ADR-261).
    */
   listBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;
+  /** Every enabled evaluation of arriving traces, across projects, by id, for the daily checks. */
+  listOnMessageMonitors(input: { afterId?: string; limit: number }): Promise<MonitorPlace[]>;
   /** The enabled per-message evaluations whose query reads this one's result (ADR-254). */
   findDependents(input: MonitorIdInput): Promise<MonitorDependent[]>;
   listEnabledGuardrailMonitors(

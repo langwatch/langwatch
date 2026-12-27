@@ -11,6 +11,7 @@ import {
   type MonitorExperimentUpsertInput,
   type MonitorMappingState,
   type MonitorBatchSchedule,
+  type MonitorPlace,
   type MonitorSummary,
   type MonitorToggleInput,
   type MonitorUpdateInput,
@@ -320,6 +321,23 @@ export class PrismaMonitorRepository
       LIMIT ${input.limit}
       ${skipTenantCheck({
         // The batch clock reads every project's batch evaluations once a minute (ADR-261)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+  }
+
+  findOnMessagePlaces(input: { afterId?: string; limit: number }): Promise<MonitorPlace[]> {
+    return this.database.$queryRaw<MonitorPlace[]>`
+      SELECT "id", "projectId"
+      FROM "Monitor"
+      WHERE "level" <> 'batch'
+        AND "enabled" = true
+        AND "executionMode" = 'ON_MESSAGE'
+        AND "id" > ${input.afterId ?? ""}
+      ORDER BY "id" ASC
+      LIMIT ${input.limit}
+      ${skipTenantCheck({
+        // The daily checks read every project's online evaluations once an hour (ADR-283)
         SKIP_TENANT_CHECK: true,
       })}
     `;
