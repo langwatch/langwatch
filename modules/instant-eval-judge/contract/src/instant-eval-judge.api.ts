@@ -64,8 +64,8 @@ export interface InstantEvalJudgeApi {
    */
   recordSpend(input: InstantEvalJudgeSpendRecord): Promise<void>;
   /**
-   * An unrouted judged query's hold rates: the dearest base input rate a search or LLM-judge route
-   * could reach (a scenario-only backend is left out), never below the classifier's (ADR-190 d7).
+   * An unrouted judged query's hold rates (ADR-190 d7): the hosted classifier's where it answers
+   * the query, else the dearest base input rate a search or LLM-judge route could reach.
    * A routed query is held at its cost ceiling instead (ADR-190 d13).
    */
   queryHoldPricing(): Promise<InstantEvalPricing>;
@@ -278,6 +278,8 @@ export type InstantEvalRoutedSearchCall =
       ceilingNanoUsd: number;
       isOnlyAnswer?: true;
       runCeiling?: InstantEvalSearchCeilingRates;
+      /** Where an LLM is asked first, the input tokens it reads, the text once per question. */
+      judgedTokens?: number;
     }>;
 
 /** The text and questions of a call to be estimated, and the route it would send, if any. */
