@@ -57,6 +57,8 @@ export interface ClickHouseConfig {
    * running so a rotation needs no restart. The URL still names the user. Private routes ignore it.
    */
   readonly passwordFile?: string;
+  /** `CLICKHOUSE_CLUSTER`: the name the shared server's replicas go by, where it has several. */
+  readonly cluster?: string;
   /** `CLICKHOUSE_URL__<label>__<orgId>`, the stores' secret family parsed once at boot. */
   readonly privateRoutes?: readonly ClickHousePrivateRoute[];
   /** Route variables that did not parse: those organizations are refused, never shared. */

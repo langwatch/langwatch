@@ -122,7 +122,12 @@ function createBlockingConnection({
 import { nowEpochMs, nowInstant, Temporal } from "@langwatch/time";
 
 import { plannedWaitOf, waitingSinceField } from "./plannedWait.ts";
-import { fallbackReadyScore, isPlausibleReadyScore, resolveReadyScore } from "./readyScore.ts";
+import {
+  fallbackReadyScore,
+  headOfGroupScore,
+  isPlausibleReadyScore,
+  resolveReadyScore,
+} from "./readyScore.ts";
 import { ScriptCallBatcher } from "./scriptCallBatcher.ts";
 import {
   activeKeyHeartbeatMs,
@@ -290,6 +295,30 @@ type TargetsFault = Readonly<{ operation: string; work: string }>;
 
 /** How often a listed run waiting for room counts its outstanding jobs, at least. */
 const LIST_ROOM_POLL_MS = 250;
+
+/** Whether the jobs or groups left differ from the look before; the first look always does. */
+function changedSinceLastLook(): (state: PreflightTargetsState) => boolean {
+  let lastLook = "";
+  return ({ pending, active, pendingGroups, pendingGroupIds }) => {
+    const look = [pending, active, pendingGroups, ...pendingGroupIds].join("\n");
+    const hasChanged = look !== lastLook;
+    lastLook = look;
+    return hasChanged;
+  };
+}
+
+/** Whether fewer jobs or groups are left than at any look before. */
+function fewerLeftThanEver(): (state: PreflightTargetsState) => boolean {
+  let fewestJobs = Number.POSITIVE_INFINITY;
+  let fewestGroups = Number.POSITIVE_INFINITY;
+  return ({ pending, active, pendingGroups }) => {
+    const jobs = pending + active;
+    const isFewer = jobs < fewestJobs || pendingGroups < fewestGroups;
+    fewestJobs = Math.min(fewestJobs, jobs);
+    fewestGroups = Math.min(fewestGroups, pendingGroups);
+    return isFewer;
+  };
+}
 
 const PREFLIGHT_FAULT: TargetsFault = {
   operation: "waitUntilPreflightIdle",
@@ -496,6 +525,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
   private readonly coalesceMaxBytes?: (payload: Payload) => number | undefined;
   private readonly settleWindowMs: number;
   private readonly onExhausted?: (payload: Payload) => ExhaustedOutcome;
+  private readonly keepsPlace?: (payload: Payload) => boolean;
   private readonly spanAttributes?: (payload: Payload) => Attributes;
   private readonly processingQueue: fastq.queueAsPromised<DispatchedWork, void>;
   private readonly delay?: number;
@@ -612,6 +642,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       coalesceMaxBatch,
       coalesceMaxBytes,
       onExhausted,
+      keepsPlace,
       limitedGroups,
       options: defOptions,
       delay,
@@ -672,6 +703,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     this.coalesceMaxBytes = coalesceMaxBytes;
     this.settleWindowMs = options?.policy?.settleWindowMs ?? GROUP_QUEUE_CONFIG.settleWindowMs;
     this.onExhausted = onExhausted;
+    this.keepsPlace = keepsPlace;
     this.auditAdapter = auditAdapter;
     this.globalConcurrency =
       defOptions?.globalConcurrency ?? GROUP_QUEUE_CONFIG.defaultGlobalConcurrency;
@@ -1649,8 +1681,9 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     const routingLabels = jobs[0]?.routingLabels;
     return runGroupBatch({
       jobs,
-      runAll: (set, isContinuation) =>
-        this.processGroups!(
+      runAll: async (set, isContinuation) => {
+        await Promise.all(set.map((job) => this.holdPlace(job)));
+        await this.processGroups!(
           set.map((job) => ({
             payloads: job.batchPayloads ?? [job.payload],
             delivery: {
@@ -1660,7 +1693,8 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
               ...(isContinuation(job) ? { isContinuation: true } : {}),
             },
           })),
-        ),
+        );
+      },
       runOne: async (job, isContinuation) => {
         const dispatch: BisectionDispatchState = { hasCommitted: isContinuation, splits: 0 };
         bisections.set(job, dispatch);
@@ -1708,6 +1742,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     dispatch: BisectionDispatchState;
   }): Promise<void> {
     const { payload, attempt, stagedJobId, routingLabels, batchPayloads, batchJobIds } = job;
+    await this.holdPlace(job);
     if (batchPayloads && this.processBatch) {
       span.setAttribute("queue.coalesced_batch_size", batchPayloads.length);
       await this.processBatchBisecting({
@@ -1747,6 +1782,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
           groupId,
           stagedJobId,
           jobDataJson,
+          originalScore,
           claimToken,
           err,
         });
@@ -1983,6 +2019,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
           groupId,
           stagedJobId,
           jobDataJson,
+          originalScore,
           claimToken,
           err,
         });
@@ -2424,6 +2461,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       attempt: attempt + 1,
       attemptTtlSec: GROUP_ATTEMPT_TTL_SECONDS,
       claimToken,
+      ...this.placeOf(payload),
     });
     // Only transfer once the replacement is staged: retryRestage returns false
     // when the active key is stale and nothing was written, so transferring
@@ -2514,7 +2552,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
   /**
    * Re-stages a job whose handler waits on work still running elsewhere: after the delay it named,
    * on the job's own attempt, with the group's retry chain, failure streak and audit left alone.
-   * The group is released meanwhile, so its other due jobs run while this one waits.
+   * The group is released meanwhile for its other due jobs, unless the job keeps its place.
    */
   private async waitClaimedJob({
     job,
@@ -2543,7 +2581,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         ...overloadAttemptsField(job.overloadAttempts),
       },
       delayMs,
-      releaseGroup: true,
+      releaseGroup: this.keepsPlace?.(job.payload) !== true,
       stopHeartbeat,
     });
     if (outcome !== "restaged") return;
@@ -2566,6 +2604,20 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       fields,
       "Job still waiting on other work past the surfacing window; it keeps waiting without using an attempt",
     );
+  }
+
+  /**
+   * Before the handler starts, a job that keeps its place is recorded at the head of its group, so
+   * one its worker died with comes back ahead of what was staged behind it.
+   */
+  private async holdPlace({ payload, groupId, stagedJobId, claimToken }: ClaimedJob<Payload>) {
+    const { heldScoreMs } = this.placeOf(payload);
+    if (heldScoreMs === undefined) return;
+    await this.scripts.holdPlace({ groupId, stagedJobId, claimToken, heldScoreMs });
+  }
+
+  private placeOf(payload: Payload): { heldScoreMs?: number } {
+    return this.keepsPlace?.(payload) === true ? { heldScoreMs: headOfGroupScore() } : {};
   }
 
   /**
@@ -2607,6 +2659,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       claimToken,
       ...(passOver === undefined ? {} : { passOver }),
       ...(releaseGroup ? { releaseGroup } : {}),
+      ...this.placeOf(job.payload),
     });
     if (restaged) await this.moveLeaseTo({ job, restaged: restagedValue });
     return restaged ? "restaged" : "lost";
@@ -3567,12 +3620,14 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     groupId,
     stagedJobId,
     jobDataJson,
+    originalScore,
     claimToken,
     err,
   }: {
     groupId: string;
     stagedJobId: string;
     jobDataJson: string;
+    originalScore: number;
     claimToken: string;
     err: TransientBlobStoreError;
   }): Promise<void> {
@@ -3615,6 +3670,8 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       attempt,
       attemptTtlSec: GROUP_ATTEMPT_TTL_SECONDS,
       claimToken,
+      // The body that says whether the job keeps its place is out of reach: its score says so.
+      ...(originalScore <= headOfGroupScore() ? { heldScoreMs: originalScore } : {}),
     });
     // The script writes the chain in the same step, so a value whose machinery
     // does not live in the header still advances — that write is what keeps
@@ -3792,10 +3849,13 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
   async runListedWork<Result>({
     name,
     timeoutMs,
+    mustShrink = false,
     work,
   }: {
     name: string;
     timeoutMs: number;
+    /** For jobs that wait and come back: only fewer jobs or groups left than ever is progress. */
+    mustShrink?: boolean;
     work: (list?: ListedRun) => Promise<Result>;
   }): Promise<Result> {
     // The list's key travels in the context: without one no job joins it and the wait sees nothing.
@@ -3821,6 +3881,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         timeoutMs,
         fault,
         whileDraining: true,
+        mustShrink,
       });
       if (unsettled) this.refuseUnsettledList({ name, timeoutMs, state: unsettled, fault });
       return result;
@@ -3871,8 +3932,8 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
 
   /**
    * Polls a list's groups until they settle (undefined) or the deadline passes (their state).
-   * `whileDraining` moves the deadline on whenever the outstanding jobs or groups differ from the
-   * last look, so only work that stands still for `timeoutMs` runs it out.
+   * `whileDraining` moves the deadline on when the jobs or groups left differ from the last look;
+   * with `mustShrink`, only when fewer are left than at any look before.
    */
   private async waitForTargets({
     key,
@@ -3880,25 +3941,23 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     fault,
     onHeld,
     whileDraining = false,
+    mustShrink = false,
   }: {
     key: string;
     timeoutMs: number;
     fault: TargetsFault;
     onHeld?: (state: PreflightTargetsState) => void;
     whileDraining?: boolean;
+    mustShrink?: boolean;
   }): Promise<PreflightTargetsState | undefined> {
     let deadline = nowEpochMs() + timeoutMs;
     let reportedHeld = false;
-    let lastLook = "";
+    const hasMoved = mustShrink ? fewerLeftThanEver() : changedSinceLastLook();
     while (true) {
       const lookStartedMs = nowEpochMs();
       const state = await this.scripts.inspectPreflightTargets(key);
       const lookMs = nowEpochMs() - lookStartedMs;
-      const look = [state.pending, state.active, state.pendingGroups, ...state.pendingGroupIds];
-      if (whileDraining && look.join("\n") !== lastLook) {
-        deadline = nowEpochMs() + timeoutMs;
-        lastLook = look.join("\n");
-      }
+      if (hasMoved(state) && whileDraining) deadline = nowEpochMs() + timeoutMs;
       if (!reportedHeld && state.heldFromBefore > 0) {
         reportedHeld = true;
         onHeld?.(state);

@@ -636,14 +636,27 @@ export function isMarkedForOwner({
   return marked.owners === undefined || marked.owners.includes(owner);
 }
 
-/** Whether a failed delivery is retried; the last one records the chunk failed instead. */
-export function hasErasureAttemptsLeft({
+/**
+ * Whether a failed delivery is retried; the last one records the chunk failed instead. A delete
+ * the server still runs is always waited for: it spends none of the attempts.
+ */
+export function isErasureRetried({
+  error,
   deliveryAttempt,
 }: {
+  error: unknown;
   /** The queue's 1-based delivery attempt; absent counts as the first. */
   deliveryAttempt?: number | undefined;
 }): boolean {
-  return (deliveryAttempt ?? 1) < TRACE_ERASURE_CHUNK_ATTEMPTS;
+  return isErasureWaiting(error) || (deliveryAttempt ?? 1) < TRACE_ERASURE_CHUNK_ATTEMPTS;
+}
+
+/** A store says so on its error, or on the cause a repository wrapped: `waiting: true`. */
+function isErasureWaiting(error: unknown): boolean {
+  for (let at = error, depth = 0; at instanceof Error && depth < 8; at = at.cause, depth++) {
+    if ("waiting" in at && at.waiting === true) return true;
+  }
+  return false;
 }
 
 /** The error's message, cut to fit the failed fact; it never carries row values. */
