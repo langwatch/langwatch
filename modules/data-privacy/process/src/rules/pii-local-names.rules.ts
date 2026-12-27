@@ -132,8 +132,11 @@ function foundWords({
     const [left, right] = [alone[at - 1], alone[at + 1]];
     const [before, after] = [gapAfter({ text, words, at: at - 1 }), gapAfter({ text, words, at })];
     if (left && (before === "-" || isGivenNameAfterComma({ words, at, gap: before }))) return left;
-    if ((scores[at]?.value ?? 0) <= BESIDE_A_NAME) return undefined;
-    return (BESIDE.test(before) && left) || (BESIDE.test(after) && right) || undefined;
+    const beside = [BESIDE.test(before) && left, BESIDE.test(after) && right].filter((it) => !!it);
+    // The "M" of "J. M. Brandt" is part of the name, whatever it scores.
+    const isMiddleInitial = beside.length === 2 && words[at]?.token.shape === "initial";
+    const isPossible = isMiddleInitial || (scores[at]?.value ?? 0) > BESIDE_A_NAME;
+    return isPossible ? beside[0] : undefined;
   });
 }
 
@@ -241,6 +244,7 @@ function joinedNames({
     if (!entity) continue;
     const { start, end } = word.token;
     const score = scores[at]?.value ?? 0;
+    const say = sayOf({ word, score });
     const last = names.at(-1);
     const isBeside = lastAt === at - 1;
     const gap = isBeside ? gapAfter({ text, words, at: at - 1 }) : text.slice(last?.end, start);
@@ -253,15 +257,20 @@ function joinedNames({
       isSure: pair.isFullName || isSureOf({ word, entity, score }),
     };
     if (last && isJoined) {
-      names[names.length - 1] = withWord({ last, name, pair, isSurer: score > surest });
-      surest = Math.max(surest, score);
+      names[names.length - 1] = withWord({ last, name, pair, isSurer: say > surest });
+      surest = Math.max(surest, say);
     } else {
       names.push(name);
-      surest = score;
+      surest = say;
     }
     lastAt = at;
   }
   return names;
+}
+
+/** How much a word says of what its name is: an initial, less than the word it belongs to. */
+function sayOf({ word, score }: { word: WordEvidence; score: number }): number {
+  return word.token.shape === "initial" ? 0 : score;
 }
 
 /** A name with one more word: a full name is a person, else the word with the best score says. */

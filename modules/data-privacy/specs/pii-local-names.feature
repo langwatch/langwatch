@@ -60,6 +60,7 @@ Feature: Finding names and places inside the process
     Given a name or a city at the end of a sentence, and another sentence after it
     When the process looks for names and places
     Then the finding stops before the full stop, the exclamation mark, the question mark or the line break
+    And this holds with no space after the mark, while an email address or a web address is not split
     And an everyday word that starts the next sentence stays readable, in English, German, Spanish, French and Italian
     And a name that starts the next sentence is a finding of its own
     And a name with an initial, a title or a short form such as "St." in it is one finding

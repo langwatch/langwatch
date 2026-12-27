@@ -163,6 +163,7 @@ function startsSentence({
 }): boolean {
   const [last, first, second] = [tokens[at - 1], tokens[at], tokens[at + 1]];
   if (!last || !first || first.shape !== "capitalised" || text[first.end] !== " ") return false;
+  if (isFullName({ tokens, at: at - 1 })) return true;
   if (second?.shape !== "small") return false;
   return [last, first].some(({ facts, shape }) => facts.ordinary === EVERYDAY && shape !== "camel");
 }
