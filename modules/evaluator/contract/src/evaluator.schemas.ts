@@ -6,7 +6,11 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
-import { decisionAsksSchema, judgeFailOnSchema } from "./evaluator-engine.ts";
+import {
+  decisionAsksSchema,
+  judgeExamplesChangeSchema,
+  judgeFailOnSchema,
+} from "./evaluator-engine.ts";
 import { evaluatorTemplateRefSchema } from "./evaluator-template.ts";
 import {
   evaluatorFieldSchema,
@@ -103,6 +107,8 @@ const evaluatorApiUpdateInputSchemaDefinition = z.object({
   failOn: judgeFailOnSchema.nullable().optional(),
   /** A decision model judge's questions and reason codes (ADR-240); absent keeps, null clears. */
   decisionAsks: decisionAsksSchema.nullable().optional(),
+  /** What changes of the judge's examples (ADR-283); absent keeps the ones it can still answer. */
+  examples: judgeExamplesChangeSchema.optional(),
 });
 export interface EvaluatorApiUpdateInputSchema extends Named<
   typeof evaluatorApiUpdateInputSchemaDefinition
@@ -137,6 +143,8 @@ const evaluatorApiCreateInputSchemaDefinition = z
     failOn: judgeFailOnSchema.optional(),
     /** A decision model judge's extra questions and reason codes (ADR-240). */
     decisionAsks: decisionAsksSchema.optional(),
+    /** The examples the judge starts with (ADR-283). */
+    examples: judgeExamplesChangeSchema.optional(),
     /** The shipped template this evaluator is made from (ADR-265). */
     template: evaluatorTemplateRefSchema.optional(),
   })

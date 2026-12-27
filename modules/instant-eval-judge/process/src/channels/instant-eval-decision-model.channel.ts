@@ -32,6 +32,8 @@ export type InstantEvalDecisionModelAnswer = InstantEvalJudgement & {
   readonly providerUsage?: Readonly<{ inputTokens: number; outputTokens: number }>;
   readonly isUsageUnread?: true;
   readonly isRetryable?: true;
+  /** The wait the refusal named. */
+  readonly retryAfterMs?: number;
 };
 
 export interface InstantEvalDecisionModelChannel {

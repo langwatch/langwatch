@@ -71,6 +71,7 @@ const TOKEN_RATE_FIELDS: readonly Exclude<keyof NonNullable<LLMModelEntry["prici
     "outputCostPerToken",
     "audioCostPerToken",
     "audioOutputCostPerToken",
+    "audioCacheReadPerToken",
     "imageCostPerToken",
     "imageOutputCostPerToken",
     "inputCacheReadPerToken",

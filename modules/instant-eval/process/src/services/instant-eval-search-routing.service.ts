@@ -7,6 +7,7 @@
 
 import { INSTANT_EVALS_SEARCH_ROUTER_FLAG } from "@langwatch/instant-eval-contract";
 import {
+  estimateInstantEvalRequestTokens,
   INSTANT_EVAL_ROUTING_PROBE_TEXT,
   INSTANT_EVALS_ROUTED_EVERY_CALL_FLAG,
   INSTANT_EVALS_ROUTED_FLAG,
@@ -41,8 +42,18 @@ type QueryBounds =
       outcome: "bounded";
       oneRequestNanoUsd: number;
       rates: InstantEvalSearchCeilingRates | undefined;
+      /** What the first models read of every request, where an LLM is asked first. */
+      judgedTokens?: number;
     }>;
 type FlagScope = { kind: "project"; projectId: string; organizationId: string };
+
+/** The input tokens of a request a decision model reads first, its text once per question. */
+function classifierTokensOf({ text, questions }: RoutedRequests["requests"][number]): number {
+  return questions.reduce(
+    (sum, question) => sum + estimateInstantEvalRequestTokens({ text, questions: [question] }),
+    0,
+  );
+}
 
 export class InstantEvalSearchRoutingService {
   private constructor(private readonly deps: SearchRoutingDeps) {}
@@ -68,6 +79,8 @@ export class InstantEvalSearchRoutingService {
     try {
       let oneRequestNanoUsd = 0;
       let rates: InstantEvalSearchCeilingRates | undefined;
+      let judgedTokens = 0;
+      let isAnyAskingAnLlmFirst = false;
       for (const request of requests) {
         // The query already routes, whichever flag allowed its questions.
         const call = await this.deps.judges.routedSearchCall({
@@ -77,8 +90,15 @@ export class InstantEvalSearchRoutingService {
         if (call.outcome !== "routed") return { outcome: "unbounded" };
         oneRequestNanoUsd = Math.max(oneRequestNanoUsd, call.ceilingNanoUsd);
         rates = call.runCeiling;
+        isAnyAskingAnLlmFirst ||= call.judgedTokens !== undefined;
+        judgedTokens += call.judgedTokens ?? classifierTokensOf(request);
       }
-      return { outcome: "bounded", oneRequestNanoUsd, rates };
+      return {
+        outcome: "bounded",
+        oneRequestNanoUsd,
+        rates,
+        ...(isAnyAskingAnLlmFirst ? { judgedTokens } : {}),
+      };
     } catch (error) {
       logger.error({ projectId, error }, "Instant Eval query bounds could not be read");
       return { outcome: "unbounded" };

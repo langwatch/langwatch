@@ -919,7 +919,7 @@ const meteredCollaborators: GatewayRealtimeSessionCollaborators = {
 };
 
 /** A project, a key on it, a 5 USD blocking budget on the key and a 50 USD one on the project. */
-async function budgetedChain(options: { endUserId?: string } = {}) {
+async function budgetedChain(options: { endUserId?: string; model?: string } = {}) {
   const tag = nanoid(6);
   const projectId = `project-rtm-${tag}`;
   const virtualKeyId = `vk-rtm-${tag}`;
@@ -988,7 +988,7 @@ async function budgetedChain(options: { endUserId?: string } = {}) {
     virtualKeyId,
     modelProviderId: PROVIDER_ID,
     vendor: "openai",
-    model: REALTIME_MODEL,
+    model: options.model ?? REALTIME_MODEL,
     traceId,
     kind: "realtime",
     metering: "client",
@@ -1199,6 +1199,30 @@ describe.skipIf(!databaseUrl || !chUrl)(
         expect((await chain.ledger(chain.keyBudgetId)).spentNanoUsd).toBe(USD);
         expect((await chain.ledger(chain.projectBudgetId)).spentNanoUsd).toBe(USD);
         expect((await chain.session()).reportCount).toBe(1);
+      });
+    });
+
+    describe("when an Azure session's reports take the key's budget to its limit", () => {
+      /** @scenario "An Azure session's reports count against the key's budget" */
+      it("debits Azure's price, flags the budget and blocks the key's next request", async () => {
+        const chain = await budgetedChain({ model: "azure/gpt-realtime-2.1" });
+
+        const under = await chain.report({
+          reportKey: "resp_1",
+          usage: { output_audio_tokens: 25_000 },
+        });
+        const breaching = await chain.report({
+          reportKey: "resp_2",
+          usage: { output_audio_tokens: 50_000 },
+        });
+
+        // 70.40 USD per million output audio tokens: 1.76, then 5.28 of the 5 USD budget.
+        expect(under).toMatchObject({ costNanoUsd: 1_760_000_000, budget: { exceeded: false } });
+        expect(breaching).toMatchObject({
+          sessionCostNanoUsd: 5_280_000_000,
+          budget: { exceeded: true, scope: "virtual_key", budgetId: chain.keyBudgetId },
+        });
+        expect((await chain.nextRequest()).decision).toBe("hard_block");
       });
     });
 
