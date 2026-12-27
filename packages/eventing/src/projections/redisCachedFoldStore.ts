@@ -14,8 +14,13 @@ import {
 } from "../metrics.ts";
 import { ConfigurationError } from "../services/errorHandling.ts";
 import { decodeFoldCacheEntry, encodeFoldCacheEntry } from "./foldCache/foldCacheEntry.ts";
+import { foldCacheKey } from "./foldCache/foldCacheRead.ts";
+import {
+  clearStaleFoldCacheEntry,
+  markFoldCacheEntryStale,
+} from "./foldCache/foldCacheStaleEntries.ts";
 import type { FoldProjectionStore, FoldStateRead } from "./foldProjection.types.ts";
-import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
+import type { ErasedStateContext, ProjectionStoreContext } from "./projectionStoreContext.ts";
 
 const logger = createLogger("langwatch:event-sourcing:redis-cached-fold-store");
 
@@ -294,7 +299,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
    * Deletes the durable row, then the cached entry, so no later fold reads the deleted state back;
    * a store whose durable tier cannot delete refuses by name. A cache eviction failure throws.
    */
-  async delete(aggregateId: string, context: ProjectionStoreContext): Promise<void> {
+  async delete(aggregateId: string, context: ErasedStateContext): Promise<void> {
     if (!this.inner.delete) {
       throw new ConfigurationError(
         "RedisCachedFoldStore.delete",
@@ -319,12 +324,14 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
 
     try {
       await this.redis.set(key, this.entryOf(state, context), "EX", this.ttlSeconds);
+      clearStaleFoldCacheEntry({ redis: this.redis, key });
     } catch (error) {
       incrementEsFoldCacheRedisError(this.keyPrefix, "set");
       logger.warn(
         { aggregateId, error },
         "Fold cache write failed after the durable write — reads fall through to the durable store",
       );
+      markFoldCacheEntryStale({ redis: this.redis, key, ttlSeconds: this.ttlSeconds });
     }
   }
 
@@ -333,7 +340,12 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     const keys = contexts.map((context) =>
       this.redisKey(context.key ?? context.aggregateId, context),
     );
-    const results = await Promise.allSettled(keys.map((key) => this.redis.del(key)));
+    const results = await Promise.allSettled(
+      keys.map(async (key) => {
+        await this.redis.del(key);
+        clearStaleFoldCacheEntry({ redis: this.redis, key });
+      }),
+    );
     const failure = results.find((result) => result.status === "rejected");
     if (failure === undefined) return;
     incrementEsFoldCacheRedisError(this.keyPrefix, "del");
@@ -382,6 +394,10 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
   }
 
   private redisKey(aggregateId: string, context: ProjectionStoreContext): string {
-    return `fold:${this.keyPrefix}:${String(context.tenantId)}:${aggregateId}`;
+    return foldCacheKey({
+      keyPrefix: this.keyPrefix,
+      tenantId: String(context.tenantId),
+      aggregateId,
+    });
   }
 }

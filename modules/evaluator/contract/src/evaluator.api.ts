@@ -96,6 +96,8 @@ export type ExactCheckRun = Readonly<{
   /** The caller cannot wait for a sandbox to start, so only an answer without one helps. */
   isDirectOnly?: boolean;
   signal?: AbortSignal | undefined;
+  /** Nobody waits for the check, so it starts after the runs somebody waits for. */
+  isBackground?: boolean | undefined;
 }>;
 
 export type NativeEvaluatorExecutionInput = {

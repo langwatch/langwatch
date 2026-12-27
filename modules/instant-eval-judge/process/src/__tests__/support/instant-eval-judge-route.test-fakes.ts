@@ -11,8 +11,21 @@ import {
  * picks, so a suite never carries a deployment's table.
  */
 export function syntheticRouteTable(
-  overrides: { backends?: Record<string, unknown>; inputViews?: unknown; kinds?: unknown } = {},
+  overrides: {
+    backends?: Record<string, unknown>;
+    inputViews?: unknown;
+    kinds?: unknown;
+    /** One slot for every search or llm_judge call, in place of the table's own. */
+    search?: unknown;
+    llmJudge?: unknown;
+  } = {},
 ): InstantEvalJudgeRouteTable {
+  const everySlot = (slot: unknown) => ({
+    short: slot,
+    medium: slot,
+    long: slot,
+    arithmetic: slot,
+  });
   const escalating = {
     instant: { primary: "decision-a", pairWith: "decision-b" },
     balanced: { primary: "decision-a", escalateTo: "llm-b", threshold: 0.6 },
@@ -39,21 +52,25 @@ export function syntheticRouteTable(
       ...overrides.backends,
     },
     routes: {
-      search: {
-        short: escalating,
-        medium: { instant: { primary: "decision-a", pairWith: "decision-b" } },
-        long: { instant: { primary: "decision-a" }, balanced: { primary: "llm-a" } },
-        arithmetic: { instant: { primary: "decision-a" }, balanced: { primary: "llm-b" } },
-      },
-      llm_judge: {
-        short: escalating,
-        medium: escalating,
-        long: {
-          instant: { primary: "decision-a" },
-          balanced: { primary: "decision-a", escalateTo: "llm-a", threshold: 0.6 },
-        },
-        arithmetic: { instant: { primary: "decision-a" }, balanced: { primary: "llm-a" } },
-      },
+      search: overrides.search
+        ? everySlot(overrides.search)
+        : {
+            short: escalating,
+            medium: { instant: { primary: "decision-a", pairWith: "decision-b" } },
+            long: { instant: { primary: "decision-a" }, balanced: { primary: "llm-a" } },
+            arithmetic: { instant: { primary: "decision-a" }, balanced: { primary: "llm-b" } },
+          },
+      llm_judge: overrides.llmJudge
+        ? everySlot(overrides.llmJudge)
+        : {
+            short: escalating,
+            medium: escalating,
+            long: {
+              instant: { primary: "decision-a" },
+              balanced: { primary: "decision-a", escalateTo: "llm-a", threshold: 0.6 },
+            },
+            arithmetic: { instant: { primary: "decision-a" }, balanced: { primary: "llm-a" } },
+          },
       scenario_judge: {
         short: { instant: { primary: "decision-b" } },
         medium: { instant: { primary: "decision-a" } },

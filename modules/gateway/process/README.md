@@ -1892,7 +1892,7 @@ interface Input {
   evaluatorId: string;
   label: string | null;
 }
-type Output = z.infer<typeof gatewayGuardrailEvaluatorSchema>; // ../contract/src/gateway-guardrail.ts:60
+type Output = z.infer<typeof gatewayGuardrailEvaluatorSchema>; // ../contract/src/gateway-guardrail.ts:62
 
 // gatewayGuardrails.create
 // Input: guardrailCreateInputSchema, ../contract/src/gateway-guardrail.trpc.ts:21
@@ -1906,7 +1906,7 @@ interface Input {
   direction: "PRE" | "POST" | "STREAM_CHUNK";
   failureMode?: "FAIL_OPEN" | "FAIL_CLOSED";
 }
-type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:106
+type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:108
 
 // gatewayGuardrails.update
 // Input: guardrailUpdateInputSchema, ../contract/src/gateway-guardrail.trpc.ts:32
@@ -1922,7 +1922,7 @@ interface Input {
   failureMode?: "FAIL_OPEN" | "FAIL_CLOSED";
   seenUpdatedAt?: unknown;
 }
-type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:106
+type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:108
 
 // gatewayGuardrails.archive
 type Input = z.infer<typeof guardrailIdSchema>; // ../contract/src/gateway-guardrail.trpc.ts:19
@@ -2204,10 +2204,10 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                    | Declared at                            |
 | ------ | ----------------------------- | --------------------------------------- | -------------------------------------- |
-| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1312`          |
-| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1314`          |
-| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1315`          |
-| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1316`          |
+| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1315`          |
+| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1317`          |
+| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1318`          |
+| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1319`          |
 | config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:30` |
 | config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:32` |
 | config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:34` |

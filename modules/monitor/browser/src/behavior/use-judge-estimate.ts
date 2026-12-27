@@ -9,8 +9,8 @@ import {
 } from "@langwatch/monitor-contract/draft";
 
 import { pricePerThousand } from "../model/online-evaluation-price.ts";
+import { monitorApi } from "./monitor-api.ts";
 import { type DecisionModels, useDecisionModels } from "./use-decision-models.ts";
-import { useModelCallable } from "./use-model-callable.ts";
 import {
   type CostEstimate,
   useOnlineEvaluationEstimate,
@@ -55,6 +55,29 @@ export function modelPriceOf({
     estimate.estimate.costPerCallUsd,
     engine === "decision" ? "decisions" : "calls",
   );
+}
+
+/**
+ * Whether the project can call the LLM judge's model: the provider in front of its id is enabled.
+ * While the providers load, or if they cannot be read, the model is taken as callable, so a slow
+ * read never hides a price that is real.
+ */
+function useModelCallable({
+  projectId,
+  model,
+  enabled,
+}: {
+  projectId: string;
+  model: string;
+  enabled: boolean;
+}): boolean {
+  const providers = monitorApi.modelProvider.listAllForProjectForFrontend.useQuery(
+    { projectId },
+    { enabled },
+  );
+  if (!enabled || providers.isError || !providers.data) return true;
+  const provider = model.split("/")[0] ?? "";
+  return providers.data.some((row) => row.provider === provider && row.enabled);
 }
 
 /** Why no cost is shown for the draft's model: none to run on, none chosen, or none callable. */

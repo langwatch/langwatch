@@ -27,6 +27,7 @@ import {
   type MonitorMatchPlan,
   type MonitorModelRun,
   type MonitorModelRunQuery,
+  type MonitorModelCount,
   type MonitorPromptConditions,
   type MonitorPromptConditionsQuery,
   type MonitorNameAvailabilityInput,
@@ -53,8 +54,9 @@ import { MonitorPiiSwitchService } from "./monitor-pii-switch.service.ts";
 type MonitorUpdateWrite = MonitorUpdateInput &
   Omit<Parameters<MonitorRepository["update"]>[0], keyof MonitorUpdateInput>;
 
-/** An update as it is checked: one that keeps its check type says so. */
-type MonitorUpdateChecked = MonitorUpdateInput & { keepsCheckType?: true };
+/** An update as it is checked: whether it keeps its check type, and the row it was decided on. */
+type MonitorUpdateChecked = MonitorUpdateInput &
+  Pick<MonitorUpdateWrite, "keepsCheckType" | "read">;
 
 /** `matchPlan` is derived from the query by the caller, never taken from a writer. */
 type Planned<T> = T & { matchPlan?: MonitorMatchPlan | null | undefined };
@@ -148,6 +150,12 @@ export class MonitorService {
     return this.parameters.modelRunsOf({ rows, models: input.models });
   }
 
+  /** Monitors on one of the models by their own settings, counted per model and project. */
+  async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    const rows = await this.options.repository.findNamingModels({ models });
+    return this.parameters.ownModelCountsOf({ rows, models });
+  }
+
   /** Reads on until `limit` monitors run their own prompt: one that does not never ends paging. */
   async findPromptConditions({
     afterMonitorId,
@@ -160,7 +168,7 @@ export class MonitorService {
         afterMonitorId: after,
         limit: Number.isFinite(limit) ? limit : undefined,
       });
-      found.push(...(await this.parameters.promptConditionsOf(rows)));
+      for (const row of await this.parameters.promptConditionsOf(rows)) found.push(row);
       after = rows.at(-1)?.monitorId;
       if (rows.length < limit) break;
     }
@@ -273,6 +281,7 @@ export class MonitorService {
 
   private async checkUpdate({
     keepsCheckType,
+    read,
     ...input
   }: MonitorUpdateChecked): Promise<{ parsed: MonitorUpdateInput; switchedOn: PiiSwitch }> {
     const parsed = monitorUpdateInputSchema.parse(input);
@@ -285,6 +294,7 @@ export class MonitorService {
     const switchedOn = await this.piiSwitch.onUpdate({
       ...parsed,
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
+      ...(read === undefined ? {} : { read }),
     });
     return { parsed, switchedOn };
   }
@@ -302,6 +312,7 @@ export class MonitorService {
     const { parsed, switchedOn } = await this.checkUpdate({
       ...input,
       ...(keepsCheckType === undefined ? {} : { keepsCheckType }),
+      ...(read === undefined ? {} : { read }),
     });
 
     return this.options.repository.update({

@@ -19,7 +19,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a route and the questions of a call that has not been made
     When its price is estimated
     Then the legs the plan sends first are priced at the route table's prices
-    And a gate, a primary and a pair count, an escalation does not
+    And a gate, a primary and a pair count, and an escalation outside a list of steps does not
     And the sum is priced with the charge's own rules, at the markup, in nano-USD
     And an install off LangWatch Cloud, a call with no question, or one with a kind the table skips, is unrouted
 
@@ -215,6 +215,106 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the full text is judged and the routing names the missing view
 
   @unit
+  Scenario: A route entry may list its models as steps, and older tables still parse
+    Given a route entry that lists two or three steps, each with its backend and all but the last with a threshold
+    When the table is read
+    Then the first step is its primary, the second its escalation, and the third is asked after them
+    And an entry that names a primary and an escalation reads as it did before, as two steps
+    And the thresholds and timeouts are the table's, none is in code
+
+  @unit
+  Scenario: A list of steps that cannot be asked as written is refused
+    Given a route table with one of these
+      | fewer than two steps, or more than three                       |
+      | a step before the last with no threshold, or a last step with one |
+      | the same backend in two steps, or as another step's fallback    |
+      | steps beside another primary, a pair or a gate                  |
+      | a System One backend with no model                              |
+    When the deployment starts
+    Then the table is refused as malformed, naming the slot or the backend, and the judge runs unrouted
+
+  @unit
+  Scenario: An answer stays at the first step that is sure of it
+    Given a route of three steps
+    When a step answers a yes or no question with the absolute value of 2p - 1 at or above its own threshold
+    Then that answer is the verdict and no later step is asked
+
+  @unit
+  Scenario: A route passes an uncertain answer on more than once
+    Given a route of three steps whose first two answer under their thresholds
+    When the call is judged
+    Then the last step's answer is the verdict, however sure it is
+    And the cost sums every step that was asked, and the customer pays it at the markup
+
+  @unit
+  Scenario: A step is asked only the questions the steps before it were unsure of
+    Given a call of two questions and a first step that is sure of one
+    When the call is judged
+    Then the second and third steps are asked only the other question
+
+  @unit
+  Scenario: A step that fails or runs out of time leaves its questions to the next
+    Given a route of three steps
+    When the first step fails
+    Then the second is asked, and its answer is held to its own threshold
+    And when the second fails the third is asked, whatever the first answered
+
+  @unit
+  Scenario: When the last step gives no answer the latest answer stands
+    Given a route of three steps whose last step fails
+    When the call is judged
+    Then the second step's answer is the verdict, or the first's when the second failed too
+    And the routing names the failed escalation
+
+  @unit
+  Scenario: When no step answers the call is skipped, never guessed
+    Given a route of three steps that all fail
+    When the call is judged
+    Then there is no verdict, and the skip names the platform's reason
+
+  @unit
+  Scenario: A backend sends a refused call once more when its table entry says so
+    Given a backend whose table entry sets one retry
+    When the provider answers 429 or a 5xx
+    Then the same call is sent once more within the backend's own timeout, before the next step is asked
+    And a wait on the rate limiter is not counted in that timeout
+    And any other refusal, or a backend that sets no retry, is sent once
+
+  @unit
+  Scenario: A backend can judge an evaluator's yes or no question with the search prompt
+    Given an LLM backend whose table entry reads yes or no questions as a search
+    When an evaluator's yes or no question reaches it
+    Then it is sent the search prompt, and a backend without the setting is sent the evaluator's own
+
+  @unit
+  Scenario: A System One backend is asked through the gateway's own route
+    Given a backend of the System One kind that names its model
+    When its leg is asked
+    Then the gateway receives the text and the questions on /v1/systemone with the virtual key
+    And its probabilities and tokens are read as a decision model's
+    And without a gateway the backend is logged and switched off, and the judge starts
+
+  @unit
+  Scenario: A Decisions call on LangWatch's key caches only what it marks
+    Given a Decisions backend billed to LangWatch
+    When its leg is asked
+    Then the request turns the prompt cache to explicit, so no cache write is billed for a prompt sent once
+
+  @unit
+  Scenario: A route of steps is estimated at the share of calls each step gets
+    Given a route of steps whose later steps name the share of calls expected to reach them
+    When the price of a call on it is estimated
+    Then each later step adds its price times that share, and a step that names none counts in full
+    And a decision step is priced on the text it is sent, the full one where its kind is refused the view
+    And the charge is what the steps that were asked cost, never the estimate
+
+  @unit
+  Scenario: A routed call's worst case counts every step of its route
+    Given a route of three steps
+    When the most a call on it can cost is read
+    Then it is the sum of every step's worst case, whatever share of calls is expected to reach it
+
+  @unit
   Scenario: A sure decision-model answer stays
     Given a plan that escalates unsure answers to an LLM
     When the decision model answers with a probability far from one half
@@ -353,6 +453,16 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And a fallback of the escalation is still asked the questions it did not answer
     And the questions that fallback leaves out go to the next one, a decision model as an LLM
     And no failed escalation is named when the escalation's own model already answered
+    And on a route of steps, a fallback that answered for one step is not asked behind another
+    And a guardrail's one retry is not spent on a model with no question left to answer
+
+  @unit
+  Scenario: What an escalation's fallback leaves out goes to the next one
+    Given a primary that fails for every question, on a plan with a threshold or a gated plan's easy branch
+    And an escalation that is down, whose first fallback is a decision model and whose second is an LLM
+    When the decision model answers one of three questions
+    Then the LLM is asked the other two, and the first keeps its answer
+    And all three count as escalated
 
   @unit
   Scenario: How sure an LLM says it is never reaches a verdict
@@ -633,7 +743,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
 
   @unit
   Scenario: A guardrail asks at most two models in turn
-    Given a guardrail whose first model has a fallback and an escalation
+    Given a guardrail whose route lists no steps, and whose first model has a fallback and an escalation
     When the first model and the fallback fail, or the fallback's answer is unsure
     Then no third model is asked, and an unsure answer is the guardrail's answer
     And the same check run directly still asks the escalation
@@ -646,6 +756,34 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And without one the first answer is, flagged, and the check is not a timeout
     And the time a send waits on the rate limiter counts in its limit
     And both sends are billed
+
+  @unit
+  Scenario: A guardrail takes every step of its route within its 12 seconds
+    Given a guardrail on a route of three steps
+    When its steps answer unsure, fail or give no answer
+    Then it asks the same steps as the same check run directly, and answers alike
+    And the first step has at most 5 seconds and a second with a third after it ends by 6 seconds into the check, fallbacks included
+    And a fallback is asked only in what is left of its step's time, and never takes a later step's turn
+    And the wait to hold a send's worst case counts in its step's time
+
+  @unit
+  Scenario: A guardrail returns its latest answer when time runs out before the last step
+    Given a guardrail on a route of three steps that holds an unsure answer
+    When the third step has given no answer 9 seconds into the check, or under 2.5 seconds are left to start it in
+    Then the latest answer is the guardrail's answer, flagged, and the check is not a timeout
+
+  @unit
+  Scenario: A guardrail waits longer for a question that has no answer yet
+    Given a guardrail of two questions on a route of three steps
+    When a step answers one question and nothing has answered the other
+    Then the last step may take until 11.5 seconds into the check to answer it
+    And when it gives none, the answers the guardrail has are returned
+
+  @unit
+  Scenario: A guardrail with no answer from any step is not judged
+    Given a guardrail on a route of three steps where no step answers
+    When 12 seconds pass
+    Then the check is skipped as timed out, never passed
 
   @unit
   Scenario: A model that runs out of its time says so, and a slow refusal does not

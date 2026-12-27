@@ -68,6 +68,8 @@ export class PrismaGatewayAdapter {
         flags: { isEnabled: async () => false },
       }),
       monitors: options.monitors,
+      // No suite over this adapter runs a guardrail that names PII detection itself.
+      privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
       projects: options.projects,
       audit: options.audit,
       // No suite over this adapter attaches a guardrail to a key.

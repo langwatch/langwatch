@@ -6,6 +6,8 @@
 import { tenantSet } from "@langwatch/clickhouse-markers";
 import { DEFAULT_TRACE_ORIGIN, type TraceDateField } from "@langwatch/trace-contract";
 
+import { traceIdSelection } from "../features/legacy/rules/trace-id-selection.rules.ts";
+
 /** One compiled condition: a boolean expression and the values it binds. */
 export interface TraceFilterWhere {
   sql: string;
@@ -15,8 +17,6 @@ export interface TraceFilterWhere {
 export const HIDDEN_ORIGINS_PARAM = "hiddenOrigins";
 export const HIDDEN_ORIGINS_FROM_PARAM = "hiddenOriginsFrom";
 export const HIDDEN_ORIGINS_TO_PARAM = "hiddenOriginsTo";
-/** The list reads' own name for the ids they are narrowed to, so a long list is sent once. */
-export const HIDDEN_ORIGINS_TRACE_IDS_PARAM = "traceIds";
 
 /** Slack around the window: the two tables file a trace under separately folded times. */
 export const HIDDEN_ORIGINS_WINDOW_MARGIN_MS = 24 * 60 * 60 * 1000;
@@ -24,7 +24,7 @@ export const HIDDEN_ORIGINS_WINDOW_MARGIN_MS = 24 * 60 * 60 * 1000;
 /**
  * The hidden origins' exclusion, if any: by `trace_analytics.Origin` (#10121) on each trace's
  * latest row, as an origin can change and older rows stay until a merge (#10163). Updated axis:
- * no lower bound. `traceIds`, the ids the read names, are then the only ones looked up.
+ * no lower bound. `traceIds`: look up only these, bound under the names the list reads use.
  */
 export function findHiddenOriginConditions({
   hiddenOrigins,
@@ -39,6 +39,10 @@ export function findHiddenOriginConditions({
 }): TraceFilterWhere[] {
   if (hiddenOrigins.length === 0) return [];
 
+  const named =
+    traceIds.length > 0
+      ? traceIdSelection({ column: "TraceId", traceIds: [...traceIds] })
+      : undefined;
   const fromBound =
     dateField === "occurred"
       ? { [HIDDEN_ORIGINS_FROM_PARAM]: timeRange.from - HIDDEN_ORIGINS_WINDOW_MARGIN_MS }
@@ -48,9 +52,7 @@ export function findHiddenOriginConditions({
       ? [`OccurredAt >= fromUnixTimestamp64Milli({${HIDDEN_ORIGINS_FROM_PARAM}:Int64})`]
       : []),
     `OccurredAt <= fromUnixTimestamp64Milli({${HIDDEN_ORIGINS_TO_PARAM}:Int64})`,
-    ...(traceIds.length > 0
-      ? [`TraceId IN ({${HIDDEN_ORIGINS_TRACE_IDS_PARAM}:Array(String)})`]
-      : []),
+    ...(named ? [named.sql] : []),
   ];
   const isHidden = `if(Origin = '', '${DEFAULT_TRACE_ORIGIN}', Origin) IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`;
   const key = "sipHash128(TenantId, TraceId)";
@@ -66,7 +68,7 @@ export function findHiddenOriginConditions({
         [HIDDEN_ORIGINS_PARAM]: [...hiddenOrigins],
         ...fromBound,
         [HIDDEN_ORIGINS_TO_PARAM]: timeRange.to + HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
-        ...(traceIds.length > 0 ? { [HIDDEN_ORIGINS_TRACE_IDS_PARAM]: [...traceIds] } : {}),
+        ...named?.params,
       },
     },
   ];

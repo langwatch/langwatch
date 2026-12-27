@@ -31,7 +31,10 @@ function serviceOver({
   const evaluators = new FakeMonitorEvaluators();
   evaluators.labelled.evaluator_1 = { production: atLabel };
   return MonitorService.create({
-    repository: createApiFixture<MonitorRepository>({ findEnabledOnModels: async () => [row] }),
+    repository: createApiFixture<MonitorRepository>({
+      findEnabledOnModels: async () => [row],
+      findNamingModels: async () => [row],
+    }),
     evaluators,
     featureFlags: createApiFixture<FeatureFlagApi>({
       isEnabled: async (flag) =>
@@ -75,6 +78,22 @@ describe("which model a monitor pinned to a deploy label runs", () => {
       ]);
     });
 
+    /** @scenario "The settings recovery switch decides whether a monitor counts on a model of its own" */
+    it.each([
+      { isRecoveryDisabled: false, counted: [] },
+      {
+        isRecoveryDisabled: true,
+        counted: [{ model: OWN, projectId: "project_1", monitors: 1 }],
+      },
+    ])(
+      "counts the monitor's own model as the switch says: $isRecoveryDisabled",
+      async ({ isRecoveryDisabled, counted }) => {
+        const service = serviceOver({ row, isRecoveryDisabled });
+
+        await expect(service.countByOwnModel({ models: [OWN] })).resolves.toEqual(counted);
+      },
+    );
+
     /** @scenario "The settings recovery switch decides whose model a monitor runs" */
     it("runs settings the evaluator saves in their own place whatever the switch says", async () => {
       const nested = { type: "evaluator", config: { settings: { model: SAVED } } };
@@ -95,6 +114,25 @@ describe("which model a monitor pinned to a deploy label runs", () => {
       await expect(service.findEnabledOnModels(input)).resolves.toMatchObject([
         { ownModels: [OWN], evaluatorLabel: "production" },
       ]);
+    });
+  });
+
+  describe("when staff count the monitors on a model of their own", () => {
+    const saved = { type: "evaluator", config: { settings: { model: SAVED } } };
+    const counted = [{ model: OWN, projectId: "project_1", monitors: 1 }];
+
+    /** @scenario "A monitor pinned to a deploy label counts on the model of that version" */
+    it("counts it when the pinned version saves no settings and the latest does", async () => {
+      const service = serviceOver({ row: { ...pinned, evaluator: saved }, atLabel: {} });
+
+      await expect(service.countByOwnModel({ models: [OWN] })).resolves.toEqual(counted);
+    });
+
+    /** @scenario "A monitor pinned to a deploy label counts on the model of that version" */
+    it("leaves it out when the pinned version saves its own settings and the latest does not", async () => {
+      const service = serviceOver({ row: pinned, atLabel: saved.config });
+
+      await expect(service.countByOwnModel({ models: [OWN] })).resolves.toEqual([]);
     });
   });
 });

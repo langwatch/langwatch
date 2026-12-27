@@ -131,7 +131,7 @@ export function startsPiiIn({
   versions,
   labels,
 }: {
-  monitors: readonly SavedMonitor[];
+  monitors: readonly Pick<SavedMonitor, "id" | "evaluatorId" | "evaluatorLabel" | "enabled">[];
   evaluatorId: string;
   /** Whether the judge being saved detects PII. */
   isPii: boolean;

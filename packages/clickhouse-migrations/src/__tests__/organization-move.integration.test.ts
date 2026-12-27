@@ -85,15 +85,19 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization on the shared server", (
       direction: "back",
       afterStep: async (step) => {
         if (step === "prepared") await writeOwnTables({ own });
+        if (step === "held") await harness.add({ into: own, trace: "t4", hoursAgo: 0 });
       },
     });
-    // The last wait of a move is for the server it goes to.
-    const waitedFor = settled.mock.lastCall?.[0].tables;
+    const { database } = await harness.server("shared");
+    const waitedFor = settled.mock.calls.flatMap(([{ tables }], call) =>
+      settled.mock.contexts[call]?.database === database ? tables : [],
+    );
     settled.mockRestore();
 
+    expect(waitedFor.length).toBeGreaterThan(0);
     expect(waitedFor).not.toContain("lwql_project_keys");
     expect(waitedFor).not.toContain("own_notes");
-    expect(await harness.tracesOn(shared)).toEqual(["g1", "t1", "t2", "t3"]);
+    expect(await harness.tracesOn(shared)).toEqual(["g1", "t1", "t2", "t3", "t4"]);
     expect(harness.said.filter((line) => UNEXPECTED_OR_REPEATED.test(line))).toEqual([]);
   }, 180_000);
 

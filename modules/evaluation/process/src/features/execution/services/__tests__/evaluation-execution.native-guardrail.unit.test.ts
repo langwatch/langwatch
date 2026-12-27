@@ -197,5 +197,24 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
       );
       expect(langevalsEvaluate).not.toHaveBeenCalled();
     });
+
+    /** @scenario "A queued online evaluation says that nobody waits for it" */
+    it.each([
+      [true, true],
+      [undefined, undefined],
+    ])("starts a check queued %s as background: %s", async (queued, isBackground) => {
+      const { service, executeNative } = buildService(
+        vi.fn<LangevalsEvaluatorService["evaluate"]>(),
+      );
+
+      await service.executeForData({
+        projectId: "test-project-id",
+        evaluatorType: "langevals/exact_match",
+        data: { type: "default", data: { output: "Paris", expected_output: "paris" } },
+        monitor: { id: "monitor-1", isGuardrail: false, isThreadLevel: false, queued },
+      });
+
+      expect(executeNative.mock.calls[0]?.[0].exactCheck?.isBackground).toBe(isBackground);
+    });
   });
 });

@@ -270,6 +270,31 @@ describe("given a pushed organisation's server that is managed, and the same one
     expect(selfRun.getThreadCap).not.toHaveBeenCalled();
   });
 
+  /** @scenario "A row policy on a managed server carries the name of its reader" */
+  it("names the managed reader's policies after it and the self-run ones after their table", async () => {
+    const policiesOf = async (serverKind: "managed" | "self-run") =>
+      (await converged(serverKind)).statements.flatMap(
+        (statement) =>
+          /^CREATE ROW POLICY OR REPLACE (\w+) ON acme_db\./.exec(statement)?.slice(1) ?? [],
+      );
+    const selfRun = await policiesOf("self-run");
+
+    expect(selfRun).toContain("trace_summaries_tenant");
+    expect(selfRun).toContain("lwql_project_keys_self");
+    expect(await policiesOf("managed")).toEqual(
+      selfRun.map((name) => `${PLAN.names.restrictedUser}_${name}`),
+    );
+  });
+
+  /** @scenario "A row policy on a managed server carries the name of its reader" */
+  it("keeps the name of a policy that has the reader in it on every server", async () => {
+    const reader = PLAN.names.restrictedUser;
+    const policy = `CREATE ROW POLICY OR REPLACE user_query_log_hidden_${reader} ON system.`;
+
+    expect((await converged("managed")).statements.join("\n")).toContain(policy);
+    expect((await converged("self-run")).statements.join("\n")).toContain(policy);
+  });
+
   /** @scenario "The reader on a managed server is given no row of other users' statements" */
   it("hides each statement log from the managed reader before its grants", async () => {
     const managed = (await converged("managed")).statements;

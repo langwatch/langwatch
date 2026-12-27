@@ -148,6 +148,10 @@ async function organization({
       }),
       organizations: createApiFixture<OrganizationApi>({
         isPiiRedactionModelAccepted: async () => acceptance.accepted,
+        getPiiPriceAcceptances: async () => ({
+          organizationAcceptedAt: acceptance.accepted ? 1_000 : null,
+          checksAcceptedAt: null,
+        }),
         recordPiiRedactionModelAcceptance: async ({ userId }) => {
           acceptances.push(userId);
           acceptance.accepted = true;

@@ -242,6 +242,7 @@ const gemini: LlmFake = {
 export const FAKE_UPSTREAMS: Record<InstantEvalJudgeBackendKind, FakeUpstream> = {
   jev,
   decisions,
+  systemone: { ...jev, origin: FAKE_GATEWAY },
   anthropic_messages: anthropic,
   openai_responses: openai,
   gemini_generate_content: gemini,

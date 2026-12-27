@@ -9,7 +9,10 @@ import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 
 import { UNJUDGED_SKIP_REASONS } from "../../rules/evaluation-backfill.rules.ts";
-import type { BatchWindowRunCounts } from "../../rules/evaluation-batch.rules.ts";
+import {
+  BATCH_RESENT_SKIP_REASONS,
+  type BatchWindowRunCounts,
+} from "../../rules/evaluation-batch.rules.ts";
 import { ONLINE_ORIGINS, ORIGIN_LATE_COLUMN } from "../../rules/evaluation-online-origin.rules.ts";
 import {
   LOG_REFERENCE_RE2,
@@ -967,7 +970,7 @@ export class ClickHouseOnlineEvaluationResultsRepository extends OnlineEvaluatio
         byConversation: input.byConversation,
         periodEndMs: input.periodEndMs,
         earliestRun: clickHouseMomentOf(input.periodEndMs - 1),
-        capReasons: [...EVALUATION_SPEND_SKIP_REASONS],
+        capReasons: [...BATCH_RESENT_SKIP_REASONS],
       },
     });
     return rows.flatMap(({ TraceId }) => (TraceId ? [TraceId] : []));

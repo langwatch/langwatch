@@ -65,6 +65,8 @@ export type TableCopyPlan =
       readonly source: string;
       /** Its source is replaced, so it is emptied first and refilled in full. */
       readonly cleared: boolean;
+      /** A row that its view adds once more leaves the same answer. */
+      readonly takesRepeats: boolean;
     }
   | { readonly table: string; readonly action: "skip"; readonly reason: string }
   | { readonly table: string; readonly action: "blocked"; readonly reason: string };
@@ -197,7 +199,7 @@ function tenantColumnOf({ table }: { table: CopyCatalogueTable }): string | unde
  */
 const SCALAR_TIME_TYPE = /^DateTime(?:64)?(?:\(|$)/;
 
-function writeTimeColumnOf({ table }: { table: CopyCatalogueTable }): string | null {
+export function writeTimeColumnOf({ table }: { table: CopyCatalogueTable }): string | null {
   const timed = new Set(
     table.columns
       .filter((column) => SCALAR_TIME_TYPE.test(column.type))
@@ -435,6 +437,7 @@ function planTable({
       tenantColumn,
       ...writer,
       cleared: false,
+      takesRepeats: takesRepeats({ table }),
     };
   }
   // A row copied twice collapses into one, and so does what its views write.

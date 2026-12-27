@@ -194,6 +194,7 @@ export class MonitorModule implements MonitorApi {
       queries: this.#queries,
       projects: dependencies.projects,
       holds,
+      privacy: dependencies.privacy,
     });
     this.#retiredMove = MonitorRetiredMoveService.create({
       repository: repositories.monitors,
@@ -509,7 +510,7 @@ export class MonitorModule implements MonitorApi {
   }
 
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]> {
-    return this.#usage.countByOwnModel(input);
+    return this.#monitors.countByOwnModel(input);
   }
 
   findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]> {

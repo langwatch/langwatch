@@ -8,6 +8,7 @@
 import {
   INSTANT_EVAL_ROUTED_MAX_QUESTIONS,
   instantEvalJudgeEnabledFallbacksOf,
+  instantEvalJudgeStepsOf,
   SEARCH_ROUTE,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteRequest,
@@ -112,10 +113,13 @@ function isReachingAnLlm({
   legs,
   table,
 }: {
-  legs: Pick<InstantEvalJudgeRoutePlan, "primary" | "pairWith" | "escalateTo">;
+  legs: Pick<
+    InstantEvalJudgeRoutePlan,
+    "primary" | "pairWith" | "escalateTo" | "threshold" | "steps"
+  >;
   table: InstantEvalJudgeRouteTable;
 }): boolean {
-  return [legs.primary, legs.pairWith, legs.escalateTo]
+  return [legs.pairWith, ...instantEvalJudgeStepsOf(legs).map((step) => step.backend)]
     .filter((name) => name !== undefined)
     .flatMap((name) => [name, ...instantEvalJudgeEnabledFallbacksOf({ backend: name, table })])
     .some((name) => {
@@ -177,13 +181,16 @@ function instantEvalJudgeSearchCeilingNanoUsd({
       total += worstCase({ backend: gate.backend, asked: [asked], on });
     }
   }
-  // Only the first sends are compared, so only they carry the longer sureness prompt.
+  // Every send but the last step's is compared, so only they carry the longer sureness prompt.
   const allIds = isInstantEvalJudgeFirstSendCompared(plan)
     ? new Set(questions.map(({ id }) => id))
     : undefined;
-  for (const member of [plan.primary, plan.pairWith, plan.escalateTo]) {
+  const later = instantEvalJudgeStepsOf(plan)
+    .slice(1)
+    .map((step) => step.backend);
+  for (const member of [plan.primary, plan.pairWith, ...later]) {
     if (member === undefined) continue;
-    const comparedIds = member === plan.escalateTo ? undefined : allIds;
+    const comparedIds = member === later.at(-1) ? undefined : allIds;
     for (const backend of [member, ...(plan.fallbacks[member] ?? [])]) {
       total += repeats * worstCase({ backend, comparedIds });
     }
