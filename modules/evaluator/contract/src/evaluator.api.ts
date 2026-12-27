@@ -19,9 +19,11 @@ import type {
   AssignEvaluatorLabelInput,
   EvaluatorCaller,
   EvaluatorLabel,
+  EvaluatorVersionRestore,
   EvaluatorVersions,
   EvaluatorVersionSelector,
   RemoveEvaluatorLabelInput,
+  RestoreEvaluatorVersionInput,
 } from "./evaluator-version.ts";
 import type {
   EvaluatorCascadeArchive,
@@ -314,6 +316,12 @@ export interface EvaluatorApi {
   ): Promise<EvaluatorCascadeArchive>;
   /** Every version of the evaluator, newest first, with the labels on each. */
   listVersions(input: EvaluatorLineageScope): Promise<EvaluatorVersions>;
+  /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
+  restoreVersion(
+    input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
+  ): Promise<EvaluatorVersionRestore>;
+  /** What {@link restoreVersion} would let the online evaluations that are on cost. */
+  previewRestore(input: RestoreEvaluatorVersionInput): Promise<EvaluatorSpendingPreview>;
   /** Points a deploy label at one of the evaluator's versions. */
   assignLabel(
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },

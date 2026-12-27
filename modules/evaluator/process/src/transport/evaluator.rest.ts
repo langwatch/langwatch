@@ -37,7 +37,10 @@ import {
   evaluatorLabelRestBodySchema,
   evaluatorLabelRestParamsSchema,
   evaluatorRestGetQuerySchema,
+  evaluatorRestoreResponseSchema,
+  evaluatorRestoreRestBodySchema,
   evaluatorVersionListResponseSchema,
+  evaluatorVersionRestParamsSchema,
   evaluatorVersionsRestParamsSchema,
   updatedEvaluatorConfigSchema,
   updateEvaluatorInputSchema,
@@ -191,6 +194,23 @@ const updateSpends: RestSpendingConfirmation<EvaluatorApi> = {
     return {
       name: preview.name,
       recordId: id,
+      change: spendingChangeWords({ preview }),
+      cost: runningSentence(preview),
+    };
+  },
+};
+
+/** Asks when an older version puts online evaluations that are on back on one that costs more. */
+const restoreSpends: RestSpendingConfirmation<EvaluatorApi> = {
+  resource: "evaluator",
+  action: "change",
+  starts: async ({ app, projectId, input }) => {
+    const { evaluatorId, version } = evaluatorVersionRestParamsSchema.parse(input);
+    const preview = await app.previewRestore({ projectId, evaluatorId, version });
+    if (preview.runningCount === 0) return null;
+    return {
+      name: preview.name,
+      recordId: evaluatorId,
       change: spendingChangeWords({ preview }),
       cost: runningSentence(preview),
     };
@@ -436,6 +456,49 @@ export function createEvaluatorRest(): Readonly<{
         return {
           data: versions.versions,
           labels: versions.labels.map(({ label, version }) => ({ label, version })),
+        };
+      })
+
+      .post("/:evaluatorId/versions/:version/restore", "postApiEvaluatorsVersionRestore")
+      .keepsRecords()
+      .withAudit("evaluators.restoreVersion")
+      .withParams(evaluatorVersionRestParamsSchema)
+      .withInput(evaluatorRestoreRestBodySchema)
+      .withCredential("project", { key: true })
+      .withPermission("evaluations:update")
+      // Live monitors run the evaluator's current config, so restoring one changes what they spend.
+      .spends()
+      .runsCode()
+      .confirmsSpending(restoreSpends)
+      .withOutput(evaluatorRestoreResponseSchema)
+      .withDocs({
+        summary: "Restore an evaluator version",
+        description:
+          "Save an older version whole as the latest one: name, settings, failing answers, extra questions and workflow. Nothing is merged, and nothing is saved when the evaluator already is that version (`saved: false`). Deploy labels do not move.",
+        responses: badRequest,
+      })
+      .withMiddlewareContext(projectRequestContext)
+      .handle(async ({ app, input, scope, actor, key }, project) => {
+        const { saved } = await app.restoreVersion({
+          projectId: scope.id,
+          evaluatorId: input.evaluatorId,
+          version: input.version,
+          commitMessage: input.commitMessage,
+          caller: evaluatorCallerOf({ actor, key }),
+        });
+
+        return {
+          saved,
+          restoredVersion: input.version,
+          evaluator: evaluatorWire({
+            app,
+            projectSlug: project.projectSlug,
+            evaluator: await readEvaluator({
+              app,
+              idOrSlug: input.evaluatorId,
+              projectId: scope.id,
+            }),
+          }),
         };
       })
 

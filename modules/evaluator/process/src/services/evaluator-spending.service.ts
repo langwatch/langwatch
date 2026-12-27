@@ -6,6 +6,7 @@ import {
   type EvaluatorScope,
   type EvaluatorSpendingPreview,
   type EvaluatorUpdateInput,
+  type RestoreEvaluatorVersionInput,
 } from "@langwatch/evaluator-contract";
 import type { MonitorApi, MonitorRunningEvaluator } from "@langwatch/monitor-contract";
 
@@ -60,6 +61,29 @@ export class EvaluatorSpendingService {
       before: evaluator,
       after: { ...evaluator, type, config, ...saved },
       isReached: await this.runsNewest({ id, projectId }),
+    });
+  }
+
+  /**
+   * The older version becomes the newest one, which runs where no label points at another.
+   * @throws EvaluatorVersionNotFoundError as the restore does.
+   */
+  async previewRestore({
+    projectId,
+    evaluatorId,
+    version,
+  }: RestoreEvaluatorVersionInput): Promise<EvaluatorSpendingPreview> {
+    const { evaluator: after } = await this.options.versions.resolve({
+      projectId,
+      address: evaluatorId,
+      bySlug: false,
+      version,
+    });
+    const before = await this.options.evaluators.getById({ id: evaluatorId, projectId });
+    return this.preview({
+      before,
+      after: { ...after, name: before.name },
+      isReached: await this.runsNewest({ id: evaluatorId, projectId }),
     });
   }
 

@@ -263,6 +263,14 @@ Feature: Langy asks before it switches on something that spends
     And a card names both models
 
   @unit
+  Scenario: Restoring a version on another model waits for a click
+    Given an online evaluation that is on runs the newest version of the evaluator "Angry judge"
+    When Langy restores an older version on another model
+    Then the request is refused with langy_confirmation_required
+    And a card names both models
+    And a version the evaluator does not have is refused with no card
+
+  @unit
   Scenario: Adding a question to an evaluator that runs waits for a click
     Given an online evaluation that is on runs the newest version of the evaluator "Angry judge"
     When Langy adds the question "tone" to the evaluator, or asks it for a reason

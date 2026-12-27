@@ -118,10 +118,10 @@ async function mount({
     ],
   });
 
-  const put = (path: string, body: unknown) =>
+  const send = (method: "PUT" | "POST") => (path: string, body: unknown) =>
     hono.fetch(
       new Request(`http://api.test${path}`, {
-        method: "PUT",
+        method,
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       }),
@@ -130,7 +130,7 @@ async function mount({
     const saved = await app.getById({ id: "evaluator_1", projectId: PROJECT.id });
     return (saved.config as ReturnType<typeof judgeOn>).settings.model;
   };
-  return { app, put, savedModel };
+  return { app, put: send("PUT"), post: send("POST"), savedModel };
 }
 
 /** Version 1 judges on the smaller model and carries `production`; version 2 is the larger one. */
@@ -332,6 +332,45 @@ describe("given a Langy key that points a deploy label", () => {
     const { put } = await mountLabelled([running("production")]);
 
     expect((await put(PRODUCTION, { version: 9 })).status).toBe(404);
+    expect(cards).toEqual([]);
+  });
+});
+
+describe("given a Langy key that restores an older version", () => {
+  const RESTORE = `${EVALUATOR}/versions/1/restore`;
+
+  /** @scenario "Restoring a version on another model waits for a click" */
+  it("names both models, and restores after a click", async () => {
+    const { post, savedModel } = await mountLabelled([running(null)]);
+
+    expect((await post(RESTORE, {})).status).toBe(409);
+    expect(cards.map(({ starts }) => starts)).toEqual([
+      {
+        recordId: "evaluator_1",
+        change: `change the judge model from ${LARGE} to ${MINI}`,
+        cost: "1 online evaluation that is on uses it.",
+      },
+    ]);
+    expect(await savedModel()).toBe(LARGE);
+
+    hasClicked = true;
+    expect((await post(RESTORE, {})).status).toBe(200);
+    expect(await savedModel()).toBe(MINI);
+  });
+
+  /** @scenario "Restoring a version on another model waits for a click" */
+  it("refuses a version the evaluator does not have with no card", async () => {
+    const { post } = await mountLabelled([running(null)]);
+
+    expect((await post(`${EVALUATOR}/versions/9/restore`, {})).status).toBe(404);
+    expect(cards).toEqual([]);
+  });
+
+  /** @scenario "Changing an evaluator that nothing runs asks for no click" */
+  it("restores without asking when nothing that is on runs the newest version", async () => {
+    const { post } = await mountLabelled([running("production")]);
+
+    expect((await post(RESTORE, {})).status).toBe(200);
     expect(cards).toEqual([]);
   });
 });

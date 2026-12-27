@@ -662,6 +662,46 @@ function contractCases(backend: Backend): void {
     });
   });
 
+  describe("when an older version is restored", () => {
+    const restore = (input: { id: string; name: string; workflowId?: string }) =>
+      backend.repository().update({
+        id: input.id,
+        projectId: backend.projectId(),
+        data: { name: input.name, workflowId: input.workflowId ?? null },
+        author: { authorId: null, authorKind: "api_key" },
+        isRestore: true,
+      });
+
+    /** @scenario "Restoring the version an evaluator already is saves nothing" */
+    it("keeps the last editor and time of a row that already holds it", async () => {
+      const created = await create({ author: { authorId: "user_ada", authorKind: "user" } });
+
+      const restored = await restore({ id: created.id, name: created.name });
+
+      expect(restored.version).toBeNull();
+      const stored = await backend
+        .repository()
+        .findById({ id: created.id, projectId: backend.projectId() });
+      expect(stored).toMatchObject({ updatedAt: created.updatedAt, updatedById: "user_ada" });
+    });
+
+    /** @scenario "A restore that would take another evaluator's workflow is refused" */
+    it("gives a workflow to one of two evaluators restored at the same moment", async () => {
+      const workflowId = backend.id("workflow");
+      const first = await create({ id: backend.id("first"), type: "workflow" });
+      const second = await create({ id: backend.id("second"), type: "workflow" });
+
+      const settled = await Promise.allSettled(
+        [first, second].map(({ id, name }) => restore({ id, name, workflowId })),
+      );
+
+      expect(settled.map(({ status }) => status).toSorted()).toEqual(["fulfilled", "rejected"]);
+      expect(settled.find(({ status }) => status === "rejected")).toMatchObject({
+        reason: { code: "evaluator_workflow_already_assigned" },
+      });
+    });
+  });
+
   describe("when a deploy label is assigned", () => {
     it("moves between versions, reads back by evaluator and is removed once", async () => {
       const created = await create();

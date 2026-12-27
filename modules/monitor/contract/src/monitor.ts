@@ -516,17 +516,6 @@ export type MonitorRunningEvaluator = Readonly<{
   evaluatorLabel: string | null;
 }>;
 
-/** A check as a caller proposed it, before the monitor holding it is written. */
-const monitorRunnableCheckInputSchemaDefinition = z
-  .object({ checkType: z.string().min(1), parameters: z.unknown() })
-  .strict();
-export interface MonitorRunnableCheckInputSchema extends Named<
-  typeof monitorRunnableCheckInputSchemaDefinition
-> {}
-export const monitorRunnableCheckInputSchema: MonitorRunnableCheckInputSchema =
-  monitorRunnableCheckInputSchemaDefinition;
-export type MonitorRunnableCheckInput = z.infer<typeof monitorRunnableCheckInputSchema>;
-
 const settingsRecordSchema = z.record(z.string(), z.unknown());
 
 /** The part of a monitor that says which model it is saved on, stored or as an API answers it. */
