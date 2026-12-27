@@ -161,7 +161,7 @@ export async function storedLanguageCheck({
   };
 }
 
-/** The project's normal model, as its settings store it: no decision model is set up. */
+/** The project's normal model and the provider that runs it: no decision model is set up. */
 async function setNormalModel({
   databaseUrl,
   organizationId,
@@ -175,6 +175,15 @@ async function setNormalModel({
     adapter: PrismaDriverAdapterService.create().create(databaseUrl).adapter,
   });
   try {
+    await prisma.modelProvider.create({
+      data: {
+        name: "OpenAI",
+        provider: "openai",
+        enabled: true,
+        organizationId,
+        scopes: { create: [{ scopeType: "ORGANIZATION", scopeId: organizationId }] },
+      },
+    });
     await prisma.modelDefaultConfig.create({
       data: {
         organizationId,
