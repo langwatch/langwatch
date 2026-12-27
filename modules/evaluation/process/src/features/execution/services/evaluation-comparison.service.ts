@@ -20,8 +20,10 @@ import {
   type ComparisonSettings,
   type ComparisonVerdict,
   comparisonVerdictOf,
+  isPairwiseEvaluator,
   labelledCandidatesOf,
   orderedCandidatesOf,
+  pairwiseResultOf,
 } from "../../../rules/evaluation-comparison.rules.ts";
 import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
 import { EvaluationJudgeFailureService } from "./evaluation-judge-failure.service.ts";
@@ -80,7 +82,16 @@ export class EvaluationComparisonService {
       mappedData: run.data,
       settings: run.settings,
       droppedCategories,
-      result: { ...resultOf(passes), ...costOf(passes) },
+      result: {
+        ...resultOf({
+          passes,
+          verdictsAs: (verdicts) =>
+            isPairwiseEvaluator(evaluatorType)
+              ? pairwiseResultOf({ verdicts, candidates: data.candidates })
+              : comparisonResultOf({ verdicts }),
+        }),
+        ...costOf(passes),
+      },
     });
   }
 
@@ -95,7 +106,7 @@ export class EvaluationComparisonService {
     data: ComparisonData;
     candidates: readonly ComparisonCandidate[];
   }): Promise<ComparisonPass> {
-    const { model, temperature } = settings;
+    const { model, temperature, reasoning_effort: reasoningEffort } = settings;
     const labelled = labelledCandidatesOf(candidates);
     const { system, user, schema } = comparisonRequestOf({ settings, data, candidates: labelled });
     try {
@@ -108,6 +119,7 @@ export class EvaluationComparisonService {
         schema,
         timeoutMs: COMPARISON_TIMEOUT_MS,
         ...(temperature === 0 ? { deterministic: true } : { temperature }),
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
         ...(signal ? { signal } : {}),
         ...(isQueued ? { maxRetries: 0 } : {}),
         ...(onlineEvaluation ? { onlineEvaluation } : {}),
@@ -122,16 +134,31 @@ export class EvaluationComparisonService {
   }
 }
 
-/** The verdicts reconciled; one unusable answer leaves the row without a verdict. */
-function resultOf(passes: readonly ComparisonPass[]): CausedEvaluationResult {
-  const failed = passes.find((pass) => pass.kind === "failed");
-  if (failed) return withoutVerdict(failed.result);
+/**
+ * The verdicts reconciled; one unusable answer leaves the row without a verdict. A refused call is
+ * told before an answer that names no winner, so its cause is seen.
+ */
+function resultOf({
+  passes,
+  verdictsAs,
+}: {
+  passes: readonly ComparisonPass[];
+  verdictsAs: (
+    verdicts: readonly [ComparisonVerdict, ComparisonVerdict?],
+  ) => CausedEvaluationResult;
+}): CausedEvaluationResult {
+  const failed = passes.flatMap((pass) => (pass.kind === "failed" ? [pass.result] : []));
+  const [toTell] = failed.toSorted((one, other) => refusedFirst(one) - refusedFirst(other));
+  if (toTell) return withoutVerdict(toTell);
   const [first, reversed] = passes.flatMap((pass) =>
     pass.kind === "judged" ? [pass.verdict] : [],
   );
   if (!first) throw new Error("A comparison was answered without a judge call");
-  return comparisonResultOf({ verdicts: [first, reversed] });
+  return verdictsAs([first, reversed]);
 }
+
+const refusedFirst = ({ reason }: CausedEvaluationResult): number =>
+  reason === "evaluator_no_verdict" ? 1 : 0;
 
 /** An answer that names no winner is a row without a verdict, not a failed run. */
 function withoutVerdict(result: CausedEvaluationResult): CausedEvaluationResult {

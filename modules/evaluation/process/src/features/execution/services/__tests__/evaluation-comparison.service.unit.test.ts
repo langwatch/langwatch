@@ -14,7 +14,7 @@ import {
 } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
-import type { z } from "zod";
+import { z } from "zod";
 
 import { EvaluationComparisonService } from "../evaluation-comparison.service.ts";
 
@@ -27,7 +27,7 @@ const CANDIDATES = [
 ];
 
 type Ask = ModelProviderJudgeStructuredInput<z.ZodType>;
-type Answer = { reasoning: string; winner: string };
+type Answer = { reasoning?: unknown; winner: string };
 
 /** The prompt one call sent, and the label it gave each candidate. */
 function shownIn(ask: Ask) {
@@ -40,7 +40,7 @@ function shownIn(ask: Ask) {
       text
         .split("\n")
         .find((line) => line.includes(`: ${output}`))
-        ?.match(/C\d+/)?.[0] ?? ""
+        ?.match(/Candidate_\d+/)?.[0] ?? ""
     );
   };
   return { text, slotOf };
@@ -52,7 +52,10 @@ const picking = (id: string) => (ask: Ask) => {
   return { reasoning: `${winner} is best`, winner };
 };
 /** A judge that picks whichever candidate is listed first. */
-const pickingFirst = () => ({ reasoning: "C1 is best, C2 is not", winner: "C1" });
+const pickingFirst = () => ({
+  reasoning: "Candidate_1 is best, candidate 2 is not",
+  winner: "Candidate_1",
+});
 
 function setup(judge: (ask: Ask, call: number) => Answer) {
   const asks: Ask[] = [];
@@ -125,7 +128,7 @@ describe("given a row with three candidates", () => {
       details: "Confirmed by a second check in reversed order.\n\nvariant_2 is best",
       cost: { currency: "USD", amount: CALL_USD * 2 },
     });
-    const listed = (call: number) => textOf(call).match(/(?<=- C\d: ).*/g);
+    const listed = (call: number) => textOf(call).match(/(?<=- Candidate_\d: ).*/g);
     expect(asks).toHaveLength(2);
     expect(listed(1)).toEqual(listed(0)?.toReversed());
   });
@@ -159,14 +162,15 @@ describe("given a row with three candidates", () => {
     expect(again).toEqual(firsts);
     expect(new Set(firsts).size).toBeGreaterThan(1);
     expect(await orderOf(5, { randomize_order: false })).toBe("variant_1");
-    expect(textOf()).toContain("- C1: ");
+    expect(textOf()).toContain("- Candidate_1: ");
   });
 
   /** @scenario "The judge sees neutral labels and the reader sees candidates" */
   it("hides the names from the judge and gives them back to the reader", async () => {
     const { run, asks, textOf } = setup(() => ({
-      reasoning: "C3 is more complete than C1. A concise answer, unlike C9.",
-      winner: "C3",
+      reasoning:
+        "Candidate_3 is more complete than Candidate_1. A concise answer, unlike Candidate_9.",
+      winner: "Candidate_3",
     }));
 
     const result = await run({
@@ -179,12 +183,12 @@ describe("given a row with three candidates", () => {
 
     expect(result).toMatchObject({
       label: "variant_3",
-      details: "variant_3 is more complete than variant_1. A concise answer, unlike C9.",
+      details: "variant_3 is more complete than variant_1. A concise answer, unlike Candidate_9.",
     });
     expect(textOf()).toBe(
-      "Pick one, reply as {json}:\n- C1: Paris\n- C2: The capital is Paris\n- C3: A concise answer: Paris",
+      "Pick one, reply as {json}:\n- Candidate_1: Paris\n- Candidate_2: The capital is Paris\n- Candidate_3: A concise answer: Paris",
     );
-    expect(asks[0]?.system).toContain('by its slot label, such as "C1"');
+    expect(asks[0]?.system).toContain('by its slot label, such as "Candidate_1"');
   });
 });
 
@@ -218,7 +222,92 @@ describe("given a prompt nobody changed", () => {
   });
 });
 
+describe("given the row as a caller sends it", () => {
+  /** @scenario "A row's cost and duration can arrive as text" */
+  it("reads an amount sent as text, and an empty one as none", async () => {
+    const { run, textOf } = setup(pickingFirst);
+    const [first, second] = CANDIDATES;
+
+    await run({
+      settings: { include_metrics: ["cost", "duration"], randomize_order: false },
+      data: {
+        row_index: "not a number",
+        candidates: [
+          { ...first, cost: "0.002", duration: "3" },
+          { ...second, cost: "", duration: null },
+        ],
+      },
+    });
+
+    expect(textOf()).toContain("Paris  [cost=$0.002000, duration=3.000s]");
+    expect(textOf()).toContain("- Candidate_2: The capital is Paris\n");
+  });
+
+  /** @scenario "The model settings saved with a comparison reach its judge" */
+  it("asks with the saved temperature and reasoning effort", async () => {
+    const { run, asks } = setup(pickingFirst);
+
+    await run({ settings: { temperature: 0.4, reasoning_effort: "high" } });
+
+    expect(asks).toHaveLength(2);
+    for (const ask of asks) {
+      expect(ask).toMatchObject({ temperature: 0.4, reasoningEffort: "high" });
+    }
+  });
+});
+
 describe("given a pairwise evaluator saved before Comparison", () => {
+  const PAIR = {
+    candidates: undefined,
+    candidate_a_id: "variant_1",
+    candidate_a_output: "Paris",
+    candidate_b_id: "variant_2",
+    candidate_b_output: "The capital is Paris",
+  };
+  const pairwise = { evaluatorType: "langevals/pairwise_compare", data: PAIR } as const;
+
+  /** @scenario "Existing pairwise monitors keep running" */
+  it("judges where no cost or duration is mapped", async () => {
+    const { run } = setup(picking("variant_1"));
+    const unmapped = {
+      candidate_a_cost: "",
+      candidate_a_duration: "",
+      candidate_b_cost: "",
+      candidate_b_duration: "",
+    };
+
+    const result = await run({ ...pairwise, data: { ...PAIR, ...unmapped } });
+
+    expect(result).toMatchObject({ status: "processed", label: "variant_1" });
+  });
+
+  /** @scenario "A pairwise evaluator keeps its own defaults and its own score" */
+  it.each([
+    { settings: {}, isGoldenShown: true, calls: 2 },
+    { settings: { has_golden_answer: false }, isGoldenShown: false, calls: 2 },
+    { settings: { swap_and_confirm: false }, isGoldenShown: true, calls: 1 },
+  ])("reads $settings by the pairwise defaults", async ({ settings, isGoldenShown, calls }) => {
+    const { run, asks, textOf } = setup(picking("variant_1"));
+
+    await run({ ...pairwise, settings, data: { ...PAIR, golden: "PARIS" } });
+
+    expect(asks).toHaveLength(calls);
+    expect(textOf().includes("PARIS")).toBe(isGoldenShown);
+  });
+
+  /** @scenario "A pairwise evaluator keeps its own defaults and its own score" */
+  it.each([
+    { picks: "the first", judge: picking("variant_1"), score: 0, label: "variant_1" },
+    { picks: "the second", judge: picking("variant_2"), score: 1, label: "variant_2" },
+    { picks: "whichever is listed first", judge: pickingFirst, score: 0.5, label: "tie" },
+  ])("scores $score where the judge picks $picks", async ({ judge, score, label }) => {
+    const { run } = setup(judge);
+
+    const result = await run(pairwise);
+
+    expect(result).toMatchObject({ status: "processed", score, label });
+  });
+
   /** @scenario "Existing pairwise monitors keep running" */
   it("runs as a comparison of two and names the winner", async () => {
     const { run, textOf } = setup(picking("variant_2"));
@@ -298,6 +387,41 @@ describe("given a row or a judge that cannot be compared", () => {
       status: "processed",
       details: "The judge gave no explanation.",
     });
+  });
+
+  /** @scenario "A judge answer that names no winner is reported, not raised" */
+  it.each([{}, { reasoning: null }, { reasoning: { text: "Paris" } }])(
+    "counts a winner given with %j as its reason",
+    async (reason) => {
+      const { run } = setup(() => ({ ...reason, winner: "tie" }));
+
+      expect(await run({ settings: { swap_and_reconcile: false } })).toMatchObject({
+        status: "processed",
+        label: "tie",
+        details: "The judge gave no explanation.",
+      });
+    },
+  );
+
+  it("still asks the model for its reasons as a text", async () => {
+    const { run, asks } = setup(pickingFirst);
+
+    await run();
+
+    expect(z.toJSONSchema(asks[0]!.schema)).toMatchObject({
+      required: ["reasoning", "winner"],
+      properties: { reasoning: { type: "string" } },
+    });
+  });
+
+  /** @scenario "A judge call the provider refuses fails the row with its cause" */
+  it("tells a refused call before an answer that names no winner", async () => {
+    const { run } = setup((_, call) => {
+      if (call === 1) throw refusal("The judge model answered without calling the verdict tool");
+      throw refusal("Incorrect API key provided");
+    });
+
+    expect(await run()).toMatchObject({ status: "error", reason: "evaluator_credential_invalid" });
   });
 
   /** @scenario "A judge call the provider refuses fails the row with its cause" */

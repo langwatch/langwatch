@@ -326,6 +326,47 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
     Then it is dispatched to select_best_compare with the config translated to the N-way shape
     And it evaluates successfully
     And the result carries the winning candidate's identifier, not a slot letter
+    And a cost or a duration nobody mapped does not stop it
+
+  # A pairwise evaluator used a reference answer unless told not to, checked
+  # twice unless "swap_and_confirm" was off, and scored 0 for the first
+  # candidate and 1 for the second. Its settings and charts depend on that.
+  @unit
+  Scenario: A pairwise evaluator keeps its own defaults and its own score
+    Given a saved "langevals/pairwise_compare" evaluator
+    When it judges a row
+    Then the reference answer is shown unless the evaluator switched it off
+    And one check is made where "swap_and_confirm" is off, and two otherwise
+    And it scores 0 for the first candidate, 1 for the second and 0.5 for a tie
+    And two checks that disagree are a tie
+
+  @unit
+  Scenario: A pairwise call to the evaluate API reads the pairwise defaults
+    Given a call to the evaluate API for "langevals/pairwise_compare"
+    When the call names no reference setting
+    Then the reference answer is shown to the judge
+    And "swap_and_confirm" decides whether there is a second check
+    And a prompt written for two slots is replaced by the default prompt
+
+  @unit
+  Scenario: A comparison is judged in the app under both of its ids
+    Given a row for "langevals/select_best_compare" or "langevals/pairwise_compare"
+    When the row is judged
+    Then the evaluation module asks the project's own model
+    And the langevals service is never asked
+
+  @unit
+  Scenario: A row's cost and duration can arrive as text
+    Given a row whose cost and duration come from text columns
+    When the comparison shows them to the judge
+    Then a number written as text is read as that number
+    And an empty text is no amount, and the row is still judged
+
+  @unit
+  Scenario: The model settings saved with a comparison reach its judge
+    Given a comparison saved with a temperature and a reasoning effort
+    When it judges a row
+    Then every judge call carries both
 
   Scenario: A legacy pairwise experiment's structured-output field selection survives translation
     Given a saved pairwise experiment where "variantA" is narrowed to output field "answer"
@@ -333,12 +374,12 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
     Then the judge sees only the "answer" field for that variant, not its whole structured output
 
   # The judge is shown neutral labels so a candidate's name cannot sway it. The
-  # labels are "C1", "C2" and "C3": no ordinary sentence holds them, so each one
+  # labels are "Candidate_1", "Candidate_2" and "Candidate_3", so each one
   # in the judge's explanation can be replaced by the candidate it stands for.
   @unit
   Scenario: The judge sees neutral labels and the reader sees candidates
     Given a Comparison evaluator judges a row with three variants
-    When the judge explains its pick as "C3 is more complete than C1"
+    When the judge explains its pick as "Candidate_3 is more complete than Candidate_1"
     Then the judge was told to name candidates by their label, whatever the prompt says
     And it was never shown a candidate's own name
     And the reasoning I read names both variants in place of their labels

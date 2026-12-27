@@ -15,16 +15,21 @@ import {
 import { z } from "zod";
 
 import {
-  stripIncompatiblePairwisePrompt,
   translateLegacyPairwisePayload,
+  translateLegacyPairwiseSettings,
 } from "./evaluation-dispatch.rules.ts";
 
 const COMPARISON = "langevals/select_best_compare";
 const LEGACY_PAIRWISE = "langevals/pairwise_compare";
 const TIE = "tie";
+/** Opens a candidate's label: a text to compare can hold a plain "C1" of its own. */
+const SLOT_PREFIX = "Candidate_";
+
+export const isPairwiseEvaluator = (evaluatorType: EvaluatorTypes): boolean =>
+  evaluatorType === LEGACY_PAIRWISE;
 
 export const isComparisonEvaluator = (evaluatorType: EvaluatorTypes): boolean =>
-  evaluatorType === COMPARISON || evaluatorType === LEGACY_PAIRWISE;
+  evaluatorType === COMPARISON || isPairwiseEvaluator(evaluatorType);
 
 const comparisonSettingsSchema = z.object({
   model: z.string(),
@@ -35,14 +40,17 @@ const comparisonSettingsSchema = z.object({
   include_metrics: z.array(z.enum(["cost", "duration"])),
   temperature: z.number(),
   swap_and_reconcile: z.boolean(),
+  /** From the model editor, which the evaluator's own settings do not list. */
+  reasoning_effort: z.string().optional().catch(undefined),
 });
 export type ComparisonSettings = z.infer<typeof comparisonSettingsSchema>;
 
 const textOf = z.preprocess((value) => coerceEvaluatorScalar(value) ?? "", z.string());
-const amount = z
-  .number()
-  .nullish()
-  .transform((value) => value ?? undefined);
+/** A cost or a duration, which a dataset column holds as text; anything else is no amount. */
+const amount = z.preprocess((value) => {
+  const read = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
+  return typeof read === "number" && Number.isFinite(read) ? read : undefined;
+}, z.number().optional());
 const comparisonDataSchema = z.object({
   input: textOf,
   golden: textOf,
@@ -50,10 +58,7 @@ const comparisonDataSchema = z.object({
     .array(z.object({ id: textOf, output: textOf, cost: amount, duration: amount }))
     .nullish()
     .transform((candidates) => candidates ?? []),
-  row_index: z.coerce
-    .number()
-    .nullish()
-    .transform((index) => index ?? 0),
+  row_index: z.coerce.number().catch(0),
 });
 export type ComparisonData = z.infer<typeof comparisonDataSchema>;
 export type ComparisonCandidate = ComparisonData["candidates"][number];
@@ -69,11 +74,11 @@ export function comparisonOf({
   data: Record<string, unknown>;
 }): { settings: ComparisonSettings; data: ComparisonData } {
   const isPairwise = evaluatorType === LEGACY_PAIRWISE;
-  const saved = isPairwise ? stripIncompatiblePairwisePrompt(settings).settings : settings;
+  const saved = isPairwise ? translateLegacyPairwiseSettings(settings).settings : settings;
   const lookup = evaluatorSettingsSchemaFor(COMPARISON);
   if (!lookup.found) throw new Error("The Comparison evaluator lists no settings");
   return {
-    settings: comparisonSettingsSchema.parse(lookup.schema.parse(saved)),
+    settings: comparisonSettingsSchema.parse({ ...saved, ...lookup.schema.parse(saved) }),
     data: comparisonDataSchema.parse(isPairwise ? translateLegacyPairwisePayload(data) : data),
   };
 }
@@ -82,7 +87,7 @@ export function comparisonOf({
 export type LabelledCandidate = ComparisonCandidate & { slot: string };
 
 export function labelledCandidatesOf(ordered: readonly ComparisonCandidate[]): LabelledCandidate[] {
-  return ordered.map((candidate, index) => ({ ...candidate, slot: `C${index + 1}` }));
+  return ordered.map((candidate, index) => ({ ...candidate, slot: `${SLOT_PREFIX}${index + 1}` }));
 }
 
 /** The candidates with an answer, in an order that is the same every time for the same row. */
@@ -97,7 +102,7 @@ export function orderedCandidatesOf({
   return settings.randomize_order ? shuffled({ items: answered, seed: data.row_index }) : answered;
 }
 
-/** Fisher-Yates over mulberry32, so a row's index alone decides the order. */
+/** Sorts by a seeded random number (mulberry32), so a row's index alone decides the order. */
 function shuffled<Item>({ items, seed }: { items: readonly Item[]; seed: number }): Item[] {
   let state = seed;
   const random = () => {
@@ -112,7 +117,7 @@ function shuffled<Item>({ items, seed }: { items: readonly Item[]; seed: number 
 
 // The rules of how candidates are shown sit here, so a member's own prompt cannot drop them.
 const SYSTEM =
-  'You are an impartial judge picking the best of several candidate outputs. Reason briefly, then pick the winning slot label. Judge the candidates\' content only, ignore the order in which they are presented. In your reasoning name every candidate by its slot label, such as "C1".';
+  'You are an impartial judge picking the best of several candidate outputs. Reason briefly, then pick the winning slot label. Judge the candidates\' content only, ignore the order in which they are presented. In your reasoning name every candidate by its slot label, such as "Candidate_1".';
 const METRICS_NOTE =
   "\n\nSome candidates above are annotated with cost and/or duration. Factor these into your decision, preferring a cheaper or faster candidate only when quality is comparable.";
 
@@ -173,8 +178,9 @@ export function comparisonRequestOf({
     system: SYSTEM,
     user,
     schema: z.object({
+      // Asked for as a text; a winner given without one still counts.
       reasoning: z
-        .string()
+        .preprocess((value) => (typeof value === "string" ? value : ""), z.string())
         .describe("Brief explanation of why the winning candidate is the best reply."),
       winner: z
         .enum(settings.allow_tie ? [...slots, TIE] : slots)
@@ -197,13 +203,32 @@ export function comparisonVerdictOf({
 }): ComparisonVerdict {
   const idOf = new Map(candidates.map(({ slot, id }) => [slot, id]));
   const reasoning = answer.reasoning.replace(
-    /\bC\d+\b/gi,
-    (label) => idOf.get(label.toUpperCase()) ?? label,
+    /\bcandidate[_ ](\d+)\b/gi,
+    (label, number: string) => idOf.get(`${SLOT_PREFIX}${number}`) ?? label,
   );
   return {
     winner: idOf.get(answer.winner) ?? TIE,
     reasoning: reasoning.trim() || "The judge gave no explanation.",
   };
+}
+
+/**
+ * The score and the tie a `pairwise_compare` run always gave, which its charts are drawn from: 0
+ * for the first candidate, 1 for the second, and a tie where the two checks disagree.
+ */
+export function pairwiseResultOf({
+  verdicts: [first, reversed],
+  candidates,
+}: {
+  verdicts: readonly [ComparisonVerdict, ComparisonVerdict?];
+  candidates: readonly ComparisonCandidate[];
+}): EvaluationResult {
+  const label = reversed && reversed.winner !== first.winner ? TIE : first.winner;
+  const place = candidates.findIndex(({ id }) => id === label);
+  const details = reversed
+    ? `First check:\n${first.reasoning}\n\nSecond check, in reversed order:\n${reversed.reasoning}`
+    : first.reasoning;
+  return { status: "processed", score: place === -1 ? 0.5 : place, label, details };
 }
 
 /** The row's result over its verdicts: one, or two with the second in reversed order. */

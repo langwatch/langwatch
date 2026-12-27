@@ -465,9 +465,7 @@ export class EvaluationExecutionService {
 
     const builtInType = evaluatorType as EvaluatorTypes;
     const evaluator = AVAILABLE_EVALUATORS[builtInType];
-    if (!evaluator) {
-      throw new EvaluatorNotFoundError(evaluatorType);
-    }
+    if (!evaluator) throw new EvaluatorNotFoundError(evaluatorType);
 
     const droppedCategories = params.droppedCategories ?? trace?.privacy?.droppedCategories ?? [];
     const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
@@ -479,6 +477,7 @@ export class EvaluationExecutionService {
       return this.answerInstantEval({ params, dispatch, droppedCategories });
     }
 
+    const isQueued = params.monitor?.queued === true;
     const check = { data: data.data, settings, droppedCategories };
     if (isNativeEvaluatorType(builtInType)) {
       return this.nativeRun.run({ ...check, builtInType });
@@ -487,13 +486,11 @@ export class EvaluationExecutionService {
     const { onlineEvaluation, isGuardrail, guardrailDirection } = params;
     const run = { ...check, projectId, idempotencyKey, signal, onlineEvaluation };
     if (isComparisonEvaluator(builtInType)) {
-      const isQueued = params.monitor?.queued === true;
       return this.deps.comparisons.run({ ...run, evaluatorType: builtInType, isQueued });
     }
     const guardrail = isGuardrail === true || guardrailDirection !== undefined;
     if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
     if (isExactCheckType(builtInType)) {
-      const isQueued = params.monitor?.queued;
       const exactCheck = { ...run, evaluatorType: builtInType, evaluator, isQueued };
       return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail, guardrailDirection });
     }

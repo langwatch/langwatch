@@ -94,10 +94,25 @@ export const translateLegacyPairwisePayload = (
 };
 
 /**
+ * A pairwise evaluator's settings as `select_best_compare` reads them: a reference answer is used
+ * unless it was switched off, the second check follows `swap_and_confirm`, and a prompt the N-way
+ * judge cannot render is dropped.
+ */
+export const translateLegacyPairwiseSettings = ({
+  swap_and_confirm,
+  ...settings
+}: Record<string, unknown>): { settings: Record<string, unknown>; droppedPrompt: boolean } =>
+  stripIncompatiblePairwisePrompt({
+    has_golden_answer: true,
+    ...(swap_and_confirm === undefined ? {} : { swap_and_reconcile: swap_and_confirm }),
+    ...settings,
+  });
+
+/**
  * Removes a legacy pairwise `prompt` that select_best_compare cannot render:
  * the N-way judge substitutes only `{candidates}`, `{input}` and `{golden}`.
  */
-export const stripIncompatiblePairwisePrompt = (
+const stripIncompatiblePairwisePrompt = (
   settings: Record<string, unknown>,
 ): { settings: Record<string, unknown>; droppedPrompt: boolean } => {
   if (typeof settings.prompt === "string" && !settings.prompt.includes("{candidates}")) {

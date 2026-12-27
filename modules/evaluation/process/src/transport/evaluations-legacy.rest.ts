@@ -80,8 +80,8 @@ import { fromZodError } from "zod-validation-error";
 
 import { acceptsEventStream } from "../rules/evaluation-accept.rules.ts";
 import {
-  stripIncompatiblePairwisePrompt,
   translateLegacyPairwisePayload,
+  translateLegacyPairwiseSettings,
 } from "../rules/evaluation-dispatch.rules.ts";
 import {
   resultReasonFieldOf,
@@ -1142,10 +1142,13 @@ async function mergeEvaluatorSettings({
   const stored = saved.settings ?? monitor?.parameters ?? {};
 
   try {
-    // NB: `select_best_compare`'s settings schema is non-strict, so a legacy
-    // `swap_and_confirm` key with no equivalent field is silently dropped by
-    // the parse below rather than translated.
-    const mergedSettings = {
+    // Translated as one with the call's own settings, so a prompt sent in the
+    // request body is read by the same rule as a saved one.
+    const asked = { ...(stored as Record<string, unknown>), ...params.settings };
+    const { settings: askedSettings, droppedPrompt } = isLegacyPairwiseDispatch
+      ? translateLegacyPairwiseSettings(asked)
+      : { settings: asked, droppedPrompt: false };
+    const finalSettings = {
       // Custom evaluator definitions have no `settings` to derive defaults
       // from — getEvaluatorDefaultSettings returns {} for that arm instead of
       // crashing. (Workflow evaluators never reach it: this branch.)
@@ -1156,16 +1159,8 @@ async function mergeEvaluatorSettings({
             { defaultModel: DEFAULT_MODEL, embeddingsModel: DEFAULT_EMBEDDINGS_MODEL },
           )
         : {}),
-      ...(stored as Record<string, unknown>),
-      ...(params.settings ? params.settings : {}),
+      ...askedSettings,
     };
-
-    // Stripped AFTER the full merge — including `params.settings` — so a prompt
-    // arriving via the request body can't bypass the strip the way stripping
-    // only the pre-merge DB/monitor settings would.
-    const { settings: finalSettings, droppedPrompt } = isLegacyPairwiseDispatch
-      ? stripIncompatiblePairwisePrompt(mergedSettings)
-      : { settings: mergedSettings, droppedPrompt: false };
 
     if (droppedPrompt) {
       logger.warn(
