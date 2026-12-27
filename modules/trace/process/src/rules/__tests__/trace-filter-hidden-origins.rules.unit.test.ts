@@ -14,7 +14,6 @@ import {
   HIDDEN_ORIGINS_FROM_PARAM,
   HIDDEN_ORIGINS_PARAM,
   HIDDEN_ORIGINS_TO_PARAM,
-  HIDDEN_ORIGINS_TRACE_IDS_PARAM,
   HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
 } from "../trace-filter-hidden-origins.rules.ts";
 
@@ -157,18 +156,16 @@ describe("findHiddenOriginConditions", () => {
       expect(innerReads).toHaveLength(2);
       for (const innerRead of innerReads) {
         expect(innerRead.startsWith("{{tenantSet}} AND OccurredAt >= ")).toBe(true);
-        expect(innerRead).toContain(
-          `AND TraceId IN ({${HIDDEN_ORIGINS_TRACE_IDS_PARAM}:Array(String)}) AND `,
-        );
+        expect(innerRead).toContain("AND TraceId IN ({traceIds:Array(String)}) AND ");
       }
-      expect(condition?.params[HIDDEN_ORIGINS_TRACE_IDS_PARAM]).toEqual(["trace-1", "trace-2"]);
+      expect(condition?.params.traceIds).toEqual(["trace-1", "trace-2"]);
     });
 
     it("looks the whole window up when the list of ids is empty", () => {
       const condition = conditionFor([]);
 
-      expect(condition?.sql).not.toContain(HIDDEN_ORIGINS_TRACE_IDS_PARAM);
-      expect(condition?.params).not.toHaveProperty(HIDDEN_ORIGINS_TRACE_IDS_PARAM);
+      expect(condition?.sql).not.toContain("traceIds");
+      expect(condition?.params).not.toHaveProperty("traceIds");
     });
   });
 

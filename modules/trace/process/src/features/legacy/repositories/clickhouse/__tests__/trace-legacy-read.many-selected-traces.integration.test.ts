@@ -93,6 +93,7 @@ describe.skipIf(!testClickHouseConfigured())("a selection of 10,000 traces (inte
             hiddenOrigins: explorerHiddenOrigins(""),
             timeRange: { from: window.startDate, to: window.endDate },
             dateField,
+            traceIds: selected,
           }),
         ),
         authorization: ownProof({ projectId: tenantId }),
