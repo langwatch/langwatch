@@ -18,9 +18,23 @@ import {
   type InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
 
+import type { InstantEvalJudgeUsage } from "../services/instant-eval-judge-rows.service.ts";
 import { instantEvalRowText } from "./instant-eval-row-keys.rules.ts";
 import type { InstantEvalRunQuestion } from "./instant-eval-run-questions.rules.ts";
 import { instantEvalJudgedCellFor } from "./instant-eval-verdicts.rules.ts";
+
+/** What a batch of rows has spent before any of it is sent. */
+export function emptyInstantEvalJudgeUsage(): InstantEvalJudgeUsage {
+  return {
+    requests: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    skipped: {},
+    limiterWaitMs: 0,
+    costNanoUsd: 0,
+    routedInputTokens: 0,
+  };
+}
 
 /**
  * Whether every row the page sent came back with a reason an own model's settings fix: a refused
@@ -145,8 +159,8 @@ export interface InstantEvalJudgedSize {
   /** Input tokens with each text counted once per question. */
   readonly judgedTokens: number;
   readonly askedQuestions: number;
-  /** Each set of questions asked together, with its longest text; one of these costs the most. */
-  readonly largest: readonly Pick<InstantEvalJudgementUnit, "text" | "questions">[];
+  /** Every request, as the dearest need not be the longest: a text's length picks its models. */
+  readonly units: readonly InstantEvalJudgementUnit[];
 }
 
 export function instantEvalJudgedSizeOf({
@@ -159,14 +173,10 @@ export function instantEvalJudgedSizeOf({
   let requestTokens = 0;
   let judgedTokens = 0;
   let askedCount = 0;
-  const largest = new Map<string, { unit: InstantEvalJudgementUnit; tokens: number }>();
   for (const unit of units) {
     const { text } = unit;
     const questions = askedQuestions(unit.questions);
-    const tokens = estimateInstantEvalRequestTokens({ text, questions, limits });
-    requestTokens += tokens;
-    const asked = JSON.stringify(unit.questions.map(({ id }) => id));
-    if (tokens > (largest.get(asked)?.tokens ?? 0)) largest.set(asked, { unit, tokens });
+    requestTokens += estimateInstantEvalRequestTokens({ text, questions, limits });
     for (const question of questions) {
       judgedTokens += estimateInstantEvalRequestTokens({ text, questions: [question], limits });
     }
@@ -177,7 +187,7 @@ export function instantEvalJudgedSizeOf({
     requestTokens,
     judgedTokens,
     askedQuestions: askedCount,
-    largest: [...largest.values()].map(({ unit }) => unit),
+    units,
   };
 }
 

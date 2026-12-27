@@ -5,9 +5,11 @@
  */
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { monitorDailyCapUsdSchema, monitorQueryIssueSchema } from "@langwatch/monitor-contract";
-
-import { endRuleIssueOf, type EndRuleIssues } from "./online-evaluation-end-rule.ts";
-import type { JudgeIssue } from "./online-evaluation-judge.ts";
+import {
+  endRuleIssueOf,
+  type EndRuleIssues,
+  type JudgeIssue,
+} from "@langwatch/monitor-contract/draft";
 
 /** A daily cap as typed: none, a valid amount, or why it cannot be saved. */
 export type DailyCapReading =

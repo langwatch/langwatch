@@ -1,5 +1,4 @@
 import {
-  type InstantEvalJudgement,
   instantEvalSkipped,
   isInstantEvalGeminiDecisionsModel,
 } from "@langwatch/instant-eval-judge-contract";
@@ -7,11 +6,15 @@ import type { Logger } from "@langwatch/observability";
 import type { Dispatcher } from "undici";
 
 import { INSTANT_EVAL_OPENAI_EU_ORIGIN } from "../../rules/instant-eval-eu-endpoint.rules.ts";
-import type { InstantEvalDecisionModelChannel } from "../instant-eval-decision-model.channel.ts";
+import type {
+  InstantEvalDecisionModelAnswer,
+  InstantEvalDecisionModelChannel,
+} from "../instant-eval-decision-model.channel.ts";
 import type {
   InstantEvalHostedDecisionsChannel,
   InstantEvalHostedDecisionsRequest,
 } from "../instant-eval-hosted-decisions.channel.ts";
+import { untilAborted } from "../instant-eval-late-answer.channel.ts";
 import { HttpInstantEvalDecisionModelChannel } from "./http.instant-eval-decision-model.channel.ts";
 
 const LANGWATCH_MODEL_PREFIX = "langwatch/";
@@ -73,12 +76,16 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
   }
 
   async classify(
-    { text, questions, model }: InstantEvalHostedDecisionsRequest,
+    { text, questions, model, stop, onSent }: InstantEvalHostedDecisionsRequest,
     signal?: AbortSignal,
-  ): Promise<InstantEvalJudgement> {
-    if (this.gatewayGuard && !(await this.gatewayGuard())) {
-      return instantEvalSkipped("classifier_provider_unavailable");
+  ): Promise<InstantEvalDecisionModelAnswer> {
+    const waitEnd = stop ?? signal;
+    if (this.gatewayGuard) {
+      const answer = this.gatewayGuard();
+      const isOpen = await (waitEnd ? untilAborted({ answer, signal: waitEnd }) : answer);
+      if (!isOpen) return instantEvalSkipped("classifier_provider_unavailable");
     }
+    waitEnd?.throwIfAborted();
     // A LangWatch model would loop back into the gateway's models door; the table names none.
     if (model.startsWith(LANGWATCH_MODEL_PREFIX)) {
       return instantEvalSkipped("classifier_not_configured");
@@ -93,6 +100,7 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
         text,
         questions,
         isBilledToLangWatch: true,
+        ...(onSent ? { onSent } : {}),
         decisionModel: {
           model: isGemini ? `gemini/decisions:${model}` : `openai/decisions:${model}`,
           wire: isGemini ? "gemini_decisions" : "openai_decisions",

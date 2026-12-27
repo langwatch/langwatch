@@ -129,6 +129,17 @@ func TestLoad_NewSwitchDefaults(t *testing.T) {
 	}
 }
 
+func TestLoad_OnlyTheTTLMovesDataToCold(t *testing.T) {
+	setMinimalEnv(t)
+	input, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if input.TieredMoveFactor != "0" {
+		t.Errorf("TieredMoveFactor = %q, want %q", input.TieredMoveFactor, "0")
+	}
+}
+
 func TestValidate_InterserverUserRequiredWithPasswordFile(t *testing.T) {
 	i := validInput()
 	i.InterserverPasswordFile = "/mnt/secrets/interserver"

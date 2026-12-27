@@ -82,6 +82,15 @@ Feature: What the Instant Evals judge costs us, and what the customer is charged
     And the two are added
 
   @unit
+  Scenario: Every send a provider charges for is billed at our cost plus the markup
+    Given a route table with no backend at the classifier's flat price
+    When a judge call, guardrail check, scenario judgement, completion or run pays for its sends
+    Then its spend rows add up to what every send was charged, times the markup
+    And that counts a leg that failed, a fallback, an escalation and a retried delivery
+    And that counts a send given up on at its time limit or on the caller's stop
+    And no spend row is priced at the classifier's flat rate
+
+  @unit
   Scenario: Each call's tokens and cost are added to its judgement's spend
     Given a judgement's spend so far
     When one more call is added

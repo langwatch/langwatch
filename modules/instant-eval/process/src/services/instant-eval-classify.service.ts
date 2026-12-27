@@ -8,6 +8,7 @@
 import {
   type InstantEvalClassifierLimits,
   type InstantEvalJudgement,
+  type InstantEvalLateSpend,
   instantEvalPriceUsd,
   type InstantEvalQuestion,
   instantEvalSpentCostUsd,
@@ -32,13 +33,16 @@ export class InstantEvalClassifyService {
     text,
     questions,
     signal,
+    onLateSpend,
   }: {
     projectId: string;
     text: string;
     questions: readonly InstantEvalQuestion[];
     signal?: AbortSignal;
+    onLateSpend?: (spend: InstantEvalLateSpend) => void;
   }): Promise<InstantEvalJudgement> {
-    return this.judge.classify({ projectId, text, questions }, signal);
+    const late = onLateSpend ? { onLateSpend } : {};
+    return this.judge.classify({ projectId, text, questions, ...late }, signal);
   }
 
   /** Priced at this judge's own rate, or at its summed cost when the judgement was routed. */
