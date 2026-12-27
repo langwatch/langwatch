@@ -142,11 +142,17 @@ daily clustering and langevals can be removed later (row 9.3).
    runner already holds a pass while more than 5,000 of its own jobs wait, but that bounds the
    depth, not the rate, and those jobs run ahead of the backlog. A result costs about 9 queue
    jobs and 4 ClickHouse rows (event, run, analytics row, rollup), so the history adds about 225
-   jobs a second and 6,000 rows a minute. A million labelled traces take about 11 hours.
+   jobs a second and 6,000 rows a minute. A pass sends for 5 minutes
+   (`TOPIC_MOVE_HISTORY_MS_PER_PASS`), all projects together, then each project keeps its position
+   and waits (`pending`), because one pass walks the projects before the steps of every user and a
+   long history would hold those for hours. With one pass an hour that is about 7,500 results an hour, so a million labelled traces
+   take 5 to 6 days.
    The history is best effort over the assignments that exist when a page is read: the daily
    clustering keeps writing until the release that removes it, and a trace labelled after the
    scan gets its result from the evaluation's own daily run instead.
-   The backfill runs in the same pass that creates and seeds the evaluation, behind the same
+   A pass creates and seeds the evaluation and leaves its history for the next one
+   (`history_waits`), so no long history holds back another project's evaluation. The runner starts
+   that next pass at once, since the project advanced. Both are behind the same
    `release_online_evaluations_editor` flag: there is no second switch. A project an earlier pass
    left created and seeded but without history (cut short, or held by a release that still had a
    separate backfill flag) gets it on its next pass from the saved window; a finished move is

@@ -9,6 +9,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { TOPIC_MOVE_HISTORY_MS_PER_PASS } from "../../rules/topic-move.rules.ts";
 import { TopicMoveBackfillService } from "../topic-move-backfill.service.ts";
 import { TopicMovePaceService } from "../topic-move-pace.service.ts";
 import {
@@ -176,6 +177,63 @@ describe("TopicMoveBackfillService", () => {
         occurredSinceMs: BEFORE - 30 * DAY,
         occurredBeforeMs: BEFORE,
       });
+    });
+  });
+
+  describe("when a pass used up its sending time", () => {
+    /** @scenario "A pass stops sending history after five minutes and the next pass goes on" */
+    it("keeps the position, does no more work in that pass and goes on in the next", async () => {
+      const traces = ["trace_a", "trace_b", "trace_c", "trace_d"].map((id, index) =>
+        assigned(id, "topic_billing", index + 1),
+      );
+      const h = harness({ traces, pageSize: 2 });
+      h.onReport(() => {
+        if (h.reported.length === 2) h.state.passClockMs = TOPIC_MOVE_HISTORY_MS_PER_PASS;
+      });
+
+      await h.startPass();
+      const cut = await h.move();
+      const reads = h.pageReads.length;
+      const again = await h.pass();
+
+      expect(cut).toMatchObject({ status: "migrated", heldReason: "pending" });
+      expect(again).toEqual({
+        status: "migrated",
+        heldReason: "pending",
+        report: { reason: "history_pass_time_used" },
+      });
+      expect(h.pageReads).toHaveLength(reads);
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a", "trace_b"]);
+
+      await h.startPass();
+      const next = await h.move();
+
+      expect(next.status).toBe("finalized");
+      expect(h.reported.map((result) => result.traceId)).toEqual([
+        "trace_a",
+        "trace_b",
+        "trace_c",
+        "trace_d",
+      ]);
+    });
+
+    /** @scenario "A pass stops sending history after five minutes and the next pass goes on" */
+    it("still creates the evaluation of a project it had not reached", async () => {
+      const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
+      await h.startPass();
+      h.state.passClockMs = TOPIC_MOVE_HISTORY_MS_PER_PASS;
+
+      const late = await h.pass();
+
+      expect(late).toMatchObject({ status: "migrated", heldReason: "pending" });
+      expect(h.monitors).toHaveLength(1);
+      expect(h.reported).toEqual([]);
+
+      await h.startPass();
+      const next = await h.move();
+
+      expect(next.status).toBe("finalized");
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a"]);
     });
   });
 

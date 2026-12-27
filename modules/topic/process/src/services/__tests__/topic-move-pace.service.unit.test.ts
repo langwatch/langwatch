@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   TOPIC_MOVE_BACKFILL_PAGE,
+  TOPIC_MOVE_HISTORY_MS_PER_PASS,
   TOPIC_MOVE_RESULTS_PER_MINUTE,
 } from "../../rules/topic-move.rules.ts";
 import { TopicMovePaceService } from "../topic-move-pace.service.ts";
@@ -85,7 +86,31 @@ describe("TopicMovePaceService", () => {
       await Promise.all(waiting);
       isHeld = false;
 
-      await expect(pace.waitForSlot({ results: 5 })).resolves.toBeUndefined();
+      await expect(pace.waitForSlot({ results: 5 })).resolves.toBe(true);
+    });
+  });
+
+  describe("when the pass runs out of time while a page waits", () => {
+    /** @scenario "A pass stops sending history after five minutes and the next pass goes on" */
+    it("refuses the page, and sends again once the next pass starts", async () => {
+      const clock = { nowMs: 0 };
+      let isHeld = true;
+      const pace = TopicMovePaceService.create({
+        claims: { claim: async () => !isHeld },
+        wait: async ({ ms }) => {
+          clock.nowMs += ms;
+        },
+        now: () => clock.nowMs,
+      });
+
+      pace.startPass();
+      await expect(pace.waitForSlot({ results: 5 })).resolves.toBe(false);
+      expect(clock.nowMs).toBe(TOPIC_MOVE_HISTORY_MS_PER_PASS);
+      isHeld = false;
+      await expect(pace.waitForSlot({ results: 5 })).resolves.toBe(false);
+
+      pace.startPass();
+      await expect(pace.waitForSlot({ results: 5 })).resolves.toBe(true);
     });
   });
 
@@ -103,7 +128,7 @@ describe("TopicMovePaceService", () => {
       });
 
       await expect(pace.waitForSlot({ results: 5 })).rejects.toThrow("connection lost");
-      await expect(pace.waitForSlot({ results: 5 })).resolves.toBeUndefined();
+      await expect(pace.waitForSlot({ results: 5 })).resolves.toBe(true);
     });
   });
 });

@@ -19,6 +19,7 @@ import {
   topLevelTopicsOf,
 } from "../rules/topic-move.rules.ts";
 import type { TopicMoveBackfillService } from "./topic-move-backfill.service.ts";
+import type { TopicMovePaceService } from "./topic-move-pace.service.ts";
 import type {
   TopicMoveMonitorState,
   TopicMoveProvisioningService,
@@ -37,6 +38,8 @@ type TopicMoveDeps = Readonly<{
   flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   backfill: Pick<TopicMoveBackfillService, "run">;
+  /** The sending time of one pass, which every project it walks shares. */
+  pace: Pick<TopicMovePaceService, "startPass" | "isPassSpent">;
   /** The NLP service the new clustering's model calls need; absent, the project is not moved. */
   nlpServiceUrl: string | undefined;
 }>;
@@ -52,6 +55,16 @@ const NLP_SERVICE_HOLD: MoveHold = {
   status: "migrated",
   heldReason: "person",
   report: { reason: "nlp_service_not_configured" },
+};
+
+/** Created and seeded by this pass; its history waits for the next, so every project is created. */
+const HISTORY_WAITS = "history_waits";
+
+/** Its evaluation exists; its history waits for the next pass, as this one used up its time. */
+const PASS_TIME_HOLD: MoveHold = {
+  status: "migrated",
+  heldReason: "pending",
+  report: { reason: "history_pass_time_used" },
 };
 
 type MigrateTenantArgs = Readonly<{
@@ -77,7 +90,7 @@ export class TopicMoveService {
 
   private constructor(private readonly deps: TopicMoveDeps) {}
 
-  /** Projects with any Topic row, the only ones the move concerns. */
+  /** Projects with any Topic row, the only ones the move concerns; a pass reads the first page. */
   readonly candidateTenants = {
     findTenantIdsAfter: async ({
       cursor,
@@ -85,10 +98,11 @@ export class TopicMoveService {
     }: {
       cursor: string | null;
       limit: number;
-    }): Promise<string[]> =>
-      (await this.deps.clustering.findProjectsWithTopicsPage({ afterId: cursor, take: limit })).map(
-        ({ id }) => id,
-      ),
+    }): Promise<string[]> => {
+      if (cursor === null) this.deps.pace.startPass();
+      const page = { afterId: cursor, take: limit };
+      return (await this.deps.clustering.findProjectsWithTopicsPage(page)).map(({ id }) => id);
+    },
   };
 
   /** The move's evaluation while it still is a topic clustering one on the move's evaluator. */
@@ -135,6 +149,8 @@ export class TopicMoveService {
       return { status: "finalized", report: { monitorId: existing.monitorId, alreadyMoved: true } };
     }
     if (!this.deps.nlpServiceUrl) return NLP_SERVICE_HOLD;
+    const isCreated = existing?.monitorCreated === true;
+    if (isCreated && this.deps.pace.isPassSpent()) return PASS_TIME_HOLD;
     const topics = await this.deps.clustering.findSeedTopicRows(projectId);
     const saved = await this.deps.provisioning.provision({ projectId, existing });
     if ("status" in saved) return saved;
@@ -143,6 +159,10 @@ export class TopicMoveService {
     const { row, monitorId } = saved;
     const seeded = await this.seed({ projectId, monitorId, topics });
     const reported = { monitorId, evaluatorId: row.evaluatorId, seeded };
+    if (!isCreated) {
+      const report = { ...reported, reason: HISTORY_WAITS };
+      return { status: "migrated", heldReason: "pending", report };
+    }
     return this.backfill({
       row,
       monitorId,

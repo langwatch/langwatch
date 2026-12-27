@@ -67,9 +67,10 @@ function buildCommandWithMocks({ thrown }: { thrown: Error }) {
     }),
     executionError: thrown,
   });
-  const command = EvaluationExecutionIntentService.create(deps);
+  const monitorErrorRates = { observe: vi.fn(async () => undefined), runsLastHour: async () => 0 };
+  const command = EvaluationExecutionIntentService.create({ ...deps, monitorErrorRates });
 
-  return { command };
+  return { command, monitorErrorRates };
 }
 
 function eventDataOf(events: EvaluationProcessingEvent[]) {
@@ -153,8 +154,8 @@ describe("Feature: Evaluator misconfiguration is a visible error, never a platfo
 
   describe("given an online PII evaluation whose organization has no Enterprise licence", () => {
     /** @scenario "An online PII evaluation without the plan is an error, not a skip" */
-    it("emits an error event saying what PII detection needs", async () => {
-      const { command } = buildCommandWithMocks({
+    it("emits an error event saying what PII detection needs, and counts it as one", async () => {
+      const { command, monitorErrorRates } = buildCommandWithMocks({
         thrown: new PiiModelPlanRequiredError({ selfHosted: true }),
       });
 
@@ -163,6 +164,9 @@ describe("Feature: Evaluator misconfiguration is a visible error, never a platfo
       expect(events).toHaveLength(1);
       expect(eventDataOf(events).status).toBe("error");
       expect(eventDataOf(events).error).toContain("needs an Enterprise licence");
+      expect(monitorErrorRates.observe).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ monitorId: "mon_cfg", outcome: "error" }),
+      );
     });
   });
 

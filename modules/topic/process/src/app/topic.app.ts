@@ -186,6 +186,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       traces: dependencies.traces,
       now: () => nowInstant().epochMilliseconds,
     });
+    const pace = TopicMovePaceService.create({ claims: repositories.claims });
     const move = TopicMoveService.create({
       clustering: repositories.clustering,
       evaluationTopics: repositories.evaluationTopics,
@@ -203,8 +204,9 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       backfill: TopicMoveBackfillService.create({
         traces: dependencies.traces,
         evaluations: dependencies.evaluations,
-        pace: TopicMovePaceService.create({ claims: repositories.claims }),
+        pace,
       }),
+      pace,
       nlpServiceUrl: config.nlpServiceUrl,
     });
     const activeEvaluations = (input: { projectId: string }) =>

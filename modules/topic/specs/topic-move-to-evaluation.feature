@@ -175,6 +175,15 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the pages go out one after another at a fixed number of results a minute
     And a project with few results takes only its own share of that rate
 
+  @unit
+  Scenario: A pass stops sending history after five minutes and the next pass goes on
+    Given projects with more history than one pass can send in 5 minutes, all of them together
+    When the pass has sent for 5 minutes
+    Then each project it was sending for keeps its position and waits for the next pass
+    And a project it had not reached yet gets its evaluation, and its history on the next pass
+    And a project whose evaluation an earlier pass created is left for the next pass without more work
+    And the pass goes on to the steps after it
+
   # --- Idempotent, checkpointed, gated ---
 
   @unit
@@ -390,10 +399,12 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the step is declared to run only once every serving process ships it
 
   @unit
-  Scenario: The editor flag alone moves the project and writes its history
-    When the step runs for the project
+  Scenario: Every project gets its evaluation before any history is sent
+    When the step runs for a project that has no evaluation from the move yet
     Then the evaluation is created, its topics are seeded and it is the default topic evaluation
-    And the backfill results are sent in the same pass and the project is moved
+    And the project waits, with its history left for the next pass
+    When the step runs again
+    Then the backfill results are sent and the project is moved
 
   @unit
   Scenario: A project held before its history gets it on the next pass, once

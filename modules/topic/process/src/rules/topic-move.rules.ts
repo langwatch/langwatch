@@ -24,6 +24,8 @@ export const TOPIC_MOVE_BACKFILL_PAGE = 500;
 export const TOPIC_MOVE_BACKFILL_PAGES_PER_PASS = 200;
 /** Results sent a minute across every project and worker, so history never crowds live work. */
 export const TOPIC_MOVE_RESULTS_PER_MINUTE = 1_500;
+/** How long one pass sends history, all projects together, so the steps after it get their turn. */
+export const TOPIC_MOVE_HISTORY_MS_PER_PASS = 5 * 60_000;
 
 /** A daily cap never below this, so a project that spent little still clusters. */
 export const TOPIC_MOVE_CAP_FLOOR_USD = 1;

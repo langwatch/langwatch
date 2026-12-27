@@ -26,7 +26,7 @@ type TopicMoveBackfillDeps = Readonly<{
 export type TopicMoveBackfillReport = Readonly<{
   sent: number;
   skipped: number;
-  /** Stopped before the last page (its signal or the page budget); the saved position resumes. */
+  /** Stopped before the last page (signal, time or page budget); the saved position resumes. */
   aborted: boolean;
   /** The evaluation was deleted or changed during the backfill, which then stopped. */
   evaluationGone: boolean;
@@ -122,8 +122,11 @@ export class TopicMoveBackfillService {
         ...(at.after ? { after: at.after } : {}),
         limit: TOPIC_MOVE_BACKFILL_PAGE,
       });
-      await this.deps.pace.waitForSlot({ results: page.assignments.length, signal });
-      if (signal?.aborted) return { sent, skipped, ...STOPPED, aborted: true };
+      const maySend = await this.deps.pace.waitForSlot({
+        results: page.assignments.length,
+        signal,
+      });
+      if (!maySend || signal?.aborted) return { sent, skipped, ...STOPPED, aborted: true };
       if (!(await input.isLive())) return { sent, skipped, ...STOPPED, evaluationGone: true };
       const counts = await this.sendPage({
         projectId,
