@@ -294,6 +294,19 @@ const customNamesConfirmation = (currency: PrivacyBillingCurrency): LevelChangeC
   confirmLabel: "Accept and save",
 });
 
+/** Asked before a rule or the organization stops hiding names; `note`: what the way back needs. */
+const stopHidingNamesConfirmation = ({
+  note,
+  confirmLabel,
+}: {
+  note: string;
+  confirmLabel: string;
+}): LevelChangeConfirmation => ({
+  title: "Stop hiding names and places?",
+  description: note,
+  confirmLabel,
+});
+
 export function levelChangeConfirmation({
   from,
   to,
@@ -382,6 +395,7 @@ export function levelChangeStep({
   acceptance,
   credits = NOT_SHOWN_CREDITS,
   afterPayment = false,
+  leavingNote = null,
 }: {
   from: PiiLevel;
   to: OrganizationPiiLevel;
@@ -389,7 +403,17 @@ export function levelChangeStep({
   acceptance: ModelAcceptance;
   credits?: PrivacyStrictCredits;
   afterPayment?: boolean;
+  /** Set when the stored level hides names and hiding them again would need something first. */
+  leavingNote?: string | null;
 }): PiiLevelStep {
+  if (to === "essential" && leavingNote) {
+    const replaces = from === "custom" ? "This replaces your custom PII settings. " : "";
+    const confirmation = stopHidingNamesConfirmation({
+      note: `${replaces}${leavingNote}`,
+      confirmLabel: "Switch to Essential",
+    });
+    return { kind: "ask", confirmation };
+  }
   if (!model.free && model.currency === "unknown") {
     if (to === "strict") return { kind: "wait" };
     const replaces = replaceCustomConfirmation({ from, to });
@@ -415,21 +439,31 @@ export function switchToModelStep(model: PiiRedactionModel): PiiLevelStep {
 
 /**
  * A rule turned to Strict asks first, quoting the model's price, and waits while its currency is
- * unread; a Custom rule asks only for the acceptance. A reader who cannot accept is not asked:
- * the server refuses the save and the page says why.
+ * unread; a Custom rule asks only for the acceptance. A reader who cannot accept, or whose
+ * organization cannot pay, is not asked: the server refuses the save and the page says why.
  */
 export function ruleSaveStep({
   offer,
   acceptance,
+  credits = NOT_SHOWN_CREDITS,
+  leavingNote = null,
   before,
   after,
 }: {
   offer: PiiRedactionModelOffer;
   acceptance: ModelAcceptance;
+  credits?: PrivacyStrictCredits;
+  /** Set when the save stops hiding names and hiding them again would need something first. */
+  leavingNote?: string | null;
   before: DataPrivacyConfig | undefined;
   after: DataPrivacyConfig;
 }): PiiLevelStep {
+  if (leavingNote) {
+    const confirmation = stopHidingNamesConfirmation({ note: leavingNote, confirmLabel: "Save" });
+    return { kind: "ask", confirmation };
+  }
   if (offer?.kind !== "model" || acceptance === "awaiting-admin") return { kind: "save" };
+  if (!offer.free && credits.kind === "empty") return { kind: "save" };
   if (after.pii?.level === "custom") {
     const asks = acceptance === "can-accept" && hidesNames(after.pii) && !hidesNames(before?.pii);
     if (!asks || offer.free) return { kind: "save" };

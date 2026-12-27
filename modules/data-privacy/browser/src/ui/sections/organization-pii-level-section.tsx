@@ -3,7 +3,11 @@
  * setForScope. Spec: modules/data-privacy/specs/pii-redaction-level-picker.feature
  */
 
-import type { DataPrivacySnapshot, PiiLevel } from "@langwatch/data-privacy-contract";
+import {
+  type DataPrivacySnapshot,
+  hidesNames,
+  type PiiLevel,
+} from "@langwatch/data-privacy-contract";
 import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { addCreditsFromDataPrivacyAddress } from "@langwatch/enterprise-billing-client";
@@ -14,6 +18,7 @@ import type { PiiFinancingConsent } from "../../behavior/use-pii-financing-conse
 import type { AcceptPiiRedactionModel } from "../../behavior/use-pii-redaction-model-acceptance.ts";
 import { usePrivacyRuleWrites } from "../../behavior/use-privacy-rule-writes.ts";
 import type { DataPrivacyHostApi } from "../../model/data-privacy-host.ts";
+import { namesBackNote } from "../../model/names-stop-hidden.ts";
 import {
   awaitsAcceptance,
   levelChangeStep,
@@ -258,12 +263,14 @@ function stepOfChoice({
   model,
   acceptance,
   credits,
+  leavingNote,
 }: {
   choice: Asking;
   from: PiiLevel;
   model: PiiRedactionModel;
   acceptance: ModelAcceptance;
   credits: PrivacyStrictCredits;
+  leavingNote: string | null;
 }): PiiLevelStep {
   if (choice.kind === "switch") return switchToModelStep(model);
   return levelChangeStep({
@@ -272,6 +279,7 @@ function stepOfChoice({
     model,
     acceptance,
     credits,
+    leavingNote,
     afterPayment: choice.afterPayment === true,
   });
 }
@@ -314,6 +322,7 @@ function useApplyWaitingChoice({
   model,
   acceptance,
   credits,
+  leavingNote,
   ready,
   apply,
 }: {
@@ -322,12 +331,13 @@ function useApplyWaitingChoice({
   model: PiiRedactionModel;
   acceptance: ModelAcceptance;
   credits: PrivacyStrictCredits;
+  leavingNote: string | null;
   ready: boolean;
   apply: (choice: Asking) => void;
 }) {
   const kind =
     asking && from !== undefined
-      ? stepOfChoice({ choice: asking, from, model, acceptance, credits }).kind
+      ? stepOfChoice({ choice: asking, from, model, acceptance, credits, leavingNote }).kind
       : null;
   const run = useEffectEvent(() => {
     if (asking && ready) apply(asking);
@@ -384,12 +394,16 @@ export function OrganizationPiiLevelSection({
   const ready = !!organizationId && !!snapshot.effectiveOrganization;
   const credits = host.strictCredits();
   const cancelledCheckout = host.route().query[CREDITS_QUERY_KEY] === "cancelled";
+  const leavingNote = hidesNames(snapshot.effectiveOrganization?.pii)
+    ? namesBackNote({ acceptance, credits })
+    : null;
   useApplyWaitingChoice({
     asking,
     from: snapshot.effectiveOrganization?.pii.level,
     model,
     acceptance,
     credits,
+    leavingNote,
     ready,
     apply: (choice) => {
       setAsking(null);
@@ -405,7 +419,7 @@ export function OrganizationPiiLevelSection({
   const shown = picked && picked.over === stored ? picked.level : stored;
   const ownRule = organizationRule({ rules: snapshot.rules, organizationId });
   const stepOf = (choice: Asking) =>
-    stepOfChoice({ choice, from: storedPii.level, model, acceptance, credits });
+    stepOfChoice({ choice, from: storedPii.level, model, acceptance, credits, leavingNote });
   // Read live: a choice waiting for the price asks with it once the plan answers.
   const step = asking ? stepOf(asking) : null;
   const confirmation = piiLevelStepDialog(step);

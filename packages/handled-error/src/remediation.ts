@@ -1312,6 +1312,14 @@ const registry = {
     ],
   },
 
+  pii_names_payment_required: {
+    tips: [
+      "With `meta.reason` `no_credits`, an organization admin adds credits or moves to a paid plan in Settings, then Plan & billing",
+      "With `free_plan`, only a paid plan helps",
+      "Nothing was changed; rules that already hide names keep working and can still be edited",
+    ],
+  },
+
   pii_names_price_not_accepted: {
     tips: [
       "An organization admin accepts the price of the LangWatch PII Redaction Model in Settings, then Data privacy; an API key cannot",

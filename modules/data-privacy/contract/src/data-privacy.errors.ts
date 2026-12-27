@@ -252,6 +252,25 @@ export class PiiNamesPriceNotAcceptedError extends HandledError {
   }
 }
 
+/**
+ * The same write in an organization that cannot pay: no credits and no monthly bill, or a free plan
+ * where the model is not offered. Existing rules are never refused, and nothing was changed.
+ */
+export class PiiNamesPaymentRequiredError extends HandledError {
+  declare readonly code: "pii_names_payment_required";
+
+  constructor({ reason }: { reason: "no_credits" | "free_plan" }) {
+    super(
+      "pii_names_payment_required",
+      reason === "no_credits"
+        ? "Hiding names and places needs credits or a paid plan. Ask an organization admin to add credits or upgrade in Settings, Plan & billing."
+        : "Hiding names and places needs a paid plan. Ask an organization admin to upgrade in Settings, Plan & billing.",
+      { httpStatus: 409, meta: { reason }, ...remediation("pii_names_payment_required") },
+    );
+    this.name = "PiiNamesPaymentRequiredError";
+  }
+}
+
 /** The PII model gave no usable answer, failed or is off; nothing was charged, so a retry may. */
 export class PiiModelUnansweredError extends HandledError {
   declare readonly code: "hosted_service_unavailable";

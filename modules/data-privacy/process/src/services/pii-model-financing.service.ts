@@ -252,7 +252,7 @@ export class PiiModelFinancingService {
         since: now - PII_FINANCING_ESTIMATE_DAYS * DAY_MS,
         until: now + 1,
       }),
-      this.#isOnFreePlan({ organizationId }),
+      this.isOnFreePlan({ organizationId }),
     ]);
     const estimate = estimatedMonthlyPriceNanoUsd({ days, now });
     return {
@@ -281,13 +281,13 @@ export class PiiModelFinancingService {
     return needed && !exempt;
   }
 
-  /** A plan that cannot be read counts as paid: the page still opens. */
-  async #isOnFreePlan({ organizationId }: { organizationId: string }): Promise<boolean> {
+  /** A plan that cannot be read counts as paid: the page opens, no paying customer is refused. */
+  async isOnFreePlan({ organizationId }: { organizationId: string }): Promise<boolean> {
     try {
       const plan = await this.deps.entitlements.getActivePlan({ organizationId });
       return plan.free;
     } catch (error) {
-      logger.warn({ organizationId, error }, "could not read the plan for the PII price note");
+      logger.warn({ organizationId, error }, "could not read the plan; it counts as paid");
       return false;
     }
   }

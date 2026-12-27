@@ -3,10 +3,11 @@
  * with URL state managed via ?rule=new or ?rule=<tier>:<id>:<personal>.
  */
 
-import type {
-  DataPrivacyConfig,
-  DataPrivacyRule,
-  DataPrivacySnapshot,
+import {
+  type DataPrivacyConfig,
+  type DataPrivacyRule,
+  type DataPrivacySnapshot,
+  hidesNames,
 } from "@langwatch/data-privacy-contract";
 import { Banner, BannerAction } from "@langwatch/design-system/banner";
 import { Card } from "@langwatch/design-system/card";
@@ -50,6 +51,7 @@ import {
   canWritePrivacyRules,
   ruleMatchesScopeFilter,
 } from "../../model/data-privacy-rule-filter.ts";
+import { namesBackNote, stopsHidingNames } from "../../model/names-stop-hidden.ts";
 import { piiFinancingNotice, strictStoppedNotice } from "../../model/pii-financing-consent.ts";
 import {
   awaitsAcceptance,
@@ -153,6 +155,11 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
     ruleMatchesScopeFilter({ rule, filter: scopeFilter, teamId, projectId }),
   );
 
+  const backNote = namesBackNote({ acceptance: modelAcceptance, credits: host.strictCredits() });
+  /** What hiding names again would need, once `rule` has these PII settings, or null. */
+  const leavingNoteFor = (rule: DataPrivacyRule, after: DataPrivacyConfig["pii"]) =>
+    snapshot && stopsHidingNames({ rule, after, snapshot }) ? backNote : null;
+
   const openAdd = () => setRuleAddress(PRIVACY_RULE_NEW_VALUE);
   const openEdit = (rule: DataPrivacyRule) => setRuleAddress(privacyRuleAddress(rule));
   const closeRuleDrawer = () => setRuleAddress(void 0);
@@ -230,6 +237,7 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
         )}
         <RemoveRuleConfirmDialog
           rule={paidPii.question ? null : removal.rule}
+          note={removal.rule ? leavingNoteFor(removal.rule, undefined) : null}
           isRemoving={writes.isRemoving}
           onCancel={removal.cancel}
           onConfirm={removal.confirm}
@@ -257,6 +265,7 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
             onSaved={() => void invalidate()}
             piiRedactionModelOffer={piiRedactionModelOffer}
             acceptance={modelAcceptance}
+            leavingNoteFor={leavingNoteFor}
             onAccept={acceptance.accept}
             accepting={acceptanceInFlight}
             paidPii={paidPii}
@@ -447,6 +456,7 @@ function PrivacyRuleDrawerMount({
   onSaved,
   piiRedactionModelOffer,
   acceptance,
+  leavingNoteFor,
   onAccept,
   accepting,
   paidPii,
@@ -460,6 +470,7 @@ function PrivacyRuleDrawerMount({
   onSaved: () => void;
   piiRedactionModelOffer: PiiRedactionModelOffer;
   acceptance: ModelAcceptance;
+  leavingNoteFor: (rule: DataPrivacyRule, after: DataPrivacyConfig["pii"]) => string | null;
   onAccept: AcceptPiiRedactionModel;
   /** The page's acceptance in flight, shared with the organization picker. */
   accepting: InFlight;
@@ -478,6 +489,8 @@ function PrivacyRuleDrawerMount({
     ruleSaveStep({
       offer: piiRedactionModelOffer,
       acceptance,
+      credits: host.strictCredits(),
+      leavingNote: editingRule && leavingNoteFor(editingRule, config.pii),
       before: editingRule?.config,
       after: config,
     });
@@ -512,9 +525,12 @@ function PrivacyRuleDrawerMount({
   // The drawer stays busy from the acceptance to the end of the save it leads to.
   const acceptThenSave = async (scopes: PrivacyScopeEntry[], config: DataPrivacyConfig) => {
     const organization = available.organization;
-    // Only a prompt that named the price records its acceptance; a key's alone never does.
+    // Only a prompt that named the price records its acceptance; a key's or a warning never does.
     const asksAcceptance =
-      acceptance === "can-accept" && organization !== null && stepFor(config).kind === "ask";
+      acceptance === "can-accept" &&
+      organization !== null &&
+      hidesNames(config.pii) &&
+      stepFor(config).kind === "ask";
     if (asksAcceptance && !(await onAccept({ organizationId: organization.id }))) return;
     await save(scopes, config);
   };

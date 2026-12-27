@@ -2,8 +2,9 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
 
   Essential is what everyone has, and it never looks for names. Strict, and a Custom rule that
   ticks names or locations, does. On LangWatch Cloud a rule that starts hiding names needs an
-  organization admin's acceptance of the price of the LangWatch PII Redaction Model. A rule that
-  already hid names without it keeps the check inside LangWatch, free, and can still be edited.
+  organization admin's acceptance of the price of the LangWatch PII Redaction Model, and, where
+  prepaid credits are released, credits or a plan with a monthly bill. A rule that already hid names
+  without it keeps the check inside LangWatch, free, and can still be edited.
   Self-hosted no price exists, so nothing is asked. An organization LangWatch pays for is asked as
   in pii-model-financing.feature.
 
@@ -74,9 +75,53 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
 
     @integration
     Scenario: No one is asked for a price that cannot be accepted or does not exist
-      Given a self-hosted install without a licence, an organization the model is not offered to, and an organization LangWatch pays for with staff keeping it free
+      Given a self-hosted install without a licence, a paying organization the model is not offered to, and an organization LangWatch pays for with staff keeping it free
       When each saves a new Strict rule
       Then each is stored
+
+  Rule: On LangWatch Cloud a new rule that hides names needs a way to pay
+
+    @integration
+    Scenario: The accepted price is not enough without credits or a monthly bill
+      Given prepaid credits are released to an organization whose admin accepted the price
+      And it has no credits and no plan with a monthly bill
+      When a member saves a new Strict rule, or a Custom rule that ticks names
+      Then each save is refused with pii_names_payment_required, naming no_credits
+      And the refusal says to add credits or move to a paid plan in Plan & billing
+
+    @integration
+    Scenario: Credits or a monthly bill let the accepted price hide names
+      Given prepaid credits are released to an organization whose admin accepted the price
+      When it has credits, or a plan with a monthly bill, and a member saves a new Strict rule
+      Then the rule is stored
+
+    @integration
+    Scenario: A way to pay does not replace the accepted price
+      Given prepaid credits are released to an organization with credits whose admins never accepted the price
+      When a member saves a new Strict rule
+      Then the save is refused with pii_names_price_not_accepted
+
+    @integration
+    Scenario: A balance that cannot be read asks for another try
+      Given prepaid credits are released to an organization whose admin accepted the price
+      And billing cannot say who pays
+      When a member saves a new Strict rule
+      Then the save is refused as temporarily unavailable, and nothing is changed
+
+    @integration
+    Scenario: A rule that already hides names keeps saving and working without a way to pay
+      Given prepaid credits are released to an organization with no credits and no monthly bill
+      And a project with a Strict rule from before
+      When a member adds an exception to that rule
+      Then it is stored
+      And names in its next trace are hidden by the check inside LangWatch
+
+    @integration
+    Scenario: A free organization the model is not offered to cannot start hiding names
+      Given an organization on a free plan that the model is not offered to
+      When a member saves a new Strict rule
+      Then the save is refused with pii_names_payment_required, naming free_plan
+      And a paying organization, or one whose plan cannot be read, stores the same rule
 
   Rule: The page says so before the save
 
@@ -93,3 +138,38 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
       When an organization admin saves a Custom rule that ticks names
       Then a dialog names the price and says a Custom rule itself is not charged
       And confirming records the acceptance, then saves the rule
+
+    @integration
+    Scenario: An admin without credits is not asked to accept a price that would not be enough
+      Given prepaid credits are released to an organization with no credits and no monthly bill
+      When an organization admin saves a new Strict rule, or ticks names under Custom, in the rule drawer
+      Then no price is asked and no acceptance is recorded
+      And the refused save says to add credits or move to a paid plan
+
+  Rule: The page warns before names stop being hidden and the way back needs the price
+
+    @integration
+    Scenario: Moving the organization from Strict to Essential warns first
+      Given an organization on Strict from before, and no accepted price
+      When an organization admin picks Essential
+      Then a dialog says names will no longer be hidden and that hiding them again needs the accepted price
+      And cancelling keeps Strict, and confirming saves Essential without accepting anything
+
+    @integration
+    Scenario: A rule edited so that it stops hiding names warns first
+      Given a project with a Strict rule from before, and no accepted price
+      When a member sets it to Essential, or unticks names under Custom, in the rule drawer
+      Then the same warning is shown before the save
+
+    @integration
+    Scenario: Deleting a rule that hides names warns when no wider rule hides them
+      Given a project with a Strict rule from before, and no accepted price
+      When a member deletes the rule
+      Then the delete dialog carries the same warning
+      And under an organization or team that hides names it does not
+
+    @integration
+    Scenario: No warning where the way back is open
+      Given an organization whose admin accepted the price and that can pay, or that is not charged
+      When a rule stops hiding names
+      Then it is saved without the warning

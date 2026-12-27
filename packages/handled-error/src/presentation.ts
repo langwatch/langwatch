@@ -5430,6 +5430,16 @@ const presentations = {
     describe: () =>
       "Your PII settings were not changed and still apply. We will contact you to set it up, or write to support@langwatch.ai.",
   },
+  pii_names_payment_required: {
+    // `meta.reason` says whether credits help: they do not where the model is not offered.
+    title: "Hiding names needs a paid plan",
+    titleFor: (error) =>
+      error.meta.reason === "no_credits" ? "Hiding names needs credits or a paid plan" : undefined,
+    describe: (error) =>
+      error.meta.reason === "no_credits"
+        ? "A new rule can hide names and places once your organization can pay for it. Ask an organization admin to add credits or upgrade in Settings, Plan & billing, then save again. Nothing was changed."
+        : "A new rule can hide names and places on a paid plan. Ask an organization admin to upgrade in Settings, Plan & billing, then save again. Nothing was changed.",
+  },
   pii_names_price_not_accepted: {
     title: "An organization admin must accept the price first",
     describe: () =>

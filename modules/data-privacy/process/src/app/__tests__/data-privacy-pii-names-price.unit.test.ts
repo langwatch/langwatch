@@ -10,6 +10,11 @@ import {
   type DataPrivacyScope,
   PRIVACY_PII_INCOMPLETE_MARKER_ATTR,
 } from "@langwatch/data-privacy-contract";
+import {
+  type BillingApi,
+  type CreditPayer,
+  STRICT_CREDITS_FLAG,
+} from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
@@ -31,6 +36,7 @@ const PROJECT: DataPrivacyScope = { scopeType: "PROJECT", scopeId: projectId };
 const STRICT: DataPrivacyConfig = { pii: { level: "strict" } };
 const ESSENTIAL: DataPrivacyConfig = { pii: { level: "essential" } };
 const REFUSED = { code: "pii_names_price_not_accepted", httpStatus: 409 };
+const UNPAID = { code: "pii_names_payment_required", httpStatus: 409 };
 const TEXT = "My name is Julia Brandt from Berlin, passport number X1234567, julia@example.com";
 
 const custom = (...entities: string[]): DataPrivacyConfig => ({
@@ -43,12 +49,17 @@ async function organization({
   modelOffered = true,
   keptFree = false,
   selfHosted = false,
+  payer,
+  plan = "unread",
   before = [],
 }: {
   accepted?: boolean;
   modelOffered?: boolean;
   keptFree?: boolean;
   selfHosted?: boolean;
+  /** Who billing says pays; named, prepaid credits are released. */
+  payer?: CreditPayer;
+  plan?: "free" | "paid" | "unread";
   before?: { scope: DataPrivacyScope; config: DataPrivacyConfig }[];
 } = {}) {
   const app = await createDataPrivacyTestApp({
@@ -61,9 +72,17 @@ async function organization({
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (key) =>
           (modelOffered && key === PII_REDACTION_MODEL_FLAG) ||
+          (payer !== undefined && key === STRICT_CREDITS_FLAG) ||
           (keptFree && key === PII_REDACTION_MODEL_FREE_FLAG),
       }),
-      entitlements: createApiFixture<EntitlementApi>(),
+      billing: createApiFixture<BillingApi>(
+        payer ? { getCreditPayer: async () => ({ payer, balanceNanoUsd: null }) } : {},
+      ),
+      entitlements: createApiFixture<EntitlementApi>(
+        plan === "unread"
+          ? {}
+          : { getActivePlan: async () => ({ free: plan === "free" }) as never },
+      ),
       organizations: createApiFixture<OrganizationApi>({
         isPiiRedactionModelAccepted: async () => accepted,
         getPiiPriceAcceptances: async () => ({
@@ -294,10 +313,104 @@ describe("given no price could be accepted", () => {
   /** @scenario "No one is asked for a price that cannot be accepted or does not exist" */
   it.each([
     { who: "a self-hosted install", setup: { selfHosted: true } },
-    { who: "an organization the model is not offered to", setup: { modelOffered: false } },
+    {
+      who: "a paying organization the model is not offered to",
+      setup: { modelOffered: false, plan: "paid" },
+    },
     { who: "an organization staff keep free", setup: { keptFree: true } },
-  ])("stores a new Strict rule of $who", async ({ setup }) => {
+  ] as const)("stores a new Strict rule of $who", async ({ setup }) => {
     const { save, storedPii } = await organization(setup);
+
+    await save({ config: STRICT });
+
+    await expect(storedPii()).resolves.toEqual(STRICT.pii);
+  });
+});
+
+describe("given prepaid credits are released to an organization", () => {
+  describe("when its admin accepted the price and it cannot pay", () => {
+    /** @scenario "The accepted price is not enough without credits or a monthly bill" */
+    it.each([STRICT, custom("PERSON")])(
+      "refuses a new rule that hides names: %j",
+      async (config) => {
+        const { save, storedPii } = await organization({ accepted: true, payer: "none" });
+
+        await expect(save({ config })).rejects.toMatchObject({
+          ...UNPAID,
+          meta: { reason: "no_credits" },
+        });
+
+        await expect(storedPii()).resolves.toBeUndefined();
+      },
+    );
+
+    /** @scenario "A rule that already hides names keeps saving and working without a way to pay" */
+    it("stores a change to its Strict rule and hides names in the next trace", async () => {
+      const { save, storedPii, storeSpan } = await organization({
+        payer: "none",
+        before: [{ scope: PROJECT, config: STRICT }],
+      });
+      const exceptions: DataPrivacyConfig = {
+        pii: { level: "strict", exceptPatterns: ["ORDER-\\d+"] },
+      };
+
+      await save({ config: exceptions });
+
+      await expect(storedPii()).resolves.toEqual(exceptions.pii);
+      expect((await storeSpan(TEXT)).text).not.toMatch(/Julia|Berlin|X1234567/);
+    });
+  });
+
+  describe("when it can pay", () => {
+    /** @scenario "Credits or a monthly bill let the accepted price hide names" */
+    it.each(["credits", "monthly_bill"] as const)(
+      "stores a new Strict rule on %s",
+      async (payer) => {
+        const { save, storedPii } = await organization({ accepted: true, payer });
+
+        await save({ config: STRICT });
+
+        await expect(storedPii()).resolves.toEqual(STRICT.pii);
+      },
+    );
+
+    /** @scenario "A way to pay does not replace the accepted price" */
+    it("still asks for the accepted price", async () => {
+      const { save } = await organization({ payer: "credits" });
+
+      await expect(save({ config: STRICT })).rejects.toMatchObject(REFUSED);
+    });
+  });
+
+  describe("when billing cannot say who pays", () => {
+    /** @scenario "A balance that cannot be read asks for another try" */
+    it("refuses as temporarily unavailable and stores nothing", async () => {
+      const { save, storedPii } = await organization({ accepted: true, payer: "unknown" });
+
+      await expect(save({ config: STRICT })).rejects.toMatchObject({
+        code: "hosted_service_unavailable",
+        httpStatus: 503,
+      });
+
+      await expect(storedPii()).resolves.toBeUndefined();
+    });
+  });
+});
+
+describe("given an organization the model is not offered to", () => {
+  /** @scenario "A free organization the model is not offered to cannot start hiding names" */
+  it("refuses a new Strict rule on a free plan", async () => {
+    const { save } = await organization({ modelOffered: false, plan: "free" });
+
+    await expect(save({ config: STRICT })).rejects.toMatchObject({
+      ...UNPAID,
+      meta: { reason: "free_plan" },
+    });
+  });
+
+  /** @scenario "A free organization the model is not offered to cannot start hiding names" */
+  it.each(["paid", "unread"] as const)("stores it on a plan that is %s", async (plan) => {
+    const { save, storedPii } = await organization({ modelOffered: false, plan });
 
     await save({ config: STRICT });
 
