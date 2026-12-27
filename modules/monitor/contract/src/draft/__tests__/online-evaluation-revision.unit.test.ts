@@ -15,7 +15,6 @@ describe("readRevisionText", () => {
     });
   });
 
-  /** @scenario "What Langy read before the page was opened again counts for nothing" */
   it("names no edit of a later opening, nor for a text Langy made up", () => {
     const text = revisionTextOf({ opening: "mjnv0p", revision: 12 });
     for (const sent of [text, "12", "", "mjnv9z.", "mjnv9z.1.2"]) {

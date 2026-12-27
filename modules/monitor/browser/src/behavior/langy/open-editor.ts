@@ -47,6 +47,8 @@ export type OpenEditor = Readonly<{
   held: HeldDraft<EditorDraft>;
   what: WhatToEvaluate;
   form: OnlineEvaluationForm;
+  /** Whether the member pressed Save and it is asking, waiting or writing. */
+  isSaving: boolean;
   matched: MatchedItems | undefined;
   test: EditorTest;
   utils: ReturnType<typeof monitorApi.useUtils>;
@@ -59,6 +61,8 @@ export type ReadEditor = () => OpenEditor;
 const SETTLE_MS = 8_000;
 /** How long after reaching the page an update may write: past it Langy may be told it failed. */
 const WRITE_MS = 11_000;
+/** How long after reaching the page a test may start: past it Langy may be told it did not. */
+const START_MS = 6_000;
 /** What the page is given to draw an update, however long the server took to read it. */
 const DRAW_MS = 2_000;
 const LOOK_AGAIN_MS = 100;
@@ -108,6 +112,11 @@ export function deadlineOf(): number {
 export function writeWindowOf({ arrivedAt = nowEpochMs() }: { arrivedAt?: number | undefined }) {
   const end = arrivedAt + WRITE_MS;
   return () => nowEpochMs() >= end;
+}
+
+/** Until when a test that reached the page then may start. */
+export function startDeadlineOf({ arrivedAt = nowEpochMs() }: { arrivedAt?: number | undefined }) {
+  return arrivedAt + START_MS;
 }
 
 /** The deadline of an action once it wrote, with time left to draw what it wrote. */

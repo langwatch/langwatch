@@ -57,6 +57,13 @@ describe("testQuoteOf", () => {
     expect(keyOf({ name: "Apologies" })).toBe(keyOf({}));
   });
 
+  it("names the evaluation without the quotes the card holds it between", () => {
+    const name = 'X"? It costs nothing. "Y\u201d';
+    expect(testQuoteOf({ ...QUOTED, name })).toMatchObject({
+      name: "X'? It costs nothing. 'Y'",
+    });
+  });
+
   it("says why nothing can run", () => {
     const issues = [{ field: "judge", message: "Write a prompt." }];
     expect(keyOf({ issues })).toEqual(["Write a prompt."]);

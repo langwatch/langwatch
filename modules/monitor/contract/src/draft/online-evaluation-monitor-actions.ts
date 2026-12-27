@@ -166,6 +166,7 @@ const monitorTestResultSchemaDefinition = z.discriminatedUnion("status", [
   z.object({ status: z.literal("started"), traces: z.number().int().nonnegative() }),
   /** The draft, its traces or its price are no longer what the member said yes to. */
   z.object({ status: z.literal("draft_changed"), revision: z.string() }),
+  z.object({ status: z.literal("refused"), issues: z.array(draftIssueSchema) }),
 ]);
 export interface MonitorTestResultSchema extends Named<typeof monitorTestResultSchemaDefinition> {}
 export const monitorTestResultSchema: MonitorTestResultSchema = monitorTestResultSchemaDefinition;

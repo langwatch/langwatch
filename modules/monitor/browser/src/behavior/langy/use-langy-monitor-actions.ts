@@ -17,6 +17,7 @@ import {
   type MonitorUpdate,
   type MonitorUpdateResult,
 } from "@langwatch/monitor-contract/draft";
+import { nowEpochMs } from "@langwatch/time";
 import { useEffect, useRef, useState } from "react";
 
 import { useMonitorHost } from "../../model/monitor-host.ts";
@@ -31,6 +32,7 @@ import {
   type ReadEditor,
   revisionOf,
   settledEditor,
+  startDeadlineOf,
   stateOf,
 } from "./open-editor.ts";
 import { writeLangyUpdate } from "./write-monitor-update.ts";
@@ -98,17 +100,23 @@ function quoteOf(editor: OpenEditor): MonitorTestQuote {
   });
 }
 
-const settledToTest = (read: ReadEditor) =>
-  settledEditor({ read, until: deadlineOf(), isReady: isListed });
+const START_TOO_LATE = {
+  field: "test",
+  message: "Reading the traces took too long, so no test was started. Ask for it again.",
+};
 
 async function startTest({
   read,
   quoteKey,
+  arrivedAt,
 }: {
   read: ReadEditor;
   quoteKey: string;
+  arrivedAt: number | undefined;
 }): Promise<MonitorTestResult> {
-  const editor = await settledToTest(read);
+  const until = startDeadlineOf({ arrivedAt });
+  const editor = await settledEditor({ read, until, isReady: isListed });
+  if (nowEpochMs() >= until) return { status: "refused", issues: [START_TOO_LATE] };
   const quote = quoteOf(editor);
   const { listed, onRun } = editor.test;
   if (quote.status !== "ready" || quote.key !== quoteKey || listed.status !== "ready") {
@@ -135,11 +143,15 @@ function handlersOver(read: ReadEditor): Handlers {
     },
     [MONITOR_TEST_QUOTE_KIND]: {
       payloadSchema: MONITOR_TEST_STEPS[MONITOR_TEST_QUOTE_KIND].payloadSchema,
-      run: async () => quoteOf(await settledToTest(read)),
+      run: async (_: unknown, call) => {
+        const until = startDeadlineOf({ arrivedAt: call?.arrivedAt });
+        return quoteOf(await settledEditor({ read, until, isReady: isListed }));
+      },
     },
     [MONITOR_TEST_START_KIND]: {
       payloadSchema: MONITOR_TEST_STEPS[MONITOR_TEST_START_KIND].payloadSchema,
-      run: ({ quoteKey }: Readonly<{ quoteKey: string }>) => startTest({ read, quoteKey }),
+      run: ({ quoteKey }: Readonly<{ quoteKey: string }>, call) =>
+        startTest({ read, quoteKey, arrivedAt: call?.arrivedAt }),
     },
   };
 }

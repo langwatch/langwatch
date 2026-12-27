@@ -243,6 +243,46 @@ describe("given a new online evaluation is open", () => {
   });
 });
 
+describe("given the page was opened again after Langy read it", () => {
+  /** @scenario "What Langy read before the page was opened again counts for nothing" */
+  it("writes nothing from what it read before", async () => {
+    const { unmount } = await open();
+    fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Mine" } });
+    const { revision } = await read();
+    unmount();
+    await open();
+    const name = (await read()).draft.name;
+
+    expect(await call("monitor.update", { revision, name: "Apologies" })).toMatchObject({
+      status: "draft_changed",
+      changed: ["name"],
+      state: { draft: { name }, langyWrote: [] },
+    });
+  });
+});
+
+describe("given the member pressed Save", () => {
+  /** @scenario "Langy writes nothing behind a save" */
+  it("refuses an update until the price dialog is closed", async () => {
+    await open();
+    const pii = { config: { evaluatorType: "presidio/pii_detection", settings: {} } };
+    await update({ name: "Personal data", query: QUERY, judge: pii });
+    await pause();
+    await user().click(screen.getByTestId("save-evaluation"));
+    await screen.findByRole("dialog");
+
+    expect(await update({ name: "Later" })).toMatchObject({
+      status: "refused",
+      issues: [{ field: "save" }],
+      state: { draft: { name: "Personal data" } },
+    });
+    await user().keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(await update({ name: "Later" })).toMatchObject({ status: "written" });
+    expect(wrote("monitors.create")).toEqual([]);
+  });
+});
+
 describe("given an update that waited for the panel", () => {
   it("writes nothing once Langy was told it failed", async () => {
     await open();
@@ -258,6 +298,36 @@ describe("given an update that waited for the panel", () => {
 });
 
 describe("given Langy wrote into the form", () => {
+  const scored = (min: number, max: number) => ({
+    config: {
+      evaluatorType: "langevals/llm_score",
+      settings: { model: "openai/gpt-5", prompt: PROMPT, min, max },
+    },
+  });
+  const confident = (min_threshold: number) => ({
+    config: { evaluatorType: "presidio/pii_detection", settings: { min_threshold } },
+  });
+
+  /** @scenario "Every box shows what Langy wrote, and after Undo what was there before" */
+  it.each([
+    ["a score's range", scored(1, 5), scored(0, 10), { "Lowest score": 0, "Highest score": 10 }],
+    ["a confidence", confident(0.5), confident(0.8), { "Minimum confidence": 0.8 }],
+  ])("shows %s as Langy wrote it", async (_, before, after, shown) => {
+    await open();
+    await update({ query: QUERY, judge: before });
+    const boxes = Object.entries(shown).map(([name, value]) => {
+      const box = screen.getByRole<HTMLInputElement>("spinbutton", { name });
+      return { box, value, was: box.valueAsNumber };
+    });
+    await user().click(screen.getByRole("button", { name: "Keep how to judge" }));
+
+    await update({ judge: after });
+    for (const { box, value } of boxes) expect(box).toHaveValue(value);
+
+    await user().click(screen.getByRole("button", { name: "Undo how to judge" }));
+    for (const { box, was } of boxes) expect(box).toHaveValue(was);
+  });
+
   it("leaves the tab the member picked when it then writes only the timing", async () => {
     await open();
     await update({ level: "conversation" });
@@ -357,6 +427,19 @@ describe("given a judge that can be tested", () => {
 
     expect(await call("monitor.startTest", { quoteKey })).toMatchObject({
       status: "draft_changed",
+    });
+    expect(wrote("test")).toEqual([]);
+  });
+
+  it("starts nothing once Langy was told it did not start", async () => {
+    await openJudged();
+    const quote = await call<MonitorTestQuote>("monitor.quoteTest");
+    const { payloadSchema, run } = page.handlers["monitor.startTest"] as Handler;
+    const payload = payloadSchema.parse({ quoteKey: quote.status === "ready" ? quote.key : "" });
+
+    expect(await answerOf(run(payload, { arrivedAt: Date.now() - 7_000 }))).toMatchObject({
+      status: "refused",
+      issues: [{ field: "test" }],
     });
     expect(wrote("test")).toEqual([]);
   });

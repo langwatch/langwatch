@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import { acceptQuery, editJudge, setName } from "../online-evaluation-draft-edits.ts";
-import { openedDraftOf, shownJudgeOf } from "../online-evaluation-draft-fields.ts";
+import { monitorDraftOf, openedDraftOf, shownJudgeOf } from "../online-evaluation-draft-fields.ts";
 import type { EditorDraft } from "../online-evaluation-draft.ts";
 import { DEFAULT_JUDGE, withPrompt, type JudgeDraft } from "../online-evaluation-judge.ts";
 import { editAsLangy, langyChangesOf } from "../online-evaluation-langy-changes.ts";
@@ -148,10 +148,52 @@ describe("writing an update", () => {
   });
 
   /** @scenario "A judge the editor cannot show is refused" */
-  it("refuses a judge the editor does not edit", () => {
-    const judge = { config: { evaluatorType: "ragas/faithfulness", settings: {} } };
-    const result = write({ draft: opened(), update: { judge } });
-    expect(result).toMatchObject({ kind: "refused", issues: [{ field: "judge" }] });
+  it.each(["custom/workflow_1", "ragas/faithfulness"])("refuses %s as the judge", (type) => {
+    const judge = { config: { evaluatorType: type, settings: {} } };
+    const message = `This evaluation runs ${type}, which this editor does not edit yet.`;
+    expect(write({ draft: opened(), update: { name: "Runs", judge } })).toEqual({
+      kind: "refused",
+      issues: [{ field: "judge", message }],
+    });
+  });
+
+  /** @scenario "A judge setting the form does not hold is refused by name" */
+  it.each([
+    ["a prompt outside the settings", { config: { prompt: "Polite?" } }, "judge.config.prompt"],
+    ["a setting of no judge", boolean({ temperature: 0 }), "judge.config.settings.temperature"],
+    ["another result's setting", boolean({ min: 0 }), "judge.config.settings.min"],
+    ["settings that are a text", boolean("Polite?" as never), "judge.config.settings"],
+    [
+      "a setting beside code",
+      { type: "code", config: { code: "x", model: "y" } },
+      "judge.config.model",
+    ],
+    [
+      "a decision's questions",
+      { ...boolean({}), decisionAsks: { questions: [] } },
+      "judge.decisionAsks",
+    ],
+    [
+      "a kind of personal data nothing finds",
+      {
+        config: { evaluatorType: "presidio/pii_detection", settings: { entities: { shoe: true } } },
+      },
+      "judge.config.settings.entities.shoe",
+    ],
+  ])("refuses %s", (_, judge, name) => {
+    expect(write({ draft: opened(LLM), update: { judge } })).toMatchObject({
+      kind: "refused",
+      issues: [{ field: "judge", message: expect.stringContaining(`no ${name} for`) }],
+    });
+  });
+
+  it("takes back a judge as the state answers it", () => {
+    const start = opened({ ...LLM, resultType: "score", failOn: [] });
+    const { fields } = monitorDraftOf({ draft: start, variables: NAMES });
+    const { config } = fields.judge ?? {};
+    expect(judgeOf(writtenOf({ draft: start, update: { judge: { config } } }))).toEqual(
+      judgeOf(start),
+    );
   });
 
   it("starts an LLM judge with no model, for the project's default to fill in", () => {

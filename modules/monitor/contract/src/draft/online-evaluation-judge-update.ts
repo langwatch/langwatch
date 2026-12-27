@@ -8,6 +8,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { judgeOfFields } from "./online-evaluation-draft-fields.ts";
+import { findUnheldNames } from "./online-evaluation-judge-held.ts";
 import {
   judgeWriteOf,
   withMessages,
@@ -43,7 +44,7 @@ export type JudgeUpdate = z.infer<typeof judgeUpdateSchema>;
 
 export type JudgeAfterUpdate =
   | Readonly<{ kind: "judge"; judge: JudgeDraft }>
-  | Extract<JudgeReading, { kind: "read_only" }>;
+  | Readonly<{ kind: "refused"; reason: string }>;
 
 function settingsOf(config: Readonly<Record<string, unknown>>): Record<string, unknown> {
   const { settings } = config;
@@ -119,6 +120,23 @@ function promptJudgeAfter({
   };
 }
 
+function judgeWithUpdate({
+  judge,
+  read,
+  update,
+}: {
+  judge: JudgeDraft;
+  read: JudgeDraft;
+  update: JudgeUpdate;
+}): JudgeDraft {
+  const { engine } = read;
+  if (engine === "code") return { ...judge, engine, code: read.code };
+  if (engine === "query") return { ...judge, engine, query: read.query };
+  if (engine === "pii") return { ...judge, engine, pii: read.pii };
+  if (engine === "topics") return { ...judge, engine };
+  return promptJudgeAfter({ judge, read, update });
+}
+
 /** The judge shown with the change made to it, or why the editor cannot hold the change. */
 export function judgeAfterUpdate({
   judge,
@@ -128,12 +146,14 @@ export function judgeAfterUpdate({
   update: JudgeUpdate;
 }): JudgeAfterUpdate {
   const reading = readUpdate({ judge, update });
-  if (reading.kind === "read_only") return reading;
-  const { judge: read } = reading;
-  const { engine } = read;
-  if (engine === "code") return { kind: "judge", judge: { ...judge, engine, code: read.code } };
-  if (engine === "query") return { kind: "judge", judge: { ...judge, engine, query: read.query } };
-  if (engine === "pii") return { kind: "judge", judge: { ...judge, engine, pii: read.pii } };
-  if (engine === "topics") return { kind: "judge", judge: { ...judge, engine } };
-  return { kind: "judge", judge: promptJudgeAfter({ judge, read, update }) };
+  if (reading.kind === "read_only") return { kind: "refused", reason: reading.reason };
+  const next = judgeWithUpdate({ judge, read: reading.judge, update });
+  const unheld = findUnheldNames({ judge: next, update });
+  if (unheld.length === 0) return { kind: "judge", judge: next };
+  const place =
+    next.engine === "code" ? "Code goes in config.code" : "Settings go in config.settings";
+  return {
+    kind: "refused",
+    reason: `The form has no ${unheld.join(", ")} for this judge. ${place}.`,
+  };
 }

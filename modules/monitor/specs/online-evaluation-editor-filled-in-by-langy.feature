@@ -48,11 +48,24 @@ Feature: Langy fills in the online evaluation editor
     Then nothing is written
     And the refusal says why
 
+  @unit
+  Scenario: A judge setting the form does not hold is refused by name
+    When Langy writes a prompt outside the judge's settings, or a setting the form has no place for
+    Then nothing is written
+    And the refusal names what it sent
+
   @integration
   Scenario: A query the server refuses is not written
     When Langy writes a query that names a column that does not exist
     Then the form is unchanged
     And Langy reads the reasons
+
+  @integration
+  Scenario: Langy writes nothing behind a save
+    Given the member pressed Save and is asked something, or the save is running
+    When Langy writes a name
+    Then nothing is written
+    And Langy is told to wait
 
   @integration
   Scenario: Langy never saves
@@ -77,7 +90,7 @@ Feature: Langy fills in the online evaluation editor
     Then the prompt is written
     And the name is the member's
 
-  @unit
+  @integration
   Scenario: What Langy read before the page was opened again counts for nothing
     Given Langy read the editor and the page was opened again
     When Langy writes a name from what it read
@@ -129,6 +142,13 @@ Feature: Langy fills in the online evaluation editor
     When Langy writes a name, a query and a prompt
     Then the name, what to evaluate and how to judge each show Keep and Undo
     And typing in the name takes its Keep and Undo away
+
+  @integration
+  Scenario: Every box shows what Langy wrote, and after Undo what was there before
+    Given the judge gives a score from 1 to 5
+    When Langy writes a range from 0 to 10
+    Then the boxes of the range show 0 and 10
+    And after Undo they show 1 and 5
 
   @integration
   Scenario: Edit with Langy and Langy in the panel share one Undo

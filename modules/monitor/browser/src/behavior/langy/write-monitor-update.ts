@@ -53,6 +53,12 @@ const TOO_LATE = {
   message: "Checking it took too long, so nothing was written. Try again.",
 };
 
+const SAVING = {
+  field: "save",
+  message:
+    "The member pressed Save, so nothing was written. Wait until it is saved or they closed the dialog.",
+};
+
 /** What the server says of the query, its level and its timing as the update leaves them. */
 async function describeUpdated({
   editor,
@@ -245,6 +251,7 @@ export async function writeLangyUpdate({
   const { revision } = readFrom;
   const changed = changedSinceOf({ draft, revision, update });
   if (changed.length > 0) return { kind: "draft_changed", changed };
+  if (editor.isSaving) return refusedFor(SAVING);
   const [given, picked] = await Promise.all([
     givenAfter({ editor, update }),
     pickedBy({ editor, update }),
@@ -252,8 +259,10 @@ export async function writeLangyUpdate({
   if (given.kind === "refused") return given;
   if (picked.kind === "refused") return picked;
   if (isTooLate()) return refusedFor(TOO_LATE);
+  const now = read();
+  if (now.isSaving) return refusedFor(SAVING);
   return writeAtOnce({
-    editor: read(),
+    editor: now,
     update,
     revision,
     read: given.value,

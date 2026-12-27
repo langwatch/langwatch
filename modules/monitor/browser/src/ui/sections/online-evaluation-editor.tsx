@@ -623,12 +623,15 @@ export function OnlineEvaluationEditor({
     uses: pickedUses,
   });
   const matched = matchedItemsOf(estimate);
+  const [isVersionOpen, setIsVersionOpen] = useState(false);
+  const piiPrice = usePiiPriceConfirm();
   useLangyMonitorActions({
     projectId,
     origin,
     held,
     what,
     form,
+    isSaving: [form.isSaving, isVersionOpen, piiPrice.pending !== null].includes(true),
     matched,
     test: {
       tested: test,
@@ -650,7 +653,6 @@ export function OnlineEvaluationEditor({
     }),
   );
   const promptCacheShare = usePromptCacheShare({ projectId, monitorId: origin?.monitor.id });
-  const [isVersionOpen, setIsVersionOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const issues = shownIssuesOf({ form, isPicked: Boolean(picked) });
   const formPane = useRef<HTMLDivElement>(null);
@@ -672,7 +674,6 @@ export function OnlineEvaluationEditor({
     void form.save();
     if (!form.canSave || hasIssues(form.issues)) scrollToFirstIssue(formPane.current);
   };
-  const piiPrice = usePiiPriceConfirm();
   const onSave = () =>
     piiPrice.ask({
       isPii: asksPrice(form),

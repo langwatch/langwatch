@@ -76,7 +76,7 @@ For choosing between driving the Explorer and answering with cards, follow the f
 
 They act on the form the user has open for a new or existing online evaluation. Nothing is saved: the user presses the button. Follow the online-evaluations skill for the order to call them in.
 
-- **Your revision.** Every answer carries a `revision`. Send it back with `monitor.update`. `draft_changed` means the user changed one of your fields since: read `changed` and `state`, keep what they wrote, and send again only what is still wanted.
+- **Your revision.** `monitor.getState` and `monitor.preview` answer a `revision`. After `monitor.update` it is in `state`. Send the last one back with `monitor.update`. `draft_changed` means the user changed one of your fields since: read `changed` and `state`, keep what they wrote, and send again only what is still wanted.
 - **One update.** Send every field that belongs together in one `monitor.update`. All of them land or none do. `refused` lists why in `issues`: fix those fields and send again.
 - **Undo.** Each part you wrote is lit on the page with Keep and Undo. Leave both to the user.
 - **The test.** `monitor.test` spends money, so the user is asked first, with the price. End your turn and wait for the answer. It answers when the test starts: read the verdicts with `monitor.getState`.

@@ -61,7 +61,7 @@ const monitorUpdatePayloadSchemaDefinition = z
       .max(20_000)
       .optional()
       .describe(
-        "One LangWatchQL statement over traces or conversations: SELECT the variables the judge reads, WHERE which items are judged. No LIMIT and no time bounds. Example: SELECT input, output FROM traces WHERE has(labels, 'support').",
+        "One LangWatchQL statement over traces or conversations: SELECT the variables the judge reads, WHERE which items are judged. No LIMIT and no time bounds. Example: SELECT CapturedInput AS input, CapturedOutput AS output FROM traces WHERE has(Models, 'openai/gpt-5').",
       ),
     endRule: monitorEndRuleSchema
       .optional()
@@ -253,8 +253,8 @@ export function writeMonitorUpdate({
   const fitted = acceptQuery({ draft: what, given, selection });
   const now = judgeOverSelection({ source: fitted.form.judge, selection });
   const sent = judgeSent({ judge: now, update, picked });
-  if (sent.kind === "read_only") issues.push({ field: "judge", message: sent.reason });
-  if (sent.kind === "read_only" || issues.length > 0) return { kind: "refused", issues };
+  if (sent.kind === "refused") issues.push({ field: "judge", message: sent.reason });
+  if (sent.kind === "refused" || issues.length > 0) return { kind: "refused", issues };
   let next = editJudge({ draft: fitted, shown: now, next: sent.judge, selection });
   const { name, sample, dailyCapUsd: cap, evaluatorLabel: label } = update;
   if (name !== undefined) next = setName({ draft: next, name });

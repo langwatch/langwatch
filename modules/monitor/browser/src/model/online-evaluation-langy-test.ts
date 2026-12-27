@@ -84,6 +84,11 @@ function unquotedReasonOf({
   return isCounting ? "The price is still being worked out. Ask again." : undefined;
 }
 
+/** The name as the card holds it between double quotes, which it may not close itself. */
+function quotedNameOf(name: string): string {
+  return name.trim().replaceAll(/["\u201c\u201d]/g, "'") || "New online evaluation";
+}
+
 export function testQuoteOf({
   revision,
   name,
@@ -111,7 +116,7 @@ export function testQuoteOf({
   return {
     status: "ready",
     key: JSON.stringify([revision, count, cost, runsWith]),
-    name: name.trim() || "New online evaluation",
+    name: quotedNameOf(name),
     cost,
   };
 }

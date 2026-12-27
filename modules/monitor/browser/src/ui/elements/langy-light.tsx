@@ -60,6 +60,11 @@ export function LangyLight({
       borderRadius="md"
       outline="1px solid transparent"
       _focus={{ outlineColor: "transparent" }}
+      _focusVisible={{
+        outline: "2px solid",
+        outlineColor: "purple.focusRing",
+        outlineOffset: "3px",
+      }}
       css={{
         "&[data-lit]": { outlineColor: "purple.emphasized", outlineOffset: "3px" },
       }}
