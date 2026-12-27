@@ -7,8 +7,7 @@
 import { createHash } from "crypto";
 
 import {
-  NANO_USD_PER_USD,
-  type GatewayRealtimeBudgetVerdict,
+  isUnpricedRateVersion,
   type GatewayRealtimeMetering,
   type GatewayRealtimeSession,
   type GatewayRealtimeUsageReceipt,
@@ -20,9 +19,7 @@ import { nowInstant, type Instant } from "@langwatch/time";
 import {
   isEmptyRealtimeUsage,
   realtimeReportSpendRecordId,
-  REALTIME_BUDGET_READ_TIMEOUT_MS,
   REALTIME_FINAL_REPORT_KEY,
-  REALTIME_LEDGER_LAG_MS,
   REALTIME_REPORT_REQUEST_TYPE,
   REALTIME_UNNAMED_TRANSCRIPTION_MODEL,
   remainingRealtimeUsage,
@@ -37,9 +34,9 @@ import {
   takesLateRealtimeReports,
 } from "../../../rules/gateway-realtime-unreported-session.rules.ts";
 import { EMPTY_SPEND_USAGE } from "../../../rules/gateway-spend-projection.rules.ts";
+import { GatewayRealtimeBudgetService } from "./gateway-realtime-budget.service.ts";
 import {
   GatewayRealtimeSessionService,
-  settleWithin,
   type GatewayRealtimeSessionAttribution,
   type GatewayRealtimeSessionCollaborators,
 } from "./gateway-realtime-session.service.ts";
@@ -75,7 +72,12 @@ type ReportNaming = {
   final: boolean;
 };
 
-type RecordedReport = { status: "recorded" | "duplicate"; costNanoUsd: number };
+type RecordedReport = {
+  status: "recorded" | "duplicate";
+  costNanoUsd: number;
+  /** The report's model when no rate covers it. */
+  unpricedModel?: string | undefined;
+};
 
 export class GatewayRealtimeSessionMeteringService {
   static create(): GatewayRealtimeSessionMeteringService {
@@ -188,7 +190,7 @@ export class GatewayRealtimeSessionMeteringService {
       status,
       costNanoUsd: moved.costNanoUsd,
       sessionCostNanoUsd: session.reportedCostNanoUsd + moved.costNanoUsd,
-      budget: await this.budgetVerdict({
+      budget: await GatewayRealtimeBudgetService.create().findBudgetVerdict({
         ...params,
         unreportedNanoUsd: moved.ownRecordNanoUsd ?? 0,
       }),
@@ -238,8 +240,23 @@ export class GatewayRealtimeSessionMeteringService {
       isTotal && session.reportCount > 0
         ? await this.unrecordedUsage({ session, total: params.usage, collaborators })
         : params.usage;
+    const isClosing = isTotal || params.final;
+    const restate = () =>
+      this.sessions.restateRealtimeSession({
+        session,
+        reason: isClosing ? closeReasonOf(params.source) : REALTIME_LATE_REPORT_CLOSE_REASON,
+        restates: REALTIME_REPORTABLE_CLOSE_REASONS,
+        attribution,
+        occurredAt: now,
+        collaborators,
+      });
     if (isEmptyRealtimeUsage({ usage })) {
-      return params.receipt("already_closed", { costNanoUsd: 0 });
+      if (!isClosing || session.reportCount === 0) {
+        return params.receipt("already_closed", { costNanoUsd: 0 });
+      }
+      await restate();
+
+      return params.receipt("closed", { costNanoUsd: 0 });
     }
 
     const reportKey = storedReportKey({ reportKey: params.reportKey ?? REALTIME_FINAL_REPORT_KEY });
@@ -252,24 +269,20 @@ export class GatewayRealtimeSessionMeteringService {
       now,
       collaborators,
     });
-    const isClosing = isTotal || params.final;
-    await this.sessions.restateRealtimeSession({
-      session,
-      reason: isClosing ? closeReasonOf(params.source) : REALTIME_LATE_REPORT_CLOSE_REASON,
-      restates: REALTIME_REPORTABLE_CLOSE_REASONS,
-      attribution,
-      occurredAt: now,
-      collaborators,
-    });
+    // The span goes first: a retry after a failed restatement is a duplicate, which writes none.
+    if (recorded.status === "recorded") {
+      await GatewayRealtimeSettlementSpanService.create().recordLateReportSpan({
+        session,
+        reportKey,
+        unpricedModel: recorded.unpricedModel,
+        usage: { ...EMPTY_SPEND_USAGE, ...usage },
+        costNanoUsd: recorded.costNanoUsd,
+        durationMs: params.durationMs,
+        spanIngestion: collaborators.spanIngestion,
+      });
+    }
+    await restate();
     if (recorded.status === "duplicate") return params.receipt("duplicate", { costNanoUsd: 0 });
-    await GatewayRealtimeSettlementSpanService.create().recordLateReportSpan({
-      session,
-      reportKey,
-      usage: { ...EMPTY_SPEND_USAGE, ...usage },
-      costNanoUsd: recorded.costNanoUsd,
-      durationMs: params.durationMs,
-      spanIngestion: collaborators.spanIngestion,
-    });
 
     return params.receipt(isClosing ? "closed" : "recorded", {
       costNanoUsd: recorded.costNanoUsd,
@@ -443,59 +456,11 @@ export class GatewayRealtimeSessionMeteringService {
       },
     });
 
-    return { status: inserted ? "recorded" : "duplicate", costNanoUsd: rated.costNanoUsd };
-  }
-
-  /**
-   * Whether a blocking budget on the key's chain is at or past its limit. The ledger is debited
-   * a moment after a report is confirmed, so the session's recent reports are counted on top of
-   * what it holds. Bounded: a read that fails or runs long answers unknown, never a guess.
-   */
-  private async budgetVerdict(params: {
-    session: GatewayRealtimeSession;
-    attribution: GatewayRealtimeSessionAttribution;
-    now: Instant;
-    unreportedNanoUsd: number;
-    collaborators: GatewayRealtimeSessionCollaborators;
-  }): Promise<GatewayRealtimeBudgetVerdict> {
-    const { session, collaborators } = params;
-    const budgets = collaborators.budgets;
-    if (!budgets) return { exceeded: false, unknown: true };
-
-    const read = async (): Promise<GatewayRealtimeBudgetVerdict> => {
-      const recentNanoUsd = await collaborators.sessions.sumReportCostSince({
-        sessionId: session.id,
-        projectId: session.projectId,
-        since: params.now.subtract({ milliseconds: REALTIME_LEDGER_LAG_MS }),
-      });
-      const pendingNanoUsd = recentNanoUsd + params.unreportedNanoUsd;
-      const check = await budgets.checkBudget({
-        organizationId: session.organizationId,
-        teamId: params.attribution.teamId,
-        projectId: session.projectId,
-        virtualKeyId: session.virtualKeyId,
-        principalUserId: params.attribution.principalUserId,
-        endUserId: session.endUserId || null,
-        projectedCostUsd: (pendingNanoUsd / NANO_USD_PER_USD).toFixed(9),
-        providerKey: session.modelProviderId || null,
-      });
-      const [blocking] = check.blockedBy;
-
-      return blocking
-        ? { exceeded: true, scope: blocking.scope, budgetId: blocking.budgetId }
-        : { exceeded: false };
+    return {
+      status: inserted ? "recorded" : "duplicate",
+      costNanoUsd: rated.costNanoUsd,
+      unpricedModel: isUnpricedRateVersion(rated.rateVersion) ? params.model : void 0,
     };
-
-    try {
-      return await settleWithin({ work: read(), timeoutMs: REALTIME_BUDGET_READ_TIMEOUT_MS });
-    } catch (error) {
-      logger.warn(
-        { error, sessionId: session.id },
-        "the budget read for a realtime usage report failed or ran long; the verdict is unknown",
-      );
-
-      return { exceeded: false, unknown: true };
-    }
   }
 }
 

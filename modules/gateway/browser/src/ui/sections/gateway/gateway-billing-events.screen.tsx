@@ -453,7 +453,7 @@ function BillingEventsTable({
       >
         <ListTable.Header>
           <ListTable.Row>
-            <ListTable.ColumnHeader width="120px">Time</ListTable.ColumnHeader>
+            <ListTable.ColumnHeader width="100px">Time</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="110px">Request</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="120px">Virtual key</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="110px">End user</ListTable.ColumnHeader>
@@ -462,7 +462,7 @@ function BillingEventsTable({
             <ListTable.ColumnHeader width="105px" align="end">
               Cost
             </ListTable.ColumnHeader>
-            <ListTable.ColumnHeader width="105px">Status</ListTable.ColumnHeader>
+            <ListTable.ColumnHeader width="125px">Status</ListTable.ColumnHeader>
           </ListTable.Row>
         </ListTable.Header>
         <ListTable.Body>

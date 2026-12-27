@@ -28,7 +28,6 @@ import {
 import { GatewayRealtimeSessionSweepService } from "../../features/realtime-session/services/gateway-realtime-session-sweep.service.ts";
 import {
   GatewayRealtimeSessionService,
-  REALTIME_EXPIRY_CLOSE_REASON,
   REALTIME_OPEN_SESSION_WINDOW_MS,
   type GatewayRealtimeSessionCollaborators,
   type GatewaySpendConfirmation,
@@ -38,6 +37,7 @@ import type { GatewaySpanIngestion } from "../../features/realtime-session/servi
 import { GatewayErasedSpendService } from "../../features/spend/services/gateway-erased-spend.service.ts";
 import { ModelCatalogGatewaySpendRatingService } from "../../features/spend/services/model-catalog-gateway-spend-rating.service.ts";
 import { MemoryGatewayRealtimeSessionRepository } from "../../repositories/memory/memory.gateway-realtime-session.repository.ts";
+import { REALTIME_EXPIRY_CLOSE_REASON } from "../../rules/gateway-realtime-unreported-session.rules.ts";
 import { EMPTY_SPEND_USAGE } from "../../rules/gateway-spend-projection.rules.ts";
 import { GatewayElevenLabsCredentialService } from "../gateway-elevenlabs-credential.service.ts";
 
@@ -915,6 +915,40 @@ describe("a report that arrives after its session closed unreported", () => {
     expect(after).toMatchObject({ status: "already_closed", costNanoUsd: 0 });
     expect(sessions.reports.map((stored) => stored.reportKey)).toEqual(["resp_1", "final"]);
     expect(row().closeReason).toBe("usage reported by the client");
+  });
+
+  /** @scenario "A late total the reports already covered ends the session" */
+  it("closes on a total that adds no usage, and then takes no more", async () => {
+    const { spend, report, row } = await openSession();
+    await report({ final: true });
+    await report({ reportKey: "resp_1", usage });
+    const priced = () => spend.sent.filter((record) => record.cost_nano_usd > 0).length;
+
+    const total = await report({ usage });
+    const after = await report({ reportKey: "resp_9", usage });
+
+    expect(total).toMatchObject({
+      status: "closed",
+      costNanoUsd: 0,
+      sessionCostNanoUsd: costOf(usage),
+    });
+    expect(after).toMatchObject({ status: "already_closed", costNanoUsd: 0 });
+    expect(priced()).toBe(1);
+    expect(row().closeReason).toBe("usage reported by the client");
+  });
+
+  /** @scenario "A late report with no known cost leaves the trace's cost unknown" */
+  it("names the unpriced model on its span and does not say the usage was reported", async () => {
+    const { spans, report } = await openSession();
+    await report({ final: true });
+
+    await report({ reportKey: "item_1", pricedAs: "transcription", usage: { audio_ms: 1000 } });
+
+    const late = spans.spans[1];
+    if (!late) throw new Error("the late report wrote no span");
+    expect(attr(late, "gen_ai.request.model")).not.toBe(MODEL);
+    expect(attr(late, "langwatch.span.cost")).toBe(0);
+    expect(attr(late, "langwatch.usage_reported_late")).toBeUndefined();
   });
 
   /** @scenario "A late report writes its own span" */

@@ -258,6 +258,20 @@ Feature: Gateway realtime-session metering
       And a later report for the session answers already closed
 
     @unit
+    Scenario: A late total the reports already covered ends the session
+      Given a session that closed with no usage report and then recorded a late report
+      When a session total arrives that adds no usage to it
+      Then the answer says closed and no spend is confirmed for it
+      And a later report for the session answers already closed
+
+    @unit
+    Scenario: A late report with no known cost leaves the trace's cost unknown
+      Given a session that closed with no usage report and named no transcription model at its mint
+      When its transcription usage is reported
+      Then the span of the report names a model no price is known for
+      And it is not marked as reported late
+
+    @unit
     Scenario: A late report writes its own span
       Given a session that closed with no usage report and wrote its settlement span
       When a late report is recorded
@@ -314,6 +328,13 @@ Feature: Gateway realtime-session metering
       Given a blocking budget per end user on the key
       When a session is reserved for an end user
       Then only that end user's unreported sessions count
+
+    @unit
+    Scenario: Resetting one end user's spend starts their count again
+      Given a blocking budget per end user and an end user whose spend was reset inside the period
+      When a session is reserved for that end user
+      Then their unreported sessions count from the reset
+      And another end user's still count from the start of the period
 
     @unit
     Scenario: Gateway-metered and hosted-agent sessions are not held to the unreported limit

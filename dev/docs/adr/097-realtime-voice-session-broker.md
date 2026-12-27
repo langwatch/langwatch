@@ -217,10 +217,10 @@ A direct connection can never be held to a budget in full. The gateway hands out
 
 What can be bounded is how many times a key opens a session and says nothing. On a key with a blocking budget the reservation counts the client-metered sessions with no usage report in the budget's current period, open or closed. The twentieth and later carry a warning on the mint's answer and span; past 25 the mint is refused with `realtime_usage_unreported` (403), before the vendor is called. The refusal lists the sessions and names the usage route and the routes the gateway measures.
 
-- A report frees the place. A close with no usage does not, or closing would be the way round the limit.
+- A report that carries usage frees the place. A close with no usage does not, or closing would be the way round the limit.
 - Open sessions count, because a client that reports only at the end is, until then, the same as one that never will. A key that runs more than 25 calls at once under a blocking budget has to report during the call.
 - The period is the budget's own, so the count starts again when the budget does. A budget with no rolling period, or a longer one, counts the last 31 days.
-- A per-end-user budget counts that end user's sessions only.
+- A per-end-user budget counts that end user's sessions only, from the last reset of their own spend.
 - A key with no blocking budget is not counted.
 - The count runs inside the reservation's advisory lock, so parallel mints cannot pass it together. If the budgets cannot be read, the mint goes through uncounted, the budget precheck's own rule.
 

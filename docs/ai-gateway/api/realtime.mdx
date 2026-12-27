@@ -18,7 +18,7 @@ A session is admitted at the mint. Its spend is recorded as usage arrives: one r
 
 ### End users
 
-Send `X-LangWatch-End-User-Id` on the request that creates the session (the mint, or the session create of a gateway-metered call). `X-Litellm-End-User-Id` is accepted as an alias. The gateway stores the id on the session, so every usage report and the closing record are attributed to that end user and count against a [per-end-user budget](/ai-gateway/budgets). A usage report does not take the header: the session's end user is fixed when it is created.
+Send `X-LangWatch-End-User-Id` on the request that creates the session (the mint, or the session create of a gateway-metered call). `X-Litellm-End-User-Id` is accepted as an alias. The gateway stores the id on the session, so every usage report and the closing record are attributed to that end user and count against a [per-end-user budget](/ai-gateway/budgets). A usage report does not take the header.
 
 A session request has no `user` body field, so the header is the only source. On a key with an active per-end-user budget, a session request without the header answers `400 end_user_required`. When a report takes that end user's allowance to its limit, the usage response answers `budget.exceeded: true` with scope `attributed_user`.
 
@@ -73,13 +73,13 @@ curl -X POST "https://gateway.langwatch.ai/v1/realtime/client_secrets" \
        "expires_after":{"anchor":"created_at","seconds":600}}'
 ```
 
-This is OpenAI's own path and its own body. The gateway reads `session.model` as the model and forwards your declaration as you wrote it, with two edits: the resolved model is written back into `session.model`, and `expires_after.seconds` is held between 10 and 7200. A body that names no expiry is forwarded untouched, so OpenAI's own default applies. The voice, the tools, the turn detection and the audio formats reach OpenAI unchanged. The request body is capped at 256 KiB.
+This is OpenAI's own path and its own body. The gateway reads `session.model` as the model and forwards your declaration as you wrote it, with two edits: the resolved model is written back into `session.model`, and `expires_after.seconds` is held between 10 and 7200. A body that names no expiry is forwarded untouched, so OpenAI's own default applies. The request body is capped at 256 KiB.
 
 The answer is OpenAI's own body plus `langwatch.session_id`, and the same id is on `X-LangWatch-Session-Id`.
 
-If the session declares input transcription at `session.audio.input.transcription.model`, the gateway records that model at the mint. Transcription usage you report later is priced under it. If the mint names no transcription model, that usage is recorded with its cost not known, so declare the model at the mint.
+If the session declares input transcription at `session.audio.input.transcription.model`, the gateway records that model at the mint. Transcription usage you report later is priced under it. If the mint names none, the cost of that usage is not known.
 
-Open the socket with the returned secret. Which form you use depends on where the code runs, because a browser `WebSocket` takes only a URL and a subprotocol list and cannot set request headers.
+Open the socket with the returned secret. A browser `WebSocket` cannot set request headers, so there it goes in a subprotocol.
 
 From a server, with the `ws` package or any Node websocket client that accepts headers:
 
@@ -143,7 +143,7 @@ Add `"final": true` at the top level of any body to close the session after it i
 
 Only ids and usage counts are read. Transcripts and prompts on a forwarded event are not looked at. The body is capped at 1 MiB.
 
-Audio tokens are taken out of the text totals before pricing, because audio tokens cost several times what text tokens cost. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
+Audio tokens are taken out of the text totals before pricing. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
 
 ### The usage response
 
@@ -152,7 +152,7 @@ Every usage post and every close answers `200` with this body:
 | Field | Meaning |
 |---|---|
 | `session_id` | The session the report was recorded against. |
-| `status` | `recorded`, `duplicate` (that report key was already recorded), `closed` (the report closed the session), `already_closed` (the session was closed before, with its cost known, and this post was not recorded), or `no_usage` (the body carried no usage). For a batch, the status of its last report. |
+| `status` | `recorded`, `duplicate` (that report key was already recorded), `closed` (the report closed the session), `already_closed` (the session was closed before and this post was not recorded), or `no_usage` (the body carried no usage). For a batch, the status of its last report. |
 | `cost_usd` | What this post added, in US dollars. For a batch, the sum. |
 | `session_cost_usd` | Everything recorded for the session so far. |
 | `budget.exceeded` | `true` when a blocking budget on the key is at or past its limit, counting this session. `budget.scope` and `budget.budget_id` name it. |
@@ -178,49 +178,11 @@ A session past its open window with no close is settled by LangWatch:
 - **It sent reports.** It is closed and the reported usage stands.
 - **It sent none.** It is closed with its cost not known. No spend, tokens or budget debit are recorded. Its trace shows **Cost: Not known** instead of an amount.
 
-A session you close without ever reporting usage ends the same way, and so does one you report a total of zero for. Create a session when the call starts, not in advance.
+A session you close with no usage, or with a total of zero, ends the same way. Create a session when the call starts, not in advance.
 
-You can still report the usage of a session whose cost is not known, after it closed. The report is recorded with its real cost, counts against the budget period in which it arrives, and answers `recorded`. Send the total, or `"final": true` with the last report, to end it.
+You can still report its usage after it closed. The report is recorded with its real cost and counts against the budget period in which it arrives. End with the total, or with `"final": true` on the last report: that post answers `closed`.
 
-An ElevenLabs Conversational AI session settles from the vendor's own report, or as cost not known.
-
-### The limit of unreported sessions
-
-A key with a [blocking budget](/ai-gateway/budgets) may have at most 25 sessions without a usage report in the budget's current period. Open and closed sessions both count. A budget with no rolling period, or one longer than 31 days, counts the last 31 days. A key without a blocking budget has no such limit.
-
-From the 20th session on, the mint still succeeds and carries a warning:
-
-```json
-{
-  "value": "ek_...",
-  "langwatch": {
-    "session_id": "req_01K6Y3M8QF7W2VZ4N9DXTB5C0A",
-    "warnings": [
-      {
-        "code": "realtime_usage_unreported",
-        "message": "20 of the 25 voice sessions this key may leave without a usage report are used. ...",
-        "count": 20,
-        "limit": 25
-      }
-    ]
-  }
-}
-```
-
-The same count is on the `X-LangWatch-Usage-Warning` response header, as `realtime_unreported_sessions:20/25`, and on the mint's span as `langwatch.realtime.unreported_sessions`.
-
-Past the limit, the mint answers `403 realtime_usage_unreported` and the vendor is not called. `error.meta.session_ids` lists the sessions waiting for a report. To mint again:
-
-- Report the usage of those sessions on `POST /v1/realtime/sessions/{session_id}/usage`. Each report frees a place. A close without usage does not.
-- Or connect through a route the gateway measures itself, which needs no report: [`/v1/live/sessions`](#openai-live), [`/v1/realtime/calls`](#webrtc-calls-with-gateway-side-metering) or the [WebSocket relay](#websocket-relay).
-
-Report after each response rather than at the end of the call. A key that runs more than 25 calls at once and reports only at the end reaches the limit while its calls are still open.
-
-<Warning>
-  A budget can never be fully enforced on a direct connection. The client holds the vendor's
-  credential and the budget only sees what the client reports. When a budget has to hold, use the
-  routes the gateway measures itself.
-</Warning>
+On a key with a blocking budget, at most [25 sessions per budget period](/ai-gateway/budgets#the-limit-of-unreported-sessions) may have no usage report. Past that, the mint answers `403 realtime_usage_unreported`.
 
 ## OpenAI Live
 
@@ -458,7 +420,7 @@ Turn-level transcripts and latency reach LangWatch through the SDK in your own a
 | `model_provider_not_bound` | 400 | The key has no credential for the vendor this route serves. |
 | `budget_exceeded` | 402 | A budget that applies to the key is over its limit. |
 | `realtime_session_limit` | 429 | The key holds its maximum of open voice sessions. Retry when a call ends. |
-| `realtime_usage_unreported` | 403 | The key has a blocking budget and 25 sessions without a usage report in its period. [Report them](#the-limit-of-unreported-sessions), or use a route the gateway measures. |
+| `realtime_usage_unreported` | 403 | The key has a blocking budget and 25 sessions without a usage report in its period. See [Sessions that never report](#sessions-that-never-report). |
 | `realtime_registry_unavailable` | 503 | LangWatch could not record the session, so no session was minted. Retry. |
 | `model_not_allowed` | 400 | The session model, or the model a Live session delegates responses to, is outside the key's allowed models. |
 | `voice_broker_unavailable` | 503 | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`. |

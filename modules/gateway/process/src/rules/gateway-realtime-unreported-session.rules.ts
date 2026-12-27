@@ -18,6 +18,9 @@ export const REALTIME_UNREPORTED_CLOSE_REASONS = {
   silent: "cost unknown: no usage report arrived",
   closed: "cost unknown: closed without a usage report",
 } as const;
+/** What a session closed by the window rather than by a report says it closed for. */
+export const REALTIME_EXPIRY_CLOSE_REASON =
+  "no vendor report arrived within the longest possible call";
 /** What an unreported session says once a report has arrived for it. */
 export const REALTIME_LATE_REPORT_CLOSE_REASON = "usage reported after the session closed";
 /** The close reasons a session still takes usage reports under. */
@@ -68,20 +71,33 @@ export function realtimeUnreportedWindows({
   budgets,
   providerKey,
   endUserId,
+  bucketResets = [],
   now,
 }: {
   budgets: readonly GatewayResolvedBudget[];
   providerKey: string;
   endUserId: string | null;
+  /** When one end user's own spend was last reset, which their budget's period does not say. */
+  bucketResets?: readonly {
+    budgetId: string;
+    bucketScopeId: string;
+    periodStartedAt: Instant | null;
+  }[];
   now: Instant;
 }): RealtimeUnreportedWindow[] {
   const floorMs = now.epochMilliseconds - REALTIME_UNREPORTED_MAX_LOOKBACK_MS;
   const earliest = new Map<string | null, number>();
-  for (const { budget } of budgets) {
+  const resetMs = new Map(
+    bucketResets.map((reset) => [
+      `${reset.budgetId}:${reset.bucketScopeId}`,
+      reset.periodStartedAt?.epochMilliseconds ?? 0,
+    ]),
+  );
+  for (const { budget, bucketScopeId } of budgets) {
     if (budget.onBreach !== "BLOCK" || !budgetAppliesToProvider(budget, providerKey)) continue;
     const countsFor = budget.scopeType === "ATTRIBUTED_USER" ? endUserId : null;
     const startedMs = effectiveBudgetPeriod(budget, now).currentPeriodStartedAt.epochMilliseconds;
-    const sinceMs = Math.max(floorMs, startedMs);
+    const sinceMs = Math.max(floorMs, startedMs, resetMs.get(`${budget.id}:${bucketScopeId}`) ?? 0);
     earliest.set(countsFor, Math.min(earliest.get(countsFor) ?? sinceMs, sinceMs));
   }
 

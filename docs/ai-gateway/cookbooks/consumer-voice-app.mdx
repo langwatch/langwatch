@@ -86,7 +86,7 @@ Your backend sends `X-LangWatch-End-User-Id: <your user id>` on every request, v
 | Speak a reply as it is generated | [`POST /v1/audio/speech`](/ai-gateway/api/audio#speech) or [`POST /v1/text-to-speech/{voice_id}/stream`](/ai-gateway/api/elevenlabs#streaming) | Through the gateway, streamed | The gateway |
 | Transcribe a recording | [`POST /v1/audio/transcriptions`](/ai-gateway/api/audio#transcription) | Through the gateway | The gateway |
 
-Prefer the routes the gateway meters. A client that reports its own usage can stop reporting, and the budget then does not see what the session used. A key with a blocking budget is [refused new sessions](/ai-gateway/api/realtime#the-limit-of-unreported-sessions) after 25 without a report.
+Prefer the routes the gateway meters. A client that reports its own usage can stop reporting, and the budget then does not see what the session used. A key with a blocking budget is [refused new sessions](/ai-gateway/budgets#the-limit-of-unreported-sessions) after 25 without a report.
 
 ## A call, end to end
 

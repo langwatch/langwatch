@@ -5,15 +5,11 @@
  */
 
 import type {
-  GatewayBudgetCheckInput,
-  GatewayBudgetCheckResult,
   GatewayRealtimeMetering,
   GatewayRealtimeSessionRecord,
   GatewayRealtimeSession,
   GatewayRealtimeSessionReport,
   GatewayRealtimeSessionStatus,
-  GatewayBudgetResolutionTarget,
-  GatewayResolvedBudget,
   SpendUsage,
 } from "@langwatch/gateway-contract";
 import { createLogger } from "@langwatch/observability";
@@ -23,23 +19,19 @@ import type { ConfirmSpendCommandData } from "../../../eventing/gateway-spend-co
 import type {
   GatewayRealtimeSessionRepository,
   ReserveResult,
-  UnreportedSessionCap,
 } from "../../../repositories/gateway-realtime-session.repository.ts";
+import { sumRealtimeUsage } from "../../../rules/gateway-realtime-session-metering.rules.ts";
 import {
-  REALTIME_BUDGET_READ_TIMEOUT_MS,
-  REALTIME_SETTLED_KINDS,
-  sumRealtimeUsage,
-} from "../../../rules/gateway-realtime-session-metering.rules.ts";
-import {
-  isClientMeteredRealtimeSession,
-  REALTIME_UNREPORTED_CLOSE_REASONS,
-  REALTIME_UNREPORTED_SESSION_LIMIT,
+  REALTIME_EXPIRY_CLOSE_REASON,
   REALTIME_UNREPORTED_SESSION_WARNING,
-  realtimeUnreportedWindows,
 } from "../../../rules/gateway-realtime-unreported-session.rules.ts";
 import { EMPTY_SPEND_USAGE } from "../../../rules/gateway-spend-projection.rules.ts";
 import type { GatewayErasedSpendService } from "../../spend/services/gateway-erased-spend.service.ts";
 import type { GatewaySpendRating } from "../../spend/services/model-catalog-gateway-spend-rating.service.ts";
+import {
+  GatewayRealtimeBudgetService,
+  type GatewayRealtimeBudgets,
+} from "./gateway-realtime-budget.service.ts";
 import {
   GatewayRealtimeSettlementSpanService,
   type GatewaySpanIngestion,
@@ -53,10 +45,6 @@ const logger = createLogger("langwatch:gateway:realtime-session");
  * ratchet a key to zero capacity. One hour is that vendor's own maximum session length.
  */
 export const REALTIME_OPEN_SESSION_WINDOW_MS = 60 * 60 * 1000;
-
-/** What a session closed by the window rather than by a report says it closed for. */
-export const REALTIME_EXPIRY_CLOSE_REASON =
-  "no vendor report arrived within the longest possible call";
 
 /** Who a session's spend is charged to beyond its key: what only the control plane can join. */
 export type GatewayRealtimeSessionAttribution = {
@@ -98,14 +86,7 @@ export type GatewayRealtimeSessionCollaborators = {
    * The budget read a usage report answers with, and the budgets that hold a reservation to the
    * unreported limit. Absent, the verdict is unknown and no reservation is held to it.
    */
-  budgets?:
-    | {
-        checkBudget(input: GatewayBudgetCheckInput): Promise<GatewayBudgetCheckResult>;
-        resolveApplicableBudgets?(
-          input: GatewayBudgetResolutionTarget,
-        ): Promise<GatewayResolvedBudget[]>;
-      }
-    | undefined;
+  budgets?: GatewayRealtimeBudgets | undefined;
 };
 
 export interface ReserveInput {
@@ -151,7 +132,11 @@ export class GatewayRealtimeSessionService {
   async reserveRealtimeSession(
     input: ReserveInput & { collaborators: GatewayRealtimeSessionCollaborators },
   ): Promise<ReserveResult> {
-    const unreportedCap = await this.findUnreportedCap(input);
+    const unreportedCap = await GatewayRealtimeBudgetService.create().findUnreportedCap({
+      ...input,
+      findAttribution: () =>
+        this.findRealtimeSessionAttribution({ session: input, collaborators: input.collaborators }),
+    });
     const reserved = await input.collaborators.sessions.reserve({
       session: {
         id: input.sessionId,
@@ -178,61 +163,6 @@ export class GatewayRealtimeSessionService {
       reserved.ok && (reserved.unreported?.count ?? 0) >= REALTIME_UNREPORTED_SESSION_WARNING;
 
     return reserved.ok && !isNearLimit ? { ok: true } : reserved;
-  }
-
-  /**
-   * How many unreported sessions the blocking budgets on a reservation let the key hold; none
-   * for a session its client does not measure. A budget read that fails or runs long holds the
-   * key to nothing: the session is still booked, and its report still debits every budget.
-   */
-  private async findUnreportedCap(
-    input: ReserveInput & { collaborators: GatewayRealtimeSessionCollaborators },
-  ): Promise<UnreportedSessionCap | undefined> {
-    const { collaborators } = input;
-    const budgets = collaborators.budgets;
-    if (!budgets?.resolveApplicableBudgets || !isClientMeteredRealtimeSession(input)) return void 0;
-    const endUserId = input.endUserId || null;
-
-    const read = async (): Promise<UnreportedSessionCap | undefined> => {
-      const attribution = await this.findRealtimeSessionAttribution({
-        session: input,
-        collaborators,
-      });
-      const applicable = await budgets.resolveApplicableBudgets?.({
-        organizationId: input.organizationId,
-        teamId: attribution.teamId,
-        projectId: input.projectId,
-        virtualKeyId: input.virtualKeyId,
-        principalUserId: attribution.principalUserId,
-        endUserId,
-      });
-      const windows = realtimeUnreportedWindows({
-        budgets: applicable ?? [],
-        providerKey: input.modelProviderId,
-        endUserId,
-        now: nowInstant(),
-      });
-      if (windows.length === 0) return void 0;
-
-      return {
-        limit: REALTIME_UNREPORTED_SESSION_LIMIT,
-        windows,
-        kinds: REALTIME_SETTLED_KINDS,
-        expiredReason: REALTIME_EXPIRY_CLOSE_REASON,
-        unreportedReasons: Object.values(REALTIME_UNREPORTED_CLOSE_REASONS),
-      };
-    };
-
-    try {
-      return await settleWithin({ work: read(), timeoutMs: REALTIME_BUDGET_READ_TIMEOUT_MS });
-    } catch (error) {
-      logger.warn(
-        { error, sessionId: input.sessionId },
-        "the budgets of a realtime reservation could not be read; its key is not held to the unreported limit",
-      );
-
-      return void 0;
-    }
   }
 
   /** Records what the mint learned after booking: the conversation id, the credential's expiry. */
@@ -400,10 +330,19 @@ export class GatewayRealtimeSessionService {
         sessionId: session.id,
         projectId: session.projectId,
       }));
+    const costNanoUsd = reports.reduce(
+      (total, report) => total + report.costNanoUsd,
+      rated.costNanoUsd,
+    );
+    // The trace prices a span that costs nothing by its model, so one that holds only
+    // unpriced reports names theirs rather than the voice model.
+    const unpricedModel =
+      costNanoUsd === 0 ? reports.find((report) => report.model !== session.model)?.model : void 0;
     await GatewayRealtimeSettlementSpanService.create().recordRealtimeSessionSpan({
       session,
+      unpricedModel,
       usage: sumRealtimeUsage({ usages: [...reports.map((report) => report.usage), usage] }),
-      costNanoUsd: reports.reduce((total, report) => total + report.costNanoUsd, rated.costNanoUsd),
+      costNanoUsd,
       durationMs: params.durationMs ?? 0,
       occurredAt: params.endedAt ?? occurredAt,
       spanIngestion: collaborators.spanIngestion,
@@ -529,22 +468,6 @@ export class GatewayRealtimeSessionService {
       closeReason: REALTIME_EXPIRY_CLOSE_REASON,
     });
   }
-}
-
-/** Resolves with `work`, or rejects once `timeoutMs` has passed. */
-export async function settleWithin<T>({
-  work,
-  timeoutMs,
-}: {
-  work: Promise<T>;
-  timeoutMs: number;
-}): Promise<T> {
-  const signal = AbortSignal.timeout(timeoutMs);
-  const timedOut = new Promise<never>((_resolve, reject) => {
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-  });
-
-  return Promise.race([work, timedOut]);
 }
 
 /**

@@ -70,4 +70,27 @@ describe("what the blocking budgets on a reservation count", () => {
       { since: "2027-03-17T00:00:00Z", countsFor: null },
     ]);
   });
+
+  /** @scenario "Resetting one end user's spend starts their count again" */
+  it("counts from the reset of that end user's own spend", () => {
+    const perEndUser = budget({ window: "MONTH", scopeType: "ATTRIBUTED_USER" });
+    const bucketResets = [
+      {
+        budgetId: "budget-1",
+        bucketScopeId: "key-1:alice",
+        periodStartedAt: Temporal.Instant.from("2027-03-10T09:00:00Z"),
+      },
+    ];
+    const since = (endUserId: string) =>
+      realtimeUnreportedWindows({
+        budgets: [{ ...perEndUser, bucketScopeId: `key-1:${endUserId}` }],
+        providerKey: "provider-1",
+        endUserId,
+        bucketResets,
+        now: NOW,
+      }).map((window) => window.since.toString());
+
+    expect(since("alice")).toEqual(["2027-03-10T09:00:00Z"]);
+    expect(since("bob")).toEqual(["2027-03-01T00:00:00Z"]);
+  });
 });

@@ -61,6 +61,7 @@ export class GatewayRealtimeSettlementSpanService {
     session: GatewayRealtimeSessionRecord;
     usage: SpendUsage;
     costNanoUsd: number;
+    unpricedModel?: string | undefined;
     durationMs: number;
     occurredAt: Instant;
     spanIngestion?: GatewaySpanIngestion | undefined;
@@ -103,6 +104,7 @@ export class GatewayRealtimeSettlementSpanService {
     reportKey: string;
     usage: SpendUsage;
     costNanoUsd: number;
+    unpricedModel?: string | undefined;
     /** How long the caller says the call ran; zero when it did not say. */
     durationMs: number;
     spanIngestion?: GatewaySpanIngestion | undefined;

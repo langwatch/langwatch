@@ -43,10 +43,13 @@ export function settlementSpanAttributes({
   session,
   usage,
   costNanoUsd,
+  unpricedModel,
 }: {
   session: GatewayRealtimeSessionRecord;
   usage: SpendUsage;
   costNanoUsd: number;
+  /** The model of usage no rate covers. The span names it, so the trace does not price it. */
+  unpricedModel?: string | undefined;
 }): SettlementSpanAttribute[] {
   // The canonical attribute names, the same ones the gateway's mint span
   // writes. The trace fold reads cost from `langwatch.span.cost` and tokens
@@ -54,7 +57,7 @@ export function settlementSpanAttributes({
   // then be ignored, leaving the span visible at no cost, which is the
   // failure this whole change exists to remove.
   return [
-    ...sessionAttributes(session),
+    ...sessionAttributes(unpricedModel ? { ...session, requestedModel: unpricedModel } : session),
     // Priority 2 in the cost cascade: a cost the emitter worked out itself
     // wins over the registry estimate. This is the figure the spend record
     // carries, so the two surfaces state one number.
@@ -81,11 +84,18 @@ export function unreportedSpanAttributes({
   return [...sessionAttributes(session), attr(USAGE_NOT_REPORTED_ATTRIBUTE, "true")];
 }
 
-/** The attributes of one report that arrived after its session closed unreported. */
+/**
+ * The attributes of one report that arrived after its session closed unreported. One with no
+ * known cost leaves the trace's cost unknown, so it does not say that the usage was reported.
+ */
 export function lateReportSpanAttributes(
   input: Parameters<typeof settlementSpanAttributes>[0],
 ): SettlementSpanAttribute[] {
-  return [...settlementSpanAttributes(input), attr(USAGE_REPORTED_LATE_ATTRIBUTE, "true")];
+  const attributes = settlementSpanAttributes(input);
+
+  return input.unpricedModel
+    ? attributes
+    : [...attributes, attr(USAGE_REPORTED_LATE_ATTRIBUTE, "true")];
 }
 
 /** What every span of a session states about it, whatever is known of its usage. */
