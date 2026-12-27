@@ -75,6 +75,7 @@ import type { Trace } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
+import type { EvaluatorChannels } from "../channels/evaluator.channels.ts";
 import {
   buildEvaluatorWorkflowArchiveCascadePipeline,
   type EvaluatorWorkflowArchiveCascadePipeline,
@@ -84,6 +85,7 @@ import { assertNotRetired } from "../rules/evaluator-fields.rules.ts";
 import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
 import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-data.rules.ts";
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
+import { EvaluatorCorrectionService } from "../services/evaluator-correction.service.ts";
 import { EvaluatorCreationCapService } from "../services/evaluator-creation-cap.service.ts";
 import {
   EvaluatorEngineMoveService,
@@ -138,7 +140,8 @@ export interface EvaluatorGraph {
 type EvaluatorSetup = FeatureSetup<
   typeof EvaluatorModule.dependencies,
   EvaluatorServerConfig,
-  EvaluatorRepositories
+  EvaluatorRepositories,
+  EvaluatorChannels
 >;
 
 /** What the app is built from, once the setup has assembled it. */
@@ -198,10 +201,11 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
    * is this module's own seam, not a process member.
    */
   static createWithGraph(setup: EvaluatorSetup, graph: EvaluatorGraph): EvaluatorModule {
-    const { dependencies, repositories, config } = setup;
+    const { dependencies, repositories, channels, config } = setup;
     const engines = EvaluatorEngineService.create({
       flags: dependencies.flags,
       projects: dependencies.projects,
+      corrections: EvaluatorCorrectionService.create({ corrections: channels.corrections }),
     });
     const versions = EvaluatorVersionService.create({
       repository: repositories.evaluators,

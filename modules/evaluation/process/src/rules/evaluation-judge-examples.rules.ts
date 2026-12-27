@@ -5,6 +5,9 @@
  */
 import {
   judgeExamplesOf,
+  judgeSettingsOfConfig,
+  keptJudgeExamplesOf,
+  type Evaluator,
   type EvaluatorJudgeEngine,
   type JudgeExample,
 } from "@langwatch/evaluator-contract";
@@ -12,6 +15,35 @@ import type { JudgeMessage } from "@langwatch/model-provider-contract";
 import { estimateTokensFromBytes } from "@langwatch/trace-contract";
 
 import type { LlmJudgeSingleVerdict } from "./evaluation-llm-judge.rules.ts";
+import { reviewedJudgeOf } from "./evaluation-review.rules.ts";
+
+/** A judge without its examples. */
+function engineWithoutExamples(engine: EvaluatorJudgeEngine): EvaluatorJudgeEngine {
+  const { examples: _held, ...judge } = engine;
+  return judge;
+}
+
+/** A draft's judge with the saved evaluator's examples it can still answer, as a save does. */
+export function engineTaughtBy({
+  engine,
+  settings,
+  evaluator,
+}: {
+  engine: EvaluatorJudgeEngine;
+  settings: unknown;
+  evaluator: Evaluator;
+}): EvaluatorJudgeEngine {
+  const judge = reviewedJudgeOf(evaluator);
+  const { resultType } = engine;
+  return {
+    ...engineWithoutExamples(engine),
+    ...keptJudgeExamplesOf({
+      examples: judge.kind === "judge" ? judge.engine.examples : undefined,
+      resultType,
+      settings: judgeSettingsOfConfig({ resultType, config: { settings } }),
+    }),
+  };
+}
 
 /** The share of what a judge can read that its examples may take. */
 const EXAMPLES_SHARE = 0.25;

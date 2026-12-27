@@ -81,6 +81,18 @@ export function valueAtPath(input: unknown, path: string): unknown {
   }, input);
 }
 
+/** Whether the input holds a value at a dotted path; an empty list there is none. */
+export function holdsAtPath({ input, path }: { input: unknown; path: string }): boolean {
+  const value = valueAtPath(input, path);
+
+  return Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null;
+}
+
+/** Whether a schema can parse a field at a dotted path. */
+export function parsesPath({ schema, path }: { schema: z.ZodType; path: string }): boolean {
+  return schemasAt(schema, path).length > 0;
+}
+
 /**
  * Refuses, where it is written, a map whose keys are not exactly the values its field parses
  * as, an entry naming a scope field its input never parses, and a permission asked at a tier

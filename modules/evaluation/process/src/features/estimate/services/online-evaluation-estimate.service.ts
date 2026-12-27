@@ -231,7 +231,9 @@ export class OnlineEvaluationEstimateService {
         ? UNPRICED_CALL
         : await this.#pricing.priceCall({
             input: { ...input, engine: estimatedEngineOf({ engine: input.engine, given }) },
-            textBytes: Math.round((sized?.bytes ?? ESTIMATE_DEFAULT_TEXT_BYTES) * turns),
+            textBytes:
+              Math.round((sized?.bytes ?? ESTIMATE_DEFAULT_TEXT_BYTES) * turns) +
+              (input.engine.examplesBytes ?? 0),
             media: { images: (sized?.images ?? 0) * turns, clips: (sized?.clips ?? 0) * turns },
           });
     return {

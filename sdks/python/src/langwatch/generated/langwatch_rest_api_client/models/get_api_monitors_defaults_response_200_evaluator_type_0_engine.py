@@ -59,6 +59,8 @@ class GetApiMonitorsDefaultsResponse200EvaluatorType0Engine:
             model asks beside its verdict, each in its own words.
         reasons (list[GetApiMonitorsDefaultsResponse200EvaluatorType0EngineReasonsItem] | Unset): The reasons a Decision
             model picks from when the check fails.
+        examples_bytes (int | Unset): The size in bytes of the corrected examples the judge reads before each result; it
+            adds to every call's cost.
     """
 
     kind: GetApiMonitorsDefaultsResponse200EvaluatorType0EngineKind
@@ -77,6 +79,7 @@ class GetApiMonitorsDefaultsResponse200EvaluatorType0Engine:
         | Unset
     ) = UNSET
     reasons: list[GetApiMonitorsDefaultsResponse200EvaluatorType0EngineReasonsItem] | Unset = UNSET
+    examples_bytes: int | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.get_api_monitors_defaults_response_200_evaluator_type_0_engine_extra_questions_item_type_0 import (
@@ -136,6 +139,8 @@ class GetApiMonitorsDefaultsResponse200EvaluatorType0Engine:
                 reasons_item = reasons_item_data.to_dict()
                 reasons.append(reasons_item)
 
+        examples_bytes = self.examples_bytes
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -159,6 +164,8 @@ class GetApiMonitorsDefaultsResponse200EvaluatorType0Engine:
             field_dict["extraQuestions"] = extra_questions
         if reasons is not UNSET:
             field_dict["reasons"] = reasons
+        if examples_bytes is not UNSET:
+            field_dict["examplesBytes"] = examples_bytes
 
         return field_dict
 
@@ -280,6 +287,8 @@ class GetApiMonitorsDefaultsResponse200EvaluatorType0Engine:
 
                 reasons.append(reasons_item)
 
+        examples_bytes = d.pop("examplesBytes", UNSET)
+
         get_api_monitors_defaults_response_200_evaluator_type_0_engine = cls(
             kind=kind,
             model=model,
@@ -290,6 +299,7 @@ class GetApiMonitorsDefaultsResponse200EvaluatorType0Engine:
             categories=categories,
             extra_questions=extra_questions,
             reasons=reasons,
+            examples_bytes=examples_bytes,
         )
 
         return get_api_monitors_defaults_response_200_evaluator_type_0_engine
