@@ -193,6 +193,8 @@ helm upgrade langwatch langwatch/langwatch \
 
 The TTL reconciler runs on startup and updates the ClickHouse table metadata without reorganizing existing data. ClickHouse then moves any data the new TTL policy assigns to a different storage tier, asynchronously.
 
+If you import with cold storage on and leave its TTL as it is, raise `clickhouse.asyncInsertBusyTimeoutMs` to `1000` first. Traces older than the TTL are written straight to S3, and [a longer wait](/self-hosting/configuration/sizing-and-scaling#how-long-a-write-waits) makes fewer, larger writes.
+
 ### 2. Switch the import on
 
 Set this variable on the app, and restart it:
