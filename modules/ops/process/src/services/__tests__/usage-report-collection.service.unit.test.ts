@@ -16,6 +16,7 @@ vi.mock("@langwatch/observability", async (importOriginal) => ({
 import {
   type UsageReportCollectInput,
   UsageReportCollectionService,
+  type UsageReportPeers,
 } from "../usage-report-collection.service.ts";
 import { UsageReportWorld } from "./support/usage-report-peers.ts";
 
@@ -517,7 +518,7 @@ describe("given an install whose online evaluations ran this week, one failing a
       expect(payload).toMatchObject({ instance_id: INSTANCE_ID, totalTraces: 1, traces_7d: 1 });
       expect(Object.keys(payload).filter((key) => key.startsWith("online_evaluation"))).toEqual([]);
       expect(log.warn.mock.calls).toEqual([
-        [{ errorName: "ClickHouseError" }, expect.stringContaining("online evaluation counts")],
+        [{ count: "evaluations_7d", errorName: "ClickHouseError" }, expect.any(String)],
       ]);
     });
   });
@@ -578,6 +579,116 @@ describe("given an install where no organization keeps its Instant Evals results
         expect(payload).not.toHaveProperty(key);
       }
       expect(payload.instant_eval_judgments).toBe(0);
+    });
+  });
+});
+
+describe("given an install where one owner cannot answer its count", () => {
+  const failing = () => Promise.reject(new TypeError("customer text"));
+  const without = <K extends keyof UsageReportPeers>(owner: K): UsageReportPeers => {
+    const peers = state.peers();
+    return { ...peers, [owner]: { ...peers[owner], countUsage: failing } };
+  };
+
+  describe("when the report is taken", () => {
+    /** @scenario "A failed count leaves only its own figures out of the report" */
+    it.each([
+      ["organizations", ["teams", "users", "sso_provider", "first_member_at"]],
+      ["projects", ["first_project_at", "active_projects_28d"]],
+      ["users", ["user_email_domains"]],
+      ["auth", ["active_users_28d"]],
+      ["datasets", ["datasets", "batchEvaluations", "first_dataset_at", "first_evaluation_at"]],
+      ["annotations", ["annotations", "annotationQueues", "first_annotation_at"]],
+      ["monitors", ["monitors", "first_monitor_at"]],
+      ["experiments", ["experiments", "first_experiment_at"]],
+      ["prompts", ["prompts", "first_prompt_at"]],
+      ["workflows", ["workflows", "first_workflow_at"]],
+      ["automations", ["triggers", "first_trigger_at"]],
+      ["github", ["pull_requests"]],
+      ["langy", ["langy_turns", "langy_users", "first_langy_turn_at"]],
+      ["dashboards", ["customGraphs"]],
+      ["modelProviders", ["model_providers", "first_model_provider_at"]],
+      ["traces", ["totalTraces", "traces_7d", "traces_28d", "spans"]],
+      ["scenarios", ["totalScenarioEvents", "scenario_runs_7d"]],
+      ["instantEvals", ["instant_eval_runs", "first_instant_eval_run_at"]],
+      ["codingAgents", ["coding_agent_sessions", "first_coding_agent_session_at"]],
+      ["gateway", ["gateway_requests", "gateway_spend_usd", "first_gateway_request_at"]],
+      ["evaluations", ["online_evaluation_runs_7d", "online_evaluations_by_engine_7d"]],
+    ] as const)(
+      "goes without what %s counts, and carries every other figure",
+      async (owner, own) => {
+        const whole = await report();
+        log.warn.mockClear();
+
+        const payload = await report({}, without(owner));
+
+        const missing = Object.keys(whole).filter((key) => !(key in payload));
+        expect(missing).toEqual(expect.arrayContaining([...own]));
+        expect(payload).toEqual(
+          Object.fromEntries(Object.entries(whole).filter(([key]) => !missing.includes(key))),
+        );
+        expect(log.warn).toHaveBeenCalled();
+        for (const [fields] of log.warn.mock.calls) {
+          expect(fields).toEqual({ count: expect.any(String), errorName: "TypeError" });
+        }
+      },
+    );
+
+    it("goes without the mail and the storage their owners cannot name", async () => {
+      const payload = await report(
+        {},
+        {
+          ...state.peers(),
+          mail: { getMailDelivery: failing },
+          storage: { getStorageDestination: failing },
+        },
+      );
+
+      expect(payload).not.toHaveProperty("email_configured");
+      expect(payload).not.toHaveProperty("storage_backend");
+      expect(payload).toMatchObject({ totalTraces: 0, auth_method: "email" });
+    });
+  });
+
+  describe("when one organization's figures are taken", () => {
+    it("goes without that owner's figures alone", async () => {
+      const payload = await collector(without("traces")).collectForOrganization({
+        organizationId: "org-1",
+        now: NOW,
+      });
+
+      expect(payload).not.toHaveProperty("totalTraces");
+      expect(payload).toMatchObject({ projects: 1, gateway_requests: 0 });
+    });
+  });
+});
+
+describe("given an install whose lifetime gateway count takes too long", () => {
+  describe("when the report is taken", () => {
+    /** @scenario "A failed lifetime count keeps the windows that were counted" */
+    it("carries both windows and leaves the lifetime figure and its first day out", async () => {
+      state.rows.push({
+        projectId: "project-1",
+        figure: "gateway",
+        at: day("2026-09-20T00:00:00Z"),
+      });
+      const peers = state.peers();
+      const { countUsage } = peers.gateway;
+
+      const payload = await report(
+        {},
+        {
+          ...peers,
+          gateway: {
+            countUsage: (input) =>
+              input.since === undefined ? Promise.reject(new Error("timeout")) : countUsage(input),
+          },
+        },
+      );
+
+      expect(payload).toMatchObject({ gateway_requests_7d: 1, gateway_requests_28d: 1 });
+      expect(payload).not.toHaveProperty("gateway_requests");
+      expect(payload).not.toHaveProperty("first_gateway_request_at");
     });
   });
 });

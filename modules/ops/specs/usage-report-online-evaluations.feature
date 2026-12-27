@@ -54,10 +54,24 @@ Feature: The online evaluation counts the usage report carries
     And the workflow counts under "other", because what it runs is the customer's own
 
   @unit
-  Scenario: A project with no online evaluations costs no ClickHouse read
-    Given two projects, only one of them with an online evaluation
+  Scenario: Each project is read once, with the online evaluations it still has
+    Given two projects, only one of them with an online evaluation today
     When online evaluation runs are counted for the usage report
-    Then only that project's runs are read
+    Then each project's runs are read once
+    And the read names the online evaluations that project still has
+
+  @integration
+  Scenario: Runs of an online evaluation deleted this week are still counted
+    Given a failed online run and a run without an origin, both of an evaluation deleted since
+    When online evaluation runs of the last seven days are counted
+    Then the online run is counted as failed
+    And the run without an origin is not, because it cannot be told from a result an SDK reported
+
+  @integration
+  Scenario: Online runs are counted while the store lacks the columns that name them
+    Given a store whose list of columns cannot be read and which lacks the engine and the origin
+    When online evaluation runs of the last seven days are counted
+    Then they are counted under the online evaluations that still exist
 
   @integration
   Scenario: Only the last result of an online run is counted

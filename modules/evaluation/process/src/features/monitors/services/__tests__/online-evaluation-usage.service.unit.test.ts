@@ -72,8 +72,8 @@ describe("given online runs that recorded no engine", () => {
 
 describe("given two projects, only one of them with an online evaluation", () => {
   describe("when their runs are counted for the usage report", () => {
-    /** @scenario "A project with no online evaluations costs no ClickHouse read" */
-    it("reads only that project, under its own online evaluations", async () => {
+    /** @scenario "Each project is read once, with the online evaluations it still has" */
+    it("reads each project once, naming the online evaluations it still has", async () => {
       const { service, queries } = usageOver({ "project-1": [] });
 
       const usage = await service.countUsage({
@@ -83,6 +83,7 @@ describe("given two projects, only one of them with an online evaluation", () =>
 
       expect(queries).toEqual([
         { tenantId: "project-1", evaluatorIds: ["project-1-monitor"], since: SINCE },
+        { tenantId: "project-empty", evaluatorIds: [], since: SINCE },
       ]);
       expect(usage).toEqual({ runs: 0, errors: 0, skipped: 0, byEngine: {} });
     });

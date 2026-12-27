@@ -140,6 +140,25 @@ Feature: The usage report a self-hosted install sends
     And an install with many projects never overflows the ClickHouse query queue
 
   # ============================================================================
+  # A count that fails
+  # ============================================================================
+
+  @unit
+  Scenario: A failed count leaves only its own figures out of the report
+    Given one owner whose count fails or takes too long
+    When the report is taken
+    Then it is still taken with every other figure
+    And that owner's figures are absent rather than zero or null
+    And the log names the count and the kind of error, never its text
+
+  @unit
+  Scenario: A failed lifetime count keeps the windows that were counted
+    Given an owner whose lifetime count takes too long and whose windows answer
+    When the report is taken
+    Then it carries that owner's seven day and twenty-eight day figures
+    And its lifetime figure and its first day are absent
+
+  # ============================================================================
   # What they do, by family
   # ============================================================================
 
