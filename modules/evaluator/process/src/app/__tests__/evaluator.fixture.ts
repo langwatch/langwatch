@@ -10,6 +10,7 @@ import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderResolution, ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { MonitorRunningEvaluator } from "@langwatch/monitor-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -89,6 +90,8 @@ export function createEvaluatorTestApp(
     privacy?: Partial<DataPrivacyApi>;
     /** What the gateway answers about its guardrails; a save stops none unless the case says so. */
     guardrails?: Partial<GatewayApi>;
+    /** The online evaluations that are on and run each evaluator; none unless given. */
+    running?: readonly MonitorRunningEvaluator[];
     /** The checks that run the project's evaluators; none unless the case names them. */
     channels?: Partial<EvaluatorChannels>;
     /** The corrections a save's examples are made from. */
@@ -160,7 +163,10 @@ export function createEvaluatorTestApp(
           ...input.guardrails,
         }),
         corrections: createApiFixture<AnnotationApi>(input.corrections ?? {}),
-        monitors: { list: async () => [] },
+        monitors: {
+          list: async () => [],
+          findRunningByEvaluator: async () => [...(input.running ?? [])],
+        },
         ...input.channels,
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas: false },

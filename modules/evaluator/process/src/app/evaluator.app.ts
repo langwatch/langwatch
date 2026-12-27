@@ -38,6 +38,7 @@ import {
   type EvaluatorPushToCopiesResult,
   type EvaluatorRelatedEntities,
   type EvaluatorServerConfig,
+  type EvaluatorSpendingPreview,
   type EvaluatorResultAugmentationInput,
   type EvaluatorSyncFromSourceResult,
   type EvaluatorType,
@@ -103,6 +104,7 @@ import { EvaluatorLinkedRowsService } from "../services/evaluator-linked-rows.se
 import { EvaluatorPiiStartService } from "../services/evaluator-pii-start.service.ts";
 import { EvaluatorReplicationService } from "../services/evaluator-replication.service.ts";
 import { EvaluatorRestoreService } from "../services/evaluator-restore.service.ts";
+import { EvaluatorSpendingService } from "../services/evaluator-spending.service.ts";
 import { EvaluatorTemplateService } from "../services/evaluator-template.service.ts";
 import { EvaluatorVersionService } from "../services/evaluator-version.service.ts";
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
@@ -150,6 +152,8 @@ type EvaluatorSetup = FeatureSetup<
 type EvaluatorAppParts = Readonly<{
   evaluators: EvaluatorRuntimeService;
   versions: EvaluatorVersionService;
+  /** What a change moves the online evaluations that are on to, asked before it runs. */
+  spending: EvaluatorSpendingService;
   modelProviders: ModelProviderApi;
   permissions: AuthzApi;
   graph: EvaluatorGraph;
@@ -243,6 +247,12 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return new EvaluatorModule({
       evaluators,
       versions,
+      spending: EvaluatorSpendingService.create({
+        evaluators,
+        versions,
+        engines,
+        monitors: channels.monitors,
+      }),
       creationCaps,
       modelProviders: dependencies.modelProviders,
       permissions: dependencies.permissions,
@@ -428,12 +438,23 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.restores.restoreVersion(input);
   }
 
+  async previewRestore(input: RestoreEvaluatorVersionInput): Promise<EvaluatorSpendingPreview> {
+    await this.#dependencies.piiStart.assertRestore(input);
+    await this.#dependencies.restores.assertRestorable(input);
+    return this.#dependencies.spending.previewRestore(input);
+  }
+
   /** Points a deploy label at one of the evaluator's versions. */
   async assignLabel(
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorLabel> {
     await this.#dependencies.piiStart.assertLabelMove(input);
     return this.#dependencies.versions.assignLabel(input);
+  }
+
+  async previewLabel(input: AssignEvaluatorLabelInput): Promise<EvaluatorSpendingPreview> {
+    await this.#dependencies.piiStart.assertLabelMove(input);
+    return this.#dependencies.spending.previewLabel(input);
   }
 
   async removeLabel(input: RemoveEvaluatorLabelInput): Promise<void> {
@@ -774,6 +795,13 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     }
 
     return this.#dependencies.evaluators.checkUpdate(input);
+  }
+
+  async previewUpdate(input: EvaluatorUpdateInput): Promise<EvaluatorSpendingPreview> {
+    const { id: evaluatorId, projectId, data } = input;
+    await this.#dependencies.piiStart.assertNewVersion({ evaluatorId, projectId, next: data });
+    await this.checkUpdate(input);
+    return this.#dependencies.spending.previewUpdate(input);
   }
 
   /** Pins a workflow evaluator to the version its workflow publishes now. */

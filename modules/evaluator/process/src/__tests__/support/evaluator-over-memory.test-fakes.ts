@@ -126,7 +126,7 @@ export function evaluatorOverMemory({
           findGuardrailsStoppedBy: async () => [],
           listGuardrails: async () => [],
         }),
-        monitors: { list: async () => [] },
+        monitors: { list: async () => [], findRunningByEvaluator: async () => [] },
         corrections: { getById: unreachable("a correction") },
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas },

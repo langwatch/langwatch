@@ -8,7 +8,7 @@ export interface EvaluatorChannels {
   /** What a correction says now, which an example made from it keeps (ADR-283). */
   readonly corrections: Pick<AnnotationApi, "getById">;
   /** The two modules whose checks run its versions and labels. */
-  readonly monitors: Pick<MonitorApi, "list">;
+  readonly monitors: Pick<MonitorApi, "list" | "findRunningByEvaluator">;
   /** Also answers which guardrails a save of an evaluator would stop. */
   readonly guardrails: Pick<GatewayApi, "listGuardrails" | "findGuardrailsStoppedBy">;
 }

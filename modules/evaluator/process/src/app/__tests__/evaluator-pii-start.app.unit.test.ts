@@ -132,6 +132,23 @@ describe("given a price of PII checks that no admin accepted", () => {
     await expect(restore()).resolves.toEqual({ saved: true, version: 3 });
   });
 
+  /** @scenario "A save that would be refused shows no card" */
+  it("refuses what a card would ask about while the price is not accepted", async () => {
+    const { app } = await evaluatorWith({
+      versions: [PII, JUDGE],
+      production: 2,
+      monitors: [{ evaluatorLabel: null }, { evaluatorLabel: "production" }],
+    });
+    const scope = { projectId, evaluatorId };
+    const previews = [
+      () => app.previewUpdate({ id: evaluatorId, projectId, data: { config: PII } }),
+      () => app.previewRestore({ ...scope, version: 1 }),
+      () => app.previewLabel({ ...scope, label: "production", version: 1 }),
+    ];
+
+    for (const preview of previews) await expect(preview()).rejects.toMatchObject(ADMIN_ONLY);
+  });
+
   /** @scenario "A label moves to PII detection only once an admin accepted the price" */
   it.each([
     { by: "an online evaluation", monitors: [{ evaluatorLabel: "production" }] },

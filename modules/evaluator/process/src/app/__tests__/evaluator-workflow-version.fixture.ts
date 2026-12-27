@@ -1,5 +1,6 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
+import type { MonitorRunningEvaluator } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   WorkflowNotFoundError,
@@ -66,7 +67,10 @@ export function workflowStore() {
   };
 }
 
-export function setup({ guardrails }: { guardrails?: Partial<GatewayApi> } = {}) {
+export function setup({
+  guardrails,
+  running = [],
+}: { guardrails?: Partial<GatewayApi>; running?: readonly MonitorRunningEvaluator[] } = {}) {
   const store = workflowStore();
   store.add("workflow_1");
   store.commit({ workflowId: "workflow_1", inputs: ["question"], publish: true });
@@ -81,6 +85,7 @@ export function setup({ guardrails }: { guardrails?: Partial<GatewayApi> } = {})
     permissions,
     workflows: store.api,
     ...(guardrails ? { guardrails } : {}),
+    running,
   });
   const versions = EvaluatorWorkflowVersionService.create({
     repository,

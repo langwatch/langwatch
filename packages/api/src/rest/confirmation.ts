@@ -44,17 +44,31 @@ export type RestConfirmation<Api = unknown> = Readonly<{
 export type RestSpendingStart = Readonly<{
   /** The kind of record, where this request's differs from the route's: one of several is one. */
   resource?: string;
+  /** What this request does, where it differs from the route's: `change` for one already on. */
+  action?: string;
   /** Its name, null when it has none. */
   name: string | null;
   /** The id of the record it switches on; left out when the request makes a new one. */
   recordId?: string;
+  /** What a change does, in words that read before "for" and the record: `raise the limit`. */
+  change?: string;
   /** One short sentence on what it can cost. */
   cost?: string;
+  /**
+   * One short sentence on what it is expected to cost, shown before `cost`. A click is not kept
+   * under it, so a Yes still counts once the estimate is out of date.
+   */
+  estimate?: string;
+  /**
+   * What it would run on beyond what the card says. The click is kept under it and no card shows
+   * it, so a Yes covers nothing once any of it has changed.
+   */
+  runsOn?: unknown;
 }>;
 
 /** What a route that starts something that spends declares about it. */
 export type RestSpendingConfirmation<Api = unknown> = Readonly<{
-  /** The kind of record, as the card names it: `monitor`. */
+  /** The kind of record, as the card names it: `online evaluation`. */
   resource: string;
   /** What the route does to it: `create`, `enable`. */
   action: string;
@@ -66,6 +80,8 @@ export type RestSpendingConfirmation<Api = unknown> = Readonly<{
     app: Api;
     projectId: string;
     input: Readonly<Record<string, unknown>>;
+    /** The person the key acts for, or the key itself where no person owns it. */
+    askerId: string | null;
   }): Promise<RestSpendingStart | null>;
 }>;
 
@@ -89,7 +105,7 @@ export type RestConfirmationTarget = Readonly<{
    */
   name: () => Promise<string | null | undefined>;
   /** Present exactly when the request starts something that spends. */
-  starts?: Omit<RestSpendingStart, "name" | "resource">;
+  starts?: Omit<RestSpendingStart, "name" | "resource" | "action" | "runsOn">;
 }>;
 
 /** Where the clicks are kept. */
@@ -231,8 +247,10 @@ export async function confirmMarkedRequest<Api>({
   const fields = (input ?? {}) as Readonly<Record<string, unknown>>;
   const projectId = scope?.tier === "project" ? scope.id : keyProjectOf(recorded);
   const { ownerUserId } = key;
+  const askerId = ownerUserId ?? key.apiKeyId;
   const removal = removalQuestion({ mark, fields, projectId, ownerUserId, app });
-  const question = removal ?? (await spendingQuestion({ spending, fields, projectId, app }));
+  const question =
+    removal ?? (await spendingQuestion({ spending, fields, projectId, askerId, app }));
   if (!question) return;
 
   const { resource, action, targets } = question;
@@ -300,32 +318,45 @@ function removalQuestion<Api>({
 }
 
 /**
- * What this request would start, or null when it starts nothing. The click is kept under the
- * whole request and what its card says, so a Yes never covers one that would cost more.
+ * What this request would start, or null when it starts nothing. The click is kept under the whole
+ * request, what its card says but the estimate, and what it would run on, saved values included.
  */
 async function spendingQuestion<Api>({
   spending,
   fields,
   projectId,
+  askerId,
   app,
 }: {
   spending: RestSpendingConfirmation<Api> | undefined;
   fields: Readonly<Record<string, unknown>>;
   projectId: string | null;
+  askerId: string | null;
   app: () => Api;
 }): Promise<ConfirmationQuestion | null> {
   if (!spending) return null;
-  const { action } = spending;
-  if (projectId === null) return { resource: spending.resource, action, targets: [] };
+  if (projectId === null) {
+    return { resource: spending.resource, action: spending.action, targets: [] };
+  }
 
-  const start = await spending.starts({ app: app(), projectId, input: fields });
+  const start = await spending.starts({ app: app(), projectId, input: fields, askerId });
   if (!start) return null;
-  const { name, resource = spending.resource, ...starts } = start;
+  const { estimate, ...covered } = start;
+  const {
+    name,
+    resource = spending.resource,
+    action = spending.action,
+    runsOn: _,
+    ...said
+  } = covered;
+  const starts = { ...said, ...(estimate === undefined ? {} : { estimate }) };
 
   return {
     resource,
     action,
-    targets: [{ id: sha256(fingerprintJson({ fields, start })), name: async () => name, starts }],
+    targets: [
+      { id: sha256(fingerprintJson({ fields, start: covered })), name: async () => name, starts },
+    ],
   };
 }
 

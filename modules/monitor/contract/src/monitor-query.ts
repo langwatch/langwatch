@@ -82,6 +82,47 @@ export function isFiveFieldCron(cron: string): boolean {
   );
 }
 
+/** Every value the field at `index` of a valid five-field cron names. */
+function cronValuesAt({ fields, index }: { fields: string[]; index: number }): number[] {
+  const field = CRON_FIELDS[index];
+  if (!field) return [];
+  const values = (fields[index] ?? "*").split(",").flatMap((part) => {
+    const [range = "*", step] = part.split("/");
+    const [first = "", last] = range.split("-");
+    const from = range === "*" ? field.min : cronValue(first, field);
+    const isOpen = range === "*" || (last === undefined && step !== undefined);
+    const to = isOpen ? field.max : cronValue(last ?? first, field);
+    const every = Number(step ?? 1);
+    return Array.from(
+      { length: Math.floor((to - from) / every) + 1 },
+      (_, at) => from + at * every,
+    );
+  });
+  return [...new Set(values)];
+}
+
+/** The days of each month in a mean year. */
+const MONTH_DAYS = [31, 28.2425, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/**
+ * How many times a valid five-field cron fires in a mean year, so two schedules compare the same
+ * whatever day they are read on. A day of month and a weekday together name either, as cron does.
+ */
+export function cronRunsPerYear(cron: string): number {
+  const fields = cron.trim().split(/\s+/);
+  const valuesAt = (index: number) => cronValuesAt({ fields, index });
+  const weekdayShare = new Set(valuesAt(4).map((day) => day % 7)).size / 7;
+  const daysInMonth = (month: number): number => {
+    const length = MONTH_DAYS[month - 1] ?? 0;
+    if (fields[2] === "*") return length * weekdayShare;
+    const parts = valuesAt(2).map((day) => Math.min(1, Math.max(0, length - day + 1)));
+    const named = parts.reduce((sum, part) => sum + part, 0);
+    return fields[4] === "*" ? named : named + (length - named) * weekdayShare;
+  };
+  const days = valuesAt(3).reduce((sum, month) => sum + daysInMonth(month), 0);
+  return days * valuesAt(1).length * valuesAt(0).length;
+}
+
 function isTimeZone(value: string): boolean {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: value });
