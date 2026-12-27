@@ -22,6 +22,13 @@ Feature: Exact checks run on the code engine
       And a code evaluator that holds the same program is answered the same way
 
     @unit
+    Scenario: Every path that judges answers these checks in our process
+      Given an exact match, a rule that looks for text, or code that is the exact match program
+      When it runs from the queue, the evaluate API, a guardrail, Test it or a backtest
+      Then the verdict is the program's own, and neither the code runner nor langevals is called
+      And an online evaluation of an earlier release, with no saved evaluator, is answered so too
+
+    @unit
     Scenario: An exact match answered in our process has the program's own verdict
       Given texts that Python and JavaScript read differently, as numbers, JSON or letters
       When each pair is judged by our process and by the Python program, for every setting
