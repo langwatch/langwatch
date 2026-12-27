@@ -335,7 +335,8 @@ function sampleReadyScores(pages: string[][]): Map<string, number> {
   for (const members of pages) {
     for (let i = 0; i < members.length; i += 2) {
       const groupId = members[i]!;
-      if (!readyScores.has(groupId)) readyScores.set(groupId, parseFloat(members[i + 1]!));
+      if (!readyScores.has(groupId))
+        readyScores.set(groupId, dueOfLimitedScore(parseFloat(members[i + 1]!)));
     }
   }
   return readyScores;
