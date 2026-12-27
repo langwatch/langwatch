@@ -2,6 +2,7 @@ import chalk from "chalk";
 
 import type { MonitorPreview } from "@/client-sdk/services/monitors";
 
+import { sanitizeTerminalText } from "../../utils/formatting";
 import type { CommandResult } from "../../utils/output";
 import { hiddenContentLines, nextLines } from "./resultLines";
 import {
@@ -20,10 +21,12 @@ const printPreview = (preview: MonitorPreview): void => {
     console.log(chalk.gray("  The query matched no trace in this window."));
   }
   for (const { traceId, conversationId, variables } of preview.traces) {
-    const conversation = conversationId ? chalk.gray(` (conversation ${conversationId})`) : "";
-    console.log(`  ${chalk.green(traceId)}${conversation}`);
+    const conversation = conversationId
+      ? chalk.gray(` (conversation ${sanitizeTerminalText(conversationId)})`)
+      : "";
+    console.log(`  ${chalk.green(sanitizeTerminalText(traceId))}${conversation}`);
     for (const [name, value] of Object.entries(variables)) {
-      console.log(`    ${chalk.gray(`${name}:`)} ${valueLine(value)}`);
+      console.log(`    ${chalk.gray(`${sanitizeTerminalText(name)}:`)} ${valueLine(value)}`);
     }
   }
   if (preview.hasMore) console.log(chalk.gray("  More traces match. Raise --limit to list them."));
@@ -59,11 +62,18 @@ export const previewMonitorCommand = async (
     action: "preview the traces",
     run: ({ service, saved }) => service.preview({ ...saved, ...body }),
   });
-  const subject = `${monitor ? ` ${monitor.id}` : ""}${subjectFlagsText(flags)}`;
+  const { days, evaluatorId, evaluatorType } = flags;
+  const isJudgeMissing =
+    monitor === undefined && evaluatorId === undefined && evaluatorType === undefined;
+  const test = [
+    `langwatch monitor test${monitor ? ` ${monitor.id}` : ""}${subjectFlagsText(flags)}`,
+    ...(isJudgeMissing ? ["--evaluator-id <id>"] : []),
+    ...(days === undefined ? [] : [`--days ${days}`]),
+    ...(flags.limit === undefined ? [] : [`--limit ${flags.limit}`]),
+    "--limit-usd <usd>",
+  ].join(" ");
   const next =
-    answer.traces.length === 0
-      ? [nextWithoutMatches({ monitorId: monitor?.id, flags })]
-      : [`langwatch monitor test${subject} --limit-usd <usd>`];
+    answer.traces.length === 0 ? [nextWithoutMatches({ monitorId: monitor?.id, flags })] : [test];
   return {
     data: {
       ...(monitor ? { monitor: { id: monitor.id, name: monitor.name } } : {}),

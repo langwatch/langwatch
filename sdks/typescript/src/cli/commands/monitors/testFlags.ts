@@ -119,22 +119,38 @@ export const readWindow = (days: string | undefined): Pick<TestMonitorBody, "win
   return count === undefined ? {} : { window: { days: count } };
 };
 
-const readIds = (value: string | undefined): string[] =>
-  (value ?? "")
+/** The ids of a flag, undefined without the flag. An empty list would judge the newest matches. */
+const readIds = ({
+  flag,
+  name,
+  value,
+}: {
+  flag: string;
+  name: keyof MonitorTestFlags;
+  value: string | undefined;
+}): string[] | undefined => {
+  if (value === undefined) return undefined;
+  const ids = value
     .split(",")
     .map((id) => id.trim())
     .filter(Boolean);
+  return ids.length === 0 ? refuseFlag(`${flag} names no id`, [name]) : ids;
+};
 
 /** The previewed traces to judge in place of the newest matches. */
 export const readPickedTraces = ({
   traceIds,
   conversationIds,
 }: MonitorTestFlags): Pick<TestMonitorBody, "traceIds" | "conversationIds"> => {
-  const traces = readIds(traceIds);
-  const conversations = readIds(conversationIds);
+  const traces = readIds({ flag: "--trace-ids", name: "traceIds", value: traceIds });
+  const conversations = readIds({
+    flag: "--conversation-ids",
+    name: "conversationIds",
+    value: conversationIds,
+  });
   return {
-    ...(traces.length === 0 ? {} : { traceIds: traces }),
-    ...(conversations.length === 0 ? {} : { conversationIds: conversations }),
+    ...(traces === undefined ? {} : { traceIds: traces }),
+    ...(conversations === undefined ? {} : { conversationIds: conversations }),
   };
 };
 

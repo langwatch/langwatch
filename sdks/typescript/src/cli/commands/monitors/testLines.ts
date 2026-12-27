@@ -2,6 +2,8 @@ import chalk from "chalk";
 
 import type { MonitorTestSpending } from "@/client-sdk/services/monitors";
 
+import { sanitizeTerminalText } from "../../utils/formatting";
+
 const VALUE_SHOWN = 160;
 
 /** An amount in USD. One call often costs less than a cent, so a small amount keeps its digits. */
@@ -49,7 +51,9 @@ export const spendingLines = (spending: MonitorTestSpending): string[] => {
 
 /** One variable's value on one line, cut to what a terminal shows. */
 export const valueLine = (value: unknown): string => {
-  const text = (typeof value === "string" ? value : (JSON.stringify(value) ?? ""))
+  const text = sanitizeTerminalText(
+    typeof value === "string" ? value : (JSON.stringify(value) ?? ""),
+  )
     .replaceAll(/\s+/g, " ")
     .trim();
   return text.length > VALUE_SHOWN ? `${text.slice(0, VALUE_SHOWN)}...` : text;

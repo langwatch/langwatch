@@ -293,22 +293,32 @@ export async function previewMonitor(body: MonitorPreviewBody): Promise<MonitorP
 }
 
 /** Paid: sent once, because a request sent again is judged and paid again. */
-export async function testMonitor(body: MonitorTestBody): Promise<MonitorTestResult> {
-  return makeRequest("POST", "/api/v1/monitors/test", body) as Promise<MonitorTestResult>;
+/** A paid run ends its new judge calls once `signal` closes the request. */
+export async function testMonitor(
+  body: MonitorTestBody,
+  signal?: AbortSignal,
+): Promise<MonitorTestResult> {
+  return makeRequest("POST", "/api/v1/monitors/test", body, {
+    signal,
+  }) as Promise<MonitorTestResult>;
 }
 
-export async function backtestMonitor(body: MonitorTestBody): Promise<MonitorBacktest> {
-  return makeRequest("POST", "/api/v1/monitors/backtest", body) as Promise<MonitorBacktest>;
+export async function backtestMonitor(
+  body: MonitorTestBody,
+  signal?: AbortSignal,
+): Promise<MonitorBacktest> {
+  return makeRequest("POST", "/api/v1/monitors/backtest", body, {
+    signal,
+  }) as Promise<MonitorBacktest>;
 }
 
 export async function backtestMonitorOnDataset(
   body: MonitorDatasetBacktestBody,
+  signal?: AbortSignal,
 ): Promise<MonitorDatasetBacktest> {
-  return makeRequest(
-    "POST",
-    "/api/v1/monitors/backtest/dataset",
-    body,
-  ) as Promise<MonitorDatasetBacktest>;
+  return makeRequest("POST", "/api/v1/monitors/backtest/dataset", body, {
+    signal,
+  }) as Promise<MonitorDatasetBacktest>;
 }
 
 /** One read of an online evaluation, with the query parameters that are set. */

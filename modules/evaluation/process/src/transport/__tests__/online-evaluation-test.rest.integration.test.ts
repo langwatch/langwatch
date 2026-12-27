@@ -173,10 +173,12 @@ function analyticsOver({
   traces,
   protections,
   statements,
+  newest,
 }: {
   traces: Record<string, string>;
   protections: Protections;
   statements: string[];
+  newest: boolean[];
 }) {
   const shown = {
     canSeeCapturedInput: protections.canSeeCapturedInput,
@@ -201,6 +203,7 @@ function analyticsOver({
     assertLangWatchQLWithinBounds: async () => undefined,
     executeLangWatchQLPass: async (input: LangWatchQLPassInput) => {
       statements.push(input.sql);
+      newest.push("newestSinceMs" in input.pass);
       const limit = input.pass.kind === "keys" ? input.pass.limit : 0;
       return {
         columns: [{ name: "TraceId", type: "String" }],
@@ -244,13 +247,15 @@ async function mount({
   key?: { isLangy: boolean; clicks: RestConfirmationGate };
 } = {}) {
   const statements: string[] = [];
+  /** Whether each pass read the newest matches first. */
+  const newest: boolean[] = [];
   const judged: DraftRun[] = [];
   const costs: EvaluationCostRecord[] = [];
   const versionsRead: unknown[] = [];
   const repositories = MemoryEvaluationRepositories.create();
   for (const data of stored) await repositories.runs.upsert({ tenantId: PROJECT, data });
   const stores = vi.spyOn(repositories.runs, "upsert");
-  const analytics = analyticsOver({ traces, protections, statements });
+  const analytics = analyticsOver({ traces, protections, statements, newest });
   const flag = { isOn: async () => editorOn };
   const readers = OnlineEvaluationReaderService.create({
     analytics,
@@ -375,7 +380,7 @@ async function mount({
     );
     return { status: response.status, body: (await response.json()) as AnswerBody };
   };
-  return { send, statements, judged, costs, versionsRead, stores };
+  return { send, statements, newest, judged, costs, versionsRead, stores };
 }
 
 const SPENT_BUDGET: OnlineEvaluationBudgetCheck = {
@@ -420,7 +425,20 @@ describe("POST /api/v1/monitors/preview", () => {
     expect(status).toBe(200);
     expect(body.traces).toHaveLength(1);
     expect(body.hasMore).toBe(true);
-    expect(statements).toEqual([OTHER_QUERY]);
+    expect([...new Set(statements)]).toEqual([OTHER_QUERY]);
+  });
+
+  /** @scenario "Without a window the newest matches are read" */
+  it.each([
+    ["/preview", {}],
+    ["/test", { limitUsd: 1 }],
+  ])("reads the newest matches of the last 7 days on %s", async (path, fields) => {
+    const { send, newest } = await mount();
+
+    const { body } = await send(path, { monitorId: "angry", ...fields });
+
+    expect(newest).not.toContain(false);
+    expect(Date.parse(body.window.to) - Date.parse(body.window.from)).toBe(7 * 24 * HOUR_MS);
   });
 
   /** @scenario "A query sent beside a saved evaluation is the one previewed" */
@@ -429,7 +447,7 @@ describe("POST /api/v1/monitors/preview", () => {
 
     await send("/preview", { monitorId: "angry", query: OTHER_QUERY });
 
-    expect(statements).toEqual([OTHER_QUERY]);
+    expect([...new Set(statements)]).toEqual([OTHER_QUERY]);
   });
 
   /** @scenario "A saved evaluation without a query asks for one" */
@@ -584,6 +602,15 @@ describe("POST /api/v1/monitors/test", () => {
       stoppedAtLimit: false,
     });
     expect(costs).toEqual([]);
+  });
+
+  /** @scenario "A cost below zero is unknown" */
+  it("never lowers the total with a cost below zero", async () => {
+    const { send } = await mount({ judge: passesFor(-5) });
+
+    const { body } = await send("/test", { monitorId: "workflow", limitUsd: 1 });
+
+    expect(body).toMatchObject({ totalCostUsd: null, judgeCalls: 2, unknownCostCalls: 2 });
   });
 
   /** @scenario "A spent budget that blocks refuses the test" */
@@ -771,6 +798,10 @@ describe("what a key may do", () => {
       { query: SAVED_QUERY, evaluator: JUDGE, evaluatorVersion: 2 },
       "A label or a version needs a saved evaluator.",
     ],
+    [
+      { monitorId: "before-queries", query: SAVED_QUERY, evaluatorVersion: 2, limitUsd: 1 },
+      "This online evaluation has no saved evaluator",
+    ],
   ])("refuses %o", async (body, reason) => {
     const { send } = await mount();
 
@@ -846,6 +877,19 @@ describe("given a key Langy works with", () => {
     expect(judged).toEqual([]);
     expect(cards).toEqual([
       { ...named, action: "backtest", cost: `It judges at most ${most} and stops at USD 1.` },
+    ]);
+  });
+
+  /** @scenario "The card counts the traces picked by id" */
+  it("counts the traces picked by id, not the limit", async () => {
+    const { cards, clicks } = clickableCards();
+    const { send } = await mount({ key: { isLangy: true, clicks } });
+    const traceIds = ["trace-0", "trace-1", "trace-1"];
+
+    await send("/test", { monitorId: "angry", traceIds, limit: 1, limitUsd: 1 });
+
+    expect(cards).toEqual([
+      expect.objectContaining({ cost: "It judges at most 2 traces and stops at USD 1." }),
     ]);
   });
 

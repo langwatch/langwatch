@@ -337,6 +337,7 @@ Feature: Online Evaluation Monitor CLI Commands
   Scenario: Preview a query that is not saved
     When I run "langwatch monitor preview --query <sql> --evaluator-id <id> --days 3"
     Then the traces that query picks are shown
+    And the next command keeps the period, the limit and the evaluator, or asks for one
     And the next command carries the same flags
 
   @unit
