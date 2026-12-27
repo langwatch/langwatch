@@ -74,7 +74,7 @@ export function rejudgeWordsOf({
   }
   const does = `${model} judges up to ${resultsPerDay} of yesterday's results again each day.`;
   if (costPerDayUsd !== null) {
-    return `${does} At most ${costWordsOf(costPerDayUsd)} a day, within this evaluation's daily cap.`;
+    return `${does} About ${costWordsOf(costPerDayUsd)} a day, within this evaluation's daily cap.`;
   }
   return isOn ? does : `${does} Someone who can see costs has to switch it on.`;
 }

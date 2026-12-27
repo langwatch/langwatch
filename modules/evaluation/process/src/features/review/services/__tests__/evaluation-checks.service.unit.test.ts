@@ -47,7 +47,7 @@ describe("the checks a member reads", () => {
   });
 
   /** @scenario "The cost of judging again shows before it is switched on" */
-  it("gives the most a day costs to a member who may see costs", async () => {
+  it("gives about what a day costs to a member who may see costs", async () => {
     const { state, review } = setUpChecks({
       buckets: [{ runs: 12, errors: 1, skipped: 1, judgeInputTokens: 10_000 }],
     });

@@ -43,6 +43,28 @@ export const SMALL = "openai/gpt-6-luna";
 export const STRONG = "openai/gpt-6.3-astra";
 const JUDGE = "langevals/llm_boolean";
 
+/** What a person taught the judge: one corrected trace. */
+export const EXAMPLE = {
+  annotationId: "annotation-1",
+  variables: { output: "Go away." },
+  expected: { passed: false },
+  note: "It sends the person away.",
+};
+
+/** A judge that names a tone, and fails a rude one. */
+export function categoryMonitor(): MonitorWithEvaluator {
+  const evaluatorType = "langevals/llm_category";
+  const categories = ["kind", "rude"].map((name) => ({ name, description: name }));
+  return judgeMonitor({
+    checkType: evaluatorType,
+    evaluator: {
+      version: VERSION,
+      config: { evaluatorType, settings: { model: SMALL, prompt: "Which tone?", categories } },
+      engine: { kind: "llm_judge", resultType: "category", failOn: ["rude"] },
+    },
+  });
+}
+
 export function judgeMonitor(
   overrides: Record<string, unknown> = {},
   settings: Record<string, unknown> = {},

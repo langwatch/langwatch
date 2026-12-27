@@ -34,6 +34,7 @@ import {
 } from "../../../rules/evaluation-daily-check.rules.ts";
 import { judgedInputsOf } from "../../../rules/evaluation-dependent.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
+import { stableVariablesOf } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import { costUsdColumn } from "../../../rules/evaluation-result-columns.rules.ts";
 import { onlineEvaluationSpendReferenceOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
@@ -152,7 +153,7 @@ export class EvaluationRejudgeService {
     return items.filter((item) => !audited.includes(item.evaluationId));
   }
 
-  /** One call at a time, each only while the cap and every budget have room. */
+  /** One call at a time, each only while it is switched on and the cap and budgets have room. */
   private async judgeEach({
     work,
     items,
@@ -160,6 +161,7 @@ export class EvaluationRejudgeService {
     work: Work;
     items: readonly ReviewBatchItem[];
   }): Promise<Tally> {
+    const { projectId, id: monitorId } = work.target.monitor;
     const endsAt = this.now() + REJUDGE_TIME_LIMIT_MS;
     const matches = await this.matchesOf({ target: work.target, items });
     const answers: Answer[] = [];
@@ -167,6 +169,7 @@ export class EvaluationRejudgeService {
       const match = matches.get(item.traceId);
       if (!match) continue;
       if (hasGivenUp(answers) || this.now() >= endsAt) break;
+      if (!(await this.deps.checks.isRejudgeOn({ projectId, monitorId }))) break;
       if (!(await this.mayCall(work))) return tallyOf({ answers, note: "budget" });
       const answer = await this.judge({ work, item, match });
       if (!answer) continue;
@@ -257,6 +260,11 @@ export class EvaluationRejudgeService {
     const { monitor, evaluatorType, variables } = prepared;
     if (!prepared.engine || !isJudgeEngine(prepared.engine)) return undefined;
     const settings = { ...prepared.settings, model };
+    // A live LLM judge is also sent the query's system prompts, named by its prompt or not.
+    const promptCache =
+      prepared.engine.kind === "llm_judge"
+        ? { stableVariables: stableVariablesOf(monitor.matchPlan) }
+        : undefined;
     const engine = judgeEngineOnSettings({
       engine: prepared.engine,
       settings,
@@ -271,7 +279,7 @@ export class EvaluationRejudgeService {
       level: "trace",
       idempotencyKey: `${monitor.projectId}:${item.evaluationId}:rejudge`,
       ...judgedInputsOf({ variables, dependency: undefined }),
-      monitor: { id: monitor.id, isGuardrail: false, engine, queued: true },
+      monitor: { id: monitor.id, isGuardrail: false, engine, promptCache, queued: true },
       // No backfill id here: this spend counts toward the evaluation's daily cap.
       onlineEvaluation: onlineEvaluationSpendReferenceOf({ monitor, data: {} }),
     });

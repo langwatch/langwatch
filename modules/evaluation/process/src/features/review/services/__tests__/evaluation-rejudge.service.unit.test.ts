@@ -1,14 +1,21 @@
 /** @see modules/evaluation/specs/online-evaluation-daily-checks.feature */
+import { LANGWATCH_DECISION_MODEL_ID } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
+import {
+  CHANNEL_WEB,
+  planOf,
+} from "../../../../__tests__/support/evaluation-query-match.fixtures.ts";
 import { rejudgeEligibilityOf } from "../../../../rules/evaluation-daily-check.rules.ts";
 import {
   conversationMonitor,
   queryEngineMonitor,
 } from "../../../backfill/services/__tests__/evaluation-backfill.fixtures.ts";
 import {
+  categoryMonitor,
   DAY_MS,
   DUE,
+  EXAMPLE,
   judgeMonitor,
   KEY,
   MONITOR,
@@ -65,6 +72,95 @@ describe("judging results again", () => {
       "agrees",
     ]);
     expect(await lastCheck("rejudge")).toMatchObject({ compared: 20, agreed: 19, note: null });
+  });
+
+  /** @scenario "A stronger model judges yesterday's results again" */
+  it("asks with the judge's own examples and failing answers", async () => {
+    const taught = { failOn: ["true"], examples: [EXAMPLE] };
+    const { evaluator } = judgeMonitor();
+    const { daily, calls, checks, switchOn } = setUpChecks({
+      sample: passedItems(1),
+      monitor: judgeMonitor({
+        evaluator: {
+          ...evaluator,
+          engine: { kind: "llm_judge", resultType: "pass_fail", ...taught },
+        },
+      }),
+    });
+    await switchOn();
+
+    await daily.run(DUE);
+
+    expect(calls[0]?.monitor?.engine).toEqual({
+      kind: "llm_judge",
+      resultType: "pass_fail",
+      ...taught,
+    });
+    // The model answered yes, which this judge fails; the stored result passed.
+    expect(checks.results[0]).toMatchObject({ passed: false, agreement: "differs" });
+  });
+
+  /** @scenario "A stronger model judges yesterday's results again" */
+  it.each([
+    { judge: "an LLM judge", model: SMALL, sent: { stableVariables: ["system_prompt"] } },
+    { judge: "a decision judge", model: LANGWATCH_DECISION_MODEL_ID, sent: undefined },
+  ])("sends the query's system prompts as the run of $judge does", async ({ model, sent }) => {
+    const text = "Attributes['app.system_prompt']";
+    const { daily, calls, switchOn } = setUpChecks({
+      sample: passedItems(1),
+      monitor: judgeMonitor(
+        {
+          matchPlan: planOf([CHANNEL_WEB], [{ text, alias: "system_prompt", appFunction: null }]),
+        },
+        { model },
+      ),
+    });
+    await switchOn();
+
+    await daily.run(DUE);
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.monitor?.promptCache).toEqual(sent);
+  });
+
+  /** @scenario "A category is judged again by its label" */
+  it("compares the category a judge named", async () => {
+    const sample = passedItems(2).map((item) => ({ ...item, label: "kind" }));
+    const { state, daily, calls, checks, switchOn, lastCheck } = setUpChecks({
+      sample,
+      monitor: categoryMonitor(),
+    });
+    await switchOn();
+    state.answer = async (call) => ({
+      status: "processed",
+      label: call === 1 ? "kind" : "rude",
+      details: "By its tone.",
+    });
+
+    await daily.run(DUE);
+
+    expect(calls[0]?.monitor?.engine).toMatchObject({ resultType: "category", failOn: ["rude"] });
+    expect(checks.results.map(({ label, agreement }) => [label, agreement])).toEqual([
+      ["kind", "agrees"],
+      ["rude", "differs"],
+    ]);
+    expect(await lastCheck("rejudge")).toMatchObject({ compared: 2, agreed: 1 });
+  });
+
+  /** @scenario "Switching judging again off stops a check that is running" */
+  it("makes no second call once a member switched it off", async () => {
+    const { state, daily, calls, checks, switchOn, lastCheck } = setUpChecks();
+    await switchOn();
+    const answer = state.answer;
+    state.answer = async (call) => {
+      await checks.switchRejudgeOff(KEY);
+      return answer(call);
+    };
+
+    await daily.run(DUE);
+
+    expect(calls).toHaveLength(1);
+    expect(await lastCheck("rejudge")).toMatchObject({ compared: 1, agreed: 1, note: null });
   });
 
   it("judges each result once, on one run a day", async () => {

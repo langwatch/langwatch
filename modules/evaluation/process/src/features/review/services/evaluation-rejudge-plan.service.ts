@@ -1,5 +1,5 @@
 /**
- * Which model judges an online evaluation's results again, and what a day of that can cost at most
+ * Which model judges an online evaluation's results again, and about what a day of that costs
  * (ADR-283).
  * @see modules/evaluation/specs/online-evaluation-daily-checks.feature
  */
@@ -74,7 +74,7 @@ export class EvaluationRejudgePlanService {
     return [];
   }
 
-  /** The most a day costs: a full sample of calls as long as the recent ones; 0 when unknown. */
+  /** About what a day costs: a full sample of calls as long as recent ones; 0 when unknown. */
   async costPerDayUsd({
     monitor,
     model,

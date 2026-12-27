@@ -77,7 +77,14 @@ Feature: An online evaluation's judge is checked once a day
     When the day's check runs
     Then up to 20 of yesterday's results of the running version are judged with that model
     And only the model changed: the prompt, the examples and the failing answers are the judge's own
+    And the model is sent the query's system prompts where the judge was
     And each answer is kept as the same as the stored one or not
+
+  @unit
+  Scenario: A category is judged again by its label
+    Given a judge that answers with a category
+    When a stronger model judges its results again
+    Then an answer is the same only when it names the stored category
 
   @unit
   Scenario: A result judged again changes nothing a customer reads
@@ -96,6 +103,12 @@ Feature: An online evaluation's judge is checked once a day
     Given an online evaluation whose daily cap is reached after two results
     When the day's check judges results again
     Then no third call is made, and the check says it stopped at a limit
+
+  @unit
+  Scenario: Switching judging again off stops a check that is running
+    Given a check that judged one result again
+    When a member switches judging again off
+    Then no second call is made, and the answer it has is kept
 
   @unit
   Scenario: Judging again stops where the budgets cannot be read
@@ -136,7 +149,7 @@ Feature: An online evaluation's judge is checked once a day
   Scenario: The cost of judging again shows before it is switched on
     Given a stronger model and recent results of about 1,000 tokens each
     When a member who may see costs reads the checks
-    Then the most a day can cost is given for 20 such results
+    Then about what a day costs is given for 20 such results
     And a member who may not see costs gets none
 
   @unit

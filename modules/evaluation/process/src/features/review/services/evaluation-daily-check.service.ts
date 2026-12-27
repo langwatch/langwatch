@@ -91,8 +91,8 @@ export class EvaluationDailyCheckService {
   }
 
   /**
-   * The thumbs check goes last: its row ends the day. A failure before it leaves the day open, and
-   * the next hour's clock sends it again.
+   * The thumbs check goes last: its row ends the day, also after judging again failed. A stopped
+   * worker or a failed thumbs check leaves the day open, and the next hour's clock sends it again.
    */
   async run({ projectId, monitorId, day }: DueDailyCheck): Promise<void> {
     const done = await this.deps.checks.findCheckedMonitorIds({

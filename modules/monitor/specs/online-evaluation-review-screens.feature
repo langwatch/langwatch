@@ -149,7 +149,7 @@ Feature: Reviewing an online evaluation's results on its page
   Scenario: Judging again is switched on with its cost in view
     Given a judge a stronger model can check
     When a person opens Review
-    Then it names the model, the most it costs a day, and that it counts toward the daily cap
+    Then it names the model, about what it costs a day, and that it counts toward the daily cap
     And switching it on asks for that evaluation alone
 
   @integration

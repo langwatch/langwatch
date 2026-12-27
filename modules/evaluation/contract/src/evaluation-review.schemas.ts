@@ -295,7 +295,7 @@ const evaluationRejudgeSchemaDefinition = z.object({
   /** The stronger model that judges; null when the project has none set. */
   model: z.string().nullable(),
   resultsPerDay: z.number(),
-  /** The most a day costs; null when the price is not known or the caller may not see costs. */
+  /** About what a day costs; null when the price is not known or the caller may not see costs. */
   costPerDayUsd: z.number().nullable(),
   /** The UTC day it last ran, YYYY-MM-DD. */
   lastDay: z.string().nullable(),

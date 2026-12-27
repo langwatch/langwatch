@@ -771,7 +771,7 @@ describe("given the judge is checked every day", () => {
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
     const words = card().getByText(/^openai\/gpt-6\.3-astra judges up to 20/);
-    expect(words).toHaveTextContent("At most $0.16 a day, within this evaluation's daily cap.");
+    expect(words).toHaveTextContent("About $0.16 a day, within this evaluation's daily cap.");
     await userEvent.click(card().getByRole("button", { name: "Judge again daily" }));
 
     expect(calls.setRejudge).toHaveBeenCalledWith({
