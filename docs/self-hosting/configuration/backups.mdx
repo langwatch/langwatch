@@ -113,6 +113,18 @@ clickhouse:
 | Full        | `0 */12 * * *` (every 12h) | Complete database backup            |
 | Incremental | `0 * * * *` (every 1h)     | Only changes since the last backup  |
 
+A full backup is a complete copy of the data. Two a day kept for 7 days is about 15 copies, which can cost more than the disks. For a large install, run the full backup weekly and keep it for 21 days, which is about 3 copies:
+
+```yaml
+clickhouse:
+  backup:
+    retentionDays: 21
+    full:
+      schedule: "0 5 * * 0" # Sundays at 05:00
+```
+
+Set the lifecycle rule on the bucket's `clickhouse-backup/` prefix to 21 days too. With `retentionDays` left at 7, an incremental accepts a full backup for only 6 days, so incrementals fail every week from Saturday until Sunday's full backup finishes. If you use the backup alerts, raise `staleAfterHours` for the full backup to match.
+
 By default both run as Kubernetes CronJobs (`<release>-clickhouse-backup-full` and `<release>-clickhouse-backup-incremental`). Each job starts its own pod from the ClickHouse image and runs the backup against the first ClickHouse replica over the network. Each incremental is based on the newest backup since the newest full, so restoring it restores the whole chain.
 
 An incremental that finds no full stands down and succeeds, so a fresh install has no backup until its first full slot; run the full CronJob once by hand to start sooner.
@@ -188,16 +200,17 @@ The name to restore is the path after `Disk('backups', ...)`. Replace `default` 
 
 ## ClickHouse Cold Storage
 
-Cold storage is separate from backups, and optional. It moves older data from local disk to S3, which costs less to store but is slower to query. It is off by default, and most installs keep all their data on local disk.
+Cold storage is separate from backups, and optional. It moves older data from local disk to S3. It is off by default, and we recommend leaving it off: S3 requests usually cost more than the disk it frees, and older data is slower to query. [Give ClickHouse a larger local disk](/self-hosting/configuration/sizing-and-scaling#clickhouse-cold-storage-s3-optional) instead.
 
 ### How It Works
 
 1. New data is written to **hot storage** (local SSD on the ClickHouse pod)
 2. After the TTL period, data is moved to **cold storage** (S3)
 3. Queries transparently read from both hot and cold storage
-4. Cold data is cached locally for repeated reads
 
 ### Enable Cold Storage
+
+Decide before the first start: existing tables can't switch to it, and ClickHouse can't start if you turn it off again.
 
 ```yaml
 clickhouse:
