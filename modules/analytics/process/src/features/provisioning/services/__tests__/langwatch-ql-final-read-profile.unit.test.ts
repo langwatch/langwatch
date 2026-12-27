@@ -2,6 +2,7 @@
 import { createTestLogger } from "@langwatch/test-harness";
 import { describe, expect, it } from "vitest";
 
+import { ClickHouseLangWatchQLProvisioningRepository } from "../../../../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
 import { LangWatchQLFinalReadProfileService } from "../langwatch-ql-final-read-profile.service.ts";
 
 const SETTING = "defer_partition_pruning_after_final";
@@ -25,24 +26,26 @@ function serverOf({
   const keep = () =>
     service.keep({
       names: { settingsProfile: "acme_profile" },
-      repository: {
-        queryRows: async (sql) => {
-          asked.push(sql);
-          if (sql.includes("settings_profile_elements")) {
-            return [...profile].map((name) => ({ setting_name: name }));
-          }
-          if (sql.includes("system.clusters")) {
-            return [{ cluster_name: "acme", host_count: String(hosts) }];
-          }
-          return answer();
+      repository: ClickHouseLangWatchQLProvisioningRepository.create({
+        statements: {
+          rows: async (sql) => {
+            asked.push(sql);
+            if (sql.includes("settings_profile_elements")) {
+              return [...profile].map((name) => ({ setting_name: name }));
+            }
+            if (sql.includes("system.clusters")) {
+              return [{ cluster_name: "acme", host_count: String(hosts) }];
+            }
+            return answer();
+          },
+          command: async (statement) => {
+            if (refuse) throw Object.assign(new Error("Not enough privileges"), { code: "497" });
+            ran.push(statement);
+            profile.add(SETTING);
+          },
+          insert: async () => {},
         },
-        runStatements: async ({ statements }) => {
-          if (refuse) throw Object.assign(new Error("Not enough privileges"), { code: "497" });
-          ran.push(...statements);
-          profile.add(SETTING);
-          return { skipped: [] };
-        },
-      },
+      }),
     });
   return { keep, ran, asked, profile, lines };
 }
@@ -106,7 +109,9 @@ describe("LangWatchQLFinalReadProfileService", () => {
       await server.keep();
 
       expect(server.ran).toEqual([ADDED]);
-      expect(server.asked.at(-1)).toContain("clusterAllReplicas('acme', system.settings)");
+      expect(server.asked.at(-1)).toContain(
+        "clusterAllReplicas({cluster:String}, system.settings)",
+      );
     });
 
     /** @scenario "The reader's profile names no setting its servers do not know" */

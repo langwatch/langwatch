@@ -53,9 +53,11 @@ describe("given a reader whose profile was written without the FINAL setting", (
           ran.push(statement);
           await harness.applyAsAdmin([statement]);
         },
-        rows: async (sql) => {
+        insert: async () => {},
+        rows: async (sql, params) => {
           const result = await harness.admin.query({
             query: sql,
+            query_params: { ...params },
             format: "JSONEachRow",
             clickhouse_settings: { [FINAL_PRUNING_SETTING]: 1 },
           });

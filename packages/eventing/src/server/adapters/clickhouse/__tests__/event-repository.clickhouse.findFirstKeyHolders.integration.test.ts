@@ -179,7 +179,7 @@ describe("the ClickHouse event log's first key holders", () => {
       ],
     });
 
-    expect(holders.map(({ eventId }) => eventId).sort()).toEqual(["a", "second"]);
+    expect(holders.map(({ eventId }) => eventId).toSorted()).toEqual(["a", "second"]);
   });
 
   it("leaves out events before the lower bound, and keeps those with no occurred time", async () => {
