@@ -16,7 +16,7 @@ const IDENTIFIERS = {
     codestral-latest devstral-small-2505 magistral-medium pixtral-12b mixtral-8x7b-instruct
     llama-3.3-70b-versatile meta-llama/Llama-3.3-70B-Instruct Meta-Llama-3-8B llama3.1:8b
     jamba-1.5-large ai21/jamba-large nova-pro amazon.nova-lite-v1:0 sonar-pro perplexity/sonar
-    command-r-plus gpt-4o gpt-5-nano o3-mini text-embedding-3-small whisper-1 Qwen/Qwen3-235B-A22B
+    command-r-plus gpt-6-luna gpt-6.2-astra o3-mini text-embedding-3-small whisper-1 Qwen/Qwen3-235B-A22B
     deepseek-r1-distill-llama-70b grok-4-fast kimi-k2 glm-4.6 phi-4 granite-3.1-8b-instruct
     hermes-3-llama-3.1-405b voyage-3-large flux-1.1-pro veo-3 aura-asteria-en florence-2
     albert-xxl facebook/bart-large-cnn sentence-transformers/all-MiniLM-L6-v2 opus haiku`,
