@@ -117,6 +117,7 @@ function buildService({ flag = true }: { flag?: boolean } = {}) {
       projects,
       evaluators,
       media: judgeFiles(),
+      nlpServiceUrl: "http://nlp:5561",
     }),
   });
   const judgeWith = (
