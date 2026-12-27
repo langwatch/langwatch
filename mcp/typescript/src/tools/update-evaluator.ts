@@ -1,4 +1,5 @@
 import {
+  type DecisionAsks,
   updateEvaluator as apiUpdateEvaluator,
   getEvaluatorType,
 } from "../langwatch-api-evaluators.ts";
@@ -12,6 +13,8 @@ export async function handleUpdateEvaluator(params: {
   name?: string;
   config?: Record<string, unknown>;
   failOn?: string[] | null;
+  decisionAsks?: DecisionAsks | null;
+  commitMessage?: string;
 }): Promise<string> {
   const { evaluatorId, ...data } = params;
   const result = await apiUpdateEvaluator({ id: evaluatorId, ...data });
@@ -24,6 +27,8 @@ export async function handleUpdateEvaluator(params: {
   if (result.slug) lines.push(`**Slug**: ${result.slug}`);
   lines.push(`**Name**: ${result.name}`);
   if (evaluatorType) lines.push(`**Evaluator Type**: ${evaluatorType}`);
+
+  if (result.version) lines.push(`**Version**: ${result.version}`);
 
   return lines.join("\n");
 }

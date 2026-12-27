@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 
 import type {
   MonitorEndRule,
+  MonitorPrecondition,
   MonitorQueryFields,
   MonitorSchedule,
 } from "@/client-sdk/services/monitors";
@@ -28,6 +29,7 @@ export interface MonitorQueryFlags {
   /** False with `--no-ended-attribute`; commander defaults the negated flag to true. */
   endedAttribute?: boolean;
   dailyCap?: string;
+  onlyWhen?: string;
 }
 
 export const refuseFlag = (message: string, fields: string[]): never => {
@@ -138,6 +140,41 @@ export const readDailyCap = (value: string | undefined): number | null | undefin
     ]);
   }
   return cap;
+};
+
+const ONLY_WHEN_SHAPE =
+  '--only-when must be a JSON list of conditions, such as [{"field":"metadata.labels","rule":"contains","value":"vip"}], or none';
+
+export const ONLY_WHEN_AT_BATCH =
+  "--only-when is not read at batch level. Put the condition in the query instead";
+
+const isCondition = (value: unknown): value is MonitorPrecondition =>
+  typeof value === "object" &&
+  value !== null &&
+  ["field", "rule", "value"].every(
+    (name) => typeof (value as Record<string, unknown>)[name] === "string",
+  );
+
+/** `--only-when`: the conditions a match must also meet, or `none` for no condition. */
+export const readOnlyWhen = ({
+  onlyWhen,
+  level,
+}: MonitorQueryFlags): MonitorPrecondition[] | undefined => {
+  if (onlyWhen === undefined) return undefined;
+  if (onlyWhen === "none") return [];
+  let conditions: unknown;
+  try {
+    conditions = JSON.parse(onlyWhen);
+  } catch {
+    conditions = null;
+  }
+  if (!Array.isArray(conditions) || !conditions.every(isCondition)) {
+    return refuseFlag(ONLY_WHEN_SHAPE, ["onlyWhen"]);
+  }
+  if (level === "batch" && conditions.length > 0) {
+    refuseFlag(ONLY_WHEN_AT_BATCH, ["onlyWhen"]);
+  }
+  return conditions;
 };
 
 /** `--evaluator-label production`, or `latest` to run the latest version. */
