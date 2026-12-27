@@ -1145,9 +1145,6 @@ async function mergeEvaluatorSettings({
     // Translated as one with the call's own settings, so a prompt sent in the
     // request body is read by the same rule as a saved one.
     const asked = { ...(stored as Record<string, unknown>), ...params.settings };
-    const { settings: askedSettings, droppedPrompt } = isLegacyPairwiseDispatch
-      ? translateLegacyPairwiseSettings(asked)
-      : { settings: asked, droppedPrompt: false };
     const finalSettings = {
       // Custom evaluator definitions have no `settings` to derive defaults
       // from — getEvaluatorDefaultSettings returns {} for that arm instead of
@@ -1159,15 +1156,8 @@ async function mergeEvaluatorSettings({
             { defaultModel: DEFAULT_MODEL, embeddingsModel: DEFAULT_EMBEDDINGS_MODEL },
           )
         : {}),
-      ...askedSettings,
+      ...(isLegacyPairwiseDispatch ? translateLegacyPairwiseSettings(asked) : asked),
     };
-
-    if (droppedPrompt) {
-      logger.warn(
-        { projectId, checkType: LEGACY_PAIRWISE_EVALUATOR_TYPE },
-        "legacy pairwise_compare dispatch had a customized prompt with no {candidates} placeholder — dropping it in favor of select_best_compare's default rather than forwarding unrendered pairwise placeholders",
-      );
-    }
 
     // The generated schema declares only the evaluator's own fields, so the model editor's
     // generation parameters are put back after the parse, as a scenario run forwards them.

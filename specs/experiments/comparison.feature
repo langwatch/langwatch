@@ -346,7 +346,15 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
     When the call names no reference setting
     Then the reference answer is shown to the judge
     And "swap_and_confirm" decides whether there is a second check
-    And a prompt written for two slots is replaced by the default prompt
+    And a prompt written for two slots is kept
+
+  @unit
+  Scenario: A prompt written for a pairwise evaluator still judges
+    Given a pairwise evaluator whose prompt somebody changed
+    When it judges a row
+    Then the judge reads that prompt with both candidates in their places
+    And a prompt that names no place for them is followed by the two candidates
+    And the prompt nobody changed is replaced by the default one for a comparison
 
   @unit
   Scenario: A comparison is judged in the app under both of its ids

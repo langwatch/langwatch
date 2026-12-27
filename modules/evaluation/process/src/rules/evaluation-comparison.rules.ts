@@ -74,7 +74,7 @@ export function comparisonOf({
   data: Record<string, unknown>;
 }): { settings: ComparisonSettings; data: ComparisonData } {
   const isPairwise = evaluatorType === LEGACY_PAIRWISE;
-  const saved = isPairwise ? translateLegacyPairwiseSettings(settings).settings : settings;
+  const saved = isPairwise ? translateLegacyPairwiseSettings(settings) : settings;
   const lookup = evaluatorSettingsSchemaFor(COMPARISON);
   if (!lookup.found) throw new Error("The Comparison evaluator lists no settings");
   return {
@@ -84,10 +84,17 @@ export function comparisonOf({
 }
 
 /** One candidate as the judge is shown it: a label no name can sway and no prose contains. */
-export type LabelledCandidate = ComparisonCandidate & { slot: string };
+export type LabelledCandidate = ComparisonCandidate & {
+  slot: string;
+  candidate: ComparisonCandidate;
+};
 
 export function labelledCandidatesOf(ordered: readonly ComparisonCandidate[]): LabelledCandidate[] {
-  return ordered.map((candidate, index) => ({ ...candidate, slot: `${SLOT_PREFIX}${index + 1}` }));
+  return ordered.map((candidate, index) => ({
+    ...candidate,
+    candidate,
+    slot: `${SLOT_PREFIX}${index + 1}`,
+  }));
 }
 
 /** The candidates with an answer, in an order that is the same every time for the same row. */
@@ -135,7 +142,7 @@ function promptOf({ settings, data }: { settings: ComparisonSettings; data: Comp
   return settings.include_metrics.length > 0 ? prompt + METRICS_NOTE : prompt;
 }
 
-function candidateLineOf({
+function candidateTextOf({
   candidate: { slot, output, cost, duration },
   metrics,
 }: {
@@ -148,7 +155,7 @@ function candidateLineOf({
       ? [`duration=${duration.toFixed(3)}s`]
       : []),
   ];
-  return `- ${slot}: ${output}${notes.length > 0 ? `  [${notes.join(", ")}]` : ""}`;
+  return `${slot}: ${output}${notes.length > 0 ? `  [${notes.join(", ")}]` : ""}`;
 }
 
 /** What one judge call sends, and the answer it must give. */
@@ -161,16 +168,21 @@ export function comparisonRequestOf({
   data: ComparisonData;
   candidates: readonly LabelledCandidate[];
 }): { system: string; user: string; schema: z.ZodType<ComparisonAnswer> } {
+  const shown = candidates.map((candidate) =>
+    candidateTextOf({ candidate, metrics: settings.include_metrics }),
+  );
+  const [first = "", second = ""] = shown;
   const values: Record<string, string> = {
     input: data.input,
     golden: data.golden,
-    candidates: candidates
-      .map((candidate) => candidateLineOf({ candidate, metrics: settings.include_metrics }))
-      .join("\n"),
+    candidates: shown.map((text) => `- ${text}`).join("\n"),
+    // The places a prompt written for a pairwise evaluator names.
+    candidate_a_output: first,
+    candidate_b_output: second,
   };
   // One pass, so a candidate whose text holds a placeholder is shown as it is.
   const user = promptOf({ settings, data }).replace(
-    /\{(input|golden|candidates)\}/g,
+    /\{(input|golden|candidates|candidate_[ab]_output)\}/g,
     (_, name: string) => values[name] ?? "",
   );
   const slots = candidates.map(({ slot }) => slot);
@@ -191,8 +203,10 @@ export function comparisonRequestOf({
 
 type ComparisonAnswer = { reasoning: string; winner: string };
 
-/** One answered call, in the reader's words: the winner's id and a reasoning that names ids. */
-export type ComparisonVerdict = { winner: string; reasoning: string };
+/** One answered call: the winner, or none for a tie, and a reasoning that names candidates by id. */
+export type ComparisonVerdict = { winner: ComparisonCandidate | undefined; reasoning: string };
+
+const labelOf = ({ winner }: ComparisonVerdict): string => winner?.id ?? TIE;
 
 export function comparisonVerdictOf({
   answer,
@@ -207,7 +221,7 @@ export function comparisonVerdictOf({
     (label, number: string) => idOf.get(`${SLOT_PREFIX}${number}`) ?? label,
   );
   return {
-    winner: idOf.get(answer.winner) ?? TIE,
+    winner: candidates.find(({ slot }) => slot === answer.winner)?.candidate,
     reasoning: reasoning.trim() || "The judge gave no explanation.",
   };
 }
@@ -223,12 +237,12 @@ export function pairwiseResultOf({
   verdicts: readonly [ComparisonVerdict, ComparisonVerdict?];
   candidates: readonly ComparisonCandidate[];
 }): EvaluationResult {
-  const label = reversed && reversed.winner !== first.winner ? TIE : first.winner;
-  const place = candidates.findIndex(({ id }) => id === label);
+  const winner = reversed && reversed.winner !== first.winner ? undefined : first.winner;
+  const score = winner ? candidates.indexOf(winner) : 0.5;
   const details = reversed
     ? `First check:\n${first.reasoning}\n\nSecond check, in reversed order:\n${reversed.reasoning}`
     : first.reasoning;
-  return { status: "processed", score: place === -1 ? 0.5 : place, label, details };
+  return { status: "processed", score, label: winner?.id ?? TIE, details };
 }
 
 /** The row's result over its verdicts: one, or two with the second in reversed order. */
@@ -242,8 +256,8 @@ export function comparisonResultOf({
       status: "skipped",
       details: [
         "The two checks disagree: this row does not establish a winner.",
-        `Original order picked ${first.winner}:\n${first.reasoning}`,
-        `Reversed order picked ${reversed.winner}:\n${reversed.reasoning}`,
+        `Original order picked ${labelOf(first)}:\n${first.reasoning}`,
+        `Reversed order picked ${labelOf(reversed)}:\n${reversed.reasoning}`,
         "The second check asks the same question with the candidates in reversed order. Order or chance can change a close verdict.",
       ].join("\n\n"),
     };
@@ -251,8 +265,8 @@ export function comparisonResultOf({
   const confirmed = reversed ? "Confirmed by a second check in reversed order.\n\n" : "";
   return {
     status: "processed",
-    score: first.winner === TIE ? 0.5 : 1,
-    label: first.winner,
+    score: first.winner ? 1 : 0.5,
+    label: labelOf(first),
     details: `${confirmed}${first.reasoning}`,
   };
 }

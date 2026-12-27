@@ -3,6 +3,7 @@ import {
   getEvaluatorDataForParams,
   type EvaluationDispatchData,
 } from "@langwatch/evaluation-contract";
+import { AVAILABLE_EVALUATORS } from "@langwatch/evaluator-contract";
 
 /** A stored mapping in its current shape; a legacy `{ field: "trace.input" }` one is migrated. */
 export function canonicalMappingsOf(mappings: object): MappingState {
@@ -95,31 +96,28 @@ export const translateLegacyPairwisePayload = (
 
 /**
  * A pairwise evaluator's settings as `select_best_compare` reads them: a reference answer is used
- * unless it was switched off, the second check follows `swap_and_confirm`, and a prompt the N-way
- * judge cannot render is dropped.
+ * unless it was switched off, the second check follows `swap_and_confirm`, and a prompt somebody
+ * wrote is kept. The comparison fills the places such a prompt names for its two candidates.
  */
 export const translateLegacyPairwiseSettings = ({
   swap_and_confirm,
+  prompt,
   ...settings
-}: Record<string, unknown>): { settings: Record<string, unknown>; droppedPrompt: boolean } =>
-  stripIncompatiblePairwisePrompt({
-    has_golden_answer: true,
-    ...(swap_and_confirm === undefined ? {} : { swap_and_reconcile: swap_and_confirm }),
-    ...settings,
-  });
+}: Record<string, unknown>): Record<string, unknown> => ({
+  has_golden_answer: true,
+  ...(swap_and_confirm === undefined ? {} : { swap_and_reconcile: swap_and_confirm }),
+  ...settings,
+  ...(typeof prompt === "string" && isPairwisePromptWritten(prompt)
+    ? { prompt: showsCandidates(prompt) ? prompt : `${prompt}\n\n{candidates}` }
+    : {}),
+});
 
-/**
- * Removes a legacy pairwise `prompt` that select_best_compare cannot render:
- * the N-way judge substitutes only `{candidates}`, `{input}` and `{golden}`.
- */
-const stripIncompatiblePairwisePrompt = (
-  settings: Record<string, unknown>,
-): { settings: Record<string, unknown>; droppedPrompt: boolean } => {
-  if (typeof settings.prompt === "string" && !settings.prompt.includes("{candidates}")) {
-    const { prompt: _incompatible, ...rest } = settings;
+const DEFAULT_PAIRWISE_PROMPT =
+  AVAILABLE_EVALUATORS["langevals/pairwise_compare"].settings.prompt.default;
 
-    return { settings: rest, droppedPrompt: true };
-  }
+const isPairwisePromptWritten = (prompt: string): boolean =>
+  prompt.trim() !== "" && prompt.trim() !== DEFAULT_PAIRWISE_PROMPT.trim();
 
-  return { settings, droppedPrompt: false };
-};
+const showsCandidates = (prompt: string): boolean =>
+  prompt.includes("{candidates}") ||
+  (prompt.includes("{candidate_a_output}") && prompt.includes("{candidate_b_output}"));

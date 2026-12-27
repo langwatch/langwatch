@@ -18,7 +18,7 @@
 2. **One service on `judgeStructured`.** `EvaluationComparisonService` makes one call, or two at the same time with the second in reversed order. Provider failures read like those of every other judge.
 3. **Labels are "Candidate_1", "Candidate_2", "Candidate_3".** Each one in the explanation is replaced by the candidate's id with no word list. A short label such as "C1" is no option: the answers compared can hold "C1" themselves, as a cell, a chapter or a language level.
 4. **An answer outside the labels is no verdict.** The Python judge counted it as a win for the first candidate.
-5. **`pairwise_compare` is a comparison of two** wherever it is called from, as the evaluate API already did. It keeps its own defaults (the reference answer is used, `swap_and_confirm` decides the second check). A run by the pairwise id keeps its own score: 0 for the first candidate, 1 for the second, 0.5 for a tie or two checks that disagree. The evaluate API reports a pairwise call as `select_best_compare`, as before.
+5. **`pairwise_compare` is a comparison of two** wherever it is called from, as the evaluate API already did. It keeps its own defaults (the reference answer is used, `swap_and_confirm` decides the second check) and a prompt somebody wrote, with both candidates in the places it names. A run by the pairwise id keeps its own score: 0 for the first candidate, 1 for the second, 0.5 for a tie or two checks that disagree. The evaluate API reports a pairwise call as `select_best_compare`, as before.
 6. **The judge gets the saved temperature and reasoning effort.** `max_tokens`, `top_p`, `seed` and the two penalties are not sent: `judgeStructured` takes none of them, for this judge or any other.
 
 ## Consequences

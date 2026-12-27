@@ -1,6 +1,7 @@
 /** @see specs/experiments/comparison.feature */
 import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
 import {
+  AVAILABLE_EVALUATORS,
   type EvaluatorApi,
   type EvaluatorTypes,
   JUDGE_PROMPT_GOLDEN_INPUT,
@@ -19,6 +20,7 @@ import { z } from "zod";
 import { EvaluationComparisonService } from "../evaluation-comparison.service.ts";
 
 const MODEL = "openai/gpt-5-mini";
+const { prompt: pairwisePrompt } = AVAILABLE_EVALUATORS["langevals/pairwise_compare"].settings;
 const CALL_USD = 0.002;
 const CANDIDATES = [
   { id: "variant_1", output: "Paris" },
@@ -314,7 +316,7 @@ describe("given a pairwise evaluator saved before Comparison", () => {
 
     const result = await run({
       evaluatorType: "langevals/pairwise_compare",
-      settings: { prompt: "A: {candidate_a_output} B: {candidate_b_output}" },
+      settings: { prompt: "A: {candidate_a_output}\nB: {candidate_b_output}" },
       data: {
         candidates: undefined,
         candidate_a_id: "variant_1",
@@ -325,7 +327,29 @@ describe("given a pairwise evaluator saved before Comparison", () => {
     });
 
     expect(result).toMatchObject({ status: "processed", score: 1, label: "variant_2" });
-    expect(textOf()).toContain("Pick the best of N candidate replies");
+    expect(textOf()).toMatch(/^A: Candidate_1: .+\nB: Candidate_2: /);
+  });
+
+  /** @scenario "A prompt written for a pairwise evaluator still judges" */
+  it.each([
+    { prompt: "Prefer facts.", shows: /^Prefer facts\.\n\n- Candidate_1: / },
+    { prompt: pairwisePrompt.default, shows: /^Pick the best of N candidate replies/ },
+    { prompt: " ", shows: /^Pick the best of N candidate replies/ },
+  ])("shows both candidates where the prompt is $prompt", async ({ prompt, shows }) => {
+    const { run, textOf } = setup(pickingFirst);
+
+    await run({ ...pairwise, settings: { prompt } });
+
+    expect(textOf()).toMatch(shows);
+  });
+
+  /** @scenario "A pairwise evaluator keeps its own defaults and its own score" */
+  it("scores a tie halfway where a candidate is called tie", async () => {
+    const { run } = setup(() => ({ reasoning: "Equal", winner: "tie" }));
+
+    const result = await run({ ...pairwise, data: { ...PAIR, candidate_a_id: "tie" } });
+
+    expect(result).toMatchObject({ score: 0.5, label: "tie" });
   });
 });
 

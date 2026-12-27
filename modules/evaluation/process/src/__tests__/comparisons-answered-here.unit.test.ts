@@ -175,7 +175,11 @@ describe("given a comparison asked by either of its ids", () => {
       calls: 1,
       isGoldenShown: false,
     },
-    { settings: { prompt: "Compare {candidate_a_output}" }, calls: 2, isGoldenShown: true },
+    {
+      settings: { prompt: "{golden}? {candidate_a_output} or {candidate_b_output}" },
+      calls: 2,
+      isGoldenShown: true,
+    },
   ])("answers a pairwise call with $settings", async ({ settings, calls, isGoldenShown }) => {
     const { call, shown } = composed();
     const [, { evaluatorType, data }] = COMPARISONS;
