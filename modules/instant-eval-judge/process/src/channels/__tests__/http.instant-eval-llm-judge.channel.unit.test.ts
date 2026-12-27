@@ -164,7 +164,13 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
 
     const answer = await llm().judge(request("openai_responses"));
 
-    expect(answer).toEqual({ outcome: "skipped", reason, inputTokens: 0, outputTokens: 0 });
+    expect(answer).toEqual({
+      outcome: "skipped",
+      reason,
+      ...(status === 429 || status >= 500 ? { isRetryable: true } : {}),
+      inputTokens: 0,
+      outputTokens: 0,
+    });
   });
 
   it("skips an answer without an evaluation call as failed, keeping its billed tokens", async () => {
@@ -618,6 +624,7 @@ describe("HttpInstantEvalLlmJudgeChannel, given a score or category question", (
 });
 
 describe("HttpInstantEvalHostedDecisionsChannel", () => {
+  /** @scenario "A Decisions call on LangWatch's key caches only what it marks" */
   it("asks the Decisions API with LangWatch's key and keeps the billed input tokens", async () => {
     let authorization: unknown;
     let body: unknown;
@@ -648,6 +655,32 @@ describe("HttpInstantEvalHostedDecisionsChannel", () => {
     expect(authorization).toBe("Bearer lw-decisions");
     // The model is the table's, never a default the code holds.
     expect(body).toMatchObject({ model: "decision-model-a" });
+    expect(body).toMatchObject({ prompt_cache_options: { mode: "explicit" } });
+  });
+
+  /** @scenario "A backend sends a refused call once more when its table entry says so" */
+  it.each([
+    [429, true],
+    [503, true],
+    [400, undefined],
+  ])("says whether a %i may be sent again, sending it once itself", async (status, isRetryable) => {
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/decisions", method: "POST" })
+      .reply(status, { error: { message: "refused" } });
+    const channel = HttpInstantEvalHostedDecisionsChannel.create({
+      apiKey: "lw-decisions",
+      dispatcher: agent,
+    });
+
+    const answer = await channel.classify({
+      text: "user: late",
+      questions: [QUESTION],
+      model: "decision-model-a",
+    });
+
+    expect(answer.verdicts).toEqual([]);
+    expect(answer.isRetryable).toBe(isRetryable);
   });
 
   /** @scenario "A decision-model leg is billed for its output tokens too" */
