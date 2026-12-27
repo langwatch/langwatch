@@ -334,7 +334,7 @@ Feature: Langy drives the open page through typed UI actions
     @unit
     Scenario: An action asked for in one member's turn never reaches the next sender's page
       Given a team turn's action was asked for as that turn ended
-      When another member's turn is running by the time it is published
+      When another member's turn is running by the time the dispatch reads the conversation
       Then it is refused with langy_ui_turn_inactive and nothing reaches any page
 
     @unit
@@ -355,6 +355,13 @@ Feature: Langy drives the open page through typed UI actions
       Given a team turn's page action, done or refused
       When the audit log is read
       Then its entry names the member who sent the turn and the key that was used
+
+    @unit
+    Scenario: A sender refused for having no Langy access is still named in the audit log
+      Given the member who sent the running team turn has no access to Langy
+      When the turn asks for a page action
+      Then it is refused with langy_api_key_no_langy_access and nothing reaches any page
+      And the audit log's entry names that member
 
   Rule: An action the browser ran is saved before the agent is told it worked
 

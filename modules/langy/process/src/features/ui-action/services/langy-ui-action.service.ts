@@ -124,10 +124,9 @@ export class LangyUiActionService {
   }
 
   /**
-   * Dispatch one action to the page attached to `conversationId`'s active turn and block until its
-   * result arrives, the claim window lapses, or the execute budget runs out. Throws typed errors
-   * for every refusal; the caller (the route) has already enforced the action's permission ceiling.
-   * `onlyTurnId` is a team turn's: another turn may be another member's, whose page is not touched.
+   * Dispatches one action to the page attached to the active turn, until its result arrives or its
+   * time runs out. The caller has already enforced the action's permission ceiling. `onlyTurnId`
+   * is a team turn's: another turn may be another member's, whose page is not touched.
    */
   async dispatch({
     projectId,

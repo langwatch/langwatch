@@ -59,12 +59,14 @@ async function teamConversation({
   runningTurnId = "turn-2",
   keyMay = true,
   memberMay = () => true,
+  memberHasLangy = true,
   bound = { projectId: PROJECT.id, conversationId: CONVERSATION },
   onPublished = () => undefined,
 }: {
   runningTurnId?: string | null;
   keyMay?: boolean;
   memberMay?: (userId: string) => boolean;
+  memberHasLangy?: boolean;
   bound?: { projectId: string; conversationId: string } | null;
   onPublished?: (published: Published) => Promise<unknown> | undefined;
 } = {}) {
@@ -112,7 +114,9 @@ async function teamConversation({
     },
   });
   const callers = LangyRestCallerService.create({
-    featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
+    featureFlags: createApiFixture<FeatureFlagApi>({
+      isEnabled: async (flag) => flag !== "release_langy_enabled" || memberHasLangy,
+    }),
     actors: { findById: async () => null },
     projects,
     teamTurns: LangyTeamTurnMemberService.create({
@@ -208,6 +212,19 @@ describe("given a team conversation one member started and another member's turn
       await expect(team.dispatch(DUPLICATE)).rejects.toMatchObject({
         code: "langy_ui_member_denied",
         httpStatus: 403,
+      });
+      expect(team.published).toEqual([]);
+      expect(team.actedFor).toEqual([SENDER]);
+    });
+  });
+
+  describe("when the sender has no access to Langy", () => {
+    /** @scenario "A sender refused for having no Langy access is still named in the audit log" */
+    it("refuses, publishes nothing, and says who it acted for", async () => {
+      const team = await teamConversation({ memberHasLangy: false });
+
+      await expect(team.dispatch(DUPLICATE)).rejects.toMatchObject({
+        code: "langy_api_key_no_langy_access",
       });
       expect(team.published).toEqual([]);
       expect(team.actedFor).toEqual([SENDER]);

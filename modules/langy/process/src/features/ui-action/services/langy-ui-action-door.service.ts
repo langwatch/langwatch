@@ -30,10 +30,9 @@ function parseDispatchBody(raw: string) {
 }
 
 /**
- * The CLI's UI-action door: the surface's rollout (dark answers like an unmounted path), the
- * key's owner, then the named action's own permission as the key's ceiling — the browser path
- * runs under the person's full session, so it must never exceed what the worker's key holds. A
- * team conversation's key also stays within what the turn's member holds, in their own tab.
+ * The CLI's UI-action door: the rollout, the key's owner, then the action's own permission as the
+ * key's ceiling, since the page runs under the person's full session. A team conversation's key
+ * also stays within what the turn's member holds, in their own tab.
  */
 export class LangyUiActionDoorService {
   static create(deps: {
@@ -67,10 +66,10 @@ export class LangyUiActionDoorService {
       projectId: input.projectId,
       surface: "ui_actions",
       credential: input.credential,
+      onActingFor: input.onActingFor,
     });
     if (caller.dark) return { dark: true };
     const { teamTurn, userId } = caller;
-    if (teamTurn) input.onActingFor?.({ userId });
     const { conversationId, kind, payload, experimentSlug } = parseDispatchBody(input.raw);
     // The key belongs to one conversation; any other is answered as one that does not exist.
     if (teamTurn && teamTurn.conversationId !== conversationId) {

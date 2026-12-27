@@ -207,12 +207,14 @@ export type LangyUiActionsListed =
 export type LangyUiActionsListInput = LangyKeyCaller &
   Readonly<{ credential: RestResolvedProjectCredential }>;
 
+/** Told whom a team key's call acts for, before any check of them, so the audit row names them. */
+export type LangyActingFor = (person: Readonly<{ userId: string }>) => void;
+
 /** One dispatch as the CLI posts it: the key's caller, its resolved credential, and the body. */
 export type LangyUiActionDispatchInput = LangyUiActionsListInput &
   Readonly<{
     raw: string;
-    /** Told whom a team key's call acts for, before it runs, so the audit row can name them. */
-    onActingFor?: (person: Readonly<{ userId: string }>) => void;
+    onActingFor?: LangyActingFor;
   }>;
 
 /** The action's own outcome, or the dark rollout that answers nothing. */
@@ -241,6 +243,7 @@ export type LangyRestCallerInput = LangyKeyCaller &
     surface: LangyRestSurface;
     /** Read for UI actions alone: a team conversation's key acts there for who sent its turn. */
     credential?: RestResolvedProjectCredential;
+    onActingFor?: LangyActingFor | undefined;
   }>;
 
 /** How one turn settled: its reply (text, message id and parts), or why it failed. */

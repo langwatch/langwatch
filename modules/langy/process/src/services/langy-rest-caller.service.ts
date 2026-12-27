@@ -52,10 +52,9 @@ export class LangyRestCallerService {
   private constructor(private readonly members: LangyRestCallerMembers) {}
 
   /**
-   * Opens the surface's rollout flag, then bridges the key to its owner. A project the
-   * rollout has not reached answers `dark`, exactly as an unmounted path does; every other
-   * refusal throws. A team conversation's key has no owner: it starts no turn, and the UI
-   * actions it asks for are those of the member who sent the running turn.
+   * Opens the rollout flag, then bridges the key to its owner. A project the rollout has not
+   * reached answers `dark`, as an unmounted path does. A team conversation's key has no owner: it
+   * starts no turn, and its UI actions are those of the member who sent the running turn.
    */
   async getCaller(input: LangyRestCallerInput): Promise<LangyRestCaller> {
     const project = await this.#project(input.projectId);
@@ -76,6 +75,7 @@ export class LangyRestCallerService {
         apiKeyId: credential.apiKeyId,
         projectId: project.id,
       });
+      input.onActingFor?.({ userId: memberId });
       const userId = await this.getOwner({ actor: { type: "user", id: memberId }, project });
       return { dark: false, projectId: project.id, userId, teamTurn };
     }
