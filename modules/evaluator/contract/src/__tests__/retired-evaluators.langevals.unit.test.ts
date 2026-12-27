@@ -14,7 +14,7 @@ import { LANGEVALS_RETIRED_EVALUATORS } from "../retired-evaluators.langevals.ts
 function judgeOf(evaluatorType: string, settings?: Record<string, unknown>) {
   const read = readRetiredEvaluator({ evaluatorType, settings });
   if (read.kind !== "retired") throw new Error(`${evaluatorType} is not in the table`);
-  return read.judgeOn("langwatch/instant");
+  return read.judgeOn({ model: "langwatch/instant", kind: "decision" });
 }
 const promptOf = (evaluatorType: string, settings?: Record<string, unknown>) =>
   judgeOf(evaluatorType, settings).settings.prompt;
@@ -34,6 +34,20 @@ describe("the checks of a retired service", () => {
     expect(refusedEvaluatorTypeMessage(evaluatorType)).toContain("is no longer an evaluator");
     for (const [name, { default: value }] of Object.entries(definition.settings)) {
       expect(defaults[name]).toEqual(value);
+    }
+  });
+
+  /** @scenario "Each check of a retired service asks what its settings said" */
+  it("asks the same of a project's normal model, with the same failing answers", () => {
+    for (const evaluatorType of Object.keys(LANGEVALS_RETIRED_EVALUATORS)) {
+      const read = readRetiredEvaluator({ evaluatorType, settings: {} });
+      if (read.kind !== "retired") throw new Error(`${evaluatorType} is not in the table`);
+      const decision = read.judgeOn({ model: "acme/model", kind: "decision" });
+
+      expect(read.judgeOn({ model: "acme/model", kind: "llm_judge" })).toEqual({
+        ...decision,
+        engine: { ...decision.engine, kind: "llm_judge" },
+      });
     }
   });
 

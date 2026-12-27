@@ -219,7 +219,7 @@ const RETIRED_EVALUATORS: Readonly<Record<string, RetiredEvaluator>> = {
   [LANGUAGE_DETECTION]: {
     definition: {
       name: "Language Detection",
-      description: "Asks a decision model whether the output is in the right language.",
+      description: "Asks a model whether the output is in the right language.",
       category: "quality",
       isGuardrail: true,
       requiredFields: ["output"],
@@ -234,7 +234,7 @@ const RETIRED_EVALUATORS: Readonly<Record<string, RetiredEvaluator>> = {
     },
     settingsSchema: languageDetectionSettingsSchema,
     evaluatorType: "langevals/llm_boolean",
-    engine: { kind: "decision", resultType: "pass_fail", failOn: [...LANGUAGE_DETECTION_FAIL_ON] },
+    verdict: { resultType: "pass_fail", failOn: [...LANGUAGE_DETECTION_FAIL_ON] },
     promptOf: languageDetectionPromptOf,
     templateName: "Replies in the right language",
   },
@@ -257,7 +257,11 @@ export type RetiredEvaluatorReading =
       categories?: RetiredEvaluatorCategory[];
       /** The service without which the id judged nothing, and its judge does not either. */
       neededService?: RetiredEvaluatorService;
-      judgeOn: (model: string) => RetiredEvaluatorJudge;
+      /** The question asked of a model: a decision model, or any other as an LLM judge. */
+      judgeOn: (judge: {
+        model: string;
+        kind: EvaluatorJudgeEngine["kind"];
+      }) => RetiredEvaluatorJudge;
     }>
   | Readonly<{ kind: "current" }>;
 
@@ -270,7 +274,7 @@ export function readRetiredEvaluator({
 }): RetiredEvaluatorReading {
   const [retired] = retiredRows(evaluatorType);
   if (!retired) return { kind: "current" };
-  const { engine, neededService } = retired;
+  const { verdict, neededService } = retired;
   const prompt = retired.promptOf(settings);
   const offered = retired.categoriesOf ? { categories: retired.categoriesOf(settings) } : {};
   return {
@@ -278,10 +282,10 @@ export function readRetiredEvaluator({
     prompt,
     ...offered,
     ...(neededService ? { neededService } : {}),
-    judgeOn: (model) => ({
+    judgeOn: ({ model, kind }) => ({
       evaluatorType: retired.evaluatorType,
       settings: { model, prompt, ...offered },
-      engine,
+      engine: { kind, ...verdict },
     }),
   };
 }

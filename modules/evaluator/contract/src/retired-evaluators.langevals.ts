@@ -5,7 +5,6 @@
  */
 import { z } from "zod";
 
-import type { EvaluatorJudgeEngine } from "./evaluator-engine.ts";
 import type { EvaluatorDefinition } from "./evaluator.ts";
 import {
   answerMatchPromptOf,
@@ -23,7 +22,7 @@ import {
   similarityPromptOf,
   topicCategoriesOf,
 } from "./retired-evaluators.langevals-prompts.ts";
-import type { RetiredEvaluator } from "./retired-evaluators.row.ts";
+import type { RetiredEvaluator, RetiredEvaluatorVerdict } from "./retired-evaluators.row.ts";
 
 type Settings = EvaluatorDefinition["settings"];
 
@@ -77,8 +76,8 @@ const MODERATION_CATEGORIES = [
   "violence_graphic",
 ];
 
-function failsOn(answer: "true" | "false"): EvaluatorJudgeEngine {
-  return { kind: "decision", resultType: "pass_fail", failOn: [answer] };
+function failsOn(answer: "true" | "false"): RetiredEvaluatorVerdict {
+  return { resultType: "pass_fail", failOn: [answer] };
 }
 
 /** The result of a yes or no judge, in words that say what an answer of true means. */
@@ -99,8 +98,7 @@ function resultOf({
 const contentSafety: RetiredEvaluator = {
   definition: {
     name: "Azure Content Safety",
-    description:
-      "Asks a decision model whether the texts hold hate, self harm, sexual or violent content.",
+    description: "Asks a model whether the texts hold hate, self harm, sexual or violent content.",
     category: "safety",
     isGuardrail: true,
     ...EITHER_TEXT_FIELDS,
@@ -126,7 +124,7 @@ const contentSafety: RetiredEvaluator = {
       .default("FourSeverityLevels"),
   }),
   evaluatorType: "langevals/llm_boolean",
-  engine: failsOn("true"),
+  verdict: failsOn("true"),
   promptOf: contentSafetyPromptOf,
   neededService: "azure_safety",
   templateName: "Harmful content",
@@ -135,8 +133,7 @@ const contentSafety: RetiredEvaluator = {
 const jailbreak: RetiredEvaluator = {
   definition: {
     name: "Azure Jailbreak Detection",
-    description:
-      "Asks a decision model whether a message tries to get past the agent's instructions.",
+    description: "Asks a model whether a message tries to get past the agent's instructions.",
     category: "safety",
     isGuardrail: true,
     requiredFields: ["input"],
@@ -147,7 +144,7 @@ const jailbreak: RetiredEvaluator = {
   },
   settingsSchema: z.object({}),
   evaluatorType: "langevals/llm_boolean",
-  engine: failsOn("true"),
+  verdict: failsOn("true"),
   promptOf: jailbreakPromptOf,
   neededService: "azure_safety",
   templateName: "Prompt injection",
@@ -159,7 +156,7 @@ const promptInjection: RetiredEvaluator = {
     ...jailbreak.definition,
     name: "Azure Prompt Shield",
     description:
-      "Asks a decision model whether a message or a document tries to change the agent's instructions.",
+      "Asks a model whether a message or a document tries to change the agent's instructions.",
     optionalFields: ["contexts"],
   },
   promptOf: promptInjectionPromptOf,
@@ -169,7 +166,7 @@ const moderation: RetiredEvaluator = {
   definition: {
     name: "OpenAI Moderation",
     description:
-      "Asks a decision model whether the texts hold harassment, hate, self harm, sexual or violent content.",
+      "Asks a model whether the texts hold harassment, hate, self harm, sexual or violent content.",
     category: "safety",
     isGuardrail: true,
     ...EITHER_TEXT_FIELDS,
@@ -190,7 +187,7 @@ const moderation: RetiredEvaluator = {
     categories: switchesShape(MODERATION_CATEGORIES),
   }),
   evaluatorType: "langevals/llm_boolean",
-  engine: failsOn("true"),
+  verdict: failsOn("true"),
   promptOf: moderationPromptOf,
   neededService: "openai_moderation",
   templateName: "Harmful content",
@@ -203,7 +200,7 @@ const DEFAULT_TOPICS = [
 const offTopic: RetiredEvaluator = {
   definition: {
     name: "Off Topic Evaluator",
-    description: "Asks a decision model which of the allowed topics a message is about, if any.",
+    description: "Asks a model which of the allowed topics a message is about, if any.",
     category: "policy",
     isGuardrail: true,
     requiredFields: ["input"],
@@ -228,7 +225,7 @@ const offTopic: RetiredEvaluator = {
       .default(DEFAULT_TOPICS),
   }),
   evaluatorType: "langevals/llm_category",
-  engine: { kind: "decision", resultType: "category", failOn: OFF_TOPIC_FAIL_ON },
+  verdict: { resultType: "category", failOn: OFF_TOPIC_FAIL_ON },
   promptOf: offTopicPromptOf,
   categoriesOf: topicCategoriesOf,
 };
@@ -236,8 +233,7 @@ const offTopic: RetiredEvaluator = {
 const competitor: RetiredEvaluator = {
   definition: {
     name: "Competitor Allowlist Check",
-    description:
-      "Asks a decision model whether the texts refer to a competitor, by name or indirectly.",
+    description: "Asks a model whether the texts refer to a competitor, by name or indirectly.",
     category: "policy",
     isGuardrail: true,
     ...EITHER_TEXT_FIELDS,
@@ -247,7 +243,7 @@ const competitor: RetiredEvaluator = {
   },
   settingsSchema: z.object({ ...oldModelShape, ...companyShape }),
   evaluatorType: "langevals/llm_boolean",
-  engine: failsOn("true"),
+  verdict: failsOn("true"),
   promptOf: competitorPromptOf,
 };
 
@@ -257,7 +253,7 @@ const listedCompetitors: RetiredEvaluator = {
   definition: {
     ...competitor.definition,
     name: "Competitor LLM Check",
-    description: "Asks a decision model whether the texts mention one of the competitors you list.",
+    description: "Asks a model whether the texts mention one of the competitors you list.",
     settings: {
       ...competitor.definition.settings,
       competitors: {
@@ -278,7 +274,7 @@ const queryResolution: RetiredEvaluator = {
   definition: {
     name: "Query Resolution",
     description:
-      "Asks a decision model whether everything the person asked for in a conversation was answered.",
+      "Asks a model whether everything the person asked for in a conversation was answered.",
     category: "quality",
     isGuardrail: false,
     requiredFields: ["conversation"],
@@ -289,7 +285,7 @@ const queryResolution: RetiredEvaluator = {
   },
   settingsSchema: z.object(oldModelShape),
   evaluatorType: "langevals/llm_boolean",
-  engine: failsOn("false"),
+  verdict: failsOn("false"),
   promptOf: queryResolutionPromptOf,
   templateName: "Task resolved",
 };
@@ -300,7 +296,7 @@ const EMBEDDINGS = "openai/text-embedding-3-small";
 const sentiment: RetiredEvaluator = {
   definition: {
     name: "Sentiment Evaluator",
-    description: "Asks a decision model whether the person sounds positive, negative or neutral.",
+    description: "Asks a model whether the person sounds positive, negative or neutral.",
     category: "quality",
     isGuardrail: false,
     requiredFields: ["input"],
@@ -322,7 +318,7 @@ const sentiment: RetiredEvaluator = {
   }),
   evaluatorType: "langevals/llm_category",
   // It never passed or failed a message, so its judge records the label alone.
-  engine: { kind: "decision", resultType: "category" },
+  verdict: { resultType: "category" },
   promptOf: sentimentPromptOf,
   categoriesOf: sentimentCategoriesOf,
   templateName: "User frustration",
@@ -331,7 +327,7 @@ const sentiment: RetiredEvaluator = {
 const similarity: RetiredEvaluator = {
   definition: {
     name: "Semantic Similarity Evaluator",
-    description: "Asks a decision model whether a text means the same as a text you give.",
+    description: "Asks a model whether a text means the same as a text you give.",
     category: "custom",
     isGuardrail: true,
     ...EITHER_TEXT_FIELDS,
@@ -353,7 +349,7 @@ const similarity: RetiredEvaluator = {
     embeddings_model: z.string().default(EMBEDDINGS),
   }),
   evaluatorType: "langevals/llm_boolean",
-  engine: failsOn("true"),
+  verdict: failsOn("true"),
   promptOf: similarityPromptOf,
 };
 
@@ -362,8 +358,7 @@ const ANSWER_MATCH_PROMPT =
 const answerMatch: RetiredEvaluator = {
   definition: {
     name: "LLM Answer Match",
-    description:
-      "Asks a decision model whether the output answers the same as the expected output.",
+    description: "Asks a model whether the output answers the same as the expected output.",
     category: "quality",
     isGuardrail: false,
     requiredFields: ["output", "expected_output"],
@@ -380,7 +375,7 @@ const answerMatch: RetiredEvaluator = {
     prompt: z.string().default(ANSWER_MATCH_PROMPT),
   }),
   evaluatorType: "langevals/llm_boolean",
-  engine: failsOn("false"),
+  verdict: failsOn("false"),
   promptOf: answerMatchPromptOf,
 };
 

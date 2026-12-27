@@ -52,11 +52,13 @@ import {
   type EvaluatorCaller,
   type EvaluatorCreationAllowance,
   type EvaluatorLabel,
+  type EvaluatorVersionRestore,
   type EvaluatorVersions,
   type EvaluatorVersionSelector,
   type JudgeExample,
   type JudgeExamplesHeld,
   type RemoveEvaluatorLabelInput,
+  type RestoreEvaluatorVersionInput,
   EvaluatorTemplateNotFoundError,
   parseEvaluatorAddress,
   takesProjectModel,
@@ -97,6 +99,7 @@ import {
 } from "../services/evaluator-lifecycle-facts.service.ts";
 import { EvaluatorLinkedRowsService } from "../services/evaluator-linked-rows.service.ts";
 import { EvaluatorReplicationService } from "../services/evaluator-replication.service.ts";
+import { EvaluatorRestoreService } from "../services/evaluator-restore.service.ts";
 import { EvaluatorTemplateService } from "../services/evaluator-template.service.ts";
 import { EvaluatorVersionService } from "../services/evaluator-version.service.ts";
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
@@ -153,6 +156,7 @@ type EvaluatorAppParts = Readonly<{
   publicBaseUrl: string | undefined;
   templates: EvaluatorTemplateService;
   workflowVersions: EvaluatorWorkflowVersionService;
+  restores: EvaluatorRestoreService;
   /** The upgrade's move of langevals-run evaluators onto LangWatch engines. */
   engineMoves: EvaluatorEngineMoveService;
   /** The corrected results a judge learns from. */
@@ -255,6 +259,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         models: dependencies.modelProviders,
       }),
       workflowVersions: EvaluatorWorkflowVersionService.create({
+        repository: repositories.evaluators,
+        workflows: dependencies.workflows,
+      }),
+      restores: EvaluatorRestoreService.create({
         repository: repositories.evaluators,
         workflows: dependencies.workflows,
       }),
@@ -402,6 +410,13 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   /** Every version of the evaluator, newest first, with the labels on each. */
   listVersions(input: { evaluatorId: string; projectId: string }): Promise<EvaluatorVersions> {
     return this.#dependencies.versions.listVersions(input);
+  }
+
+  /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
+  restoreVersion(
+    input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
+  ): Promise<EvaluatorVersionRestore> {
+    return this.#dependencies.restores.restoreVersion(input);
   }
 
   /** Points a deploy label at one of the evaluator's versions. */

@@ -15,7 +15,7 @@
 
 ## Decision
 
-1. **Eleven rows in `RETIRED_EVALUATORS`.** Everything ADR-286 says about a retired id holds for them: out of the catalogue, one table read by the call and by the upgrade, the judge's result, the judge's price.
+1. **Eleven rows in `RETIRED_EVALUATORS`.** Everything ADR-286 says about a retired id holds for them: out of the catalogue, one table read by the call and by the upgrade, the judge's result, the judge's price, and the model it asks: LangWatch Instant or the project's own decision model, or the project's normal model where there is neither.
 2. **The settings go into the question.** The categories that are on, the severity threshold in words, the topics, the company and its competitors, the reference text and the saved prompt. A setting's text that looks like a variable is not read as one.
 3. **Each question keeps the pass and fail of the old check.** Off topic answers one of the topics or `other`, and `other` fails. Sentiment answers `positive`, `negative` or `neutral` and neither passes nor fails, as before.
 4. **A check that never judged is not switched on.** An Azure check in a project with no Azure Safety keys, and moderation where no OpenAI key was set up for it, keep the skipped result when they are called. The upgrade leaves the evaluator with the reason `never_judged` and switches off its online evaluations.
