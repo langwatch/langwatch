@@ -1438,6 +1438,7 @@ export function nurturingEvaluationReportedDaysMap(
         bulkAppend: (days) => evaluationDays.recordDays(days),
       },
       options: {
+        limitedSlots: "first",
         groupKeyFn: evaluationDayGroupOf,
         coalesceMaxBatch: EVALUATION_DAY_COALESCE_MAX_BATCH,
       },

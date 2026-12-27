@@ -159,6 +159,7 @@ import { EvaluationMicrobatchRunService } from "../features/microbatch/services/
 import { EvaluationMonitorLookupService } from "../features/monitors/services/evaluation-monitor-lookup.service.ts";
 import { MonitorErrorRateService } from "../features/monitors/services/monitor-error-rate.service.ts";
 import { MonitorTrendService } from "../features/monitors/services/monitor-trend.service.ts";
+import { OnlineEvaluationUsageService } from "../features/monitors/services/online-evaluation-usage.service.ts";
 import { OnlineEvaluationResultsService } from "../features/results/services/online-evaluation-results.service.ts";
 import { EvaluationChecksService } from "../features/review/services/evaluation-checks.service.ts";
 import { EvaluationCorrectionService } from "../features/review/services/evaluation-correction.service.ts";
@@ -472,6 +473,7 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #commands: EvaluationCommandDispatcherService | undefined;
   readonly #clustering: LangevalsClusteringService;
   readonly #monitorTrend: MonitorTrendService;
+  readonly #usage: OnlineEvaluationUsageService;
   readonly #estimates: OnlineEvaluationEstimateService;
   readonly #onlineResults: OnlineEvaluationResultsService;
   readonly #reviewBatches: EvaluationReviewBatchService;
@@ -489,6 +491,7 @@ export class EvaluationModule implements EvaluationApiContract {
 
   private constructor({
     service,
+    monitorPerformance,
     dependencies,
     estimateCache,
     onlineResults,
@@ -506,6 +509,7 @@ export class EvaluationModule implements EvaluationApiContract {
     providerSpend,
   }: {
     service: EvaluationService;
+    monitorPerformance: EvaluationRepositories["monitorPerformance"];
     dependencies: EvaluationSetup["dependencies"];
     estimateCache: EvaluationRepositories["estimateCache"];
     onlineResults: EvaluationRepositories["onlineResults"];
@@ -530,6 +534,10 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#monitorTrend = MonitorTrendService.create({
       monitors: dependencies.monitors,
       performance: service,
+    });
+    this.#usage = OnlineEvaluationUsageService.create({
+      monitors: dependencies.monitors,
+      repository: monitorPerformance,
     });
     this.#estimates = OnlineEvaluationEstimateService.create({
       analytics: dependencies.analytics,
@@ -1161,6 +1169,7 @@ export class EvaluationModule implements EvaluationApiContract {
         traces: dependencies.traces,
         authz: dependencies.authz,
       }),
+      monitorPerformance: repositories.monitorPerformance,
       dependencies,
       estimateCache: repositories.estimateCache,
       onlineResults: repositories.onlineResults,
@@ -1342,6 +1351,7 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#service.countEvaluatorVersionCoverage(input);
   countEvaluatorRunsByProject: EvaluationApiContract["countEvaluatorRunsByProject"] = (input) =>
     this.#service.countEvaluatorRunsByProject(input);
+  countUsage: EvaluationApiContract["countUsage"] = (input) => this.#usage.countUsage(input);
 
   runEvaluator: EvaluationApiContract["runEvaluator"] = (input) =>
     this.#runner.runEvaluation(input);

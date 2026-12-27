@@ -17,6 +17,7 @@ export type {
   GroupQueueHandlerContext,
   GroupQueuePayloadSchema,
   GroupQueuePolicy,
+  LimitedGroup,
   ListedRun,
   QueueSendOptions,
   QueueSendResult,

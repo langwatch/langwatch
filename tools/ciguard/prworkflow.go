@@ -61,7 +61,9 @@ type prFile struct {
 }
 
 type prJob struct {
+	Needs       yaml.Node         `yaml:"needs"`
 	If          string            `yaml:"if"`
+	Tolerates   any               `yaml:"continue-on-error"`
 	Uses        string            `yaml:"uses"`
 	Outputs     map[string]string `yaml:"outputs"`
 	Permissions any               `yaml:"permissions"`
@@ -71,12 +73,13 @@ type prJob struct {
 // prStep is a step as these checks read it. Not ciscan.Step: its own
 // decoding would drop `run:`.
 type prStep struct {
-	ID   string            `yaml:"id"`
-	If   string            `yaml:"if"`
-	Uses string            `yaml:"uses"`
-	With map[string]string `yaml:"with"`
-	Env  map[string]string `yaml:"env"`
-	Run  string            `yaml:"run"`
+	ID        string            `yaml:"id"`
+	If        string            `yaml:"if"`
+	Tolerates any               `yaml:"continue-on-error"`
+	Uses      string            `yaml:"uses"`
+	With      map[string]string `yaml:"with"`
+	Env       map[string]string `yaml:"env"`
+	Run       string            `yaml:"run"`
 }
 
 // postedContext is one `<context>=${{ needs.<call>.result }}` pair in RESULTS.
@@ -222,7 +225,12 @@ func PRWorkflow(repoRoot string) ([]string, error) {
 		return nil, err
 	}
 
-	return append(problems, early...), nil
+	format, err := formatProblems(repoRoot, pr)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.Concat(problems, early, format), nil
 }
 
 // callProblems: pr.yml calls the check on its own key, forced true in the
@@ -270,12 +278,12 @@ func calledProblems(rel string, called *prFile) []string {
 
 // complete is what ci-complete posts and allows.
 type complete struct {
-	posted, skips               []string
-	passesSkipped, failsChanges bool
+	posted, skips                          []string
+	passesSkipped, failsChanges, tolerates bool
 }
 
 func readComplete(pr *prFile) complete {
-	var c complete
+	c := complete{tolerates: pr.Jobs["ci-complete"].Tolerates != nil}
 	for _, step := range pr.Jobs["ci-complete"].Steps {
 		for _, match := range postedContext.FindAllStringSubmatch(step.Env["RESULTS"], -1) {
 			c.posted = append(c.posted, match[1])
@@ -284,6 +292,7 @@ func readComplete(pr *prFile) complete {
 		c.failsChanges = c.failsChanges || step.Env["CHANGES"] == "${{ needs.changes.result }}" &&
 			strings.Contains(step.Run, `[ "$CHANGES" = success ] || state=failure`)
 		c.skips = append(c.skips, allowedSkips(step)...)
+		c.tolerates = c.tolerates || step.Tolerates != nil || step.With["allowed-failures"] != ""
 	}
 
 	return c
@@ -302,7 +311,8 @@ func allowedSkips(step prStep) []string {
 }
 
 // completeProblems: ci-complete posts every required check, a skipped call
-// passing unless changes failed, and allows every call to be skipped.
+// passing unless changes failed, and allows every call to be skipped and none
+// to fail.
 func completeProblems(pr *prFile, keys []string) []string {
 	var problems []string
 	c := readComplete(pr)
@@ -314,6 +324,9 @@ func completeProblems(pr *prFile, keys []string) []string {
 	}
 	if !c.failsChanges {
 		problems = append(problems, PRWorkflowFile+": ci-complete posts passes when changes failed and every call skipped")
+	}
+	if c.tolerates {
+		problems = append(problems, PRWorkflowFile+": ci-complete must allow no failures")
 	}
 	if !sameSet(c.skips, keys) {
 		problems = append(problems, fmt.Sprintf("%s: ci-complete allows skipping %v, pr.yml calls %v", PRWorkflowFile, c.skips, keys))

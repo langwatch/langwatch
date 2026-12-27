@@ -94,6 +94,7 @@ export class EvaluationRunFoldProjection
     lastCopyWins: true,
     // evaluation_runs is what customers and automations read, so no audit gets a row (ADR-245).
     enqueue: { filter: (event) => !isAuditEvaluationReport(event) },
+    limitedSlots: "first",
   };
 
   protected readonly events = evaluationRunEvents;

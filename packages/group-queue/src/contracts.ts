@@ -25,6 +25,18 @@ export interface GroupQueueDefinition<
   readonly coalescing?: GroupQueueCoalescing<Payload>;
   /** Absent blocks the group, as before; "dead-letter" parks only the job and drains on. */
   readonly onExhausted?: (payload: Payload) => ExhaustedOutcome;
+  /**
+   * The limited groups, read before each claim: together they hold at most 80% of a tenant's
+   * cap (specs/limited-groups.feature).
+   */
+  readonly limitedGroups?: () => readonly LimitedGroup[];
+}
+
+/** One kind of limited group, named by what follows the tenant in its id. */
+export interface LimitedGroup {
+  readonly prefix: string;
+  /** Takes a free slot of the share before the limited groups that do not. */
+  readonly goesFirst: boolean;
 }
 
 export interface GroupQueueCoalescing<Payload> {
@@ -208,6 +220,7 @@ export interface GroupQueueRuntimeDefinition<Payload extends Record<string, unkn
   coalesceMaxBatch?: (payload: Payload) => number | undefined;
   coalesceMaxBytes?: (payload: Payload) => number | undefined;
   onExhausted?: (payload: Payload) => ExhaustedOutcome;
+  limitedGroups?: () => readonly LimitedGroup[];
   options?: { globalConcurrency?: number };
   delay?: number;
   deduplication?: DeduplicationConfig<Payload>;

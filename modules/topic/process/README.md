@@ -164,7 +164,7 @@ Declared at `src/eventing/topic-clustering-processing.pipeline.ts:94`. Events: `
 | Postgres projection | `≈ TopicClusteringRunStatusFoldProjection.create({ store: deps.topicClusteringRunStatusStore…` | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:107` |
 | Postgres projection | `≈ TopicClusteringRunHistoryFoldProjection.create({ store: deps.topicClusteringRunHistorySto…` | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:112` |
 | Postgres projection | `≈ TopicModelFoldProjection.create({ store: deps.topicModelStore })`                           | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:117` |
-| retention           | `≈ deps.retention`                                                                             | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:171` |
+| retention           | `≈ deps.retention`                                                                             | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:172` |
 
 ### Tasks
 
