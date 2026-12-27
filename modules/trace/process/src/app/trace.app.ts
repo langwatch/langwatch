@@ -3484,6 +3484,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     originNamed?: boolean;
     dateField?: TraceDateField;
     protections?: Protections;
+    traceIds?: readonly string[];
   }): Promise<{ sql: string; params: Record<string, unknown> }> {
     const compiled = this.translateTraceFilter(input);
 
@@ -3505,6 +3506,7 @@ export class TraceModule implements TraceApi, CollectorApp {
         hiddenOrigins,
         timeRange: input.timeRange,
         ...(input.dateField ? { dateField: input.dateField } : {}),
+        ...(input.traceIds ? { traceIds: input.traceIds } : {}),
       }),
     ]);
   }
