@@ -8892,6 +8892,38 @@ The gateway reads that one frame, resolves `session.model`, checks `session.dele
 
 Duration is reported from OpenAI's cumulative seconds and delegated responses under their own model, as on the WebRTC route. When the client leaves without `session.close`, the gateway sends it, so the final duration is the one OpenAI states.
 
+### Gemini Live Duplex
+
+`GET /v1beta/interactions/live` with a WebSocket upgrade relays Google's [Live Interactions](https://ai.google.dev/gemini-api/docs/live-api/live-interactions) socket for `gemini-live-duplex-1`. The events are Google's own. The first frame must be `interaction.create`:
+
+```bash
+wscat -c "wss://gateway.langwatch.ai/v1beta/interactions/live" \
+  -H "x-goog-api-key: $LANGWATCH_VIRTUAL_KEY"
+> {"event_type":"interaction.create","model":"gemini/gemini-live-duplex-1","store":false,"system_instruction":"Be brief."}
+```
+
+The Google GenAI SDK opens this path when its base URL is `https://gateway.langwatch.ai` and its API key is the virtual key. The virtual key can also be sent as a bearer token, or as the `openai-insecure-api-key.` subprotocol from a browser.
+
+The gateway reads that one frame, resolves `model`, writes the resolved model back and sends the frame to Google. A frame that opens nothing, names no model, or names a model the key does not allow gets an `error` event and close `1008`. So does a Google live model other than the duplex ones. The client has 15 seconds to send it.
+
+- **Provider key.** The route needs a Gemini row with a Google AI Studio key. A row with `GEMINI_PROJECT` and `GEMINI_LOCATION` answers `model_provider_not_bound`, because Google Cloud does not serve this model.
+- **Region.** Google serves this model from the global Gemini API only. There is no EU endpoint. Google uses the content of unpaid Gemini API keys to improve its products, so use a key on a paid project.
+- **Idle sessions.** Google closes a session after 60 seconds without input. Keep sending audio, silence included.
+- **Reconnecting.** Google sends `interaction.requires_reconnection` before it ends a connection. Open a new socket with the model in the URL, `/v1beta/interactions/live?model=gemini/gemini-live-duplex-1`, and send `{"event_type":"interaction.connect","id":"<interaction id>"}` as the first frame. The new socket is a new voice session in LangWatch and is billed for its own time.
+
+A session is billed for every second it is open, silence included:
+
+| What Google reports | Price |
+| ------------------- | ----- |
+| Audio | 0.09 USD per minute |
+| Audio with video | 0.105 USD per minute |
+| Standby | 0.02 USD per minute |
+| Thinking tokens | 1.50 USD per 1M input, 0.075 USD cached, 7.50 USD output |
+
+Google states its totals about every 15 seconds and at the end. When it states none for 45 seconds, or the socket drops before the final totals, the gateway bills the time the socket was open. Google Search grounding is billed by Google apart and is not counted.
+
+When the budget is spent the client receives `{"event_type":"error","error":{"code":"budget_exceeded","message":"..."}}` and close `1008`, and the gateway ends the interaction at Google. It also ends it when the client leaves without `interaction.complete`, except after `interaction.requires_reconnection`.
+
 ### What the relay reads
 
 | Frames | What the gateway does |
@@ -8950,7 +8982,7 @@ Turn-level transcripts and latency reach LangWatch through the SDK in your own a
 | `model_not_allowed`             | 400    | The session model, or the model a Live session delegates responses to, is outside the key's allowed models.                  |
 | `voice_broker_unavailable`      | 503    | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`.                               |
 
-Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
+`/v1beta/interactions/live` needs a Gemini credential. Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
 
 **Also check:** [ElevenLabs](/ai-gateway/api/elevenlabs), [Budgets](/ai-gateway/budgets), [Errors](/ai-gateway/api/errors).
 
@@ -13678,6 +13710,7 @@ The gateway then gives you, on every request it authenticates:
 | Realtime session credentials | `POST /v1/realtime/client_secrets`                              | OpenAI      |
 | Model list                   | `GET /v1/models`                                                | OpenAI      |
 | Gemini native                | `/v1beta/*`                                                     | Google      |
+| Gemini Live Duplex           | `GET /v1beta/interactions/live` (WebSocket)                     | Google      |
 | ElevenLabs native            | `POST /v1/text-to-speech/{voice_id}`, `POST /v1/speech-to-text` | ElevenLabs  |
 
 The gateway translates between wire formats where the provider differs. For example, an OpenAI SDK call to `/v1/chat/completions` with `model: "anthropic/claude-sonnet-5-5"` reaches Anthropic's Messages API and comes back as an OpenAI chat completion.
@@ -14723,6 +14756,12 @@ response = client.models.generate_content(
 print(response.text)
 ```
 
+## Realtime voice
+
+`gemini-live-duplex-1` listens and speaks at the same time. Open Google's Live Interactions socket on the gateway with the virtual key, and the session counts against the key's budget by the second. See [Gemini Live Duplex](/ai-gateway/api/realtime#gemini-live-duplex).
+
+Google states the model is optimised for English. Test other languages before you use them in production.
+
 ## Endpoints
 
 | Endpoint                                               | Served                                                   |
@@ -14733,6 +14772,7 @@ print(response.text)
 | `POST /v1/embeddings`                                  | Yes                                                      |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | Yes, non-streaming. See [Images](/ai-gateway/api/images) |
 | `/v1beta/*`                                            | Yes, forwarded to the Gemini API                         |
+| `GET /v1beta/interactions/live` (WebSocket)            | `gemini-live-duplex-1`, with an AI Studio key            |
 | `GET /v1/models`                                       | Yes, from the Gemini catalog                             |
 
 ---

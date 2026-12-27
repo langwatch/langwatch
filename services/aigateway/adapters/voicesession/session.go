@@ -39,6 +39,8 @@ type session struct {
 	end chan string
 
 	meter LiveMeter
+	// interaction is set on a Google Live Interactions socket.
+	interaction *interactionMeter
 	// queue holds keyed reports not yet recorded, oldest first.
 	queue []domain.RealtimeUsageReport
 	seen  map[string]struct{}
@@ -235,6 +237,9 @@ func (s *session) readEvent(ctx context.Context, conn *websocket.Conn, scratch *
 // skips reports whether a frame can be dropped from its first bytes alone.
 // A head that does not show the type yet is not skipped.
 func (s *session) skips(head []byte) bool {
+	if s.interaction != nil {
+		return skipsInteraction(head)
+	}
 	eventType := PeekEventType(head)
 	if eventType == "" {
 		return false
@@ -260,6 +265,9 @@ var realtimeUsageEvents = map[string]struct{}{
 }
 
 func (s *session) observeFrame(frame []byte) Event {
+	if s.interaction != nil {
+		return ObserveInteractionEvent(frame)
+	}
 	if s.Kind == domain.RealtimeKindLive {
 		return ObserveLiveEvent(frame)
 	}
@@ -331,6 +339,9 @@ func (s *session) record(event Event) bool {
 	}
 	if event.Usage != nil {
 		s.enqueue(*event.Usage)
+	}
+	if s.interaction != nil {
+		s.observeInteraction(event)
 	}
 	return event.Closed
 }
@@ -439,6 +450,7 @@ func (s *session) send(report domain.RealtimeUsageReport) (domain.RealtimeUsageR
 // housekeeping runs on every tick: it retries reports, keeps a quiet
 // session from being taken for a lost one, and checks the key and its budget.
 func (s *session) housekeeping() string {
+	s.checkInteractionClock(time.Now())
 	if reason := s.flush(); reason != "" {
 		return reason
 	}
@@ -555,6 +567,7 @@ func (s *session) finalize(reason string) {
 	if s.Kind == domain.RealtimeKindLive && !s.attached && s.meter.Seconds() == 0 {
 		s.meter.Observe(liveCreationSeconds)
 	}
+	s.settleInteraction(time.Now())
 	timing := s.manager.timing
 	for attempt := 0; attempt < timing.FinalAttempts; attempt++ {
 		if attempt > 0 {

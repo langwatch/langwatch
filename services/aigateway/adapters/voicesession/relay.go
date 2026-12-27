@@ -65,6 +65,9 @@ type RelayCall struct {
 	// Count reads what one client text frame adds to the session's meter, on
 	// sockets whose vendor reports no usage. Nil counts nothing.
 	Count func(frame []byte) int64
+	// Interaction is set on a Google Live Interactions socket, which names
+	// its events and ends its sessions its own way.
+	Interaction *InteractionCall
 }
 
 // Available refuses with ErrVoiceBrokerUnavailable when a relayed socket
@@ -125,6 +128,9 @@ func (m *Manager) Relay(w http.ResponseWriter, req *http.Request, call RelayCall
 		ticket.Opened()
 	}
 	held.attached = true
+	if call.Interaction != nil {
+		held.interaction = newInteractionMeter(*call.Interaction, time.Now())
+	}
 	newRelay(held, call, [2]*websocket.Conn{client, vendor}).serve()
 	return nil
 }
@@ -202,6 +208,8 @@ type relay struct {
 	// sessionOver is set once the vendor said the session ended, after
 	// which its socket dropping is the normal end of the call.
 	sessionOver bool
+	// clientLeft is set when the client ended the call itself.
+	clientLeft bool
 }
 
 // newRelay takes the two sockets as client, then vendor.
@@ -316,6 +324,7 @@ func (r *relay) close(reason string, end pumpEnd) {
 		_ = r.conns[sideClient].Close(code, text)
 	case ReasonClientClosed:
 		r.clientGone.Store(true)
+		r.clientLeft = true
 		code, text := closeOf(end.err, websocket.StatusNormalClosure, "")
 		r.endVendor(code, text)
 	default:
@@ -337,12 +346,36 @@ func (r *relay) dismiss(reason string) {
 	switch reason {
 	case ReasonBudgetExceeded:
 		ctx, cancel := context.WithTimeout(r.ctx, r.s.manager.timing.CallTimeout)
-		_ = client.Write(ctx, websocket.MessageText, []byte(relayBudgetFrame))
+		_ = client.Write(ctx, websocket.MessageText, []byte(r.budgetFrame()))
 		cancel()
 	case ReasonDrain:
 		code, reason = websocket.StatusCode(domain.RelayCloseRestart), "service_restart"
 	}
 	_ = client.Close(code, reason)
+}
+
+func (r *relay) budgetFrame() string {
+	if r.s.interaction != nil {
+		return interactionBudgetFrame
+	}
+	return relayBudgetFrame
+}
+
+// closeRequest is the frame that asks the vendor to end a session priced by
+// time. It is empty when there is nothing to ask: any other kind of session,
+// or an interaction that is over or goes on at the client's next socket.
+func (r *relay) closeRequest() string {
+	meter := r.s.interaction
+	switch {
+	case r.s.Kind != domain.RealtimeKindLive:
+		return ""
+	case meter == nil:
+		return `{"type":"session.close"}`
+	case r.sessionOver, r.clientLeft && meter.reconnecting:
+		return ""
+	default:
+		return interactionCompleteFrame
+	}
 }
 
 // endVendor ends the vendor's side. A Live session is asked to close first,
@@ -352,9 +385,9 @@ func (r *relay) endVendor(code websocket.StatusCode, text string) {
 		return
 	}
 	vendor, timing := r.conns[sideVendor], r.s.manager.timing
-	if r.s.Kind == domain.RealtimeKindLive {
+	if request := r.closeRequest(); request != "" {
 		ctx, cancel := context.WithTimeout(r.ctx, timing.CallTimeout)
-		err := vendor.Write(ctx, websocket.MessageText, []byte(`{"type":"session.close"}`))
+		err := vendor.Write(ctx, websocket.MessageText, []byte(request))
 		cancel()
 		if err == nil && r.awaitVendor(timing.CloseWait) {
 			return
@@ -364,7 +397,8 @@ func (r *relay) endVendor(code websocket.StatusCode, text string) {
 }
 
 // awaitVendor keeps recording until the vendor pump stops or the wait runs
-// out, and reports whether it stopped.
+// out, and reports whether it stopped. It stops waiting on an interaction
+// that stated its end, whose socket may stay open.
 func (r *relay) awaitVendor(wait time.Duration) bool {
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
@@ -372,6 +406,9 @@ func (r *relay) awaitVendor(wait time.Duration) bool {
 		select {
 		case event := <-r.events:
 			r.record(event)
+			if r.sessionOver && r.s.interaction != nil {
+				return false
+			}
 		case end := <-r.ended:
 			if end.pump == sideVendor {
 				r.drain()
@@ -448,6 +485,12 @@ type relayMessage struct {
 
 func (m relayMessage) text() bool { return m.kind == websocket.MessageText }
 
+// carriesEvents reports whether a message can hold JSON events. Google's
+// clients take them in binary messages as well as text ones.
+func (r *relay) carriesEvents(message relayMessage) bool {
+	return message.text() || r.s.interaction != nil
+}
+
 // forward relays one message with its type and bytes unchanged, and answers
 // the side that failed. Only a message the relay reads is held whole.
 func (r *relay) forward(message relayMessage, reader io.Reader, buf *bytes.Buffer) (relaySide, error) {
@@ -468,7 +511,7 @@ func (r *relay) forward(message relayMessage, reader io.Reader, buf *bytes.Buffe
 	if err := r.write(from.other(), message.kind, r.outgoing(message, frame)); err != nil {
 		return from.other(), err
 	}
-	if from == sideVendor && message.text() {
+	if from == sideVendor && r.carriesEvents(message) {
 		r.observe(frame)
 	}
 	return from, nil
@@ -485,7 +528,7 @@ func (r *relay) outgoing(message relayMessage, frame []byte) []byte {
 
 // reads reports whether the relay has to see the whole of a text message.
 func (r *relay) reads(message relayMessage, head []byte) bool {
-	if !message.text() {
+	if !r.carriesEvents(message) {
 		return false
 	}
 	if message.from == sideClient {
@@ -518,7 +561,7 @@ func (r *relay) observe(frame []byte) {
 		return
 	}
 	event := r.s.observeFrame(frame)
-	if event.Usage == nil && !event.HasSeconds && !event.Closed {
+	if event.empty() {
 		return
 	}
 	select {

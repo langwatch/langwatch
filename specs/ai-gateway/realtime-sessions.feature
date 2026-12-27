@@ -1041,6 +1041,93 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       Then it keeps relaying until then, closes with code 1012 and its final report is sent
 
   # ============================================================
+  Rule: A Google Live Interactions socket is relayed and billed by the second
+
+    # gemini-live-duplex-1 is priced per second of open session, silence
+    # included, plus the tokens it spends thinking. Google states running
+    # totals about every 15 seconds and when the interaction ends.
+
+    @unit
+    Scenario: A duplex socket is relayed to Google with the provider key
+      When a client opens /v1beta/interactions/live and sends interaction.create with a Gemini alias
+      Then Google's socket is opened with the provider key and the resolved model
+      And every later frame passes with its bytes unchanged
+      And the session is booked for the gemini vendor, priced per second
+
+    @unit
+    Scenario: A duplex client resumes an interaction on a new connection
+      Given a client that names the model in the URL
+      When its first frame is interaction.connect
+      Then the frame reaches Google unchanged and a new session is booked for that model
+
+    @unit
+    Scenario: A duplex first frame the gateway cannot book is refused
+      When the first frame opens nothing, names no model, or names a model the key does not allow
+      Or it names a Google live model that is billed by token
+      Then the client receives an error event in Google's shape and close 1008
+      And nothing is booked and Google is not dialed
+
+    @unit
+    Scenario: A Google Cloud key does not serve the duplex socket
+      Given a key whose Gemini credential names a Google Cloud project and region
+      When a client opens the duplex socket
+      Then the session is refused as model_provider_not_bound
+
+    @unit
+    Scenario: A duplex session is billed by the seconds Google reports
+      When Google reports 15, 30 and finally 42 seconds of audio
+      Then the session's reports add up to 42 seconds
+
+    @unit
+    Scenario: Video, standby and thinking are billed at their own rates
+      When Google reports seconds with video, seconds on standby and thinking tokens
+      Then each is reported once under a rate id of its own
+      And the tokens of audio output are not billed again
+
+    @unit
+    Scenario: The parts of a duplex session have a price
+      Then a minute of audio costs 0.09 USD, with video 0.105 USD and on standby 0.02 USD
+      And a million thinking tokens cost 1.50 USD in and 7.50 USD out
+
+    @unit
+    Scenario: A duplex session that drops is billed by the gateway's clock
+      When Google's socket drops before the final totals
+      Then the seconds the socket was open and Google had not stated are billed as audio
+
+    @unit
+    Scenario: A session Google refuses is not billed
+      When Google answers the first frame with an error and closes
+      Then the client receives both unchanged and the session closes with no usage
+
+    @unit
+    Scenario: A duplex session is ended by the budget even when Google reports nothing
+      Given a session Google has stated no usage of
+      When the gateway's clock takes the key's budget to its limit
+      Then the client receives a budget_exceeded error event and close 1008
+      And Google is asked to end the interaction
+
+    @unit
+    Scenario: A client that leaves ends the duplex session at Google
+      When the client closes its socket
+      Then the gateway sends interaction.complete and bills the final totals
+
+    @unit
+    Scenario: Leaving for the next connection does not end the interaction
+      Given Google asked the client to reconnect
+      When the client closes its socket
+      Then the interaction is not completed
+
+    @unit
+    Scenario: A resumed duplex session is not billed twice
+      Given an interaction billed on an earlier connection
+      When Google's totals on the new connection include the earlier one
+      Then only the new connection's seconds and tokens are billed
+
+    @unit
+    Scenario: The control plane books a session for Google
+      When the gateway reserves a session with the gemini vendor
+      Then the reservation is accepted
+
   Rule: What the broker deliberately does not do
 
     @unimplemented

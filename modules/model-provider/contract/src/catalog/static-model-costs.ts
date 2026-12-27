@@ -1,6 +1,7 @@
 import type { ModelCostRate, ModelCostRateTier } from "../model-provider.ts";
 import { isCodexModel } from "./codex-restrictions.ts";
 import { DECISION_MODELS, GATEWAY_ONLY_DECISION_MODELS } from "./decision-models.ts";
+import { GEMINI_LIVE_PART_PRICES } from "./gemini-live-prices.ts";
 import { llmModels } from "./model-catalog.ts";
 import type { LLMModelEntry, LLMModelPricing } from "./model-catalog.types.ts";
 
@@ -112,7 +113,7 @@ export function catalogCostRatesOf(
       );
     })
     .filter((rate) => !rate.model.includes("openrouter/"))
-    .concat(decisionModelGatewayRates())
+    .concat(decisionModelGatewayRates(), geminiLivePartRates())
     .toSorted(compareSpecificity);
 }
 
@@ -132,6 +133,15 @@ function decisionModelGatewayRates(): ModelCostRate[] {
         outputCostPerToken: gatewayPrice.usdPerMillionOutputTokens / TOKENS_PER_MILLION,
       })),
   );
+}
+
+/** The parts of a Google live voice session that are not audio seconds. */
+function geminiLivePartRates(): ModelCostRate[] {
+  return Object.entries(GEMINI_LIVE_PART_PRICES).map(([name, price]) => ({
+    model: `gemini/${name}`,
+    regex: modelPattern(`gemini/${name}`),
+    ...price,
+  }));
 }
 
 /** The catalogue's tiers in the rate's words, lowest threshold first. */

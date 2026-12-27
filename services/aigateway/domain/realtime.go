@@ -28,6 +28,9 @@ const (
 	// Conversational AI agent. The agent lives at the vendor and is
 	// addressed by its id.
 	RealtimeVendorElevenLabs RealtimeVendor = "elevenlabs"
+	// RealtimeVendorGemini is Google's Live Interactions socket, which is
+	// only ever relayed: Google bills it by the second of open session.
+	RealtimeVendorGemini RealtimeVendor = "gemini"
 )
 
 // ElevenLabsConvAIModel is the catalog id a brokered ElevenLabs conversation

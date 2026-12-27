@@ -39,6 +39,18 @@ type Event struct {
 	// Closed is set when the vendor says the session is over.
 	Closed      bool
 	CloseReason string
+
+	// Totals is Google Live Interactions' running usage of the interaction.
+	Totals *InteractionTotals
+	// Started and Failed are the vendor taking the session and stating an
+	// error. Reconnect is the vendor asking the client for a new socket.
+	Started   bool
+	Failed    bool
+	Reconnect bool
+}
+
+func (e Event) empty() bool {
+	return e.Usage == nil && e.Totals == nil && !e.HasSeconds && !e.Closed && !e.Started && !e.Failed && !e.Reconnect
 }
 
 // OpenAI Live server events the supervisor reads. Everything else is dropped.

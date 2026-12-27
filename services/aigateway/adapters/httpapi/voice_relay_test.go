@@ -135,6 +135,7 @@ func newSocketGateway(t *testing.T, world *brokerWorld, configure func(*voiceses
 		bundle.Credentials = []domain.Credential{
 			{ID: "cred-openai", ProviderID: domain.ProviderOpenAI, APIKey: "sk-provider-openai", Extra: base},
 			{ID: "cred-11labs", ProviderID: domain.ProviderElevenLabs, APIKey: "sk-provider-11labs", Extra: base},
+			{ID: "cred-gemini", ProviderID: domain.ProviderGemini, APIKey: "sk-provider-gemini", Extra: base},
 		}
 		config := world.config
 		config.Fallback = domain.FallbackConfig{MaxAttempts: 1}

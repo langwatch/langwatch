@@ -353,6 +353,27 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
+    "gemini/gemini-live-duplex-1": {
+      "id": "gemini/gemini-live-duplex-1",
+      "name": "Google: Gemini Live Duplex 1",
+      "provider": "gemini",
+      "pricing": {
+        "inputCostPerToken": 0,
+        "outputCostPerToken": 0,
+        "inputCostPerSecond": 0.0015
+      },
+      "contextLength": 0,
+      "maxCompletionTokens": null,
+      "supportedParameters": [],
+      "defaultParameters": null,
+      "modality": "audio->audio",
+      "mode": "audio",
+      "description": "Google's full-duplex voice model, $0.09 per minute of open session (https://ai.google.dev/gemini-api/docs/pricing, checked 2026-12-27), which is $0.0015 per second. Video, standby and thinking tokens have prices of their own in gemini-live-prices.ts. Neither OpenRouter nor litellm carries it.",
+      "supportsImageInput": false,
+      "supportsAudioInput": true,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": true
+    },
     "openai/gpt-transcribe": {
       "id": "openai/gpt-transcribe",
       "name": "OpenAI: GPT Transcribe",
