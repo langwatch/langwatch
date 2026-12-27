@@ -315,6 +315,40 @@ describe("gatewaySpend fold", () => {
     expect(afterAdmit.needsReconciliation).toBe(true);
   });
 
+  /** @scenario An outcome that arrives before its admission takes the time the request started */
+  it("dates a record at the admission its outcome states", () => {
+    const confirmation = confirmed();
+    const failure = failed();
+    const settlement = settled();
+
+    const records = [
+      projection.handleGatewaySpendConfirmed(
+        { ...confirmation, data: { ...confirmation.data, admitted_at: T0 } },
+        initial(),
+      ),
+      projection.handleGatewaySpendFailed(
+        { ...failure, data: { ...failure.data, admitted_at: T0 } },
+        initial(),
+      ),
+      projection.handleGatewaySpendSettled(
+        { ...settlement, data: { ...settlement.data, admitted_at: T0 } },
+        initial(),
+      ),
+    ];
+
+    expect(records.map(({ occurredAtMs }) => occurredAtMs)).toEqual([T0, T0, T0]);
+  });
+
+  /** @scenario A later admission does not move the time of a stored record */
+  it("keeps the stored time when the admission comes after an outcome that names none", () => {
+    const early = projection.handleGatewaySpendConfirmed(confirmed(), initial());
+
+    const afterAdmit = projection.handleGatewaySpendAdmitted(admitted(), early);
+
+    expect(early.occurredAtMs).toBe(T0 + 3800);
+    expect(afterAdmit.occurredAtMs).toBe(early.occurredAtMs);
+  });
+
   /** @scenario Partial usage on a failure still prices */
   it("failed records the price of the tokens consumed before the failure", () => {
     const state = projection.handleGatewaySpendFailed(
