@@ -100,8 +100,8 @@ export function instantEvalJudgeSearchCallOf({
 }
 
 /**
- * The most text tokens an LLM keeps among the backends every question is asked of: the primary,
- * its pair and a gate's other branch, or what stands in for one switched off. Zero with no LLM.
+ * The most text tokens an LLM keeps among the backends every question is asked of: the first step
+ * with a backend switched on, the primary's pair and a gate's other branch. Zero with no LLM.
  */
 function firstLlmBudgetTokensOf({
   plan,
@@ -110,16 +110,21 @@ function firstLlmBudgetTokensOf({
   plan: InstantEvalJudgeRoutePlan;
   table: InstantEvalJudgeRouteTable;
 }): number {
-  const first = [plan.primary, plan.pairWith, plan.gate ? plan.escalateTo : undefined];
-  const budgets = first.map((name) => {
-    if (name === undefined) return 0;
-    const asked = [name, ...instantEvalJudgeEnabledFallbacksOf({ backend: name, table })]
-      .map((candidate) => table.backends[candidate])
-      .find((backend) => backend?.enabled);
-    return asked && isInstantEvalJudgeLlmKind(asked.kind)
+  const askedOf = (name: string | undefined) =>
+    name === undefined
+      ? undefined
+      : [name, ...instantEvalJudgeEnabledFallbacksOf({ backend: name, table })]
+          .map((candidate) => table.backends[candidate])
+          .find((backend) => backend?.enabled);
+  const first = instantEvalJudgeStepsOf(plan)
+    .map(({ backend }) => askedOf(backend))
+    .find((backend) => backend !== undefined);
+  const beside = [plan.pairWith, plan.gate ? plan.escalateTo : undefined].map(askedOf);
+  const budgets = [first, ...beside].map((asked) =>
+    asked && isInstantEvalJudgeLlmKind(asked.kind)
       ? instantEvalLlmContentBudgetTokensOf(asked.kind)
-      : 0;
-  });
+      : 0,
+  );
   return Math.max(...budgets);
 }
 

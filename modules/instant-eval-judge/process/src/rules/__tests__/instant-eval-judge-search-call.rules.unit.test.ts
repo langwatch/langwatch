@@ -150,8 +150,7 @@ describe("the routed search call", () => {
   describe("when an LLM is asked first", () => {
     const table = syntheticRouteTable({
       search: {
-        instant: { primary: "decision-a" },
-        balanced: { primary: "decision-a", escalateTo: "llm-b", threshold: 0.6 },
+        instant: { primary: "decision-a", escalateTo: "llm-b", threshold: 0.6 },
       },
       kinds: { category: { sureness: "margin", default: { instant: { primary: "llm-b" } } } },
     });
@@ -194,6 +193,21 @@ describe("the routed search call", () => {
           "decision-a": { ...table.backends["decision-a"]!, enabled: false, fallbacks: ["llm-a"] },
         },
       };
+      const call = callOf({ table: off, text: LONG });
+
+      expect(call).toMatchObject({ judgedTokens: expect.any(Number) });
+    });
+
+    /** @scenario "A routed call says how much of a long text its first models read" */
+    it("counts the next step where nothing stands in for the first", () => {
+      const off: InstantEvalJudgeRouteTable = {
+        ...table,
+        backends: {
+          ...table.backends,
+          "decision-a": { ...table.backends["decision-a"]!, enabled: false, fallbacks: [] },
+        },
+      };
+
       const call = callOf({ table: off, text: LONG });
 
       expect(call).toMatchObject({ judgedTokens: expect.any(Number) });
