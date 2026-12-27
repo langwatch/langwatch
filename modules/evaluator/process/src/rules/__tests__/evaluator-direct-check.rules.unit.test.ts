@@ -118,7 +118,7 @@ describe("given the exact match program", () => {
     it.each([
       ["a whole number too large for a float", "1".repeat(400)],
       ["JSON nested very deep", "[".repeat(1_000) + "]".repeat(1_000)],
-      ["a very long text", "a".repeat(250_001)],
+      ["a very long text", "a".repeat(30_001)],
     ])("leaves %s to the program", (_name, output) => {
       expect(directAnswerOf({ config: configOf(), data: { ...DATA, output } })).toEqual(LEFT);
     });
@@ -130,6 +130,9 @@ const rulesOf = (...rules: { field?: string; rule: string; value: string }[]) =>
     evaluatorType: "langevals/basic",
     settings: { rules: rules.map((rule) => ({ field: "output", ...rule })) },
   });
+
+const shortRules = (count: number) =>
+  Array.from({ length: count }, (_, at) => ({ rule: "not_contains", value: `b${at}` }));
 
 describe("given the program of basic rules", () => {
   /** @scenario "Basic rules answered in our process have the program's own verdict" */
@@ -183,10 +186,35 @@ describe("given the program of basic rules", () => {
   it.each([
     ["a search that could take long", "a".repeat(1_000), "a".repeat(100_000)],
     ["half of a character", "\ud83d", "\ud83d\ude00"],
+    ["a very long text", "a", "a".repeat(250_001)],
+    ["a very long rule", "b".repeat(100_000), "a"],
   ])("leaves %s to the program", (_name, value, output) => {
     const config = rulesOf({ rule: "contains", value });
 
     expect(directAnswerOf({ config, data: { ...DATA, output } })).toEqual(LEFT);
+  });
+
+  /** @scenario "A check with very many rules, or a slow search, runs in the sandbox" */
+  it.each([
+    ["1,000 short rules", shortRules(1_000), "a"],
+    ["short rules on a long text", shortRules(100), "a".repeat(250_000)],
+    [
+      "a pattern of many words on a long text",
+      [{ rule: "not_matches_regex", value: "b|".repeat(100) + "b" }],
+      "a".repeat(250_000),
+    ],
+  ])("leaves %s to the program", (_name, rules, output) => {
+    expect(directAnswerOf({ config: rulesOf(...rules), data: { ...DATA, output } })).toEqual(LEFT);
+  });
+
+  /** @scenario "A check with very many rules, or a slow search, runs in the sandbox" */
+  it("answers many short rules on a text of usual length", () => {
+    const config = rulesOf(...shortRules(200));
+
+    expect(directAnswerOf({ config, data: { ...DATA, output: "a".repeat(5_000) } })).toEqual({
+      kind: "answered",
+      answer: { passed: true, score: 1 },
+    });
   });
 });
 

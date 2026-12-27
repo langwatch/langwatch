@@ -36,8 +36,17 @@ function stripped({ text, space }: { text: string; space: string }): string {
 /** The text with only its letters, digits and white space, as isalnum() and isspace() pick them. */
 export const lettersAndDigitsOf = (text: string): string => text.replace(NOT_KEPT, "");
 
-/** A digit of any script as 0 to 9. Unicode gives each script its ten digits in a row, from 0. */
+/** Each digit asked for so far: working one out is slow, and Unicode has only some hundreds. */
+const asciiDigits = new Map<string, string>();
+
 function asciiDigitOf(digit: string): string {
+  const known = asciiDigits.get(digit) ?? workOutDigit(digit);
+  asciiDigits.set(digit, known);
+  return known;
+}
+
+/** A digit of any script as 0 to 9. Unicode gives each script its ten digits in a row, from 0. */
+function workOutDigit(digit: string): string {
   const code = digit.codePointAt(0) ?? 0;
   // The mathematical digits are five rows of ten with no gap between them.
   if (code >= 0x1d7ce && code <= 0x1d7ff) return String((code - 0x1d7ce) % 10);

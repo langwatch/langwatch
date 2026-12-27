@@ -19,7 +19,9 @@
 2. **Same type, same settings, same result.** Nothing stored changes. Every place that runs one of these evaluators uses the program: a saved evaluator, an API call by type, an online evaluation, an experiment, a workflow and a scenario.
 3. **Our own process answers what it can judge as the program does.** The code of a check is compared with the program its settings write. When they are the same text, `directAnswerOf` in the evaluator module answers `langevals/exact_match` and `langevals/basic` in TypeScript, with no sandbox and no call to another service. A saved code evaluator that holds one of these programs is answered the same way. When a member changes the code, it is their code and the sandbox runs it. Nothing new is stored for this. The list has one entry per check, so another check is one entry. A check stays with the sandbox when:
    - a basic rule with a regular expression is reached. A pattern that is only words, or words with `|` between them, is plain text and is answered here;
-   - the texts are over 250,000 characters together, or a search could take long (the length of the text times the length of the value is over 50 million);
+   - the texts are too long together: over 30,000 characters for an exact match, over 250,000 for basic rules;
+   - there are over 200 basic rules, or the code is over 100,000 characters;
+   - the searches of all rules together could take long. Each word a rule looks for costs the length of the text times the length of the word plus 8, and the check stops here when the sum passes 20 million;
    - Python and TypeScript could disagree: JSON nested more than 900 deep, a whole number too large for a float, or a rule whose value holds half of a character.
 4. **Its own run, not a customer's.** This and the next points are about the checks the sandbox runs. The program is ours, so its run gets no run key, no project secret and no trace. The sandbox stops it after 30 s.
 5. **Guardrails run as code too, except on a streamed chunk.** The gateway gives a guardrail 12 s on a request or a response, and an API call gives it 28 s. The sandbox stops a guardrail's check after 10 s. That limit is on the program alone. Loading the guardrail, and a project's function that is not ready yet, come on top of it, so the gateway's 12 s can end first. A check waits up to 5 s, half of its own limit, for a turn. A check that gets none, runs out of time, finds no room or cannot reach the sandbox has no verdict, and langevals is not asked. At the gateway a guardrail that fails closed then answers the retryable `503`, not a block, and one that fails open lets the call through, listed as failed open. An API call answers by [ADR-282](./282-a-guardrail-passes-only-what-its-evaluator-judged.md) and does not start a check that timed out again: the same rule on the same texts takes as long. The gateway waits only 50 ms for a streamed chunk. Our own process answers a chunk in well under 1 ms. In the sandbox one check alone takes 63 ms, so every chunk would go through unread, and langevals keeps answering the checks that need it.
@@ -47,7 +49,17 @@ Two texts can differ, never a verdict:
 
 ## How long a check takes
 
-In our own process an exact match or a basic rule on a short text takes under 0.1 ms. At the limit of 250,000 characters the slowest exact match took 60 ms on a busy machine, and five basic rules 4 ms. The process answers no one else in that time, which is why the limit is there.
+In our own process an exact match or a basic rule on a short text takes under 0.1 ms. The process answers no one else while it judges, so the limits keep one check under about 20 ms. Measured at the limits on Node 24 on a busy machine, the best of nine runs of texts chosen to be slow:
+
+| Check at its limit                                                  | Time  |
+| ------------------------------------------------------------------- | ----- |
+| Exact match, two JSON lists of small numbers with one very long one | 15 ms |
+| Exact match, two texts of digits of another script                  | 7 ms  |
+| Basic, one rule of 300 characters on a text of 65,000               | 18 ms |
+| Basic, 8 rules of 2 characters on a text of 250,000                 | 15 ms |
+| Basic, 200 rules of 2 characters on a text of 10,000                | 16 ms |
+
+The middle run of the nine took up to 33 ms, as the machine was shared. Without the limit on all searches together, 1,000 short rules on a text of 250,000 characters took 1.7 s.
 
 The rest of this section is about the sandbox. Measured on the built NLP service held to 1 CPU and 1 GiB, over HTTP, each check with its Python process started:
 

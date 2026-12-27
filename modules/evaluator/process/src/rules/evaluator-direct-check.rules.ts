@@ -22,13 +22,15 @@ const LEFT_TO_PROGRAM: DirectAnswer = { kind: "left_to_program" };
 
 type DirectCheck = Readonly<{
   evaluatorType: ExactCheckType;
+  /** Longer texts go to the sandbox, so one check never holds the process for long. */
+  maxCharacters: number;
   /** The settings written at the top of the program; the program they write has to be the code. */
   settingsOf: (code: string) => Record<string, unknown>;
   judge: (input: { settings: Record<string, unknown>; texts: Texts }) => DirectAnswer;
 }>;
 
-/** Longer texts go to the sandbox, so one check never holds the process for long. */
-const MAX_CHARACTERS = 250_000;
+/** Longer code goes to the sandbox unread: finding out whether it is a program takes time too. */
+const MAX_CODE_CHARACTERS = 100_000;
 
 const SWITCH = /^([A-Z_]+) = (True|False)$/gm;
 const RULE_LINE = /^ {4}(\{[^\n]*\}),$/gm;
@@ -37,6 +39,7 @@ const { shape } = evaluatorsSchema;
 const DIRECT_CHECKS: readonly DirectCheck[] = [
   {
     evaluatorType: "langevals/exact_match",
+    maxCharacters: 30_000,
     settingsOf: (code) =>
       Object.fromEntries(
         [...code.matchAll(SWITCH)].map(([, name = "", value]) => [
@@ -53,6 +56,7 @@ const DIRECT_CHECKS: readonly DirectCheck[] = [
   },
   {
     evaluatorType: "langevals/basic",
+    maxCharacters: 250_000,
     settingsOf: (code) => ({
       rules: [...code.matchAll(RULE_LINE)].map(([, rule = ""]): unknown => JSON.parse(rule)),
     }),
@@ -100,6 +104,7 @@ export function directAnswerOf({
   config: CodeEvaluatorConfig;
   data: Readonly<Record<string, unknown>>;
 }): DirectAnswer {
+  if (config.code.length > MAX_CODE_CHARACTERS) return LEFT_TO_PROGRAM;
   const texts: Record<string, string> = {};
   let characters = 0;
   for (const { identifier } of config.inputs) {
@@ -108,8 +113,8 @@ export function directAnswerOf({
     texts[identifier] = value;
     characters += value.length;
   }
-  if (characters > MAX_CHARACTERS) return LEFT_TO_PROGRAM;
   for (const check of DIRECT_CHECKS) {
+    if (characters > check.maxCharacters) continue;
     const [settings] = findSettings({ check, config });
     if (settings) return check.judge({ settings, texts });
   }

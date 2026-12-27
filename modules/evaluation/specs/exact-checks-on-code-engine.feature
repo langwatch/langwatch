@@ -48,6 +48,13 @@ Feature: Exact checks run on the code engine
       And a plain rule that fails before it is reached is answered in our process
 
     @unit
+    Scenario: A check with very many rules, or a slow search, runs in the sandbox
+      Given basic rules that look for text
+      When there are more than 200 rules, or looking for all of them could take over 20 ms
+      Then the sandbox runs the whole check, so one check never holds our process for long
+      And 200 short rules on a text of 5,000 characters are answered in our process
+
+    @unit
     Scenario: A pair our process cannot judge as Python does runs in the sandbox
       Given a very long text, JSON nested very deep, a number too large, or half of a character
       When our process is asked for the verdict

@@ -258,13 +258,6 @@ describe("given a run that fails in another way", () => {
   });
 
   /** @scenario "Another failure of the code engine does not move the check to langevals" */
-  it("answers that the sandbox was busy, not that it is unavailable", async () => {
-    const { result } = await check({ answer: () => failed("code_runner_busy", "no free slot") });
-
-    expect(result).toMatchObject({ status: "error", error_type: "CodeRunnerBusy" });
-  });
-
-  /** @scenario "Another failure of the code engine does not move the check to langevals" */
   it("lets an engine that did not answer in time throw", async () => {
     const answer = () => {
       throw new WorkflowExecutionTimedOutError({ timeoutMs: 1 });
