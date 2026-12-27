@@ -1,4 +1,3 @@
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   EVALUATOR_ENGINE_MOVE_UNREADABLE_REASONS,
   EVALUATOR_ENGINE_MOVE_WAITING_REASONS,
@@ -22,6 +21,7 @@ import { fromDate } from "@langwatch/time";
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import { evaluatorTypeOr, monitorParametersOf } from "../rules/monitor-move.rules.ts";
 import { moveSwitchesOff } from "../rules/monitor-pii.rules.ts";
+import type { MonitorMovePiiService, PiiMoveNote } from "./monitor-move-pii.service.ts";
 import type { MonitorQueryService } from "./monitor-query.service.ts";
 
 type MonitorMoveDeps = Readonly<{
@@ -29,26 +29,23 @@ type MonitorMoveDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "moveToEngines" | "findById" | "atLabelOrLatest">;
   queries: Pick<MonitorQueryService, "movedQueryColumns">;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
-  privacy: Pick<DataPrivacyApi, "isPiiCheckLeftOn">;
+  pii: Pick<MonitorMovePiiService, "stepOf">;
 }>;
 
 const logger = createLogger("langwatch:monitor:move");
 
 type ProjectPass = Readonly<{ projectId: string; dryRun: boolean }>;
 
-/** What the move does to PII detection that is on; `null` where it has nothing to decide. */
-type PiiMove = "pii_switched_off" | "pii_left_on" | "unreadable" | null;
-
 /** The query's report with what else the move does to the monitor. */
 function reportOf(input: {
   report: MonitorMoveItem["query"];
   marks: boolean;
-  pii: Exclude<PiiMove, "unreadable">;
+  pii: readonly PiiMoveNote[];
 }): MonitorMoveItem["query"] {
   const { report, marks, pii } = input;
   return {
     ...report,
-    notes: [...(marks ? (["query_only_marked"] as const) : report.notes), ...(pii ? [pii] : [])],
+    notes: [...(marks ? (["query_only_marked"] as const) : report.notes), ...pii],
   };
 }
 
@@ -151,7 +148,7 @@ export class MonitorMoveService {
     const writesQuery = query.outcome === "mapped" && query.columns !== undefined;
     const moves = !pass.dryRun && (checkTypeAfter !== monitor.checkType || writesQuery);
     const marks = query.outcome === "already_has_query" && needsQueryOnlyMark(monitor);
-    const pii = await this.piiMoveOf({ monitor, version });
+    const pii = await this.piiNotesOf({ monitor, version });
     if (pii === "unreadable") {
       return {
         ...base,
@@ -159,7 +156,7 @@ export class MonitorMoveService {
         query: { ...query.report, outcome: "held", reason: "pii_terms_unreadable" },
       };
     }
-    const switchesOff = pii === "pii_switched_off";
+    const switchesOff = pii.includes("pii_switched_off");
     const report = reportOf({ report: query.report, marks, pii });
     const writes = moves || ((marks || switchesOff) && !pass.dryRun);
     if (!writes) return { ...base, checkTypeAfter, query: report };
@@ -187,19 +184,18 @@ export class MonitorMoveService {
   }
 
   /**
-   * PII detection stays on where its price is accepted or staff keep it free. Terms that cannot be
-   * read decide nothing: the monitor waits for the next pass instead of being switched off.
+   * What happens to PII detection still on from before; empty for any other monitor. Terms that
+   * cannot be read decide nothing: the monitor waits for the next pass.
    */
-  private async piiMoveOf(input: {
+  private async piiNotesOf(input: {
     monitor: MonitorWithEvaluator;
     version: Evaluator | undefined;
-  }): Promise<PiiMove> {
+  }): Promise<readonly PiiMoveNote[] | "unreadable"> {
     const { monitor, version } = input;
     const { projectId } = monitor;
-    if (!moveSwitchesOff({ ...monitor, evaluator: version ?? monitor.evaluator })) return null;
+    if (!moveSwitchesOff({ ...monitor, evaluator: version ?? monitor.evaluator })) return [];
     try {
-      const isLeftOn = await this.deps.privacy.isPiiCheckLeftOn({ projectId });
-      return isLeftOn ? "pii_left_on" : "pii_switched_off";
+      return await this.deps.pii.stepOf({ projectId });
     } catch (error) {
       logger.warn({ error, projectId }, "PII check terms could not be read, so the move waits");
       return "unreadable";

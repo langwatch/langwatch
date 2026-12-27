@@ -52,6 +52,12 @@ Feature: PII checks have a price of their own and a monthly maximum
       Then it is refused with pii_checks_price_admin_only and nothing is saved
 
     @integration
+    Scenario: An acceptance that was saved is never answered as refused
+      Given an organization whose terms cannot be read once its acceptance is saved
+      When an organization admin accepts the price for checks
+      Then it is answered as accepted
+
+    @integration
     Scenario: The free plan cannot accept the price for checks
       Given an organization on the free plan
       When an organization admin accepts the price for checks
@@ -128,6 +134,12 @@ Feature: PII checks have a price of their own and a monthly maximum
       Given an organization whose use, or whose terms, cannot be read
       When it runs a PII evaluator
       Then it runs as it did before the maximum existed
+
+    @integration
+    Scenario: Terms that cannot be read are refused by name
+      Given an organization whose acceptances cannot be read
+      When a page or another module asks for the terms of its PII checks
+      Then it fails with "pii_check_terms_unread", which says to try again
 
     @integration
     Scenario: Checks that may be free run at no price when their terms cannot be read

@@ -24,6 +24,13 @@ function harness(input: { nowMs?: number; query?: string } = {}) {
     monitors: createApiFixture<MonitorApi>({
       getById: async () => ({ id: MONITOR, query: input.query }) as never,
     }),
+    readers: {
+      protectionsOf: async () => ({
+        canSeeCosts: true,
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+      }),
+    },
     now: () => input.nowMs ?? END + 120_000,
   });
   /** A settled batch run as the fold writes it. */
@@ -102,7 +109,7 @@ async function ran(
 }
 
 const list = (service: EvaluationBatchResultsService) =>
-  service.listBatches({ projectId: PROJECT, monitorId: MONITOR, limit: 50 });
+  service.listBatches({ projectId: PROJECT, monitorId: MONITOR, limit: 50 }, { id: "user_1" });
 
 describe("a batch evaluation's windows", () => {
   /** @scenario "Each judged, capped, skipped or failed batch item counts toward its window" */

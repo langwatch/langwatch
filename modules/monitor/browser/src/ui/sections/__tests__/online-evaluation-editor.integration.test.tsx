@@ -15,6 +15,7 @@ import {
 } from "@langwatch/browser-host/capabilities";
 import { uiDeclarations } from "@langwatch/browser-host/declarations";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
+import { PII_CHECKS_MAXIMUM_MAIL } from "@langwatch/evaluation-contract";
 import {
   applicationTrafficConditionOf,
   EvaluatorExampleCorrectionGoneError,
@@ -193,6 +194,11 @@ const store = vi.hoisted(() => ({
   /** The project's PII redaction level, or "fail" when the read fails. */
   piiLevel: "DISABLED" as "DISABLED" | "ESSENTIAL" | "STRICT" | "fail",
   /** Why the PII model cannot run here, as the evaluator catalogue says it. */
+  piiTerms: { kind: "charged", pausedUntil: null } as {
+    kind: string;
+    monthlyMaximumNanoUsd?: number | null;
+    pausedUntil: number | null;
+  },
   piiUnavailable: undefined as
     | {
         reason: string;
@@ -459,6 +465,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           monitors: {
             getAllForProject: { invalidate: readListAgain },
             getById: invalidate,
+            getPiiCheckTerms: { ...invalidate, setData: () => {} },
+          },
+          evaluations: {
+            availableEvaluators: {
+              invalidate: () => {
+                store.invalidated.push("evaluations.availableEvaluators");
+                return Promise.resolve();
+              },
+            },
           },
           evaluators: {
             listVersions: {
@@ -527,6 +542,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 return answered(store.saved.kind === "found" ? store.saved.monitor : undefined);
               },
             },
+            getPiiCheckTerms: {
+              useQuery: () => answeredRead(store.piiTerms),
+            },
+            acceptPiiChecksPrice: mutation("monitors.acceptPiiChecksPrice", () => ({
+              success: true,
+            })),
             create: mutation("monitors.create", () => {
               if (store.monitorCreateRefusal !== undefined) throw store.monitorCreateRefusal;
               if (store.monitorCreateFailures > 0) {
@@ -809,6 +830,7 @@ beforeEach(() => {
   store.summariesAsked = 0;
   store.piiLevel = "DISABLED";
   store.piiUnavailable = undefined;
+  store.piiTerms = { kind: "charged", pausedUntil: null };
   store.turnOnRefusal = undefined;
   store.invalidated = [];
   store.allowanceReads = [];
@@ -2906,7 +2928,6 @@ describe("given Save on a new evaluation", () => {
     await save();
     await user().click(await screen.findByTestId("pii-switch-on"));
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
-    expect(wrote("monitors.create")[0]).toMatchObject({ confirmsPiiPrice: true });
   });
 
   /** @scenario "Save while the query is still being checked shows the issue if the check refuses it" */
@@ -4729,20 +4750,17 @@ describe("given PII detection", () => {
     expect(store.writes).toEqual([]);
     await user().click(within(dialog).getByRole("button", { name: "Switch on" }));
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
-    expect(wrote("monitors.create")[0]).toMatchObject({ confirmsPiiPrice: true });
   });
 
   /** @scenario "Where PII detection has no price it is switched on without a question" */
   it("saves no yes when Save was pressed before the server said there is no price", async () => {
-    const host = new FakeMonitorHost({ grants: EDITOR_GRANTS });
-    renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
+    renderNew();
     await name("Personal data");
     await pickEngine("pii");
-    vi.spyOn(host, "isPiiPriced").mockReturnValue(false);
+    store.piiTerms = { kind: "kept_free", pausedUntil: null };
     await save();
 
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
-    expect(wrote("monitors.create")[0]).not.toHaveProperty("confirmsPiiPrice");
     expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
   });
 
@@ -4762,7 +4780,6 @@ describe("given PII detection", () => {
     await user().click(screen.getByTestId("save-version"));
 
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
-    expect(wrote("monitors.update")[0]).toMatchObject({ confirmsPiiPrice: true });
   });
 
   const savePausedAsPii = async ({ guardrailEvaluatorId }: { guardrailEvaluatorId: string }) => {
@@ -4784,7 +4801,6 @@ describe("given PII detection", () => {
     await user().click(screen.getByTestId("pii-switch-on"));
 
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
-    expect(wrote("monitors.update")[0]).not.toHaveProperty("confirmsPiiPrice");
   });
 
   /** @scenario "The editor counts the gateway guardrails that name the evaluator" */
@@ -4813,24 +4829,145 @@ describe("given PII detection", () => {
     expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
   });
 
-  /** @scenario "An organization with no payer for PII checks is sent to accept the price" */
-  it("says the checks are paid, links to Data privacy, and Save writes nothing", async () => {
+  describe("when no admin has accepted the price of PII checks", () => {
+    beforeEach(() => {
+      store.piiTerms = {
+        kind: "not_accepted",
+        monthlyMaximumNanoUsd: 100_000_000_000,
+        pausedUntil: null,
+      };
+      store.piiUnavailable = {
+        reason: "PII checks are a paid feature on this plan.",
+        howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
+        link: { label: "Open Data privacy", href: "/settings/data-privacy" },
+      };
+    });
+    const saveNew = async (grants: ReadonlySet<string>) => {
+      renderNew({ grants });
+      await name("Personal data");
+      await pickEngine("pii");
+      expect(screen.queryByTestId("pii-unavailable")).toBeNull();
+      await save();
+      return screen.findByTestId("pii-price-dialog");
+    };
+
+    /** @scenario "An admin accepts the price for the organization where a check is switched on" */
+    it("accepts the price on an admin's click, then writes the evaluation", async () => {
+      const dialog = await saveNew(new Set([...EDITOR_GRANTS, "organization:manage"]));
+      expect(dialog).toHaveTextContent("PII detection costs $0.50 per 1M characters it reads.");
+      expect(store.writes).toEqual([]);
+      await user().click(within(dialog).getByRole("button", { name: "Switch on" }));
+
+      await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+      expect(store.writes[0]).toEqual({
+        procedure: "monitors.acceptPiiChecksPrice",
+        input: { projectId: "proj-1" },
+      });
+      expect(store.invalidated).toContain("evaluations.availableEvaluators");
+    });
+
+    /** @scenario "A member who may not accept the price is told to ask an admin" */
+    it("saves the evaluation switched off for anyone else, accepting nothing", async () => {
+      const dialog = await saveNew(EDITOR_GRANTS);
+      expect(dialog).toHaveTextContent("Ask an organization admin to accept the price.");
+      expect(within(dialog).queryByRole("button", { name: "Switch on" })).toBeNull();
+      await user().click(within(dialog).getByRole("button", { name: "Save switched off" }));
+
+      await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+      expect(wrote("monitors.create")[0]).toMatchObject({ enabled: false });
+      expect(wrote("monitors.acceptPiiChecksPrice")).toEqual([]);
+    });
+
+    const OTHER = { id: "monitor_other", name: "Other", evaluatorId: "evaluator_saved" };
+    const GUARDRAIL = { id: "gr_1", evaluatorId: "evaluator_saved", evaluatorLabel: null };
+
+    /** @scenario "A member who may not accept the price is told to ask an admin" */
+    it.each([
+      { by: "nothing", monitors: [], guardrails: [], isOffered: true },
+      {
+        by: "an evaluation that is off",
+        monitors: [{ ...OTHER, enabled: false }],
+        guardrails: [],
+        isOffered: true,
+      },
+      {
+        by: "an evaluation that is on",
+        monitors: [{ ...OTHER, enabled: true }],
+        guardrails: [],
+        isOffered: false,
+      },
+      {
+        by: "an evaluation at a label that points to a version",
+        monitors: [{ ...OTHER, enabled: true, evaluatorLabel: "production" }],
+        guardrails: [],
+        isOffered: true,
+      },
+      {
+        by: "an evaluation at a label that points nowhere",
+        monitors: [{ ...OTHER, enabled: true, evaluatorLabel: "staging" }],
+        guardrails: [],
+        isOffered: false,
+      },
+      {
+        by: "a guardrail",
+        monitors: [],
+        guardrails: [{ ...GUARDRAIL, usesMonitor: false }],
+        isOffered: false,
+      },
+    ])(
+      "offers to save an edit switched off: $isOffered, with its evaluator also run by $by",
+      async ({ monitors, guardrails, isOffered }) => {
+        store.saved = { kind: "found", monitor: savedMonitor({ enabled: true }) };
+        store.projectMonitors = monitors;
+        store.guardrails = guardrails;
+        store.versions = {
+          versions: [],
+          labels: [{ label: "production", version: 1 }],
+          availableLabels: ["production", "staging"],
+        } as never;
+        renderEdit();
+        await pickEngine("pii");
+        await save();
+
+        const dialog = await screen.findByTestId("pii-price-dialog");
+        expect(within(dialog).queryByTestId("pii-save-off") !== null).toBe(isOffered);
+      },
+    );
+  });
+
+  /** @scenario "PII checks paused at the monthly maximum can be edited and switched on" */
+  it("lets PII detection be saved while its checks are paused", async () => {
+    store.piiTerms = { kind: "charged", pausedUntil: Date.UTC(2027, 0, 1) };
     store.piiUnavailable = {
-      reason: "PII checks are a paid feature on this plan.",
-      howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
-      link: { label: "Open Data privacy", href: "/settings/data-privacy" },
+      reason: "This month's maximum for PII checks is reached.",
+      howToEnable: "Checks run again next month (UTC). Contact us to raise the maximum.",
+      link: { label: "Contact us", href: PII_CHECKS_MAXIMUM_MAIL },
+    };
+    renderNew();
+    await name("Personal data");
+    await pickEngine("pii");
+    expect(screen.queryByTestId("pii-unavailable")).toBeNull();
+    await save();
+
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    await user().click(within(dialog).getByRole("button", { name: "Switch on" }));
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+  });
+
+  /** @scenario "A missing PII model is said also at the monthly maximum" */
+  it("says the server has no PII model while its checks are paused", async () => {
+    store.piiTerms = { kind: "charged", pausedUntil: Date.UTC(2027, 0, 1) };
+    store.piiUnavailable = {
+      reason: "This server has no PII model.",
+      howToEnable: "Set one up to use it.",
     };
     renderNew();
     await name("Personal data");
     await pickEngine("pii");
 
-    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent("a paid feature on this plan.");
-    expect(screen.getByRole("link", { name: "Open Data privacy" })).toHaveAttribute(
-      "href",
-      "/settings/data-privacy",
+    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent(
+      "This server has no PII model.",
     );
-    await save();
-    expect(store.writes).toEqual([]);
   });
 
   /** @scenario "An organization without a plan for the PII model is told to upgrade" */

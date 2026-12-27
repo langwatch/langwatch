@@ -62,7 +62,11 @@ export function evaluatorOverMemory({
       repositories: {
         evaluators: savesEngines ? MemoryEvaluatorRepository.create() : withoutSavedEngines(),
       },
-      channels: { corrections: { getById: unreachable("a correction") } },
+      channels: {
+        corrections: { getById: unreachable("a correction") },
+        monitors: { list: async () => [] },
+        guardrails: { listGuardrails: async () => [] },
+      },
       dependencies: {
         permissions: createApiFixture<AuthzApi>({
           hasPermission: async () => true,
@@ -121,6 +125,12 @@ export function evaluatorOverMemory({
             if (piiAccess instanceof Error) throw piiAccess;
             return piiAccess;
           },
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "licensed" },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: null,
+            pausedUntil: null,
+          }),
         }),
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas },

@@ -4,6 +4,7 @@
  * What switching PII detection on asks, in each currency and where it has no price.
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
+import { PII_CHECKS_MAXIMUM_MAIL } from "@langwatch/evaluation-contract";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,12 +20,16 @@ const reads = vi.hoisted(() => ({
   plan: {} as Read,
   billed: {} as Read,
   detected: {} as Read,
+  terms: {} as Read,
+  accept: vi.fn(),
+  setTerms: vi.fn(),
+  isAccepting: false,
   readAgain: vi.fn(),
   run: vi.fn(),
 }));
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
-  const query = (name: "access" | "plan" | "billed" | "detected") => ({
+  const query = (name: "access" | "plan" | "billed" | "detected" | "terms") => ({
     useQuery: (_input: unknown, { enabled }: { enabled: boolean }) => ({
       ...(enabled ? reads[name] : {}),
       refetch: () => reads.readAgain(name),
@@ -32,6 +37,16 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
   });
   return {
     monitorApi: {
+      useUtils: () => ({
+        monitors: { getPiiCheckTerms: { invalidate: vi.fn(), setData: reads.setTerms } },
+        evaluations: { availableEvaluators: { invalidate: vi.fn() } },
+      }),
+      monitors: {
+        getPiiCheckTerms: query("terms"),
+        acceptPiiChecksPrice: {
+          useMutation: () => ({ isPending: reads.isAccepting, mutateAsync: reads.accept }),
+        },
+      },
       evaluations: { availableEvaluators: query("access") },
       plan: { getActivePlan: query("plan") },
       currency: { billedCurrency: query("billed"), detectCurrency: query("detected") },
@@ -41,6 +56,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
 
 const accessOf = (unavailable?: Record<string, unknown>): Read => ({
   data: { "presidio/pii_detection": { unavailable } },
+});
+
+const termsOf = (kind: string, monthlyMaximumNanoUsd: number | null = 100_000_000_000): Read => ({
+  data: { kind, monthlyMaximumNanoUsd, usedNanoUsd: 0, pausedUntil: null },
 });
 
 function SwitchOn() {
@@ -53,18 +72,19 @@ function SwitchOn() {
   );
 }
 
-async function turnOn({ piiPriced = true }: { piiPriced?: boolean } = {}) {
+async function turnOn({ isAdmin = false }: { isAdmin?: boolean } = {}) {
   const user = userEvent.setup({ pointerEventsCheck: 0 });
-  renderWithMonitorHost(
-    <SwitchOn />,
-    new FakeMonitorHost({
-      piiPriced,
-      scope: { organizationId: "org-1" },
-      grants: new Set(["evaluations:manage", "organization:view"]),
-    }),
-  );
+  const host = new FakeMonitorHost({
+    scope: { organizationId: "org-1" },
+    grants: new Set([
+      "evaluations:manage",
+      "organization:view",
+      ...(isAdmin ? ["organization:manage"] : []),
+    ]),
+  });
+  renderWithMonitorHost(<SwitchOn />, host);
   await user.click(screen.getByText("Turn on"));
-  return user;
+  return Object.assign(user, { host });
 }
 
 const EUROS = "PII detection costs €0.425 per 1M characters it reads, excl. VAT.";
@@ -75,6 +95,10 @@ beforeEach(() => {
   reads.plan = { data: { type: "FREE" } };
   reads.billed = {};
   reads.detected = {};
+  reads.terms = termsOf("charged");
+  reads.isAccepting = false;
+  reads.accept.mockReset();
+  reads.setTerms.mockReset();
   reads.readAgain.mockReset();
   reads.run.mockReset();
 });
@@ -101,7 +125,7 @@ describe("given PII detection on LangWatch Cloud", () => {
     expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeInTheDocument();
     expect(reads.run).not.toHaveBeenCalled();
     await user.click(within(dialog).getByRole("button", { name: "Switch on" }));
-    expect(reads.run).toHaveBeenCalledExactlyOnceWith({ confirmsPiiPrice: true });
+    expect(reads.run).toHaveBeenCalledExactlyOnceWith({});
   });
 
   /** @scenario "The price is quoted in the currency the organization pays in" */
@@ -145,15 +169,127 @@ describe("given PII detection on LangWatch Cloud", () => {
   });
 });
 
-describe("given PII detection that has no price", () => {
+describe("given an organization where no admin has accepted the price", () => {
+  beforeEach(() => {
+    reads.terms = termsOf("not_accepted");
+    reads.detected = { data: { currency: "USD" } };
+  });
+
+  /** @scenario "An admin accepts the price for the organization where a check is switched on" */
+  /** @scenario "An organization whose traces LangWatch pays for is asked the price of its checks" */
+  it("accepts it on an admin's click before anything is switched on", async () => {
+    let accepted = () => {};
+    reads.accept.mockReturnValue(new Promise<void>((resolve) => (accepted = resolve)));
+    const user = await turnOn({ isAdmin: true });
+    expect(await screen.findByTestId("pii-price-dialog")).toHaveTextContent(
+      `${DOLLARS} From now on your organization pays for its PII checks: online evaluations, gateway guardrails and API calls. Checks pause for the month at about $100.`,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Switch on" }));
+    expect(reads.accept).toHaveBeenCalledExactlyOnceWith({ projectId: "proj-1" });
+    expect(reads.run).not.toHaveBeenCalled();
+    accepted();
+
+    await waitFor(() => expect(reads.run).toHaveBeenCalledExactlyOnceWith({}));
+  });
+
+  /** @scenario "The page shows an accepted price before it reads the terms again" */
+  it("holds the terms as accepted without waiting for them to be read again", async () => {
+    const user = await turnOn({ isAdmin: true });
+    await user.click(await screen.findByRole("button", { name: "Switch on" }));
+
+    await waitFor(() => expect(reads.setTerms).toHaveBeenCalledOnce());
+    const [scope, write] = reads.setTerms.mock.calls[0]!;
+    expect(scope).toEqual({ projectId: "proj-1" });
+    expect(write(reads.terms.data)).toMatchObject({ kind: "charged", pausedUntil: null });
+    expect(write(undefined)).toBeUndefined();
+  });
+
+  /** @scenario "An admin accepts the price for the organization where a check is switched on" */
+  it("names no amount where there is no maximum", async () => {
+    reads.terms = termsOf("not_accepted", null);
+    await turnOn({ isAdmin: true });
+
+    expect(await screen.findByTestId("pii-price-dialog")).toHaveTextContent(
+      "online evaluations, gateway guardrails and API calls.",
+    );
+  });
+
+  /** @scenario "A price that could not be accepted switches nothing on" */
+  it("cannot be cancelled or closed while the yes is on its way", async () => {
+    reads.isAccepting = true;
+    const user = await turnOn({ isAdmin: true });
+
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.getByTestId("pii-price-dialog")).toBeInTheDocument();
+  });
+
+  /** @scenario "A price that could not be accepted switches nothing on" */
+  it("says why and stays open when the yes is refused", async () => {
+    const refusal = new Error("pii_checks_price_admin_only");
+    reads.accept.mockRejectedValue(refusal);
+    const user = await turnOn({ isAdmin: true });
+    await user.click(await screen.findByRole("button", { name: "Switch on" }));
+
+    await waitFor(() => expect(user.host.failures).toMatchObject([{ error: refusal }]));
+    expect(reads.run).not.toHaveBeenCalled();
+    expect(screen.getByTestId("pii-price-dialog")).toBeInTheDocument();
+  });
+
+  /** @scenario "A member who may not accept the price is told to ask an admin" */
+  it("shows anyone else the price and whom to ask, with nothing to switch on", async () => {
+    await turnOn();
+
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    expect(dialog).toHaveTextContent(`${DOLLARS} Ask an organization admin to accept the price.`);
+    expect(screen.queryByTestId("pii-switch-on")).toBeNull();
+    expect(screen.queryByTestId("pii-save-off")).toBeNull();
+    expect(reads.accept).not.toHaveBeenCalled();
+  });
+});
+
+describe("given terms that say PII checks cost nothing here", () => {
   /** @scenario "Where PII detection has no price it is switched on without a question" */
-  it("opens no dialog and switches it on without a yes", async () => {
-    await turnOn({ piiPriced: false });
+  it.each(["kept_free", "licensed"])("switches on without a question under %s", async (kind) => {
+    reads.terms = termsOf(kind);
+    await turnOn();
 
     await waitFor(() => expect(reads.run).toHaveBeenCalledExactlyOnceWith({}));
     expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
   });
 
+  /** @scenario "The price is quoted in the currency the organization pays in" */
+  it("offers to try again when the terms cannot be read", async () => {
+    reads.terms = { isError: true };
+    const user = await turnOn();
+
+    await user.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(reads.readAgain).toHaveBeenCalledExactlyOnceWith("terms");
+    expect(reads.run).not.toHaveBeenCalled();
+  });
+});
+
+describe("given an organization at its monthly maximum for PII checks", () => {
+  /** @scenario "PII checks paused at the monthly maximum can be edited and switched on" */
+  it("asks the price as usual and switches it on", async () => {
+    reads.access = accessOf({
+      reason: "This month's maximum for PII checks is reached.",
+      howToEnable: "Checks run again next month (UTC). Contact us to raise the maximum.",
+      link: { label: "Contact us", href: PII_CHECKS_MAXIMUM_MAIL },
+    });
+    reads.terms = { data: { kind: "charged", pausedUntil: Date.UTC(2027, 0, 1) } };
+    reads.detected = { data: { currency: "USD" } };
+    const user = await turnOn();
+
+    expect(await screen.findByTestId("pii-price-dialog")).toHaveTextContent(DOLLARS);
+    await user.click(screen.getByRole("button", { name: "Switch on" }));
+    expect(reads.run).toHaveBeenCalledExactlyOnceWith({});
+  });
+});
+
+describe("given a self-hosted server without the licence", () => {
   /** @scenario "A self-hosted server without the licence says only what it needs" */
   it("says it needs the licence, with no price and no button to switch it on", async () => {
     reads.access = accessOf({
@@ -161,7 +297,8 @@ describe("given PII detection that has no price", () => {
       howToEnable: "Add an Enterprise licence to this server to use it.",
       upgrade: true,
     });
-    await turnOn({ piiPriced: false });
+    reads.terms = termsOf("licensed", null);
+    await turnOn();
 
     const dialog = await screen.findByTestId("pii-price-dialog");
     expect(

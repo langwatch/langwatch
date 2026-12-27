@@ -116,6 +116,7 @@ import { LangevalsClusteringService } from "../features/evaluators/services/lang
 import { LangevalsEvaluatorService } from "../features/evaluators/services/langevals-evaluator.service.ts";
 import { LangevalsProviderSpendHandOffService } from "../features/evaluators/services/langevals-provider-spend-hand-off.service.ts";
 import { LangevalsProviderSpendService } from "../features/evaluators/services/langevals-provider-spend.service.ts";
+import { LangevalsRequestCountService } from "../features/evaluators/services/langevals-request-count.service.ts";
 import { WorkflowEvaluationService } from "../features/evaluators/services/workflow-evaluation.service.ts";
 import { EvaluationConfirmedOrganizationService } from "../features/execution/services/evaluation-confirmed-organization.service.ts";
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
@@ -176,6 +177,7 @@ import { EvaluationRetentionDaysService } from "../services/evaluation-retention
 import { EvaluationRunProjectionService } from "../services/evaluation-run-projection.service.ts";
 import { EvaluationTraceErasureService } from "../services/evaluation-trace-erasure.service.ts";
 import { EvaluationService } from "../services/evaluation.service.ts";
+import { OnlineEvaluationReaderService } from "../services/online-evaluation-reader.service.ts";
 
 export type EvaluationInfrastructure = Readonly<{
   retention: EvaluationRetentionLookup;
@@ -527,12 +529,14 @@ export class EvaluationModule implements EvaluationApiContract {
       monitors: dependencies.monitors,
       performance: service,
     });
+    const readers = OnlineEvaluationReaderService.create(dependencies);
     this.#usage = OnlineEvaluationUsageService.create({
       monitors: dependencies.monitors,
       repository: monitorPerformance,
     });
     this.#estimates = OnlineEvaluationEstimateService.create({
       analytics: dependencies.analytics,
+      readers,
       monitors: dependencies.monitors,
       modelProviders: dependencies.modelProviders,
       projects: dependencies.projects,
@@ -549,6 +553,7 @@ export class EvaluationModule implements EvaluationApiContract {
       repository: onlineResults,
       windows: batchWindows,
       monitors: dependencies.monitors,
+      readers,
       traces: dependencies.traces,
     });
     this.#exampleFollow = EvaluationExampleFollowService.create({
@@ -676,6 +681,7 @@ export class EvaluationModule implements EvaluationApiContract {
     });
     const staging = repositories.langevalsStaging;
     const telemetry = EvaluationExecutionMetricsService.create();
+    const langevalsRequests = LangevalsRequestCountService.create();
     const unavailable = createUnavailableEvaluationInfrastructure(EVALUATION_PROCESS_NAME);
     const monitorLookup = EvaluationMonitorLookupService.create({
       monitors: dependencies.monitors,
@@ -697,10 +703,12 @@ export class EvaluationModule implements EvaluationApiContract {
       budgets: channels.spend,
       lifecycle,
     });
+    const readers = OnlineEvaluationReaderService.create(dependencies);
     const batchResults = EvaluationBatchResultsService.create({
       windows: repositories.batchWindows,
       results: repositories.onlineResults,
       monitors: dependencies.monitors,
+      readers,
     });
     const confirmedOrganization = EvaluationConfirmedOrganizationService.create({
       projects: dependencies.projects,
@@ -725,6 +733,7 @@ export class EvaluationModule implements EvaluationApiContract {
         results: repositories.onlineResults,
         estimates: OnlineEvaluationEstimateService.create({
           analytics: dependencies.analytics,
+          readers,
           monitors: dependencies.monitors,
           modelProviders: dependencies.modelProviders,
           projects: dependencies.projects,
@@ -814,6 +823,7 @@ export class EvaluationModule implements EvaluationApiContract {
         },
         telemetry,
         spend: providerSpend,
+        requests: langevalsRequests,
       }),
       evaluators: dependencies.evaluators,
       workflowExecutor: WorkflowEvaluationService.create(dependencies.workflows),
@@ -955,6 +965,7 @@ export class EvaluationModule implements EvaluationApiContract {
         langevals,
         staging,
         spend: providerSpend,
+        requests: langevalsRequests,
       }),
       executionIntent: EvaluationExecutionIntentService.create({
         monitors: dependencies.monitors,
@@ -1233,9 +1244,12 @@ export class EvaluationModule implements EvaluationApiContract {
     input,
     by,
   ) => this.#onlineResults.listLatestResults(input, by);
-  listOnlineEvaluationBatches: EvaluationApiContract["listOnlineEvaluationBatches"] = (input) => {
+  listOnlineEvaluationBatches: EvaluationApiContract["listOnlineEvaluationBatches"] = (
+    input,
+    by,
+  ) => {
     if (!this.#batch) throw new Error("This evaluation app was composed without the batch level");
-    return this.#batch.results.listBatches(input);
+    return this.#batch.results.listBatches(input, by);
   };
   getOnlineEvaluationBackfill: EvaluationApiContract["getOnlineEvaluationBackfill"] = (input, by) =>
     this.backfills().getState(input, by);

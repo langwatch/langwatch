@@ -66,7 +66,7 @@ import { EvalHistoryStack } from "../eval-history-stack.tsx";
 import { EvalReview } from "../eval-review.tsx";
 import type { EvalEntry } from "../utils.ts";
 
-const REVIEWER = ["annotations:create", "evaluations:view", "traces:view"];
+const REVIEWER = ["annotations:create", "annotations:view", "evaluations:view", "traces:view"];
 
 const passed: EvalEntry = {
   name: "Refund within policy",
@@ -153,6 +153,7 @@ describe("given a correction that could not be saved", () => {
   it.each([
     ["the trace is shared read-only", { isReadOnly: true }, passed],
     ["the person may not annotate", { grants: without("annotations:create") }, passed],
+    ["the person may not view annotations", { grants: without("annotations:view") }, passed],
     ["the person may not view evaluations", { grants: without("evaluations:view") }, passed],
     ["the person may not view traces", { grants: without("traces:view") }, passed],
     ["the trace belongs to a member project", { tenantId: "project_member" }, passed],

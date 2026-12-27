@@ -34,6 +34,7 @@ type BatchesClient = {
   useUtils: () => { monitors: { getAllForProject: Written; getById: Written } };
   monitors: {
     getById: { useQuery: () => unknown };
+    getPiiCheckTerms: { useQuery: () => unknown };
     toggle: { useMutation: () => unknown };
   };
   experiments: { getAllByProjectId: Query };
@@ -61,6 +62,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             getById: {
               useQuery: () => ({ data: state.monitor ?? undefined, error: null, isError: false }),
             },
+            getPiiCheckTerms: { useQuery: () => ({ data: undefined, isError: false }) },
             toggle: { useMutation: () => ({ mutate: () => {} }) },
           },
           "monitorApi.monitors",

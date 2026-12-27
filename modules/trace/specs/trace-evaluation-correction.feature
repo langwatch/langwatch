@@ -99,6 +99,6 @@ Feature: Disagreeing with an evaluation result in the trace drawer
   @integration
   Scenario: Disagree is offered only where a correction can be saved
     Given the trace is shared read-only
-    Or the person may not annotate, or may not view evaluations or traces
+    Or the person may not annotate, or may not view annotations, evaluations or traces
     Then a result offers no Disagree
     And a result that was skipped or failed to judge offers none either

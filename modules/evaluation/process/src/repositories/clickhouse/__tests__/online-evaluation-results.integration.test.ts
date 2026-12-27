@@ -365,9 +365,10 @@ function serviceOver(
         return found;
       },
     }),
-    traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({ canSeeCosts: true }),
-    }),
+    readers: {
+      protectionsOf: async () => ({ canSeeCosts: true }),
+    },
+    traces: createApiFixture<TraceApi>({}),
   });
   const by = { id: "user-viewer" };
   return {

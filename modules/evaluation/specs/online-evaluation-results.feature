@@ -413,6 +413,12 @@ Feature: Online evaluation results in the list and the Results tab
       Then each result reads its status, verdict and trace name
       And neither reads its details or error text
 
+    @integration
+    Scenario: The latest results can list only those that failed
+      Given an evaluation with a passed, a failed, an errored and a skipped result
+      When its latest results are read for failed ones only
+      Then the failed and the errored result are listed
+
   Rule: The reads are refused where they cannot answer
 
     @unit

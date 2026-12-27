@@ -5369,10 +5369,14 @@ const presentations = {
         : "PII checks are a paid feature on this plan. An organization admin can accept the price in Settings, Data privacy. Nothing was charged.";
     },
   },
+  pii_check_terms_unread: {
+    title: "Couldn't check the price of PII detection",
+    describe: () => "Nothing was changed. Try again in a moment.",
+  },
   pii_checks_price_admin_only: {
-    title: "An organization admin must accept this price",
+    title: "The price of PII checks is not accepted yet",
     describe: () =>
-      "Only an organization admin can accept the price for PII checks, signed in and not with an API key. Nothing was changed.",
+      "An organization admin accepts it in the app, where a PII check is switched on. An API key cannot. Nothing was changed.",
   },
   pii_checks_price_already_accepted: {
     title: "The price for PII checks is already accepted",

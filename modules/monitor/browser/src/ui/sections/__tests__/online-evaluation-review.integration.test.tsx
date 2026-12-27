@@ -36,6 +36,7 @@ const { held, calls } = vi.hoisted(() => ({
     agree: vi.fn(),
     finishBatch: vi.fn(),
     readAgain: vi.fn(),
+    getResult: vi.fn(),
     correctionsReread: vi.fn(),
     versionsReread: vi.fn(),
   },
@@ -47,11 +48,13 @@ type Options = {
   onSettled?: () => void;
 };
 type Mutation = { useMutation: (options?: Options) => unknown };
-type Query = { useQuery: (input: { evaluationId: string }) => unknown };
+type Query = {
+  useQuery: (input: { evaluationId: string }, options?: { enabled?: boolean }) => unknown;
+};
 /** The slice of the monitor client the page calls on its Review tab. */
 type ReviewClient = {
   useUtils: () => unknown;
-  monitors: { getById: Query; toggle: Mutation };
+  monitors: { getById: Query; toggle: Mutation; getPiiCheckTerms: Query };
   experiments: { getAllByProjectId: Query };
   plan: { getActivePlan: Query };
   evaluations: {
@@ -150,6 +153,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         monitors: {
           getById: { useQuery: () => answered(monitor) },
           toggle: { useMutation: () => ({ mutate: () => {} }) },
+          getPiiCheckTerms: { useQuery: () => answered(undefined) },
         },
         experiments: { getAllByProjectId: { useQuery: () => answered([]) } },
         plan: { getActivePlan: { useQuery: () => answered(undefined) } },
@@ -175,10 +179,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             }),
           },
           getResult: {
-            useQuery: ({ evaluationId }) => ({
-              ...answered({ ...(held.result as ReviewResult), evaluationId }),
-              dataUpdatedAt: held.resultReadAt,
-            }),
+            useQuery: ({ evaluationId }, options) => {
+              if (options?.enabled === false) return { ...answered(undefined), dataUpdatedAt: 0 };
+              calls.getResult(evaluationId);
+              return {
+                ...answered({ ...(held.result as ReviewResult), evaluationId }),
+                dataUpdatedAt: held.resultReadAt,
+              };
+            },
           },
           correct: mutation(calls.correct),
           addExample: mutation(calls.addExample),
@@ -195,7 +203,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
 
 const REVIEWER = ["evaluations:view", "evaluations:manage", "evaluations:update"];
 
-const host = (grants: readonly string[] = [...REVIEWER, "annotations:create"]) =>
+const ANNOTATOR = [...REVIEWER, "annotations:create", "annotations:view"];
+
+const host = (grants: readonly string[] = ANNOTATOR) =>
   new FakeMonitorHost({
     params: { monitorId: "mon_judge" },
     query: { tab: "review" },
@@ -714,6 +724,19 @@ describe("given a judge holding two examples", () => {
 
     expect(calls.readAgain).toHaveBeenCalled();
     expect(calls.correctionsReread).toHaveBeenCalledWith({ projectId: "proj-1" });
+  });
+
+  /** @scenario Someone who may not read annotations is offered no review of a result */
+  it("shows the judged text alone, and asks for no result under review", () => {
+    held.reviews = reviews({ openBatch: openBatch({ size: 25 }) });
+    const grants = ANNOTATOR.filter((grant) => grant !== "annotations:view");
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host(grants));
+
+    expect(screen.getByTestId("review-opened")).toHaveTextContent("Question of eval_1");
+    expect(calls.getResult).not.toHaveBeenCalled();
+    for (const name of ["Agree", "Disagree"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
   });
 
   /** @scenario Someone who may only view reads reviews without changing them */

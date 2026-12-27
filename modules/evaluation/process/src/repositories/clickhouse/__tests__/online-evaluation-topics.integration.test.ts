@@ -171,9 +171,10 @@ function serviceOver({ monitorIds }: { monitorIds: readonly string[] }) {
         return found;
       },
     }),
-    traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({ canSeeCosts: true }),
-    }),
+    readers: {
+      protectionsOf: async () => ({ canSeeCosts: true }),
+    },
+    traces: createApiFixture<TraceApi>({}),
   });
 }
 

@@ -188,7 +188,7 @@ export default function OnlineEvaluationsScreen() {
               onEdit={editMonitor}
               onReplicate={actions.replicate}
               onToggle={actions.toggle}
-              onConfirmPrice={actions.confirmPrice}
+              onConfirmPrice={piiPrice.offer}
               onDelete={actions.confirmDelete}
             />
           </VStack>

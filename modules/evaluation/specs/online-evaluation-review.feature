@@ -118,6 +118,11 @@ Feature: People review what an online evaluation answered
     And their correction makes no example
 
   @unit
+  Scenario: Reading a result under review, or making an example, asks to read annotations
+    When a person opens a result to review, or adds a correction as an example
+    Then it asks for annotations:view, as reading the correction itself does
+
+  @unit
   Scenario: Only a correction of a result makes an example
     Given a comment on a span, and a comment on a result that corrects nothing
     When a person adds either as an example

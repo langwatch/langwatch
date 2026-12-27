@@ -135,8 +135,15 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then it is refused with "pii_model_plan_required"
 
     @unit
+    Scenario: A guardrail starts PII detection only once an admin accepted the price
+      Given a project with the plan where no organization admin has accepted the price of PII checks
+      When a guardrail is created on PII detection, or one on another evaluator is moved to it
+      Then it is refused with "pii_checks_price_admin_only"
+      And once an admin accepted the price it is saved
+
+    @unit
     Scenario: A guardrail on PII detection is saved when its plan is not known
-      Given a project whose plan cannot be read or whose price no admin accepted, or a server with no PII model
+      Given a project whose plan cannot be read, or a server with no PII model
       When a guardrail is created on PII detection
       Then it is saved, and each of its checks asks again whether it is paid for
 
@@ -165,6 +172,47 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then the price is asked before anything is written
       And a yes saves the guardrail
       And closing the question writes nothing and keeps the drawer open
+
+    @integration
+    Scenario: The drawer reads the evaluator again before it decides about the price
+      Given the drawer is open and its evaluator changed since the drawer read it
+      When the guardrail is saved with another evaluator or label
+      Then the price is asked by what the evaluator runs now, and also when it cannot be read again
+
+    @unit
+    Scenario: A key created with a guardrail that detects PII needs the accepted price
+      Given a guardrail that detects PII, by its own evaluator or by the online evaluation it uses
+      When a virtual key is created with it, from the app, the API, the MCP server or the CLI
+      And the key names the project of its traces, or leaves it to its scope
+      Then until an admin accepted the price it is refused with "pii_checks_price_admin_only"
+      And no key is written
+
+    @unit
+    Scenario: Attaching a guardrail that detects PII to a key needs the accepted price
+      Given a virtual key and a guardrail that detects PII
+      When the key is updated to run it, whichever door the change comes through
+      Or its traces go back to the project its scope names, which has that guardrail
+      Then until an admin accepted the price it is refused with "pii_checks_price_admin_only"
+      And a guardrail the key already runs, and any other edit of the key, ask nothing
+
+    @unit
+    Scenario: The guardrail list says which guardrails detect PII
+      Given guardrails on PII detection, on a decision judge, at a label that detects PII and on online evaluations
+      When the project's guardrails are listed
+      Then the ones whose own version detects PII say so, and the one whose online evaluation does
+
+    @unit
+    Scenario: The guardrail list is shown when what a guardrail detects cannot be read
+      Given guardrails whose evaluators cannot be read now
+      When the project's guardrails are listed
+      Then every guardrail is listed, and none is said to detect PII
+
+    @integration
+    Scenario: The guardrail list says when PII checks need a price or are paused
+      Given a guardrail that detects PII, by its own evaluator or by the online evaluation it uses
+      When no admin has accepted the price, or the organization reached its monthly maximum
+      Then the page offers to confirm the price, or says until when such guardrails let everything through
+      And with no such guardrail it says nothing
 
     @integration
     Scenario: The drawer asks the price by the version at the label

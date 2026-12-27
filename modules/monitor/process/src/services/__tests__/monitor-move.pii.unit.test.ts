@@ -55,21 +55,6 @@ describe("given PII detection that is on when the move runs", () => {
     expect(itemOf(report.items, "judge")?.query.notes).toEqual([]);
   });
 
-  /** @scenario "The move clears a yes to the price" */
-  it("clears a yes to the price given before", async () => {
-    const { stored, move } = await harness({
-      seed: [{ ...evaluation(), piiPriceConfirmedAt: new Date("2026-12-20T00:00:00.000Z") }],
-      evaluators: { pii: PII },
-    });
-
-    await move();
-
-    expect(await stored("pii-evaluation")).toMatchObject({
-      enabled: false,
-      piiPriceConfirmedAt: null,
-    });
-  });
-
   /** @scenario "The move switches PII detection off whether or not the project may run it" */
   it.each([
     ["with the plan", { kind: "available" } as const],
@@ -87,20 +72,16 @@ describe("given PII detection that is on when the move runs", () => {
   });
 
   /** @scenario "The move leaves PII detection on where its price is accepted or staff keep it free" */
-  it("leaves it on, with a yes given before, where the organization's terms cover checks", async () => {
-    const confirmed = new Date("2026-12-20T00:00:00.000Z");
+  it("leaves it on, where the organization's terms cover checks", async () => {
     const { stored, move } = await harness({
-      seed: [{ ...evaluation(), piiPriceConfirmedAt: confirmed }],
+      seed: [evaluation()],
       evaluators: { pii: PII },
       piiLeftOn: async ({ projectId }) => projectId === PROJECT,
     });
 
     const report = await move();
 
-    expect(await stored("pii-evaluation")).toMatchObject({
-      enabled: true,
-      piiPriceConfirmedAt: confirmed,
-    });
+    expect((await stored("pii-evaluation"))?.enabled).toBe(true);
     const notes = itemOf(report.items, "pii-evaluation")?.query.notes;
     expect(notes).toContain("pii_left_on");
     expect(notes).not.toContain("pii_switched_off");
@@ -169,7 +150,6 @@ describe("given PII detection that is on when the move runs", () => {
       parameters: {},
       mappings: saved?.mappings ?? null,
       sample: 1,
-      confirmsPiiPrice: true,
     });
     await real.update({ id: "judge", projectId: PROJECT, data: { config: PII }, caller: CALLER });
 

@@ -30327,6 +30327,57 @@ func (e PostApiMonitorsEstimate200JSONResponseBody1Valid) Valid() bool {
 	}
 }
 
+// Defines values for GetApiMonitorsResultsSummary200JSONResponseBodyContentHidden.
+const (
+	GetApiMonitorsResultsSummary200JSONResponseBodyContentHiddenTrue GetApiMonitorsResultsSummary200JSONResponseBodyContentHidden = true
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsResultsSummary200JSONResponseBodyContentHidden enum.
+func (e GetApiMonitorsResultsSummary200JSONResponseBodyContentHidden) Valid() bool {
+	switch e {
+	case GetApiMonitorsResultsSummary200JSONResponseBodyContentHiddenTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsResultsSummary200JSONResponseBodyCostHidden.
+const (
+	GetApiMonitorsResultsSummary200JSONResponseBodyCostHiddenTrue GetApiMonitorsResultsSummary200JSONResponseBodyCostHidden = true
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsResultsSummary200JSONResponseBodyCostHidden enum.
+func (e GetApiMonitorsResultsSummary200JSONResponseBodyCostHidden) Valid() bool {
+	switch e {
+	case GetApiMonitorsResultsSummary200JSONResponseBodyCostHiddenTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric.
+const (
+	GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetricLabel    GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric = "label"
+	GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetricPassRate GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric = "pass_rate"
+	GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetricScore    GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric = "score"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric enum.
+func (e GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric) Valid() bool {
+	switch e {
+	case GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetricLabel:
+		return true
+	case GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetricPassRate:
+		return true
+	case GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetricScore:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiMonitorsById200JSONResponseBodyExecutionMode.
 const (
 	GetApiMonitorsById200JSONResponseBodyExecutionModeASGUARDRAIL GetApiMonitorsById200JSONResponseBodyExecutionMode = "AS_GUARDRAIL"
@@ -30948,6 +30999,192 @@ func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version) Valid() bool {
 	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VersionN1:
 		return true
 	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VersionN2:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus.
+const (
+	GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatusCapped  GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus = "capped"
+	GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatusFailed  GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus = "failed"
+	GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatusJudged  GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus = "judged"
+	GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatusLimited GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus = "limited"
+	GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatusRunning GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus = "running"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus enum.
+func (e GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus) Valid() bool {
+	switch e {
+	case GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatusCapped:
+		return true
+	case GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatusFailed:
+		return true
+	case GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatusJudged:
+		return true
+	case GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatusLimited:
+		return true
+	case GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden.
+const (
+	GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHiddenTrue GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden = true
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden enum.
+func (e GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden) Valid() bool {
+	switch e {
+	case GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHiddenTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsByMonitorIdResults200JSONResponseBodyContentHidden.
+const (
+	GetApiMonitorsByMonitorIdResults200JSONResponseBodyContentHiddenTrue GetApiMonitorsByMonitorIdResults200JSONResponseBodyContentHidden = true
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsByMonitorIdResults200JSONResponseBodyContentHidden enum.
+func (e GetApiMonitorsByMonitorIdResults200JSONResponseBodyContentHidden) Valid() bool {
+	switch e {
+	case GetApiMonitorsByMonitorIdResults200JSONResponseBodyContentHiddenTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsByMonitorIdResults200JSONResponseBodyCostHidden.
+const (
+	GetApiMonitorsByMonitorIdResults200JSONResponseBodyCostHiddenTrue GetApiMonitorsByMonitorIdResults200JSONResponseBodyCostHidden = true
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsByMonitorIdResults200JSONResponseBodyCostHidden enum.
+func (e GetApiMonitorsByMonitorIdResults200JSONResponseBodyCostHidden) Valid() bool {
+	switch e {
+	case GetApiMonitorsByMonitorIdResults200JSONResponseBodyCostHiddenTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsByMonitorIdResults200JSONResponseBodyFailureReasonsStatus.
+const (
+	GetApiMonitorsByMonitorIdResults200JSONResponseBodyFailureReasonsStatusError   GetApiMonitorsByMonitorIdResults200JSONResponseBodyFailureReasonsStatus = "error"
+	GetApiMonitorsByMonitorIdResults200JSONResponseBodyFailureReasonsStatusSkipped GetApiMonitorsByMonitorIdResults200JSONResponseBodyFailureReasonsStatus = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsByMonitorIdResults200JSONResponseBodyFailureReasonsStatus enum.
+func (e GetApiMonitorsByMonitorIdResults200JSONResponseBodyFailureReasonsStatus) Valid() bool {
+	switch e {
+	case GetApiMonitorsByMonitorIdResults200JSONResponseBodyFailureReasonsStatusError:
+		return true
+	case GetApiMonitorsByMonitorIdResults200JSONResponseBodyFailureReasonsStatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetric.
+const (
+	GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetricLabel    GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetric = "label"
+	GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetricPassRate GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetric = "pass_rate"
+	GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetricScore    GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetric = "score"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetric enum.
+func (e GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetric) Valid() bool {
+	switch e {
+	case GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetricLabel:
+		return true
+	case GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetricPassRate:
+		return true
+	case GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetricScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsByMonitorIdResults200JSONResponseBodyWindowGranularity.
+const (
+	Day  GetApiMonitorsByMonitorIdResults200JSONResponseBodyWindowGranularity = "day"
+	Hour GetApiMonitorsByMonitorIdResults200JSONResponseBodyWindowGranularity = "hour"
+	Week GetApiMonitorsByMonitorIdResults200JSONResponseBodyWindowGranularity = "week"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsByMonitorIdResults200JSONResponseBodyWindowGranularity enum.
+func (e GetApiMonitorsByMonitorIdResults200JSONResponseBodyWindowGranularity) Valid() bool {
+	switch e {
+	case Day:
+		return true
+	case Hour:
+		return true
+	case Week:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsByMonitorIdResultsLatestParamsFailed.
+const (
+	GetApiMonitorsByMonitorIdResultsLatestParamsFailedFalse GetApiMonitorsByMonitorIdResultsLatestParamsFailed = "false"
+	GetApiMonitorsByMonitorIdResultsLatestParamsFailedTrue  GetApiMonitorsByMonitorIdResultsLatestParamsFailed = "true"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsByMonitorIdResultsLatestParamsFailed enum.
+func (e GetApiMonitorsByMonitorIdResultsLatestParamsFailed) Valid() bool {
+	switch e {
+	case GetApiMonitorsByMonitorIdResultsLatestParamsFailedFalse:
+		return true
+	case GetApiMonitorsByMonitorIdResultsLatestParamsFailedTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyContentHidden.
+const (
+	GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyContentHiddenTrue GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyContentHidden = true
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyContentHidden enum.
+func (e GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyContentHidden) Valid() bool {
+	switch e {
+	case GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyContentHiddenTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatus.
+const (
+	GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatusError     GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatus = "error"
+	GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatusProcessed GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatus = "processed"
+	GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatusSkipped   GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatus = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatus enum.
+func (e GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatus) Valid() bool {
+	switch e {
+	case GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatusError:
+		return true
+	case GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatusProcessed:
+		return true
+	case GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatusSkipped:
 		return true
 	default:
 		return false
@@ -50138,13 +50375,13 @@ func (e PostApiWebhooksV1Endpoints201JSONResponseBodyData1Status) Valid() bool {
 
 // Defines values for DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchived.
 const (
-	DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchivedTrue DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchived = true
+	True DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchived = true
 )
 
 // Valid indicates whether the value is a known member of the DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchived enum.
 func (e DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchived) Valid() bool {
 	switch e {
-	case DeleteApiWebhooksV1EndpointsById200JSONResponseBodyDataArchivedTrue:
+	case True:
 		return true
 	default:
 		return false
@@ -50363,22 +50600,22 @@ func (e PatchApiWebhooksV1EndpointsById200JSONResponseBodyData1Status) Valid() b
 
 // Defines values for GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome.
 const (
-	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomePending   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "pending"
-	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeRetryable GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "retryable"
-	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeSuccess   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "success"
-	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeTerminal  GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "terminal"
+	Pending   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "pending"
+	Retryable GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "retryable"
+	Success   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "success"
+	Terminal  GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "terminal"
 )
 
 // Valid indicates whether the value is a known member of the GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome enum.
 func (e GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome) Valid() bool {
 	switch e {
-	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomePending:
+	case Pending:
 		return true
-	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeRetryable:
+	case Retryable:
 		return true
-	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeSuccess:
+	case Success:
 		return true
-	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeTerminal:
+	case Terminal:
 		return true
 	default:
 		return false
@@ -67415,6 +67652,21 @@ type PostApiMonitorsEstimate200JSONResponseBody struct {
 	union json.RawMessage
 }
 
+// GetApiMonitorsResultsSummaryParams defines parameters for GetApiMonitorsResultsSummary.
+type GetApiMonitorsResultsSummaryParams struct {
+	// TimeZone The IANA time zone days are cut in, e.g. Europe/Amsterdam. Default: UTC.
+	TimeZone *string `form:"timeZone,omitempty" json:"timeZone,omitempty"`
+}
+
+// GetApiMonitorsResultsSummary200JSONResponseBodyContentHidden defines parameters for GetApiMonitorsResultsSummary.
+type GetApiMonitorsResultsSummary200JSONResponseBodyContentHidden bool
+
+// GetApiMonitorsResultsSummary200JSONResponseBodyCostHidden defines parameters for GetApiMonitorsResultsSummary.
+type GetApiMonitorsResultsSummary200JSONResponseBodyCostHidden bool
+
+// GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric defines parameters for GetApiMonitorsResultsSummary.
+type GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric string
+
 // PostApiMonitorsTemplatesApplyJSONBody defines parameters for PostApiMonitorsTemplatesApply.
 type PostApiMonitorsTemplatesApplyJSONBody struct {
 	Models *struct {
@@ -67680,6 +67932,90 @@ type PatchApiMonitorsById200JSONResponseBody_Query struct {
 // PostApiMonitorsByIdToggleJSONBody defines parameters for PostApiMonitorsByIdToggle.
 type PostApiMonitorsByIdToggleJSONBody struct {
 	Enabled bool `json:"enabled"`
+}
+
+// GetApiMonitorsByMonitorIdBatchesParams defines parameters for GetApiMonitorsByMonitorIdBatches.
+type GetApiMonitorsByMonitorIdBatchesParams struct {
+	// Limit How many batches, newest first, 1 to 200.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus defines parameters for GetApiMonitorsByMonitorIdBatches.
+type GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus string
+
+// GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden defines parameters for GetApiMonitorsByMonitorIdBatches.
+type GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden bool
+
+// GetApiMonitorsByMonitorIdResultsParams defines parameters for GetApiMonitorsByMonitorIdResults.
+type GetApiMonitorsByMonitorIdResultsParams struct {
+	// Days The last days to read, 1 to 400. Default: 7. Leave out with start and end.
+	Days *int `form:"days,omitempty" json:"days,omitempty"`
+
+	// Start The window's start, inclusive, in epoch milliseconds. Needs end.
+	Start *int64 `form:"start,omitempty" json:"start,omitempty"`
+
+	// End The window's end, exclusive, in epoch milliseconds. Needs start.
+	End *int64 `form:"end,omitempty" json:"end,omitempty"`
+
+	// TimeZone The IANA time zone days are cut in, e.g. Europe/Amsterdam. Default: UTC.
+	TimeZone *string `form:"timeZone,omitempty" json:"timeZone,omitempty"`
+}
+
+// GetApiMonitorsByMonitorIdResults200JSONResponseBodyContentHidden defines parameters for GetApiMonitorsByMonitorIdResults.
+type GetApiMonitorsByMonitorIdResults200JSONResponseBodyContentHidden bool
+
+// GetApiMonitorsByMonitorIdResults200JSONResponseBodyCostHidden defines parameters for GetApiMonitorsByMonitorIdResults.
+type GetApiMonitorsByMonitorIdResults200JSONResponseBodyCostHidden bool
+
+// GetApiMonitorsByMonitorIdResults200JSONResponseBodyFailureReasonsStatus defines parameters for GetApiMonitorsByMonitorIdResults.
+type GetApiMonitorsByMonitorIdResults200JSONResponseBodyFailureReasonsStatus string
+
+// GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetric defines parameters for GetApiMonitorsByMonitorIdResults.
+type GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetric string
+
+// GetApiMonitorsByMonitorIdResults200JSONResponseBodyWindowGranularity defines parameters for GetApiMonitorsByMonitorIdResults.
+type GetApiMonitorsByMonitorIdResults200JSONResponseBodyWindowGranularity string
+
+// GetApiMonitorsByMonitorIdResultsLatestParams defines parameters for GetApiMonitorsByMonitorIdResultsLatest.
+type GetApiMonitorsByMonitorIdResultsLatestParams struct {
+	// Days The last days to read, 1 to 400. Default: 7. Leave out with start and end.
+	Days *int `form:"days,omitempty" json:"days,omitempty"`
+
+	// Start The window's start, inclusive, in epoch milliseconds. Needs end.
+	Start *int64 `form:"start,omitempty" json:"start,omitempty"`
+
+	// End The window's end, exclusive, in epoch milliseconds. Needs start.
+	End *int64 `form:"end,omitempty" json:"end,omitempty"`
+
+	// Limit How many results, newest first, 1 to 50.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Failed true lists only results that answered fail or ended with an error.
+	Failed *GetApiMonitorsByMonitorIdResultsLatestParamsFailed `form:"failed,omitempty" json:"failed,omitempty"`
+}
+
+// GetApiMonitorsByMonitorIdResultsLatestParamsFailed defines parameters for GetApiMonitorsByMonitorIdResultsLatest.
+type GetApiMonitorsByMonitorIdResultsLatestParamsFailed string
+
+// GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyContentHidden defines parameters for GetApiMonitorsByMonitorIdResultsLatest.
+type GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyContentHidden bool
+
+// GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatus defines parameters for GetApiMonitorsByMonitorIdResultsLatest.
+type GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatus string
+
+// GetApiMonitorsByMonitorIdTopicsParams defines parameters for GetApiMonitorsByMonitorIdTopics.
+type GetApiMonitorsByMonitorIdTopicsParams struct {
+	// Days The last days to read, 1 to 400. Default: 7. Leave out with start and end.
+	Days *int `form:"days,omitempty" json:"days,omitempty"`
+
+	// Start The window's start, inclusive, in epoch milliseconds. Needs end.
+	Start *int64 `form:"start,omitempty" json:"start,omitempty"`
+
+	// End The window's end, exclusive, in epoch milliseconds. Needs start.
+	End *int64 `form:"end,omitempty" json:"end,omitempty"`
+
+	// OutcomeMonitorId The evaluation whose pass counts as resolved. Default: the one that judged most of the same items, also when the one sent judged none of them; `outcome` names the one read.
+	OutcomeMonitorId *string `form:"outcomeMonitorId,omitempty" json:"outcomeMonitorId,omitempty"`
 }
 
 // ExplainClickHouseQueryJSONBody defines parameters for ExplainClickHouseQuery.
@@ -162709,6 +163045,9 @@ type ClientInterface interface {
 
 	PostApiMonitorsEstimate(ctx context.Context, body PostApiMonitorsEstimateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetApiMonitorsResultsSummary request
+	GetApiMonitorsResultsSummary(ctx context.Context, params *GetApiMonitorsResultsSummaryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetApiMonitorsTemplateSpanNames request
 	GetApiMonitorsTemplateSpanNames(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -162732,6 +163071,18 @@ type ClientInterface interface {
 	PostApiMonitorsByIdToggleWithBody(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	PostApiMonitorsByIdToggle(ctx context.Context, id string, body PostApiMonitorsByIdToggleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetApiMonitorsByMonitorIdBatches request
+	GetApiMonitorsByMonitorIdBatches(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdBatchesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetApiMonitorsByMonitorIdResults request
+	GetApiMonitorsByMonitorIdResults(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdResultsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetApiMonitorsByMonitorIdResultsLatest request
+	GetApiMonitorsByMonitorIdResultsLatest(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdResultsLatestParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetApiMonitorsByMonitorIdTopics request
+	GetApiMonitorsByMonitorIdTopics(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdTopicsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ExplainClickHouseQueryWithBody request with any body
 	ExplainClickHouseQueryWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -168499,6 +168850,18 @@ func (c *Client) PostApiMonitorsEstimate(ctx context.Context, body PostApiMonito
 	return c.Client.Do(req)
 }
 
+func (c *Client) GetApiMonitorsResultsSummary(ctx context.Context, params *GetApiMonitorsResultsSummaryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiMonitorsResultsSummaryRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) GetApiMonitorsTemplateSpanNames(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiMonitorsTemplateSpanNamesRequest(c.Server)
 	if err != nil {
@@ -168597,6 +168960,54 @@ func (c *Client) PostApiMonitorsByIdToggleWithBody(ctx context.Context, id strin
 
 func (c *Client) PostApiMonitorsByIdToggle(ctx context.Context, id string, body PostApiMonitorsByIdToggleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostApiMonitorsByIdToggleRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiMonitorsByMonitorIdBatches(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdBatchesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiMonitorsByMonitorIdBatchesRequest(c.Server, monitorId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiMonitorsByMonitorIdResults(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdResultsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiMonitorsByMonitorIdResultsRequest(c.Server, monitorId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiMonitorsByMonitorIdResultsLatest(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdResultsLatestParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiMonitorsByMonitorIdResultsLatestRequest(c.Server, monitorId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetApiMonitorsByMonitorIdTopics(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdTopicsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetApiMonitorsByMonitorIdTopicsRequest(c.Server, monitorId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -185285,6 +185696,60 @@ func NewPostApiMonitorsEstimateRequestWithBody(server string, contentType string
 	return req, nil
 }
 
+// NewGetApiMonitorsResultsSummaryRequest generates requests for GetApiMonitorsResultsSummary
+func NewGetApiMonitorsResultsSummaryRequest(server string, params *GetApiMonitorsResultsSummaryParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/monitors/results/summary")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.TimeZone != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "timeZone", *params.TimeZone, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetApiMonitorsTemplateSpanNamesRequest generates requests for GetApiMonitorsTemplateSpanNames
 func NewGetApiMonitorsTemplateSpanNamesRequest(server string) (*http.Request, error) {
 	var err error
@@ -185510,6 +185975,370 @@ func NewPostApiMonitorsByIdToggleRequestWithBody(server string, id string, conte
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetApiMonitorsByMonitorIdBatchesRequest generates requests for GetApiMonitorsByMonitorIdBatches
+func NewGetApiMonitorsByMonitorIdBatchesRequest(server string, monitorId string, params *GetApiMonitorsByMonitorIdBatchesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "monitorId", monitorId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/monitors/%s/batches", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetApiMonitorsByMonitorIdResultsRequest generates requests for GetApiMonitorsByMonitorIdResults
+func NewGetApiMonitorsByMonitorIdResultsRequest(server string, monitorId string, params *GetApiMonitorsByMonitorIdResultsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "monitorId", monitorId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/monitors/%s/results", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Days != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "days", *params.Days, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Start != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "start", *params.Start, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.End != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "end", *params.End, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.TimeZone != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "timeZone", *params.TimeZone, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetApiMonitorsByMonitorIdResultsLatestRequest generates requests for GetApiMonitorsByMonitorIdResultsLatest
+func NewGetApiMonitorsByMonitorIdResultsLatestRequest(server string, monitorId string, params *GetApiMonitorsByMonitorIdResultsLatestParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "monitorId", monitorId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/monitors/%s/results/latest", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Days != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "days", *params.Days, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Start != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "start", *params.Start, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.End != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "end", *params.End, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Failed != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "failed", *params.Failed, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetApiMonitorsByMonitorIdTopicsRequest generates requests for GetApiMonitorsByMonitorIdTopics
+func NewGetApiMonitorsByMonitorIdTopicsRequest(server string, monitorId string, params *GetApiMonitorsByMonitorIdTopicsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "monitorId", monitorId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/monitors/%s/topics", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Days != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "days", *params.Days, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Start != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "start", *params.Start, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.End != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "end", *params.End, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.OutcomeMonitorId != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "outcomeMonitorId", *params.OutcomeMonitorId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -194446,6 +195275,9 @@ type ClientWithResponsesInterface interface {
 
 	PostApiMonitorsEstimateWithResponse(ctx context.Context, body PostApiMonitorsEstimateJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsEstimateResponse, error)
 
+	// GetApiMonitorsResultsSummaryWithResponse request
+	GetApiMonitorsResultsSummaryWithResponse(ctx context.Context, params *GetApiMonitorsResultsSummaryParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsResultsSummaryResponse, error)
+
 	// GetApiMonitorsTemplateSpanNamesWithResponse request
 	GetApiMonitorsTemplateSpanNamesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiMonitorsTemplateSpanNamesResponse, error)
 
@@ -194469,6 +195301,18 @@ type ClientWithResponsesInterface interface {
 	PostApiMonitorsByIdToggleWithBodyWithResponse(ctx context.Context, id string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiMonitorsByIdToggleResponse, error)
 
 	PostApiMonitorsByIdToggleWithResponse(ctx context.Context, id string, body PostApiMonitorsByIdToggleJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiMonitorsByIdToggleResponse, error)
+
+	// GetApiMonitorsByMonitorIdBatchesWithResponse request
+	GetApiMonitorsByMonitorIdBatchesWithResponse(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdBatchesParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsByMonitorIdBatchesResponse, error)
+
+	// GetApiMonitorsByMonitorIdResultsWithResponse request
+	GetApiMonitorsByMonitorIdResultsWithResponse(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdResultsParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsByMonitorIdResultsResponse, error)
+
+	// GetApiMonitorsByMonitorIdResultsLatestWithResponse request
+	GetApiMonitorsByMonitorIdResultsLatestWithResponse(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdResultsLatestParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsByMonitorIdResultsLatestResponse, error)
+
+	// GetApiMonitorsByMonitorIdTopicsWithResponse request
+	GetApiMonitorsByMonitorIdTopicsWithResponse(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdTopicsParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsByMonitorIdTopicsResponse, error)
 
 	// ExplainClickHouseQueryWithBodyWithResponse request with any body
 	ExplainClickHouseQueryWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExplainClickHouseQueryResponse, error)
@@ -217650,6 +218494,93 @@ func (r PostApiMonitorsEstimateResponse) ContentType() string {
 	return ""
 }
 
+type GetApiMonitorsResultsSummaryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		ContentHidden *GetApiMonitorsResultsSummary200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+		CostHidden    *GetApiMonitorsResultsSummary200JSONResponseBodyCostHidden    `json:"costHidden,omitempty"`
+		Evaluations   []struct {
+			CappedUntil   *int64   `json:"cappedUntil"`
+			CostPerDayUsd *float32 `json:"costPerDayUsd"`
+			Days          []struct {
+				CostUsd *float32 `json:"costUsd"`
+				Errors  int      `json:"errors"`
+				Labels  []struct {
+					Count   int     `json:"count"`
+					Grouped bool    `json:"grouped"`
+					Label   string  `json:"label"`
+					Share   float32 `json:"share"`
+				} `json:"labels"`
+				Matched    int      `json:"matched"`
+				MeanScore  *float32 `json:"meanScore"`
+				PassCount  int      `json:"passCount"`
+				PassRate   *float32 `json:"passRate"`
+				Passed     int      `json:"passed"`
+				Runs       int      `json:"runs"`
+				ScoreCount int      `json:"scoreCount"`
+				Skipped    int      `json:"skipped"`
+				Start      int64    `json:"start"`
+			} `json:"days"`
+			LastRunAt        *int64                                                            `json:"lastRunAt,omitempty"`
+			LateTraces       *int                                                              `json:"lateTraces,omitempty"`
+			Metric           *GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric `json:"metric"`
+			MonitorId        string                                                            `json:"monitorId"`
+			PromptCacheShare *float32                                                          `json:"promptCacheShare"`
+			RunsPerDay       float32                                                           `json:"runsPerDay"`
+			TopSkipCode      *string                                                           `json:"topSkipCode,omitempty"`
+			TopSkipReason    *string                                                           `json:"topSkipReason,omitempty"`
+			Totals           struct {
+				CostUsd *float32 `json:"costUsd"`
+				Errors  int      `json:"errors"`
+				Labels  []struct {
+					Count   int     `json:"count"`
+					Grouped bool    `json:"grouped"`
+					Label   string  `json:"label"`
+					Share   float32 `json:"share"`
+				} `json:"labels"`
+				Matched    int      `json:"matched"`
+				MeanScore  *float32 `json:"meanScore"`
+				PassCount  int      `json:"passCount"`
+				PassRate   *float32 `json:"passRate"`
+				Passed     int      `json:"passed"`
+				Runs       int      `json:"runs"`
+				ScoreCount int      `json:"scoreCount"`
+				Skipped    int      `json:"skipped"`
+			} `json:"totals"`
+		} `json:"evaluations"`
+		Window struct {
+			End      int64  `json:"end"`
+			Start    int64  `json:"start"`
+			TimeZone string `json:"timeZone"`
+		} `json:"window"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiMonitorsResultsSummaryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiMonitorsResultsSummaryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiMonitorsResultsSummaryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetApiMonitorsTemplateSpanNamesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -217966,6 +218897,306 @@ func (r PostApiMonitorsByIdToggleResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PostApiMonitorsByIdToggleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiMonitorsByMonitorIdBatchesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Batches []struct {
+			Capped      int                                                              `json:"capped"`
+			Error       *string                                                          `json:"error"`
+			Failed      int                                                              `json:"failed"`
+			FinishedAt  *int64                                                           `json:"finishedAt"`
+			Judged      int                                                              `json:"judged"`
+			Matched     int                                                              `json:"matched"`
+			PeriodEnd   int64                                                            `json:"periodEnd"`
+			PeriodStart int64                                                            `json:"periodStart"`
+			ResultsGone *bool                                                            `json:"resultsGone,omitempty"`
+			Sent        int                                                              `json:"sent"`
+			Skipped     int                                                              `json:"skipped"`
+			StartedAt   int64                                                            `json:"startedAt"`
+			Status      GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus `json:"status"`
+		} `json:"batches"`
+		ContentHidden *GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+		MonitorId     string                                                            `json:"monitorId"`
+	}
+	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiMonitorsByMonitorIdBatchesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiMonitorsByMonitorIdBatchesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiMonitorsByMonitorIdBatchesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiMonitorsByMonitorIdResultsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		ContentHidden  *GetApiMonitorsByMonitorIdResults200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+		CostHidden     *GetApiMonitorsByMonitorIdResults200JSONResponseBodyCostHidden    `json:"costHidden,omitempty"`
+		FailureReasons *[]struct {
+			Count    int                                                                     `json:"count"`
+			Message  string                                                                  `json:"message"`
+			SkipCode *string                                                                 `json:"skipCode,omitempty"`
+			Status   GetApiMonitorsByMonitorIdResults200JSONResponseBodyFailureReasonsStatus `json:"status"`
+		} `json:"failureReasons,omitempty"`
+		LateTraces     *int                                                       `json:"lateTraces,omitempty"`
+		Metric         *GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetric `json:"metric"`
+		MonitorId      string                                                     `json:"monitorId"`
+		ScoreHistogram *struct {
+			Bins []struct {
+				Count int     `json:"count"`
+				From  float32 `json:"from"`
+				To    float32 `json:"to"`
+			} `json:"bins"`
+			Max float32 `json:"max"`
+			Min float32 `json:"min"`
+		} `json:"scoreHistogram"`
+		Series []struct {
+			CostUsd *float32 `json:"costUsd"`
+			Errors  int      `json:"errors"`
+			Labels  []struct {
+				Count   int     `json:"count"`
+				Grouped bool    `json:"grouped"`
+				Label   string  `json:"label"`
+				Share   float32 `json:"share"`
+			} `json:"labels"`
+			Matched    int      `json:"matched"`
+			MeanScore  *float32 `json:"meanScore"`
+			PassCount  int      `json:"passCount"`
+			PassRate   *float32 `json:"passRate"`
+			Passed     int      `json:"passed"`
+			Runs       int      `json:"runs"`
+			ScoreCount int      `json:"scoreCount"`
+			Skipped    int      `json:"skipped"`
+			Start      int64    `json:"start"`
+		} `json:"series"`
+		Totals struct {
+			CostUsd *float32 `json:"costUsd"`
+			Errors  int      `json:"errors"`
+			Labels  []struct {
+				Count   int     `json:"count"`
+				Grouped bool    `json:"grouped"`
+				Label   string  `json:"label"`
+				Share   float32 `json:"share"`
+			} `json:"labels"`
+			Matched    int      `json:"matched"`
+			MeanScore  *float32 `json:"meanScore"`
+			PassCount  int      `json:"passCount"`
+			PassRate   *float32 `json:"passRate"`
+			Passed     int      `json:"passed"`
+			Runs       int      `json:"runs"`
+			ScoreCount int      `json:"scoreCount"`
+			Skipped    int      `json:"skipped"`
+		} `json:"totals"`
+		Versions []struct {
+			FirstRunAt int64 `json:"firstRunAt"`
+			LastRunAt  int64 `json:"lastRunAt"`
+			Series     []struct {
+				CostUsd *float32 `json:"costUsd"`
+				Errors  int      `json:"errors"`
+				Labels  []struct {
+					Count   int     `json:"count"`
+					Grouped bool    `json:"grouped"`
+					Label   string  `json:"label"`
+					Share   float32 `json:"share"`
+				} `json:"labels"`
+				Matched    int      `json:"matched"`
+				MeanScore  *float32 `json:"meanScore"`
+				PassCount  int      `json:"passCount"`
+				PassRate   *float32 `json:"passRate"`
+				Passed     int      `json:"passed"`
+				Runs       int      `json:"runs"`
+				ScoreCount int      `json:"scoreCount"`
+				Skipped    int      `json:"skipped"`
+				Start      int64    `json:"start"`
+			} `json:"series"`
+			Totals struct {
+				CostUsd *float32 `json:"costUsd"`
+				Errors  int      `json:"errors"`
+				Labels  []struct {
+					Count   int     `json:"count"`
+					Grouped bool    `json:"grouped"`
+					Label   string  `json:"label"`
+					Share   float32 `json:"share"`
+				} `json:"labels"`
+				Matched    int      `json:"matched"`
+				MeanScore  *float32 `json:"meanScore"`
+				PassCount  int      `json:"passCount"`
+				PassRate   *float32 `json:"passRate"`
+				Passed     int      `json:"passed"`
+				Runs       int      `json:"runs"`
+				ScoreCount int      `json:"scoreCount"`
+				Skipped    int      `json:"skipped"`
+			} `json:"totals"`
+			Version *int `json:"version"`
+		} `json:"versions"`
+		Window struct {
+			End         int64                                                                `json:"end"`
+			Granularity GetApiMonitorsByMonitorIdResults200JSONResponseBodyWindowGranularity `json:"granularity"`
+			Start       int64                                                                `json:"start"`
+			TimeZone    string                                                               `json:"timeZone"`
+		} `json:"window"`
+	}
+	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiMonitorsByMonitorIdResultsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiMonitorsByMonitorIdResultsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiMonitorsByMonitorIdResultsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiMonitorsByMonitorIdResultsLatestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		ContentHidden *GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+		Results       []struct {
+			ConversationId *string                                                                `json:"conversationId"`
+			Details        *string                                                                `json:"details"`
+			DurationMs     *float32                                                               `json:"durationMs"`
+			EvaluationId   string                                                                 `json:"evaluationId"`
+			Label          *string                                                                `json:"label"`
+			OccurredAt     int64                                                                  `json:"occurredAt"`
+			Passed         *bool                                                                  `json:"passed"`
+			Score          *float32                                                               `json:"score"`
+			SkipCode       *string                                                                `json:"skipCode,omitempty"`
+			Status         GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatus `json:"status"`
+			TraceId        string                                                                 `json:"traceId"`
+			TraceName      *string                                                                `json:"traceName"`
+		} `json:"results"`
+	}
+	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiMonitorsByMonitorIdResultsLatestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiMonitorsByMonitorIdResultsLatestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiMonitorsByMonitorIdResultsLatestResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetApiMonitorsByMonitorIdTopicsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		ConversationItems int    `json:"conversationItems"`
+		MonitorId         string `json:"monitorId"`
+		Outcome           *struct {
+			MonitorId   string `json:"monitorId"`
+			Name        string `json:"name"`
+			SharedItems int    `json:"sharedItems"`
+		} `json:"outcome"`
+		Outcomes []struct {
+			MonitorId   string `json:"monitorId"`
+			Name        string `json:"name"`
+			SharedItems int    `json:"sharedItems"`
+		} `json:"outcomes"`
+		Topics []struct {
+			Items    int    `json:"items"`
+			Name     string `json:"name"`
+			Resolved *struct {
+				Judged int     `json:"judged"`
+				Passed int     `json:"passed"`
+				Share  float32 `json:"share"`
+			} `json:"resolved"`
+			Share float32 `json:"share"`
+		} `json:"topics"`
+		TotalItems int `json:"totalItems"`
+	}
+	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetApiMonitorsByMonitorIdTopicsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetApiMonitorsByMonitorIdTopicsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetApiMonitorsByMonitorIdTopicsResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -232746,6 +233977,15 @@ func (c *ClientWithResponses) PostApiMonitorsEstimateWithResponse(ctx context.Co
 	return ParsePostApiMonitorsEstimateResponse(rsp)
 }
 
+// GetApiMonitorsResultsSummaryWithResponse request returning *GetApiMonitorsResultsSummaryResponse
+func (c *ClientWithResponses) GetApiMonitorsResultsSummaryWithResponse(ctx context.Context, params *GetApiMonitorsResultsSummaryParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsResultsSummaryResponse, error) {
+	rsp, err := c.GetApiMonitorsResultsSummary(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiMonitorsResultsSummaryResponse(rsp)
+}
+
 // GetApiMonitorsTemplateSpanNamesWithResponse request returning *GetApiMonitorsTemplateSpanNamesResponse
 func (c *ClientWithResponses) GetApiMonitorsTemplateSpanNamesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiMonitorsTemplateSpanNamesResponse, error) {
 	rsp, err := c.GetApiMonitorsTemplateSpanNames(ctx, reqEditors...)
@@ -232822,6 +234062,42 @@ func (c *ClientWithResponses) PostApiMonitorsByIdToggleWithResponse(ctx context.
 		return nil, err
 	}
 	return ParsePostApiMonitorsByIdToggleResponse(rsp)
+}
+
+// GetApiMonitorsByMonitorIdBatchesWithResponse request returning *GetApiMonitorsByMonitorIdBatchesResponse
+func (c *ClientWithResponses) GetApiMonitorsByMonitorIdBatchesWithResponse(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdBatchesParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsByMonitorIdBatchesResponse, error) {
+	rsp, err := c.GetApiMonitorsByMonitorIdBatches(ctx, monitorId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiMonitorsByMonitorIdBatchesResponse(rsp)
+}
+
+// GetApiMonitorsByMonitorIdResultsWithResponse request returning *GetApiMonitorsByMonitorIdResultsResponse
+func (c *ClientWithResponses) GetApiMonitorsByMonitorIdResultsWithResponse(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdResultsParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsByMonitorIdResultsResponse, error) {
+	rsp, err := c.GetApiMonitorsByMonitorIdResults(ctx, monitorId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiMonitorsByMonitorIdResultsResponse(rsp)
+}
+
+// GetApiMonitorsByMonitorIdResultsLatestWithResponse request returning *GetApiMonitorsByMonitorIdResultsLatestResponse
+func (c *ClientWithResponses) GetApiMonitorsByMonitorIdResultsLatestWithResponse(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdResultsLatestParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsByMonitorIdResultsLatestResponse, error) {
+	rsp, err := c.GetApiMonitorsByMonitorIdResultsLatest(ctx, monitorId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiMonitorsByMonitorIdResultsLatestResponse(rsp)
+}
+
+// GetApiMonitorsByMonitorIdTopicsWithResponse request returning *GetApiMonitorsByMonitorIdTopicsResponse
+func (c *ClientWithResponses) GetApiMonitorsByMonitorIdTopicsWithResponse(ctx context.Context, monitorId string, params *GetApiMonitorsByMonitorIdTopicsParams, reqEditors ...RequestEditorFn) (*GetApiMonitorsByMonitorIdTopicsResponse, error) {
+	rsp, err := c.GetApiMonitorsByMonitorIdTopics(ctx, monitorId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetApiMonitorsByMonitorIdTopicsResponse(rsp)
 }
 
 // ExplainClickHouseQueryWithBodyWithResponse request with arbitrary body returning *ExplainClickHouseQueryResponse
@@ -259899,6 +261175,89 @@ func ParsePostApiMonitorsEstimateResponse(rsp *http.Response) (*PostApiMonitorsE
 	return response, nil
 }
 
+// ParseGetApiMonitorsResultsSummaryResponse parses an HTTP response from a GetApiMonitorsResultsSummaryWithResponse call
+func ParseGetApiMonitorsResultsSummaryResponse(rsp *http.Response) (*GetApiMonitorsResultsSummaryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiMonitorsResultsSummaryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			ContentHidden *GetApiMonitorsResultsSummary200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+			CostHidden    *GetApiMonitorsResultsSummary200JSONResponseBodyCostHidden    `json:"costHidden,omitempty"`
+			Evaluations   []struct {
+				CappedUntil   *int64   `json:"cappedUntil"`
+				CostPerDayUsd *float32 `json:"costPerDayUsd"`
+				Days          []struct {
+					CostUsd *float32 `json:"costUsd"`
+					Errors  int      `json:"errors"`
+					Labels  []struct {
+						Count   int     `json:"count"`
+						Grouped bool    `json:"grouped"`
+						Label   string  `json:"label"`
+						Share   float32 `json:"share"`
+					} `json:"labels"`
+					Matched    int      `json:"matched"`
+					MeanScore  *float32 `json:"meanScore"`
+					PassCount  int      `json:"passCount"`
+					PassRate   *float32 `json:"passRate"`
+					Passed     int      `json:"passed"`
+					Runs       int      `json:"runs"`
+					ScoreCount int      `json:"scoreCount"`
+					Skipped    int      `json:"skipped"`
+					Start      int64    `json:"start"`
+				} `json:"days"`
+				LastRunAt        *int64                                                            `json:"lastRunAt,omitempty"`
+				LateTraces       *int                                                              `json:"lateTraces,omitempty"`
+				Metric           *GetApiMonitorsResultsSummary200JSONResponseBodyEvaluationsMetric `json:"metric"`
+				MonitorId        string                                                            `json:"monitorId"`
+				PromptCacheShare *float32                                                          `json:"promptCacheShare"`
+				RunsPerDay       float32                                                           `json:"runsPerDay"`
+				TopSkipCode      *string                                                           `json:"topSkipCode,omitempty"`
+				TopSkipReason    *string                                                           `json:"topSkipReason,omitempty"`
+				Totals           struct {
+					CostUsd *float32 `json:"costUsd"`
+					Errors  int      `json:"errors"`
+					Labels  []struct {
+						Count   int     `json:"count"`
+						Grouped bool    `json:"grouped"`
+						Label   string  `json:"label"`
+						Share   float32 `json:"share"`
+					} `json:"labels"`
+					Matched    int      `json:"matched"`
+					MeanScore  *float32 `json:"meanScore"`
+					PassCount  int      `json:"passCount"`
+					PassRate   *float32 `json:"passRate"`
+					Passed     int      `json:"passed"`
+					Runs       int      `json:"runs"`
+					ScoreCount int      `json:"scoreCount"`
+					Skipped    int      `json:"skipped"`
+				} `json:"totals"`
+			} `json:"evaluations"`
+			Window struct {
+				End      int64  `json:"end"`
+				Start    int64  `json:"start"`
+				TimeZone string `json:"timeZone"`
+			} `json:"window"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetApiMonitorsTemplateSpanNamesResponse parses an HTTP response from a GetApiMonitorsTemplateSpanNamesWithResponse call
 func ParseGetApiMonitorsTemplateSpanNamesResponse(rsp *http.Response) (*GetApiMonitorsTemplateSpanNamesResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -260200,6 +261559,314 @@ func ParsePostApiMonitorsByIdToggleResponse(rsp *http.Response) (*PostApiMonitor
 		var dest struct {
 			Enabled bool   `json:"enabled"`
 			Id      string `json:"id"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiMonitorsByMonitorIdBatchesResponse parses an HTTP response from a GetApiMonitorsByMonitorIdBatchesWithResponse call
+func ParseGetApiMonitorsByMonitorIdBatchesResponse(rsp *http.Response) (*GetApiMonitorsByMonitorIdBatchesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiMonitorsByMonitorIdBatchesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Batches []struct {
+				Capped      int                                                              `json:"capped"`
+				Error       *string                                                          `json:"error"`
+				Failed      int                                                              `json:"failed"`
+				FinishedAt  *int64                                                           `json:"finishedAt"`
+				Judged      int                                                              `json:"judged"`
+				Matched     int                                                              `json:"matched"`
+				PeriodEnd   int64                                                            `json:"periodEnd"`
+				PeriodStart int64                                                            `json:"periodStart"`
+				ResultsGone *bool                                                            `json:"resultsGone,omitempty"`
+				Sent        int                                                              `json:"sent"`
+				Skipped     int                                                              `json:"skipped"`
+				StartedAt   int64                                                            `json:"startedAt"`
+				Status      GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus `json:"status"`
+			} `json:"batches"`
+			ContentHidden *GetApiMonitorsByMonitorIdBatches200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+			MonitorId     string                                                            `json:"monitorId"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiMonitorsByMonitorIdResultsResponse parses an HTTP response from a GetApiMonitorsByMonitorIdResultsWithResponse call
+func ParseGetApiMonitorsByMonitorIdResultsResponse(rsp *http.Response) (*GetApiMonitorsByMonitorIdResultsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiMonitorsByMonitorIdResultsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			ContentHidden  *GetApiMonitorsByMonitorIdResults200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+			CostHidden     *GetApiMonitorsByMonitorIdResults200JSONResponseBodyCostHidden    `json:"costHidden,omitempty"`
+			FailureReasons *[]struct {
+				Count    int                                                                     `json:"count"`
+				Message  string                                                                  `json:"message"`
+				SkipCode *string                                                                 `json:"skipCode,omitempty"`
+				Status   GetApiMonitorsByMonitorIdResults200JSONResponseBodyFailureReasonsStatus `json:"status"`
+			} `json:"failureReasons,omitempty"`
+			LateTraces     *int                                                       `json:"lateTraces,omitempty"`
+			Metric         *GetApiMonitorsByMonitorIdResults200JSONResponseBodyMetric `json:"metric"`
+			MonitorId      string                                                     `json:"monitorId"`
+			ScoreHistogram *struct {
+				Bins []struct {
+					Count int     `json:"count"`
+					From  float32 `json:"from"`
+					To    float32 `json:"to"`
+				} `json:"bins"`
+				Max float32 `json:"max"`
+				Min float32 `json:"min"`
+			} `json:"scoreHistogram"`
+			Series []struct {
+				CostUsd *float32 `json:"costUsd"`
+				Errors  int      `json:"errors"`
+				Labels  []struct {
+					Count   int     `json:"count"`
+					Grouped bool    `json:"grouped"`
+					Label   string  `json:"label"`
+					Share   float32 `json:"share"`
+				} `json:"labels"`
+				Matched    int      `json:"matched"`
+				MeanScore  *float32 `json:"meanScore"`
+				PassCount  int      `json:"passCount"`
+				PassRate   *float32 `json:"passRate"`
+				Passed     int      `json:"passed"`
+				Runs       int      `json:"runs"`
+				ScoreCount int      `json:"scoreCount"`
+				Skipped    int      `json:"skipped"`
+				Start      int64    `json:"start"`
+			} `json:"series"`
+			Totals struct {
+				CostUsd *float32 `json:"costUsd"`
+				Errors  int      `json:"errors"`
+				Labels  []struct {
+					Count   int     `json:"count"`
+					Grouped bool    `json:"grouped"`
+					Label   string  `json:"label"`
+					Share   float32 `json:"share"`
+				} `json:"labels"`
+				Matched    int      `json:"matched"`
+				MeanScore  *float32 `json:"meanScore"`
+				PassCount  int      `json:"passCount"`
+				PassRate   *float32 `json:"passRate"`
+				Passed     int      `json:"passed"`
+				Runs       int      `json:"runs"`
+				ScoreCount int      `json:"scoreCount"`
+				Skipped    int      `json:"skipped"`
+			} `json:"totals"`
+			Versions []struct {
+				FirstRunAt int64 `json:"firstRunAt"`
+				LastRunAt  int64 `json:"lastRunAt"`
+				Series     []struct {
+					CostUsd *float32 `json:"costUsd"`
+					Errors  int      `json:"errors"`
+					Labels  []struct {
+						Count   int     `json:"count"`
+						Grouped bool    `json:"grouped"`
+						Label   string  `json:"label"`
+						Share   float32 `json:"share"`
+					} `json:"labels"`
+					Matched    int      `json:"matched"`
+					MeanScore  *float32 `json:"meanScore"`
+					PassCount  int      `json:"passCount"`
+					PassRate   *float32 `json:"passRate"`
+					Passed     int      `json:"passed"`
+					Runs       int      `json:"runs"`
+					ScoreCount int      `json:"scoreCount"`
+					Skipped    int      `json:"skipped"`
+					Start      int64    `json:"start"`
+				} `json:"series"`
+				Totals struct {
+					CostUsd *float32 `json:"costUsd"`
+					Errors  int      `json:"errors"`
+					Labels  []struct {
+						Count   int     `json:"count"`
+						Grouped bool    `json:"grouped"`
+						Label   string  `json:"label"`
+						Share   float32 `json:"share"`
+					} `json:"labels"`
+					Matched    int      `json:"matched"`
+					MeanScore  *float32 `json:"meanScore"`
+					PassCount  int      `json:"passCount"`
+					PassRate   *float32 `json:"passRate"`
+					Passed     int      `json:"passed"`
+					Runs       int      `json:"runs"`
+					ScoreCount int      `json:"scoreCount"`
+					Skipped    int      `json:"skipped"`
+				} `json:"totals"`
+				Version *int `json:"version"`
+			} `json:"versions"`
+			Window struct {
+				End         int64                                                                `json:"end"`
+				Granularity GetApiMonitorsByMonitorIdResults200JSONResponseBodyWindowGranularity `json:"granularity"`
+				Start       int64                                                                `json:"start"`
+				TimeZone    string                                                               `json:"timeZone"`
+			} `json:"window"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiMonitorsByMonitorIdResultsLatestResponse parses an HTTP response from a GetApiMonitorsByMonitorIdResultsLatestWithResponse call
+func ParseGetApiMonitorsByMonitorIdResultsLatestResponse(rsp *http.Response) (*GetApiMonitorsByMonitorIdResultsLatestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiMonitorsByMonitorIdResultsLatestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			ContentHidden *GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+			Results       []struct {
+				ConversationId *string                                                                `json:"conversationId"`
+				Details        *string                                                                `json:"details"`
+				DurationMs     *float32                                                               `json:"durationMs"`
+				EvaluationId   string                                                                 `json:"evaluationId"`
+				Label          *string                                                                `json:"label"`
+				OccurredAt     int64                                                                  `json:"occurredAt"`
+				Passed         *bool                                                                  `json:"passed"`
+				Score          *float32                                                               `json:"score"`
+				SkipCode       *string                                                                `json:"skipCode,omitempty"`
+				Status         GetApiMonitorsByMonitorIdResultsLatest200JSONResponseBodyResultsStatus `json:"status"`
+				TraceId        string                                                                 `json:"traceId"`
+				TraceName      *string                                                                `json:"traceName"`
+			} `json:"results"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetApiMonitorsByMonitorIdTopicsResponse parses an HTTP response from a GetApiMonitorsByMonitorIdTopicsWithResponse call
+func ParseGetApiMonitorsByMonitorIdTopicsResponse(rsp *http.Response) (*GetApiMonitorsByMonitorIdTopicsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetApiMonitorsByMonitorIdTopicsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			ConversationItems int    `json:"conversationItems"`
+			MonitorId         string `json:"monitorId"`
+			Outcome           *struct {
+				MonitorId   string `json:"monitorId"`
+				Name        string `json:"name"`
+				SharedItems int    `json:"sharedItems"`
+			} `json:"outcome"`
+			Outcomes []struct {
+				MonitorId   string `json:"monitorId"`
+				Name        string `json:"name"`
+				SharedItems int    `json:"sharedItems"`
+			} `json:"outcomes"`
+			Topics []struct {
+				Items    int    `json:"items"`
+				Name     string `json:"name"`
+				Resolved *struct {
+					Judged int     `json:"judged"`
+					Passed int     `json:"passed"`
+					Share  float32 `json:"share"`
+				} `json:"resolved"`
+				Share float32 `json:"share"`
+			} `json:"topics"`
+			TotalItems int `json:"totalItems"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err

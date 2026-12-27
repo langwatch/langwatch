@@ -379,16 +379,16 @@ export class EvaluatorService {
     return this.options.repository.findCopies({ evaluatorId: input.evaluatorId });
   }
 
+  /** Writes the `source` given, where a check already read it, and else reads it here. */
   async pushToCopies(input: {
     projectId: string;
     evaluatorId: string;
+    source?: CopyWrite["source"];
     copyIds?: string[];
     allowedProjectIds?: string[];
   }): Promise<{ pushedTo: number; selectedCopies: number }> {
-    const source = await this.getById({
-      id: input.evaluatorId,
-      projectId: input.projectId,
-    });
+    const source =
+      input.source ?? (await this.getById({ id: input.evaluatorId, projectId: input.projectId }));
     const copies = await this.options.repository.findCopies({
       evaluatorId: input.evaluatorId,
     });
@@ -414,15 +414,16 @@ export class EvaluatorService {
     return { pushedTo: writable.length, selectedCopies: selected.length };
   }
 
-  async syncFromSource(input: { projectId: string; evaluatorId: string }): Promise<{ ok: true }> {
+  async syncFromSource(input: {
+    projectId: string;
+    evaluatorId: string;
+    source?: CopyWrite["source"];
+  }): Promise<{ ok: true }> {
     const copy = await this.getById({
       id: input.evaluatorId,
       projectId: input.projectId,
     });
-    const { source } = await this.getCopySource({
-      projectId: input.projectId,
-      evaluatorId: input.evaluatorId,
-    });
+    const source = input.source ?? (await this.getCopySource(input)).source;
     await this.#writeFromSource({
       copy,
       source,

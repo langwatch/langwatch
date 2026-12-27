@@ -146,8 +146,8 @@ async function serviceOver({
         return found;
       },
     }),
+    readers: { protectionsOf: async () => ({ ...content, canSeeCosts }) },
     traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({ ...content, canSeeCosts }),
       findTraceHeadlines: async (request) => {
         headlineRequests.push(request);
         return headlines.filter((headline) => request.traceIds.includes(headline.traceId));
@@ -782,7 +782,10 @@ describe("OnlineEvaluationResultsService", () => {
           const full = await resultsFor(SEES_CONTENT);
           const results = await resultsFor(content);
 
-          expect({ ...results, failureReasons: full.failureReasons }).toEqual(full);
+          expect({ ...results, failureReasons: full.failureReasons }).toEqual({
+            ...full,
+            contentHidden: true,
+          });
         });
       });
     });

@@ -98,6 +98,7 @@ import {
   type EvaluatorLifecycleSenders,
 } from "../services/evaluator-lifecycle-facts.service.ts";
 import { EvaluatorLinkedRowsService } from "../services/evaluator-linked-rows.service.ts";
+import { EvaluatorPiiStartService } from "../services/evaluator-pii-start.service.ts";
 import { EvaluatorReplicationService } from "../services/evaluator-replication.service.ts";
 import { EvaluatorRestoreService } from "../services/evaluator-restore.service.ts";
 import { EvaluatorTemplateService } from "../services/evaluator-template.service.ts";
@@ -162,6 +163,8 @@ type EvaluatorAppParts = Readonly<{
   engineMoves: EvaluatorEngineMoveService;
   /** The corrected results a judge learns from. */
   examples: EvaluatorExampleService;
+  /** Asks for the accepted price where a write starts PII detection. */
+  piiStart: EvaluatorPiiStartService;
 }>;
 
 export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
@@ -183,7 +186,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     /** The plan whose cloud Free evaluator cap a create is checked against. */
     plans: EntitlementApi,
     /** Whether a project's saves record the evaluator engine (online evaluations editor). */
-    /** Whether the PII model runs for a project, which the upgrade's PII evaluator move asks. */
+    /** Whether the PII model runs for a project, and whether its price is accepted. */
     privacy: DataPrivacyApi,
   };
 
@@ -265,6 +268,12 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         isSaas: config.isSaas,
       }),
       examples: EvaluatorExampleService.create({ repository: repositories.evaluators }),
+      piiStart: EvaluatorPiiStartService.create({
+        repository: repositories.evaluators,
+        versions,
+        privacy: dependencies.privacy,
+        channels: setup.channels,
+      }),
     });
   }
 
@@ -402,20 +411,23 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
-  restoreVersion(
+  async restoreVersion(
     input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorVersionRestore> {
+    await this.#dependencies.piiStart.assertRestore(input);
     return this.#dependencies.restores.restoreVersion(input);
   }
 
   /** Points a deploy label at one of the evaluator's versions. */
-  assignLabel(
+  async assignLabel(
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorLabel> {
+    await this.#dependencies.piiStart.assertLabelMove(input);
     return this.#dependencies.versions.assignLabel(input);
   }
 
-  removeLabel(input: RemoveEvaluatorLabelInput): Promise<void> {
+  async removeLabel(input: RemoveEvaluatorLabelInput): Promise<void> {
+    await this.#dependencies.piiStart.assertLabelMove({ ...input, version: null });
     return this.#dependencies.versions.removeLabel(input);
   }
 
@@ -737,6 +749,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     if (input.data.type === "code" && input.data.config !== void 0) {
       assertCodeEvaluatorConfig(input.id, input.data.config);
     }
+    if (input.caller?.type !== "system") {
+      const { id: evaluatorId, projectId, data } = input;
+      await this.#dependencies.piiStart.assertNewVersion({ evaluatorId, projectId, next: data });
+    }
 
     return this.#dependencies.evaluators.update(input);
   }
@@ -874,10 +890,19 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       ? copies.filter((copy) => input.copyIds?.includes(copy.id))
       : copies;
     const writable = await this.#reachable(selected, input.actorId, "evaluations:manage");
+    const source = await this.#dependencies.evaluators.getById({
+      id: input.evaluatorId,
+      projectId: input.projectId,
+    });
+    for (const { id: evaluatorId, projectId } of writable) {
+      const next = { config: source.config, engine: source.engine };
+      await this.#dependencies.piiStart.assertNewVersion({ evaluatorId, projectId, next });
+    }
 
     return this.#dependencies.evaluators.pushToCopies({
       projectId: input.projectId,
       evaluatorId: input.evaluatorId,
+      source,
       ...(input.copyIds !== void 0 && { copyIds: input.copyIds }),
       allowedProjectIds: writable.map((copy) => copy.projectId),
     });
@@ -903,10 +928,16 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         denialReason: "no-grant",
       });
     }
+    await this.#dependencies.piiStart.assertNewVersion({
+      evaluatorId: input.evaluatorId,
+      projectId: input.projectId,
+      next: { config: source.config, engine: source.engine },
+    });
 
     return this.#dependencies.evaluators.syncFromSource({
       projectId: input.projectId,
       evaluatorId: input.evaluatorId,
+      source,
     });
   }
 

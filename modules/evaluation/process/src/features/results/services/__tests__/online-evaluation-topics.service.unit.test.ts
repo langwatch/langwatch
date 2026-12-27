@@ -81,9 +81,10 @@ async function serviceOver() {
         return found;
       },
     }),
-    traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({ canSeeCosts: true }),
-    }),
+    readers: {
+      protectionsOf: async () => ({ canSeeCosts: true }),
+    },
+    traces: createApiFixture<TraceApi>({}),
   });
   return { service, findTopicCounts: vi.spyOn(repository, "findTopicCounts") };
 }

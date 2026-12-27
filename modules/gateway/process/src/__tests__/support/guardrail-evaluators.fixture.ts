@@ -105,6 +105,7 @@ export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorA
 
   return createApiFixture<EvaluatorApi>({
     findById: async ({ id }) => at({ id }),
+    getAll: async () => Object.keys(seeds).flatMap((id) => at({ id }) ?? []),
     findByIdWithFields: async ({ id }) => withFields(at({ id })),
     getAllWithFields: async () => Object.keys(seeds).flatMap((id) => withFields(at({ id })) ?? []),
     findByIdOrSlugWithFields: async ({ idOrSlug, label }) => {

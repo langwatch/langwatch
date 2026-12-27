@@ -75,6 +75,31 @@ Feature: Evaluator versions and deploy labels
     When a caller reads "toxicity" with the label "latest"
     Then the latest settings are used
 
+  # --- The price of PII detection ---
+
+  @unit
+  Scenario: A new version starts PII detection only once an admin accepted the price
+    Given an evaluator on an LLM judge that an online evaluation that is on or a gateway guardrail runs
+    And an organization where no admin has accepted the price of PII checks
+    When its new version detects PII, from the app, the API, an older version that is restored or a copy that is brought up to date
+    Then it is refused with "pii_checks_price_admin_only" and no version is written
+    And the same holds when what runs the evaluator cannot be read
+
+  @unit
+  Scenario: A label moves to PII detection only once an admin accepted the price
+    Given an evaluator whose "production" points at an LLM judge and whose latest version detects PII
+    And an online evaluation that is on or a gateway guardrail at "production"
+    When "production" is moved to the latest version, or taken off
+    Then until an admin accepted the price it is refused with "pii_checks_price_admin_only"
+    And the label stays where it was
+
+  @unit
+  Scenario: A version or a label that starts no PII check asks for no price
+    Given an organization where no admin has accepted the price of PII checks
+    When the change reaches only checks that are off, checks at another label or checks that detect PII already
+    Then the version is written or the label moved
+    And the same holds once the price is accepted, where the checks are free, without the plan and for the upgrade's own writes
+
   # --- Protection ---
 
   @unit

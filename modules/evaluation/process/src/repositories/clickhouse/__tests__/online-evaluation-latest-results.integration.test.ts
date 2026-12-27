@@ -84,6 +84,7 @@ function row(seed: Seed) {
   };
 }
 
+const MIXED = `mixed-${suffix}`;
 const RETRIED = `retried-${suffix}`;
 
 const SEEDS: Seed[] = [
@@ -96,6 +97,11 @@ const SEEDS: Seed[] = [
     passed: index % 2 === 0 ? 1 : 0,
     score: index / 10,
   })),
+  // One of each: passed, failed, ended with an error, skipped.
+  { evaluatorId: MIXED, hoursAgo: 1, status: "processed", traceId: "trace-passed", passed: 1 },
+  { evaluatorId: MIXED, hoursAgo: 2, status: "processed", traceId: "trace-failed", passed: 0 },
+  { evaluatorId: MIXED, hoursAgo: 3, status: "error", traceId: "trace-error", error: "No answer." },
+  { evaluatorId: MIXED, hoursAgo: 4, status: "skipped", traceId: "trace-skipped" },
   // First stored as an error, then judged: it reads once, as judged.
   {
     evaluatorId: REVISED,
@@ -185,9 +191,17 @@ function queryClient(): ClickHouseQueryClient {
   return new ClickHouseQueryClient({ tenantGuard: new TenantGuard(), driver });
 }
 
-function listLatestResults({ monitorId }: { monitorId: string }) {
+function listLatestResults({
+  monitorId,
+  failedOnly,
+  limit = 10,
+}: {
+  monitorId: string;
+  failedOnly?: boolean;
+  limit?: number;
+}) {
   const client = queryClient();
-  const monitors = [MANY, REVISED].map((id) =>
+  const monitors = [MANY, REVISED, MIXED].map((id) =>
     buildMonitor({ id, projectId: tenantId, createdAt: new Date(nowMs - 30 * DAY_MS) }),
   );
   const service = OnlineEvaluationResultsService.create({
@@ -204,12 +218,14 @@ function listLatestResults({ monitorId }: { monitorId: string }) {
         return found;
       },
     }),
-    traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({
+    readers: {
+      protectionsOf: async () => ({
         canSeeCosts: true,
         canSeeCapturedInput: true,
         canSeeCapturedOutput: true,
       }),
+    },
+    traces: createApiFixture<TraceApi>({
       findTraceHeadlines: async () => [],
     }),
   });
@@ -219,7 +235,8 @@ function listLatestResults({ monitorId }: { monitorId: string }) {
       monitorId,
       start: nowMs - 2 * DAY_MS,
       end: nowMs + 60_000,
-      limit: 10,
+      limit,
+      failedOnly,
     },
     { id: "user_1" },
   );
@@ -273,6 +290,29 @@ describe.skipIf(!clickHouseUrl)("online evaluation latest results on ClickHouse"
         details: "The answer was grounded.",
       }),
     ]);
+  });
+
+  /** @scenario "The latest results can list only those that failed" */
+  it("reads only what answered fail or ended with an error when asked", async () => {
+    const all = await listLatestResults({ monitorId: MIXED });
+    const failed = await listLatestResults({ monitorId: MIXED, failedOnly: true });
+
+    expect(all.results).toHaveLength(4);
+    expect(failed.results.map((result) => result.traceId)).toEqual(["trace-failed", "trace-error"]);
+  });
+
+  /** @scenario "The latest results can list only those that failed" */
+  it("filters before the limit, so newer passes never hide an older failure", async () => {
+    const { results } = await listLatestResults({ monitorId: MIXED, failedOnly: true, limit: 1 });
+
+    expect(results.map((result) => result.traceId)).toEqual(["trace-failed"]);
+  });
+
+  /** @scenario "The latest results can list only those that failed" */
+  it("leaves out a result that ended with an error and passed when it was judged again", async () => {
+    const { results } = await listLatestResults({ monitorId: REVISED, failedOnly: true });
+
+    expect(results).toEqual([]);
   });
 
   /** @scenario "The sample reads one version's answered results" */

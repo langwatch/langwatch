@@ -19,6 +19,7 @@ import {
   type MonitorAppliedTemplates,
   type MonitorApplyTemplatesInput,
   type MonitorCopyInput,
+  type MonitorPiiCheckTerms,
   type MonitorTemplateSpanNames,
   type MonitorTemplatesPreview,
   type MonitorCreateInput,
@@ -80,6 +81,7 @@ import {
   MonitorLifecycleFactsService,
   type MonitorLifecycleSenders,
 } from "../services/monitor-lifecycle-facts.service.ts";
+import { MonitorMovePiiService } from "../services/monitor-move-pii.service.ts";
 import { MonitorMoveService } from "../services/monitor-move.service.ts";
 import { MonitorQueryRewriteService } from "../services/monitor-query-rewrite.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
@@ -140,6 +142,7 @@ export class MonitorModule implements MonitorApi {
   #templates: MonitorTemplateService;
   #move: MonitorMoveService;
   #retiredMove: MonitorRetiredMoveService;
+  readonly #privacy: DataPrivacyApi;
   readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
   readonly #publicBaseUrl: string | undefined;
 
@@ -149,6 +152,7 @@ export class MonitorModule implements MonitorApi {
     config: MonitorServerConfig,
   ) {
     const { publicBaseUrl } = config;
+    this.#privacy = dependencies.privacy;
     this.#monitors = MonitorService.create({
       repository: repositories.monitors,
       evaluators: dependencies.evaluators,
@@ -184,7 +188,7 @@ export class MonitorModule implements MonitorApi {
       evaluators: dependencies.evaluators,
       queries: this.#queries,
       projects: dependencies.projects,
-      privacy: dependencies.privacy,
+      pii: MonitorMovePiiService.create(dependencies.privacy),
     });
     this.#retiredMove = MonitorRetiredMoveService.create({
       repository: repositories.monitors,
@@ -284,6 +288,23 @@ export class MonitorModule implements MonitorApi {
 
   previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview> {
     return this.#templates.previewTemplates(input);
+  }
+
+  async getPiiCheckTerms(input: {
+    projectId: string;
+    viewer: Readonly<{ id: string }>;
+  }): Promise<MonitorPiiCheckTerms> {
+    const { projectId, viewer } = input;
+    const [{ terms, ...maximum }, canViewCost] = await Promise.all([
+      this.#privacy.getPiiCheckTerms({ projectId }),
+      this.#holds(viewer, projectId, "cost:view"),
+    ]);
+    const hidden = canViewCost ? {} : { monthlyMaximumNanoUsd: null, usedNanoUsd: null };
+    return { kind: terms.kind, ...maximum, ...hidden };
+  }
+
+  async acceptPiiChecksPrice(input: { projectId: string; userId: string }): Promise<void> {
+    await this.#privacy.acceptPiiChecksPrice(input);
   }
 
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames> {

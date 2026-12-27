@@ -109,6 +109,19 @@ export const gatewayGuardrailResourceSchema: GatewayGuardrailResourceSchema =
 
 export type GatewayGuardrailResource = z.infer<typeof gatewayGuardrailResourceSchema>;
 
+/** A guardrail as the list shows it. */
+const listedGatewayGuardrailSchemaDefinition = z.object({
+  ...gatewayGuardrailResourceSchemaDefinition.shape,
+  /** Whether the version it names detects personal data; false on a guardrail made on a monitor. */
+  detectsPii: z.boolean(),
+});
+export interface ListedGatewayGuardrailSchema extends Named<
+  typeof listedGatewayGuardrailSchemaDefinition
+> {}
+export const listedGatewayGuardrailSchema: ListedGatewayGuardrailSchema =
+  listedGatewayGuardrailSchemaDefinition;
+export type ListedGatewayGuardrail = z.infer<typeof listedGatewayGuardrailSchema>;
+
 const gatewayGuardrailBundleEntrySchemaDefinition = z.object({
   id: z.string(),
   name: z.string(),

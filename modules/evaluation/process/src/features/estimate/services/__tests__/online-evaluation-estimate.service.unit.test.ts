@@ -62,6 +62,7 @@ import {
 } from "../../../../rules/instant-eval-judge-question.rules.ts";
 import { EvaluationJudgeRouteService } from "../../../../services/evaluation-judge-route.service.ts";
 import { EvaluationJudgeRoutingService } from "../../../../services/evaluation-judge-routing.service.ts";
+import { OnlineEvaluationReaderService } from "../../../../services/online-evaluation-reader.service.ts";
 import { EvaluationDraftPreconditionService } from "../../../execution/services/evaluation-draft-precondition.service.ts";
 import {
   LLM_JUDGE_ANSWER_TOKENS,
@@ -261,6 +262,10 @@ function serviceOf({
   });
   const service = OnlineEvaluationEstimateService.create({
     analytics: analytics.analytics,
+    readers: OnlineEvaluationReaderService.create({
+      analytics: analytics.analytics,
+      traces: createApiFixture<TraceApi>({}),
+    }),
     monitors: monitorsOverride ?? monitors,
     modelProviders: createApiFixture<ModelProviderApi>({
       estimateCost: (input) =>

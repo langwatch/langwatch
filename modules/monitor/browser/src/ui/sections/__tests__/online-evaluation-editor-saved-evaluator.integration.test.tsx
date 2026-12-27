@@ -17,6 +17,9 @@ import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 import { resetStore, store, wrote } from "./online-evaluation-editor-api.fixture.ts";
 import { CODE_CASE, JUDGE, KEPT, saved } from "./online-evaluation-editor-moved.fixture.ts";
 
+vi.mock("@langwatch/gateway-client", () => ({
+  gatewayClient: { gatewayGuardrails: { list: { useQuery: () => ({ data: [] }) } } },
+}));
 vi.mock("../../../behavior/monitor-api.ts", async () =>
   (await import("./online-evaluation-editor-api.fixture.ts")).monitorApiModule(),
 );
@@ -141,7 +144,6 @@ describe("given Specialised model on a new evaluation", () => {
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("monitors.create")[0]).toMatchObject({
       evaluatorId: PERSONAL_DATA.id,
-      confirmsPiiPrice: true,
     });
     expect(wrote("evaluators.create")).toEqual([]);
   });
@@ -276,7 +278,6 @@ describe("given Specialised model on a new evaluation", () => {
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("monitors.create")[0]).toMatchObject({
       evaluatorLabel: "production",
-      confirmsPiiPrice: true,
     });
   });
 
@@ -338,7 +339,6 @@ describe("given a saved evaluation with a judge of its own", () => {
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
     expect(wrote("monitors.update")[0]).toMatchObject({
       evaluatorLabel: null,
-      confirmsPiiPrice: true,
     });
     expect(wrote("evaluators.update")).toEqual([]);
   });

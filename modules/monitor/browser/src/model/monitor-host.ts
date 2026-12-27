@@ -72,9 +72,6 @@ export abstract class MonitorHostApi {
 
   abstract navigate(to: string): void;
 
-  /** Whether PII detection is charged for here: on Cloud, unless LangWatch still pays for it. */
-  abstract isPiiPriced(): boolean;
-
   abstract openOverlay(request: MonitorOverlayRequest): void;
 
   /** Opens the create-an-evaluator steps over the page and closes them once one is saved. */

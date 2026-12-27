@@ -206,13 +206,14 @@ function getResults(monitorId: string) {
         return found;
       },
     }),
-    traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({
+    readers: {
+      protectionsOf: async () => ({
         canSeeCosts: true,
         canSeeCapturedInput: true,
         canSeeCapturedOutput: true,
       }),
-    }),
+    },
+    traces: createApiFixture<TraceApi>({}),
   });
   return service.getResults(
     { projectId: tenantId, monitorId, start: nowMs - 2 * DAY_MS, end: nowMs + 60_000 },

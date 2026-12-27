@@ -35,12 +35,14 @@ export const OnlineEvaluationFollowUpActionsToken = uiTokens(
   "monitor",
 ).extension<OnlineEvaluationFollowUpActionsProps>("onlineEvaluationFollowUpActions");
 
-/** The yes to the price as a save carries it; empty where PII detection has no price. */
-export type PiiPriceAnswer = { confirmsPiiPrice?: true };
+/** Empty once it may be switched on; "enabled: false" where a member saves it switched off. */
+export type PiiPriceAnswer = { enabled?: false };
 
 /** The price of PII detection, asked before a peer's form saves one that is on. */
 export type PiiPriceQuestionProps = {
   projectId: string;
+  /** Labels about to move to PII detection: asked only where something that is on follows one. */
+  movedLabels?: { evaluatorId: string; labels: readonly string[] };
   /** Called at once where there is no price to agree to. */
   onConfirm: (answer: PiiPriceAnswer) => void;
   onClose: () => void;
@@ -48,6 +50,13 @@ export type PiiPriceQuestionProps = {
 
 export const PiiPriceQuestionToken =
   uiTokens("monitor").component<PiiPriceQuestionProps>("piiPriceQuestion");
+
+/** What a peer's list of guardrails that detect PII says once above them. */
+export type PiiGuardrailsNoticeProps = { projectId: string };
+
+/** Draws nothing while their price is accepted and their monthly maximum is not reached. */
+export const PiiGuardrailsNoticeToken =
+  uiTokens("monitor").component<PiiGuardrailsNoticeProps>("piiGuardrailsNotice");
 
 /** The evaluator page: How to judge beside Test it, with its own header and Save. */
 export type EvaluatorEditorPageProps = {
