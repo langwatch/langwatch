@@ -200,7 +200,7 @@ The name to restore is the path after `Disk('backups', ...)`. Replace `default` 
 
 ## ClickHouse Cold Storage
 
-Cold storage is separate from backups, and optional. It moves older data from local disk to S3. It is off by default, and we recommend leaving it off: S3 requests usually cost more than the disk it frees, and older data is slower to query. [Give ClickHouse a larger local disk](/self-hosting/configuration/sizing-and-scaling#clickhouse-cold-storage-s3-optional) instead.
+Cold storage is separate from backups, and optional. It moves older data from local disk to S3. It is off by default, and we recommend leaving it off: S3 requests usually cost more than the disk it frees, and older data is slower to query. [Give ClickHouse a larger local disk](/self-hosting/configuration/storage-sizing#clickhouse-cold-storage-s3-optional) instead.
 
 ### How It Works
 

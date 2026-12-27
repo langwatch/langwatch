@@ -5,7 +5,11 @@ import type { LimitedSlots } from "../queues/queue.types.ts";
 import type { EventLogPageCursor } from "../stores/event-log-page-order.ts";
 import type { EventLogProbe } from "../stores/repositories/eventRepository.types.ts";
 import type { EnqueueDispatchOptions } from "../subscribers/eventSubscriber.types.ts";
-import type { ErasedStateContext, ProjectionStoreContext } from "./projectionStoreContext.ts";
+import type {
+  ErasedStateContext,
+  FoldCacheRead,
+  ProjectionStoreContext,
+} from "./projectionStoreContext.ts";
 
 // Stateful projection folding events into accumulated state via pure functions:
 // `init()` for initial state, `apply()` for state + event → new state.
@@ -206,5 +210,7 @@ export interface FoldProjectionStore<State> {
     // Why state is null: `absent` = no row, `undecodable` = row refused (version
     // gate). Distinction is load-bearing; executor re-reads unwindowed for absent only.
     miss?: "absent" | "undecodable";
+    /** What the cache in front of the durable store answered, when it may hold an entry. */
+    cacheRead?: FoldCacheRead;
   }>;
 }

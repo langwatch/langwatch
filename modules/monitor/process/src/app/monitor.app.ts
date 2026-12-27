@@ -37,7 +37,6 @@ import {
   type MonitorQueryRewrite,
   type MonitorReplicationInput,
   type MonitorRewriteQueryInput,
-  type MonitorRunnableCheckInput,
   type MonitorServerConfig,
   type MonitorToggleInput,
   type MonitorUpdateInput,
@@ -72,7 +71,6 @@ import {
   type MonitorEvaluatorCleanupPipeline,
 } from "../eventing/monitor-evaluator-cleanup.pipeline.ts";
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
-import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
@@ -332,11 +330,6 @@ export class MonitorModule implements MonitorApi {
 
   isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }> {
     return this.#monitors.isNameAvailable(input);
-  }
-
-  /** Refuses checks that cannot run (`assertMonitorCheckRunnable`). */
-  async assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void> {
-    assertMonitorCheckRunnable({ checkType: input.checkType, parameters: input.parameters });
   }
 
   create(input: MonitorCreateInput): Promise<Monitor> {

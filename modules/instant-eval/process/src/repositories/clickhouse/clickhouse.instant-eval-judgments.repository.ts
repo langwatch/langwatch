@@ -1,4 +1,4 @@
-import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
+import { COUNT_SETTINGS, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 import { Temporal, toDate } from "@langwatch/time";
 import { z } from "zod";
@@ -114,6 +114,8 @@ export class ClickHouseInstantEvalJudgmentsRepository implements InstantEvalJudg
               ${window}`,
           query_params: since === undefined ? { tenantId } : { tenantId, since },
           format: "JSONEachRow",
+          clickhouse_settings: COUNT_SETTINGS,
+          retryOnTimeout: false,
         });
         const [row] = totalRowsSchema.parse(await result.json());
         return Number.parseInt(row?.Total ?? "0", 10);

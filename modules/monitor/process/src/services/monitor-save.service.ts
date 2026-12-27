@@ -11,6 +11,7 @@ import {
 import { fromDate, nowInstant, type Instant } from "@langwatch/time";
 
 import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
+import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import {
   keepsMarkedSettings,
   monitorReadOf,
@@ -73,6 +74,7 @@ export class MonitorSaveService {
   private async createWrite(
     input: MonitorCreateInput,
   ): Promise<Parameters<MonitorService["create"]>[0]> {
+    assertMonitorCheckRunnable(input);
     const columns = await this.options.queries.columnsFor({
       projectId: input.projectId,
       write: input,
@@ -88,7 +90,8 @@ export class MonitorSaveService {
     };
   }
 
-  update(input: MonitorUpdateInput): Promise<Monitor> {
+  async update(input: MonitorUpdateInput): Promise<Monitor> {
+    assertMonitorCheckRunnable(input);
     return this.save({
       input,
       isFullSave: true,
@@ -118,11 +121,7 @@ export class MonitorSaveService {
     const { id, projectId, changes, revision } = input;
     const existing = await this.options.monitors.getById({ id, projectId });
     await this.options.monitors.assertPatchParametersWillRun({ existing, changes });
-
-    // Settings that no longer parse against their evaluator's schema are
-    // replaced with an empty object rather than carried forward, so a monitor
-    // whose evaluator changed shape does not fail every later edit.
-    const existingParameters = monitorSettingsSchema.safeParse(existing.parameters);
+    assertPatchedCheckRunnable({ existing, changes });
 
     return {
       isFullSave: false,
@@ -137,8 +136,7 @@ export class MonitorSaveService {
         checkType: changes.checkType ?? existing.checkType,
         executionMode: changes.executionMode ?? existing.executionMode,
         preconditions: changes.preconditions ?? existing.preconditions,
-        parameters:
-          changes.parameters ?? (existingParameters.success ? existingParameters.data : {}),
+        parameters: patchedParametersOf({ existing, changes }),
         mappings: changes.mappings !== undefined ? changes.mappings : existing.mappings,
         sample: changes.sample ?? existing.sample,
         enabled: changes.enabled,
@@ -259,6 +257,34 @@ export class MonitorSaveService {
       });
     }
   }
+}
+
+/**
+ * The settings a patch leaves: its own, else the stored ones. Stored settings that no longer parse
+ * become an empty object, so a monitor whose evaluator changed shape stays editable.
+ */
+function patchedParametersOf({
+  existing,
+  changes,
+}: Pick<MonitorPatchInput, "changes"> & { existing: Monitor }): MonitorUpdateInput["parameters"] {
+  if (changes.parameters) return changes.parameters;
+  const stored = monitorSettingsSchema.safeParse(existing.parameters);
+  return stored.success ? stored.data : {};
+}
+
+/** Checks what the patch leaves when it names the type or the settings; other edits stay free. */
+function assertPatchedCheckRunnable({
+  existing,
+  changes,
+}: {
+  existing: Monitor;
+  changes: MonitorPatchInput["changes"];
+}): void {
+  if (changes.checkType === undefined && changes.parameters === undefined) return;
+  assertMonitorCheckRunnable({
+    checkType: changes.checkType ?? existing.checkType,
+    parameters: patchedParametersOf({ existing, changes }),
+  });
 }
 
 function assertUnchanged({

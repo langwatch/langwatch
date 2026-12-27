@@ -513,7 +513,7 @@ type Response = unknown;
 
 |             |                                                       |
 | ----------- | ----------------------------------------------------- |
-| Declared at | `src/transport/online-evaluation-estimate.rest.ts:23` |
+| Declared at | `src/transport/online-evaluation-estimate.rest.ts:34` |
 | Base URL    | `/api/monitors`, twin `/api/v1/monitors`              |
 | Addressing  | dated                                                 |
 | Credential  | project                                               |
@@ -523,12 +523,12 @@ type Response = unknown;
 
 Count what a query matches
 
-Permission `evaluations:view and traces:view`. Declared at `src/transport/online-evaluation-estimate.rest.ts:28`.
+Permission `evaluations:view and traces:view`. Declared at `src/transport/online-evaluation-estimate.rest.ts:39`.
 
 Answers at `/api/monitors/estimate`, `/api/v1/monitors/estimate`; also, undocumented, `/api/monitors/2026-08-07/estimate`, `/api/v1/monitors/2026-08-07/estimate`, `/api/monitors/latest/estimate`, `/api/v1/monitors/latest/estimate`.
 
 ```typescript
-// Body: onlineEvaluationEstimateInputSchema.omit({ projectId: true, preconditions: true }) (inline, src/transport/online-evaluation-estimate.rest.ts:35)
+type Body = z.infer<typeof estimateBodySchema>; // src/transport/online-evaluation-estimate.rest.ts:25
 type Response = z.infer<typeof onlineEvaluationEstimateSchema>; // ../contract/src/evaluation-trpc.schemas.ts:720
 ```
 
