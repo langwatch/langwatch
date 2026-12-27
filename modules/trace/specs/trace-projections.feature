@@ -26,6 +26,14 @@ Feature: Trace rollups and span storage fold idempotently
     When the rollup projection totals it
     Then its total matches every other surface's price for the same call
 
+  # Feedback is stored as a span without a parent, so it looks like the root of a trace.
+  @unit
+  Scenario: A feedback event is not counted as a trace of its own
+    Given a trace that got a thumbs up through the events endpoint
+    When the rollup projection counts its spans
+    Then the rollup holds one trace, as trace_summaries does
+    And the feedback span still counts as a span
+
   @unit @unimplemented
   Scenario: A late-arriving span updates the rollup it belongs to
     Given a trace already rolled up

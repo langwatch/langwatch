@@ -1,5 +1,6 @@
 import { ATTR_KEYS } from "@langwatch/span-normalisation";
 
+import { SYNTHETIC_TRACE_SPAN_NAMES } from "../../trace.constants.ts";
 import { NormalizedStatusCode, type NormalizedSpan } from "../../trace.spans.ts";
 import {
   extractSpanCacheTokens,
@@ -45,7 +46,8 @@ export function deriveSpanRollupContribution({
   span: NormalizedSpan;
   spanCost: number;
 }): SpanRollupContribution {
-  const isRoot = span.parentSpanId === null;
+  // A feedback event is stored without a parent on the trace it is about: not a trace of its own.
+  const isRoot = span.parentSpanId === null && !SYNTHETIC_TRACE_SPAN_NAMES.has(span.name);
   const isError = isRoot && span.statusCode === NormalizedStatusCode.ERROR;
   const spanType = span.spanAttributes[ATTR_KEYS.SPAN_TYPE];
   const skipped = isSpanTokenAccumulationSkipped(span);
