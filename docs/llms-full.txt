@@ -90215,7 +90215,7 @@ The bundled ClickHouse now holds a small write for at most 200 ms before it star
 
 ### Fewer rewrites of large parts on the ClickHouse image
 
-The ClickHouse image now sets `merge_selector_enable_heuristic_to_remove_small_parts_at_right` to `0`, so small new parts are merged together before a large part is rewritten with them. This saves CPU on tables with many small inserts. To go back to ClickHouse's own default, set `clickhouse.env.MERGE_SELECTOR_ENABLE_HEURISTIC_TO_REMOVE_SMALL_PARTS_AT_RIGHT` to `"1"`. It takes effect with the first ClickHouse image after 0.6.0; upgrading LangWatch alone does not change it. If you run your own ClickHouse, this merge setting does not change there.
+The ClickHouse image now sets `merge_selector_enable_heuristic_to_remove_small_parts_at_right` to `0`, so small new parts are merged together before a large part is rewritten with them. This saves CPU on tables with many small inserts. To go back to ClickHouse's own default, set `clickhouse.env.MERGE_SELECTOR_ENABLE_HEURISTIC_TO_REMOVE_SMALL_PARTS_AT_RIGHT` to `"1"`. It takes effect with the first ClickHouse image after 0.7.0; upgrading LangWatch alone does not change it. If you run your own ClickHouse, this merge setting does not change there.
 
 ### Reads with FINAL on your own ClickHouse 26.3 or later
 
