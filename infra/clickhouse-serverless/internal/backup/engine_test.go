@@ -262,12 +262,51 @@ func TestSidecar_OnlyTheRunnerBacksUp(t *testing.T) {
 		f := &fakeStore{finalStatus: "BACKUP_CREATED", replicas: Replicas{Total: 3, Self: self, Reachable: []int{0, 1}}}
 		s := sidecarFor(f, SidecarRun, 2) // the preferred position is down: 0 takes over
 		tick(s)
+		s.Now = func() time.Time { return now.Add(StandInAfter) }
+		tick(s)
 		if isRunner := self == 0; isRunner != (len(f.execs) > 0) {
 			t.Errorf("position %d: runner %v, backups started %d", self, isRunner, len(f.execs))
 		}
 		if r := s.Metrics.Status().Runner; r == nil || *r != (self == 0) {
 			t.Errorf("position %d runner metric %v", self, r)
 		}
+	}
+}
+
+// @scenario "A restart of the runner does not make another replica back up in its place"
+func TestSidecar_StandInWaitsOutARestart(t *testing.T) {
+	// The runner took a full and this hour's incremental, then went down: its
+	// log is out of reach, so the stand-in sees an old full and no incremental.
+	runnerDown := Replicas{Total: 3, Self: 0, Reachable: []int{0, 1}}
+	f := &fakeStore{finalStatus: "BACKUP_CREATED", replicas: runnerDown, fullsEver: 1, lastFull: ago(90 * 24 * time.Hour)}
+	s := sidecarFor(f, SidecarRun, 2)
+	tickAt := func(after time.Duration, r Replicas) {
+		t.Helper()
+		f.replicas = r
+		s.Now = func() time.Time { return now.Add(after) }
+		tick(s)
+	}
+	quiet := func(when string) {
+		t.Helper()
+		st := s.Metrics.Status()
+		if len(f.execs) != 0 || st.Modes[Full].Failures != 0 || st.Modes[Incremental].Failures != 0 {
+			t.Fatalf("%s: started %v, modes %+v", when, f.execs, st.Modes)
+		}
+	}
+
+	tickAt(0, runnerDown)
+	tickAt(StandInAfter-time.Second, runnerDown)
+	quiet("while the runner restarts")
+
+	// It came back, so a second restart is counted from its own start.
+	tickAt(StandInAfter, Replicas{Total: 3, Self: 0, Reachable: []int{0, 1, 2}})
+	tickAt(StandInAfter+time.Minute, runnerDown)
+	tickAt(2*StandInAfter, runnerDown)
+	quiet("while the runner restarts again")
+
+	tickAt(2*StandInAfter+time.Minute, runnerDown)
+	if len(f.execs) == 0 {
+		t.Error("the runner stayed down and nothing took over its backups")
 	}
 }
 

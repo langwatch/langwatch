@@ -114,6 +114,13 @@ Feature: clickhouse-serverless takes chained native backups from CronJobs or its
     And a replica that cannot see its peers runs only if it is the configured one
 
   @unit
+  Scenario: A restart of the runner does not make another replica back up in its place
+    Given each replica logs only the backups it took, so nobody else sees those of a runner that is down
+    When the runner is away for less than 15 minutes
+    Then the replica elected in its place starts no backup and reports no failure
+    And when the runner stays away for 15 minutes, that replica takes over what is due
+
+  @unit
   Scenario: A due backup that cannot read the backup history counts as failed
     Given the runner's backup login cannot read system.backup_log
     When a backup comes due

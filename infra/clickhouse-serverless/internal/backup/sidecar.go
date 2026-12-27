@@ -13,6 +13,13 @@ import (
 	"github.com/langwatch/langwatch/infra/clickhouse-serverless/internal/chclient"
 )
 
+// StandInAfter is how long the preferred runner must be gone before another
+// replica starts a backup in its place. backup_log is local to the server that
+// took the backup, so a stand-in cannot see the backups of a runner that is
+// down: during a restart it would repeat a finished one, or fail for want of
+// a full to chain on.
+const StandInAfter = 15 * time.Minute
+
 // Sidecar schedules backups in-process on the elected runner.
 type Sidecar struct {
 	Engine    *Engine
@@ -32,6 +39,7 @@ type Sidecar struct {
 	running     map[Mode]bool
 	lastRefresh time.Time
 	wasRunner   *bool
+	standInFrom time.Time // when this server was elected in the preferred one's place
 	flushed     bool
 }
 
@@ -76,6 +84,15 @@ func (s *Sidecar) TickOnce(ctx context.Context, wg *sync.WaitGroup) {
 		s.Log.Info("backup runner election", zap.Bool("runner", runner), zap.Int("self", r.Self), zap.Ints("reachable", r.Reachable), zap.Int("replicas", r.Total), zap.Error(viewErr))
 		s.wasRunner = &runner
 	}
+	standIn := runner && r.Total > 0 && r.Self != preferredPosition(r, s.Preferred)
+	switch {
+	case !standIn:
+		s.standInFrom = time.Time{}
+	case s.standInFrom.IsZero():
+		s.standInFrom = now
+		s.Log.Info("the preferred backup runner does not answer; standing in for it once it has been gone long enough",
+			zap.Int("preferred", preferredPosition(r, s.Preferred)), zap.Duration("after", StandInAfter))
+	}
 
 	if s.lastRefresh.IsZero() || now.Sub(s.lastRefresh) >= s.RefreshEvery {
 		if s.refresh(ctx, Modes...) {
@@ -116,6 +133,9 @@ func (s *Sidecar) TickOnce(ctx context.Context, wg *sync.WaitGroup) {
 				return s.Engine.Await(ctx, mode, b)
 			})
 			continue
+		}
+		if standIn && now.Sub(s.standInFrom) < StandInAfter {
+			continue // a restart: the preferred runner catches up when it is back
 		}
 		fire, due := Due(s.Schedules[mode], now, s.Metrics.LastSuccess(mode), slot)
 		if !due {

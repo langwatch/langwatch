@@ -20,7 +20,7 @@ func Elect(r Replicas, preferred int) int {
 	for _, p := range r.Reachable {
 		up[p] = true
 	}
-	start := ((preferred % r.Total) + r.Total) % r.Total
+	start := preferredPosition(r, preferred)
 	for i := 0; i < r.Total; i++ {
 		if p := (start + i) % r.Total; up[p] {
 			return p
@@ -34,7 +34,13 @@ func Elect(r Replicas, preferred int) int {
 // that cannot see its peers must not assume they are down.
 func IsRunner(r Replicas, preferred int, viewErr error) bool {
 	if viewErr != nil {
-		return r.Total > 0 && r.Self == ((preferred%r.Total)+r.Total)%r.Total
+		return r.Total > 0 && r.Self == preferredPosition(r, preferred)
 	}
 	return Elect(r, preferred) == r.Self
+}
+
+// preferredPosition is the position an ordinal names, wrapping past the last
+// replica. r.Total must be positive.
+func preferredPosition(r Replicas, preferred int) int {
+	return ((preferred % r.Total) + r.Total) % r.Total
 }
