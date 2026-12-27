@@ -14,6 +14,7 @@ import {
 } from "../metrics.ts";
 import { ConfigurationError } from "../services/errorHandling.ts";
 import { decodeFoldCacheEntry, encodeFoldCacheEntry } from "./foldCache/foldCacheEntry.ts";
+import { foldCacheKey } from "./foldCache/foldCacheRead.ts";
 import type { FoldProjectionStore, FoldStateRead } from "./foldProjection.types.ts";
 import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
 
@@ -382,6 +383,10 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
   }
 
   private redisKey(aggregateId: string, context: ProjectionStoreContext): string {
-    return `fold:${this.keyPrefix}:${String(context.tenantId)}:${aggregateId}`;
+    return foldCacheKey({
+      keyPrefix: this.keyPrefix,
+      tenantId: String(context.tenantId),
+      aggregateId,
+    });
   }
 }

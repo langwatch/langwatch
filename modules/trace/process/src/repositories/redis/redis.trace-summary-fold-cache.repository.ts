@@ -1,5 +1,10 @@
-import { type FoldProjectionStore, RedisCachedFoldStore } from "@langwatch/eventing";
+import {
+  findCachedFoldState,
+  type FoldProjectionStore,
+  RedisCachedFoldStore,
+} from "@langwatch/eventing";
 import type { RedisConnection } from "@langwatch/redis-client";
+import type { TraceSummaryData } from "@langwatch/trace-contract";
 
 import type { TraceSummaryFoldCacheRepository } from "../trace-summary-fold-cache.repository.ts";
 
@@ -27,6 +32,21 @@ export class RedisTraceSummaryFoldCacheRepository implements TraceSummaryFoldCac
     return new RedisCachedFoldStore(store, this.redis, {
       keyPrefix: TRACE_SUMMARY_FOLD_CACHE_KEY_PREFIX,
       ttlSeconds: this.ttlSeconds,
+    });
+  }
+
+  findCachedSummary({
+    tenantId,
+    traceId,
+  }: {
+    tenantId: string;
+    traceId: string;
+  }): Promise<TraceSummaryData[]> {
+    return findCachedFoldState<TraceSummaryData>({
+      redis: this.redis,
+      keyPrefix: TRACE_SUMMARY_FOLD_CACHE_KEY_PREFIX,
+      tenantId,
+      aggregateId: traceId,
     });
   }
 }

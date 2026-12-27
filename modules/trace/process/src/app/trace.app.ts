@@ -449,6 +449,7 @@ import {
   TraceReadFullIoService,
   type TraceFullIo,
 } from "../features/read/services/trace-read-full-io.service.ts";
+import { TraceRecentReadService } from "../features/read/services/trace-recent-read.service.ts";
 import { SpanStorageService } from "../features/read/services/trace-span-storage-read.service.ts";
 import { TraceSummaryService } from "../features/read/services/trace-summary-read.service.ts";
 import {
@@ -894,6 +895,8 @@ export interface TraceAppDependencies {
     braidReads: TraceBraidReadsRepository;
     /** The legacy trace read the `traces.*` and `spans.*` surfaces call. */
     read: TraceLegacyRead;
+    /** One read of a trace shared by the evaluations that judge it; absent, each reads its own. */
+    recent?: Pick<TraceRecentReadService, "readTrace"> | undefined;
     list: TracesListReader;
     sessionGroups: TracesSessionGroupsReader;
     spans: TracesSpanReader;
@@ -1475,6 +1478,10 @@ export class TraceModule implements TraceApi, CollectorApp {
         erasedIngest,
         braidReads: options.repositories.braidReads,
         read,
+        recent: TraceRecentReadService.create({
+          summaries: options.repositories.summaryFoldCache,
+          removals: options.repositories.removals,
+        }),
         list,
         sessionGroups: SessionGroupsService.create({
           repository: options.repositories.sessionGroups,
@@ -2822,16 +2829,25 @@ export class TraceModule implements TraceApi, CollectorApp {
     return { ...saved, patch: redactPatchForViewer({ patch: saved.patch, ...view }) };
   }
 
-  async readTracesWithSpans(input: TraceReadTracesWithSpansInput): Promise<Trace[]> {
-    await this.#readBounds.assertIdsWithinBound(input.projectId, input.traceIds);
-
-    return this.#contentReader.readTracesWithSpans({
-      ...input,
-      authorization: await this.#authorizeContentRead({
-        projectId: input.projectId,
-        route: "TraceApi.readTracesWithSpans",
-      }),
+  async readTracesWithSpans({
+    allowsRecentCopy,
+    ...input
+  }: TraceReadTracesWithSpansInput): Promise<Trace[]> {
+    const { projectId, traceIds, protections } = input;
+    await this.#readBounds.assertIdsWithinBound(projectId, traceIds);
+    const authorization = await this.#authorizeContentRead({
+      projectId,
+      route: "TraceApi.readTracesWithSpans",
     });
+    const read = (occurredAt: { from: number; to: number } | undefined) =>
+      this.#contentReader.readTracesWithSpans({ ...input, occurredAt, authorization });
+
+    const { recent } = this.#dependencies.traces;
+    const [traceId] = traceIds;
+    // An edited view or a caller's own time bound is not what a copy holds.
+    const asksWholeTrace = traceIds.length === 1 && !input.withEditOverlay && !input.occurredAt;
+    if (!allowsRecentCopy || !recent || !traceId || !asksWholeTrace) return read(input.occurredAt);
+    return recent.readTrace({ projectId, traceId, protections, read });
   }
 
   async readTracesWithSpansPreview(input: TraceReadTracesWithSpansPreviewInput): Promise<Trace[]> {

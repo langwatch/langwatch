@@ -222,6 +222,7 @@ export { HANDOFF_PROCESS_NAME } from "./services/handoff/failedHandoff.ts";
 export * from "./projections/abstractFoldProjection.ts";
 export * from "./projections/foldProjectionExecutor.ts";
 export * from "./projections/foldCache/foldCacheEntry.ts";
+export { findCachedFoldState } from "./projections/foldCache/foldCacheRead.ts";
 export * from "./projections/mapProjectionExecutor.ts";
 export * from "./projections/projectionRouter.ts";
 export * from "./projections/projectionStoreContext.ts";

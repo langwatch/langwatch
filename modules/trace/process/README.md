@@ -418,7 +418,7 @@ saveTraceEditOverlayAsViewer(input: { projectId: string; traceId: string; patch:
 #### `readTracesWithSpans`
 
 ```typescript
-readTracesWithSpans(input: { projectId: string; traceIds: string[]; protections: unknown; occurredAt?: { from: number; to: number }; withEditOverlay?: boolean; }): Promise<Trace[]>;
+readTracesWithSpans(input: { projectId: string; traceIds: string[]; protections: unknown; occurredAt?: { from: number; to: number }; withEditOverlay?: boolean; /** One named trace may be answered from a copy read within the last minute, if unchanged. */ allowsRecentCopy?: boolean; }): Promise<Trace[]>;
 ```
 
 #### `readTracesWithSpansPreview`

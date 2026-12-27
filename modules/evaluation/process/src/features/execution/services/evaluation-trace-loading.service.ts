@@ -54,6 +54,7 @@ export class EvaluationTraceLoadingService {
       projectId,
       traceIds: [traceId],
       protections,
+      allowsRecentCopy: true,
     });
     const trace = traces[0];
     if (!trace) {
