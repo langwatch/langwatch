@@ -21,6 +21,8 @@ const REBUILT = `${PROJECT}/fold/evaluationRun/evaluation:rebuilt`;
 const OTHER_FOLD = `${PROJECT}/fold/evaluationRun/evaluation:other`;
 const THIRD_FOLD = `${PROJECT}/fold/evaluationRun/evaluation:third`;
 const WAIT_MS = 1_500;
+/** Long enough for a slow machine to start a worker and run a job before the wait is over. */
+const LONG_WAIT_MS = 8_000;
 
 let redis: Redis;
 let queueName: string;
@@ -38,12 +40,15 @@ const leftovers = async () => ({
   ...(await running()),
   waiting: await waitingLimited(),
   parkedTenants: await redis.smembers(`${prefix}parked-tenants`),
+  claims: await redis.smembers(`${prefix}tenant-claims:${PROJECT}`),
   marks: await redis.hkeys(`${prefix}lane-parked-groups`),
   ready: await redis.zrange(`${prefix}ready`, 0, -1),
   pending: Number(await redis.get(`${prefix}stats:total-pending`)),
   held: await redis.exists(
     ...[REBUILT, OTHER_FOLD, THIRD_FOLD].flatMap((groupId) => [
       `${prefix}group:${groupId}:active`,
+      `${prefix}group:${groupId}:claim`,
+      `${prefix}group:${groupId}:claim:suspect`,
       `${prefix}group:${groupId}:claimed`,
       `${prefix}group:${groupId}:jobs`,
     ]),
@@ -54,6 +59,7 @@ const NOTHING_LEFT = {
   limited: [],
   waiting: [],
   parkedTenants: [],
+  claims: [],
   marks: [],
   ready: [],
   pending: 0,
@@ -97,13 +103,14 @@ async function claimRebuild(activeTtlSec: number): Promise<DispatchResult> {
   return claims[0]!;
 }
 
-async function waitAsDyingWorker(claim: DispatchResult): Promise<number> {
-  const dueMs = nowEpochMs() + WAIT_MS;
+async function waitAsDyingWorker(waitMs: number): Promise<number> {
+  const claim = await claimRebuild(60);
+  const dueMs = nowEpochMs() + waitMs;
   const restaged = await new GroupStagingScripts(redis, queueName, POLICY).retryRestage({
     ...claim,
     newStagedJobId: claim.stagedJobId,
     dispatchAfterMs: dueMs,
-    backoffMs: WAIT_MS,
+    backoffMs: waitMs,
     attemptTtlSec: 60,
     heldScoreMs: headOfGroupScore(),
   });
@@ -173,6 +180,11 @@ describe("given one slot for limited groups, held by a job that keeps its place"
           });
         },
       });
+      // Runs before the queue closes, so a failed check leaves no job blocked.
+      onTestFinished(() => {
+        mayWait.resolve();
+        othersMayEnd.resolve();
+      });
       await queue.waitUntilReady();
 
       await queue.send({ id: "rebuild", groupId: REBUILT });
@@ -214,17 +226,16 @@ describe("given one slot for limited groups, held by a job that keeps its place"
 
   describe("when its worker dies", () => {
     let producer: GroupQueueProcessor<Job>;
-    let dueMs: number;
 
     beforeEach(async () => {
       producer = startQueue({ process: async () => {}, consumerEnabled: false });
       await producer.send({ id: "rebuild", groupId: REBUILT });
       await producer.send({ id: "behind", groupId: REBUILT });
-      dueMs = await waitAsDyingWorker(await claimRebuild(60));
     });
 
     /** @scenario "A follow-up job that waits in its place outlives its worker" */
     it("has another worker lend the slot out and run it after the wait", async () => {
+      const dueMs = await waitAsDyingWorker(LONG_WAIT_MS);
       expect(await running()).toEqual({ total: [], limited: [] });
       await producer.send({ id: "other", groupId: OTHER_FOLD });
       const runs = await finishWithAnotherWorker();
@@ -237,6 +248,7 @@ describe("given one slot for limited groups, held by a job that keeps its place"
 
     /** @scenario "A follow-up job that waited in its place outlives the worker that runs it again" */
     it("has another worker run it first in its group once the dead claim ran out", async () => {
+      const dueMs = await waitAsDyingWorker(WAIT_MS);
       await vi.waitFor(
         async () => {
           expect(nowEpochMs()).toBeGreaterThan(dueMs);
