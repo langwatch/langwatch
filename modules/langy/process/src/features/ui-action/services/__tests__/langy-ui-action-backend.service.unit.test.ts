@@ -40,7 +40,10 @@ class FakeBackend implements LangyUiActionBackend {
   runResult: LangyBackendRunResult = { started: true, runId: "run-1", total: 1 };
   readonly runs: { target: string; payload: unknown; actor: LangyBackendActor }[] = [];
 
-  async project({ payload }: { payload: unknown }) {
+  readonly rowsAllowed: boolean[] = [];
+
+  async project({ payload, canReadDatasets }: { payload: unknown; canReadDatasets: boolean }) {
+    this.rowsAllowed.push(canReadDatasets);
     return {
       version: this.version,
       projection: { name: "My experiment", requested: payload } as Record<string, unknown>,
@@ -85,7 +88,12 @@ const definition = (overrides: Partial<LangyUiActionDefinition>): LangyUiActionD
   ...overrides,
 });
 
-const CALLER = { projectId: "project-1", projectSlug: "acme", userId: "user-1" };
+const CALLER = {
+  projectId: "project-1",
+  projectSlug: "acme",
+  userId: "user-1",
+  canReadDatasets: false,
+};
 
 let backend: FakeBackend;
 
@@ -191,6 +199,21 @@ describe("LangyUiActionBackendService", () => {
       expect(result.source).toBe("saved");
       expect(result.version).toBe(4);
       expect(result.name).toBe("My experiment");
+    });
+  });
+
+  describe("when a read says whether the key may see dataset rows", () => {
+    it.each([true, false])("hands %s on to the saved read", async (canReadDatasets) => {
+      await service().run({
+        ...CALLER,
+        canReadDatasets,
+        kind: "workbench.getState",
+        definition: definition({ backend: "read", requiredPermission: "experiments:view" }),
+        payload: {},
+        experimentSlug: "my-exp",
+      });
+
+      expect(backend.rowsAllowed).toEqual([canReadDatasets]);
     });
   });
 
