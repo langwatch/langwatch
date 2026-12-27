@@ -5,10 +5,12 @@ import {
   type EvaluatorConfig,
   type EvaluatorEngine,
   type EvaluatorEngineMoveLeftReason,
+  type EvaluatorJudgeEngine,
   type RetiredEvaluatorReading,
 } from "@langwatch/evaluator-contract";
+import { HandledError } from "@langwatch/handled-error";
 import {
-  defaultJudgeDecisionModelOf,
+  defaultJudgeModelOf,
   isDecisionModelId,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
@@ -20,11 +22,26 @@ import {
   sameStoredEngine,
 } from "../rules/evaluator-engine-move.rules.ts";
 
+/** The feature whose model is the project's normal evaluator model. */
+const PROJECT_JUDGE_FEATURE_KEY = "evaluator.create_default";
+/** The refusals that say the project has no such model, or one its providers cannot run. */
+const NO_MODEL_CODES: readonly string[] = [
+  "model_not_configured",
+  "model_restricted_for_feature",
+  "evaluator_config_error",
+];
+
 type Deps = Readonly<{
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
-  /** The decision models a self-hosted project's own keys can run. */
-  models: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+  /** The decision models a self-hosted project's own keys can run, and its normal model. */
+  models: Pick<
+    ModelProviderApi,
+    | "resolveDecisionModel"
+    | "listDecisionModelsForProject"
+    | "resolveModelForFeature"
+    | "assertEvaluatorModelEnabled"
+  >;
   /**
    * The hosted product, where LangWatch Instant answers when the project has no model of its own
    * for Instant Evals.
@@ -32,12 +49,17 @@ type Deps = Readonly<{
   isSaas: boolean;
 }>;
 
+/** The model the judge of a retired evaluator names, and the engine it runs on. */
+type JudgeModelRead =
+  | Readonly<{ kind: EvaluatorJudgeEngine["kind"]; model: string }>
+  | Readonly<{ kind: "none" }>;
+
 /** What one project's move reads at most once. */
 export type ProjectReads = {
   /** Whether the project may run the PII model. */
   piiAccess: () => Promise<PiiEvaluationAccess["kind"]>;
-  /** The decision model the judge of a retired evaluator names. */
-  decisionModel: () => Promise<string>;
+  /** The model the judge of a retired evaluator names, or none it could. */
+  judgeModel: () => Promise<JudgeModelRead>;
 };
 
 /** A candidate's plan: what the move would do with its type. */
@@ -70,9 +92,9 @@ export class EvaluatorEngineMoveTargetService {
   /** Each read once per project, on first use: most projects need none. */
   projectReads(projectId: string): ProjectReads {
     let access: Promise<PiiEvaluationAccess["kind"]> | undefined;
-    let model: Promise<string> | undefined;
+    let model: Promise<JudgeModelRead> | undefined;
     return {
-      decisionModel: () => (model ??= this.#decisionModelOf(projectId)),
+      judgeModel: () => (model ??= this.#judgeModelOf(projectId)),
       piiAccess: () =>
         (access ??= this.deps.privacy
           .getPiiEvaluationAccess({ projectId })
@@ -132,20 +154,41 @@ export class EvaluatorEngineMoveTargetService {
     plan: Extract<RetiredEvaluatorReading, { kind: "retired" }>;
     reads: ProjectReads;
   }): Promise<MoveTarget> {
-    const { evaluatorType, settings, engine } = plan.judgeOn(await reads.decisionModel());
+    const asked = await reads.judgeModel();
+    if (asked.kind === "none") return { kind: "left", reason: "judge_model_unavailable" };
+    const { evaluatorType, settings, engine } = plan.judgeOn(asked);
     return {
       kind: "write",
       evaluatorType,
       config: { evaluatorType, settings },
       engine,
-      commitMessage: engineMoveCommitMessageOf({ kind: "retired" }),
+      commitMessage: engineMoveCommitMessageOf({ kind: "retired", engine }),
     };
   }
 
-  async #decisionModelOf(projectId: string): Promise<string> {
+  /** What a run by the retired id asks today (ADR-286). */
+  async #judgeModelOf(projectId: string): Promise<JudgeModelRead> {
     const { isSaas, models } = this.deps;
     const column = await models.resolveDecisionModel({ projectId });
     const available = isSaas ? [] : await models.listDecisionModelsForProject({ projectId });
-    return defaultJudgeDecisionModelOf({ isSaas, column, available });
+    const chosen = defaultJudgeModelOf({ isSaas, column, available });
+    return chosen.kind === "decision" ? chosen : this.#projectModelOf(projectId);
+  }
+
+  /** The project's normal evaluator model, where one of its providers that are on can run it. */
+  async #projectModelOf(projectId: string): Promise<JudgeModelRead> {
+    try {
+      const { model } = await this.deps.models.resolveModelForFeature({
+        projectId,
+        featureKey: PROJECT_JUDGE_FEATURE_KEY,
+      });
+      await this.deps.models.assertEvaluatorModelEnabled({ projectId, model });
+      return { kind: "llm_judge", model };
+    } catch (error) {
+      if (HandledError.isHandled(error) && NO_MODEL_CODES.includes(error.code)) {
+        return { kind: "none" };
+      }
+      throw error;
+    }
   }
 }
