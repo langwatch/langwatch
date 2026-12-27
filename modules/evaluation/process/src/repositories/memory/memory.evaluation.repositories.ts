@@ -2,6 +2,7 @@ import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 import type { FoldProjectionStore } from "@langwatch/eventing";
 import { memoryObjectStorage } from "@langwatch/process-stores";
 
+import { isOnlineRun } from "../../rules/evaluation-online-origin.rules.ts";
 import { evaluatorErrorCodeOf } from "../../rules/evaluator-error-code.rules.ts";
 import { compareProjectEvaluators } from "../../rules/evaluator-project-usage.rules.ts";
 import type { EvaluationAnalyticsFoldCacheRepository } from "../evaluation-analytics-fold-cache.repository.ts";
@@ -18,6 +19,8 @@ import {
   type EvaluatorTypeVersionRead,
   type EvaluatorTypeVersionRow,
   type MonitorPerformanceBucket,
+  type OnlineRunTallyQuery,
+  type OnlineRunTallyRow,
   type ProjectLastRunRow,
 } from "../monitor-performance.repository.ts";
 import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
@@ -171,6 +174,30 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
       ),
       unreadServers: 0,
     };
+  }
+
+  async findOnlineRunTallies(input: OnlineRunTallyQuery): Promise<OnlineRunTallyRow[]> {
+    const evaluatorIds = new Set(input.evaluatorIds);
+    const rows = new Map<string, OnlineRunTallyRow>();
+    for (const run of this.runs.findTenantRuns({ tenantId: input.tenantId })) {
+      if (!evaluatorIds.has(run.evaluatorId) || !isOnlineRun(run)) continue;
+      if ((run.scheduledAt ?? run.createdAt) < input.since) continue;
+      if (run.status === "scheduled" || run.status === "in_progress") continue;
+      const engine = run.engine ?? null;
+      const key = `${engine}\u0000${run.evaluatorType}`;
+      const row = rows.get(key) ?? {
+        engine,
+        evaluatorType: run.evaluatorType,
+        runs: 0,
+        errors: 0,
+        skipped: 0,
+      };
+      if (run.status === "skipped") row.skipped += 1;
+      else row.runs += 1;
+      if (run.status === "error") row.errors += 1;
+      rows.set(key, row);
+    }
+    return [...rows.values()];
   }
 
   async findTypeProjectRows(

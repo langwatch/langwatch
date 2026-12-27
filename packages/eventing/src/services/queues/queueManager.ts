@@ -25,7 +25,7 @@ import type {
   QueueSendResult,
 } from "../../queues/index.ts";
 import { resolveDeduplicationStrategy, sendEach } from "../../queues/index.ts";
-import type { JobDelivery } from "../../queues/queue.types.ts";
+import type { JobDelivery, LimitedSlots } from "../../queues/queue.types.ts";
 import type { EventStoreReadContext } from "../../stores/eventStore.types.ts";
 import {
   type CompactSubscriberJob,
@@ -43,6 +43,7 @@ import {
   JOB_ROUTING_FIELD,
   type JobLane,
   type JobRegistryEntry,
+  limitedGroupOf,
   readJobRouting,
   routeJob,
   sealJobLane,
@@ -354,6 +355,7 @@ interface QueuedEventConsumerDefinition<E extends Event> {
     groupKeyFn?: (event: E) => string | undefined;
     coalesceMaxBatch?: number;
     onExhausted?: ExhaustedOutcome;
+    limitedSlots?: LimitedSlots;
   };
 }
 
@@ -675,6 +677,10 @@ export class QueueManager<EventType extends Event = Event> {
             : undefined,
         coalesceMaxBatch: handlerDef.options.coalesceMaxBatch,
         onExhausted: handlerDef.options.onExhausted,
+        limitedGroup: limitedGroupOf({
+          limitedSlots: handlerDef.options.limitedSlots,
+          prefix: `${jobPath}/${handlerName}/`,
+        }),
         delay: handlerDef.options.delay,
         deduplication: resolveDeduplicationStrategy(
           handlerDef.options.deduplication,
@@ -711,6 +717,7 @@ export class QueueManager<EventType extends Event = Event> {
         scoreFn?: (event: EventType) => number;
         coalesceMaxBatch?: number;
         onExhausted?: ExhaustedOutcome;
+        limitedSlots?: LimitedSlots;
         options?: { disabled?: boolean };
       }
     >;
@@ -794,6 +801,10 @@ export class QueueManager<EventType extends Event = Event> {
             : undefined,
         coalesceMaxBatch,
         onExhausted: projectionDef.onExhausted,
+        limitedGroup: limitedGroupOf({
+          limitedSlots: projectionDef.limitedSlots,
+          prefix: `${lane.jobPath}/${projectionName}/`,
+        }),
         spanAttributes: (event: EventType) => ({
           "projection.name": projectionName,
           "event.type": event.type,
@@ -1035,8 +1046,9 @@ export class QueueManager<EventType extends Event = Event> {
     );
 
     const getTenantId = (payload: Payload) => String(payload.tenantId);
+    const jobPath = cmdEntry.options.serializeByAggregate ? "command" : `command/${cmdName}`;
     const commandGroupKeyFn = this.buildGroupKey({
-      jobPath: cmdEntry.options.serializeByAggregate ? "command" : `command/${cmdName}`,
+      jobPath,
       getTenantId,
       domainKeyFn: (payload: Payload) => {
         const key = resolveCommandDomainKey(cmdEntry, payload);
@@ -1085,9 +1097,7 @@ export class QueueManager<EventType extends Event = Event> {
       getTenantId,
       preflightGroupKey:
         cmdEntry.options.serializeByAggregate || !cmdEntry.getGroupKey
-          ? this.buildPreflightGroupKey(
-              cmdEntry.options.serializeByAggregate ? "command" : `command/${cmdName}`,
-            )
+          ? this.buildPreflightGroupKey(jobPath)
           : undefined,
       scoreFn: cmdEntry.options.serializeByAggregate
         ? () => nowEpochMs()
@@ -1115,6 +1125,10 @@ export class QueueManager<EventType extends Event = Event> {
         : undefined,
       coalesceMaxBatch,
       coalesceMaxBytes: cmdEntry.options.coalesceMaxBytes,
+      limitedGroup: limitedGroupOf({
+        limitedSlots: cmdEntry.options.limitedSlots,
+        prefix: `${jobPath}/${this.aggregateType}:`,
+      }),
       onExhausted: cmdEntry.options.onExhausted,
       delay: cmdEntry.options.delay,
       deduplication: rawDedup,

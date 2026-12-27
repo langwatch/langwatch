@@ -246,6 +246,7 @@ function settlePerResult(input: { lane: string; delay: number; ttlMs: number }) 
     },
     groupKeyFn: (event: Event) =>
       evaluationMatchGroupKey({ event, now: nowInstant().epochMilliseconds }),
+    limitedSlots: "first" as const,
   };
 }
 
@@ -264,6 +265,7 @@ const GRAPH_ACTIVITY_OPTIONS = {
 /** Evaluation reports sweep like any activity; one nothing reacts to has its own dedup slot. */
 const EVALUATION_REPORTED_GRAPH_ACTIVITY_OPTIONS = {
   ...GRAPH_ACTIVITY_OPTIONS,
+  limitedSlots: "first" as const,
   deduplication: {
     ...GRAPH_ACTIVITY_OPTIONS.deduplication,
     makeId: (event: Event) =>
@@ -598,7 +600,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     .withPeerSubscriber("evaluationCompletedGraphActivity", {
       eventType: EVALUATION_COMPLETED_EVENT_TYPE,
       data: evaluationCompletedEventDataSchema.pick({}),
-      options: GRAPH_ACTIVITY_OPTIONS,
+      options: { ...GRAPH_ACTIVITY_OPTIONS, limitedSlots: "first" },
       handle: (_data, context) =>
         deps.peerReactions.handleEvaluationGraphTriggerActivity(
           { occurredAt: context.occurredAt, createdAt: context.createdAt },

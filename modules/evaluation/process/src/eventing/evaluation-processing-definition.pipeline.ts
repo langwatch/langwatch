@@ -237,7 +237,7 @@ export class EvaluationProcessingPipelineAdapter {
         name: "lifecycleCompletedDrain",
         eventTypes: [EVALUATION_COMPLETED_EVENT_TYPE, EVALUATION_REPORTED_EVENT_TYPE],
         // Takes only the jobs the previous release queued under lifecycleCompleted.
-        options: { enqueue: { filter: () => false } },
+        options: { enqueue: { filter: () => false }, limitedSlots: "first" },
         handle: (event) => this.drainLifecycleCompleted(event),
       })
       .withCommandInstance({
@@ -246,6 +246,9 @@ export class EvaluationProcessingPipelineAdapter {
         instance: this.deps.executeEvaluationCommand,
         options: {
           serializeByAggregate: true,
+          // One run waits up to minutes for its judge, code or langevals call. Whatever reads its
+          // result is limited too, as "first", so new traces keep a part of the project's slots.
+          limitedSlots: true,
           delay: 30_000,
           deduplication: {
             makeId: ExecuteEvaluationCommand.makeJobId.bind(ExecuteEvaluationCommand),
@@ -380,6 +383,7 @@ export class EvaluationProcessingPipelineAdapter {
                 ttlMs: DEPENDENT_EVALUATIONS_DEDUP_TTL_MS,
               },
               enqueue: { filter: mayHaveDependents },
+              limitedSlots: "first",
             },
             handle: async (event) => {
               if (!isEvaluationReportedEvent(event)) return;

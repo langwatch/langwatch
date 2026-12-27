@@ -107,6 +107,25 @@ export type EvaluatorProjectUsageRowQuery = {
   evaluatorsPerRow: number;
 };
 
+/** One project's settled online runs by the engine they recorded and their evaluator type. */
+export type OnlineRunTallyRow = {
+  /** Null where the run recorded none: an older run, or a customer's own workflow. */
+  engine: string | null;
+  evaluatorType: string;
+  /** Answered or failed. */
+  runs: number;
+  errors: number;
+  /** Beside `runs`, not part of it. */
+  skipped: number;
+};
+
+export type OnlineRunTallyQuery = {
+  tenantId: string;
+  /** The project's online evaluations; a run under any other id is a caller's own. */
+  evaluatorIds: string[];
+  since: number;
+};
+
 /** Private ClickHouse read model for monitor performance. */
 export abstract class MonitorPerformanceRepository {
   abstract findBuckets(input: MonitorPerformanceBucketQuery): Promise<MonitorPerformanceBucket[]>;
@@ -132,4 +151,9 @@ export abstract class MonitorPerformanceRepository {
   abstract findTypeProjectRows(
     input: EvaluatorProjectUsageRowQuery,
   ): Promise<EvaluatorProjectUsageRow[]>;
+  /**
+   * One project's online runs scheduled from `since` on whose latest revision answered,
+   * failed or was skipped; waiting runs are left out.
+   */
+  abstract findOnlineRunTallies(input: OnlineRunTallyQuery): Promise<OnlineRunTallyRow[]>;
 }

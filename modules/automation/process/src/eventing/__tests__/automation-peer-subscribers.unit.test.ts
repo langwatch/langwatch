@@ -157,6 +157,22 @@ describe("automation's peer subscribers", () => {
     });
   });
 
+  describe("when the queue asks which lanes are limited", () => {
+    /** @scenario "The jobs an evaluation's result starts in another pipeline are limited" */
+    it("limits its lanes for an evaluation's result, going first, and no other lane", () => {
+      const limited = [...routed().subscribers]
+        .filter(([, subscriber]) => subscriber.options?.limitedSlots)
+        .map(([name, subscriber]) => [name, subscriber.options?.limitedSlots]);
+
+      expect(Object.fromEntries(limited)).toEqual({
+        "automations.evaluationCompletedTriggerMatch": "first",
+        "automations.evaluationReportedTriggerMatch": "first",
+        "automations.evaluationCompletedGraphActivity": "first",
+        "automations.evaluationReportedGraphActivity": "first",
+      });
+    });
+  });
+
   describe("when trace's span event is delivered twice", () => {
     /** @scenario "A trace's span event wakes trace trigger matching, the same on redelivery" */
     it("hands trace matching the same trace, type and instant both times", async () => {

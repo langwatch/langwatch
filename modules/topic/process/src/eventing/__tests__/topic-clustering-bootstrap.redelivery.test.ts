@@ -115,6 +115,18 @@ function laneOf({
 
 const CONTEXT = { tenantId: "project-1", aggregateId: "project-1" };
 
+describe("topic's peer lanes", () => {
+  /** @scenario "The jobs an evaluation's result starts in another pipeline are limited" */
+  it("limits only the lane for an evaluation's result, which goes first", () => {
+    const { lanes } = bootstrapLanes();
+    const limited = [...lanes].filter(([, { options }]) => options?.limitedSlots);
+
+    expect(limited.map(([name, { options }]) => [name, options?.limitedSlots])).toEqual([
+      ["topic_clustering_processing.topicDefaultEvaluationAssignment", "first"],
+    ]);
+  });
+});
+
 describe("topic's clustering bootstrap peer lanes", () => {
   describe("when trace records a project's first trace", () => {
     /** @scenario "trace's first-trace milestone bootstraps the project's clustering schedule from topic's side" */
