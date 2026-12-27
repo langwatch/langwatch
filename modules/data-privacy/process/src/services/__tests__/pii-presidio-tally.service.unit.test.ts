@@ -11,7 +11,12 @@ import { PiiRedactionOutcomeTallyService } from "../pii-redaction-outcome-tally.
 
 const DAY = Date.UTC(2026, 11, 28);
 const RANGE = { since: DAY, until: DAY + 1 };
-const FACTS = { organizationId: "organization-acme", teamId: "team-acme", personal: false };
+const SCOPE = {
+  organizationId: "organization-acme",
+  teamId: "team-acme",
+  departmentId: null,
+  isPersonal: false,
+};
 
 function setup() {
   const reads: string[] = [];
@@ -24,7 +29,7 @@ function setup() {
       getScopeFacts: async ({ projectId }) => {
         reads.push(projectId);
         if (projectId === "project-gone") throw new Error("not found");
-        return FACTS;
+        return { ...SCOPE, projectId };
       },
     },
     outcomes,

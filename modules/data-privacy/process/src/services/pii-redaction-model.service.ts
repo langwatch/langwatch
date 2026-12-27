@@ -20,11 +20,13 @@ import {
   batchCharactersOf,
   errorDetailOf,
   type ModelClearInput,
+  type ModelClearing,
   PII_REDACTION_MODEL_SPAN_DEADLINE_MS,
   retryFieldsOf,
   SINGLE_CALL_RULES,
   SPLIT_RUN_RULES,
   splitRetryFieldsOf,
+  type Unanswered,
   usageCallOf,
 } from "../rules/pii-redaction-model.rules.ts";
 import {
@@ -63,12 +65,6 @@ const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
 
 /** A batch that went to Presidio, as its count and usage line name it. */
 type Fallback = Parameters<PiiRedactionModelUsageService["fellBack"]>[0];
-
-/** Why the model did not clear a batch, for the tally of what Presidio reads instead. */
-type Unanswered = Readonly<{ unanswered: string }>;
-
-/** A batch as the model cleared it, or why it stays on Presidio. */
-export type ModelClearing = Readonly<{ texts: (string | null)[] }> | Unanswered;
 
 /** A batch kept off the model for a reason that is counted. */
 type Refusal = Parameters<PiiRedactionModelUsageService["countRefused"]>[0];

@@ -336,7 +336,8 @@ export function setup({
     extra: {
       spareNamesAndPlaces?: boolean[];
       recordKey?: string;
-      effectivePiiLevel?: PiiLevel;
+      effectivePiiLevel?: PiiLevel | undefined;
+      levelUnresolved?: true;
       fields?: (string | undefined)[];
     } = {},
   ) =>

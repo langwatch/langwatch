@@ -366,3 +366,9 @@ export type ModelClearInput = {
   /** Per text, its record's key, when one call holds several records: each is priced alone. */
   recordKeys?: readonly string[] | undefined;
 };
+
+/** Why the model did not clear a batch, for the tally of what Presidio reads instead. */
+export type Unanswered = Readonly<{ unanswered: string }>;
+
+/** A batch as the model cleared it, or why it stays on Presidio. */
+export type ModelClearing = Readonly<{ texts: (string | null)[] }> | Unanswered;

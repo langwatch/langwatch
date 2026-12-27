@@ -42,25 +42,24 @@ describe("given redaction batches the PII model did not clear", () => {
   describe("when the model leaves a batch to Presidio", () => {
     /** @scenario "A batch Presidio reads says why the model did not clear it" */
     it.each([
-      { level: "custom", reason: "level_not_strict", options: {} },
-      { level: "unresolved", reason: "level_unresolved", options: { levelUnresolved: true } },
-      { level: "strict", reason: "too_long", options: {}, splitFlag: false, length: 9_000 },
-      { level: "strict", reason: "error", options: {}, turn: "fail" },
-    ] as const)("tallies $level as $reason", async (row) => {
-      const service = setup({
-        ...("splitFlag" in row ? { splitFlag: row.splitFlag } : {}),
-        ...("turn" in row ? { singleTurnOf: () => row.turn } : {}),
-      });
+      { level: "custom", reason: "level_not_strict", length: 20 },
+      { level: "unresolved", reason: "level_unresolved", length: 20 },
+      { level: "strict", reason: "too_long", length: 9_000 },
+      { level: "strict", reason: "error", length: 20 },
+    ] as const)("tallies $level as $reason", async ({ level, reason, length }) => {
+      const service = setup({ splitFlag: false, singleTurnOf: () => "fail" });
       service.presidio.answerWith(presidioAnswer(1));
-      const text = "a".repeat("length" in row ? row.length : 20);
+      const text = "a".repeat(length);
 
-      await service.clear([text], {
-        effectivePiiLevel: row.level === "unresolved" ? undefined : row.level,
-        ...row.options,
-      });
+      await service.clear(
+        [text],
+        level === "unresolved"
+          ? { effectivePiiLevel: undefined, levelUnresolved: true }
+          : { effectivePiiLevel: level },
+      );
 
       expect(service.presidioTallied).toEqual([
-        expect.objectContaining({ level: row.level, reason: row.reason, texts: [text] }),
+        expect.objectContaining({ level, reason, texts: [text] }),
       ]);
     });
   });
