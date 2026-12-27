@@ -61,7 +61,8 @@ def sync_detailed(
     client: AuthenticatedClient,
     body: PostApiMonitorsBody,
 ) -> Response[PostApiMonitorsResponse201]:
-    """Create a new online evaluation monitor
+    """Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings
+    refuse, is refused.
 
     Args:
         body (PostApiMonitorsBody):
@@ -90,7 +91,8 @@ def sync(
     client: AuthenticatedClient,
     body: PostApiMonitorsBody,
 ) -> PostApiMonitorsResponse201 | None:
-    """Create a new online evaluation monitor
+    """Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings
+    refuse, is refused.
 
     Args:
         body (PostApiMonitorsBody):
@@ -114,7 +116,8 @@ async def asyncio_detailed(
     client: AuthenticatedClient,
     body: PostApiMonitorsBody,
 ) -> Response[PostApiMonitorsResponse201]:
-    """Create a new online evaluation monitor
+    """Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings
+    refuse, is refused.
 
     Args:
         body (PostApiMonitorsBody):
@@ -141,7 +144,8 @@ async def asyncio(
     client: AuthenticatedClient,
     body: PostApiMonitorsBody,
 ) -> PostApiMonitorsResponse201 | None:
-    """Create a new online evaluation monitor
+    """Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings
+    refuse, is refused.
 
     Args:
         body (PostApiMonitorsBody):

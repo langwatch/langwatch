@@ -17,7 +17,7 @@ import { EvaluatorApi, LANGUAGE_DETECTION } from "@langwatch/evaluator-contract"
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { InstantEvalJudgeApi, instantEvalSkipped } from "@langwatch/instant-eval-judge-contract";
-import { ModelProviderApi } from "@langwatch/model-provider-contract";
+import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { monitorsOverMemory } from "@langwatch/monitor-process/testing";
 import { NotificationService } from "@langwatch/notification-contract";
@@ -44,6 +44,8 @@ const PROJECT_ID = "project-1";
 const caller = { type: "user", id: "user_ada" } as const;
 const FRENCH = { check_for: "output_matches_language", expected_language: "FR" };
 const DUTCH_REPLY = { input: "Waar is mijn bestelling?", output: "Uw bestelling komt morgen aan." };
+const FRENCH_REPLY = { ...DUTCH_REPLY, output: "Votre commande arrive demain." };
+const PROJECT_MODEL = "openai/gpt-5-mini";
 
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -58,13 +60,26 @@ async function doorOver({
   config = {},
   parameters = {},
   isModelSetUp = true,
+  isSaas = true,
 }: {
   config?: Record<string, unknown>;
   parameters?: Record<string, string>;
   isModelSetUp?: boolean;
+  /** Self-hosted has no LangWatch Instant: only the project's normal model can judge there. */
+  isSaas?: boolean;
 } = {}) {
   const asked: string[] = [];
-  const evaluators = evaluatorOverMemory();
+  const evaluators = evaluatorOverMemory({ isSaas });
+  const judgeStructured: ModelProviderApi["judgeStructured"] = async (call) => {
+    const { schema, ...sent } = call;
+    const text = JSON.stringify(sent);
+    asked.push(`${call.model}: ${text}`);
+    const result = text.includes("is not in French") && text.includes(DUTCH_REPLY.output);
+    const object = schema.parse({ reasoning: "Read.", result });
+    const cache = { cacheReadInputTokens: 0, cacheWriteInputTokens: 0 };
+    const usage = { inputTokens: 80, outputTokens: 8, reasoningTokens: 0, ...cache };
+    return { object, model: PROJECT_MODEL, usage, costUsd: 0.0004 };
+  };
   const exact = { evaluatorType: "langevals/exact_match", settings: {} };
   const ids = { id: "french", projectId: PROJECT_ID, caller };
   await evaluators.create({
@@ -93,7 +108,7 @@ async function doorOver({
   const process = await bootInstalledProcess({
     role: "api",
     modules: [installableEvaluation],
-    config: { evaluation: EVALUATION_TEST_CONFIG },
+    config: { evaluation: { ...EVALUATION_TEST_CONFIG, isSaas } },
     stores: memoryStores(),
     peers: [
       testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
@@ -112,11 +127,23 @@ async function doorOver({
           resolveDecisionModel: async () => ({ kind: "langwatch" }),
           listDecisionModelsForProject: async () => [],
           findResolvedDefault: async () => null,
+          resolveModelForFeature: async ({ featureKey, projectId }) => {
+            const role = "DEFAULT" as const;
+            const displayName = "New evaluator model";
+            if (!isModelSetUp) {
+              const refused = { featureKey, role, featureDisplayName: displayName, projectId };
+              throw new ModelNotConfiguredError(refused);
+            }
+            const feature = { key: featureKey, role, displayName, description: "" };
+            return { model: PROJECT_MODEL, source: "role_default", scope: "project", feature };
+          },
+          assertEvaluatorModelEnabled: async () => {},
+          judgeStructured,
         }),
       }),
       testPeer({
         token: FeatureFlagApi,
-        instance: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+        instance: createApiFixture<FeatureFlagApi>({ isEnabled: async () => !isSaas }),
       }),
       testPeer({ token: EvaluatorApi, instance: evaluators }),
       testPeer({ token: MonitorApi, instance: monitors }),
@@ -126,6 +153,7 @@ async function doorOver({
         token: InstantEvalJudgeApi,
         instance: createApiFixture<InstantEvalJudgeApi>({
           judge: async ({ questions }) => {
+            if (!isSaas) throw new Error("a self-hosted install has no LangWatch Instant");
             const instructions = questions[0]?.instructions ?? "";
             asked.push(instructions);
             const probability = instructions.includes("The right language is French.")
@@ -261,4 +289,60 @@ describe("a guardrail call by the old id", () => {
     });
     expect(asked).toEqual([]);
   });
+
+  /** @scenario "With no model at all the result says what to set up" */
+  it("does not pass on a self-hosted install with no model, and says what to set up", async () => {
+    const { call } = await doorOver({ isSaas: false, isModelSetUp: false });
+
+    expect(await call(guardrail)).toMatchObject({
+      status: "error",
+      passed: false,
+      details: expect.stringContaining("Settings > Model Providers"),
+    });
+  });
+});
+
+describe("a guardrail that wants a French reply, on a self-hosted install with no decision model", () => {
+  const byOldId = `guardrails/${encodeURIComponent(LANGUAGE_DETECTION)}`;
+
+  /** @scenario "A self-hosted guardrail without a decision model still judges" */
+  it("is judged by the project's normal model when called by the old id", async () => {
+    const { call, asked } = await doorOver({ isSaas: false });
+
+    const dutch = await call(byOldId, { settings: FRENCH });
+    const french = await call(byOldId, { settings: FRENCH, data: FRENCH_REPLY });
+
+    expect(dutch).toMatchObject({
+      status: "processed",
+      passed: false,
+      label: "true",
+      details: expect.stringContaining(`on ${PROJECT_MODEL}.`),
+    });
+    expect(french).toMatchObject({ status: "processed", passed: true, label: "false" });
+    expect(asked).toHaveLength(2);
+    for (const each of asked) expect(each.startsWith(`${PROJECT_MODEL}: `)).toBe(true);
+  });
+
+  /** @scenario "A self-hosted guardrail without a decision model still judges" */
+  it.each([
+    ["the evaluator's settings", { config: { settings: FRENCH } }, "evaluators/french"],
+    ["its online evaluation", { parameters: FRENCH }, undefined],
+  ])(
+    "is judged before and after the move with the language in %s",
+    async (_where, stored, path) => {
+      const { call, move, monitorSlug } = await doorOver({ ...stored, isSaas: false });
+      const door = `guardrails/${path ?? monitorSlug}`;
+
+      const before = [await call(door), await call(door, { data: FRENCH_REPLY })];
+      expect(await move()).toMatchObject({
+        items: [{ outcome: "moved", after: { engineKind: "llm_judge" } }],
+      });
+      const after = [await call(door), await call(door, { data: FRENCH_REPLY })];
+
+      for (const [dutch, french] of [before, after]) {
+        expect(dutch).toMatchObject({ status: "processed", passed: false });
+        expect(french).toMatchObject({ status: "processed", passed: true });
+      }
+    },
+  );
 });
