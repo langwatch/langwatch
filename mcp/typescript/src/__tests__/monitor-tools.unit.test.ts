@@ -797,7 +797,7 @@ describe("platform_test_monitor", () => {
     const args = { monitorId: "monitor_1", limitUsd: 0.5, ...fields };
     const called = client.callTool({ name, arguments: args }, undefined, { signal: stop.signal });
 
-    await expect(called).rejects.toThrow();
+    await expect(called).rejects.toThrow(/abort/i);
     await expect(closed).resolves.toBeDefined();
   });
 
