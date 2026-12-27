@@ -17,7 +17,7 @@
 
 1. **A door of its own.** `POST /api/trace-import` takes up to 200 whole traces: spans, metadata, evaluations and user events, each with its own ids and times, up to five years (1827 days) old. It answers per trace: `imported`, `rejected`, `failed` (send it again) or `over_limit`. `GET /api/trace-import` says how far back it reaches, how long the project keeps traces and how large a request may be. Both ask for `traces:create` on the project.
 2. **Closed unless opened.** `LANGWATCH_TRACE_IMPORT_ENABLED=true` opens it on a self-hosted install. It is off by default, and Cloud refuses with `trace_import_disabled` whatever the setting says.
-3. **The same pipeline.** An imported span goes through `record_span` like any other, so redaction, cost, the projections and the data-privacy policies apply. Nothing writes to ClickHouse directly.
+3. **The same pipeline, many traces at a time.** An imported span goes through `record_span` like any other, so redaction, cost and the data-privacy policies apply. A trace whose parts are all older than two days and of earlier months travels with up to 200 others in one `import_traces` command. The worker makes the events `record_span` makes, appends them to the event log in one insert, folds each trace in memory with the replay code, and writes each table once. Evaluation does the same for the results with its own `import` command and its own tables. Recording a trace span by span queued a job for each projection of each span and wrote each on its own, which took hours for a few hundred thousand traces.
 4. **A mark only the door can write.** The span carries `langwatch.reserved.imported`. `record_span` first strips the whole `langwatch.reserved.` namespace from what a sender wrote, on the span, its resource and nested maps, and then writes the mark from a flag on its command. OTLP, the collector and the SDKs have no field that sets the flag. It is part of the command, so it is there after a queue retry and when the span's content was spooled, and part of the stored event, so a replay reads the same.
 5. **Traces of earlier months do not count towards the plan.** An imported span that started before the UTC calendar month it arrives in writes no billable event and no trace for the month. An imported span of the current month counts and asks the plan like any other, so the door is no way around the limit. The door asks the plan when any span or user event of the trace is of the current month, and the meter judges each span: a trace that runs over the end of a month counts.
 6. **The uncounted traces are logged.** Every request logs `projectId`, `uncountedTraces`, `countedTraces` and `refusedTraces` under `langwatch:trace:import`, so an operator can see what the plan's month leaves out.
@@ -25,10 +25,14 @@
 8. **An imported evaluation keeps its id, type, inputs and time**, and is recorded under the origin `backfill`. No alert, automation or bill follows that origin. That holds for evaluations of the current month too: the result was paid for where it ran.
 9. **A trace the project would delete at once is refused.** The door rejects one older than the project's trace retention, and the command refuses to start.
 10. **A span imported twice is recorded once.** The trace summary adds up the tokens and cost of every span event it gets, and the claim that drops a repeated span lasts an hour. For an imported span, `record_span` asks the event log whether an earlier command recorded it, by its idempotency key, and records no second event. A retry of the same command has the time of the stored event and goes through, because its projections may still be waiting. The question is one read by primary key for each batch of a trace. Spans of the normal doors do not pay for it.
+11. **What the event log holds decides how a trace is written.** Before it folds a batch, the worker reads which events the log has of its traces. A trace with none, or only with this command's own from an earlier attempt, is folded whole. One that another command wrote to goes through the normal projection jobs, without the spans already recorded. Recent traces always take the normal path, and so does the first trace of an empty project, because its pages wait for that event.
+12. **A retry counts nothing twice.** Event ids come from the command, so an earlier attempt is recognised. Every table except the hourly rollups replaces a row that is written again. The rollups add up, so they are written last, after all the others succeeded, and carry a token by which a replicated ClickHouse drops a repeated insert.
 
 ## The command
 
 `cmd/esimport` reads Elasticsearch or OpenSearch, oldest trace first, and only searches. It turns the shapes versions 1 and 2 wrote into the door's one shape, so the door knows nothing about Elasticsearch. It writes a checkpoint before and after each page. A run that goes on from a checkpoint asks LangWatch which traces of the page on its way it holds in full, and sends the others. Decision 10 makes a second send harmless, so this only saves work.
+
+The door answers when traces are queued, not when they are stored. The command therefore looks for the traces it sent and waits when more than 5,000 may still be on their way, so a slow worker does not fill Redis. It stops when the worker stores nothing for ten minutes.
 
 People remove Elasticsearch after the import, so no trace may be left out unseen. An answer of Elasticsearch that lacks a shard or timed out is asked again. At the end the command reads the ids in Elasticsearch once more and looks for each in LangWatch, instead of comparing counts, which other traces of the project could fill up. The ids that are missing, and the traces that were refused, are written to files.
 
@@ -37,6 +41,7 @@ Version 1 named an evaluation after its evaluator, the same id on every trace. L
 ## Alternatives
 
 - **Write events into ClickHouse, as the removed tool did.** Faster, but it skips redaction and cost, and breaks each time an event or a table changes.
+- **Let the rollups drop repeated inserts on a single server too.** The setting for that, `non_replicated_deduplication_window`, also drops equal rows of live traffic: twelve spans with the same numbers in one hour counted as one. Writing the rollups last needs no change to the tables.
 - **A longer time limit on the OTLP door.** Any sender could then store old traces, and alerts and evaluations would run on them.
 - **Do not count any imported trace.** A sender could then use the door for its live traffic.
 - **Recognise history by age alone.** A trace of yesterday imported today would raise alerts, and a late but live span would not count.
@@ -44,7 +49,9 @@ Version 1 named an evaluation after its evaluator, the same id on every trace. L
 ## Consequences
 
 - An install opens the door for the time of the import and closes it after. While it is open, any key that may write traces may use it.
-- The history takes the worker's time, as live traces do. How long depends on the install.
+- The history takes the worker's time. Its commands run in at most 8 lanes for traces and 4 for evaluations per project, so other projects and live traces keep their share.
+- Coding-agent sessions are not built from traces written many at a time, and live pages are not told about them.
+- On a single ClickHouse server, a worker that stops in the instant between the rollup insert and the acknowledgement of its job counts that batch twice in the hourly rollups. The traces and evaluations themselves stay right.
 - Topics, annotations, simulations, experiments and optimisation steps are not part of a trace import.
 
 ## References

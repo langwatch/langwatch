@@ -23,6 +23,7 @@ type importer struct {
 	log        io.Writer
 	now        func() time.Time
 	started    time.Time
+	pace       *pace
 }
 
 // Run carries out one import, a dry run or a count check.
@@ -68,7 +69,7 @@ func open(ctx context.Context, options Options, log io.Writer) (*importer, error
 			return nil, err
 		}
 	}
-	return &importer{
+	out := &importer{
 		options: options, settings: limits, source: newElastic(options, project), checkpoint: checkpoint,
 		sender: sender{
 			langwatch: target, project: limits.ProjectID, batch: min(options.Batch, limits.MaxTraces),
@@ -78,7 +79,9 @@ func open(ctx context.Context, options Options, log io.Writer) (*importer, error
 			Project: limits.ProjectID, DryRun: options.DryRun, Checkpoint: options.Checkpoint, checkpoint: checkpoint,
 		},
 		log: log, now: time.Now, started: time.Now(),
-	}, nil
+	}
+	out.pace = &pace{importer: out}
+	return out, nil
 }
 
 // preflight refuses before anything is sent when a trace would be refused or deleted at once.
@@ -239,7 +242,10 @@ func (i *importer) handle(ctx context.Context, read fetched) error {
 		return err
 	}
 	i.progress()
-	return i.save()
+	if err := i.save(); err != nil {
+		return err
+	}
+	return i.pace.sent(ctx, items)
 }
 
 // note tallies what became of a page.

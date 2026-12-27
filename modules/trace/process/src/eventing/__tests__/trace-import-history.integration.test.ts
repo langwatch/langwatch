@@ -427,6 +427,7 @@ describe.skipIf(!testClickHouseConfigured())("given old traces with evaluations 
   });
 
   describe("when they are imported many at a time", () => {
+    /** @scenario "Traces imported together leave the rows a span by span import leaves" */
     it("leaves the rows a span by span import leaves, and nothing reacts", async () => {
       const tenant = tenantOf();
       const door = importer({ client, tenant });
@@ -445,6 +446,7 @@ describe.skipIf(!testClickHouseConfigured())("given old traces with evaluations 
   });
 
   describe("when the worker stops between two tables and the job runs again", () => {
+    /** @scenario "An import retried between two tables counts nothing twice" */
     it.each([
       "event_log",
       "trace_summaries",
@@ -467,6 +469,7 @@ describe.skipIf(!testClickHouseConfigured())("given old traces with evaluations 
   });
 
   describe("when a trace is stored already", () => {
+    /** @scenario "A trace stored already is not added again" */
     it("adds nothing for a second import, whichever way the first one went", async () => {
       const expected = await liveRowsOf(batch(3));
       for (const first of ["sendHistory", "sendLive"] as const) {
@@ -487,6 +490,7 @@ describe.skipIf(!testClickHouseConfigured())("given old traces with evaluations 
   });
 
   describe("when a span of an imported trace arrives later", () => {
+    /** @scenario "A span that arrives after its trace was imported joins it" */
     it("adds it to the trace, whichever way it is sent", async () => {
       const whole = batch(2);
       const cut = whole.map((trace) => ({ ...trace, spans: (trace.spans as Job[]).slice(0, 1) }));

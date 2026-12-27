@@ -25,6 +25,7 @@ type Options struct {
 	given           bounds
 	Batch           int
 	Concurrency     int
+	Ahead           int
 	Limit           int
 	Checkpoint      string
 	SkipExisting    bool
@@ -60,8 +61,9 @@ func ParseOptions(args []string, with Surroundings) (Options, error) {
 	flags.StringVar(&out.LangWatchURL, "langwatch-url", "", "URL of the LangWatch install to import into (default: LANGWATCH_ENDPOINT)")
 	flags.StringVar(&from, "from", "", "first day to import, as 2023-01-31 (default: the oldest trace)")
 	flags.StringVar(&to, "to", "", "last day to import, as 2025-01-31 (default: now)")
-	flags.IntVar(&out.Batch, "batch", 50, "traces in one request, at most 200")
-	flags.IntVar(&out.Concurrency, "concurrency", 8, "requests at the same time")
+	flags.IntVar(&out.Batch, "batch", 200, "traces in one request, at most 200")
+	flags.IntVar(&out.Concurrency, "concurrency", 4, "requests at the same time")
+	flags.IntVar(&out.Ahead, "ahead", 5000, "wait while more than this many traces were sent and may not be stored yet")
 	flags.IntVar(&out.Limit, "limit", 0, "stop after this many traces (default: no limit)")
 	flags.StringVar(&out.Checkpoint, "checkpoint", "", "file that remembers how far the import came (default: esimport-<project>.json)")
 	flags.BoolVar(&out.SkipExisting, "skip-existing", false, "ask LangWatch for every trace first and leave out those it has: slower, for a lost checkpoint")
@@ -120,8 +122,8 @@ func (o *Options) validate() error {
 		return errors.New("set LANGWATCH_API_KEY to an API key of the project to import into")
 	case o.Batch < 1 || o.Batch > 200:
 		return errors.New("-batch takes 1 to 200 traces")
-	case o.Concurrency < 1 || o.Limit < 0:
-		return errors.New("-concurrency takes at least 1, -limit at least 0")
+	case o.Concurrency < 1 || o.Ahead < 1 || o.Limit < 0:
+		return errors.New("-concurrency and -ahead take at least 1, -limit at least 0")
 	}
 	o.ElasticURL, o.LangWatchURL = strings.TrimRight(o.ElasticURL, "/"), strings.TrimRight(o.LangWatchURL, "/")
 	return nil

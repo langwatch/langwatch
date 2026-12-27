@@ -134,7 +134,7 @@ The `esimport` command reads the traces in Elasticsearch or OpenSearch and sends
 
 **What comes along:** every trace with its spans, inputs and outputs, costs and token counts, metadata, labels, thread, user and customer ids, evaluation results, and user events such as a thumbs up. All of them keep their own ids and times.
 
-**What does not:** simulations, experiments, DSPy steps and topics stay behind. Users, projects, datasets, prompts, monitors, dashboards and annotations are in PostgreSQL, so they are already there after the upgrade.
+**What does not:** simulations, experiments, DSPy steps and topics stay behind. Traces of coding agents come along as traces, but no coding-agent sessions are built from them. Users, projects, datasets, prompts, monitors, dashboards and annotations are in PostgreSQL, so they are already there after the upgrade.
 
 No online evaluation, alert or automation runs on an imported trace.
 
@@ -255,8 +255,9 @@ It keeps its place in `esimport-<project>.json`. Stop it with `Ctrl+C` and run t
 | `-from`, `-to`   | First and last day to import, such as `2024-01-31`                               | Everything          |
 | `-es-project`    | Project id in Elasticsearch, when it differs from the one in LangWatch           | The key's project   |
 | `-index`         | Index, alias or pattern that holds the traces                                    | `search-traces-*`   |
-| `-batch`         | Traces in one request, at most 200                                               | `50`                |
-| `-concurrency`   | Requests at the same time. Raise it when the app and the workers have room       | `8`                 |
+| `-batch`         | Traces in one request, at most 200                                               | `200`               |
+| `-concurrency`   | Requests at the same time. Raise it when the app and the workers have room       | `4`                 |
+| `-ahead`         | Wait while more than this many traces are sent but not stored yet                | `5000`              |
 | `-limit`         | Stop after this many traces                                                      | No limit            |
 | `-checkpoint`    | File that remembers how far the import came                                      | `esimport-<project>.json` |
 | `-skip-existing` | Ask LangWatch for every trace first, for when the checkpoint file is lost        | Off                 |
@@ -358,7 +359,11 @@ An answer that lacks a part of the index counts as a failure and is asked again,
 
 ### The import is slow
 
-Look at the workers first: they process each imported trace as they do a live one. When they and the app have room, raise `-concurrency`. ClickHouse merges can hold the workers back for a while after a large part of the import.
+Look at the workers first: they redact, price and store the imported traces, many at a time. The import waits for them when more than 5,000 traces are on their way. More workers make it faster. When the app is the slow part, raise `-concurrency`. Traces of the current month and of the last two days are stored one by one, so they take longer. ClickHouse merges can hold the workers back for a while after a large part of the import.
+
+### The import stops because no trace is stored
+
+LangWatch accepted the traces, but the workers stored none of them for ten minutes. Check that the workers run and look at their logs, then run the same command again. It goes on where it stopped.
 
 ### `trace_import_disabled`
 

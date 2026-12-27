@@ -52,6 +52,80 @@ Feature: Old traces of a self-hosted install come in through an import door
     When it is imported
     Then the event is recorded on the trace with its own id, time, vote and feedback
 
+  # Many at a time
+
+  @unit
+  Scenario: Old traces are handed on together, recent ones span by span
+    Given a trace of an earlier month and one of the current month, each with an evaluation
+    When they are imported in one request
+    Then the old one is handed on whole, with what its evaluation leaves on it
+    And the recent one is recorded span by span, and its evaluation on its own
+
+  @unit
+  Scenario: A trace of the last two days is recorded span by span
+    Given a trace whose last span started less than two days ago
+    When the import door asks whether it may be written with many others
+    Then it may not, also when it started in an earlier month
+
+  @unit
+  Scenario: The first trace of an empty project goes the normal way
+    Given a project without traces
+    When two old traces are imported
+    Then one is recorded span by span, so the project's pages open
+    And the other is handed on with the old ones
+
+  @unit
+  Scenario: Evaluations that could not be sent together fail their traces
+    Given old traces with evaluations and a queue that refuses them
+    When they are imported
+    Then each of those traces is reported as failed, to be sent again
+    And an old trace without evaluations is imported
+
+  @unit
+  Scenario: Old traces travel in commands the queue can carry
+    Given 450 old traces, or old traces with very long spans
+    When they are handed to the pipeline
+    Then no command holds more than 200 traces or about 8 million characters
+    And no trace is split between two commands
+
+  @unit
+  Scenario: A trace with a span recorded elsewhere goes span by span
+    Given an old trace with a span another request already holds
+    When it is handed to the pipeline beside a trace that is all new
+    Then its other spans and its outcomes are recorded on their own
+    And the new trace travels whole
+
+  @unit
+  Scenario: A command that could not be sent fails its spans
+    Given a queue that refuses the command of many old traces
+    When they are handed to the pipeline
+    Then every one of their spans is answered as failed, to be sent again
+
+  @integration
+  Scenario: Traces imported together leave the rows a span by span import leaves
+    Given old traces with spans, tokens, errors, evaluations and events
+    When they are imported many at a time
+    Then every table holds what recording them span by span leaves there
+    And no online evaluation, automation or alert runs on them
+
+  @integration
+  Scenario: An import retried between two tables counts nothing twice
+    Given an import whose insert into one table is refused after others were written
+    When its job runs again
+    Then every table holds what an import that was never refused leaves there
+
+  @integration
+  Scenario: A trace stored already is not added again
+    Given traces that were imported before, or that arrived through a normal door
+    When they are imported again
+    Then every table is as it was
+
+  @integration
+  Scenario: A span that arrives after its trace was imported joins it
+    Given a trace that was imported with only one of its spans
+    When the whole trace is sent, imported again or through a normal door
+    Then every table holds what the whole trace leaves there
+
   # What is refused
 
   @unit

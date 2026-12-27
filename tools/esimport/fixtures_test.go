@@ -200,6 +200,10 @@ type fakeLangWatch struct {
 	requests  int
 	// answer overrides the outcome of a trace; an empty status means imported.
 	answer func(trace object) result
+	// behind says that the worker has not stored the traces yet: a search finds none.
+	behind func() bool
+	// lost is a trace the door takes and the worker cannot store.
+	lost string
 	// status fails a whole request when it is not zero.
 	status func() int
 }
@@ -270,7 +274,7 @@ func (f *fakeLangWatch) take(w http.ResponseWriter, r *http.Request) {
 			outcome = f.answer(trace)
 		}
 		outcome.TraceID = textOf(trace["trace_id"])
-		if outcome.Status == statusImported {
+		if outcome.Status == statusImported && outcome.TraceID != f.lost {
 			f.traces[outcome.TraceID] = trace
 		}
 		results = append(results, outcome)
@@ -289,6 +293,9 @@ func (f *fakeLangWatch) search(w http.ResponseWriter, r *http.Request) {
 	}
 	total := 0
 	for _, trace := range f.traces {
+		if f.behind != nil && f.behind() {
+			break
+		}
 		at, _ := millisOf(objectOf(objectOf(listOf(trace["spans"])[0])["timestamps"])["started_at"])
 		wanted := slices.Contains(body.TraceIDs, textOf(trace["trace_id"]))
 		if wanted && at >= body.StartDate && at <= body.EndDate {

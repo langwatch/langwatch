@@ -1,0 +1,243 @@
+/** Spec: packages/eventing/specs/history-command.feature */
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import type { Command, CommandHandler } from "../../commands/command.ts";
+import { defineCommandSchema } from "../../commands/commandSchema.ts";
+import { defineAggregate } from "../../domain/definitions.ts";
+import { createTenantId } from "../../domain/tenantId.ts";
+import { definePipeline } from "../../pipeline/staticBuilder.ts";
+import { MemoryEventing } from "../../services/__tests__/memoryEventing.ts";
+import { testEventSchema } from "../../services/__tests__/testHelpers.ts";
+import { EventUtils } from "../../utils/event.utils.ts";
+
+const TENANT = "project-1";
+const SCORED = "test.scored";
+const scoredSchema = testEventSchema(SCORED, z.object({ points: z.number() }));
+type Scored = z.infer<typeof scoredSchema>;
+
+const scoresSchema = z.object({
+  tenantId: z.string(),
+  batchId: z.string(),
+  occurredAt: z.number(),
+  scores: z.array(z.object({ game: z.string(), key: z.string(), points: z.number() })),
+});
+type Scores = z.infer<typeof scoresSchema>;
+
+class RecordScoresCommand implements CommandHandler<Command<Scores>, Scored> {
+  static readonly schema = defineCommandSchema("test.scores.record", scoresSchema);
+
+  static getAggregateId(payload: Scores): string {
+    return payload.batchId;
+  }
+
+  async handle({ tenantId, data }: Command<Scores>): Promise<Scored[]> {
+    return data.scores.map(({ game, key, points }) =>
+      EventUtils.createEvent<Scored>({
+        aggregateType: "trace",
+        aggregateId: game,
+        tenantId: createTenantId(tenantId),
+        type: SCORED,
+        version: "2026-01-01",
+        data: { points },
+        metadata: {},
+        occurredAt: data.occurredAt,
+        idempotencyKey: `${tenantId}:${game}:${key}`,
+      }),
+    );
+  }
+}
+
+/** A pipeline over memory stores, whose jobs wait for the queue to be drained. */
+function worker({
+  coalesceMaxBatch,
+  keyed = false,
+}: { coalesceMaxBatch?: number; keyed?: boolean } = {}) {
+  const eventing = MemoryEventing.createStepped();
+  const totals = new Map<string, number>();
+  const rows = new Map<string, number>();
+  const added: number[] = [];
+  const writes: string[] = [];
+  const told: string[] = [];
+  const refusals = new Set<string>();
+  const write = (store: string) => {
+    if (refusals.delete(store)) throw new Error(`${store} is unreachable`);
+    writes.push(store);
+  };
+  const pipeline = eventing.runtime.register(
+    definePipeline({ name: "scores", aggregate: defineAggregate({ type: "trace" }) })
+      .withEvents([scoredSchema])
+      .withCommand("recordScores", RecordScoresCommand)
+      .withCommand("importScores", RecordScoresCommand, {
+        history: true,
+        ...(coalesceMaxBatch && { coalesceMaxBatch }),
+      })
+      .withClickHouseFoldProjection({
+        name: "total",
+        LastEventOccurredAtKey: "LastEventOccurredAt",
+        version: "2026-01-01",
+        eventTypes: [SCORED],
+        ...(keyed && { key: () => "every game" }),
+        init: () => ({ points: 0 }),
+        apply: (state: { points: number }, event) => ({
+          points: state.points + event.data.points,
+        }),
+        store: {
+          get: async (game) => {
+            const points = totals.get(game);
+            return points === undefined ? { kind: "empty" } : { kind: "folded", state: { points } };
+          },
+          store: async ({ points }, { aggregateId }) => {
+            write("total");
+            totals.set(String(aggregateId), points);
+          },
+          storeBatch: async (entries) => {
+            write("total");
+            for (const { state, context } of entries) {
+              totals.set(String(context.aggregateId), state.points);
+            }
+          },
+        },
+      })
+      .withClickHouseMapProjection({
+        name: "rows",
+        eventTypes: [SCORED],
+        map: ({ id, data }) => ({ id, points: data.points }),
+        store: {
+          append: async ({ id, points }) => {
+            write("rows");
+            rows.set(id, points);
+          },
+          bulkAppend: async (records) => {
+            write("rows");
+            for (const { id, points } of records) rows.set(id, points);
+          },
+        },
+      })
+      .withClickHouseMapProjection({
+        name: "sums",
+        eventTypes: [SCORED],
+        map: ({ data }) => data.points,
+        store: {
+          addsUp: true,
+          append: async (points) => {
+            write("sums");
+            added.push(points);
+          },
+          bulkAppend: async (points) => {
+            write("sums");
+            added.push(...points);
+          },
+        },
+      })
+      .withEventSubscriber("tell", {
+        events: [SCORED],
+        handler: async ({ aggregateId }) => {
+          told.push(String(aggregateId));
+        },
+      })
+      .build(),
+  );
+  return {
+    ...pipeline.commands,
+    queue: eventing.queue,
+    refuseOnce: (store: string) => refusals.add(store),
+    writes,
+    told,
+    stored: async (game: string) =>
+      (await eventing.eventsOf({ tenantId: TENANT, aggregateType: "trace", aggregateId: game }))
+        .length,
+    held: () => ({
+      totals: Object.fromEntries(totals),
+      rows: [...rows.values()].toSorted((a, b) => a - b),
+      added: added.toSorted((a, b) => a - b),
+    }),
+  };
+}
+
+const score = (game: string, points: number) => ({ game, key: String(points), points });
+const batchOf = (...scores: ReturnType<typeof score>[]): Scores => ({
+  tenantId: TENANT,
+  batchId: "batch-1",
+  occurredAt: 1_700_000_000_000,
+  scores,
+});
+const TWO_GAMES = batchOf(score("chess", 1), score("chess", 2), score("go", 4), score("go", 8));
+const TWO_GAMES_HELD = {
+  totals: { chess: 3, go: 12 },
+  rows: [1, 2, 4, 8],
+  added: [1, 2, 4, 8],
+};
+
+describe("given a command that brings in history", () => {
+  describe("when it brings in two aggregates with two events each", () => {
+    /** @scenario "Old aggregates are folded in memory and written once" */
+    it("stores the events, writes each projection once and queues nothing", async () => {
+      const { importScores, queue, stored, held, writes, told } = worker();
+
+      await importScores.send(TWO_GAMES);
+      await queue.drain();
+
+      expect(queue.failures).toEqual([]);
+      expect([await stored("chess"), await stored("go")]).toEqual([2, 2]);
+      expect(held()).toEqual(TWO_GAMES_HELD);
+      expect(writes.toSorted()).toEqual(["rows", "sums", "total"]);
+      expect(queue.stagedCount).toBe(0);
+      expect(told).toEqual([]);
+    });
+  });
+
+  describe("when a store refuses its write once", () => {
+    /** @scenario "A job that failed between two stores counts nothing twice" */
+    it.each(["total", "rows", "sums"])("leaves the same data for %s", async (refused) => {
+      const { importScores, queue, stored, held, writes, refuseOnce } = worker();
+      refuseOnce(refused);
+
+      await importScores.send(TWO_GAMES);
+      await queue.drain({ rounds: 2 });
+
+      expect(queue.failures).toHaveLength(1);
+      expect([await stored("chess"), await stored("go")]).toEqual([2, 2]);
+      expect(held()).toEqual(TWO_GAMES_HELD);
+      expect(writes.filter((store) => store === "sums")).toHaveLength(1);
+      expect(writes.at(-1)).toBe("sums");
+    });
+  });
+
+  describe("when another command wrote to one of its aggregates", () => {
+    /** @scenario "An aggregate another command wrote to takes the projection lanes" */
+    it("adds only the event that is new, onto the stored state", async () => {
+      const { recordScores, importScores, queue, stored, held } = worker();
+      await recordScores.send(batchOf(score("chess", 1)));
+      await queue.drain({ rounds: 3 });
+
+      await importScores.send({ ...TWO_GAMES, occurredAt: TWO_GAMES.occurredAt + 1 });
+      await queue.drain({ rounds: 3 });
+
+      expect(queue.failures).toEqual([]);
+      expect([await stored("chess"), await stored("go")]).toEqual([2, 2]);
+      expect(held()).toEqual(TWO_GAMES_HELD);
+    });
+  });
+
+  describe("when it also asks to coalesce its appends", () => {
+    /** @scenario "A history command does not coalesce its appends" */
+    it("refuses the registration", () => {
+      expect(() => worker({ coalesceMaxBatch: 10 })).toThrow(/cannot coalesce/);
+    });
+  });
+
+  describe("when its pipeline keeps rows that span aggregates", () => {
+    /** @scenario "A pipeline with rows that span aggregates takes no history command" */
+    it("refuses the command and stores nothing", async () => {
+      const { importScores, queue, stored, held } = worker({ keyed: true });
+
+      await importScores.send(TWO_GAMES);
+      await queue.drain();
+
+      expect(queue.failures).toHaveLength(1);
+      expect(await stored("chess")).toBe(0);
+      expect(held()).toEqual({ totals: {}, rows: [], added: [] });
+    });
+  });
+});

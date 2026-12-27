@@ -371,6 +371,63 @@ describe("given an install with the import switched on", () => {
     });
   });
 
+  describe("when old and recent traces are sent together", () => {
+    const evaluated = (id: string) => ({
+      evaluations: [{ evaluation_id: `${id}-eval`, name: "Tone", passed: true }],
+    });
+
+    /** @scenario "Old traces are handed on together, recent ones span by span" */
+    it("hands on the old one whole and records the recent one on its own", async () => {
+      const { send, history, together, spans, evaluations } = door();
+
+      const results = await send(
+        traceOf({ id: "old", ...evaluated("old") }),
+        traceOf({ id: "recent", startedAt: at("2026-12-19T12:00:00Z"), ...evaluated("recent") }),
+      );
+
+      expect(results.map(({ status }) => status)).toEqual(["imported", "imported"]);
+      expect(history).toEqual([
+        {
+          traceId: "old",
+          spans: [expect.objectContaining({ imported: true })],
+          outcomes: [
+            expect.objectContaining({
+              traceId: "old",
+              evaluationId: "old-eval",
+              passed: true,
+              occurredAt: TWO_YEARS_AGO,
+            }),
+          ],
+        },
+      ]);
+      expect(spans.map(({ span }) => span.traceId).toSorted()).toEqual(["old", "recent"]);
+      expect(together.map((batch) => batch.map(({ traceId }) => traceId))).toEqual([["old"]]);
+      expect(evaluations.map(({ traceId }) => traceId).toSorted()).toEqual(["old", "recent"]);
+    });
+
+    /** @scenario "The first trace of an empty project goes the normal way" */
+    it("records the first trace of an empty project on its own", async () => {
+      const { send, history, spans } = door({ hasTraces: false });
+
+      await send(traceOf({ id: "first" }), traceOf({ id: "second" }));
+
+      expect(history.map(({ traceId }) => traceId)).toEqual(["second"]);
+      expect(spans.map(({ span }) => span.traceId).toSorted()).toEqual(["first", "second"]);
+    });
+
+    /** @scenario "Evaluations that could not be sent together fail their traces" */
+    it("fails the traces whose evaluations were refused", async () => {
+      const { send } = door({ importFails: true });
+
+      const results = await send(
+        traceOf({ id: "evaluated", ...evaluated("evaluated") }),
+        traceOf({ id: "plain" }),
+      );
+
+      expect(results.map(({ status }) => status)).toEqual(["failed", "imported"]);
+    });
+  });
+
   describe("when a trace has very many parts", () => {
     const evaluationsOf = (count: number) =>
       Array.from({ length: count }, (_, index) => ({ evaluation_id: `e-${index}`, name: "Tone" }));
