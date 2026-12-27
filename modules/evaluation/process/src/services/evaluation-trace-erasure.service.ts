@@ -94,7 +94,8 @@ export class EvaluationTraceErasureService {
         await this.deps.inputs.remove({ tenantId, key });
       }
     }
-    await this.deps.audits.deleteAuditResultsOfTraces({ projectId: tenantId, traceIds });
     await this.deps.runs.eraseTraces({ tenantId, traceIds, evaluationIds });
+    // Last, so the runs are gone also while the database that keeps these answers is down.
+    await this.deps.audits.deleteAuditResultsOfTraces({ projectId: tenantId, traceIds });
   }
 }

@@ -29,6 +29,7 @@ import {
   VERSION,
 } from "./evaluation-daily-check.fixtures.ts";
 
+const INSTANT = LANGWATCH_DECISION_MODEL_ID;
 const YESTERDAY = Date.parse("2026-12-25T00:00:00.000Z");
 
 describe("judging results again", () => {
@@ -161,6 +162,20 @@ describe("judging results again", () => {
 
     expect(calls).toHaveLength(1);
     expect(await lastCheck("rejudge")).toMatchObject({ compared: 1, agreed: 1, note: null });
+  });
+
+  /** @scenario "Switching judging again off stops a check that is running" */
+  it("makes no call when it was switched off while the budget was read", async () => {
+    const { state, daily, calls, checks, switchOn } = setUpChecks();
+    await switchOn();
+    state.budget = async () => {
+      await checks.switchRejudgeOff(KEY);
+      return { decision: "allow" };
+    };
+
+    await daily.run(DUE);
+
+    expect(calls).toEqual([]);
   });
 
   it("judges each result once, on one run a day", async () => {
@@ -303,6 +318,44 @@ describe("judging results again", () => {
     expect(calls).toHaveLength(1);
     expect(checks.results).toEqual([]);
   });
+
+  /** @scenario "An answer is kept only on a trace known not to be deleted" */
+  it("keeps no answer while it cannot tell whether the trace was deleted", async () => {
+    const { state, daily, calls, erased, checks, switchOn, lastCheck } = setUpChecks({
+      sample: passedItems(5),
+    });
+    await switchOn();
+    const answer = state.answer;
+    state.answer = async (call) => {
+      erased.deleteForever({ projectId: PROJECT, traceId: `trace-${call}` });
+      state.erasedLookupFails = true;
+      return answer(call);
+    };
+
+    await daily.run(DUE);
+
+    expect(checks.results).toEqual([]);
+    expect(calls).toHaveLength(3);
+    expect(await lastCheck("rejudge")).toMatchObject({ compared: 0, agreed: 0, note: "errors" });
+  });
+
+  /** @scenario "An answer is kept only on a trace known not to be deleted" */
+  it("deletes an answer whose trace was deleted during the save", async () => {
+    const { daily, erased, checks, switchOn, lastCheck } = setUpChecks({ sample: passedItems(2) });
+    await switchOn();
+    const save = checks.saveAuditResult.bind(checks);
+    checks.saveAuditResult = async (result) => {
+      await save(result);
+      if (result.traceId === "trace-1") {
+        erased.deleteForever({ projectId: PROJECT, traceId: "trace-1" });
+      }
+    };
+
+    await daily.run(DUE);
+
+    expect(checks.results.map(({ traceId }) => traceId)).toEqual(["trace-2"]);
+    expect(await lastCheck("rejudge")).toMatchObject({ compared: 1, agreed: 1 });
+  });
 });
 
 describe("the stronger model", () => {
@@ -314,11 +367,14 @@ describe("the stronger model", () => {
     { judgeDefault: "langwatch/langwatch-judge", generalDefault: STRONG, found: [STRONG] },
     { judgeDefault: "acme/unpriced", generalDefault: STRONG, found: [STRONG] },
     { judgeDefault: "acme/unpriced", generalDefault: undefined, found: [] },
-  ])("$judgeDefault, then $generalDefault gives $found", async ({ found, ...defaults }) => {
+    { judgeDefault: "acme/cheaper", generalDefault: undefined, own: INSTANT, found: [] },
+    { judgeDefault: STRONG, generalDefault: undefined, own: INSTANT, found: [STRONG] },
+  ])("$judgeDefault, then $generalDefault gives $found", async ({ found, own, ...defaults }) => {
     const { state, plan } = setUpChecks();
     Object.assign(state, defaults);
 
-    expect(await plan.findStrongerModels(judgeMonitor())).toEqual(found);
+    const monitor = judgeMonitor({}, own ? { model: own } : {});
+    expect(await plan.findStrongerModels(monitor)).toEqual(found);
   });
 });
 

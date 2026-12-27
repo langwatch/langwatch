@@ -46,6 +46,31 @@ describe("the checks a member reads", () => {
     expect(rejudge).toMatchObject({ compared: 2, agreed: 1 });
   });
 
+  /** @scenario "The agreement covers the last seven days of the running version" */
+  it("leaves out an earlier evaluator that had the same version number", async () => {
+    const { review, checks } = setUpChecks({
+      monitor: judgeMonitor({ evaluatorSince: new Date(NOW - 2 * DAY_MS) }),
+    });
+    for (const age of [3, 1]) {
+      await checks.saveAuditResult({
+        ...KEY,
+        evaluatorVersion: VERSION,
+        agreement: "agrees",
+        evaluationId: `evaluation-${age}`,
+        traceId: `trace-${age}`,
+        model: STRONG,
+        day: "2026-12-24",
+        passed: true,
+        label: null,
+        error: null,
+        costUsd: null,
+        createdAtMs: NOW - age * DAY_MS,
+      });
+    }
+
+    expect((await review.getChecks(KEY, ANN)).rejudge).toMatchObject({ compared: 1, agreed: 1 });
+  });
+
   /** @scenario "The cost of judging again shows before it is switched on" */
   it("gives about what a day costs to a member who may see costs", async () => {
     const { state, review } = setUpChecks({
@@ -76,6 +101,29 @@ describe("the checks a member reads", () => {
     state.judgeDefault = STRONG;
     state.canSeeCosts = false;
     expect((await review.setRejudge({ ...KEY, isOn: true }, ANN)).rejudge?.isOn).toBe(false);
+  });
+
+  /** @scenario "Judging again can be switched off whatever else cannot be read" */
+  it("answers a switch off while the project's models cannot be read", async () => {
+    const { state, review, checks, switchOn } = setUpChecks();
+    await switchOn();
+    state.planFails = true;
+
+    expect(await review.setRejudge({ ...KEY, isOn: false }, ANN)).toMatchObject({ rejudge: null });
+    expect(await checks.isRejudgeOn(KEY)).toBe(false);
+  });
+
+  /** @scenario "Judging again can be switched off whatever else cannot be read" */
+  it("still shows it on an evaluation that was switched off, until it is stopped", async () => {
+    const { review, switchOn } = setUpChecks({ monitor: judgeMonitor({ enabled: false }) });
+    await switchOn();
+
+    expect((await review.getChecks(KEY, ANN)).rejudge).toMatchObject({
+      isOn: true,
+      isOffered: false,
+      model: null,
+    });
+    expect((await review.setRejudge({ ...KEY, isOn: false }, ANN)).rejudge).toBeNull();
   });
 
   it("says an evaluation that is off is not checked", async () => {

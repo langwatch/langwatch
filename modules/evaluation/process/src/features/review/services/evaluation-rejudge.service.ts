@@ -54,7 +54,12 @@ const logger = createLogger("langwatch:evaluation:rejudge");
 type EvaluationRejudgeDeps = Readonly<{
   checks: Pick<
     EvaluationDailyCheckRepository,
-    "isRejudgeOn" | "findCheckedMonitorIds" | "findAuditedIds" | "saveAuditResult" | "saveCheck"
+    | "isRejudgeOn"
+    | "findCheckedMonitorIds"
+    | "findAuditedIds"
+    | "saveAuditResult"
+    | "deleteAuditResultsOfTraces"
+    | "saveCheck"
   >;
   plan: Pick<EvaluationRejudgePlanService, "findStrongerModels">;
   results: Pick<OnlineEvaluationResultsRepository, "findReviewSample">;
@@ -63,7 +68,7 @@ type EvaluationRejudgeDeps = Readonly<{
   preparation: Pick<EvaluationExecutionPreparationService, "prepare">;
   execution: Pick<EvaluationExecutionService, "execute">;
   budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
-  erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
+  erasedTraces: Pick<EvaluationErasedTraceService, "isConfirmedErased">;
   now?: () => number;
 }>;
 
@@ -173,8 +178,7 @@ export class EvaluationRejudgeService {
       if (!(await this.mayCall(work))) return tallyOf({ answers, note: "budget" });
       const answer = await this.judge({ work, item, match });
       if (!answer) continue;
-      await this.keep({ work, item, answer });
-      answers.push(answer);
+      answers.push(...(await this.kept({ work, item, answer })));
     }
     return tallyOf({ answers, note: hasGivenUp(answers) ? "errors" : null });
   }
@@ -265,6 +269,9 @@ export class EvaluationRejudgeService {
       prepared.engine.kind === "llm_judge"
         ? { stableVariables: stableVariablesOf(monitor.matchPlan) }
         : undefined;
+    // Reading the budget and the trace takes time, and a member may have switched it off since.
+    const { projectId, id: monitorId } = monitor;
+    if (!(await this.deps.checks.isRejudgeOn({ projectId, monitorId }))) return undefined;
     const engine = judgeEngineOnSettings({
       engine: prepared.engine,
       settings,
@@ -286,7 +293,33 @@ export class EvaluationRejudgeService {
     return failOnApplied({ engine, result });
   }
 
-  /** Kept before the next call, so a run that starts again pays for none twice. */
+  /**
+   * Kept before the next call, so a run that starts again pays only for a call it had not kept.
+   * An answer that cannot be shown to be of a kept trace is not stored, and counts as failed.
+   */
+  private async kept({
+    work,
+    item,
+    answer,
+  }: {
+    work: Work;
+    item: ReviewBatchItem;
+    answer: Answer;
+  }): Promise<Answer[]> {
+    const { projectId, id: monitorId } = work.target.monitor;
+    const { evaluationId, traceId } = item;
+    try {
+      return (await this.keep({ work, item, answer })) ? [answer] : [];
+    } catch (error) {
+      logger.warn(
+        { projectId, monitorId, evaluationId, traceId, error },
+        "An answer of judging again could not be kept",
+      );
+      return [failed("The answer could not be kept")];
+    }
+  }
+
+  /** Whether it was kept: an answer on a trace deleted forever is not (ADR-217 §9). */
   private async keep({
     work: { target, model, day },
     item: { evaluationId, traceId },
@@ -295,9 +328,10 @@ export class EvaluationRejudgeService {
     work: Work;
     item: ReviewBatchItem;
     answer: Answer;
-  }): Promise<void> {
+  }): Promise<boolean> {
     const { projectId, id: monitorId, evaluator } = target.monitor;
-    if (await this.deps.erasedTraces.isErased({ tenantId: projectId, traceId })) return;
+    const trace = { tenantId: projectId, traceId };
+    if (await this.deps.erasedTraces.isConfirmedErased(trace)) return false;
     await this.deps.checks.saveAuditResult({
       projectId,
       monitorId,
@@ -309,6 +343,12 @@ export class EvaluationRejudgeService {
       ...answer,
       createdAtMs: this.now(),
     });
+    // A deletion during the save has already passed this table, so it is asked once more.
+    const isGone = await this.deps.erasedTraces.isConfirmedErased(trace).catch(() => true);
+    if (isGone) {
+      await this.deps.checks.deleteAuditResultsOfTraces({ projectId, traceIds: [traceId] });
+    }
+    return !isGone;
   }
 
   private now(): number {

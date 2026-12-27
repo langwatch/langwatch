@@ -129,7 +129,7 @@ export class ClickHouseTraceCandidateRepository extends TraceCandidateRepository
           SELECT
             TraceId,
             StartTime AS VotedAt,
-            toInt32OrNull(EventAttributes['event.metrics.vote']) AS Vote
+            toFloat64OrNull(EventAttributes['event.metrics.vote']) AS Vote
           FROM stored_spans
           ARRAY JOIN "Events.Name" AS EventName, "Events.Attributes" AS EventAttributes
           WHERE TenantId = {tenantId:String}

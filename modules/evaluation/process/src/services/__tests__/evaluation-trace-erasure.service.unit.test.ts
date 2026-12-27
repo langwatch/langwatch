@@ -230,6 +230,22 @@ describe("EvaluationTraceErasureService", () => {
       ]);
     });
 
+    it("deletes the runs also while those answers cannot be deleted, and a retry finishes", async () => {
+      const { service, left, facts, audits } = await evaluated();
+      const remove = audits.deleteAuditResultsOfTraces.bind(audits);
+      audits.deleteAuditResultsOfTraces = async () => {
+        throw new Error("Postgres is down");
+      };
+
+      await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow("Postgres is down");
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await facts()).toEqual([]);
+
+      audits.deleteAuditResultsOfTraces = remove;
+      await service.eraseMarkedTraces(delivery);
+      expect(await facts()).toMatchObject([erasedFact]);
+    });
+
     it("changes nothing and records no second fact when the chunk is delivered again", async () => {
       const { service, left, facts } = await evaluated();
       await service.eraseMarkedTraces(delivery);

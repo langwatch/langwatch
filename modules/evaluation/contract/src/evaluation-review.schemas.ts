@@ -292,6 +292,8 @@ export type AgreeWithResultInput = z.infer<typeof agreeWithResultInputSchema>;
 
 const evaluationRejudgeSchemaDefinition = z.object({
   isOn: z.boolean(),
+  /** Whether results are judged again as the evaluation is set up now; without it only off works. */
+  isOffered: z.boolean(),
   /** The stronger model that judges; null when the project has none set. */
   model: z.string().nullable(),
   resultsPerDay: z.number(),
@@ -315,7 +317,7 @@ const evaluationChecksSchemaDefinition = z.object({
   isChecked: z.boolean(),
   /** The traces with a thumbs down it gave a pass or fail, and those it failed. */
   thumbs: z.object({ day: z.string(), compared: z.number(), agreed: z.number() }).nullable(),
-  /** Null when its answers cannot be judged again. */
+  /** Null when its answers cannot be judged again, unless it is still switched on. */
   rejudge: evaluationRejudgeSchema.nullable(),
 });
 export interface EvaluationChecksSchema extends Named<typeof evaluationChecksSchemaDefinition> {}

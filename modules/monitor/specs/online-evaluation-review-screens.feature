@@ -153,6 +153,18 @@ Feature: Reviewing an online evaluation's results on its page
     And switching it on asks for that evaluation alone
 
   @integration
+  Scenario: Judging again that is still on can be stopped on an evaluation that is off
+    Given an evaluation that was switched off while judging again was on
+    When a person opens Review
+    Then it says nothing is judged again now, and offers to stop it
+    And once stopped it no longer shows
+
+  @integration
+  Scenario: Checks that cannot be read again stay, with a retry
+    Given the checks on screen and a later read of them that failed
+    Then the checks stay, with the error and a retry beside them
+
+  @integration
   Scenario: Judging again shows how often the stronger model agreed
     Given a judge whose results were judged again over the last days
     When a person opens Review

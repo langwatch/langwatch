@@ -87,6 +87,8 @@ describe("MemoryTraceCandidateRepository", () => {
       { traceId: "down", at: 5, vote: "-1" },
       { traceId: "changed", at: 6, vote: "-1" },
       { traceId: "changed", at: 7, vote: "1" },
+      { traceId: "softened", at: 2, vote: "-1" },
+      { traceId: "softened", at: 3, vote: "0.5" },
       { traceId: "again", at: 1, vote: "1" },
       { traceId: "again", at: 8, vote: "-1" },
       { traceId: "later", at: 20_000, vote: "-1" },

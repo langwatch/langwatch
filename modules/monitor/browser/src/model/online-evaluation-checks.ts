@@ -11,9 +11,14 @@ const USD = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" 
 /** The words of a card's line, and the smaller ones under it. */
 export type CheckWords = Readonly<{ headline: string; detail: string }>;
 
-/** An evaluation that is off, or was never checked, has nothing to show. */
-export function hasChecks({ isChecked, thumbs }: EvaluationChecks): boolean {
+/** An evaluation that is off, or was never checked, has no thumbs to show. */
+export function hasThumbsCheck({ isChecked, thumbs }: EvaluationChecks): boolean {
   return isChecked || thumbs !== null;
+}
+
+/** Judging again that is still switched on shows also then, so it can be stopped. */
+export function hasChecks(checks: EvaluationChecks): boolean {
+  return hasThumbsCheck(checks) || checks.rejudge?.isOn === true;
 }
 
 function dayWordsOf(day: string): string {
@@ -65,10 +70,12 @@ export function agreementWithModelOf({
 /** What it does and what it costs, in view before it is switched on. */
 export function rejudgeWordsOf({
   isOn,
+  isOffered,
   model,
   resultsPerDay,
   costPerDayUsd,
 }: EvaluationRejudge): string {
+  if (!isOffered) return "It judges nothing while this evaluation is off or cannot be compared.";
   if (!model) {
     return "Set a default Judge model stronger than this judge's own to have results judged again.";
   }

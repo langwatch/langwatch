@@ -28,6 +28,7 @@ const { held, calls } = vi.hoisted(() => ({
     reviewsError: null as unknown,
     result: null as unknown,
     checks: null as unknown,
+    checksError: null as unknown,
     /** When the result was last read; one read before it was opened may be out of date. */
     resultReadAt: Infinity,
     inputsOf: (evaluationId: string): unknown => ({ input: `Question of ${evaluationId}` }),
@@ -154,7 +155,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           evaluationReviews: {
             getReviews: { invalidate },
             getResult: readAgain,
-            getChecks: { invalidate },
+            getChecks: {
+              setData: (_evaluation: unknown, updated: unknown) => {
+                held.checks = updated;
+                for (const listener of held.listeners) listener();
+              },
+            },
           },
           monitors: { getAllForProject: { setData: () => {} }, getById: { setData: () => {} } },
         }),
@@ -192,7 +198,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             }),
           },
           getChecks: {
-            useQuery: () => answered(useSyncExternalStore(subscribe, () => held.checks)),
+            useQuery: () => ({
+              ...answered(useSyncExternalStore(subscribe, () => held.checks)),
+              error: held.checksError,
+              isError: held.checksError !== null,
+            }),
           },
           setRejudge: mutation(calls.setRejudge),
           correct: mutation(calls.correct),
@@ -239,6 +249,7 @@ const checks = (overrides: Partial<EvaluationChecks> = {}): EvaluationChecks => 
 
 const rejudge = (overrides: Partial<EvaluationRejudge> = {}): EvaluationRejudge => ({
   isOn: false,
+  isOffered: true,
   model: "openai/gpt-6.3-astra",
   resultsPerDay: 20,
   costPerDayUsd: 0.16,
@@ -314,6 +325,7 @@ beforeEach(() => {
   held.reviewsError = null;
   held.result = RESULT;
   held.checks = checks();
+  held.checksError = null;
   held.resultReadAt = Infinity;
   held.inputsOf = (evaluationId) => ({ input: `Question of ${evaluationId}` });
   held.late = null;
@@ -765,9 +777,7 @@ describe("given the judge is checked every day", () => {
   /** @scenario Judging again is switched on with its cost in view */
   it("names the model, the cost and the cap, and switches this evaluation alone", async () => {
     held.checks = checks({ rejudge: rejudge() });
-    calls.setRejudge.mockImplementation(() => {
-      held.checks = checks({ rejudge: rejudge({ isOn: true }) });
-    });
+    calls.setRejudge.mockImplementation(() => checks({ rejudge: rejudge({ isOn: true }) }));
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
 
     const words = card().getByText(/^openai\/gpt-6\.3-astra judges up to 20/);
@@ -780,6 +790,31 @@ describe("given the judge is checked every day", () => {
       isOn: true,
     });
     expect(card().getByRole("button", { name: "Stop judging again" })).toBeInTheDocument();
+  });
+
+  /** @scenario Judging again that is still on can be stopped on an evaluation that is off */
+  it("offers only to stop it, and shows nothing once it is off", async () => {
+    const stuck = rejudge({ isOn: true, isOffered: false, model: null, costPerDayUsd: null });
+    held.checks = checks({ isChecked: false, rejudge: stuck });
+    calls.setRejudge.mockImplementation(() => checks({ isChecked: false }));
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(card().queryByText(/thumbs down/)).not.toBeInTheDocument();
+    expect(card().getByText(/^It judges nothing while this evaluation is off/)).toBeInTheDocument();
+    await userEvent.click(card().getByRole("button", { name: "Stop judging again" }));
+
+    expect(calls.setRejudge).toHaveBeenCalledWith(expect.objectContaining({ isOn: false }));
+    expect(screen.queryByTestId("review-checks")).not.toBeInTheDocument();
+  });
+
+  /** @scenario Checks that cannot be read again stay, with a retry */
+  it("keeps the checks it has beside the error of the last read", () => {
+    held.checks = checks({ thumbs: { day: "2026-12-25", compared: 34, agreed: 31 } });
+    held.checksError = new Error("The checks could not be read");
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(card().getByText("31 of 34 thumbs down also failed here")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't load the automatic checks")).toBeInTheDocument();
   });
 
   /** @scenario Judging again shows how often the stronger model agreed */

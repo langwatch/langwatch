@@ -6,6 +6,7 @@
 import { REJUDGE_RESULTS_PER_DAY } from "@langwatch/evaluation-contract";
 import {
   customRateAttributesOf,
+  findLangWatchHostedModel,
   isDecisionModelId,
   isLangWatchJudgeModelId,
   LANGWATCH_JUDGE_FEATURE_KEY,
@@ -37,7 +38,16 @@ type EvaluationRejudgePlanDeps = Readonly<{
   settingsRecovery: Pick<EvaluationSettingsRecoverySwitchService, "isDisabled">;
 }>;
 
+/** The call each model's reading is priced on. */
+const PRICED_INPUT_TOKENS = 1_000;
+
 type Call = Readonly<{ promptTokens: number; completionTokens: number }>;
+
+/** What LangWatch lists for reading the same call with its own model; 0 for any other. */
+function hostedInputPriceOf(model: string): number {
+  const listed = findLangWatchHostedModel(model)?.listedPrice;
+  return listed?.unit === "tokens" ? (listed.inputUsdPer1M * PRICED_INPUT_TOKENS) / 1_000_000 : 0;
+}
 
 export class EvaluationRejudgePlanService {
   static create(deps: EvaluationRejudgePlanDeps): EvaluationRejudgePlanService {
@@ -62,10 +72,9 @@ export class EvaluationRejudgePlanService {
     );
     const own = (await this.judgeModel(monitor)) ?? defaults[1];
     if (!own) return [];
-    const isHosted = isDecisionModelId(own) || isLangWatchJudgeModelId(own);
-    // A model hosted for judging is the small one, whatever price it lists.
-    const floor = isHosted ? 0 : await this.inputPrice({ projectId, model: own });
-    if (!isHosted && floor === 0) return [];
+    const floor = (await this.inputPrice({ projectId, model: own })) || hostedInputPriceOf(own);
+    // A decision model only picks an answer, so one without a price is still the small one.
+    if (floor === 0 && !isDecisionModelId(own)) return [];
     for (const model of defaults) {
       if (!model || model === own) continue;
       if (isDecisionModelId(model) || isLangWatchJudgeModelId(model)) continue;
@@ -119,7 +128,7 @@ export class EvaluationRejudgePlanService {
     return this.priceOf({
       projectId,
       model,
-      call: { promptTokens: 1_000, completionTokens: 0 },
+      call: { promptTokens: PRICED_INPUT_TOKENS, completionTokens: 0 },
     });
   }
 

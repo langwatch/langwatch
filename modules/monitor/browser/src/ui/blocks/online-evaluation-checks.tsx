@@ -9,6 +9,7 @@ import type { EvaluationChecks, EvaluationRejudge } from "@langwatch/evaluation-
 import {
   agreementWithModelOf,
   canSwitchRejudge,
+  hasThumbsCheck,
   rejudgeWordsOf,
   thumbsWordsOf,
 } from "../../model/online-evaluation-checks.ts";
@@ -20,21 +21,24 @@ type Switch = Readonly<{
 }>;
 
 export function AutomaticChecksCard({
-  checks: { thumbs, rejudge },
+  checks,
   ...switching
 }: { checks: EvaluationChecks } & Switch) {
+  const { thumbs, rejudge } = checks;
   const { headline, detail } = thumbsWordsOf(thumbs);
   return (
     <Card title="Automatic checks" padding="lg" data-testid="review-checks">
       <VStack align="stretch" gap={4}>
-        <VStack align="stretch" gap={0}>
-          <Text textStyle="sm" fontWeight="semibold">
-            {headline}
-          </Text>
-          <Text textStyle="sm" color="fg.muted">
-            {detail}
-          </Text>
-        </VStack>
+        {hasThumbsCheck(checks) && (
+          <VStack align="stretch" gap={0}>
+            <Text textStyle="sm" fontWeight="semibold">
+              {headline}
+            </Text>
+            <Text textStyle="sm" color="fg.muted">
+              {detail}
+            </Text>
+          </VStack>
+        )}
         {rejudge && <JudgedAgain rejudge={rejudge} {...switching} />}
       </VStack>
     </Card>

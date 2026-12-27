@@ -126,6 +126,7 @@ Feature: An online evaluation's judge is checked once a day
     Given a project's default models
     Then the first that costs more to read than the judge's own model is used
     And LangWatch's hosted judge and decision models are passed over
+    And a judge on LangWatch's own model is compared by its listed price
     And a model without a known price is passed over
 
   @unit
@@ -144,6 +145,7 @@ Feature: An online evaluation's judge is checked once a day
     Given results judged again over ten days and by two versions
     When the checks are read
     Then the count holds the last seven days of the running version
+    And an answer from before the evaluation got its evaluator is left out
 
   @unit
   Scenario: The cost of judging again shows before it is switched on
@@ -160,6 +162,12 @@ Feature: An online evaluation's judge is checked once a day
     And it stays off for a member who may not see what it costs
     And one that was on can always be switched off
 
+  @unit
+  Scenario: Judging again can be switched off whatever else cannot be read
+    Given judging again is on
+    When the project's models cannot be read, or the evaluation itself was switched off
+    Then a member can still switch judging again off, and is told it is off
+
   # --- Erasure ---
 
   @unit
@@ -173,6 +181,13 @@ Feature: An online evaluation's judge is checked once a day
     Given a trace deleted forever while the stronger model judges it
     When the model answers
     Then nothing is kept
+
+  @unit
+  Scenario: An answer is kept only on a trace known not to be deleted
+    Given a stronger model that answered on a trace
+    When it cannot be told whether the trace was deleted forever
+    Then the answer is not kept, and the check stops after three in a row
+    And an answer whose trace was deleted during the save is deleted again
 
   # --- Stored ---
 

@@ -118,24 +118,24 @@ function AutomaticChecks({
   canManage: boolean;
 }) {
   const { checks, setRejudge, isSwitching } = useOnlineEvaluationChecks({ projectId, monitorId });
-  if (checks.data) {
-    if (!hasChecks(checks.data)) return null;
-    return (
-      <AutomaticChecksCard
-        checks={checks.data}
-        canManage={canManage}
-        isSwitching={isSwitching}
-        onSwitch={setRejudge}
-      />
-    );
-  }
-  if (!checks.isError) return null;
   return (
-    <HandledErrorAlert
-      error={checks.error}
-      fallbackTitle="Couldn't load the automatic checks"
-      onRetry={() => void checks.refetch()}
-    />
+    <>
+      {checks.isError && (
+        <HandledErrorAlert
+          error={checks.error}
+          fallbackTitle="Couldn't load the automatic checks"
+          onRetry={() => void checks.refetch()}
+        />
+      )}
+      {checks.data && hasChecks(checks.data) && (
+        <AutomaticChecksCard
+          checks={checks.data}
+          canManage={canManage}
+          isSwitching={isSwitching}
+          onSwitch={setRejudge}
+        />
+      )}
+    </>
   );
 }
 

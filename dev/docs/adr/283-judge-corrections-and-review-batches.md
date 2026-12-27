@@ -70,7 +70,9 @@ page already reads each result. None of them connects a person's disagreement to
    `evaluation_runs`, and record no event, so nothing a customer reads changes. The calls name the
    online evaluation, so they count toward its daily cap, which is asked before each one,
    as is the switch. Deleting
-   a trace forever deletes its answers; checks and answers are kept for 90 days. Left out are
+   a trace forever deletes its answers. One is kept only when trace confirms, before and after the
+   save, that its trace is not deleted: a failed lookup keeps none. Checks and answers are kept for
+   90 days. Left out are
    scores, conversations and batches, whose second answer cannot be compared with the first.
 
 ## Consequences
@@ -81,6 +83,10 @@ page already reads each result. None of them connects a person's disagreement to
   traces cost more, and only the daily cap or a budget holds a day to a number.
 - A new default Judge model changes what judging again costs without asking the member again. The
   daily cap still holds.
+- A release before this one does not know the table of answers. A trace deleted forever while it
+  runs, after a rollback, leaves its answers there until the erasure is repeated with every trace,
+  or for 90 days at most.
+- A worker that stops between an answer and its save pays for that one call again.
 - The calls write no cost row: they show in the gateway's spend, and not in the organization's
   monthly cost.
 - An example is a copy of trace text. Erasing the trace does not erase it from the judge or from

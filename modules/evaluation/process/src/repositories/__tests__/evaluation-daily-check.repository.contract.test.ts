@@ -197,11 +197,15 @@ describe.skipIf(!databaseUrl)("given the Postgres daily check store", () => {
   const projectId = `project-daily-check-${randomUUID()}`;
 
   afterAll(async () => {
-    await cleanupTestRows(database(), [
-      ["evaluationReviewCheck", { projectId }],
-      ["evaluationAuditResult", { projectId }],
-      ["evaluationAuditSwitch", { projectId }],
-    ]);
+    try {
+      await cleanupTestRows(database(), [
+        ["evaluationReviewCheck", { projectId }],
+        ["evaluationAuditResult", { projectId }],
+        ["evaluationAuditSwitch", { projectId }],
+      ]);
+    } finally {
+      await connection?.closeOnce();
+    }
   });
 
   contractCases({

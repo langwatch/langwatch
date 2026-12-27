@@ -86,7 +86,7 @@ export class MemoryTraceCandidateRepository extends TraceCandidateRepository {
       if (at < from || at >= to || at < (latest.get(span.traceId)?.at ?? 0)) continue;
       const event = span.events.find(({ name }) => name === "thumbs_up_down");
       const vote = Number(event?.attributes["event.metrics.vote"] ?? Number.NaN);
-      if (Number.isInteger(vote)) latest.set(span.traceId, { at, vote });
+      if (Number.isFinite(vote)) latest.set(span.traceId, { at, vote });
     }
     return [...latest]
       .filter(([, { vote }]) => vote === -1)

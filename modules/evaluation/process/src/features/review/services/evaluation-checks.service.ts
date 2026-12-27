@@ -12,6 +12,7 @@ import {
   type SetRejudgeInput,
 } from "@langwatch/evaluation-contract";
 import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import { createLogger } from "@langwatch/observability";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { EvaluationDailyCheckRepository } from "../../../repositories/evaluation-daily-check.repository.ts";
@@ -22,6 +23,8 @@ import {
 } from "../../../rules/evaluation-daily-check.rules.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationRejudgePlanService } from "./evaluation-rejudge-plan.service.ts";
+
+const logger = createLogger("langwatch:evaluation:checks");
 
 const DAY_MS = 86_400_000;
 
@@ -51,9 +54,20 @@ export class EvaluationChecksService {
     by: By,
   ): Promise<EvaluationChecks> {
     const monitor = await this.monitorOf({ projectId, monitorId });
+    return this.checksOf({ monitor, rejudge: this.rejudgeOf({ monitor, by }) });
+  }
+
+  private async checksOf({
+    monitor,
+    rejudge: reading,
+  }: {
+    monitor: MonitorWithEvaluator;
+    rejudge: Promise<EvaluationRejudge | null>;
+  }): Promise<EvaluationChecks> {
+    const { projectId, id: monitorId } = monitor;
     const [[thumbs], rejudge] = await Promise.all([
       this.deps.checks.findChecks({ projectId, monitorId, kind: "thumbs", limit: 1 }),
-      this.rejudgeOf({ monitor, by }),
+      reading,
     ]);
     return {
       isChecked: isCheckedDaily(monitor),
@@ -71,7 +85,14 @@ export class EvaluationChecksService {
     const monitor = await this.monitorOf(key);
     if (!isOn) {
       await this.deps.checks.switchRejudgeOff(key);
-    } else if (rejudgeEligibilityOf(monitor).kind === "eligible") {
+      // It is off by now, so a model or a price that cannot be read is left out, not an error.
+      const rejudge = this.rejudgeOf({ monitor, by }).catch((error: unknown) => {
+        logger.warn({ ...key, error }, "Judging again was switched off; its details are left out");
+        return null;
+      });
+      return this.checksOf({ monitor, rejudge });
+    }
+    if (rejudgeEligibilityOf(monitor).kind === "eligible") {
       const [model] = await this.deps.plan.findStrongerModels(monitor);
       const nowMs = this.now();
       if (model && (await this.costFor({ monitor, model, by, nowMs })) !== null) {
@@ -81,7 +102,7 @@ export class EvaluationChecksService {
     return this.getChecks(key, by);
   }
 
-  /** Null where the evaluation's answers cannot be judged again. */
+  /** Null where the evaluation's answers cannot be judged again and it is not switched on. */
   private async rejudgeOf({
     monitor,
     by,
@@ -89,22 +110,25 @@ export class EvaluationChecksService {
     monitor: MonitorWithEvaluator;
     by: By;
   }): Promise<EvaluationRejudge | null> {
-    if (rejudgeEligibilityOf(monitor).kind === "not_offered") return null;
-    const { projectId, id: monitorId, evaluator } = monitor;
+    const isOffered = rejudgeEligibilityOf(monitor).kind === "eligible";
+    const { projectId, id: monitorId, evaluator, evaluatorSince } = monitor;
     const key = { projectId, monitorId };
+    const isOn = await this.deps.checks.isRejudgeOn(key);
+    if (!isOffered && !isOn) return null;
     const nowMs = this.now();
-    const [isOn, [last], agreement, [model]] = await Promise.all([
-      this.deps.checks.isRejudgeOn(key),
+    const [[last], agreement, [model]] = await Promise.all([
       this.deps.checks.findChecks({ ...key, kind: "rejudge", limit: 1 }),
       this.deps.checks.countAgreement({
         ...key,
         evaluatorVersion: evaluator?.version ?? null,
-        sinceMs: nowMs - REJUDGE_AGREEMENT_DAYS * DAY_MS,
+        // Another evaluator may have had the same version number before this one.
+        sinceMs: Math.max(nowMs - REJUDGE_AGREEMENT_DAYS * DAY_MS, evaluatorSince?.getTime() ?? 0),
       }),
-      this.deps.plan.findStrongerModels(monitor),
+      isOffered ? this.deps.plan.findStrongerModels(monitor) : [],
     ]);
     return {
       isOn,
+      isOffered,
       model: model ?? null,
       resultsPerDay: REJUDGE_RESULTS_PER_DAY,
       costPerDayUsd: model ? await this.costFor({ monitor, model, by, nowMs }) : null,

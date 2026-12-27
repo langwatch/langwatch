@@ -44,7 +44,7 @@ Feature: The stored traces of a project are listed page by page for a background
 
   @integration
   Scenario: The traces with a thumbs down are listed by their latest vote
-    Given traces with a thumbs down, a thumbs up, a down changed to an up and an older thumbs down
+    Given traces with a thumbs down, a thumbs up, a down changed to an up or to half a vote, and an older thumbs down
     When the thumbs down of a range are listed
     Then only the first is listed
     And a removed trace is never listed

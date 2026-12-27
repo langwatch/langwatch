@@ -318,6 +318,8 @@ describe.skipIf(!testClickHouseConfigured())("the stored trace listing (real Cli
           vote({ traceId: "up", at: now - HOUR_MS, value: "1" }),
           vote({ traceId: "changed", at: now - 3 * HOUR_MS, value: "-1" }),
           vote({ traceId: "changed", at: now - HOUR_MS, value: "1" }),
+          vote({ traceId: "softened", at: now - 3 * HOUR_MS, value: "-1" }),
+          vote({ traceId: "softened", at: now - HOUR_MS, value: "0.5" }),
           vote({ traceId: "older", at: now - 30 * HOUR_MS, value: "-1" }),
           vote({ traceId: "gone", at: now - HOUR_MS, value: "-1" }),
         ],

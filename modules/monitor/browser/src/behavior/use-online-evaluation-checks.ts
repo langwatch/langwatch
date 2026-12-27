@@ -16,7 +16,7 @@ export function useOnlineEvaluationChecks({
   const rejudge = monitorApi.evaluationReviews.setRejudge.useMutation({
     onError: (error: unknown) =>
       host.failed({ error, fallbackTitle: "Couldn't change judging again" }),
-    onSettled: () => utils.evaluationReviews.getChecks.invalidate(evaluation),
+    onSuccess: (updated) => utils.evaluationReviews.getChecks.setData(evaluation, updated),
   });
   return {
     checks,

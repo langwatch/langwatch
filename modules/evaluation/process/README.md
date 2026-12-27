@@ -602,7 +602,7 @@ type Output = z.infer<typeof evaluationReviewsSchema>; // ../contract/src/evalua
 
 // evaluationReviews.startBatch
 type Input = z.infer<typeof evaluationReviewsInputSchema>; // ../contract/src/evaluation-review.schemas.ts:177
-// Output: startedReviewBatchSchema, ../contract/src/evaluation-review.schemas.ts:339
+// Output: startedReviewBatchSchema, ../contract/src/evaluation-review.schemas.ts:341
 interface Output {
   batchId: string;
   size: number;
@@ -636,16 +636,16 @@ type Output = z.infer<typeof reviewCountsSchema>; // ../contract/src/evaluation-
 
 // evaluationReviews.getChecks
 type Input = z.infer<typeof evaluationReviewsInputSchema>; // ../contract/src/evaluation-review.schemas.ts:177
-type Output = z.infer<typeof evaluationChecksSchema>; // ../contract/src/evaluation-review.schemas.ts:322
+type Output = z.infer<typeof evaluationChecksSchema>; // ../contract/src/evaluation-review.schemas.ts:324
 
 // evaluationReviews.setRejudge
-// Input: setRejudgeInputSchema, ../contract/src/evaluation-review.schemas.ts:331
+// Input: setRejudgeInputSchema, ../contract/src/evaluation-review.schemas.ts:333
 interface Input {
   projectId: string;
   monitorId: string;
   isOn: boolean;
 }
-type Output = z.infer<typeof evaluationChecksSchema>; // ../contract/src/evaluation-review.schemas.ts:322
+type Output = z.infer<typeof evaluationChecksSchema>; // ../contract/src/evaluation-review.schemas.ts:324
 ```
 
 ### `evaluations`

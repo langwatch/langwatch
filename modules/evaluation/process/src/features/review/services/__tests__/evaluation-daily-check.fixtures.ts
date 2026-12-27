@@ -121,6 +121,8 @@ type Prices = Record<string, { input: number; output: number }>;
 const PRICES: Prices = {
   [SMALL]: { input: 0.000_000_1, output: 0.000_000_4 },
   [STRONG]: { input: 0.000_005, output: 0.000_02 },
+  // Below what LangWatch lists for its own hosted models.
+  "acme/cheaper": { input: 0.000_000_01, output: 0.000_000_04 },
 };
 
 export function setUpChecks({
@@ -145,6 +147,9 @@ export function setUpChecks({
     generalDefault: SMALL as string | undefined,
     canSeeCosts: true,
     thumbsFail: false,
+    planFails: false,
+    /** Trace's lookup of deleted traces fails; it answers none unless the caller asked to know. */
+    erasedLookupFails: false,
     /** The stronger model's answer, in turn by call. */
     answer: async (_call: number): Promise<EvaluationExecutionResult> => ({
       status: "processed",
@@ -188,8 +193,12 @@ export function setUpChecks({
   });
   const plan = EvaluationRejudgePlanService.create({
     models: {
-      findModelToCall: async ({ featureKey }) =>
-        (featureKey === "scenarios.judge" ? state.judgeDefault : state.generalDefault) ?? null,
+      findModelToCall: async ({ featureKey }) => {
+        if (state.planFails) throw new Error("The project's models could not be read");
+        return (
+          (featureKey === "scenarios.judge" ? state.judgeDefault : state.generalDefault) ?? null
+        );
+      },
     },
     modelProviders,
     rates: { readRates: async () => ({ readable: true, rates: [] }) },
@@ -241,7 +250,15 @@ export function setUpChecks({
         return state.budget(asked.length);
       },
     },
-    erasedTraces: EvaluationErasedTraceService.create({ traces: erased.api }),
+    erasedTraces: EvaluationErasedTraceService.create({
+      traces: createApiFixture<TraceApi>({
+        findErasedTraceIds: async (input) => {
+          if (!state.erasedLookupFails) return erased.api.findErasedTraceIds(input);
+          if (input.strict || input.throwOnFailure) throw new Error("The lookup failed");
+          return [];
+        },
+      }),
+    }),
     now,
   });
   const daily = EvaluationDailyCheckService.create({
