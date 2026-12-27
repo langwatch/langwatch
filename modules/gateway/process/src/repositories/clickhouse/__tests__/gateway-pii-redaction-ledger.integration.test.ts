@@ -237,8 +237,8 @@ describe.skipIf(!enabled)(
         },
       };
       const repository = ClickHouseGatewayPiiRedactionLedgerRepository.create(async () => [
-        { target: "shared", client: shared },
-        { target: "private", client: unreachable },
+        { target: "shared", client: shared, serves: () => true },
+        { target: "private", client: unreachable, serves: () => true },
       ]);
 
       const read = await repository.findDays({ fromMs: day, toMs: day + 24 * 60 * 60 * 1000 });
@@ -335,7 +335,7 @@ describe.skipIf(!enabled)(
       ]);
       const shared = await gatewayClickHouseOver(client)("");
       const repository = ClickHouseGatewayPiiRedactionLedgerRepository.create(async () => [
-        { target: "shared", client: shared },
+        { target: "shared", client: shared, serves: () => true },
       ]);
 
       const read = await repository.findDays({ fromMs: day, toMs: day + 24 * 60 * 60 * 1000 });

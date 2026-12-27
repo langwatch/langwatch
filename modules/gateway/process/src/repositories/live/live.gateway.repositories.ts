@@ -30,15 +30,27 @@ import { RedisGatewaySpendFoldCacheRepository } from "../redis/redis.gateway-spe
  * private server are swept once. Read per sweep, never at boot.
  */
 function everyClickHouseServer(clickhouse: ClickHouseQueryClient): GatewayClickHouseInstance[] {
+  // Copied: the client changes its routes in place while an organization moves.
+  const routes = new Map(clickhouse.privateRoutes());
   const organizationByServer = new Map<string, string>();
-  for (const [organizationId, url] of clickhouse.privateRoutes()) {
+  for (const [organizationId, url] of routes) {
     if (!organizationByServer.has(url)) organizationByServer.set(url, organizationId);
   }
+  // A row naming no organization cannot be routed, so it counts on the server that holds it.
+  const servedBy =
+    (url: string | undefined): GatewayClickHouseInstance["serves"] =>
+    ({ organizationId }) =>
+      organizationId === "" || routes.get(organizationId) === url;
   return [
-    { target: "shared", client: ClickHouseGatewaySession.create({ clickhouse, tenantId: "" }) },
-    ...[...organizationByServer.values()].map((organizationId) => ({
+    {
+      target: "shared",
+      client: ClickHouseGatewaySession.create({ clickhouse, tenantId: "" }),
+      serves: servedBy(undefined),
+    },
+    ...[...organizationByServer].map(([url, organizationId]) => ({
       target: organizationId,
       client: ClickHouseGatewaySession.create({ clickhouse, tenantId: "", organizationId }),
+      serves: servedBy(url),
     })),
   ];
 }

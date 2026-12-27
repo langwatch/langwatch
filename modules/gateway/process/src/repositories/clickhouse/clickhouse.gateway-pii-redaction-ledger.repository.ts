@@ -35,7 +35,8 @@ const dayRowsSchema = z.array(
 
 /**
  * The read over `gateway_spend` on every ClickHouse server, settled per server like the
- * settlement sweep: one unreachable private server is counted, never fails the read.
+ * settlement sweep: one unreachable private server is counted, never fails the read. Each
+ * organization counts on the server that serves it, never a copy it left behind by moving.
  */
 export class ClickHouseGatewayPiiRedactionLedgerRepository extends GatewayPiiRedactionLedgerRepository {
   static create(
@@ -60,7 +61,8 @@ export class ClickHouseGatewayPiiRedactionLedgerRepository extends GatewayPiiRed
     let unreadServers = 0;
     results.forEach((result, index) => {
       if (result.status === "fulfilled") {
-        days.push(...result.value);
+        const instance = instances[index];
+        days.push(...result.value.filter((row) => instance?.serves(row) ?? false));
         return;
       }
       unreadServers += 1;

@@ -15,6 +15,11 @@ const logger = createLogger("langwatch:gateway-spend:settlement");
 export interface GatewayClickHouseInstance {
   target: string;
   client: GatewayClickHouseClient;
+  /**
+   * Whether this server is the one the organization's rows are read from now. An organization
+   * that moved leaves its older rows behind on the server it left, so both hold a copy of them.
+   */
+  serves: (input: { organizationId: string }) => boolean;
 }
 
 export type GatewayClickHouseInstanceResolver = () => Promise<GatewayClickHouseInstance[]>;
@@ -46,7 +51,8 @@ export class ClickHouseGatewayOpenAdmissionsSweepRepository extends GatewayOpenA
     const open: OpenAdmission[] = [];
     results.forEach((result, index) => {
       if (result.status === "fulfilled") {
-        open.push(...result.value);
+        const instance = instances[index];
+        open.push(...result.value.filter((row) => instance?.serves(row) ?? false));
         return;
       }
       logger.warn(
