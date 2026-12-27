@@ -18003,21 +18003,6 @@ func (e PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault) Valid() b
 	}
 }
 
-// Defines values for PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed.
-const (
-	PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassedFalse PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed = false
-)
-
-// Valid indicates whether the value is a known member of the PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed enum.
-func (e PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed) Valid() bool {
-	switch e {
-	case PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassedFalse:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status.
 const (
 	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0StatusProcessed PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status = "processed"
@@ -18126,21 +18111,6 @@ func (e PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault) 
 	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPresumedPlatform:
 		return true
 	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultProvider:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed.
-const (
-	PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassedFalse PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed = false
-)
-
-// Valid indicates whether the value is a known member of the PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed enum.
-func (e PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed) Valid() bool {
-	switch e {
-	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassedFalse:
 		return true
 	default:
 		return false
@@ -25743,21 +25713,6 @@ func (e PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault) Valid() bo
 	}
 }
 
-// Defines values for PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed.
-const (
-	PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassedFalse PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed = false
-)
-
-// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed enum.
-func (e PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed) Valid() bool {
-	switch e {
-	case PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassedFalse:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status.
 const (
 	PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0StatusProcessed PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status = "processed"
@@ -25866,21 +25821,6 @@ func (e PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault) V
 	case PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPresumedPlatform:
 		return true
 	case PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultProvider:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed.
-const (
-	PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassedFalse PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed = false
-)
-
-// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed enum.
-func (e PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed) Valid() bool {
-	switch e {
-	case PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassedFalse:
 		return true
 	default:
 		return false
@@ -62657,9 +62597,6 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody struct {
 // PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault string
 
-// PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
-type PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed bool
-
 // PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody struct {
 	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless it is switched off or is PII detection that is not paid for. The /api/guardrails path sets this for you.
@@ -62776,9 +62713,6 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody struct {
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault string
-
-// PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
-type PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed bool
 
 // GetApiEvaluators200JSONResponseBodyCreatedBy0 defines parameters for GetApiEvaluators.
 type GetApiEvaluators200JSONResponseBodyCreatedBy0 struct {
@@ -65465,9 +65399,6 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody struct {
 // PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault string
 
-// PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
-type PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed bool
-
 // PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
 type PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody struct {
 	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless it is switched off or is PII detection that is not paid for. The /api/guardrails path sets this for you.
@@ -65584,9 +65515,6 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody struct {
 
 // PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
 type PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault string
-
-// PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
-type PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed bool
 
 // GetApiInsights200JSONResponseBodyAudience defines parameters for GetApiInsights.
 type GetApiInsights200JSONResponseBodyAudience string
@@ -208628,18 +208556,15 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON504 *struct {
-		Code    string                                                         `json:"code"`
-		DocsUrl *string                                                        `json:"docs_url,omitempty"`
-		Fault   *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-		Message string                                                         `json:"message"`
-		Meta    *map[string]interface{}                                        `json:"meta,omitempty"`
-
-		// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-		Passed    *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-		Reasons   *[]interface{}                                                  `json:"reasons,omitempty"`
-		Retryable bool                                                            `json:"retryable"`
-		SpanId    *string                                                         `json:"span_id,omitempty"`
-		Tips      *[]string                                                       `json:"tips,omitempty"`
+		Code      string                                                         `json:"code"`
+		DocsUrl   *string                                                        `json:"docs_url,omitempty"`
+		Fault     *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                         `json:"message"`
+		Meta      *map[string]interface{}                                        `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                 `json:"reasons,omitempty"`
+		Retryable bool                                                           `json:"retryable"`
+		SpanId    *string                                                        `json:"span_id,omitempty"`
+		Tips      *[]string                                                      `json:"tips,omitempty"`
 		Trace     *struct {
 			LogsUrl  *string `json:"logsUrl,omitempty"`
 			SpanId   *string `json:"spanId,omitempty"`
@@ -208760,18 +208685,15 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON504 *struct {
-		Code    string                                                                  `json:"code"`
-		DocsUrl *string                                                                 `json:"docs_url,omitempty"`
-		Fault   *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-		Message string                                                                  `json:"message"`
-		Meta    *map[string]interface{}                                                 `json:"meta,omitempty"`
-
-		// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-		Passed    *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-		Reasons   *[]interface{}                                                           `json:"reasons,omitempty"`
-		Retryable bool                                                                     `json:"retryable"`
-		SpanId    *string                                                                  `json:"span_id,omitempty"`
-		Tips      *[]string                                                                `json:"tips,omitempty"`
+		Code      string                                                                  `json:"code"`
+		DocsUrl   *string                                                                 `json:"docs_url,omitempty"`
+		Fault     *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                                  `json:"message"`
+		Meta      *map[string]interface{}                                                 `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                          `json:"reasons,omitempty"`
+		Retryable bool                                                                    `json:"retryable"`
+		SpanId    *string                                                                 `json:"span_id,omitempty"`
+		Tips      *[]string                                                               `json:"tips,omitempty"`
 		Trace     *struct {
 			LogsUrl  *string `json:"logsUrl,omitempty"`
 			SpanId   *string `json:"spanId,omitempty"`
@@ -215936,18 +215858,15 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON504 *struct {
-		Code    string                                                        `json:"code"`
-		DocsUrl *string                                                       `json:"docs_url,omitempty"`
-		Fault   *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-		Message string                                                        `json:"message"`
-		Meta    *map[string]interface{}                                       `json:"meta,omitempty"`
-
-		// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-		Passed    *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-		Reasons   *[]interface{}                                                 `json:"reasons,omitempty"`
-		Retryable bool                                                           `json:"retryable"`
-		SpanId    *string                                                        `json:"span_id,omitempty"`
-		Tips      *[]string                                                      `json:"tips,omitempty"`
+		Code      string                                                        `json:"code"`
+		DocsUrl   *string                                                       `json:"docs_url,omitempty"`
+		Fault     *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                        `json:"message"`
+		Meta      *map[string]interface{}                                       `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                `json:"reasons,omitempty"`
+		Retryable bool                                                          `json:"retryable"`
+		SpanId    *string                                                       `json:"span_id,omitempty"`
+		Tips      *[]string                                                     `json:"tips,omitempty"`
 		Trace     *struct {
 			LogsUrl  *string `json:"logsUrl,omitempty"`
 			SpanId   *string `json:"spanId,omitempty"`
@@ -216068,18 +215987,15 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse struct {
 		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON504 *struct {
-		Code    string                                                                 `json:"code"`
-		DocsUrl *string                                                                `json:"docs_url,omitempty"`
-		Fault   *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-		Message string                                                                 `json:"message"`
-		Meta    *map[string]interface{}                                                `json:"meta,omitempty"`
-
-		// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-		Passed    *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-		Reasons   *[]interface{}                                                          `json:"reasons,omitempty"`
-		Retryable bool                                                                    `json:"retryable"`
-		SpanId    *string                                                                 `json:"span_id,omitempty"`
-		Tips      *[]string                                                               `json:"tips,omitempty"`
+		Code      string                                                                 `json:"code"`
+		DocsUrl   *string                                                                `json:"docs_url,omitempty"`
+		Fault     *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                                 `json:"message"`
+		Meta      *map[string]interface{}                                                `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                         `json:"reasons,omitempty"`
+		Retryable bool                                                                   `json:"retryable"`
+		SpanId    *string                                                                `json:"span_id,omitempty"`
+		Tips      *[]string                                                              `json:"tips,omitempty"`
 		Trace     *struct {
 			LogsUrl  *string `json:"logsUrl,omitempty"`
 			SpanId   *string `json:"spanId,omitempty"`
@@ -250374,18 +250290,15 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest struct {
-			Code    string                                                         `json:"code"`
-			DocsUrl *string                                                        `json:"docs_url,omitempty"`
-			Fault   *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-			Message string                                                         `json:"message"`
-			Meta    *map[string]interface{}                                        `json:"meta,omitempty"`
-
-			// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-			Passed    *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-			Reasons   *[]interface{}                                                  `json:"reasons,omitempty"`
-			Retryable bool                                                            `json:"retryable"`
-			SpanId    *string                                                         `json:"span_id,omitempty"`
-			Tips      *[]string                                                       `json:"tips,omitempty"`
+			Code      string                                                         `json:"code"`
+			DocsUrl   *string                                                        `json:"docs_url,omitempty"`
+			Fault     *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                         `json:"message"`
+			Meta      *map[string]interface{}                                        `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                 `json:"reasons,omitempty"`
+			Retryable bool                                                           `json:"retryable"`
+			SpanId    *string                                                        `json:"span_id,omitempty"`
+			Tips      *[]string                                                      `json:"tips,omitempty"`
 			Trace     *struct {
 				LogsUrl  *string `json:"logsUrl,omitempty"`
 				SpanId   *string `json:"spanId,omitempty"`
@@ -250541,18 +250454,15 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest struct {
-			Code    string                                                                  `json:"code"`
-			DocsUrl *string                                                                 `json:"docs_url,omitempty"`
-			Fault   *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-			Message string                                                                  `json:"message"`
-			Meta    *map[string]interface{}                                                 `json:"meta,omitempty"`
-
-			// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-			Passed    *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-			Reasons   *[]interface{}                                                           `json:"reasons,omitempty"`
-			Retryable bool                                                                     `json:"retryable"`
-			SpanId    *string                                                                  `json:"span_id,omitempty"`
-			Tips      *[]string                                                                `json:"tips,omitempty"`
+			Code      string                                                                  `json:"code"`
+			DocsUrl   *string                                                                 `json:"docs_url,omitempty"`
+			Fault     *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                                  `json:"message"`
+			Meta      *map[string]interface{}                                                 `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                          `json:"reasons,omitempty"`
+			Retryable bool                                                                    `json:"retryable"`
+			SpanId    *string                                                                 `json:"span_id,omitempty"`
+			Tips      *[]string                                                               `json:"tips,omitempty"`
 			Trace     *struct {
 				LogsUrl  *string `json:"logsUrl,omitempty"`
 				SpanId   *string `json:"spanId,omitempty"`
@@ -258528,18 +258438,15 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest struct {
-			Code    string                                                        `json:"code"`
-			DocsUrl *string                                                       `json:"docs_url,omitempty"`
-			Fault   *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-			Message string                                                        `json:"message"`
-			Meta    *map[string]interface{}                                       `json:"meta,omitempty"`
-
-			// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-			Passed    *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-			Reasons   *[]interface{}                                                 `json:"reasons,omitempty"`
-			Retryable bool                                                           `json:"retryable"`
-			SpanId    *string                                                        `json:"span_id,omitempty"`
-			Tips      *[]string                                                      `json:"tips,omitempty"`
+			Code      string                                                        `json:"code"`
+			DocsUrl   *string                                                       `json:"docs_url,omitempty"`
+			Fault     *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                        `json:"message"`
+			Meta      *map[string]interface{}                                       `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                `json:"reasons,omitempty"`
+			Retryable bool                                                          `json:"retryable"`
+			SpanId    *string                                                       `json:"span_id,omitempty"`
+			Tips      *[]string                                                     `json:"tips,omitempty"`
 			Trace     *struct {
 				LogsUrl  *string `json:"logsUrl,omitempty"`
 				SpanId   *string `json:"spanId,omitempty"`
@@ -258695,18 +258602,15 @@ func ParsePostApiGuardrailsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respon
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest struct {
-			Code    string                                                                 `json:"code"`
-			DocsUrl *string                                                                `json:"docs_url,omitempty"`
-			Fault   *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-			Message string                                                                 `json:"message"`
-			Meta    *map[string]interface{}                                                `json:"meta,omitempty"`
-
-			// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-			Passed    *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-			Reasons   *[]interface{}                                                          `json:"reasons,omitempty"`
-			Retryable bool                                                                    `json:"retryable"`
-			SpanId    *string                                                                 `json:"span_id,omitempty"`
-			Tips      *[]string                                                               `json:"tips,omitempty"`
+			Code      string                                                                 `json:"code"`
+			DocsUrl   *string                                                                `json:"docs_url,omitempty"`
+			Fault     *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                                 `json:"message"`
+			Meta      *map[string]interface{}                                                `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                         `json:"reasons,omitempty"`
+			Retryable bool                                                                   `json:"retryable"`
+			SpanId    *string                                                                `json:"span_id,omitempty"`
+			Tips      *[]string                                                              `json:"tips,omitempty"`
 			Trace     *struct {
 				LogsUrl  *string `json:"logsUrl,omitempty"`
 				SpanId   *string `json:"spanId,omitempty"`
