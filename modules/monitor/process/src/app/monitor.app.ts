@@ -47,6 +47,7 @@ import {
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
   type MonitorBatchSchedule,
+  type MonitorPlace,
   type MonitorSummary,
   type MonitorStoredQuerySetting,
   type MonitorMoveInput,
@@ -443,6 +444,10 @@ export class MonitorModule implements MonitorApi {
 
   listBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]> {
     return this.#catalogue.listBatchSchedules(input);
+  }
+
+  listOnMessageMonitors(input: { afterId?: string; limit: number }): Promise<MonitorPlace[]> {
+    return this.#catalogue.listOnMessageMonitors(input);
   }
 
   findDependents(input: MonitorIdInput): Promise<MonitorDependent[]> {

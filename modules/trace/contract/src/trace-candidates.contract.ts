@@ -23,6 +23,9 @@ export type TraceCandidatePageInput = TraceCandidateRange &
     before?: Readonly<{ occurredAt: number; traceId: string }>;
   }>;
 
+/** The traces whose latest vote in the range is a thumbs down, the latest vote first. */
+export type ThumbsDownTracesInput = TraceCandidateRange & Readonly<{ limit: number }>;
+
 /** About `size` traces spread evenly over the range, the same ones on every read. */
 export type TraceCandidateSampleInput = TraceCandidateRange &
   Readonly<{
