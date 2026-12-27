@@ -83210,18 +83210,26 @@ To give a single project more, raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers
 
 ClickHouse holds small writes for a moment and stores them together. A worker waits until its write is stored before it finishes the job, so the wait takes up one of its job slots. `clickhouse.asyncInsertBusyTimeoutMs` sets the longest wait, in milliseconds (default `200`).
 
-Measured with 3 workers, 1.8 traces per second and 10 online evaluations on each trace:
+Measured with 1.8 traces per second and 10 LLM evaluations on each trace, on 3 workers and one ClickHouse server limited to 5 CPUs. One project could use 150 job slots:
 
-| Longest wait | Traces per second done | Job slots in use | New trace processed within (p95) |
+| | `1000` | `500` | `200` |
 | --- | --- | --- | --- |
-| `200` | 1.8 | about 60 of 150 | 2.2 s |
-| `1000` | 1.0 | 150 of 150 | 9.8 to 12.8 s |
+| Evaluations done per second (18 needed) | 10 to 11 | about 18 | 18 |
+| Job slots used, of 150 | 150 | 150 | 60 to 110 |
+| New trace processed within (p50 / p95) | 4.0 / 12.4 s | 2.6 / 7.0 s | 1.7 / 2.3 s |
+| New parts per second, whole server | 20 | 36 | 77 |
+| Most active parts in one weekly partition | 13 to 19 | 14 | 13 |
+| ClickHouse CPU used | 2.6 to 2.9 | 3.5 to 4.3 | 4.8 to 4.9 |
 
-- ClickHouse moves the wait between 50 ms and this value. It gets longer while writes arrive close together, so the setting matters most on a busy install.
-- A shorter wait stores more, smaller parts, which ClickHouse merges in the background. If merges can't keep up, ClickHouse slows writes down at 150 active parts in one partition and refuses them at 250 with `Too many parts`. Give it more CPU first, then raise the wait.
-- With cold storage on, new parts still go to the local disk first, so a shorter wait does not add S3 requests for each write.
-- An `ASYNC_INSERT_BUSY_TIMEOUT_MS` under `clickhouse.env` wins over this value. Changing either restarts the ClickHouse pods.
-- An external ClickHouse keeps its own setting, `async_insert_busy_timeout_ms`. ClickHouse uses 200 ms by default, and ClickHouse Cloud 1000 ms.
+With the default of 50 slots per project, `200` completed about 14 evaluations per second for that project, and its new traces took 2.7 s at p95.
+
+- **More, smaller parts.** A shorter wait makes ClickHouse store more parts, each with fewer rows, and merge them in the background. Merges kept up at every setting here.
+- **CPU.** Each evaluation costs the same ClickHouse CPU at every setting. ClickHouse uses more in total at `200` because it completes more work, so give it room.
+- **When to raise it.** The bundled ClickHouse slows writes down at 150 active parts in one partition and refuses them at 250 with `Too many parts`. If you get near 150, give it more CPU first, then raise the wait.
+- **Object storage.** The chart always stores new parts on the local disk, with cold storage on too, so a shorter wait adds no S3 request for each write. S3 gets new parts directly only once the local disk is almost full.
+- **Your own ClickHouse.** The chart value doesn't apply: set `async_insert_busy_timeout_ms` on that server. If its new data goes straight to object storage, every part costs at least one write request, and 77 parts per second is about 6.7 million a day. Keep `1000` there.
+
+An `ASYNC_INSERT_BUSY_TIMEOUT_MS` under `clickhouse.env` wins over the chart value. Changing either restarts the ClickHouse pods.
 
 To see how many active parts the fullest partitions hold:
 

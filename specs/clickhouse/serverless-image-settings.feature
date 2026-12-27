@@ -50,7 +50,7 @@ Feature: The clickhouse-serverless image renders every server setting from env
     Given a worker job waits until ClickHouse has stored its write
     When the renderer writes the server configuration
     Then ClickHouse holds a write for at most 200 ms before it stores the batch
-    And ClickHouse still adapts the wait below that to how often writes arrive
+    And the adaptive wait stays at the ClickHouse default
     And with ASYNC_INSERT_BUSY_TIMEOUT_MS set, that value is the longest wait instead
 
   @unit
