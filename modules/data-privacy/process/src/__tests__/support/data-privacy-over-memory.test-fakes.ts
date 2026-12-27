@@ -98,6 +98,8 @@ type DataPrivacyOverMemoryOrganization = {
   sendChecksNotice?: () => Promise<boolean>;
   /** Billing's answer to whether PII can be charged to it. */
   chargeability?: () => Promise<PiiChargeability>;
+  /** Runs before what staff set for its checks is saved. */
+  checkMarksWrite?: () => Promise<void>;
   /** Whether the deployment names a PII model at all. */
   modelConfigured?: boolean;
   /** Whether the model's channel splits; an HTTP endpoint answers one request at a time. */
@@ -224,7 +226,7 @@ function peersOf({
         acceptances.checksSetByStaff = true;
       },
       withdrawPiiChecksStaffCharge: async () => {
-        if (!acceptances.checksSetByStaff) return;
+        if (!acceptances.checksSetByStaff || acceptances.organizationAcceptedAt !== null) return;
         acceptances.checksAcceptedAt = null;
         acceptances.checksSetByStaff = false;
       },
@@ -348,9 +350,16 @@ export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryO
     isPersonal: false,
     departmentId: null,
   };
+  const repositories = MemoryDataPrivacyRepositories.create();
+  const { financing } = repositories;
+  const setCheckMarks = financing.setCheckMarks.bind(financing);
+  financing.setCheckMarks = async (input) => {
+    await organization.checkMarksWrite?.();
+    return setCheckMarks(input);
+  };
   const app = await DataPrivacyModule.create({
     repositories: {
-      ...MemoryDataPrivacyRepositories.create(),
+      ...repositories,
       outcomes,
       directory: MemoryDataPrivacyDirectoryRepository.create({
         scopeOrganizationId: ORGANIZATION_ID,

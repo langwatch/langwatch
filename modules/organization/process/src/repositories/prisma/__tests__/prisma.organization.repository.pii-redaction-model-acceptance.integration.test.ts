@@ -145,5 +145,28 @@ describe.skipIf(!DB_URL)("PrismaOrganizationRepository PII redaction model accep
       await repository.withdrawPiiChecksStaffCharge(charged);
       await expect(checksOf()).resolves.toEqual({ at, by: firstUserId, checksSetByStaff: false });
     });
+
+    /** @scenario "A charge LangWatch set is recorded without a user, and an admin's yes takes it over" */
+    it("keeps the date once an admin accepted the price for the whole organization", async () => {
+      const id = `${namespace}-whole`;
+      const whole = { organizationId: id };
+      await prisma.organization.create({ data: { id, name: id, slug: id } });
+
+      await repository.recordPiiChecksStaffCharge({ ...whole, at: first });
+      await repository.recordPiiRedactionModelAcceptance({
+        ...whole,
+        userId: firstUserId,
+        at: later,
+      });
+      await repository.withdrawPiiChecksStaffCharge(whole);
+
+      const acceptances = await repository.getPiiPriceAcceptances(whole);
+      await prisma.organization.deleteMany({ where: { id } });
+      expect(acceptances).toEqual({
+        organizationAcceptedAt: later.epochMilliseconds,
+        checksAcceptedAt: first.epochMilliseconds,
+        checksSetByStaff: true,
+      });
+    });
   });
 });

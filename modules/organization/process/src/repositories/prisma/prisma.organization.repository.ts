@@ -497,6 +497,7 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
        WHERE "id" = ${organizationId}
          AND "piiChecksPriceAcceptedAt" IS NOT NULL
          AND "piiChecksPriceAcceptedByUserId" IS NULL
+         AND "piiRedactionModelAcceptedAt" IS NULL
     `;
   }
 

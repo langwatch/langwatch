@@ -190,6 +190,13 @@ Feature: PII checks have a price of their own and a monthly maximum
       And its terms stay as they were
 
     @integration
+    Scenario: A charge whose maximum cannot be saved is not kept
+      Given an organization whose checks staff keep free
+      When staff charge its checks with a maximum, and the maximum cannot be saved
+      Then the call fails and its checks stay free
+      And a charge set again starts from its own moment
+
+    @integration
     Scenario: Staff take their charge away
       Given an organization whose checks staff charge
       When staff set its terms to none, or keep its checks free
@@ -199,8 +206,8 @@ Feature: PII checks have a price of their own and a monthly maximum
     @integration
     Scenario: An admin's yes takes a staff charge over
       Given an organization whose checks staff charge
-      When an organization admin accepts the price for checks
-      Then its terms are charged by checks_price from the moment staff set
+      When an organization admin accepts the price for checks, or for the whole organization
+      Then its terms are charged from the moment staff set, by checks_price for the first
       And staff can no longer take the charge away or keep its checks free
 
     @integration
@@ -214,7 +221,7 @@ Feature: PII checks have a price of their own and a monthly maximum
       Given a charge for checks recorded with a date and no user
       When it is recorded again, taken away, or accepted by an admin
       Then the first date stays, the date goes, or the date stays and names the admin
-      And a charge that names an admin is not taken away
+      And a charge is not taken away once it names an admin, or an admin accepted the price for the whole organization
 
   Rule: Admins and LangWatch hear before and at the maximum
 

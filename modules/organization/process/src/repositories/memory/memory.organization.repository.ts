@@ -411,6 +411,7 @@ export class MemoryOrganizationRepository extends OrganizationRepository {
   async withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void> {
     const organization = this.memory.organizations.get(input.organizationId);
     if (!organization || organization.piiChecksPriceAcceptedByUserId) return;
+    if (organization.piiRedactionModelAcceptedAt) return;
     organization.piiChecksPriceAcceptedAt = null;
   }
 

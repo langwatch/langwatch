@@ -605,7 +605,7 @@ export interface OrganizationApi {
   recordPiiChecksPriceAcceptance(input: { organizationId: string; userId: string }): Promise<void>;
   /** Charges PII checks from now on LangWatch's word, naming no user; an earlier date is kept. */
   recordPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
-  /** Takes a charge staff set away; an admin's acceptance stays. */
+  /** Takes a charge staff set away, with its date, unless an admin accepted either price. */
   withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
   /** Replaces the record, leaving every other sign-up answer where it is. */
   writeGuidedOnboardingState(input: {

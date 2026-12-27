@@ -155,25 +155,47 @@ export class PiiCheckTermsService {
   }
 
   /**
-   * What staff set, in place of what they set before. A charge is recorded before the marks and
-   * taken away after them, so checks kept free or charged have terms at every moment between.
+   * What staff set, in place of what they set before. The charge and the marks are two modules'
+   * rows, so a write that fails in between never leaves a charge staff did not get to set.
    */
   async set(write: PiiCheckTermsWrite): Promise<PiiCheckTerms> {
     if (this.deps.selfHosted) return LICENSED;
     const { organizationId, kind } = write;
     const { organizations, repository } = this.deps;
+    const marks = checkMarksOf(write);
     const { terms, acceptedByAdmin } = await this.#termsOf({ organizationId });
     if (kind === "kept_free" && acceptedByAdmin) throw new PiiChecksPriceAlreadyAcceptedError();
     if (kind === "charged" && terms.kind !== "charged") {
       await this.#assertPayable({ organizationId });
       await organizations.recordPiiChecksStaffCharge({ organizationId });
-    }
-    await repository.setCheckMarks({ organizationId, marks: checkMarksOf(write) });
-    if (kind === "kept_free" || kind === "none") {
-      await organizations.withdrawPiiChecksStaffCharge({ organizationId });
+      try {
+        await repository.setCheckMarks({ organizationId, marks });
+      } catch (error) {
+        await this.#undoCharge({ organizationId });
+        throw error;
+      }
+    } else {
+      if (kind === "none") await organizations.withdrawPiiChecksStaffCharge({ organizationId });
+      await repository.setCheckMarks({ organizationId, marks });
+      // After the marks, so checks kept free have terms at every moment.
+      if (kind === "kept_free") {
+        await organizations.withdrawPiiChecksStaffCharge({ organizationId });
+      }
     }
     this.forgetStates();
     return this.#describe({ organizationId });
+  }
+
+  /** Staff read the error of the write that failed, whether or not the charge could be undone. */
+  async #undoCharge({ organizationId }: { organizationId: string }): Promise<void> {
+    try {
+      await this.deps.organizations.withdrawPiiChecksStaffCharge({ organizationId });
+    } catch (error) {
+      logger.error(
+        { organizationId, error },
+        "a charge for PII checks stayed without the maximum staff asked for; set its terms again",
+      );
+    }
   }
 
   /** A price nobody could bill is refused before anything is saved. */

@@ -394,7 +394,7 @@ recordPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
 
 #### `withdrawPiiChecksStaffCharge`
 
-Takes a charge staff set away; an admin's acceptance stays.
+Takes a charge staff set away, with its date, unless an admin accepted either price.
 
 ```typescript
 withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;

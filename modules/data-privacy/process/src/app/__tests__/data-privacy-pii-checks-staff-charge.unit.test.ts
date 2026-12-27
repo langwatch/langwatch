@@ -111,6 +111,33 @@ describe("given an organization on a paid plan whose admins accepted no price", 
   });
 });
 
+describe("given an organization whose terms cannot be saved", () => {
+  /** @scenario "A charge whose maximum cannot be saved is not kept" */
+  it("fails, charges nobody, and starts a retried charge from the retry", async () => {
+    let isDown = false;
+    const org = await dataPrivacyOverMemory({
+      checkMarksWrite: async () => {
+        if (isDown) throw new Error("the store is down");
+      },
+    });
+    await org.app.setPiiCheckTerms(KEEP_FREE);
+    isDown = true;
+    const charge = { ...CHARGE, monthlyMaximumUsd: 25 };
+
+    await expect(org.app.setPiiCheckTerms(charge)).rejects.toThrow("the store is down");
+    await expect(org.app.getPiiCheckTerms(PROJECT)).resolves.toMatchObject({
+      terms: { kind: "kept_free" },
+    });
+
+    isDown = false;
+    vi.setSystemTime(LATER);
+    await expect(org.app.setPiiCheckTerms(charge)).resolves.toMatchObject({
+      terms: { by: "staff", since: LATER },
+      monthlyMaximumNanoUsd: 25 * USD,
+    });
+  });
+});
+
 describe("given an organization whose checks staff charge", () => {
   /** @scenario "Staff take their charge away" */
   it("is no longer charged, and a new charge starts from its own moment", async () => {
@@ -158,6 +185,20 @@ describe("given an organization whose checks staff charge", () => {
     });
     await expect(org.app.setPiiCheckTerms(KEEP_FREE)).rejects.toMatchObject({
       code: "pii_checks_price_already_accepted",
+    });
+  });
+});
+
+describe("given a staff charge and an admin who then accepted the price for the whole organization", () => {
+  /** @scenario "An admin's yes takes a staff charge over" */
+  it("keeps the staff charge's date when staff set the terms to none", async () => {
+    const org = await dataPrivacyOverMemory();
+    await org.app.setPiiCheckTerms(CHARGE);
+    vi.setSystemTime(LATER);
+    await org.app.acceptPiiRedactionModel({ ...ORGANIZATION, userId: ORGANIZATION_ADMIN });
+
+    await expect(org.app.setPiiCheckTerms(NONE)).resolves.toMatchObject({
+      terms: { kind: "charged", since: NOW },
     });
   });
 });

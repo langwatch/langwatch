@@ -244,7 +244,7 @@ export abstract class OrganizationRepository {
     organizationId: string;
     at: Instant;
   }): Promise<void>;
-  /** Clears the date only where it names no user. */
+  /** Clears the date only where it names no user and no admin accepted the other price either. */
   abstract withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
   /**
    * Records the labels of the private ClickHouse and S3 routes seen for an organization, each
