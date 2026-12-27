@@ -75082,8 +75082,8 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 - **How it is billed:** monthly, as its own line on a Growth plan, in the plan's currency. An organization can also pay from [prepaid credits](#prepaid-credits-for-strict) first. Each answered record is one `pii_redaction` row on the [billing events](/ai-gateway/billing-events) ledger. A [gateway budget](/ai-gateway/budgets) does not cap it, so a spent budget never turns redaction off.
 - **Choosing it:** the model is not billed until an organization admin accepts the price. The page asks an admin to confirm it before it turns Strict on; cancel and the organization keeps its current level. Essential never calls the model and is never charged.
 - **Where Strict is included:** the page shows "Included for your organization", with no price. That covers traces up to a monthly limit.
-- **Past the monthly limit:** the Strict check stops until the 1st of the next month and only Essential redaction runs: names and places in new traces, logs and metrics are stored as sent. The page then shows "Stopped until" with the date. Each trace span stored meanwhile is marked as not fully checked; logs and metrics carry no mark.
-- **Starting it again sooner:** an organization admin accepts the price and later traces are charged. Where the page has no price to accept, write to support@langwatch.ai.
+- **Past the monthly limit:** the model stops until the 1st of the next month, and the rule-based check masks names and places in new traces, logs and metrics. It misses more of them than the model. The page then shows "Rule-based until" with the date.
+- **Starting the model again sooner:** an organization admin accepts the price and later traces are charged. Where the page has no price to accept, write to support@langwatch.ai.
 - **PII checks where Strict is included:** PII evaluators and guardrails are included too, unless this page says that they are paid features. In that case an organization admin accepts the price on this page, or contacts us where it shows **Contact us**. The [PII API](/ai-gateway/api/pii) always needs an accepted price.
 - **Monthly maximum for PII checks:** on LangWatch Cloud, PII evaluators, PII guardrails and PII API calls of an organization use at most about \$100 a month together by default. Traces do not count. At the maximum these checks pause, uncharged, until the 1st of the next month (UTC): evaluators are skipped, the API answers `402 pii_checks_not_paid`, and a guardrail lets the text pass, marked as not checked.
 - **What the maximum does not promise:** it is not a hard cap. Checks keep running while usage is added up or cannot be read, and paid ones are billed. To raise the maximum, write to support@langwatch.ai.
@@ -82505,7 +82505,6 @@ If your outbound calls leave through a proxy, have the proxy refuse private, loo
 | `LANGWATCH_NLP_SERVICE`         | URL of the NLP service. Required                                                                                                                                                                                                                | - (Docker Compose: `http://langwatch_nlp:5561`, Helm: `http://<release>-langwatch-nlp:5561`) |
 | `LANGWATCH_NLP_INTERNAL_SECRET` | Shared credential for the app to NLP service hop. The app sends it on every NLP request and the NLP service refuses requests that do not carry it, so set the same value on both. Unset on the NLP service, it accepts unauthenticated requests | -                                                                                            |
 | `LANGEVALS_ENDPOINT`            | URL of the LangEvals service                                                                                                                                                                                                                    | - (Docker Compose: `http://langevals:5562`, Helm: `http://<release>-langevals:5562`)         |
-| `LANGWATCH_ENABLE_PRESIDIO` | Set `false`, `0`, `no` or `off` on the app and the workers when your LangEvals runs without Presidio. [Strict PII redaction](/self-hosting/security#pii-redaction) calls Presidio only when an operator turns on the `ops_pii_presidio_fallback_enabled` flag, and never with this set. `npx @langwatch/server` sets it for you | - (Presidio is used) |
 | `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | How long an evaluation keeps retrying while LangEvals is unreachable or starting before it is recorded as an error, in minutes (at most 120) | `120` |
 | `OTLP_TRACES_MAX_BODY_BYTES` | Largest OTLP trace export accepted at `/api/otel/v1/traces`, in bytes, checked on the wire and again after decompression. The default fits about an hour of compressed call audio sent inline. Each request is held in memory while it is read, so size the app's memory for a few of these at once. A proxy in front of the app needs a body limit at least this large; the Helm chart sets 64m on an nginx Ingress | `67108864` (64 MiB) |
 
@@ -82722,14 +82721,13 @@ The `smtp` gateway ignores these variables on purpose, because an SMTP relay is 
 </Note>
 
 
-## PII Redaction (Google DLP)
+## Google Cloud Credentials
 
 Model providers for evaluators, including Azure OpenAI, are configured per project in **Settings > Model Providers**, not through environment variables.
 
-| Variable                         | Description                                                                                                                                 | Default |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `GOOGLE_APPLICATION_CREDENTIALS` | The contents of a Google service account JSON key (the JSON itself, not a file path), with a `project_id`. Enables Google DLP PII redaction | -       |
-| `LANGWATCH_DISABLE_GOOGLE_DLP`   | `true` turns Google DLP redaction off even when credentials are set                                                                         | `false` |
+| Variable                         | Description                                                                                                                              | Default |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `GOOGLE_APPLICATION_CREDENTIALS` | The contents of a Google service account JSON key (the JSON itself, not a file path), with a `project_id`. The server-wide Vertex AI key | -       |
 
 ## Voice Agents
 
@@ -83873,9 +83871,9 @@ LangWatch evaluators use external LLM providers for model-based evaluations (LLM
 
 Configure Azure OpenAI for evaluators in **Settings > Model Providers**. The Helm chart has no value for it.
 
-### Google Cloud DLP
+### Google Vertex AI
 
-Used for PII redaction of incoming traces.
+The server-wide Google service account for Vertex AI models.
 
 ```yaml
 app:
@@ -84290,15 +84288,6 @@ With a license that names hosted services, the install also runs the daily licen
 | What it carries | Content: prompts and completions |
 | How to stop it | Remove the provider |
 
-#### `dlp.googleapis.com`
-
-| Property | Details |
-| --- | --- |
-| Component | App, Workers |
-| When | Strict PII redaction, only when an operator turned on the `ops_pii_presidio_fallback_enabled` flag, the in-cluster Presidio call fails and Google credentials are set (`app.evaluators.google.enabled`) |
-| What it carries | Content: span text to redact |
-| How to stop it | `LANGWATCH_DISABLE_GOOGLE_DLP=true` |
-
 #### `api.github.com`, or `GITHUB_LANGY_HOST`
 
 | Property | Details |
@@ -84336,7 +84325,7 @@ With a license that names hosted services, the install also runs the daily licen
 | How to stop it | Do not configure them |
 
 
-Strict PII redaction runs inside the app and the workers, or on the PII redaction model in the cluster. It stays in the cluster unless the Google DLP fallback above is set up.
+Strict PII redaction runs inside the app and the workers, or on the PII redaction model in the cluster. It sends nothing out of the cluster.
 
 ### Third-party calls that are off by default
 
@@ -90008,6 +89997,14 @@ The bundled ClickHouse also hides the value of the LangWatchQL capability settin
 ### Shorter write wait on chart-managed ClickHouse
 
 The bundled ClickHouse now holds a small write for at most 200 ms before it starts to store it, instead of 1 second, so workers finish jobs sooner. It stores more, smaller parts in return. To keep the earlier wait, set `clickhouse.asyncInsertBusyTimeoutMs: 1000`. See [How long a write waits](/self-hosting/configuration/sizing-and-scaling#how-long-a-write-waits).
+
+### Strict PII redaction no longer uses Presidio or Google DLP
+
+Organizations on the Strict PII level without the [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model) now get their names and places masked by a rule-based check inside the app and the workers. It needs no other service and sends nothing out. There is nothing to turn on, and with the model set up and licensed nothing changes except the fallback.
+
+- **Names in Japanese, Korean and Thai are not hidden** by this check, and few in Chinese are. It can also miss names in other languages. If you need those masked, set up the PII redaction model before you upgrade. [What the check covers](/self-hosting/security#pii-redaction).
+- **Remove these settings:** `LANGWATCH_ENABLE_PRESIDIO`, `LANGWATCH_DISABLE_GOOGLE_DLP` and the feature flag `ops_pii_presidio_fallback_enabled` are no longer read. `GOOGLE_APPLICATION_CREDENTIALS` is still used for Vertex AI.
+- **Dashboards and alerts:** the metric `pii_presidio_calls` is gone, and `pii_checks` no longer reports `method="presidio"` or `method="google_dlp"`.
 
 ### Database privileges
 

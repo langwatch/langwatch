@@ -4,6 +4,11 @@
 
 **Status:** Draft. Extends [ADR-207](./207-a-long-strict-span-is-split-across-model-calls-by-the-caller.md) (split calls, kept answers) and the field scope of `modules/data-privacy/specs/pii-model-field-scope.feature`.
 
+**Amended 2026-12-27:** Presidio and Google DLP are no longer called. A batch this record sends to
+Presidio or on to Google DLP goes to the check in the process instead
+(`modules/data-privacy/process/src/services/pii-local-check.service.ts`), which sends nothing out.
+Past the monthly cap every organization is masked by that check until the month ends.
+
 > One line: a Strict rule can name patterns, and the model reads only the text around their matches, for at most 0.90 USD of model time per organization and UTC day; past that, likely names there are masked without the model.
 
 ## Context

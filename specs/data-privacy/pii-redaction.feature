@@ -40,33 +40,24 @@ Feature: Redacting personal data from traces
     Then the stored input has the name redacted
     And the analysis service was called
 
-  # Strict stores what the analysis service redacts, and that service reads
-  # capitals as evidence of a name. How a name in capitals is still found:
-  # specs/evaluators/langevals-presidio-allcaps-person-names.feature
-
-  # Strict layers names and locations on top of the essential entities. If the
-  # analysis service is unreachable outside production, or not set up at all,
-  # strict must not leave everything exposed: the native essential pass still
-  # scrubs emails, cards, and the other pattern-based identifiers. Where the
-  # model does not take the trace, a check in the process masks the names and
-  # places it finds.
+  # Strict layers names and locations on top of the essential entities. Where the
+  # PII redaction model does not take the trace, a check in the process masks the
+  # names and places it finds.
   @integration
-  Scenario: Strict falls back to the native essential floor when the analysis service is unavailable
+  Scenario: Strict masks identifiers and names where no model takes the trace
     Given the resolved PII level for "web-app" is strict
-    And no analysis service is set up
+    And no model is set up
     When a trace is ingested whose input contains an email address and a person's name
     Then the stored input has the email address redacted
     And the names the process finds on its own are redacted
 
-  # Falling back silently would let names slip through with no sign that strict
-  # redaction did not fully run, so a reader assumes the trace is fully scrubbed
-  # when it is not. When strict cannot reach the analysis service the trace is
+  # When neither the model nor the check in the process can read the trace, it is
   # marked: the view tells the reader that name and location redaction did not
-  # run, so the gap is visible rather than silent.
+  # run. In production the trace is refused instead.
   @integration
   Scenario: An incomplete strict redaction is marked on the trace
     Given the resolved PII level for "web-app" is strict
-    And the analysis service is unavailable
+    And neither the model nor the check in the process can run
     When a trace is ingested whose input contains a person's name
     Then the trace is marked that strict PII redaction did not complete
     And the marker explains that names and locations may not be redacted
@@ -507,17 +498,11 @@ Feature: Redacting personal data from traces
     Then the analysis service's own redaction is kept, and no character of an identifier is left raw
 
   @unit
-  Scenario: The fallback detector also keeps a model name's name findings
+  Scenario: The check in the process also keeps a model name's name findings
     Given the resolved PII level for "web-app" is strict
-    And the analysis service is unavailable
+    And no model takes the trace
     When a trace is ingested with a model name attribute and a free text attribute
-    Then the fallback detector keeps name findings on the model name only
-
-  @unit
-  Scenario: A spared name an exception keeps still blocks an overlapping finding on the fallback detector
-    Given the fallback detector finds a name the policy's exceptions keep and a phone number that overlaps it in a model name value
-    When the value is redacted
-    Then the name stays readable and only the phone number beyond it is masked
+    Then the check in the process keeps name findings on the model name only
 
   @unit
   Scenario: Prose written under a model name attribute is still sent for analysis

@@ -4,6 +4,12 @@
 
 **Status:** Accepted (v16: a field rule's values go as one text and are kept per field; the line answers' masking change pending human review)
 
+**Amended 2026-12-27:** Presidio and Google DLP are no longer called. A batch this record sends to
+Presidio or on to Google DLP goes to the check in the process instead
+(`modules/data-privacy/process/src/services/pii-local-check.service.ts`), which sends nothing out.
+The local check has no request limit of its own, so the times this record gives "before DLP" end when
+the model's own limit does.
+
 > One line: a Strict span batch of **more than 8,000 characters** is cut by data-privacy into
 > **pieces of about 4,000** that the model answers in **parallel calls, 8 at a time per
 > process**, the **oldest span first** whatever its organization (v14); a failed piece is **retried on its own**; findings
