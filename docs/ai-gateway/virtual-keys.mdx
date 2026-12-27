@@ -213,14 +213,14 @@ An `openai` credential calls `https://api.openai.com`. Set `base_url` to call an
     "kind": "openai",
     "api_key": "sk-...",
     "base_url": "https://eu.api.openai.com/v1",
-    "models": ["gpt-live-1.2"]
+    "models": ["gpt-live-1", "gpt-realtime-2.1"]
   }
 }
 ```
 
-The address must be an `https` URL. It applies to every request the key makes, [realtime and Live sessions](/ai-gateway/api/realtime) included. The [image endpoints](/ai-gateway/api/images) are not served on a credential with a `base_url`.
+The address must be an `https` URL. It applies to every request the gateway makes with the key, [realtime and Live sessions](/ai-gateway/api/realtime) included. A client that opens its own Realtime socket with a client secret must use the same host, for example `wss://eu.api.openai.com/v1/realtime`. The [image endpoints](/ai-gateway/api/images) are not served on a credential with a `base_url`.
 
-To change the address, send the new `base_url` together with `api_key`: enter the key again when you change the address.
+To change the address, send the new `base_url` together with `api_key`: enter the key again when you change the address. Send `base_url` again when you replace the key as well. Without it, the credential calls `https://api.openai.com`.
 
 ## Manage keys over REST
 
