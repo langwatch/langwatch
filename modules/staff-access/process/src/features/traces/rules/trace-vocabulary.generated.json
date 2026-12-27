@@ -5916,6 +5916,7 @@
     "evaluationReviews.agree",
     "evaluationReviews.correct",
     "evaluationReviews.finishBatch",
+    "evaluationReviews.getCorrections",
     "evaluationReviews.getResult",
     "evaluationReviews.getReviews",
     "evaluationReviews.removeExample",
