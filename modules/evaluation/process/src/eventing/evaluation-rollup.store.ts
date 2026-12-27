@@ -38,6 +38,11 @@ export class EvaluationAnalyticsRollupStore implements AppendStore<EvaluationAna
     context: BulkAppendContext,
   ): Promise<void> {
     const retentionDays = context.retentionPolicy?.traces ?? this.defaultRetentionDays();
-    await this.analytics.appendEvaluationAnalyticsRollupBatch({ rows, retentionDays });
+    const { deduplicationToken } = context;
+    await this.analytics.appendEvaluationAnalyticsRollupBatch({
+      rows,
+      retentionDays,
+      ...(deduplicationToken !== undefined && { deduplicationToken }),
+    });
   }
 }

@@ -105,6 +105,12 @@ export interface BulkAppendContext {
    * default, never indefinite.
    */
   retentionPolicy?: RetentionPolicy | null;
+
+  /**
+   * Set when a retry sends exactly these records again. A store whose rows add up (a rollup)
+   * hands it to its insert, so the second write leaves no second copy (ADR-289).
+   */
+  deduplicationToken?: string;
 }
 
 /**

@@ -71,6 +71,11 @@ const NO_HAND_OFF_ANSWER: RecordSpanOutcome = {
   error: new Error("The trace pipeline gave no answer for this span"),
 };
 
+/** Hands a batch of prepared spans to the pipeline: one answer per span, in order. */
+export type SpanHandOff = (
+  data: readonly RecordSpanCommandData[],
+) => Promise<readonly RecordSpanOutcome[]>;
+
 /** The Trace pipeline's one named command handoff. */
 export abstract class TraceIngressCommand {
   abstract recordSpan(data: RecordSpanCommandData): Promise<void>;
@@ -143,16 +148,21 @@ export class TraceSpanCollectionService {
     }
   }
 
-  /** Spans in order, claimed and confirmed per batch rather than per span. */
+  /**
+   * Spans in order, claimed and confirmed per batch rather than per span. A caller with a hand-off
+   * of its own needs whole traces in it, so its spans are one batch.
+   */
   async ingestNormalizedSpans(
     inputs: readonly NormalizedSpanInput[],
+    { handOff }: { handOff?: SpanHandOff } = {},
   ): Promise<SpanIngestionResult[]> {
     const results: SpanIngestionResult[] = [];
     const closed: StagingClosedTally = { spans: 0, tenantId: inputs[0]?.tenantId };
+    const batchSize = handOff ? Math.max(inputs.length, 1) : DEDUP_BATCH_SIZE;
     try {
-      for (let start = 0; start < inputs.length; start += DEDUP_BATCH_SIZE) {
-        const batch = inputs.slice(start, start + DEDUP_BATCH_SIZE);
-        results.push(...(await this.collectBatch({ inputs: batch, closed })));
+      for (let start = 0; start < inputs.length; start += batchSize) {
+        const batch = inputs.slice(start, start + batchSize);
+        results.push(...(await this.collectBatch({ inputs: batch, closed, handOff })));
       }
     } finally {
       this.reportStagingClosed(closed);
@@ -164,13 +174,15 @@ export class TraceSpanCollectionService {
   private async collectBatch({
     inputs,
     closed,
+    handOff,
   }: {
     inputs: readonly NormalizedSpanInput[];
     closed: StagingClosedTally;
+    handOff: SpanHandOff | undefined;
   }): Promise<SpanIngestionResult[]> {
     const erased = await this.erasedOf(inputs);
     const kept = inputs.filter((_, index) => !erased[index]);
-    const collected = await this.collectKept({ inputs: kept, closed });
+    const collected = await this.collectKept({ inputs: kept, closed, handOff });
     let next = 0;
     return inputs.map((_, index) =>
       erased[index] ? ERASED_TRACE_SPAN : (collected[next++] ?? NO_COLLECTION_ANSWER),
@@ -209,9 +221,11 @@ export class TraceSpanCollectionService {
   private async collectKept({
     inputs,
     closed,
+    handOff,
   }: {
     inputs: readonly NormalizedSpanInput[];
     closed: StagingClosedTally;
+    handOff: SpanHandOff | undefined;
   }): Promise<SpanIngestionResult[]> {
     if (inputs.length === 0) return [];
     const claims = await this.options.dedup.claimProcessing(inputs.map(spanDedupRefOf));
@@ -219,7 +233,7 @@ export class TraceSpanCollectionService {
     const failures: Promise<void>[] = [];
     const ready = await this.prepareClaimed({ inputs, claims, results, failures, closed });
 
-    const outcomes = await this.handOff(ready.map(({ data }) => data));
+    const outcomes = await this.handOff({ data: ready.map(({ data }) => data), handOff });
     const recorded: SpanDedupRef[] = [];
     for (const [offset, { index, input, usageRecord }] of ready.entries()) {
       const outcome = outcomes[offset] ?? NO_HAND_OFF_ANSWER;
@@ -238,12 +252,16 @@ export class TraceSpanCollectionService {
   }
 
   /** The prepared spans handed off in one call; a call that throws fails every one of them. */
-  private async handOff(
-    data: readonly RecordSpanCommandData[],
-  ): Promise<readonly RecordSpanOutcome[]> {
+  private async handOff({
+    data,
+    handOff = (spans) => this.options.commands.recordSpans(spans),
+  }: {
+    data: readonly RecordSpanCommandData[];
+    handOff: SpanHandOff | undefined;
+  }): Promise<readonly RecordSpanOutcome[]> {
     if (data.length === 0) return [];
     try {
-      return await this.options.commands.recordSpans(data);
+      return await handOff(data);
     } catch (error) {
       return data.map(() => ({ status: "failed", error }));
     }

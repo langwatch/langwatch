@@ -1,4 +1,4 @@
-import type { AppendStore, ProjectionStoreContext } from "@langwatch/eventing";
+import type { AppendStore, BulkAppendContext, ProjectionStoreContext } from "@langwatch/eventing";
 
 import type { TraceAnalyticsRollupRepository } from "../repositories/trace-analytics-rollup.repository.ts";
 import type { TraceAnalyticsRollupRow } from "./trace-rollup.projection.ts";
@@ -24,5 +24,11 @@ export class TraceAnalyticsRollupStore implements AppendStore<TraceAnalyticsRoll
   async append(record: TraceAnalyticsRollupRow, context: ProjectionStoreContext): Promise<void> {
     const retentionDays = context.retentionPolicy?.traces ?? this.defaultRetentionDays();
     await this.storage.insertRow({ row: record, retentionDays });
+  }
+
+  async bulkAppend(rows: TraceAnalyticsRollupRow[], context: BulkAppendContext): Promise<void> {
+    const retentionDays = context.retentionPolicy?.traces ?? this.defaultRetentionDays();
+    const { deduplicationToken } = context;
+    await this.storage.insertRows({ rows, retentionDays, deduplicationToken });
   }
 }

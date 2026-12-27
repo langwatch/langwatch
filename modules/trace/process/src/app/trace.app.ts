@@ -54,7 +54,7 @@ import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
 import { type ShareViewer, ShareApi } from "@langwatch/share-contract";
 import { isObjectRetentionConfirmed, StoredObjectApi } from "@langwatch/stored-object-contract";
-import { nowInstant, toEpochMs } from "@langwatch/time";
+import { nowEpochMs, nowInstant, toEpochMs } from "@langwatch/time";
 import {
   TraceCapabilityUnavailableError,
   traceRecordSchema,
@@ -352,6 +352,7 @@ import type { TraceRateLimitRepository } from "../features/ingestion/repositorie
 import { TraceCollectorEvaluationsService } from "../features/ingestion/services/trace-collector-evaluations.service.ts";
 import { TraceCollectorSpanService } from "../features/ingestion/services/trace-collector-span.service.ts";
 import { TraceEdgeSpoolService } from "../features/ingestion/services/trace-edge-spool.service.ts";
+import { TraceHistoryHandOffService } from "../features/ingestion/services/trace-history-hand-off.service.ts";
 import { TraceImportService } from "../features/ingestion/services/trace-import.service.ts";
 import { TraceIngestAllowanceService } from "../features/ingestion/services/trace-ingest-allowance.service.ts";
 import { TraceIngestCredentialService } from "../features/ingestion/services/trace-ingest-credential.service.ts";
@@ -365,6 +366,7 @@ import {
   TraceIngressCommand,
   type NormalizedSpanInput,
   type RecordSpanOutcome,
+  type SpanHandOff,
   type SpanIngestionResult,
 } from "../features/ingestion/services/trace-span-collection.service.ts";
 import { TraceLabelService } from "../features/label/services/trace-label.service.ts";
@@ -577,6 +579,9 @@ import type {
  * server file may import one.
  */
 const TRACKED_EVENT_KSUID_RESOURCE = "trackedevent";
+
+/** Names one batch of old traces on its way to the pipeline. */
+const TRACE_IMPORT_KSUID_RESOURCE = "traceimport";
 import type * as traceContractModule from "@langwatch/trace-contract";
 
 import { TraceExportProgressService } from "../features/export/services/trace-export-progress.service.ts";
@@ -1259,10 +1264,20 @@ export class TraceModule implements TraceApi, CollectorApp {
     });
     const collectorEvaluations = TraceCollectorEvaluationsService.create({ role });
     app.#collectorEvaluations = collectorEvaluations;
+    const history = TraceHistoryHandOffService.create({
+      collect: (input) => app.ingestImportedSpans(input),
+      commands,
+      mintBatchId: () => generate(TRACE_IMPORT_KSUID_RESOURCE).toString(),
+      now: nowEpochMs,
+    });
     app.#imports = TraceImportService.create({
       config: setup.config,
-      ingestSpans: (spans) => app.ingestImportedSpans(spans),
+      ingestSpans: (spans) => app.ingestImportedSpans({ spans }),
+      ingestHistory: (traces) => history.ingest(traces),
       recordEvaluation: (evaluation) => collectorEvaluations.record(evaluation),
+      importEvaluations: (input) => setup.channels.evaluations.importEvaluations(input),
+      hasTraces: async ({ projectId }) =>
+        (await setup.dependencies.projects.findById(projectId))?.firstMessage ?? false,
       assertWithinAllowance: ({ projectId }) => app.assertImportAllowance({ projectId }),
       retention: setup.dependencies.dataRetention,
     });
@@ -5032,12 +5047,16 @@ export class TraceModule implements TraceApi, CollectorApp {
     return this.#imports;
   }
 
-  private ingestImportedSpans(
-    spans: readonly NormalizedSpanInput[],
-  ): Promise<SpanIngestionResult[]> {
+  private ingestImportedSpans({
+    spans,
+    handOff,
+  }: {
+    spans: readonly NormalizedSpanInput[];
+    handOff?: SpanHandOff;
+  }): Promise<SpanIngestionResult[]> {
     const { ingestion } = this.#dependencies;
     if (!ingestion) throw new TraceIngestionUnavailableError();
-    return ingestion.ingestNormalizedSpans(spans);
+    return ingestion.ingestNormalizedSpans(spans, handOff ? { handOff } : {});
   }
 
   private async assertImportAllowance({ projectId }: { projectId: string }): Promise<void> {

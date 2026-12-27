@@ -52,6 +52,7 @@ import {
   TraceAnalyticsFoldProjection,
 } from "./trace-derived.projection.ts";
 import { EventingTraceEvaluationOutcomeAdapter } from "./trace-evaluation-outcome.commands.ts";
+import { ImportTracesCommand } from "./trace-import.commands.ts";
 import { EventingTraceOriginAdapter } from "./trace-origin.commands.ts";
 import { EventingTraceProcessingAdapter } from "./trace-processing.commands.ts";
 import {
@@ -192,6 +193,16 @@ function buildTracePipeline(options: EventingTracePipelineAdapterOptions) {
         handlerClass: EventingRecordSpanAdapter,
         instance: options.recordSpanCommand,
         options: recordSpanOptions,
+      })
+      .withCommandInstance({
+        name: "importTraces",
+        handlerClass: ImportTracesCommand,
+        instance: ImportTracesCommand.create({
+          recordSpan: options.recordSpanCommand,
+          recordOutcome: EventingTraceEvaluationOutcomeAdapter.create(),
+        }),
+        // Each batch holds whole traces of its own: order between batches means nothing.
+        options: { history: true, onExhausted: "dead-letter" },
       })
       .withCommand("assignTopic", EventingTraceTopicAdapter)
       .withCommand("recordLogContribution", commands.recordLogContributionCommand, {

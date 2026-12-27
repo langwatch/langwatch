@@ -62,6 +62,13 @@ function occurredAtScore(payload: { occurredAt?: unknown }): number {
 
 export type { JobRegistryEntry } from "./jobLane.ts";
 
+/** Stores a command's events; `history` names a command that brings in old aggregates whole. */
+export type StoreCommandEvents<EventType extends Event> = (
+  events: EventType[],
+  context: EventStoreReadContext<EventType>,
+  history?: { sentAtMs: number },
+) => Promise<void>;
+
 /** The facade a lane hands its callers: sends a typed payload, routed before it is queued. */
 interface JobSender<P> {
   send: (payload: P, options?: QueueSendOptions<P>) => Promise<void>;
@@ -203,6 +210,29 @@ function resolveCommandDomainKey<EventType extends Event, Payload extends Tenant
   if (cmdEntry.options.serializeByAggregate) return cmdEntry.getAggregateId(payload);
   if (cmdEntry.getGroupKey) return cmdEntry.getGroupKey(payload);
   return cmdEntry.getAggregateId(payload);
+}
+
+/** The command's own append; for a command that brings in history, stored and folded as such. */
+function storeEventsOf<EventType extends Event, Payload extends TenantScopedPayload>({
+  storeEvents,
+  options,
+  payload,
+}: {
+  storeEvents: StoreCommandEvents<EventType>;
+  options: CommandHandlerOptions<Payload>;
+  payload: Payload;
+}): StoreCommandEvents<EventType> {
+  if (!options.history) return storeEvents;
+  const sentAtMs = occurredAtScore(toRecord(payload));
+  return (events, context) => storeEvents(events, context, { sentAtMs });
+}
+
+function historyCannotCoalesce(commandName: string): ConfigurationError {
+  return new ConfigurationError(
+    "QueueManager",
+    `Command "${commandName}" brings in history whole, so it cannot coalesce its appends`,
+    { commandName },
+  );
 }
 
 /** The payload as the command's schema reads it; a `ValidationError` when it fails the schema. */
@@ -905,7 +935,7 @@ export class QueueManager<EventType extends Event = Event> {
 
   initializeCommandQueues(
     commands: readonly SealedCommand<EventType>[],
-    storeEvents: (events: EventType[], context: EventStoreReadContext<EventType>) => Promise<void>,
+    storeEvents: StoreCommandEvents<EventType>,
     _pipelineName: string,
   ): void {
     if (!this.globalQueue) {
@@ -933,7 +963,7 @@ export class QueueManager<EventType extends Event = Event> {
   >(
     registration: CommandRegistration<Payload, Type, EventType>,
     commandRegistry: Map<string, () => void>,
-    storeEvents: (events: EventType[], context: EventStoreReadContext<EventType>) => Promise<void>,
+    storeEvents: StoreCommandEvents<EventType>,
   ): void {
     const handlerClass = registration.handlerClass;
     const schema = handlerClass.schema;
@@ -977,7 +1007,7 @@ export class QueueManager<EventType extends Event = Event> {
   private registerCommandQueueEntry<Payload extends TenantScopedPayload>(
     cmdName: string,
     cmdEntry: CommandRegistryEntry<EventType, Payload>,
-    storeEvents: (events: EventType[], context: EventStoreReadContext<EventType>) => Promise<void>,
+    storeEvents: StoreCommandEvents<EventType>,
   ): void {
     const lane = this.buildCommandJobLane(cmdName, cmdEntry, storeEvents);
     const baseFacade = this.createFacade("command", cmdName, lane);
@@ -992,7 +1022,7 @@ export class QueueManager<EventType extends Event = Event> {
   private buildCommandJobLane<Payload extends TenantScopedPayload>(
     cmdName: string,
     cmdEntry: CommandRegistryEntry<EventType, Payload>,
-    storeEvents: (events: EventType[], context: EventStoreReadContext<EventType>) => Promise<void>,
+    storeEvents: StoreCommandEvents<EventType>,
   ): JobLane<Payload> {
     const rawDedup = resolveDeduplicationStrategy(
       cmdEntry.options.deduplication,
@@ -1017,6 +1047,8 @@ export class QueueManager<EventType extends Event = Event> {
     // A resolver decides per payload, so whether it coalesces is only known at
     // dispatch — its presence is the opt-in. A plain number opts in above 1.
     const coalescesAppends = typeof coalesceMaxBatch === "function" || (coalesceMaxBatch ?? 1) > 1;
+
+    if (cmdEntry.options.history && coalescesAppends) throw historyCannotCoalesce(cmdName);
 
     // ADR-066 (bounded coalescing): a grouped producer (`serializeByAggregate`
     // or a custom `getGroupKey`) that doesn't coalesce can flood the event
@@ -1061,7 +1093,12 @@ export class QueueManager<EventType extends Event = Event> {
         ? () => nowEpochMs()
         : (payload: Payload) => occurredAtScore(toRecord(payload)),
       process: async (payload: Payload, delivery?: JobDelivery) => {
-        await processCommand({ ...commandProcessParams, payload, jobId: delivery?.jobId });
+        await processCommand({
+          ...commandProcessParams,
+          payload,
+          jobId: delivery?.jobId,
+          storeEventsFn: storeEventsOf({ storeEvents, options: cmdEntry.options, payload }),
+        });
       },
       // ADR-066 pillar 2: when the command opts into coalescing, fold a hot
       // aggregate's queued same-command jobs into one multi-row insert. The

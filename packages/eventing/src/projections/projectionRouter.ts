@@ -2615,6 +2615,22 @@ export class ProjectionRouter<
     return Array.from(this.foldProjections.keys());
   }
 
+  /** What a history command folds whole; a keyed fold or a state row may hold more than it. */
+  historyProjections(): {
+    folds: SealedFoldProjection<EventType>[];
+    maps: SealedMapProjection<EventType>[];
+  } {
+    const keyed = [...this.foldProjections.values()].find(({ definition }) => definition.key);
+    if (keyed || this.hasStateProjections) {
+      throw new ConfigurationError(
+        "ProjectionRouter",
+        `Pipeline "${this.pipelineName}" keeps rows that span aggregates, so no command may fold its aggregates whole`,
+        { projectionName: keyed?.definition.name },
+      );
+    }
+    return { folds: [...this.foldProjections.values()], maps: [...this.mapProjections.values()] };
+  }
+
   get hasFoldProjections(): boolean {
     return this.foldProjections.size > 0;
   }

@@ -6,6 +6,7 @@ import { Temporal } from "@langwatch/time";
 import type { CollectorEvaluationReceivedEventData } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import type { HistoryTrace } from "../trace-history-hand-off.service.ts";
 import { TraceImportService } from "../trace-import.service.ts";
 import type { NormalizedSpanInput, SpanIngestionResult } from "../trace-span-collection.service.ts";
 
@@ -45,7 +46,11 @@ function door({
     ? new PlanLimitExceededError("Monthly limit of 1000 traces reached")
     : undefined,
   ingest = () => ({ status: "collected" }),
+  hasTraces = true,
+  importFails = false,
 }: {
+  hasTraces?: boolean;
+  importFails?: boolean;
   enabled?: boolean;
   isSaas?: boolean;
   retentionDays?: number;
@@ -55,6 +60,8 @@ function door({
 } = {}) {
   const spans: NormalizedSpanInput[] = [];
   const evaluations: CollectorEvaluationReceivedEventData[] = [];
+  const history: HistoryTrace[] = [];
+  const together: CollectorEvaluationReceivedEventData[][] = [];
   const recording = { now: 0, most: 0 };
   const logger = { info: vi.fn(), error: vi.fn() };
   const assertWithinAllowance = vi.fn(async () => {
@@ -66,6 +73,18 @@ function door({
       spans.push(...inputs);
       return inputs.map(ingest);
     },
+    ingestHistory: async (traces) => {
+      history.push(...traces);
+      const inputs = traces.flatMap((trace) => trace.spans);
+      spans.push(...inputs);
+      return inputs.map(ingest);
+    },
+    importEvaluations: async (input) => {
+      if (importFails) throw new Error("the queue is closed");
+      together.push([...input.evaluations]);
+      evaluations.push(...input.evaluations);
+    },
+    hasTraces: async () => hasTraces,
     recordEvaluation: async (evaluation) => {
       recording.now += 1;
       recording.most = Math.max(recording.most, recording.now);
@@ -86,7 +105,17 @@ function door({
   });
   const send = (...traces: Record<string, unknown>[]) =>
     service.importTraces({ projectId: "project-1", traces });
-  return { service, send, spans, evaluations, recording, logger, assertWithinAllowance };
+  return {
+    service,
+    send,
+    spans,
+    history,
+    evaluations,
+    together,
+    recording,
+    logger,
+    assertWithinAllowance,
+  };
 }
 
 const attributesOf = (list: { key: string; value: unknown }[] | undefined) =>
@@ -350,7 +379,9 @@ describe("given an install with the import switched on", () => {
     it("records its evaluations in groups", async () => {
       const { send, evaluations, recording } = door();
 
-      const [result] = await send(traceOf({ evaluations: evaluationsOf(120) }));
+      const [result] = await send(
+        traceOf({ startedAt: at("2026-12-19T12:00:00Z"), evaluations: evaluationsOf(120) }),
+      );
 
       expect(result).toMatchObject({ status: "imported" });
       expect(evaluations).toHaveLength(120);

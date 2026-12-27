@@ -35,7 +35,13 @@ import {
   splitCollectorMetadata,
 } from "../rules/trace-collector-body.rules.ts";
 import { traceIdRefusalMessage, traceIdVerdictOf } from "../rules/trace-id-admission.rules.ts";
+import {
+  historyOutcomes,
+  isHistory,
+  type TraceStarts,
+} from "../rules/trace-import-history.rules.ts";
 import { TraceCollectorSpanService } from "./trace-collector-span.service.ts";
+import type { HistoryTrace } from "./trace-history-hand-off.service.ts";
 import type { NormalizedSpanInput, SpanIngestionResult } from "./trace-span-collection.service.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -50,7 +56,16 @@ type TraceImportDependencies = Readonly<{
   /** The module's own settings: on LangWatch Cloud the door stays closed whatever they say. */
   config: Pick<TraceServerConfig, "traceImportEnabled" | "isSaas" | "otlpTracesMaxBodyBytes">;
   ingestSpans: (inputs: readonly NormalizedSpanInput[]) => Promise<SpanIngestionResult[]>;
+  /** Old traces whole, many to a command: one answer per span, in order. */
+  ingestHistory: (traces: readonly HistoryTrace[]) => Promise<SpanIngestionResult[]>;
   recordEvaluation: (evaluation: CollectorEvaluationReceivedEventData) => Promise<void>;
+  /** Stores finished evaluations of old traces, many to a command: nothing reacts to them. */
+  importEvaluations: (input: {
+    projectId: string;
+    evaluations: readonly CollectorEvaluationReceivedEventData[];
+  }) => Promise<void>;
+  /** Whether the project has a trace already: its first one is noted as news. */
+  hasTraces: (input: { projectId: string }) => Promise<boolean>;
   /** Throws the plan limit when the month is full; answers when the trace may be counted. */
   assertWithinAllowance: (input: { projectId: string }) => Promise<void>;
   retention: Pick<DataRetentionApi, "getResolvedForProject">;
@@ -65,6 +80,7 @@ type ReadyTrace = Readonly<{
   evaluations: readonly CollectorEvaluationReceivedEventData[];
   /** Whether any of its spans or events is of the current month: the meter counts each. */
   counted: boolean;
+  starts: TraceStarts;
 }>;
 type Admission = ReadyTrace | TraceImportResult;
 
@@ -109,7 +125,7 @@ export class TraceImportService {
       admissions: traces.map((trace) => admit({ trace, settings, now })),
     });
     const ready = admissions.filter((admission) => "trace" in admission);
-    const { failed, notTaken } = await this.record({ projectId, ready });
+    const { failed, notTaken } = await this.record({ projectId, ready, now });
     const results = admissions.map((admission): TraceImportResult => {
       if (!("trace" in admission)) return admission;
       const { counted } = admission;
@@ -160,26 +176,76 @@ export class TraceImportService {
     }
   }
 
-  /** Every span in one batch, then the evaluations of the traces whose spans were all taken. */
+  /** The spans of every trace, then the evaluations of those whose spans were all taken. */
   private async record({
     projectId,
     ready,
+    now,
   }: {
     projectId: string;
     ready: readonly ReadyTrace[];
+    now: number;
   }): Promise<Readonly<{ failed: Set<string>; notTaken: Set<string> }>> {
-    const failed = new Set<string>();
-    const notTaken = new Set<string>();
-    const spans = ready.flatMap((admitted) => spansOf({ projectId, ...admitted }));
-    const outcomes = spans.length === 0 ? [] : await this.deps.ingestSpans(spans);
-    for (const [index, { span }] of spans.entries()) {
-      const status = outcomes[index]?.status ?? "failed";
-      if (status === "failed") failed.add(String(span.traceId));
-      if (status === "filtered" || status === "dropped") notTaken.add(String(span.traceId));
-    }
-    const evaluations = ready
-      .filter(({ trace }) => !failed.has(trace.trace_id) && !notTaken.has(trace.trace_id))
-      .flatMap((admitted) => admitted.evaluations);
+    const { history, live } = await this.split({ projectId, ready, now });
+    const spans = live.flatMap((admitted) => spansOf({ projectId, ...admitted }));
+    const traces = history.map((admitted): HistoryTrace => {
+      const { trace, evaluations, starts } = admitted;
+      return {
+        traceId: trace.trace_id,
+        spans: spansOf({ projectId, ...admitted }),
+        outcomes: historyOutcomes({ evaluations, starts, nowMs: now }),
+      };
+    });
+    const [liveAnswers, historyAnswers] = await Promise.all([
+      spans.length === 0 ? [] : this.deps.ingestSpans(spans),
+      traces.length === 0 ? [] : this.deps.ingestHistory(traces),
+    ]);
+    const { failed, notTaken } = refusedTraces([
+      { spans, answers: liveAnswers },
+      { spans: traces.flatMap((trace) => trace.spans), answers: historyAnswers },
+    ]);
+    const evaluationsOfTaken = (admitted: readonly ReadyTrace[]) =>
+      admitted
+        .filter(({ trace }) => !failed.has(trace.trace_id) && !notTaken.has(trace.trace_id))
+        .flatMap(({ evaluations }) => evaluations);
+    const unrecorded = [
+      ...(await this.recordEach({ projectId, evaluations: evaluationsOfTaken(live) })),
+      ...(await this.recordTogether({ projectId, evaluations: evaluationsOfTaken(history) })),
+    ];
+    for (const traceId of unrecorded) failed.add(traceId);
+    return { failed, notTaken };
+  }
+
+  /**
+   * Old traces go in many at a time. A trace of the current month, or one that may still be live,
+   * goes span by span, as does a new project's first, which its pages wait for (ADR-289).
+   */
+  private async split({
+    projectId,
+    ready,
+    now,
+  }: {
+    projectId: string;
+    ready: readonly ReadyTrace[];
+    now: number;
+  }): Promise<Readonly<{ history: ReadyTrace[]; live: ReadyTrace[] }>> {
+    const history = ready.filter(
+      ({ counted, starts }) => !counted && isHistory({ starts, nowMs: now }),
+    );
+    const live = ready.filter((admitted) => !history.includes(admitted));
+    const isFirst =
+      history.length > 0 && live.length === 0 && !(await this.deps.hasTraces({ projectId }));
+    return isFirst ? { history: history.slice(1), live: history.slice(0, 1) } : { history, live };
+  }
+
+  /** Each evaluation on its own, a bounded number at a time; answers the traces of those lost. */
+  private async recordEach({
+    projectId,
+    evaluations,
+  }: {
+    projectId: string;
+    evaluations: readonly CollectorEvaluationReceivedEventData[];
+  }): Promise<string[]> {
     const recorded: PromiseSettledResult<void>[] = [];
     for (let from = 0; from < evaluations.length; from += EVALUATIONS_AT_ONCE) {
       const group = evaluations.slice(from, from + EVALUATIONS_AT_ONCE);
@@ -187,16 +253,36 @@ export class TraceImportService {
         ...(await Promise.allSettled(group.map((each) => this.deps.recordEvaluation(each)))),
       );
     }
-    for (const [index, { traceId }] of evaluations.entries()) {
+    return evaluations.flatMap(({ traceId }, index) => {
       const outcome = recorded[index];
-      if (outcome?.status !== "rejected") continue;
-      failed.add(traceId);
+      if (outcome?.status !== "rejected") return [];
       this.logger.error(
         { error: outcome.reason, projectId, traceId },
         "An imported evaluation was not recorded",
       );
+      return [traceId];
+    });
+  }
+
+  /** All of them in one call; when it fails, every trace of theirs is sent again. */
+  private async recordTogether({
+    projectId,
+    evaluations,
+  }: {
+    projectId: string;
+    evaluations: readonly CollectorEvaluationReceivedEventData[];
+  }): Promise<string[]> {
+    if (evaluations.length === 0) return [];
+    try {
+      await this.deps.importEvaluations({ projectId, evaluations });
+      return [];
+    } catch (error) {
+      this.logger.error(
+        { error, projectId, evaluations: evaluations.length },
+        "Imported evaluations were not recorded",
+      );
+      return evaluations.map(({ traceId }) => traceId);
     }
-    return { failed, notTaken };
   }
 
   /** How an operator sees what the plan's month leaves out. */
@@ -219,6 +305,25 @@ export class TraceImportService {
       "Imported old traces; those of earlier months are not counted towards the plan",
     );
   }
+}
+
+/** The traces with a span that failed, and those with a span the project does not take. */
+function refusedTraces(
+  sent: readonly Readonly<{
+    spans: readonly NormalizedSpanInput[];
+    answers: readonly SpanIngestionResult[];
+  }>[],
+): Readonly<{ failed: Set<string>; notTaken: Set<string> }> {
+  const failed = new Set<string>();
+  const notTaken = new Set<string>();
+  for (const { spans, answers } of sent) {
+    for (const [index, { span }] of spans.entries()) {
+      const status = answers[index]?.status ?? "failed";
+      if (status === "failed") failed.add(span.traceId);
+      if (status === "filtered" || status === "dropped") notTaken.add(span.traceId);
+    }
+  }
+  return { failed, notTaken };
 }
 
 /** Checks one trace on its own, so an unreadable one never refuses its neighbours. */
@@ -281,7 +386,13 @@ function admit({
   const counted = starts.some(
     (at) => !startedBeforeMonthOf({ startedAtMs: at, receivedAtMs: now }),
   );
-  return { trace, metadata: read.metadata, evaluations, counted };
+  return {
+    trace,
+    metadata: read.metadata,
+    evaluations,
+    counted,
+    starts: { earliestMs: Math.min(...starts), latestMs: Math.max(...starts) },
+  };
 }
 
 function readMetadata(

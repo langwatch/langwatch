@@ -4,6 +4,8 @@ import type {
   ReportEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
 import type { EventingCommands, QueueSendOptions } from "@langwatch/eventing";
+import { generate } from "@langwatch/ksuid";
+import { nowEpochMs } from "@langwatch/time";
 
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import type { EvaluationProcessingPipeline } from "../eventing/evaluation-processing-definition.pipeline.ts";
@@ -12,12 +14,15 @@ import {
   backfillItemJobId,
 } from "../rules/evaluation-backfill.rules.ts";
 import { BATCH_ITEM_DEDUP_TTL_MS, batchItemJobId } from "../rules/evaluation-batch.rules.ts";
+import { evaluationImportBatches } from "../rules/evaluation-import.rules.ts";
 import { microbatchMatchJobId } from "../rules/evaluation-microbatch.rules.ts";
 
 /** Main's trace-trigger dedup: outlasts trace's 5-minute deferred origin window by a minute. */
 const TRACE_EVALUATION_DEDUP_TTL_MS = 6 * 60 * 1000;
 /** How long a retried attempt's job id still absorbs a resend once it has run. */
 const RETRY_DEDUP_MARGIN_MS = 60 * 1000;
+/** Names one batch of old evaluations on its way to the pipeline. */
+const EVALUATION_IMPORT_KSUID_RESOURCE = "evalimport";
 
 /**
  * evaluation_processing's own command senders, which exist only once the
@@ -46,6 +51,30 @@ export class EvaluationCommandDispatcherService {
     }
 
     await this.#commands.reportEvaluation.send(data);
+  }
+
+  /** Sends old evaluations on in batches the queue can carry (ADR-289). */
+  async importEvaluations({
+    projectId,
+    evaluations,
+  }: {
+    projectId: string;
+    evaluations: readonly ReportEvaluationCommandData[];
+  }): Promise<void> {
+    if (!this.#commands) {
+      throw new Error(
+        "evaluation_processing registered no importEvaluations sender; this process hosts no evaluation pipeline",
+      );
+    }
+
+    for (const batch of evaluationImportBatches(evaluations)) {
+      await this.#commands.importEvaluations.send({
+        tenantId: projectId,
+        batchId: generate(EVALUATION_IMPORT_KSUID_RESOURCE).toString(),
+        occurredAt: nowEpochMs(),
+        evaluations: batch,
+      });
+    }
   }
 
   /** Ends a run as completed; its job id and event key make a resend the same completion. */

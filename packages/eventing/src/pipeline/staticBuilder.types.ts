@@ -48,6 +48,11 @@ export interface CommandSerializationOptions<Payload> {
    * (the default) or dead-letter the job and drain on. Only where order is not load-bearing.
    */
   onExhausted?: ExhaustedOutcome;
+  /**
+   * The command brings in old aggregates whole: they are folded in memory and each projection is
+   * written once, and no subscriber or other pipeline is told (ADR-289). Never coalesced.
+   */
+  history?: boolean;
 }
 
 /**

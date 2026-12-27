@@ -153,6 +153,21 @@ export type RecordEvaluationOutcomeCommandData = z.infer<
   typeof recordEvaluationOutcomeCommandDataSchema
 >;
 
+/** Old traces the import door brings in whole: every span and outcome of each (ADR-289). */
+const importTracesCommandDataSchemaDefinition = z.object({
+  tenantId: z.string(),
+  batchId: z.string().min(1),
+  occurredAt: z.number(),
+  spans: z.array(recordSpanCommandDataSchema).min(1),
+  outcomes: z.array(recordEvaluationOutcomeCommandDataSchema),
+});
+export interface ImportTracesCommandDataSchema extends Named<
+  typeof importTracesCommandDataSchemaDefinition
+> {}
+export const importTracesCommandDataSchema: ImportTracesCommandDataSchema =
+  importTracesCommandDataSchemaDefinition;
+export type ImportTracesCommandData = z.infer<typeof importTracesCommandDataSchema>;
+
 export const recordLogContributionCommandDataSchema = logTraceContributionSchema;
 export type RecordLogContributionCommandData = z.infer<
   typeof recordLogContributionCommandDataSchema

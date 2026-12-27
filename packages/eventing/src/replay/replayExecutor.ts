@@ -224,6 +224,8 @@ export class MapAccumulator<MapRecord, Own extends Event> {
   private readonly resolveRetention: ReplayRetentionResolver;
   private readonly consumes: (event: Event) => event is Event & Own;
   private readonly beforeWrite: ReplayBeforeWrite;
+  private readonly deduplicationToken: string | undefined;
+  private writtenChunks = 0;
 
   constructor(
     private readonly projection: MapProjectionDefinition<MapRecord, Own>,
@@ -231,8 +233,11 @@ export class MapAccumulator<MapRecord, Own extends Event> {
       writeBatchSize?: number;
       retentionResolver?: RetentionPolicyResolver;
       beforeWrite?: ReplayBeforeWrite;
+      /** Names this run's records, for a caller that applies the same events again on a retry. */
+      deduplicationToken?: string;
     },
   ) {
+    this.deduplicationToken = opts?.deduplicationToken;
     this.eventTypeSet = new Set(projection.eventTypes);
     this.consumes = projectionConsumes<Own, Event>(projection);
     this.writeBatchSize = opts?.writeBatchSize ?? DEFAULT_WRITE_BATCH_SIZE;
@@ -287,6 +292,12 @@ export class MapAccumulator<MapRecord, Own extends Event> {
     await this.drain(writeBatchSize);
   }
 
+  /** One token per insert: two chunks under one token would keep only the first. */
+  private nextChunkToken(): Pick<BulkAppendContext, "deduplicationToken"> {
+    if (this.deduplicationToken === undefined) return {};
+    return { deduplicationToken: `${this.deduplicationToken}:${this.writtenChunks++}` };
+  }
+
   private async drain(writeBatchSize: number): Promise<void> {
     if (this.byTenant.size === 0) return;
 
@@ -316,7 +327,7 @@ export class MapAccumulator<MapRecord, Own extends Event> {
         for (let i = 0; i < entries.length; i += writeBatchSize) {
           const chunk = entries.slice(i, i + writeBatchSize).map((e) => e.record);
           await this.beforeWrite();
-          await store.bulkAppend(chunk, context);
+          await store.bulkAppend(chunk, { ...context, ...this.nextChunkToken() });
         }
       } else {
         // Sequential fallback: pass each record's original per-event context

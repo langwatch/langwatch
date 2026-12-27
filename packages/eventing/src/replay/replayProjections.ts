@@ -224,7 +224,7 @@ function replayProjectionsOfPipeline<
 }
 
 /** A fold over its pipeline's events, opened over any replayed event through its own guard. */
-function replayFold<EventType extends Event>(
+export function replayFold<EventType extends Event>(
   sealed: SealedFoldProjection<EventType>,
 ): SealedFoldProjection<Event> {
   return sealed.open((fold) => sealFoldProjection(widenedFold(fold)));

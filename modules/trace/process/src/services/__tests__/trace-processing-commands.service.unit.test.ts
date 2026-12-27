@@ -26,6 +26,7 @@ function connectedSenders(log: Sent[]): EventingCommands<TraceProcessingPipeline
     bulkSyncAnnotations: recording("bulkSyncAnnotations"),
     changeTraceName: recording("changeTraceName"),
     recordEvaluationOutcome: recording("recordEvaluationOutcome"),
+    importTraces: recording("importTraces"),
   };
 }
 

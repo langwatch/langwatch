@@ -1,6 +1,7 @@
 import type {
   CompleteEvaluationCommandData,
   ExecuteEvaluationCommandData,
+  ImportEvaluationsCommandData,
   ReportEvaluationCommandData,
   StartEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
@@ -45,6 +46,7 @@ describe("EvaluationCommandDispatcherService.sendBatchItem", () => {
       startEvaluation: sender<StartEvaluationCommandData & Record<string, unknown>>(),
       completeEvaluation: sender<CompleteEvaluationCommandData & Record<string, unknown>>(),
       reportEvaluation: sender<ReportEvaluationCommandData & Record<string, unknown>>(),
+      importEvaluations: sender<ImportEvaluationsCommandData & Record<string, unknown>>(),
     });
     const item = { ...ATTEMPT_TWO, attempt: 1, batch: { periodStartMs: 1, periodEndMs: 2 } };
 
@@ -72,6 +74,7 @@ describe("EvaluationCommandDispatcherService.retryEvaluation", () => {
         startEvaluation: sender<StartEvaluationCommandData & Record<string, unknown>>(),
         completeEvaluation: sender<CompleteEvaluationCommandData & Record<string, unknown>>(),
         reportEvaluation: sender<ReportEvaluationCommandData & Record<string, unknown>>(),
+        importEvaluations: sender<ImportEvaluationsCommandData & Record<string, unknown>>(),
       });
 
       await dispatcher.retryEvaluation({ data: ATTEMPT_TWO, delayMs: 5_000 });

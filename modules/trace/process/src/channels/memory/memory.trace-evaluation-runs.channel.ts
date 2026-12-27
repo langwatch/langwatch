@@ -4,6 +4,7 @@ import type {
   EvaluationOutcomesQuery,
   EvaluationRunData,
   EvaluationRunLookup,
+  ReportEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
 
 import type { TraceEvaluationRuns } from "../trace-evaluation-runs.channel.ts";
@@ -17,7 +18,16 @@ export class MemoryTraceEvaluationRunsChannel implements TraceEvaluationRuns {
     return new MemoryTraceEvaluationRunsChannel();
   }
 
+  readonly imported: ReportEvaluationCommandData[] = [];
+
   private constructor() {}
+
+  async importEvaluations(input: {
+    projectId: string;
+    evaluations: readonly ReportEvaluationCommandData[];
+  }): Promise<void> {
+    this.imported.push(...input.evaluations);
+  }
 
   async findRunByEvaluationId(input: EvaluationRunLookup): Promise<EvaluationRunData | null> {
     return this.runs.get(`${input.tenantId}:${input.evaluationId}`) ?? null;
