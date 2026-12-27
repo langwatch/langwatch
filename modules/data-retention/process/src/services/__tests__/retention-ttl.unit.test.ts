@@ -12,7 +12,6 @@ import {
   PRODUCTION_STORAGE_METER_TABLES,
   RETENTION_MANAGED_TABLES,
   RETENTION_TABLE_CATEGORY_MAP,
-  RETENTION_TTL_MANAGED_TABLES,
 } from "@langwatch/data-retention-contract/retention-tables";
 import { describe, expect, it } from "vitest";
 
@@ -194,7 +193,7 @@ describe("usage_trace_meter retention exemption", () => {
   // migration, outside tenant retention and the reconciler, so no tenant policy shortens it.
   /** @scenario "The trace meter keeps a fixed thirteen month window outside tenant retention" */
   it("is absent from tenant retention, the indefinite list and the TTL reconciler config", () => {
-    expect(RETENTION_TTL_MANAGED_TABLES).not.toContain("usage_trace_meter");
+    expect(RETENTION_MANAGED_TABLES).not.toContain("usage_trace_meter");
     expect(INDEFINITE_DEFAULT_RETENTION_TABLES).not.toContain("usage_trace_meter");
     expect(TABLE_TTL_CONFIG.find((c) => c.table === "usage_trace_meter")).toBeUndefined();
   });
@@ -235,22 +234,15 @@ describe("governance cost tables keep data indefinitely by default", () => {
     },
   );
 
-  it.each(GOVERNANCE_COST_TABLES)(
-    "%s is in the indefinite-default list and therefore in the reconciler's gate",
-    (table) => {
-      expect(INDEFINITE_DEFAULT_RETENTION_TABLES).toContain(table);
-      expect(RETENTION_TTL_MANAGED_TABLES).toContain(table);
-    },
-  );
+  it.each(GOVERNANCE_COST_TABLES)("%s is in the indefinite-default list", (table) => {
+    expect(INDEFINITE_DEFAULT_RETENTION_TABLES).toContain(table);
+  });
 
-  // The gate must be a strict superset, not a replacement: widening it must not
-  // have dropped any customer-managed table on the way through.
-  it("the reconciler gate is the customer set plus the indefinite-default set", () => {
-    for (const table of RETENTION_MANAGED_TABLES) {
-      expect(RETENTION_TTL_MANAGED_TABLES).toContain(table);
-    }
-    expect(RETENTION_TTL_MANAGED_TABLES).toHaveLength(
-      RETENTION_MANAGED_TABLES.length + INDEFINITE_DEFAULT_RETENTION_TABLES.length,
+  /** @scenario "Every table with a retention has the rule, and no other table" */
+  it("the reconciler writes the rule on the customer set and the indefinite-default set", () => {
+    const ruled = TABLE_TTL_CONFIG.filter((c) => c.retentionTTLColumn !== undefined);
+    expect(ruled.map((c) => c.table).toSorted()).toEqual(
+      [...RETENTION_MANAGED_TABLES, ...INDEFINITE_DEFAULT_RETENTION_TABLES].toSorted(),
     );
   });
 

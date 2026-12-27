@@ -16,8 +16,8 @@ Feature: The TTL reconciler drops cold-storage moves when cold storage is off
     And no mutation is started
 
   @unit @integration
-  Scenario: Turning cold storage off removes a TTL that only moved parts
+  Scenario: Turning cold storage off puts the retention rule in place of a TTL that only moved parts
     Given cold storage is disabled
     And a table TTL has only a move clause
     When TTL reconciliation runs
-    Then the table has no TTL left
+    Then the table TTL is the retention DELETE clause alone

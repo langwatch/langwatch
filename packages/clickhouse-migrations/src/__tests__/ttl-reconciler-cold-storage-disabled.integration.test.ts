@@ -55,17 +55,18 @@ describe("reconcileTTL() with cold storage disabled", () => {
       TTL toDateTime(EndTime) + INTERVAL 49 DAY TO DISK 'default', ${RETENTION} DELETE`,
     });
     await client.command({
-      query: `CREATE TABLE dspy_steps (TenantId String, CreatedAt DateTime64(3))
+      query: `CREATE TABLE dspy_steps (
+        TenantId String, CreatedAt DateTime64(3), _retention_days UInt16
+      )
       ENGINE = MergeTree ORDER BY (TenantId)
       TTL toDateTime(CreatedAt) + INTERVAL 49 DAY TO DISK 'default'`,
     });
     await client.command({ query: "INSERT INTO stored_spans VALUES ('t', now(), now(), 49)" });
-    await client.command({ query: "INSERT INTO dspy_steps VALUES ('t', now())" });
+    await client.command({ query: "INSERT INTO dspy_steps VALUES ('t', now(), 49)" });
 
     await reconcileTTL({
       connectionUrl: url,
       coldStorageEnabled: false,
-      managedTables: ["stored_spans"],
     });
   }, 120_000);
 
@@ -93,9 +94,11 @@ describe("reconcileTTL() with cold storage disabled", () => {
   });
 
   describe("when a table TTL has only a move clause", () => {
-    /** @scenario "Turning cold storage off removes a TTL that only moved parts" */
-    it("removes the TTL", async () => {
-      expect(await engineFull("dspy_steps")).not.toContain(" TTL ");
+    /** @scenario "Turning cold storage off puts the retention rule in place of a TTL that only moved parts" */
+    it("writes the retention rule in its place", async () => {
+      const stored = await engineFull("dspy_steps");
+      expect(stored).not.toMatch(/\bTO (VOLUME|DISK)\b/);
+      expect(stored).toContain("toDateTime(CreatedAt) + toIntervalDay(_retention_days)");
     });
   });
 
@@ -105,7 +108,6 @@ describe("reconcileTTL() with cold storage disabled", () => {
       await reconcileTTL({
         connectionUrl: url,
         coldStorageEnabled: false,
-        managedTables: ["stored_spans"],
       });
       expect([await engineFull("stored_spans"), await engineFull("dspy_steps")]).toEqual(before);
     });
