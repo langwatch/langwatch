@@ -1,6 +1,6 @@
 import type { FoldProjectionStore } from "@langwatch/eventing";
 import { memoryObjectStorage } from "@langwatch/process-stores";
-import { TraceCapabilityUnavailableError } from "@langwatch/trace-contract";
+import { TraceCapabilityUnavailableError, type TraceSummaryData } from "@langwatch/trace-contract";
 
 import { MemoryNullTraceBraidReadsRepository } from "../../features/braid/repositories/memory/memory.null-trace-braid-reads.repository.ts";
 import {
@@ -145,6 +145,10 @@ class MemoryTraceSummaryFoldCacheRepository implements TraceSummaryFoldCacheRepo
 
   cached<State>(store: FoldProjectionStore<State>): FoldProjectionStore<State> {
     return store;
+  }
+
+  async findCachedSummary(): Promise<TraceSummaryData[]> {
+    return [];
   }
 }
 

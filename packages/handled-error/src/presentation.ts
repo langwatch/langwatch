@@ -5379,10 +5379,23 @@ const presentations = {
   },
   pii_checks_not_paid: {
     title: "PII checks are a paid feature",
-    describe: (error) =>
-      error.meta.reason === "not_chargeable"
+    describe: (error) => {
+      if (error.meta.reason === "monthly_maximum_reached")
+        return "This month's maximum for PII checks is reached. Checks run again next month (UTC). Contact support@langwatch.ai to raise the maximum. Nothing was charged.";
+      return error.meta.reason === "not_chargeable"
         ? "PII checks cannot be charged on this organization's plan yet. Contact support@langwatch.ai to turn them on. Nothing was charged."
-        : "PII checks are a paid feature on this plan. An organization admin can accept the price in Settings, Data privacy. Nothing was charged.",
+        : "PII checks are a paid feature on this plan. An organization admin can accept the price in Settings, Data privacy. Nothing was charged.";
+    },
+  },
+  pii_checks_price_admin_only: {
+    title: "An organization admin must accept this price",
+    describe: () =>
+      "Only an organization admin can accept the price for PII checks, signed in and not with an API key. Nothing was changed.",
+  },
+  pii_checks_price_already_accepted: {
+    title: "The price for PII checks is already accepted",
+    describe: () =>
+      "An organization admin accepted the price for PII checks, so they cannot be kept free. Nothing was changed.",
   },
   models_playground_not_enabled: {
     title: "The Playground isn't on for this organisation yet",

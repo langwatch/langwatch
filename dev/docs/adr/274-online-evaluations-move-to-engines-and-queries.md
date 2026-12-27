@@ -229,7 +229,10 @@ every row the move writes, and so does this release with the editor flag turned 
 
 13. **PII detection is switched off once.** It runs on a paid model, and its owner never had to accept the
     price before. In a project it does not hold, the monitor step switches off every enabled PII
-    evaluation and guardrail, whatever the plan, and notes `pii_switched_off`. It reads the version the
+    evaluation and guardrail, whatever the plan, and notes `pii_switched_off`. It leaves them on, and
+    notes `pii_left_on`, where `DataPrivacyApi.isPiiCheckLeftOn` says an admin accepted a price that
+    covers checks or staff keep them free (ADR-201 decision 15). Terms that cannot be read write
+    nothing on the monitor and hold the organization `pending`. It reads the version the
     monitor runs, and writes a new `updatedAt`, so a save that read it on is refused. Switching one on, or
     creating or saving one that is on, asks `DataPrivacyApi.getPiiEvaluationAccess`, is refused with
     `pii_model_plan_required` without the paid plan or the licence, and otherwise stores
