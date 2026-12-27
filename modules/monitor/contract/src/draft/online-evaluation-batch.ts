@@ -1,3 +1,5 @@
+import { nowInstant, type Instant } from "@langwatch/time";
+
 /**
  * The batch level as the editor holds it: the period a batch covers, the item it judges, the
  * WHERE that bounds its statement by the window, and the words for its schedule. Pure. ADR-261.
@@ -10,9 +12,7 @@ import {
   monitorScheduleSchema,
   type MonitorBatchPeriod,
   type MonitorSchedule,
-} from "@langwatch/monitor-contract";
-import { nowInstant, type Instant } from "@langwatch/time";
-
+} from "../index.ts";
 import type { EditorLevel } from "./online-evaluation-query-words.ts";
 
 export type BatchSchedule = MonitorSchedule;
@@ -76,7 +76,7 @@ const WEEKDAY_FIELD = /^[0-7]$/;
  * The slot a cron is when the editor can show it: at one minute of every hour, every day at a
  * time or every week on a day at a time; undefined for any other cron.
  */
-export function batchSlotOf(cron: string): BatchSlot | undefined {
+export function parseBatchSlot(cron: string): BatchSlot | undefined {
   const [minuteField = "", hour = "", dayOfMonth, month, weekday = "", ...rest] = cron
     .trim()
     .split(/\s+/);
@@ -99,7 +99,7 @@ export function cronOfSlot(slot: BatchSlot): string {
 
 /** The period a cron runs on, or "custom" when the editor cannot show it. */
 export function batchPeriodOf(cron: string): MonitorBatchPeriod | "custom" {
-  return batchSlotOf(cron)?.period ?? "custom";
+  return parseBatchSlot(cron)?.period ?? "custom";
 }
 
 /** The minute of the hour a project's new batches start at: the one its topic move picks too. */
@@ -189,7 +189,7 @@ export function withSlot({
   newMinute: number;
   now?: Instant;
 }): BatchSchedule {
-  const current = batchSlotOf(schedule.cron);
+  const current = parseBatchSlot(schedule.cron);
   const isNewPeriod = slot.period !== undefined && slot.period !== current?.period;
   const from =
     isNewPeriod || !current
@@ -262,7 +262,7 @@ export function batchHintOf({
   schedule: BatchSchedule;
   viewerZone: string;
 }): string {
-  const slot = batchSlotOf(schedule.cron);
+  const slot = parseBatchSlot(schedule.cron);
   const words = slot ? slotWordsOf(slot) : `On the schedule ${schedule.cron}`;
   const zone = schedule.timezone === viewerZone ? "" : ` (${schedule.timezone})`;
   return `${words}${zone}, over ${windowWordsOf(schedule)}.`;
@@ -402,7 +402,7 @@ export function batchBoundingOf({
   );
   if (hasBounds || statement.trim().length === 0) return { statement, shownAt: (at) => at };
   const body = withoutClosingSemicolon({ statement, blanked });
-  const bounds = monitorPeriodConditionsOf(viewItemOf(body) ?? item);
+  const bounds = monitorPeriodConditionsOf(detectViewItem(body) ?? item);
   const where = outerMatchesOf({ blanked, pattern: /\bWHERE\b/gi })[0];
   // A selected column may be named like a clause, so without a WHERE the search starts at FROM.
   const searchFrom = where ?? outerMatchesOf({ blanked, pattern: /\bFROM\b/gi })[0] ?? 0;
@@ -439,7 +439,13 @@ export function batchBoundingOf({
 }
 
 /** The statement a batch sends for the member's text: see batchBoundingOf. */
-export function boundedForBatch({ statement, item }: { statement: string; item: EditorLevel }) {
+export function boundedForBatch({
+  statement,
+  item,
+}: {
+  statement: string;
+  item: EditorLevel;
+}): string {
   return batchBoundingOf({ statement, item }).statement;
 }
 
@@ -481,7 +487,7 @@ export function batchItemOf(statement: string | undefined): EditorLevel {
 const FROM_TRACES = /\bfrom\s+traces(?!\w)/i;
 
 /** The item the statement's own FROM reads, undefined when it reads neither view. */
-export function viewItemOf(statement: string): EditorLevel | undefined {
+export function detectViewItem(statement: string): EditorLevel | undefined {
   const outer = outerTextOf(statement);
   if (FROM_CONVERSATIONS.test(outer)) return "conversation";
   return FROM_TRACES.test(outer) ? "trace" : undefined;
@@ -496,7 +502,7 @@ const PERIOD_DAYS: Record<MonitorBatchPeriod, number> = { hourly: 1 / 24, daily:
  * What the editor says before saving when the estimate matches more items a window than one
  * batch judges; undefined under the limit, or for a schedule the editor does not offer.
  */
-export function batchLimitNoteOf({
+export function describeBatchLimit({
   schedule,
   matchedPerDay,
   items,
@@ -521,7 +527,7 @@ export function batchLimitNoteOf({
  * What the editor says when each window reaches back further than the time between batches: an
  * item falls in several windows and is judged in each, so the daily estimate undercounts spend.
  */
-export function batchOverlapNoteOf({
+export function describeBatchOverlap({
   schedule,
   item,
 }: {

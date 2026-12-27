@@ -83,9 +83,9 @@ type BifrostRouter struct {
 	// connected self-hosted install (no overall timeout, same reason as the
 	// codex client: a streamed completion runs for minutes).
 	langWatchClient *http.Client
-	// typeSafeClient carries POST /v1/systemone to TypeSafe. See
-	// typesafe_systemone.go.
-	typeSafeClient *http.Client
+	// systemOneClient carries POST /v1/systemone to TypeSafe and Azure. See
+	// systemone.go.
+	systemOneClient *http.Client
 	// realtimeClient makes the one bounded REST call a voice session mint
 	// needs. Its own client because the mint must not follow redirects and
 	// re-checks every dialed address against the endpoint policy: it carries
@@ -227,7 +227,7 @@ func NewBifrostRouter(ctx context.Context, opts BifrostOptions) (*BifrostRouter,
 		codexRefresher:  opts.CodexRefresher,
 		codexBackendURL: codexURL,
 		langWatchClient: newLangWatchClient(endpointPolicy),
-		typeSafeClient:  newTypeSafeClient(endpointPolicy),
+		systemOneClient: newSystemOneClient(endpointPolicy),
 		realtimeClient:  newRealtimeClient(endpointPolicy),
 
 		elevenLabsClient:   newHostedProviderClient(endpointPolicy),
@@ -358,9 +358,9 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	}
 
 	// TypeSafe serves Jev's System One wire only, relayed directly: Bifrost
-	// has no provider for it. See typesafe_systemone.go.
+	// has no provider for it. See systemone.go.
 	if cred.ProviderID == domain.ProviderTypeSafe {
-		return r.dispatchTypeSafe(ctx, typeSafeDispatch{req: req, model: model, cred: cred})
+		return r.dispatchTypeSafe(ctx, systemOneCall{req: req, model: model, cred: cred})
 	}
 
 	// Codex streams upstream always (the backend is SSE-only); the
@@ -395,6 +395,12 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 
 	if req.Type == domain.RequestTypeEmbeddings {
 		return r.dispatchEmbeddings(ctx, req, provider, model, cred)
+	}
+
+	// Microsoft's decision models on Azure speak System One, on a route of the
+	// resource Bifrost has no request for. See systemone.go.
+	if req.Type == domain.RequestTypeSystemOne && cred.ProviderID == domain.ProviderAzure {
+		return r.dispatchAzureSystemOne(ctx, systemOneCall{req: req, model: model, cred: cred})
 	}
 
 	if req.Type == domain.RequestTypeDecisions {

@@ -97,5 +97,5 @@ Feature: The gateway lists LangWatch's own models with their prices
     And the control plane's LangWatch models door does not answer in time
     When the client POSTs /v1/systemone
     Then the call is refused with code "hosted_service_unavailable"
-    And the message tells the caller to check usage before retrying
+    And the message says the call may already have been charged or may be soon, and that a retry is charged separately
     And the gateway records no spend of its own for the call

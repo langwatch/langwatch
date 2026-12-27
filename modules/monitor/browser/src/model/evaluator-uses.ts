@@ -3,13 +3,14 @@
  * use it, the version each one runs, and the queries among them Test it can read. Pure.
  * @see modules/monitor/specs/evaluator-editor.feature
  */
+import { partsFromPlan } from "@langwatch/monitor-contract/draft";
+
 import {
   editReadingOf,
   type EditOrigin,
   type SavedMonitor,
   versionRunsPiiOf,
 } from "./online-evaluation-edit.ts";
-import { partsFromPlan } from "./online-evaluation-query-words.ts";
 
 /** One online evaluation or guardrail that runs the evaluator. */
 export type EvaluatorUse = Readonly<{

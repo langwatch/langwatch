@@ -1,3 +1,4 @@
+import type { EvaluatorPromptTagCounts } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 
 import type { MonitorQueryDefaults } from "./monitor-default-query.ts";
@@ -43,6 +44,39 @@ export type MonitorModelCount = Readonly<{
   model: string;
   projectId: string;
   monitors: number;
+}>;
+
+/** Models, and the evaluators a caller knows run one of them. */
+export type MonitorModelRunQuery = Readonly<{
+  models: readonly string[];
+  evaluatorIds: readonly string[];
+}>;
+
+export type MonitorPromptConditionsQuery = Readonly<{
+  afterMonitorId?: string;
+  limit?: number;
+}>;
+
+/** One monitor that runs a judge on its own settings, and the `{% %}` tags they hold. */
+export type MonitorPromptConditions = Readonly<{
+  projectId: string;
+  monitorId: string;
+  enabled: boolean;
+  tags: EvaluatorPromptTagCounts;
+}>;
+
+/** An enabled monitor that runs one of the asked models, or one of the asked evaluators. */
+export type MonitorModelRun = Readonly<{
+  projectId: string;
+  evaluatorId: string | null;
+  /** The deploy label it runs its evaluator at; null runs the latest. */
+  evaluatorLabel: string | null;
+  /** False for an online evaluation, true for a guardrail a call asks for. */
+  isGuardrail: boolean;
+  /** Whether it runs its own settings, and not its saved evaluator's. */
+  isOnOwnSettings: boolean;
+  /** The asked models its own settings run; empty when its saved evaluator's settings apply. */
+  ownModels: readonly string[];
 }>;
 
 /**
@@ -156,6 +190,10 @@ export interface MonitorApi {
   moveToQueries(input: MonitorMoveInput): Promise<MonitorMoveReport>;
   /** Monitors with no saved evaluator whose own settings name a model, in every project. */
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
+  /** Enabled monitors on the models or the evaluators, in every project, oldest first (staff). */
+  findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]>;
+  /** Monitors whose own judge prompt holds `{% %}` tags, in every project, by id (staff). */
+  findPromptConditions(input: MonitorPromptConditionsQuery): Promise<MonitorPromptConditions[]>;
 }
 
 export const MonitorApi = moduleApi<MonitorApi>()("monitor");

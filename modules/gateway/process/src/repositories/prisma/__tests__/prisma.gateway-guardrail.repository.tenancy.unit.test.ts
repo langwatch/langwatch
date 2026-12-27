@@ -66,6 +66,7 @@ function repositoryBehindTheGuard() {
   const { client } = connection;
   const database: GatewayGuardrailDatabase = {
     gatewayGuardrail: client.gatewayGuardrail,
+    $queryRaw: client.$queryRaw.bind(client),
     $transaction: (work) => work(client),
   };
 

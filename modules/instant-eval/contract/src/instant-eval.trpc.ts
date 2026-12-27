@@ -41,6 +41,7 @@ export const instantEvalTrpc = defineTrpcContract("instantEval")
       INSTANT_EVAL_EVENT_TYPES.PAGE_JUDGED,
       INSTANT_EVAL_EVENT_TYPES.FINISHED,
       INSTANT_EVAL_EVENT_TYPES.LATE_PAGE_BILLED,
+      INSTANT_EVAL_EVENT_TYPES.SPEND_BESIDE_BILLED,
     ],
   })
   .withInput(explorerInstantEvalRunIdSchema)

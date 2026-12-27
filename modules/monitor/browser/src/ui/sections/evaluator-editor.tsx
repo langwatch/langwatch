@@ -7,6 +7,12 @@ import { UnsavedChangesGuard } from "@langwatch/browser-host/unsaved-changes-gua
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Badge, Box, Grid, HStack, VStack } from "@langwatch/design-system/primitives";
 import type { PiiPriceAnswer } from "@langwatch/monitor-client";
+import {
+  CONVERSATION_VARIABLE_SOURCES,
+  defaultPartsFor,
+  printStatement,
+  VARIABLE_SOURCES,
+} from "@langwatch/monitor-contract/draft";
 import { History, Play } from "lucide-react";
 import { useRef, useState } from "react";
 
@@ -36,12 +42,6 @@ import {
 import { EVALUATOR_PAGE_ENGINES } from "../../model/evaluator-variables.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { SavedMonitor } from "../../model/online-evaluation-edit.ts";
-import {
-  CONVERSATION_VARIABLE_SOURCES,
-  defaultPartsFor,
-  printStatement,
-  VARIABLE_SOURCES,
-} from "../../model/online-evaluation-query-words.ts";
 import {
   savedEvaluatorEditorHrefOf,
   type TemplateStart,

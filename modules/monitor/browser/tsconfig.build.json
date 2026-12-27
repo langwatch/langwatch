@@ -33,9 +33,6 @@
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/redaction/tsconfig.build.json"
-    },
-    {
       "path": "../../prompt/client/tsconfig.build.json"
     },
     {

@@ -1,7 +1,6 @@
 /** How a judge's answer reads on screen: its words, and whether it is a good one. Pure. */
 import type { OnlineEvaluationTestTrace } from "@langwatch/evaluation-contract";
-
-import type { JudgeDraft } from "./online-evaluation-judge.ts";
+import type { JudgeDraft } from "@langwatch/monitor-contract/draft";
 
 export type Verdict = Readonly<{ text: string; tone: "good" | "bad" | "neutral" }>;
 
