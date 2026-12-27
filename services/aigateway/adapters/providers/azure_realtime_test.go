@@ -9,10 +9,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -140,6 +142,30 @@ func TestAzureCallBrokerRefusesASetupWithNoSecret(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, herr.IsCode(err, domain.ErrProviderError))
 	assert.Len(t, azure.calls, 1, "no offer is posted")
+}
+
+// @scenario "A relayed socket does not dial an endpoint the gateway's policy refuses"
+func TestCheckVoiceCredentialAppliesTheEndpointPolicy(t *testing.T) {
+	t.Parallel()
+	router, err := NewBifrostRouter(context.Background(), BifrostOptions{
+		Logger: zap.NewNop(), InitialPoolSize: 10, RequireHTTPSCustomerEndpoints: true,
+		lookup: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("8.8.8.8")}, nil
+		},
+	})
+	require.NoError(t, err)
+	for endpoint, allowed := range map[string]bool{
+		"https://acme.openai.azure.com": true, "http://acme.openai.azure.com": false,
+	} {
+		err := router.CheckVoiceCredential(context.Background(), domain.Credential{ProviderID: domain.ProviderAzure,
+			APIKey: "azure-key", Extra: map[string]string{"endpoint": endpoint}})
+		if allowed {
+			require.NoError(t, err, endpoint)
+			continue
+		}
+		require.Error(t, err, endpoint)
+		assert.True(t, herr.IsCode(err, domain.ErrBadRequest), endpoint)
+	}
 }
 
 func TestAzureVoiceEndpointsAreOnTheResource(t *testing.T) {

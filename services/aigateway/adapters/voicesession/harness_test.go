@@ -39,9 +39,9 @@ type fakeVendor struct {
 	refuseAttach int
 	// failHangups is how many hangups answer 503 before one is accepted.
 	failHangups int
-	attached     chan *websocket.Conn
-	gotMessage   chan string
-	gotHangup    chan string
+	attached    chan *websocket.Conn
+	gotMessage  chan string
+	gotHangup   chan string
 }
 
 func newFakeVendor(t *testing.T) *fakeVendor {

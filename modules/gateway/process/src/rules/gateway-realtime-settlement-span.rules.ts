@@ -50,7 +50,12 @@ export function settlementSpanAttributes({
     // wins over the registry estimate. This is the figure the spend record
     // carries, so the two surfaces state one number.
     attr(ATTR.LANGWATCH_SPAN_COST, costNanoUsd / 1_000_000_000),
-    attr(ATTR.GEN_AI_USAGE_INPUT_TOKENS, usage.input_tokens ?? 0),
+    // By convention the input count holds the cached tokens; the trace takes them out again.
+    attr(
+      ATTR.GEN_AI_USAGE_INPUT_TOKENS,
+      (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
+    ),
+    attr(ATTR.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, usage.cache_read_input_tokens ?? 0),
     attr(ATTR.GEN_AI_USAGE_OUTPUT_TOKENS, usage.output_tokens ?? 0),
     attr(ATTR.GEN_AI_USAGE_INPUT_AUDIO_TOKENS, usage.input_audio_tokens ?? 0),
     attr(ATTR.GEN_AI_USAGE_OUTPUT_AUDIO_TOKENS, usage.output_audio_tokens ?? 0),

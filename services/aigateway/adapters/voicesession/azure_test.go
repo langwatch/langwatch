@@ -225,8 +225,10 @@ func TestRelayBillsAnAzureSocketThatDropped(t *testing.T) {
 	t.Parallel()
 	r := newAzureRelayRig(t)
 	client, vendor := r.dial()
-	send(t, vendor, websocket.MessageText, []byte(responseDone("resp_1")))
-	readFrame(t, client)
+	for _, response := range []string{"resp_1", "resp_2"} {
+		send(t, vendor, websocket.MessageText, []byte(responseDone(response)))
+		readFrame(t, client)
+	}
 	require.NoError(t, vendor.CloseNow())
 
 	closed := readClose(t, client)
@@ -234,9 +236,10 @@ func TestRelayBillsAnAzureSocketThatDropped(t *testing.T) {
 	assert.Equal(t, "provider_connection_lost", closed.Reason)
 	assert.Equal(t, ReasonVendorClosed, r.metrics.awaitEnded(t))
 	reports := r.registry.snapshot()
-	require.Len(t, reports, 2)
+	require.Len(t, reports, 3)
 	assert.Equal(t, "resp_1", reports[0].ReportKey)
-	assert.True(t, reports[1].Final)
+	assert.Equal(t, "resp_2", reports[1].ReportKey)
+	assert.True(t, reports[2].Final)
 }
 
 // @scenario "An Azure session over budget is ended"
