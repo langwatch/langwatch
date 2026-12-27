@@ -15,12 +15,17 @@ export function catalogueVendorsOf(provider: string): readonly string[] {
     : [provider];
 }
 
+/** A model id without its provider or vendor part: `mistralai/x` is `x`. */
+export function bareModelIdOf(modelId: string): string {
+  return modelId.slice(modelId.indexOf("/") + 1);
+}
+
 /** The catalogue ids a `<provider>/<id>` call stands for under the provider's other vendors. */
 export function vendorCatalogueIdsOf(modelId: string): string[] {
   const slash = modelId.indexOf("/");
   if (slash === -1) return [];
   const provider = modelId.slice(0, slash);
-  const bare = modelId.slice(slash + 1);
+  const bare = bareModelIdOf(modelId);
   return catalogueVendorsOf(provider)
     .filter((vendor) => vendor !== provider)
     .map((vendor) => `${vendor}/${bare}`);

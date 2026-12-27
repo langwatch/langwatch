@@ -73,6 +73,35 @@ describe("provider catalogue vendors", () => {
       expect(ids).toContain("mistral/mistral-5-flash");
       expect(ids.some((id) => id.startsWith("mistralai/"))).toBe(false);
     });
+
+    /** @scenario A picker offers no aggregator name the provider's own API does not serve */
+    it("leaves out the aggregator names Mistral serves under another id", () => {
+      const ids = valuesOf(
+        offered({ providers: [{ provider: "mistral", enabled: true }], mode: "chat" }),
+      );
+
+      expect(ids).not.toContain("mistral/mistral-nemo");
+      expect(ids).not.toContain("mistral/mixtral-8x22b-instruct");
+      expect(ids).toContain("mistral/mistral-large-2512");
+    });
+
+    /** @scenario The provider's own model list narrows the catalogue's Mistral models */
+    it("offers only the catalogue ids the key's own model list carries", () => {
+      const ids = valuesOf(
+        offered({
+          providers: [
+            {
+              provider: "mistral",
+              enabled: true,
+              servedModels: ["mistral-5-nano", "mistral-large-2512", "open-mistral-nemo"],
+            },
+          ],
+          mode: "chat",
+        }),
+      ).filter((id) => id.startsWith("mistral/"));
+
+      expect(ids.toSorted()).toEqual(["mistral/mistral-5-nano", "mistral/mistral-large-2512"]);
+    });
   });
 
   describe("when an embeddings picker is opened with an enabled Voyage provider", () => {
@@ -84,6 +113,7 @@ describe("provider catalogue vendors", () => {
 
       expect(ids.filter((id) => id === "voyage/voyage-4")).toHaveLength(1);
       expect(ids.filter((id) => id === "voyage/voyage-3.5")).toHaveLength(1);
+      expect(ids).not.toContain("voyage/voyage-multimodal-3.5");
     });
   });
 

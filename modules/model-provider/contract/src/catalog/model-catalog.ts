@@ -12,6 +12,7 @@ import llmModelsOverlayRaw from "./model-catalog.overlay.json" with { type: "jso
 import type { LLMModelEntry, LLMModelRegistry } from "./model-catalog.types.ts";
 import { isShutDownModel } from "./model-shutdowns.ts";
 import {
+  bareModelIdOf,
   catalogueVendorsOf,
   providerModelIdOf,
   vendorCatalogueIdsOf,
@@ -185,8 +186,7 @@ export function findModelById(modelId: string): LLMModelEntry[] {
   return entry ? [entry] : [];
 }
 
-/** The id a catalogue entry is called by at its provider: `<provider>/<id without its vendor>`. */
-const bareCatalogueId = (model: LLMModelEntry): string => model.id.split("/").slice(1).join("/");
+const bareCatalogueId = (model: LLMModelEntry): string => bareModelIdOf(model.id);
 
 /** A provider's catalogue models of one mode, once per bare id, under every vendor id it maps. */
 function providerModelsOfMode(provider: string, mode: "chat" | "embedding"): LLMModelEntry[] {
@@ -266,12 +266,32 @@ const isBatchTier = (modelId: string): boolean => modelId.endsWith(":batch");
 const isUnservedOpenAITierPro = (modelId: string): boolean =>
   /^openai\/gpt-\d+(?:\.\d+)?-[a-z]+-pro$/.test(modelId);
 
+/**
+ * Aggregator names the provider's own API serves under another id (`open-mistral-nemo`, per
+ * https://docs.mistral.ai/getting-started/models/models_overview/), and Voyage's multimodal
+ * model, which its embeddings endpoint refuses.
+ */
+const UNSERVED_AT_PROVIDER: ReadonlySet<string> = new Set([
+  "mistralai/mistral-large",
+  "mistralai/mistral-medium-3",
+  "mistralai/mistral-medium-3.1",
+  "mistralai/mistral-nemo",
+  "mistralai/mistral-saba",
+  "mistralai/mistral-small-24b-instruct-2501",
+  "mistralai/mistral-small-3.1-24b-instruct",
+  "mistralai/mistral-small-3.2-24b-instruct",
+  "mistralai/mixtral-8x22b-instruct",
+  "mistralai/voxtral-small-24b-2507",
+  "voyageai/voyage-multimodal-3.5",
+]);
+
 /** Whether a model picker may offer this catalog id: a call naming it reaches a real model. */
 export function isPickableCatalogModel(modelId: string): boolean {
   return (
     !hasVariantSuffix(modelId) &&
     !isBatchTier(modelId) &&
     !isUnservedOpenAITierPro(modelId) &&
+    !UNSERVED_AT_PROVIDER.has(modelId) &&
     !isShutDownModel(modelId)
   );
 }

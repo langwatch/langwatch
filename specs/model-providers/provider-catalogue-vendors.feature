@@ -28,11 +28,29 @@ Feature: A provider lists the catalogue models filed under its vendor's id
     Then it offers "mistral/mistral-5-nano" and "mistral/mistral-5-flash"
     And it offers no "mistralai/" id
 
+  # The catalogue's base comes from an aggregator, which names some models its own
+  # way: Mistral serves "mistral-nemo" as "open-mistral-nemo". A picker leaves those
+  # names out, and a key's own model list narrows the rest, as for every provider.
+
+  @unit
+  Scenario: A picker offers no aggregator name the provider's own API does not serve
+    Given an enabled Mistral provider with no custom models
+    When a chat model picker is opened
+    Then it offers "mistral/mistral-large-2512"
+    And it offers neither "mistral/mistral-nemo" nor "mistral/mixtral-8x22b-instruct"
+
+  @unit
+  Scenario: The provider's own model list narrows the catalogue's Mistral models
+    Given an enabled Mistral provider whose key lists "mistral-5-nano", "mistral-large-2512" and "open-mistral-nemo"
+    When a chat model picker is opened
+    Then its Mistral models are "mistral/mistral-5-nano" and "mistral/mistral-large-2512"
+
   @unit
   Scenario: An embeddings picker offers an enabled Voyage provider's catalogue models
     Given an enabled Voyage provider with no custom models
     When an embeddings model picker is opened
     Then it offers "voyage/voyage-4" and "voyage/voyage-3.5" once each
+    And it does not offer "voyage/voyage-multimodal-3.5", which the embeddings endpoint refuses
 
   @unit
   Scenario: A custom model with a catalogue model's id is offered once

@@ -12,6 +12,7 @@ import type {
 } from "@langwatch/gateway-contract";
 import {
   apiKeyHeaderValue,
+  bareModelIdOf,
   getModelsForProvider,
   toLegacyCompatibleCustomModels,
 } from "@langwatch/model-provider-contract";
@@ -67,7 +68,7 @@ function buildHostedCatalog(): Record<string, string[]> {
       [
         ...new Set(
           getModelsForProvider(provider)
-            .map((model) => model.id.slice(model.id.indexOf("/") + 1))
+            .map((model) => bareModelIdOf(model.id))
             .filter((id) => id.length > 0),
         ),
       ],
