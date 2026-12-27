@@ -3,9 +3,20 @@
  * Runs the real posthog-js, so a release that moves words to another property fails here.
  * @see packages/browser-host/specs/product-analytics-masking.feature
  */
-import { type CaptureResult, PostHog } from "posthog-js";
+import { type CaptureResult, PostHog, type PostHogConfig } from "posthog-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+/** posthog-js takes `fetch` when it is imported, so the stand-in is there before it. */
+const { requests } = vi.hoisted(() => {
+  const requests: string[] = [];
+  globalThis.fetch = async (input) => {
+    requests.push(input instanceof Request ? input.url : String(input));
+    return new Response("{}", { status: 200 });
+  };
+  return { requests };
+});
+import "posthog-js/dist/logs";
+import "posthog-js/dist/posthog-recorder";
 import {
   codeOfName,
   maskAddress,
@@ -20,7 +31,7 @@ const SECRET = "refund for Ada";
 let sent: CaptureResult[] = [];
 let instance = 0;
 
-function startPostHog(): PostHog {
+function startPostHog(overrides: Partial<PostHogConfig> = {}): PostHog {
   instance += 1;
   return new PostHog().init(
     "phc_test",
@@ -40,6 +51,7 @@ function startPostHog(): PostHog {
           return event;
         },
       ],
+      ...overrides,
     },
     `masking-${instance}`,
   );
@@ -51,6 +63,11 @@ function eventNamed(name: string): CaptureResult {
   return event;
 }
 
+/** What the recorder sent, read before it is compressed. */
+function recorded(): string {
+  return JSON.stringify(sent.filter(({ event }) => event === "$snapshot"));
+}
+
 function click(selector: string): void {
   const element = document.querySelector(selector);
   element?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
@@ -59,10 +76,6 @@ function click(selector: string): void {
 describe("maskedCapture", () => {
   beforeEach(() => {
     sent = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => new Response("{}", { status: 200 })),
-    );
     document.title = "LangWatch";
     window.history.replaceState({}, "", "/demo/traces");
   });
@@ -171,6 +184,27 @@ describe("maskedCapture", () => {
     });
   });
 
+  describe("when a module reports an error with its raw stack", () => {
+    /** @scenario "A raw stack is sent without the message above it" */
+    it.each([
+      ["one line", `cannot save ${SECRET}`],
+      ["several lines", `cannot save\n    at ${SECRET}:1:2\n${SECRET}@acme:3:4\n${SECRET}`],
+    ])("keeps the frames and drops a message of %s", (_name, message) => {
+      const error = new Error(message);
+
+      startPostHog().capture("$exception", {
+        $exception_type: "Error",
+        $exception_message: error.message,
+        $exception_stack_trace_raw: error.stack,
+      });
+
+      const { properties } = eventNamed("$exception");
+      expect(properties.$exception_message).toBe("[hidden]");
+      expect(properties.$exception_stack_trace_raw).toMatch(/^\s+at .+:\d+:\d+/);
+      expect(JSON.stringify(sent)).not.toContain(SECRET);
+    });
+  });
+
   describe("when a session is recorded", () => {
     /** @scenario "A recording draws the page without its content" */
     it("masks text, inputs, attributes, console and requests", () => {
@@ -188,6 +222,11 @@ describe("maskedCapture", () => {
       expect(maskRecordedAttribute("class", "row open", paragraph)).toBe("row open");
       expect(maskRecordedAttribute("data-state", "open", paragraph)).toBe("open");
       expect(maskRecordedAttribute("data-selected", "true", paragraph)).toBe("true");
+      expect(maskRecordedAttribute("datetime", SECRET, paragraph)).toBe("[hidden]");
+      expect(maskRecordedAttribute("rr_width", "120.5px", paragraph)).toBe("120.5px");
+      expect(
+        maskRecordedAttribute("style", "background: url(https://x.example/a.png?q=ada)", paragraph),
+      ).toBe("background: url(https://x.example/a.png)");
       const sheet = "/assets/app.css?v=2";
       expect(maskRecordedAttribute("href", sheet, document.createElement("link"))).toBe(sheet);
 
@@ -199,6 +238,88 @@ describe("maskedCapture", () => {
       expect(request).toMatchObject({ name: "https://app.example.com/api/traces" });
       expect(JSON.stringify(request)).not.toContain(SECRET);
     });
+  });
+});
+
+describe("given a PostHog project that switches console capture and flags on", () => {
+  const { console: realConsole } = globalThis;
+
+  beforeEach(() => {
+    sent = [];
+    requests.length = 0;
+    vi.stubGlobal("console", { ...realConsole });
+    // The scripts PostHog loads from its own host, from the installed package instead.
+    Object.assign(Reflect.get(window, "__PosthogExtensions__"), {
+      loadExternalDependency: (_client: unknown, _kind: string, done: () => void) => done(),
+    });
+    Reflect.set(window, "_POSTHOG_REMOTE_CONFIG", {
+      phc_test: {
+        config: {
+          hasFeatureFlags: true,
+          logs: { captureConsoleLogs: true },
+          sessionRecording: { endpoint: "/s/", consoleLogRecordingEnabled: true },
+          supportedCompression: [],
+        },
+      },
+    });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(window, "_POSTHOG_REMOTE_CONFIG");
+    document.head.querySelectorAll("style").forEach((style) => style.remove());
+    document.body.innerHTML = "";
+    vi.unstubAllGlobals();
+  });
+
+  function startRecording(): PostHog {
+    const client = startPostHog({
+      advanced_disable_flags: false,
+      disable_external_dependency_loading: false,
+      session_recording: { ...maskedCapture.session_recording, compress_events: false },
+    });
+    client.startSessionRecording();
+    return client;
+  }
+
+  /** @scenario "A recording keeps the design of the page and none of its words" */
+  it("records the styles, and not a style that quotes content", async () => {
+    document.title = SECRET;
+    window.history.replaceState({}, "", "/demo/traces?q=ada-refund#ada-refund");
+    document.head.innerHTML = `<title>${SECRET}</title>
+      <style>.row { color: rebeccapurple }</style>
+      <style data-quotes-content>[data-facet-value="${SECRET}"] { color: red }</style>`;
+    document.body.innerHTML = `
+      <main class="row" title="${SECRET}" datetime="${SECRET}" data-value="${SECRET}">
+        <p>${SECRET}</p><input value="${SECRET}" placeholder="${SECRET}">
+      </main>`;
+
+    const client = startRecording();
+
+    // The recorder waits for a first interaction, then sends what it holds every two seconds.
+    click("main");
+    await vi.waitFor(() => expect(recorded()).toContain("rebeccapurple"), { timeout: 4_000 });
+    window.history.pushState({}, "", "/demo/datasets?q=ada-refund");
+    client.capture("$pageview", { title: SECRET });
+    client.stopSessionRecording();
+
+    expect(recorded()).toContain('"class":"row"');
+    expect(recorded()).toContain("/demo/traces");
+    expect(recorded()).not.toContain("ada-refund");
+    expect(recorded()).not.toContain(SECRET);
+  });
+
+  /** @scenario "A switch in the PostHog project cannot send console lines or addresses" */
+  it("sends no console line and no flag request", async () => {
+    const client = startRecording();
+
+    globalThis.console.error(`cannot save ${SECRET}`);
+    client.identify("user_1");
+    client.logs?.flushLogs();
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(requests.filter((url) => /\/logs|\/flags/.test(url))).toEqual([]);
+    expect(recorded()).not.toContain(SECRET);
+    client.stopSessionRecording();
   });
 });
 

@@ -49,31 +49,31 @@ const NAMING_ATTRIBUTES = new Set([
   "aria-activedescendant",
 ]);
 
-/** Attributes whose value is text for people, or a document of its own. */
-const CONTENT_ATTRIBUTES = new Set([
-  "title",
-  "alt",
-  "placeholder",
-  "value",
-  "label",
-  "content",
-  "download",
-  "summary",
-  "srcdoc",
-  "aria-label",
-  "aria-description",
-  "aria-placeholder",
-  "aria-roledescription",
-  "aria-valuetext",
+/** What a recording keeps as well, because the page is drawn from it. */
+const DRAWN_ATTRIBUTES = new Set([
+  "_csstext",
+  "width",
+  "height",
+  "rel",
+  "media",
+  "dir",
+  "aria-current",
+  "aria-haspopup",
+  "aria-orientation",
+  "aria-sort",
 ]);
 
-/** The values of a data attribute that styles read and that name nothing. */
+/** The values of any attribute that styles read and that name nothing. */
 const PLAIN_STATE = /^(|true|false|-?\d+(\.\d+)?(px|%)?)$/;
 
 const ADDRESS_ATTRIBUTES = new Set(["href", "xlink:href", "action", "formaction", "cite"]);
 
-/** What a recording draws nothing of: media, embeds and anything rendered to pixels. */
-const BLOCKED_ELEMENTS = "img, picture, svg, video, canvas, iframe, object, embed, style";
+/**
+ * What a recording draws nothing of: media, embeds and anything rendered to pixels. The page's
+ * styles are recorded, so a style element that quotes a member's data is marked to stay out.
+ */
+const BLOCKED_ELEMENTS =
+  "img, picture, svg, video, canvas, iframe, object, embed, style[data-quotes-content]";
 
 const FNV_OFFSET = 0x811c9dc5;
 const FNV_PRIME = 0x01000193;
@@ -175,6 +175,19 @@ function maskAddresses({
   );
 }
 
+const STACK_FRAME = /^\s*(at\s.+:\d+:\d+\)?|\S*@\S+:\d+:\d+)$/;
+
+/** The frames of a stack. A browser writes the error's message above them. */
+function maskStack({ stack, message }: { stack: unknown; message: unknown }): string {
+  if (typeof stack !== "string") return HIDDEN;
+  const end = typeof message === "string" && message ? stack.indexOf(message) : -1;
+  const frames = end < 0 ? stack : stack.slice(end + String(message).length);
+  return frames
+    .split("\n")
+    .filter((line) => STACK_FRAME.test(line))
+    .join("\n");
+}
+
 function maskException(exception: unknown): unknown {
   if (typeof exception !== "object" || exception === null) return HIDDEN;
   return { ...exception, value: HIDDEN };
@@ -197,6 +210,12 @@ function maskProperties({ event, properties }: { event: string; properties: Prop
   if (Array.isArray(masked.$exception_values)) {
     masked.$exception_values = masked.$exception_values.map(() => HIDDEN);
   }
+  if ("$exception_stack_trace_raw" in masked) {
+    masked.$exception_stack_trace_raw = maskStack({
+      stack: properties.$exception_stack_trace_raw,
+      message: properties.$exception_message,
+    });
+  }
   if ("$exception_message" in masked) masked.$exception_message = HIDDEN;
   return masked;
 }
@@ -212,25 +231,30 @@ export function maskEvent(event: CaptureResult | null): CaptureResult | null {
   };
 }
 
-/**
- * One attribute of a recorded page: what styles or places an element stays, what it says does
- * not.
- */
+/** One attribute of a recorded page: hidden, unless it is known to hold no words. */
 export function maskRecordedAttribute(name: string, value: string, element?: Element): string {
   const attribute = name.toLowerCase();
-  if (CONTENT_ATTRIBUTES.has(attribute)) return HIDDEN;
+  if (NAMING_ATTRIBUTES.has(attribute)) return codeOfName(value);
   if (ADDRESS_ATTRIBUTES.has(attribute)) {
     return element?.tagName.toLowerCase() === "link" ? value : maskLink(value);
   }
-  if (NAMING_ATTRIBUTES.has(attribute)) return codeOfName(value);
-  if (!attribute.startsWith("data-") || FIXED_ATTRIBUTES.has(attribute)) return value;
-  return PLAIN_STATE.test(value) ? value : HIDDEN;
+  if (attribute === "style") return value.replace(/https?:\/\/[^\s"')]+/gi, maskAddress);
+  const isKept =
+    FIXED_ATTRIBUTES.has(attribute) ||
+    DRAWN_ATTRIBUTES.has(attribute) ||
+    attribute.startsWith("rr_") ||
+    PLAIN_STATE.test(value);
+  return isKept ? value : HIDDEN;
 }
 
 /** Stated here rather than left to the PostHog project, where one switch would undo it. */
 export const maskedCapture = {
   mask_all_text: true,
   enable_recording_console_log: false,
+  // PostHog Logs reads its own project switch and sends console lines past `before_send`.
+  logs: { captureConsoleLogs: false, beforeSend: () => null },
+  // The flag request carries the first address unmasked. The app asks its own api for flags.
+  advanced_disable_feature_flags: true,
   before_send: maskEvent,
   session_recording: {
     recordCrossOriginIframes: true,

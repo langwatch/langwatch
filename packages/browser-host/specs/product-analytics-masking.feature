@@ -48,11 +48,32 @@ Feature: Product analytics never carry page content
     Then the event carries the error's type and stack
     And not what it says
 
+  @integration
+  Scenario: A raw stack is sent without the message above it
+    Given an error whose message quotes content, on one line or on several
+    When a module reports it with the browser's raw stack
+    Then the event carries the frames of the stack
+    And not what the error says
+
+  @integration
+  Scenario: A recording keeps the design of the page and none of its words
+    Given a page with a style element, and one marked as quoting content
+    When the page is recorded
+    Then the recording holds the first and not the second
+    And no text, input value or attribute that holds words
+
+  @integration
+  Scenario: A switch in the PostHog project cannot send console lines or addresses
+    Given a PostHog project that captures console lines and evaluates feature flags
+    When the page writes a console line and a member is identified
+    Then no console line is sent
+    And no feature flag request, which would carry the first address
+
   @unit
   Scenario: A recording draws the page without its content
     When a session is recorded
     Then all text and inputs are masked, and media is left out
-    And attributes that hold words or addresses are masked
+    And every attribute is hidden that is not known to hold no words
     And neither console output nor request bodies are recorded
 
   @unit
