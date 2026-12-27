@@ -285,7 +285,7 @@ function FailureReasons({
       ref={sectionRef}
       tabIndex={-1}
       outline="none"
-      scrollMarginTop={4}
+      scrollMarginTop="72px"
       data-testid="results-failure-reasons"
     >
       <Card

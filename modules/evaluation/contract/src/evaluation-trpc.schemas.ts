@@ -183,6 +183,17 @@ const onlineEvaluationDraftSchemaDefinition = z
     mappings: evaluationRunMappingsSchema.optional(),
     /** The saved version a code evaluator runs; absent, its latest. */
     evaluatorVersion: z.number().int().positive().nullable().optional(),
+    /**
+     * The saved evaluator the draft edits or picked, whose corrected examples the judge under test
+     * reads as its online runs do (ADR-283): at `label`, else the latest.
+     */
+    examplesOf: z
+      .object({
+        evaluatorId: z.string().min(1),
+        label: z.string().min(1).max(64).optional(),
+      })
+      .strict()
+      .optional(),
     /** The code as the member edited it, run in place of the saved version's. */
     code: codeEvaluatorConfigSchema.optional(),
     /** The conditions a match must also meet, as a live run checks them; never at batch level. */
@@ -566,6 +577,15 @@ const onlineEvaluationEstimateEngineSchemaDefinition = z
     reasons: decisionDraftReasonsSchema
       .optional()
       .describe("The reasons a Decision model picks from when the check fails."),
+    examplesBytes: z
+      .number()
+      .int()
+      .min(0)
+      .max(10_000_000)
+      .optional()
+      .describe(
+        "The size in bytes of the corrected examples the judge reads before each result; it adds to every call's cost.",
+      ),
   })
   .strict()
   .refine(
