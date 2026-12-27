@@ -13,6 +13,7 @@ import type {
 import type { Logger } from "@langwatch/observability";
 
 import type { InstantEvalRateLimiter } from "../channels/instant-eval-classifier.channel.ts";
+import { abortableSleep } from "../channels/instant-eval-late-answer.channel.ts";
 import type {
   InstantEvalLlmJudgeAnswer,
   InstantEvalLlmJudgeChannel,
@@ -131,13 +132,23 @@ export class InstantEvalJudgeLlmLegService {
     const onWaited = (ms: number) => {
       waitedMs += ms;
     };
+    // What a send may still take once `aheadMs` more have gone by.
+    const leftAfter = (aheadMs: number) => {
+      const spentMs = Math.ceil(performance.now() - startedAt) + aheadMs;
+      const timeoutMs = Math.floor(call.timeoutMs - spentMs + waitedMs);
+      const leftMs = limitMs === undefined ? undefined : limitMs - spentMs;
+      return { timeoutMs, leftMs, isOver: Math.min(timeoutMs, leftMs ?? timeoutMs) <= 0 };
+    };
     let answer = await this.sendOne({ call, question, asksSureness, limitMs, onWaited });
     for (let retry = 0; retry < retries; retry++) {
       if (answer.outcome !== "skipped" || !answer.isRetryable) return answer;
-      const spentMs = Math.ceil(performance.now() - startedAt);
-      const timeoutMs = Math.floor(call.timeoutMs - spentMs + waitedMs);
-      const leftMs = limitMs === undefined ? undefined : limitMs - spentMs;
-      if (Math.min(timeoutMs, leftMs ?? timeoutMs) <= 0) return answer;
+      // The wait the refusal named is the send's own time, unlike one on the limiter.
+      const { retryAfterMs = 0 } = answer;
+      if (leftAfter(retryAfterMs).isOver) return answer;
+      if (retryAfterMs > 0) await abortableSleep(retryAfterMs, this.input.signal);
+      // Read again: a wait can end later than asked.
+      const { timeoutMs, leftMs, isOver } = leftAfter(0);
+      if (isOver) return answer;
       const again = { ...call, timeoutMs };
       answer = await this.sendOne({
         call: again,

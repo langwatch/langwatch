@@ -10,15 +10,18 @@ import {
   RIGHT_LANGUAGE_PROMPT,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import {
-  defaultJudgeDecisionModelOf,
-  type ModelProviderApi,
-} from "@langwatch/model-provider-contract";
+import { defaultJudgeModelOf, type ModelProviderApi } from "@langwatch/model-provider-contract";
 
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
+import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
+
+/** The feature whose model is the project's normal evaluator model. */
+const PROJECT_JUDGE_FEATURE_KEY = "evaluator.create_default";
 
 type EvaluationRetiredEvaluatorDeps = Readonly<{
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+  /** The project's normal evaluator model, asked where no decision model can answer. */
+  projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
   /**
    * The hosted product, where LangWatch Instant answers when the project has no model of its own
    * for Instant Evals.
@@ -26,8 +29,18 @@ type EvaluationRetiredEvaluatorDeps = Readonly<{
   isSaas: boolean;
 }>;
 
+/** The judge of a run; without a model it names none, and its reading is the error saying so. */
+type RetiredRunJudge = RetiredEvaluatorJudge & Readonly<{ hasModel: boolean }>;
+
 const NO_LANGUAGE_TO_COMPARE_WITH =
   "Skipped: there is no input to compare the output with, and no expected language is set.";
+const NO_MODEL_TO_ASK: SingleEvaluationResult = {
+  status: "error",
+  error_type: "model_not_configured",
+  details:
+    "This check asks a model, and the project has none it can use. Add a model provider and set a default model in Settings > Model Providers.",
+  traceback: [],
+};
 
 function isBlank(value: unknown): boolean {
   return value === undefined || value === null || (typeof value === "string" && !value.trim());
@@ -49,38 +62,47 @@ export class EvaluationRetiredEvaluatorService {
     projectId: string;
     evaluatorType: string;
     settings: Record<string, unknown> | null | undefined;
-  }): Promise<RetiredEvaluatorJudge[]> {
+  }): Promise<RetiredRunJudge[]> {
     const read = readRetiredEvaluator({ evaluatorType, settings });
     if (read.kind === "current") return [];
-    const { isSaas, decisionModels } = this.deps;
+    const { isSaas, decisionModels, projectModels } = this.deps;
     const column = await decisionModels.resolveDecisionModel({ projectId });
     const available = isSaas
       ? []
       : await decisionModels.listDecisionModelsForProject({ projectId });
-    return [read.judgeOn(defaultJudgeDecisionModelOf({ isSaas, column, available }))];
+    const chosen = defaultJudgeModelOf({ isSaas, column, available });
+    if (chosen.kind === "decision") return [{ ...read.judgeOn(chosen), hasModel: true }];
+    const model = await projectModels.findModelToCall({
+      projectId,
+      featureKey: PROJECT_JUDGE_FEATURE_KEY,
+    });
+    if (!model) return [{ ...read.judgeOn({ model: "", kind: "llm_judge" }), hasModel: false }];
+    return [{ ...read.judgeOn({ model, kind: "llm_judge" }), hasModel: true }];
   }
 
   /**
    * What the judge reads of a call: the fields its question names. With no input there is no
-   * language to compare with, so a question that names none of its own has no answer.
+   * language to compare with, so a question that names none of its own has no answer. With no
+   * model to ask, the result says what to set up.
    */
   readingOf({
     judge,
     data,
   }: {
-    judge: RetiredEvaluatorJudge;
+    judge: RetiredRunJudge;
     data: Record<string, unknown>;
   }):
     | { kind: "asked"; data: Record<string, unknown> }
-    | { kind: "skipped"; result: SingleEvaluationResult } {
+    | { kind: "unasked"; result: SingleEvaluationResult } {
     const named = new Set(promptVariablesOf(judge.settings.prompt));
     const read = Object.fromEntries(Object.entries(data).filter(([field]) => named.has(field)));
     if (judge.settings.prompt === RIGHT_LANGUAGE_PROMPT && isBlank(read.input)) {
       return {
-        kind: "skipped",
+        kind: "unasked",
         result: { status: "skipped", details: NO_LANGUAGE_TO_COMPARE_WITH },
       };
     }
+    if (!judge.hasModel) return { kind: "unasked", result: NO_MODEL_TO_ASK };
     return { kind: "asked", data: read };
   }
 

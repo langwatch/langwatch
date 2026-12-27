@@ -151,7 +151,7 @@ aggregate run **without** the failed one, out of order.
   that.
 - **Commands and subscribers** in general (`job_type` other than a projection):
   their job is the only copy of the work. A replay of the event log does not
-  re-run them (`gq_retry_encode_failures_total` notes the same for subscribers).
+  re-run them.
   Dead-letter only when the work is truly unwanted, and redrive within the 7
   days.
 - **Billing, credits and deletion work**: dead-lettering skips a charge, a grant

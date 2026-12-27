@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"testing/fstest"
 	"testing/synctest"
 	"time"
 
@@ -79,7 +80,7 @@ func TestRunSlots_ACallerThatLeavesGivesUpItsPlace(t *testing.T) {
 		synctest.Wait()
 		require.True(t, next.ok, "the turn must go to the run that still waits")
 		assert.Equal(t, 1, s.held)
-		assert.Empty(t, s.waiting)
+		assert.Empty(t, s.live)
 	})
 }
 
@@ -93,7 +94,7 @@ func TestRunSlots_AWaitEndsWhenPatienceIsSpent(t *testing.T) {
 
 		assert.False(t, ok)
 		assert.Equal(t, 3*time.Second, time.Since(start))
-		assert.Empty(t, s.waiting)
+		assert.Empty(t, s.live)
 		holder.end()
 		assert.Zero(t, s.held)
 	})
@@ -220,12 +221,170 @@ func TestPatienceOf_IsHalfOfTheSoonerDeadline(t *testing.T) {
 }
 
 // @scenario "The operator's limit on code runs at once reaches the executor"
-func TestMaxRunsFor_CountsAtLeastTwoCPUs(t *testing.T) {
+func TestMaxRunsFor_WithoutACPULimitCountsAtLeastTwoCPUs(t *testing.T) {
 	before := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(before)
 
-	assert.Equal(t, 16, maxRunsFor(0))
-	assert.Equal(t, 3, maxRunsFor(3))
+	assert.Equal(t, 16, maxRunsFor(0, 0))
+	assert.Equal(t, 3, maxRunsFor(3, 0))
 	runtime.GOMAXPROCS(4)
-	assert.Equal(t, 32, maxRunsFor(0))
+	assert.Equal(t, 32, maxRunsFor(0, 0))
+}
+
+// @scenario "The default limit follows the CPU limit of the container"
+func TestMaxRunsFor_FollowsTheCPULimit(t *testing.T) {
+	before := runtime.GOMAXPROCS(2)
+	defer runtime.GOMAXPROCS(before)
+
+	for limit, want := range map[float64]int{0.1: 2, 0.25: 2, 0.5: 2, 0.75: 3, 1: 4, 1.5: 6, 2: 8} {
+		assert.Equal(t, want, maxRunsFor(0, limit), "%v CPUs", limit)
+	}
+	assert.Equal(t, 20, maxRunsFor(20, 0.5), "the operator's number wins")
+}
+
+// @scenario "The default limit follows the CPU limit of the container"
+func TestRunLimitOf_AnExecutorStartsWithTheLimitOfItsContainer(t *testing.T) {
+	before := runtime.GOMAXPROCS(2)
+	defer runtime.GOMAXPROCS(before)
+	oneCPU := fstest.MapFS{"sys/fs/cgroup/cpu.max": {Data: []byte("100000 100000\n")}}
+
+	assert.Equal(t, 4, runLimitOf(oneCPU, false, 0))
+	assert.Equal(t, 16, runLimitOf(oneCPU, true, 0), "AWS Lambda keeps the wider default")
+	assert.Equal(t, 16, runLimitOf(fstest.MapFS{}, false, 0), "no limit")
+	assert.Equal(t, 3, runLimitOf(oneCPU, false, 3), "the operator's number wins")
+
+	e, err := newExecutor(Options{Python: "false"}, oneCPU)
+	require.NoError(t, err)
+	assert.Equal(t, 4, e.MaxConcurrentRuns())
+}
+
+// @scenario "The default limit follows the CPU limit of the container"
+func TestCPULimitOf_ReadsTheControlGroup(t *testing.T) {
+	for name, tc := range map[string]struct {
+		files map[string]string
+		want  float64
+	}{
+		"a container's own group": {
+			files: map[string]string{"proc/self/cgroup": "0::/\n", "sys/fs/cgroup/cpu.max": "50000 100000\n"},
+			want:  0.5,
+		},
+		"the lowest limit on the way up": {
+			files: map[string]string{
+				"proc/self/cgroup":              "0::/pod/app\n",
+				"sys/fs/cgroup/pod/app/cpu.max": "200000 100000\n",
+				"sys/fs/cgroup/pod/cpu.max":     "25000 100000\n",
+			},
+			want: 0.25,
+		},
+		"version 1": {
+			files: map[string]string{
+				"proc/self/cgroup":                    "4:cpu,cpuacct:/docker/x\n",
+				"sys/fs/cgroup/cpu/cpu.cfs_quota_us":  "150000\n",
+				"sys/fs/cgroup/cpu/cpu.cfs_period_us": "100000\n",
+			},
+			want: 1.5,
+		},
+		"version 1 without a limit": {
+			files: map[string]string{
+				"sys/fs/cgroup/cpu/cpu.cfs_quota_us":  "-1\n",
+				"sys/fs/cgroup/cpu/cpu.cfs_period_us": "100000\n",
+			},
+		},
+		"no limit":        {files: map[string]string{"proc/self/cgroup": "0::/\n", "sys/fs/cgroup/cpu.max": "max 100000\n"}},
+		"unreadable text": {files: map[string]string{"proc/self/cgroup": "0::/\n", "sys/fs/cgroup/cpu.max": "soon\n"}},
+		"no such files":   {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := fstest.MapFS{}
+			for path, content := range tc.files {
+				root[path] = &fstest.MapFile{Data: []byte(content)}
+			}
+			assert.InDelta(t, tc.want, cpuLimitOf(root), 0.001)
+		})
+	}
+}
+
+// @scenario "A run somebody waits for goes before the background runs that wait"
+func TestRunSlots_ALiveRunGoesBeforeAFullBackgroundQueue(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newRunSlots(2)
+		holder, other := mustAcquire(t, s), mustAcquire(t, s)
+		background := make([]*waiter, 20)
+		for i := range background {
+			background[i] = startWaiting(WithBackground(t.Context()), s)
+		}
+		guardrail := startWaiting(t.Context(), s)
+
+		holder.end()
+		synctest.Wait()
+		require.True(t, guardrail.ok, "the live run takes the first free slot")
+		for _, w := range background {
+			require.False(t, w.done)
+		}
+
+		// With no live run left, the background runs go in the order they came.
+		slots := []*runSlot{other, guardrail.slot}
+		for _, w := range background {
+			slots[0].end()
+			synctest.Wait()
+			require.True(t, w.ok)
+			slots = append(slots[1:], w.slot)
+		}
+		for _, slot := range slots {
+			slot.end()
+		}
+		assert.Zero(t, s.held)
+	})
+}
+
+// @scenario "Background runs advance while live runs keep coming"
+func TestRunSlots_BackgroundRunsAreNotStarved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newRunSlots(1)
+		slot := mustAcquire(t, s)
+		background := []*waiter{
+			startWaiting(WithBackground(t.Context()), s),
+			startWaiting(WithBackground(t.Context()), s),
+		}
+		live := make([]*waiter, 8)
+		for i := range live {
+			live[i] = startWaiting(t.Context(), s)
+		}
+
+		order := ""
+		for _, want := range []*waiter{
+			live[0], live[1], live[2], background[0],
+			live[3], live[4], live[5], background[1], live[6], live[7],
+		} {
+			slot.end()
+			synctest.Wait()
+			require.True(t, want.ok, "after %q", order)
+			slot = want.slot
+			order += "."
+		}
+		slot.end()
+		assert.Zero(t, s.held)
+	})
+}
+
+// @scenario "A waiting run whose caller goes away leaves the queue"
+func TestRunSlots_ABackgroundRunThatLeavesIsNotCounted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newRunSlots(1)
+		holder := mustAcquire(t, s)
+		ctx, leave := context.WithCancel(WithBackground(t.Context()))
+		gone := startWaiting(ctx, s)
+		next := startWaiting(WithBackground(t.Context()), s)
+
+		leave()
+		synctest.Wait()
+		require.True(t, gone.done)
+		assert.False(t, gone.ok)
+
+		holder.end()
+		synctest.Wait()
+		require.True(t, next.ok)
+		next.slot.end()
+		assert.Zero(t, s.held)
+	})
 }

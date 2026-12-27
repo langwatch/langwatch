@@ -34,6 +34,8 @@ export type InstantEvalJudgeAsk = Readonly<{
    * `some` question of the run has one: how long a guardrail may still wait before returning it.
    */
   held?: "every" | "some" | undefined;
+  /** What a decision model leaves out goes to the next fallback too, as what an LLM leaves out. */
+  isRestPassedOn?: boolean;
   /** A step after the first with one behind it, so a guardrail leaves that one its time. */
   isMiddleStep?: boolean;
 }>;
@@ -94,35 +96,44 @@ export class InstantEvalJudgeGuardrailTriesService {
   }
 
   /**
-   * The backends to ask in turn, each with the most its send may take. It ends when a guardrail's
-   * retry or the ask's time is spent; a first try is short only while another model is free to ask.
+   * The backends to ask in turn, each with the most its send may take, but those with no question
+   * left at their turn. It ends when a guardrail's retry or the ask's time is spent; a first try is
+   * short only while another model is free to ask.
    */
   *turnsOf(
-    ask: InstantEvalJudgeAsk,
+    ask: InstantEvalJudgeAsk & { isNeeded: (backend: string) => boolean },
   ): Generator<{ candidate: string; limitMs: number | undefined }> {
-    const candidates = ask.isRetryHeld ? [ask.backend] : this.candidatesOf(ask);
-    const later = ask.isRetryHeld ? [] : this.laterOf(ask);
+    const [candidates, later] = this.modelsOf(ask);
+    const isFree = (name: string) => this.isOn(name) && ask.isNeeded(name);
     let isFirst = ask.isFirstTry ?? false;
     for (const [at, candidate] of candidates.entries()) {
+      if (!ask.isNeeded(candidate)) continue;
       const behind = [...candidates.slice(at + 1), ...later];
-      const isAnotherLeft = behind.some((name) => name !== candidate && this.isOn(name));
+      const isAnotherLeft = behind.filter(isFree).some((name) => name !== candidate);
       const isFirstSend = isFirst;
       // A switched-off backend sends nothing, so it is no try.
       if (this.isOn(candidate)) {
-        if (!isFirst && !this.isRetryLeft) return;
-        this.count({ isFirst });
+        if (!this.takesTry({ isFirst })) return;
         isFirst = false;
       }
       const limitMs = this.limitOf({ ask, isAnotherLeft, isFirstSend });
-      // Once an ask's time is spent, none is left for a fallback.
-      if (at > 0 && limitMs === 0) return;
+      const isFallback = at > 0 || candidate !== ask.backend;
+      if (isFallback && limitMs === 0) return;
       yield { candidate, limitMs: limitMs === 0 ? 1 : limitMs };
     }
   }
 
-  /** Counts a model asked; a first try beside another counts once. */
-  private count({ isFirst }: { isFirst: boolean }): void {
+  /** An ask's own models and those of the steps after it; with its retry held, only its first. */
+  private modelsOf(ask: InstantEvalJudgeAsk): [readonly string[], readonly string[]] {
+    if (ask.isRetryHeld) return [[ask.backend], []];
+    return [this.candidatesOf(ask), this.laterOf(ask)];
+  }
+
+  /** Counts a model asked, false when no try is left; a first try beside another counts once. */
+  private takesTry({ isFirst }: { isFirst: boolean }): boolean {
+    if (!isFirst && !this.isRetryLeft) return false;
     this.asked = Math.max(this.asked, 1) + (isFirst ? 0 : 1);
+    return true;
   }
 
   private limitOf({
