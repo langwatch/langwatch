@@ -26,6 +26,7 @@ import {
 } from "../../model/pii-entity-labels.ts";
 import {
   type PiiRedactionModelOffer,
+  RULE_BASED_LIMIT,
   STRICT_AWAITS_ADMIN_NOTE,
 } from "../../model/pii-redaction-level-offer.ts";
 import { PatternListField } from "../elements/pattern-list-field.tsx";
@@ -62,6 +63,9 @@ const piiChoiceCollection = createListCollection<{
     { value: "custom", label: "Custom", description: "Choose exactly what to redact." },
   ],
 });
+
+/** What the rule-based detector finds by the shape of a word, not by a pattern. */
+const NAME_ENTITIES = ["PERSON", "LOCATION"];
 
 function HelpTip({ content }: { content: string }) {
   return (
@@ -187,6 +191,11 @@ export function PiiRedactionFields({
             selected={form.piiEntities}
             onToggle={toggleEntity}
           />
+          {NAME_ENTITIES.some((entity) => form.piiEntities.includes(entity)) && (
+            <Text fontSize="xs" color="fg.muted">
+              {RULE_BASED_LIMIT}
+            </Text>
+          )}
         </VStack>
       )}
       {scopesPiiModel(form.piiChoice) && (

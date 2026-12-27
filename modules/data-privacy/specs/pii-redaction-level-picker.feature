@@ -8,8 +8,8 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
   # or street addresses. The picker reads and writes the organization's own privacy
   # rule through the same setForScope call the rule drawer saves with, changing only
   # its PII level. Everything here is behind release_pii_redaction_model_enabled on
-  # LangWatch Cloud: with the flag off for the organization the page and the drawer
-  # are as they were. The browser cannot see whether the deployment names a model
+  # LangWatch Cloud: with the flag off for the organization the page is as it was, and the
+  # drawer says Strict is rule-based. The browser cannot see whether the deployment names a model
   # endpoint. On a self-hosted deployment the model comes with the Enterprise license,
   # never priced: licensed with the flag (the chart forces it with the endpoint), the
   # page offers the model; licensed without it, the drawer says to ask for it to be turned
@@ -27,6 +27,13 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     Then the page shows no organization PII level picker
     And the page names no price and no LangWatch PII Redaction Model
     And the effective summary names the PII level as before
+
+  @integration
+  Scenario: Without the flag a Strict rule says which names the rule-based detector leaves
+    Given release_pii_redaction_model_enabled is off for "acme"
+    When an admin opens a Strict rule in the drawer
+    Then the drawer says Strict uses the rule-based detector and which scripts it covers
+    And it names no price and no LangWatch PII Redaction Model
 
   @integration
   Scenario: With the flag the page offers Essential and Strict for the organization
@@ -298,6 +305,14 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     Then a rule already on Strict, a free organization, a self-hosted deployment and a level other than Strict save without asking
     And so does a member who cannot accept the price while no organization admin has accepted it
 
+  # No Custom rule reaches the model, so its names are always looked for by the rule-based detector.
+  @integration
+  Scenario: Custom with names ticked says which names the rule-based detector leaves
+    Given an admin adds a privacy rule at the Custom level
+    When the admin ticks person names or locations
+    Then the drawer says which scripts the rule-based detector covers and that names in any other are not hidden
+    And with neither ticked it does not say so
+
   # On LangWatch Cloud a priced organization reaches the model only once an organization admin
   # accepted its price on this page (ADR-201 decision 15). An organization on Strict without a
   # recorded acceptance, including one that confirmed the price before this change, keeps
@@ -313,7 +328,7 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     Then the picker says "Organization on Strict (rule-based)"
     And Strict reads "Currently on rule-based, no charge" beside its title
     And Strict offers "Switch to the PII Redaction Model" under its price
-    And the page says rule-based detection does not hide names in Japanese, Korean or Thai, and that the model finds more
+    And the page says rule-based detection does not hide names in scripts it does not cover, such as Hebrew, Japanese, Korean or Thai, and that the model finds more
     And the page says "Switching to the model asks an organization admin to accept its price first."
     And the page does not say Strict is billed
     And the effective summary does not say Strict runs the LangWatch PII Redaction Model

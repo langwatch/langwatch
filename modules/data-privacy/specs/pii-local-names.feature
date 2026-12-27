@@ -32,6 +32,15 @@ Feature: Finding names and places inside the process
     Given a JSON object with a name and a city among its values
     When the process looks for names and places
     Then those two values are found, and no key or status is
+    And a key that is itself a name, accents or not, is kept
+
+  @unit
+  Scenario: Identifiers are kept
+    Given model ids, setting keys, tool names, package names, hosts, paths and enum values, as a trace holds them
+    When the process looks for names and places
+    Then none of them is taken for a name or a place
+    And a name in the message beside them is still found
+
 
   @unit
   Scenario: A Chinese name is found after words that announce it or before a title
@@ -46,6 +55,25 @@ Feature: Finding names and places inside the process
     Given a sentence with a name in Japanese, Korean or Thai
     When the process looks for names and places
     Then nothing is found
+
+  # A text is somebody else's input, so none may hold up the process that reads it.
+  @unit
+  Scenario: One mark or word repeated for a whole text is read as fast as any text
+    Given a long text of nothing but backslashes, quotes, one capital letter or one month
+    When the process looks for names and places
+    Then it takes no more than a few times as long as a normal text of that length
+
+  @unit
+  Scenario: A batch of many texts leaves the event loop its turns
+    Given a batch of short texts, 200,000 characters together
+    When the process checks the batch
+    Then the event loop gets a turn at least every 50,000 characters
+
+  @unit
+  Scenario: A name at the end of a slice of a long text is found whole
+    Given a text over 50,000 characters with a full name across that limit
+    When the process checks the text
+    Then it is cut before the sentence of the name, and the whole name is hidden
 
   @unit
   Scenario: Every finding covers the text it was read from

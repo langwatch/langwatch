@@ -90,7 +90,7 @@ export const FEATURE_FLAGS = [
     legacyEnvVar: "LANGWATCH_DISABLE_CAUSALITY_LOOP_GUARD",
   },
   // Strict PII kill switch. The native secrets and essential PII floor always
-  // runs; this only sheds the strict pass (the PII model and the check in-process).
+  // runs; this only sheds the strict pass (the PII model, or the check in the process).
   {
     key: "ops_pii_strict_redaction_disabled",
     scope: "SYSTEM",

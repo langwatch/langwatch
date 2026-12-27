@@ -20,11 +20,12 @@ export function uncasedNamesIn(text: string): LocalName[] {
       const before = tokens[at - 1];
       const isBesideName = [before, tokens[at + 1]].some((other) => other && isListedName(other));
       const isAfterCue = ["named", "title", "greeting"].includes(before?.cue ?? "");
-      if (isBesideName || isAfterCue) return [{ entity: "PERSON", start, end }];
+      if (isBesideName || isAfterCue)
+        return [{ entity: "PERSON" as const, start, end, isSure: true }];
     }
     const isPlace =
       facts.place >= 2 && facts.ordinary <= COMMON && token.word.length >= MANY_LETTERS;
-    return isPlace ? [{ entity: "LOCATION", start, end }] : [];
+    return isPlace ? [{ entity: "LOCATION" as const, start, end, isSure: true }] : [];
   });
   return joined({ text, names });
 }

@@ -11,6 +11,36 @@ import { isPythonSpace } from "./python-whitespace.rules.ts";
 /** One text through the model: its redacted form, or left as it was. */
 export type PiiClearing = { kind: "redacted"; text: string } | { kind: "unchanged" };
 
+/** How far back from a window's end a cut is looked for. */
+const PII_ANALYSIS_CUT_LOOKBACK = 1_000;
+
+/**
+ * Where a window may end, best first: what no name, address or number holds, the end of a clause,
+ * a space, then any character an email address or a number does not hold.
+ */
+const PII_ANALYSIS_CUTS = [
+  /[\n\r"{}[\]<>|;]/g,
+  /[.,!?:]\s/g,
+  /\s/g,
+  /[^\p{L}\p{M}\p{N}\p{Cs}._%+@-]/gu,
+];
+
+/** Where a window that may not pass `limit` ends: after the best cut of its last 1,000. */
+export function windowEndOf({ text, limit }: { text: string; limit: number }): number {
+  const from = limit - PII_ANALYSIS_CUT_LOOKBACK;
+  const tail = text.slice(from, limit);
+  for (const cut of PII_ANALYSIS_CUTS) {
+    const last = [...tail.matchAll(cut)].at(-1);
+    if (last) return from + last.index + last[0].length;
+  }
+  return isLowSurrogate(text, limit) ? limit - 1 : limit;
+}
+
+function isLowSurrogate(text: string, at: number): boolean {
+  const code = text.charCodeAt(at);
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
 const ESSENTIAL_MODEL_ENTITIES = [
   "CREDIT_CARD",
   "CRYPTO",

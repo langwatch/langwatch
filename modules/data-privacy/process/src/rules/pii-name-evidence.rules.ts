@@ -3,13 +3,14 @@
  * beside it and where it stands. Each piece of evidence is a key of the weight table.
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
+import { isIdentifierKey, isInIdentifier, isWholeValue } from "./pii-identifiers.rules.ts";
 import { type CueKind, type NameToken, nameTokensOf } from "./pii-name-tokens.rules.ts";
 import { isPlacePhrase, startsPlacePhrase } from "./pii-name-words.rules.ts";
 
 /** A word and its evidence; none for a word that cannot be a name where it stands. */
 export type WordEvidence = Readonly<{ token: NameToken; evidence: readonly string[] }>;
 
-const JSON_KEY = /\\*"([\w .-]{1,40}?)\\*"\s{0,3}:/g;
+const JSON_KEY = /(?<!\\)\\*"([\p{L}\p{M}\p{N}_ .-]{1,80}?)\\*"\s{0,3}:/gu;
 const PERSON_KEY =
   /(?:^|["_. -])(?:name|author|person|customer|user|contact|recipient|sender|patient|passenger|attendee|owner|assignee|guest|student|employee)s?\\*"/;
 const PLACE_KEY =
@@ -31,10 +32,10 @@ const REGION_CODES: ReadonlySet<string> = new Set(
   ),
 );
 
-/** Capitalised words in a row: where the row starts, its length and its ordinary words. */
-type Run = Readonly<{ first: number; length: number; ordinary: number }>;
+/** Capitalised words in a row: where it starts, its length, its ordinary words, any listed name. */
+type Run = Readonly<{ first: number; length: number; ordinary: number; hasName: boolean }>;
 
-const NO_RUN: Run = { first: -1, length: 0, ordinary: 0 };
+const NO_RUN: Run = { first: -1, length: 0, ordinary: 0, hasName: false };
 
 type Reading = Readonly<{
   text: string;
@@ -55,12 +56,15 @@ export function nameEvidenceIn(text: string): WordEvidence[] {
   const words: WordEvidence[] = [];
   let smallCue: SmallWordCue = "no name";
   tokens.forEach((token, at) => {
-    const { isKey, key } = keyAt(token.start);
+    const { isKey, key, isIdentifier } = keyAt(token.start);
     const cues = cuesBefore({ tokens, at });
     if (token.shape === "small") smallCue = smallNameCue({ reading, at, cues, before: smallCue });
     else smallCue = "no name";
     const canBeName = token.shape === "small" ? smallCue !== "no name" : isWrittenAsName(token);
     if (isKey || !canBeName || isInCode({ text, tokens, at })) return;
+    const isSmall = token.shape === "small";
+    if (isSmall && isIdentifier && isWholeValue({ text, ...token })) return;
+    if (isInIdentifier({ text, start: token.start, end: token.end, isSmall })) return;
     const runCue = smallCue === "no name" ? runCueOf({ reading, at }) : smallCue;
     if (isKnownOtherwise({ reading, at, runCue })) return;
     words.push({ token, evidence: evidenceOf({ reading, at, key, cues, runCue }) });
@@ -86,12 +90,13 @@ function isKnownOtherwise({
   at: number;
   runCue: CueKind;
 }): boolean {
-  const isOther = ({ cue }: NameToken) => cue === "calendar" || cue === "term";
   const token = tokens[at];
-  if (!token || !isOther(token) || ["named", "title", "greeting"].includes(runCue)) return false;
-  const { first, length } = runs[at] ?? NO_RUN;
-  const others = tokens.slice(Math.max(first, 0), first + length).filter((word) => !isOther(word));
-  return !others.some(({ kind }) => "GSg".includes(kind));
+  if (!token || !isDateOrProduct(token)) return false;
+  return !["named", "title", "greeting"].includes(runCue) && !(runs[at] ?? NO_RUN).hasName;
+}
+
+function isDateOrProduct({ cue }: NameToken): boolean {
+  return cue === "calendar" || cue === "term";
 }
 
 /** Part of an identifier, an address on the web, a path or a call: "John_id", "a.Brown", "Map(". */
@@ -117,7 +122,9 @@ function isInCode({
 }
 
 /** The JSON key before each place of a text, and whether the place is inside a key. */
-function jsonKeysOf(text: string): (at: number) => { isKey: boolean; key: string } {
+function jsonKeysOf(
+  text: string,
+): (at: number) => { isKey: boolean; key: string; isIdentifier: boolean } {
   const keys = Array.from(text.matchAll(JSON_KEY), (match) => ({
     start: match.index,
     end: match.index + match[0].length,
@@ -125,12 +132,15 @@ function jsonKeysOf(text: string): (at: number) => { isKey: boolean; key: string
   }));
   let next = 0;
   let key = "";
+  let isIdentifier = false;
   return (at) => {
     for (let found = keys[next]; found && found.end <= at; found = keys[next]) {
       key = found.key;
+      const before = text.slice(Math.max(0, found.start - 32), found.start);
+      isIdentifier = isIdentifierKey({ key, before });
       next += 1;
     }
-    return { isKey: (keys[next]?.start ?? Number.POSITIVE_INFINITY) <= at, key };
+    return { isKey: (keys[next]?.start ?? Number.POSITIVE_INFINITY) <= at, key, isIdentifier };
   };
 }
 
@@ -142,7 +152,8 @@ function runsOf(tokens: readonly NameToken[]): Run[] {
     while (isInRun({ token: tokens[end], isFirst: end === first })) end += 1;
     const members = tokens.slice(first, end);
     const ordinary = members.filter(({ kind }) => kind === "o").length;
-    runs.fill({ first, length: members.length, ordinary }, first, end);
+    const hasName = members.some((word) => !isDateOrProduct(word) && "GSg".includes(word.kind));
+    runs.fill({ first, length: members.length, ordinary, hasName }, first, end);
     first = Math.max(end, first + 1);
   }
   return runs;

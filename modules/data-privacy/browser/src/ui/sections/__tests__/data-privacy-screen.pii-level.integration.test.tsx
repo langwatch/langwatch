@@ -8,6 +8,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { STRICT_RULE_BASED_NOTES } from "../../../model/pii-redaction-level-offer.ts";
 import DataPrivacyScreen from "../data-privacy-screen.tsx";
 import {
   api,
@@ -18,6 +19,7 @@ import {
   organizationRuleWith,
   pickedLevel,
   picker,
+  projectRuleWith,
   renderScreen,
   snapshotWith,
 } from "./data-privacy-screen.pii-level.fixture.tsx";
@@ -43,6 +45,15 @@ describe("given the Data Privacy page", () => {
 
       noPickerOrPrice();
       expect(effectivePii()).toBe("PII redactionEssential");
+    });
+
+    /** @scenario Without the flag a Strict rule says which names the rule-based detector leaves */
+    it("says in the drawer of a Strict rule which scripts are not covered", async () => {
+      api.snapshot = snapshotWith({ rules: [projectRuleWith({ pii: { level: "strict" } })] });
+      page({ flagOn: false, query: { rule: "PROJECT:proj-1:false" } });
+
+      expect(await screen.findByText(STRICT_RULE_BASED_NOTES.cloud)).toBeInTheDocument();
+      noPickerOrPrice();
     });
   });
 

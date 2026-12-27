@@ -120,6 +120,7 @@ Feature: Redacting personal data out of a span at ingestion
     When a process redacts a strict span
     Then neither the model nor the local check reads it
     And the span carries the marker, as its names were stored as sent
+    And an essential span, which was never asked for names, carries none
     And the marker replaces one the sender put there that is not text
 
   @unit

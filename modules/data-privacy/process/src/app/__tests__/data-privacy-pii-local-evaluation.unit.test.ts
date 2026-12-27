@@ -54,6 +54,33 @@ describe("given an evaluator text checked in the process", () => {
     expect(answer.findings.map(({ entity_type }) => entity_type)).toEqual(["EMAIL_ADDRESS"]);
   });
 
+  /** @scenario "An ordinary word with a capital is no finding" */
+  it.each([
+    "How do I reset my Password in Settings?",
+    "Set the Priority to High",
+    "Was kostet der Versand?",
+    "Compare Claude, Gemini and Llama",
+  ])("finds nothing in %s", async (text) => {
+    const org = await dataPrivacyOverMemory();
+
+    const answer = await org.app.evaluatePiiLocally({ ...CHECK, text });
+
+    expect(answer.findings).toEqual([]);
+  });
+
+  /** @scenario "An ordinary word with a capital is no finding" */
+  it.each([
+    ["Our office is in Rotterdam", "Our office is in <LOCATION>"],
+    ["Send it to 12 High Street, Leeds", "Send it to <LOCATION>, <LOCATION>"],
+    ["My name is Xabro Quimplet", "My name is <PERSON>"],
+  ])("still finds the name or place in %s", async (text, anonymized) => {
+    const org = await dataPrivacyOverMemory();
+
+    const answer = await org.app.evaluatePiiLocally({ ...CHECK, text });
+
+    expect(answer.anonymized).toBe(anonymized);
+  });
+
   /** @scenario "An entity the check cannot find is named in the answer" */
   it("names an entity it has no way to find", async () => {
     const org = await dataPrivacyOverMemory();
