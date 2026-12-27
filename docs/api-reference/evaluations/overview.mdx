@@ -21,7 +21,9 @@ The `{evaluator}` segment takes any of three things:
 
 `POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every evaluator outcome carries `passed`, including a skip, an evaluator error and a timeout. A refused request, such as a bad API key or invalid input, carries none. Let the request through only when `passed` is true.
 
-The call answers within 30 seconds. An evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`.
+The call answers within 30 seconds. An evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. This holds while the online evaluations editor is on, as it is by default.
+
+The editor is off on a server that sets `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or for one project through a targeting rule. There, most evaluators that skip or fail answer `passed: true`. PII detection that failed and any evaluator that ran out of time still answer `passed: false`.
 
 PII detection that is not paid for or has no PII model on the server, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked.
 

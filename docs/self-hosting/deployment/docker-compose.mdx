@@ -183,7 +183,7 @@ services:
   #   ...
 ```
 
-Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. With `LANGWATCH_NLP_SERVICE` left in place, LLM judges call a service that is not there and fail.
+Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. LLM judges need the NLP service: without it they answer with an error, and a guardrail that runs one blocks.
 
 ### Connect to external databases
 

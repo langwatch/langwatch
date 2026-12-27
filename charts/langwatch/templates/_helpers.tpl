@@ -2607,8 +2607,8 @@ envFrom:
 {{- end }}
 
 {{/* "true" when an NLP service answers: this chart's own, or one app.upstreams.nlp points at.
-     Else no address is given to anyone, so the app sees that none is configured and keeps
-     LLM judges and topic clustering on langevals instead of calling a host that is not there. */}}
+     Else no address is given to anyone, so the app sees that none is configured: LLM judges say
+     so in their error and topic clustering stays on langevals. */}}
 {{- define "langwatch.nlpServiceConfigured" -}}
 {{- $nlp := .Values.app.upstreams.nlp -}}
 {{- if or .Values.langwatch_nlp.enabled $nlp.name (ne (toString ($nlp.port | default 5561)) "5561") (ne ($nlp.scheme | default "http") "http") -}}

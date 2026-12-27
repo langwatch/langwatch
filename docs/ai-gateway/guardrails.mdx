@@ -146,7 +146,7 @@ A code evaluator or a workflow has the variables it declares. A decision model h
 
 An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
 
-PII Detection that is not paid for or has no model is the exception. When your plan does not include it, when no admin has accepted its price in Data privacy yet, or when a self-hosted server has no PII model, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
+PII Detection that is not paid for or has no model is the exception. When your plan does not include it, when LangWatch asks your organization to accept its price and no admin has done so in Data privacy yet, or when a self-hosted server has no PII model, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
 
 Without the paid plan or the Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is.
 

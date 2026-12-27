@@ -13025,7 +13025,7 @@ A code evaluator or a workflow has the variables it declares. A decision model h
 
 An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
 
-PII Detection that is not paid for or has no model is the exception. When your plan does not include it, when no admin has accepted its price in Data privacy yet, or when a self-hosted server has no PII model, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
+PII Detection that is not paid for or has no model is the exception. When your plan does not include it, when LangWatch asks your organization to accept its price and no admin has done so in Data privacy yet, or when a self-hosted server has no PII model, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
 
 Without the paid plan or the Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is.
 
@@ -24080,7 +24080,9 @@ The `{evaluator}` segment takes any of three things:
 
 `POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every evaluator outcome carries `passed`, including a skip, an evaluator error and a timeout. A refused request, such as a bad API key or invalid input, carries none. Let the request through only when `passed` is true.
 
-The call answers within 30 seconds. An evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`.
+The call answers within 30 seconds. An evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. This holds while the online evaluations editor is on, as it is by default.
+
+The editor is off on a server that sets `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or for one project through a targeting rule. There, most evaluators that skip or fail answer `passed: true`. PII detection that failed and any evaluator that ran out of time still answer `passed: false`.
 
 PII detection that is not paid for or has no PII model on the server, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked.
 
@@ -39179,7 +39181,7 @@ Create an evaluator from the **Replies in the right language** template. It is a
 - **When the model fails:** an error or a timeout returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
 - **Online evaluations without the plan or the license:** each trace is skipped with the reason, which does not count as an error and does not pause the evaluation.
 - **Without the model on a self-hosted server:** each check returns `status: "skipped"` with the reason, and is not an error. A guardrail lets the text through unchecked, also on fail closed, and its page says why.
-- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check whose model failed returns `status: "error"` with `passed: false`. One without the paid plan, the license or the model returns `status: "skipped"` with `passed: true`, and its text goes through unchecked. Other evaluators that fail, time out or miss a variable also return `passed: false`, within 30 seconds.
+- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check whose model failed returns `status: "error"` with `passed: false`. One without the paid plan, the license or the model returns `status: "skipped"` with `passed: true`, and its text goes through unchecked. Other evaluators that fail, time out or miss a variable also return `passed: false`, within 30 seconds, while the online evaluations editor is on, as it is by default. With `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, only those that time out do.
 - **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, also when its retry then fails with another error, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
 - **After an upgrade:** the upgrade that moves online evaluations to the new editor does not change whether your PII evaluations and guardrails are on or off.
 - **Switching PII detection on:** on LangWatch Cloud, the page shows the price first. Switching one on, or creating one that is on, needs the paid plan or the Enterprise license, and is refused with `pii_model_plan_required` without it. Until an organization admin has accepted the price, it is refused with `pii_checks_price_admin_only`, unless your organization has PII checks free. Once accepted, anyone who may edit evaluations can switch checks on, API keys included.
@@ -44653,7 +44655,7 @@ The full walkthrough, with the thread-level options and where the results show, 
 
 An online evaluation can have a daily cap in USD. Once the evaluation has spent it, its next traces are recorded as skipped with the reason `daily_cap_reached`, and it evaluates again from 00:00 UTC or as soon as you raise the cap. Evaluation results skipped by a cap or a budget are not billed.
 
-On a self-hosted install that turned the `release_online_evaluations_editor` flag off, caps and budgets do not stop evaluations. The spend still counts toward budgets.
+While the `release_online_evaluations_editor` flag is off, caps and budgets do not stop evaluations. The spend still counts toward budgets. The flag is on by default. A self-hosted server can turn it off, and a targeting rule can turn it off for one organization or project.
 
 The cap is checked before each evaluation. Evaluations already running when it is reached still finish and are charged, and so are the ones that start before the latest spend is read, so a day can end over the cap. A reading is reused for up to 10 seconds, or 1 second when it shows between half and all of the cap spent.
 
@@ -47946,7 +47948,7 @@ When the move reaches your project:
 
 - The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
 - Your topic names carry over, so later runs keep labelling similar traces with the same names. The names also survive a change of embeddings model: the next run with at least 10 texts embeds them again with the new model.
-- The topics of the last 30 days show up as results of the evaluation, written in the background after it is created. An installation writes about 1,500 of them a minute, for about 5 minutes an hour, so a long history takes days. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
+- The topics of the last 30 days show up as results of the evaluation, written in the background after it is created. An installation writes about 1,500 of them a minute, for 5 minutes and then not again for the rest of the hour, so a long history takes days. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
 - Its daily spending limit is twice the most the daily clustering spent in one day over the last 90 days, and at least 1 USD. You can change it on the evaluation.
 
 Once the evaluation exists, the Trace Explorer, filters, analytics and the LangWatchQL `topics` view show the topics it finds. A topic name that carried over keeps its place in your filters and charts, and new topics appear next to it.
@@ -63220,9 +63222,11 @@ if pii_check_result.passed is False:
 ```
 `as_guardrail=True` changes what happens when the *evaluation process itself* fails, for example when the model provider is down or a variable is missing. The result carries `status="error"` and `passed=False`, within 30 seconds, so a guardrail that could not judge blocks. Check `status` if your application should go on without it.
 
+This holds while the online evaluations editor is on, as it is by default. On a server that sets `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, or for a project a targeting rule turns it off for, most evaluators that fail return `passed=True`. PII detection that failed and any evaluator that ran out of time still return `passed=False`.
+
 When the request itself fails, for example on a network error, most evaluators return `passed=True`, and a timeout returns `passed=False`. `presidio/pii_detection` returns `passed=False` on every failed request, so this example returns the redacted message. If you pass the slug of a saved PII evaluator or monitor instead, the SDK cannot tell that it is a PII check, and a failed request returns `passed=True`: check `status` there.
 
-On LangWatch Cloud, a PII check used as a guardrail is skipped when it is not paid for: there is no paid plan, or its price was not accepted or cannot be charged. It then returns `status="skipped"` with `passed=True`, so the text goes through unchecked. To block that text too, treat `status == "skipped"` as a failed check.
+On LangWatch Cloud, a PII check used as a guardrail is skipped when it is not paid for: there is no paid plan, or its price was not accepted or cannot be charged. A self-hosted server skips it when it has no Enterprise license or no PII model. It then returns `status="skipped"` with `passed=True`, so the text goes through unchecked. To block that text too, treat `status == "skipped"` as a failed check.
 
 For safety-focused real-time evaluations such as PII detection or prompt injection monitors, see [Setting up Real-Time Evaluations](/evaluations/online-evaluation/setup-monitors).
 
@@ -85115,7 +85119,7 @@ services:
   #   ...
 ```
 
-Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. With `LANGWATCH_NLP_SERVICE` left in place, LLM judges call a service that is not there and fail.
+Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. LLM judges need the NLP service: without it they answer with an error, and a guardrail that runs one blocks.
 
 ### Connect to external databases
 
@@ -89536,7 +89540,7 @@ See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-depl
 
 ### Can I run without LangEvals or NLP?
 
-Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. Without NLP, LLM judges and topic clustering run on LangEvals, and a judge that reads a variable other than the input, output and contexts fails. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. Comparison and LLM judge evaluators call their model through the NLP service, so keep `langwatch_nlp` on if you use them. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:
@@ -90228,11 +90232,13 @@ After this upgrade, every project gets the online evaluations editor. Your saved
 - **Topics move to an online evaluation.** Each project with topics gets a daily **Topics** online evaluation in place of the daily clustering, with its topic names and the last 30 days of history. See [Topic clustering](/features/topic-clustering).
 - **Code evaluators get stricter when you save them again.** A missing variable, a returned field of the wrong type or a run over 30 seconds then fails with an error. Code evaluators you do not save again run as before.
 - **A guardrail that could not judge blocks.** A guardrail call over the API or an SDK whose evaluator fails, times out or misses a variable now answers `passed: false`, within 30 seconds. Most evaluators answered `passed: true` before. If your application blocks on `passed: false`, it refuses every message while the model provider is down. Read `status` to tell a failure from a verdict. See [Guardrails on Your Own Evaluators](/evaluations/guardrails/code-integration#guardrails-on-your-own-evaluators).
-- **A spent budget stops online evaluations.** An organization, team or project [budget](/ai-gateway/budgets#online-evaluations) that blocks now stops them at its limit. Each trace is then recorded as skipped with the reason `budget_exceeded` until the budget resets. Guardrails keep running.
+- **A spent budget stops online evaluations.** An organization, team or project [budget](/ai-gateway/budgets#online-evaluations) that blocks now stops them at its limit. Each trace is then recorded as skipped with the reason `budget_exceeded` until the budget resets. Guardrails keep running. While the editor's flag is off, budgets and daily caps do not stop online evaluations.
 
 #### If you run without the NLP service
 
-Your LLM judges and topic clustering stay on LangEvals and keep working. Two things need the NLP service: moving topics to an online evaluation, and LLM judges that read a variable other than the input, output and contexts. Without it, those judges fail with an error that names `langwatch_nlp`.
+LLM judges need the NLP service. Without it, each one answers with an error that says so, and a guardrail that runs one blocks. Add `langwatch_nlp` before you upgrade if you use LLM judges.
+
+Moving topics to an online evaluation needs the NLP service too. Without it, the daily topic clustering stays on LangEvals and keeps working.
 
 LangWatch reads a missing `LANGWATCH_NLP_SERVICE` as no NLP service. The Helm chart leaves it out when `langwatch_nlp.enabled` is `false` and `app.upstreams.nlp` is not changed. If you run your own NLP service under the chart's default name, set `app.upstreams.nlp.name` to that name before you upgrade. On Docker Compose, if you removed the `langwatch_nlp` service, remove `LANGWATCH_NLP_SERVICE` from the app and the workers too.
 
@@ -90614,7 +90620,15 @@ Open the online evaluation, map each input under **Variables**, and save. New tr
 
 Earlier versions counted a feedback event, such as a thumbs up, as a trace of its own in charts. New traces are counted correctly after the upgrade. Counts stored before stay as they are.
 
-To correct them, empty the ClickHouse table `trace_analytics_rollup` and replay the projection `traceAnalyticsRollup` with **Rebuild from scratch**. The replay brings back only the days that `event_log` still holds. If it stops in the middle of a batch, empty the table again and start over with **Rebuild from scratch**, because a replay that continues can count that batch twice.
+To correct them, rebuild the counts from the stored events. Stop new traces while you do it: a trace that arrives after the table is emptied and before the replay reaches it is counted twice.
+
+1. Stop sending traces to LangWatch, for example by blocking its trace endpoints at your proxy. Keep the app and the workers running.
+2. Wait until the queues in Ops are empty.
+3. Empty the ClickHouse table `trace_analytics_rollup`.
+4. Replay the projection `traceAnalyticsRollup` with **Rebuild from scratch**.
+5. When the replay has completed, let traces in again.
+
+The replay brings back only the days that `event_log` still holds. If it stops in the middle of a batch, empty the table again and start over with **Rebuild from scratch**, because a replay that continues can count that batch twice.
 
 ## Rollback
 

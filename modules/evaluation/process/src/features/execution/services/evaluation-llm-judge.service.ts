@@ -13,11 +13,7 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
  * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
  */
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
-import {
-  EvaluatorConfigError,
-  type JudgeUsage,
-  type ModelProviderApi,
-} from "@langwatch/model-provider-contract";
+import { type JudgeUsage, type ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
@@ -47,7 +43,6 @@ import {
   getLlmJudgeCatalogueModel,
   llmJudgeFieldNamesOf,
   type LlmJudgeRequest,
-  llmJudgeOwnVariablesOf,
   llmJudgeRequestOf,
   llmJudgeResultOf,
   type LlmJudgeSettings,
@@ -81,39 +76,12 @@ type EvaluationLlmJudgeDeps = Readonly<{
   media: Pick<EvaluationJudgeMediaService, "read">;
   /** Whether a monitor's stable block repeats; without it, no cache marker is sent. */
   stableBlocks?: Pick<MonitorErrorRateService, "stableBlockRepeats" | "stableBlockSent">;
-  /** The NLP service judge calls go through; absent, langevals judges what it can (ADR-238). */
-  nlpServiceUrl: string | undefined;
 }>;
 
 /** The run judged here, or handed on to the path it took before ADR-238. */
 export type LlmJudgeHere =
   | { kind: "judged"; result: SingleEvaluationResult }
   | { kind: "elsewhere" };
-
-/** What a judge langevals cannot run fails with where no NLP service is configured. */
-function nlpServiceMissing({
-  evaluatorType,
-  variables,
-}: {
-  evaluatorType: string;
-  variables: readonly string[];
-}): EvaluatorConfigError {
-  const named = variables.map((name) => `{{${name}}}`).join(", ");
-  return new EvaluatorConfigError(
-    `This LLM judge reads ${named}, which needs the NLP service (langwatch_nlp), and this LangWatch install has none configured. ` +
-      "Deploy langwatch_nlp and set LANGWATCH_NLP_SERVICE to its address, or use only the input, output and contexts in the judge.",
-    { meta: { evaluatorType, missingService: "langwatch_nlp" } },
-  );
-}
-
-/** Langevals reads only the input, output and contexts, so a prompt that names more is refused. */
-function assertRunsWithoutNlpService({
-  evaluatorType,
-  ...reading
-}: { evaluatorType: string } & Parameters<typeof llmJudgeOwnVariablesOf>[0]): void {
-  const variables = llmJudgeOwnVariablesOf(reading);
-  if (variables.length > 0) throw nlpServiceMissing({ evaluatorType, variables });
-}
 
 const ELSEWHERE: LlmJudgeHere = { kind: "elsewhere" };
 
@@ -268,11 +236,6 @@ export class EvaluationLlmJudgeService {
     });
     const fields = monitor ? data.data : sentFieldsOf(data.data);
     const judged = { ...data.placeholders, ...stable.values, ...fields };
-    const { prompt } = llmJudgeSettingsOf({ resultType: engine.resultType, settings });
-    if (!this.deps.nlpServiceUrl) {
-      assertRunsWithoutNlpService({ evaluatorType, prompt, data: judged, stable });
-      return ELSEWHERE;
-    }
     const args = { projectId, evaluatorType, engine, settings, data: judged, signal };
     const monitorId = monitor?.id === undefined ? {} : { monitorId: monitor.id };
     const queued = monitor?.queued === true ? { queued: true } : {};

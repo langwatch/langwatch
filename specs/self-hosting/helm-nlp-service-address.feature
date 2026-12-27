@@ -1,8 +1,8 @@
 Feature: The NLP service address the Helm chart gives the app
 
   The app reads LANGWATCH_NLP_SERVICE to know whether an NLP service exists. With none, LLM judges
-  and topic clustering stay on LangEvals. So the chart names an address only when a service answers
-  there: its own, or one the operator points app.upstreams.nlp at.
+  answer with an error that says so and topic clustering stays on LangEvals. So the chart names an
+  address only when a service answers there: its own, or one the operator points app.upstreams.nlp at.
 
   # Bindings: charts/langwatch/tests/nlp-service-address.sh (the
   # "render + assertions" job in .github/workflows/langwatch-chart.yml).

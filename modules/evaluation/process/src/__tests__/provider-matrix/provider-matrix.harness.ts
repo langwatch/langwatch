@@ -125,7 +125,6 @@ export async function matrixJudge({
     evaluators: createApiFixture<EvaluatorApi>({
       augmentResult: ({ result }) => result,
     }),
-    nlpServiceUrl: "http://nlp:5561",
     // Every block counts as repeating, so a call that asks for a cache gets its marker.
     stableBlocks: { stableBlockRepeats: async () => true, stableBlockSent: async () => {} },
   });

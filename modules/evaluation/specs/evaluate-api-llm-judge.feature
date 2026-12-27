@@ -73,6 +73,13 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     And it says passed false, so the request is blocked (ADR-282)
 
   @unit
+  Scenario: A guardrail whose judge has no NLP service blocks and says so
+    Given a self-hosted server that names no NLP service
+    When a caller runs an LLM judge as a guardrail
+    Then the answer is an error with passed false whose details say the NLP service is needed
+    And the judge is never sent to langevals
+
+  @unit
   Scenario: A guardrail whose judge fails lets the request through as before while the flag is off
     Given a project with release_online_evaluations_editor off, or one whose flag read fails
     When a guardrail's judge call fails on langevals
