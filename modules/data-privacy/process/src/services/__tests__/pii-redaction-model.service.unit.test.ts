@@ -894,7 +894,7 @@ describe("PiiRedactionModelService", () => {
                 answer = () => resolve(anonymized("call <PERSON>"));
               }),
       };
-      const { clear, service, priced, setFree, freeListReads } = setup({
+      const { clear, priced, setFree, freeListReads } = setup({
         free: true,
         accepted: false,
         model: slowModel,
@@ -1285,7 +1285,7 @@ describe("PiiRedactionModelService", () => {
     });
 
     it("sends the batch to the local check without waiting for the level_unresolved count", async () => {
-      const { service, sent, fallbacks } = setup({ flagHangs: true });
+      const { service, fallbacks } = setup({ flagHangs: true });
 
       const redacted = await redactSpanUnder({
         service,
@@ -1526,7 +1526,7 @@ describe("PiiRedactionModelService", () => {
       it("aborts the Lambda invoke at 50 seconds and sends the batch to the local check", async () => {
         vi.useFakeTimers();
         const lambda = hangingLambda();
-        const { clear, localChecks, sent } = setup({
+        const { clear, localChecks } = setup({
           model: lambda.channel,
           modelTimeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
         });
@@ -1579,7 +1579,7 @@ describe("PiiRedactionModelService", () => {
   describe("given a deployment that names no model", () => {
     /** @scenario "A deployment that names no model behaves exactly as today" */
     it("sends the batch to the local check without reading the flag or the project", async () => {
-      const { clear, localChecks, flagReads, scopeReads, sent } = setup({ modelConfigured: false });
+      const { clear, localChecks, flagReads, scopeReads } = setup({ modelConfigured: false });
 
       const cleared = await clear(strictBatch());
 
@@ -1690,9 +1690,7 @@ describe("PiiRedactionModelService", () => {
 
     /** @scenario "A model that times out three times in a row is skipped for a minute" */
     it("sends the next batches to the local check without calling the model", async () => {
-      const { clear, service, model, localChecks, sent, fallbacks, usage } = setupWith([
-        ...OPENING_TIMEOUTS,
-      ]);
+      const { clear, model, localChecks, fallbacks, usage } = setupWith([...OPENING_TIMEOUTS]);
 
       await openBreaker(clear);
       await expect(clear(strictBatch())).resolves.toEqual(["call [PERSON]"]);
@@ -1888,10 +1886,7 @@ describe("PiiRedactionModelService", () => {
 
     /** @scenario "A model that times out three times in a row is skipped for a minute" */
     it("closes after a try the model refuses, since it answered in time", async () => {
-      const { clear, service, model, fallbacks } = setupWith([
-        ...OPENING_TIMEOUTS,
-        { kind: "refuse" },
-      ]);
+      const { clear, model, fallbacks } = setupWith([...OPENING_TIMEOUTS, { kind: "refuse" }]);
 
       await openBreaker(clear);
       await vi.advanceTimersByTimeAsync(MODEL_CALL_RULES.single.coolDownMs);
@@ -1956,7 +1951,7 @@ describe("PiiRedactionModelService", () => {
 
     /** @scenario "A batch whose every line is held is cleared from the kept answers while the breaker is open" */
     it("answers a fully held batch as held, with no call and no local check, while the model is skipped", async () => {
-      const { clear, model, sent, localChecks, fallbacks, clearedBatches } = setupWith([
+      const { clear, model, localChecks, fallbacks, clearedBatches } = setupWith([
         { kind: "answer", maskedName: true },
         ...OPENING_TIMEOUTS,
       ]);

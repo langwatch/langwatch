@@ -390,8 +390,9 @@ export function mayReadAsJson(piece: string): boolean {
 }
 
 /**
- * Why a split span was checked in this process: a piece refused before the call (`pre_*`), findings that do
- * not parse, fall outside the piece or do not rebuild its masked text, or no masked text at all.
+ * Why a split span was checked in this process: a piece refused before the call (`pre_*`),
+ * findings that do not parse, fall outside the piece or do not rebuild its masked text, or no
+ * masked text at all.
  */
 export type UnplaceableDetail =
   | "pre_json"

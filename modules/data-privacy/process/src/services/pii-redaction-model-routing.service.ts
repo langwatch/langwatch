@@ -1,6 +1,7 @@
 /**
  * Where a strict batch of a project goes: the PII redaction model, priced or not, or the
- * check in this process, and why. Spec: modules/data-privacy/specs/span-pii-redaction.feature, strict-from-credits.feature
+ * check in this process, and why.
+ * @see modules/data-privacy/specs/span-pii-redaction.feature, strict-from-credits.feature
  */
 import type { PiiCheckRefusal } from "@langwatch/data-privacy-contract";
 import { type EntitlementApi, isEnterpriseTier } from "@langwatch/entitlement-contract";

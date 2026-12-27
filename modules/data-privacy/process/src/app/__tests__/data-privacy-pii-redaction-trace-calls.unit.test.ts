@@ -19,7 +19,6 @@ import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
-import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
 import type { PiiRedactionModelChannel } from "../../channels/pii-redaction-model.channel.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../../rules/pii-redaction-model.rules.ts";
 import { fakePiiModel } from "../../services/__tests__/pii-redaction-split.fixture.ts";

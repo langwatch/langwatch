@@ -22,8 +22,8 @@ export const PII_REDACTION_SPEND_MODEL = "langwatch/pii-redaction-1";
 
 /**
  * The most characters a batch's texts (one span's) hold together to go to the model in one call. A
- * longer one is split across calls, or checked inside LangWatch where splitting is off (ADR-207): the
- * process routes by it and the settings page names it.
+ * longer one is split across calls, or checked inside LangWatch where splitting is off (ADR-207):
+ * the process routes by it and the settings page names it.
  */
 export const PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS = 8_000;
 

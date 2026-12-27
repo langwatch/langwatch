@@ -7,7 +7,7 @@ import {
   canSplit,
   type PiiRedactionModelChannel,
 } from "../channels/pii-redaction-model.channel.ts";
-import { clearingOfAnswer, piiEntitiesFor } from "../rules/pii-analysis.rules.ts";
+import { piiEntitiesFor } from "../rules/pii-analysis.rules.ts";
 import {
   type AttemptVerdict,
   attemptVerdictOf,

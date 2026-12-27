@@ -28,7 +28,7 @@ export class HttpDataPrivacyChannels {
   }
 }
 
-/** An unusable setting is logged and leaves the model unconfigured: this process checks the texts. */
+/** An unusable setting is logged and leaves the model unconfigured. */
 function piiRedactionModelChannel({
   config,
 }: {

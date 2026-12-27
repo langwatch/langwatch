@@ -217,7 +217,7 @@ export class PiiRedactionModelService {
     return this.#clearByLines({ input, organizationId, projectId, priced, splitting, call });
   }
 
-  /** Past the cap of what LangWatch pays: counts what the model would have read, for the estimate. */
+  /** Past the cap of what LangWatch pays: counts what the model would have read. */
   #capped({
     routing,
     call,
@@ -457,7 +457,7 @@ export class PiiRedactionModelService {
     return null;
   }
 
-  /** A fallback counted and logged in the one place, then the null that leaves it to the check here. */
+  /** A fallback counted and logged in one place; null leaves it to the local check. */
   #fellBack(fallback: Fallback): null {
     this.usage.fellBack(fallback);
     return null;

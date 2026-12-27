@@ -238,8 +238,6 @@ describe("given four processes over one model that runs 16 calls at once", () =>
         splitTurnOf: turnOf("long"),
       }),
     );
-    for (const one of processes) {
-    }
     const processOf = (turn: number) => {
       const one = processes[turn % PROCESSES];
       if (!one) throw new Error("expected a process");
@@ -330,8 +328,6 @@ describe("given one process and a burst of more long text than it clears in 15 m
   /** Spans of `sizes` arriving at `arrivalsMs` (0 when absent); each one's end and outcome. */
   const burst = async ({ sizes, arrivalsMs = [] }: { sizes: number[]; arrivalsMs?: number[] }) => {
     const process = processUnderLoad();
-    // the local check reads a long text in windows, several to a request: an answer for each.
-    for (let batch = 0; batch < 3 * sizes.length; batch++) {}
     const texts = sizes.map((size, span) => distinct(size, span));
     const started = Date.now();
     const ends = texts.map(async (text, span) => {

@@ -3,11 +3,6 @@ import {
   normalizePresidioMarkers,
   PRESIDIO_STRICT_ENTITIES,
 } from "@langwatch/redaction";
-import {
-  matchesPiiException,
-  type ProtectedRange,
-  subtractProtectedRanges,
-} from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 import { z } from "zod";
 
