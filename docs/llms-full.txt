@@ -18242,7 +18242,7 @@ curl -sS https://app.langwatch.ai/api/gateway/v1/virtual-keys \
 | `kind`                 | Fields                                                                                       |
 | ---------------------- | -------------------------------------------------------------------------------------------- |
 | `anthropic`            | `api_key`                                                                                    |
-| `openai`               | `api_key`                                                                                    |
+| `openai`               | `api_key`, optional `base_url`                                                               |
 | `gemini`               | `api_key`                                                                                    |
 | `openrouter`           | `api_key`                                                                                    |
 | `azure-openai`         | `api_key`, `endpoint`, `api_version`, optional `api_gateway_base_url`                         |
@@ -18277,6 +18277,25 @@ claude -p "hello"
 ```
 
 A key with an `openrouter` credential names models the OpenRouter way after the prefix, for example `openrouter/anthropic/claude-haiku-4.5`, and `GET /v1/models` lists them under that name.
+
+### Call OpenAI's EU address
+
+An `openai` credential calls `https://api.openai.com`. Set `base_url` to call another OpenAI address, for example OpenAI's EU endpoint with a key from an OpenAI project that has European data residency:
+
+```json
+{
+  "provider_credential": {
+    "kind": "openai",
+    "api_key": "sk-...",
+    "base_url": "https://eu.api.openai.com/v1",
+    "models": ["gpt-live-1.2"]
+  }
+}
+```
+
+The address must be an `https` URL. It applies to every request the key makes, [realtime and Live sessions](/ai-gateway/api/realtime) included. The [image endpoints](/ai-gateway/api/images) are not served on a credential with a `base_url`.
+
+To change the address, send the new `base_url` together with `api_key`: enter the key again when you change the address.
 
 ## Manage keys over REST
 

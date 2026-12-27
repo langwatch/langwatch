@@ -134,7 +134,11 @@ describe("providerCredentialKeysFromInput", () => {
       "eu.api.openai.com",
     ]) {
       expect(
-        virtualKeyProviderCredentialInputSchema.validate({ kind: "openai", api_key: "o", base_url }),
+        virtualKeyProviderCredentialInputSchema.validate({
+          kind: "openai",
+          api_key: "o",
+          base_url,
+        }),
       ).toBe(false);
     }
   });

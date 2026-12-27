@@ -108,7 +108,7 @@ export type VirtualKeyProviderCredentialInput =
   | {
       kind: "openai";
       api_key: string;
-      /** The OpenAI address to call, such as `https://eu.api.openai.com/v1`. Default: `https://api.openai.com`. */
+      /** Such as `https://eu.api.openai.com/v1`. Default: `https://api.openai.com`. */
       base_url?: string;
       models?: string[];
     }
