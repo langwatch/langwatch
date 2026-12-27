@@ -15,6 +15,11 @@ import {
 import { ConfigurationError } from "../services/errorHandling.ts";
 import { decodeFoldCacheEntry, encodeFoldCacheEntry } from "./foldCache/foldCacheEntry.ts";
 import { foldCacheKey } from "./foldCache/foldCacheRead.ts";
+import {
+  clearStaleFoldCacheEntry,
+  isFoldCacheEntryStale,
+  markFoldCacheEntryStale,
+} from "./foldCache/foldCacheStaleEntries.ts";
 import type { FoldProjectionStore, FoldStateRead } from "./foldProjection.types.ts";
 import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
 
@@ -72,6 +77,9 @@ function resolveFoldCacheTtlSeconds(configuredSeconds: number | undefined): numb
   }
   return configured;
 }
+
+/** When to try again to drop an entry Redis would neither replace nor drop. */
+const OUTDATED_ENTRY_RETRY_MS = [1_000, 5_000, 30_000, 60_000] as const;
 
 function readUpdatedAt<State>(state: State): number {
   const value = (state as { UpdatedAt?: unknown })?.UpdatedAt;
@@ -193,6 +201,10 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
     | { hit: false; reason: "cache_miss" | "read_error" | "unreadable" }
   > {
     const key = this.redisKey(aggregateId, context);
+    if (isFoldCacheEntryStale({ redis: this.redis, key })) {
+      incrementEsFoldCacheTotal(this.keyPrefix, "miss");
+      return { hit: false, reason: "cache_miss" };
+    }
     const startedAt = performance.now();
 
     let raw: string | null;
@@ -307,9 +319,9 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
   }
 
   /**
-   * A cache write failure is logged, not thrown: the durable write already
-   * succeeded, so the next read falls through to state that is genuinely
-   * there. The loss (read-your-writes window, applied-set) is counted.
+   * A cache write failure is logged, not thrown: the durable write already succeeded. The entry of
+   * the state before it is dropped, so the next read falls through to the durable store. The loss
+   * (read-your-writes window, applied-set) is counted.
    */
   private async cache(
     state: State,
@@ -320,12 +332,42 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
 
     try {
       await this.redis.set(key, this.entryOf(state, context), "EX", this.ttlSeconds);
+      clearStaleFoldCacheEntry({ redis: this.redis, key });
     } catch (error) {
       incrementEsFoldCacheRedisError(this.keyPrefix, "set");
       logger.warn(
         { aggregateId, error },
         "Fold cache write failed after the durable write — reads fall through to the durable store",
       );
+      await this.dropOutdated(key);
+    }
+  }
+
+  /**
+   * Drops the entry a failed write left behind. Until that works this process does not read it, and
+   * tries again, so other processes stop reading it once Redis answers.
+   */
+  private async dropOutdated(key: string): Promise<void> {
+    const entry = { redis: this.redis, key };
+    markFoldCacheEntryStale({ ...entry, ttlSeconds: this.ttlSeconds });
+    if (await this.isDropped(key)) return;
+    void (async () => {
+      for (const delayMs of OUTDATED_ENTRY_RETRY_MS) {
+        await new Promise<void>((resolve) => void setTimeout(resolve, delayMs).unref());
+        if (!isFoldCacheEntryStale(entry) || (await this.isDropped(key))) return;
+      }
+    })();
+  }
+
+  private async isDropped(key: string): Promise<boolean> {
+    try {
+      await this.redis.del(key);
+      clearStaleFoldCacheEntry({ redis: this.redis, key });
+      return true;
+    } catch (error) {
+      incrementEsFoldCacheRedisError(this.keyPrefix, "del");
+      logger.warn({ key, error }, "An outdated fold cache entry could not be dropped");
+      return false;
     }
   }
 

@@ -74,6 +74,8 @@ export class TraceContentReadService {
     protections: unknown;
     occurredAt?: { from: number; to: number };
     withEditOverlay?: boolean;
+    /** Called when a value stored apart could not be read and its preview is answered. */
+    onPreviewKept?: () => void;
   }): Promise<Trace[]> {
     return this.read.getTracesWithSpans({
       authorization: input.authorization,
@@ -84,6 +86,7 @@ export class TraceContentReadService {
       opts: {
         full: true,
         ...(input.withEditOverlay !== undefined ? { withEditOverlay: input.withEditOverlay } : {}),
+        ...(input.onPreviewKept ? { onPreviewKept: input.onPreviewKept } : {}),
       },
     });
   }

@@ -20,9 +20,12 @@ type RecentRead = Readonly<{
   projectId: string;
   traceId: string;
   protections: unknown;
-  /** The full read; `occurredAt` is where the trace is filed, when known. */
-  read: (occurredAt: OccurredAt | undefined) => Promise<Trace[]>;
+  /** The full read, which says when it answered a value's preview in place of the value. */
+  read: (input: FullReadInput) => Promise<Trace[]>;
 }>;
+
+/** `occurredAt` is where the trace is filed, when known. */
+type FullReadInput = Readonly<{ occurredAt?: OccurredAt; onPreviewKept?: () => void }>;
 
 type Copy = Readonly<{ bytes: Uint8Array; until: number }>;
 /** A read under way, and the one removal check of the calls that waited for it. */
@@ -71,34 +74,34 @@ export class TraceRecentReadService {
       tenantId: projectId,
       traceId,
     });
-    if (!version || version.spanCount === 0) return read(undefined);
+    if (!version || version.spanCount === 0) return read({});
 
     const key = copyKey({ projectId, traceId, protections, version });
     this.#dropExpired();
     const copy = this.#copies.get(key);
     if (copy) {
-      if (await this.#isRemoved({ projectId, traceId })) return read(undefined);
+      if (await this.#isRemoved({ projectId, traceId })) return read({});
       return [deserialize(copy.bytes) as Trace];
     }
     // Nothing is awaited between finding no read and starting one, so two calls never both start.
     const underWay = this.#reading.get(key);
     if (underWay) {
       const [shared] = await underWay.bytes;
-      if (!shared) return read(undefined);
+      if (!shared) return read({});
       underWay.isRemoved ??= this.#isRemoved({ projectId, traceId });
-      if (await underWay.isRemoved) return read(undefined);
+      if (await underWay.isRemoved) return read({});
       return [deserialize(shared) as Trace];
     }
 
     const reading = readFiled({ version, read });
     const bytes = reading.then(
-      (traces) => findCopy({ traces, version }),
+      (answer) => findCopy({ ...answer, version }),
       () => [],
     );
     const started: Reading = { bytes };
     this.#reading.set(key, started);
     try {
-      const traces = await reading;
+      const { traces } = await reading;
       for (const copy of await bytes) this.#keep({ key, bytes: copy });
       return traces;
     } finally {
@@ -177,27 +180,35 @@ async function readFiled({
 }: {
   version: TraceSummaryData;
   read: RecentRead["read"];
-}): Promise<Trace[]> {
+}): Promise<{ traces: Trace[]; keptPreview: boolean }> {
+  let keptPreview = false;
+  const onPreviewKept = () => {
+    keptPreview = true;
+  };
   const filedAt = version.storageAnchorMs || version.occurredAt;
-  if (!(filedAt > 0)) return read(undefined);
-  const traces = await read({ from: filedAt, to: filedAt });
-  return traces.length > 0 ? traces : read(undefined);
+  const filed =
+    filedAt > 0 ? await read({ occurredAt: { from: filedAt, to: filedAt }, onPreviewKept }) : [];
+  const traces = filed.length > 0 ? filed : await read({ onPreviewKept });
+  return { traces, keptPreview };
 }
 
 /**
  * The read as bytes, so no caller can change another's. None when it is not the whole version its
- * key names: a span or the summary not stored yet, or a coding agent's trace, whose text comes
- * from log records that carry no version.
+ * key names: a span or the summary not stored yet, a value that could not be read whole, or a
+ * coding agent's trace, whose text comes from log records that carry no version.
  */
 function findCopy({
   traces,
+  keptPreview,
   version,
 }: {
   traces: Trace[];
+  keptPreview: boolean;
   version: TraceSummaryData;
 }): Uint8Array[] {
   const [trace] = traces;
-  if (!trace || trace.metadata["langwatch.origin"] === CODING_AGENT_ORIGIN) return [];
+  if (!trace || keptPreview || trace.metadata["langwatch.origin"] === CODING_AGENT_ORIGIN)
+    return [];
   if (trace.timestamps.updated_at !== version.updatedAt) return [];
   if (trace.spans.length !== version.spanCount) return [];
   const bytes = serialize(trace);

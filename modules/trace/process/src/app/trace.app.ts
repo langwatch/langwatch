@@ -519,6 +519,7 @@ import {
 import { generateAsciiTree } from "../rules/trace-formatting.rules.ts";
 import { tracePath, tracePlatformUrl } from "../rules/trace-platform-url.rules.ts";
 import { formatSpansDigest, formatSpansDigestBounded } from "../rules/trace-readable-span.rules.ts";
+import { summaryAsStored } from "../rules/trace-summary-stored-values.rules.ts";
 import { spanAnalyticsFloorOf } from "../rules/trace-widget-columns.rules.ts";
 import {
   clampToWithheld,
@@ -2845,15 +2846,25 @@ export class TraceModule implements TraceApi, CollectorApp {
       projectId,
       route: "TraceApi.readTracesWithSpans",
     });
-    const read = (occurredAt: { from: number; to: number } | undefined) =>
-      this.#contentReader.readTracesWithSpans({ ...input, occurredAt, authorization });
+    const read = (how: Pick<typeof input, "occurredAt"> & { onPreviewKept?: () => void }) =>
+      this.#contentReader.readTracesWithSpans({
+        ...input,
+        occurredAt: how.occurredAt,
+        authorization,
+        ...(how.onPreviewKept ? { onPreviewKept: how.onPreviewKept } : {}),
+      });
 
     const { recent } = this.#dependencies.traces;
     const [traceId] = traceIds;
     // An edited view or a caller's own time bound is not what a copy holds.
     const asksWholeTrace = traceIds.length === 1 && !input.withEditOverlay && !input.occurredAt;
-    if (!allowsRecentCopy || !recent || !traceId || !asksWholeTrace) return read(input.occurredAt);
-    return recent.readTrace({ projectId, traceId, protections, read });
+    if (!allowsRecentCopy || !recent || !traceId || !asksWholeTrace) return read(input);
+    return recent.readTrace({
+      projectId,
+      traceId,
+      protections,
+      read,
+    });
   }
 
   async readTracesWithSpansPreview(input: TraceReadTracesWithSpansPreviewInput): Promise<Trace[]> {
@@ -5324,8 +5335,9 @@ export class FoldedTraceSummaryReader extends TraceSummaryReaderRepository {
   }
 
   /**
-   * The state the fold cached after it wrote the row, filed where the row is. None for a state the
-   * store would not have written, or a trace with a removal: the store decides those.
+   * The state the fold cached after it wrote the row, as a read of the row answers it. None for a
+   * state the store would not have written, or a trace with a removal or whose removals cannot be
+   * read: the store decides those.
    */
   async #findCached({
     tenantId,
@@ -5337,9 +5349,13 @@ export class FoldedTraceSummaryReader extends TraceSummaryReaderRepository {
     if (!this.#cache || !this.#removals) return [];
     const [state] = await this.#cache.findCachedSummary({ tenantId, traceId });
     if (!state || !hasPersistableSignal(state)) return [];
-    const removed = await this.#removals.findRows({ tenantId, traceIds: [traceId] });
-    if (removed.length > 0) return [];
-    return [{ ...state, traceId, storageAnchorMs: state.storageAnchorMs ?? state.createdAt }];
+    try {
+      const removed = await this.#removals.findRows({ tenantId, traceIds: [traceId] });
+      if (removed.length > 0) return [];
+    } catch {
+      return [];
+    }
+    return [summaryAsStored({ state, traceId })];
   }
 }
 

@@ -3,6 +3,7 @@ import { createRecordingMeterProvider } from "@langwatch/observability/metrics/t
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createTenantId } from "../../domain/tenantId.ts";
+import { findCachedFoldState } from "../foldCache/foldCacheRead.ts";
 import type { FoldProjectionStore } from "../foldProjection.types.ts";
 import type { ProjectionStoreContext } from "../projectionStoreContext.ts";
 import { RedisCachedFoldStore } from "../redisCachedFoldStore.ts";
@@ -309,6 +310,63 @@ describe("RedisCachedFoldStore", () => {
         expect(cacheTotalCount("miss")).toBe(missesBefore + 1);
         expect(cacheTotalCount("fallback_error")).toBe(fallbacksBefore);
       });
+    });
+  });
+
+  describe("given an older state is cached and the newer one's cache write is rejected", () => {
+    async function storeNewerOver(redis: ReturnType<typeof createRedis>) {
+      const { store } = createStoreOver(redis, createInnerStore({ count: 2, UpdatedAt: 200 }));
+      await store.store({ count: 1, UpdatedAt: 100 }, CONTEXT);
+      redis.set.mockRejectedValueOnce(new Error("OOM"));
+      await store.store({ count: 2, UpdatedAt: 200 }, CONTEXT);
+      const readOutside = () =>
+        findCachedFoldState<TestState>({
+          redis: redis as never,
+          keyPrefix: "test_table",
+          tenantId: String(TENANT),
+          aggregateId: "agg-1",
+        });
+      return { store, readOutside };
+    }
+    const NEWER = { kind: "folded", state: { count: 2, UpdatedAt: 200 } };
+
+    /** @scenario a rejected fold cache write leaves no older state to read */
+    it("drops the older entry, so the durable store answers", async () => {
+      const redis = createRedis();
+      const { store, readOutside } = await storeNewerOver(redis);
+
+      expect(redis.values.has(CACHE_KEY)).toBe(false);
+      await expect(readOutside()).resolves.toEqual([]);
+      await expect(store.get("agg-1", CONTEXT)).resolves.toEqual(NEWER);
+    });
+
+    /** @scenario a rejected fold cache write leaves no older state to read */
+    it("does not read an entry it could not drop, and drops it once Redis answers", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+      try {
+        const redis = createRedis();
+        redis.del.mockRejectedValueOnce(new Error("READONLY"));
+        const { store, readOutside } = await storeNewerOver(redis);
+
+        expect(redis.values.has(CACHE_KEY)).toBe(true);
+        await expect(readOutside()).resolves.toEqual([]);
+        await expect(store.get("agg-1", CONTEXT)).resolves.toEqual(NEWER);
+
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(redis.values.has(CACHE_KEY)).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("reads the entry again once a later state is cached", async () => {
+      const redis = createRedis();
+      redis.del.mockRejectedValueOnce(new Error("READONLY"));
+      const { store, readOutside } = await storeNewerOver(redis);
+
+      await store.store({ count: 3, UpdatedAt: 300 }, CONTEXT);
+
+      await expect(readOutside()).resolves.toEqual([{ count: 3, UpdatedAt: 300 }]);
     });
   });
 

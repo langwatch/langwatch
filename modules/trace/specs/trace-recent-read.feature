@@ -32,6 +32,31 @@ Feature: The evaluations of one trace share one read of it
     Then no copy is kept, and the next evaluation reads the trace again
 
   @unit
+  Scenario: A read that answered a preview is neither shared nor kept
+    Given a large value of the trace is stored apart and could not be read, so its preview stands in
+    When other evaluations wait for that read, or ask after it
+    Then each of them reads the trace for itself
+
+  @unit
+  Scenario: The trace read of an evaluation uses the copies
+    Given two evaluations ask the trace module for the same trace, one after the other
+    When both allow a recent copy
+    Then the store is read once
+    And a reader who asks for the edited view reads for itself
+
+  @unit
+  Scenario: Two projects with the same trace id each get their own trace
+    Given two projects hold a trace with the same id, span count and time of change
+    When an evaluation of each asks for it
+    Then each gets the trace of its own project
+
+  @unit
+  Scenario: A trace over eight megabytes is not kept
+    Given a trace whose copy would take more than eight megabytes
+    When two evaluations ask for it, one after the other
+    Then each reads the store, and no copy is held
+
+  @unit
   Scenario: A copy is only answered to readers with the same content rules
     Given a copy read with the trace's input hidden is held
     When a reader who may see the input asks for the trace

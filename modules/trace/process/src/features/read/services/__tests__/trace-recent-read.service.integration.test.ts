@@ -61,6 +61,12 @@ const summaryOf = (traceId: string) =>
     unpricedSpanCount: 0,
     unpricedModels: [],
     outputSpanEndTimeMs: now,
+    totalDurationMs: 1200.6,
+    timeToFirstTokenMs: 250.4,
+    timeToLastTokenMs: 900.5,
+    tokensPerSecond: 31.2,
+    selectedPromptStartTimeMs: now,
+    lastUsedPromptStartTimeMs: now,
     attributes: { "langwatch.origin": "application" },
     occurredAt: now,
     storageAnchorMs: now,
@@ -154,14 +160,16 @@ describe.skipIf(!testClickHouseConfigured())("the shared trace read (integration
     }
   });
 
-  const read = (traceId: string) => (occurredAt: { from: number; to: number } | undefined) =>
-    mapping.findTracesWithSpans({
-      authorization: ownProof({ projectId: tenantId }),
-      projectId: tenantId,
-      traceIds: [traceId],
-      protections,
-      occurredAt,
-    });
+  const read =
+    (traceId: string) =>
+    ({ occurredAt }: { occurredAt?: { from: number; to: number } }) =>
+      mapping.findTracesWithSpans({
+        authorization: ownProof({ projectId: tenantId }),
+        projectId: tenantId,
+        traceIds: [traceId],
+        protections,
+        occurredAt,
+      });
   const ask = (traceId: string) =>
     recent.readTrace({ projectId: tenantId, traceId, protections, read: read(traceId) });
 
@@ -186,13 +194,14 @@ describe.skipIf(!testClickHouseConfigured())("the shared trace read (integration
     const fromCache = await reader.findSummary(lookup);
 
     expect(fromCache).toMatchObject({ spanCount: 2, updatedAt: now + 7 });
-    expect(fromRow).toEqual({ ...fromCache, tenantId, LastEventOccurredAt: 0 });
+    expect(fromCache).toMatchObject({ timeToFirstTokenMs: 250, totalDurationMs: 1201 });
+    expect(fromRow).toEqual({ ...fromCache, tenantId });
     expect(querySpy).toHaveBeenCalledTimes(1);
   });
 
   /** @scenario "Ten evaluations of one trace read ClickHouse as often as one" */
   it("selects the trace once for ten evaluations, and not once it is deleted", async () => {
-    const before = await selectsOf(() => tenTimes(() => read("apart")(undefined)));
+    const before = await selectsOf(() => tenTimes(() => read("apart")({})));
     const one = await selectsOf(() => ask("single"));
     const shared = await selectsOf(async () => {
       const answers = await tenTimes(() => ask("shared"));

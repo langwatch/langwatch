@@ -23,9 +23,24 @@ Feature: A trace's summary is read from what its fold cached
     When the trace is deleted or archived
     Then the store answers, which hides it
 
+  @unit
+  Scenario: The store answers while the removals cannot be read
+    Given the cache holds the summary of a trace
+    When the check for its removal fails
+    Then the store answers, and the caller sees no failure
+
   @integration
   Scenario: A cached summary equals the row it was stored as
     Given a summary the fold stored in ClickHouse and cached
     When it is read from the cache and from the row
-    Then both hold the same values
-    And only the time of the last event, which no reader of the row uses, is left out of the row
+    Then both hold the same values, a time to first token of 250.4 ms included
+
+  @unit
+  Scenario: A cached summary gives the numbers its row holds
+    Given a cached state whose durations and tokens per second have fractions
+    And no storage time set yet
+    When a caller asks for that summary
+    Then those numbers are whole, rounded as the row rounds them
+    And it is filed at the time the row would be filed at
+    And the time of the last event is 0, as every read of the row gives it, so the evaluation
+      trigger decides the same way from both

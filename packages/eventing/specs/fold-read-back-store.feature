@@ -203,6 +203,13 @@ Feature: Fold projections read back their own state
     Then the rejected write is counted against the cache's write errors
     And the read reports a plain cache miss, which no expiry preceded
 
+  # The entry of the state before is still there when its replacement is rejected.
+  Scenario: a rejected fold cache write leaves no older state to read
+    Given a fold cached a state, and a newer state was stored whose cache write was rejected
+    When that aggregate is read, by the fold or by a reader of its cached state
+    Then the older entry is dropped and the durable store answers
+    And where the entry cannot be dropped either, the process does not read it and drops it later
+
   Scenario: the event log is read only for a deliberate rebuild
     Given a projection whose logic version has changed
     When an operator replays the projection

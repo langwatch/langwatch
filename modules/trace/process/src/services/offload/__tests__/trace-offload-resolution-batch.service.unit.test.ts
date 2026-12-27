@@ -466,8 +466,10 @@ describe("TraceOffloadResolutionBatchService.create().resolveOffloadedTracesBatc
           });
 
         expect(results[0]!.anyResolved).toBe(true);
+        expect(results[0]!.keptPreview).toBeUndefined();
         expect(results[0]!.resolvedSpans[0]!.spanAttributes["langwatch.output"]).toBe(goodValue);
         expect(results[1]!.anyResolved).toBe(false);
+        expect(results[1]!.keptPreview).toBe(true);
         expect(results[1]!.resolvedSpans[0]!.spanAttributes["langwatch.output"]).toBe(
           "bad-preview",
         );

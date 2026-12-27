@@ -3,6 +3,7 @@ import type { Cluster, Redis } from "ioredis";
 
 import { incrementEsFoldCacheRedisError } from "../../metrics.ts";
 import { decodeFoldCacheEntry } from "./foldCacheEntry.ts";
+import { isFoldCacheEntryStale } from "./foldCacheStaleEntries.ts";
 
 const logger = createLogger("langwatch:event-sourcing:fold-cache-read");
 
@@ -21,7 +22,7 @@ export function foldCacheKey({
 
 /**
  * The state a fold last cached, for a reader outside the fold: none when it is not cached or
- * cannot be read, so the caller asks the durable store. The fold writes that store first.
+ * cannot be read, or is older than the row, so the caller asks the durable store.
  */
 export async function findCachedFoldState<State>({
   redis,
@@ -32,8 +33,10 @@ export async function findCachedFoldState<State>({
   tenantId: string;
   aggregateId: string;
 }): Promise<State[]> {
+  const key = foldCacheKey(entry);
+  if (isFoldCacheEntryStale({ redis, key })) return [];
   try {
-    const raw = await redis.get(foldCacheKey(entry));
+    const raw = await redis.get(key);
     return raw === null ? [] : [decodeFoldCacheEntry<State>(raw).state];
   } catch (error) {
     incrementEsFoldCacheRedisError(entry.keyPrefix, "get");

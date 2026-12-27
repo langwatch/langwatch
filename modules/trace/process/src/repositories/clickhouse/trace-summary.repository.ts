@@ -12,15 +12,17 @@ import {
 import { EventUtils } from "@langwatch/eventing";
 import { KSUID_LAYOUTS, type KsuidLayout } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
-import { nowInstant } from "@langwatch/time";
 import type { TraceSummaryData } from "@langwatch/trace-contract";
 import {
-  firstUsableAnchor,
   isStorageAnchoredVersion,
   TRACE_SUMMARY_PROJECTION_VERSION_LATEST,
 } from "@langwatch/trace-contract";
 import { z } from "zod";
 
+import {
+  storageAnchorAsStored,
+  wholeNumbersAsStored,
+} from "../../rules/trace-summary-stored-values.rules.ts";
 import {
   TraceSummaryProjectionRepository,
   type TraceSummaryProjectionEntry,
@@ -126,16 +128,6 @@ type ClickHouseSummaryWriteRecord = Omit<
   UpdatedAt: Date;
   LastEventOccurredAt: Date;
 };
-
-/**
- * OccurredAt partition value with fallback chain; validated on every write.
- */
-function storageAnchorForWrite(data: TraceSummaryData): number {
-  return firstUsableAnchor({
-    candidates: [data.storageAnchorMs, data.createdAt],
-    now: nowInstant().epochMilliseconds,
-  });
-}
 
 interface ClickHouseSummaryRecord extends TraceSummaryFieldsBase {
   ProjectionId: string;
@@ -629,6 +621,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
     retentionDays: number;
   }): ClickHouseSummaryWriteRecord {
     const idLayout = data.idLayout ?? "v1-legacy";
+    const whole = wholeNumbersAsStored(data);
     return {
       ProjectionId: createTraceSummaryProjectionId({
         tenantId,
@@ -643,7 +636,7 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
       // OccurredAt is the storage / partition / TTL anchor (ADR-087). The span
       // timing baseline is persisted separately so a late earlier-starting span
       // cannot move this address.
-      OccurredAt: new Date(storageAnchorForWrite(data)),
+      OccurredAt: new Date(storageAnchorAsStored(data)),
       EarliestSpanStartMs: data.occurredAt,
       CreatedAt: new Date(data.createdAt),
       UpdatedAt: new Date(data.updatedAt),
@@ -653,11 +646,10 @@ export class TraceSummaryClickHouseRepository implements TraceSummaryRepository 
       ComputedIOSchemaVersion: data.computedIOSchemaVersion,
       ComputedInput: data.computedInput,
       ComputedOutput: data.computedOutput,
-      TimeToFirstTokenMs:
-        data.timeToFirstTokenMs != null ? Math.round(data.timeToFirstTokenMs) : null,
-      TimeToLastTokenMs: data.timeToLastTokenMs != null ? Math.round(data.timeToLastTokenMs) : null,
-      TotalDurationMs: Math.round(data.totalDurationMs),
-      TokensPerSecond: data.tokensPerSecond != null ? Math.round(data.tokensPerSecond) : null,
+      TimeToFirstTokenMs: whole.timeToFirstTokenMs,
+      TimeToLastTokenMs: whole.timeToLastTokenMs,
+      TotalDurationMs: whole.totalDurationMs,
+      TokensPerSecond: whole.tokensPerSecond,
       SpanCount: data.spanCount,
       ContainsErrorStatus: data.containsErrorStatus ? 1 : 0,
       ContainsOKStatus: data.containsOKStatus ? 1 : 0,

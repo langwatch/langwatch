@@ -7,13 +7,18 @@ import { describe, expect, it, vi } from "vitest";
 
 import { CODING_AGENT_ORIGIN } from "../../../claude-code/rules/claude-code-log-enrichment.rules.ts";
 import type { TraceRemovalRow } from "../../../removal/rules/trace-removal.rules.ts";
-import { RECENT_TRACE_TTL_MS, TraceRecentReadService } from "../trace-recent-read.service.ts";
+import {
+  RECENT_TRACE_MAX_BYTES,
+  RECENT_TRACE_TTL_MS,
+  TraceRecentReadService,
+} from "../trace-recent-read.service.ts";
 
 const projectId = "project-1";
 const traceId = "trace-1";
 const SEES_ALL = { canSeeCapturedInput: true, canSeeCapturedOutput: true };
 const FILED_AT = 1_700_000_000_000;
 
+type ReadTrace = Parameters<TraceRecentReadService["readTrace"]>[0]["read"];
 type Stored = { spans: number; updatedAt: number; origin?: string; text?: string };
 
 function traceOf({ spans, updatedAt, origin = "application", text = "hello" }: Stored): Trace {
@@ -47,7 +52,7 @@ function setup({ maxBytes }: { maxBytes?: number } = {}) {
     now: () => state.now,
     ...(maxBytes === undefined ? {} : { maxBytes }),
   });
-  const read = vi.fn(async (_occurredAt?: { from: number; to: number }): Promise<Trace[]> => [
+  const read = vi.fn(async (_input: Parameters<ReadTrace>[0]): Promise<Trace[]> => [
     traceOf(state.stored),
   ]);
   const ask = (input: { traceId?: string; protections?: unknown } = {}) =>
@@ -166,6 +171,40 @@ describe("TraceRecentReadService", () => {
     });
   });
 
+  describe("given a read that answered a value's preview", () => {
+    /** @scenario "A read that answered a preview is neither shared nor kept" */
+    it("reads for each waiting evaluation, and again for the next one", async () => {
+      const { state, read, ask, service } = setup();
+      state.stored = { spans: 2, updatedAt: 1, text: "the whole value" };
+      read.mockImplementationOnce(async ({ onPreviewKept }) => {
+        onPreviewKept?.();
+        return [traceOf({ spans: 2, updatedAt: 1, text: "the preview" })];
+      });
+
+      const [first, waiting] = await Promise.all([ask(), ask()]);
+      expect(first[0]!.input).toEqual({ value: "the preview" });
+      expect(waiting[0]!.input).toEqual({ value: "the whole value" });
+      expect(service.heldBytes).toBe(0);
+
+      expect((await ask())[0]!.input).toEqual({ value: "the whole value" });
+      expect(read).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe("given a trace larger than one copy may be", () => {
+    /** @scenario "A trace over eight megabytes is not kept" */
+    it("reads the store for each evaluation and holds nothing", async () => {
+      const { state, read, ask, service } = setup();
+      state.stored = { spans: 2, updatedAt: 1, text: "x".repeat(RECENT_TRACE_MAX_BYTES) };
+
+      await ask();
+      await ask();
+
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(service.heldBytes).toBe(0);
+    });
+  });
+
   describe("given a limit on the bytes held", () => {
     /** @scenario "The copies of a process stay within a fixed number of bytes" */
     it("drops the oldest copy first, and every copy after a minute", async () => {
@@ -196,7 +235,10 @@ describe("TraceRecentReadService", () => {
 
       const [trace] = await ask();
 
-      expect(read.mock.calls).toEqual([[{ from: FILED_AT, to: FILED_AT }], [undefined]]);
+      expect(read.mock.calls.map(([{ occurredAt }]) => occurredAt)).toEqual([
+        { from: FILED_AT, to: FILED_AT },
+        undefined,
+      ]);
       expect(trace?.trace_id).toBe(traceId);
     });
   });

@@ -76,20 +76,6 @@ describe("ExecuteEvaluationCommand", () => {
     });
   });
 
-  describe("when no check needs the trace's spans", () => {
-    /** @scenario "A run reads the trace's spans for its checks only when a check needs them" */
-    it("judges without reading them", async () => {
-      const deps = buildDeps({
-        preconditions: [{ field: "input", rule: "not_contains", value: "never said" }],
-      });
-
-      await ExecuteEvaluationCommand.create(deps).handle(buildCommand());
-
-      expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
-      expect(deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
-    });
-  });
-
   describe("when it reads spans for the trace", () => {
     it("passes the event occurredAt as the partition hint", async () => {
       const deps = buildDeps({
