@@ -48,7 +48,7 @@ vi.mock("@langwatch/dataset-client", () => ({
         useMutation: () => ({ mutateAsync: updateMutate }),
       },
       deleteMany: {
-        useMutation: () => ({ mutate: deleteManyMutate }),
+        useMutation: () => ({ mutateAsync: deleteManyMutate }),
       },
       create: {
         useMutation: () => ({ mutate: vi.fn() }),
@@ -536,9 +536,7 @@ describe("given a saved dataset", () => {
 
   describe("when rows are deleted", () => {
     it("syncs the deletion to the database", async () => {
-      deleteManyMutate.mockImplementation((_args: unknown, opts: { onSuccess: () => void }) => {
-        opts.onSuccess();
-      });
+      deleteManyMutate.mockResolvedValue(void 0);
       const user = userEvent.setup();
       renderWithDesignSystem(<DatasetEditorTable datasetId="ds-1" />);
 
@@ -554,7 +552,6 @@ describe("given a saved dataset", () => {
               datasetId: "ds-1",
               recordIds: ["rec-1"],
             }),
-            expect.anything(),
           );
         },
         { timeout: 2000 },
@@ -579,9 +576,7 @@ describe("given a saved dataset with two rows and a third typed into the trailin
       refetch: vi.fn(),
     });
     updateMutate.mockResolvedValue(void 0);
-    deleteManyMutate.mockImplementation((_args: unknown, opts: { onSuccess: () => void }) => {
-      opts.onSuccess();
-    });
+    deleteManyMutate.mockResolvedValue(void 0);
   });
 
   describe("when only the third row is ticked and deleted", () => {
@@ -959,9 +954,7 @@ describe("given rows are deleted from a paginated dataset", () => {
   describe("when the deletion is saved", () => {
     // Regression: post-delete count refresh — not a feature scenario.
     it("refreshes the server total so the pager cannot strand an empty page", async () => {
-      deleteManyMutate.mockImplementation((_args: unknown, opts?: { onSuccess?: () => void }) =>
-        opts?.onSuccess?.(),
-      );
+      deleteManyMutate.mockResolvedValue(void 0);
       const refetchSpy = vi.fn();
       getAllQuery.mockReset();
       getAllQuery.mockReturnValue({
@@ -1004,9 +997,12 @@ describe("given rows are deleted from a paginated dataset", () => {
       // Test: delete commits, update fails; collect all callbacks to avoid debounce splitting.
       const resolveDeletes: (() => void)[] = [];
       const rejectUpdates: ((e: { message: string }) => void)[] = [];
-      deleteManyMutate.mockImplementation((_args: unknown, opts?: { onSuccess?: () => void }) => {
-        if (opts?.onSuccess) resolveDeletes.push(opts.onSuccess);
-      });
+      deleteManyMutate.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveDeletes.push(resolve);
+          }),
+      );
       updateMutate.mockImplementation(
         () =>
           new Promise((_resolve, reject) => {
