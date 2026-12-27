@@ -76,7 +76,7 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
       const result = await service.executeForTrace({
         projectId: "proj-1",
         traceId: "trace-1",
-        evaluatorType: "ragas/rubrics_based_scoring",
+        evaluatorType: "langevals/off_topic",
         settings: null,
         mappings: {
           mapping: { input: { source: "input" }, output: { source: "output" } },
@@ -98,7 +98,7 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
       const result = await service.executeForTrace({
         projectId: "proj-1",
         traceId: "trace-1",
-        evaluatorType: "ragas/rubrics_based_scoring",
+        evaluatorType: "langevals/off_topic",
         settings: null,
         mappings: {
           mapping: { input: { source: "input" }, output: { source: "output" } },
