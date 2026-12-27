@@ -356,18 +356,31 @@ export class InstantEvalJudgeRouteRunService {
       questions,
       comparedIds,
     });
-    const sent = await ceilingSend.send({
+    const askedAt = performance.now();
+    const sent = await ceilingSend.send<Leg>({
       heldNanoUsd,
       signal: this.signal,
       backend,
-      send: (bill, unread) =>
-        this.backends.send({
+      send: async (bill, unread) => {
+        // The wait for the hold is part of the send's limit, as its wait on the limiter is.
+        const limitMs = input.limitMs && Math.floor(input.limitMs - (performance.now() - askedAt));
+        if (limitMs !== undefined && limitMs <= 0) {
+          this.flags.push(`${backend}_timed_out`);
+          return {
+            outcome: "failed",
+            reason: "classifier_provider_unavailable",
+            isTimedOut: true,
+          };
+        }
+        return this.backends.send({
           ...input,
+          limitMs,
           paid: (spend) => {
             bill(this.spend.bill(spend));
             if (spend.isUsageUnread) unread();
           },
-        }),
+        });
+      },
     });
     if (sent.isHeld) return sent.value;
     this.flags.push(`cost_ceiling:${backend}`);

@@ -755,6 +755,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then it asks the same steps as the same check run directly, and answers alike
     And the first step has at most 5 seconds and a second with a third after it ends by 6 seconds into the check, fallbacks included
     And a fallback is asked only in what is left of its step's time, and never takes a later step's turn
+    And the wait to hold a send's worst case counts in its step's time
 
   @unit
   Scenario: A guardrail returns its latest answer when time runs out before the last step

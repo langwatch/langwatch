@@ -136,7 +136,8 @@ export class InstantEvalJudgeStepLegsService {
       text: this.input.plan.fullText,
       skip: [...new Set([...others, ...answeredAll])],
       isFirstTry: this.input.tries.state === 0,
-      ...(held ? { held, answeredBy } : {}),
+      answeredBy,
+      ...(held ? { held } : {}),
       ...(isMiddleStep
         ? {
             isMiddleStep,

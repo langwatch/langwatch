@@ -6,6 +6,7 @@
 
 import {
   instantEvalSkipped,
+  type InstantEvalJudgeCostCeiling,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeRouteTable,
@@ -123,6 +124,7 @@ function harness({
   fallback = says(0.5),
   table = stepsTable(),
   limiterWaitMs = 0,
+  costCeiling,
 }: {
   first?: Decide;
   second?: Decide;
@@ -131,6 +133,7 @@ function harness({
   fallback?: Decide;
   table?: InstantEvalJudgeRouteTable;
   limiterWaitMs?: number;
+  costCeiling?: InstantEvalJudgeCostCeiling;
 } = {}) {
   const decides: Record<string, Decide> = {
     "model-one": first,
@@ -153,7 +156,14 @@ function harness({
   const classify = (
     route: InstantEvalJudgeRouteRequest = DIRECT,
     questions: InstantEvalQuestion[] = [Q],
-  ) => router.classify({ projectId: "project-1", text: "user: late again", questions, route });
+  ) =>
+    router.classify({
+      projectId: "project-1",
+      text: "user: late again",
+      questions,
+      route,
+      ...(costCeiling ? { costCeiling } : {}),
+    });
   const asked = () => [
     ...hostedDecisions.requests.map(({ model }) => model),
     ...llmJudge.requests.map(({ model }) => model),
@@ -281,6 +291,30 @@ describe("a route of three steps", () => {
 
       expect(await classify()).toMatchObject({ verdicts: [{ probability: 0.6 }] });
       expect(asked().filter((model) => model === "model-fallback")).toHaveLength(1);
+    });
+  });
+
+  describe("when no earlier step answered and the last one leaves a question out", () => {
+    /** @scenario "A step that fails or runs out of time leaves its questions to the next" */
+    it("asks the last step's fallback the question left", async () => {
+      const { backends } = tableWithFallback("two-b");
+      const steps = [{ backend: "one-a", threshold: 0.3 }, { backend: "two-b" }];
+      const { classify, hostedDecisions } = harness({
+        first: down,
+        second: (request) => says(0.9)({ ...request, questions: request.questions.slice(0, 1) }),
+        table: syntheticRouteTable({ backends, search: { instant: { steps } } }),
+      });
+
+      expect(await classify(DIRECT, [Q, Q2])).toMatchObject({
+        verdicts: [
+          { questionId: "q", probability: 0.9 },
+          { questionId: "q2", probability: 0.5 },
+        ],
+      });
+      expect(hostedDecisions.requests.at(-1)).toMatchObject({
+        model: "model-fallback",
+        questions: [{ id: "q2" }],
+      });
     });
   });
 
@@ -506,6 +540,40 @@ describe("a guardrail on a route of three steps", () => {
     await vi.advanceTimersByTimeAsync(1);
 
     await expect(judgement).resolves.toMatchObject({ verdicts: [{ probability: 0.9 }] });
+  });
+
+  /** @scenario "A guardrail takes every step of its route within its 12 seconds" */
+  it("ends the second step at 6 seconds when its hold was slow, and asks it nothing past that", async () => {
+    const holdingFor = (secondHoldMs: number) => {
+      let holds = 0;
+      return harness({
+        first: late(4_000, down),
+        second: hangs,
+        table: stepsTable(slow),
+        costCeiling: {
+          hold: async () => {
+            holds += 1;
+            if (holds === 2) await new Promise((done) => setTimeout(done, secondHoldMs));
+            return true;
+          },
+          settle: () => void 0,
+        },
+      });
+    };
+    const inTime = holdingFor(1_500);
+    const pastIt = holdingFor(2_500);
+
+    const judgements = [inTime.classify(GUARDRAIL), pastIt.classify(GUARDRAIL)];
+    await vi.advanceTimersByTimeAsync(5_999);
+    expect(inTime.asked()).toEqual(["model-one", "model-two"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(inTime.asked()).toEqual(["model-one", "model-two", "model-three"]);
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(pastIt.asked()).toEqual(["model-one", "model-three"]);
+    for (const judgement of judgements) {
+      await expect(judgement).resolves.toMatchObject({ verdicts: [{ probability: 1 }] });
+    }
   });
 
   /** @scenario "A guardrail returns its latest answer when time runs out before the last step" */
