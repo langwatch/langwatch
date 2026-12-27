@@ -10,6 +10,7 @@ import { Alert, Box, Flex, Grid, HStack, Text, VStack } from "@langwatch/design-
 import { isLangWatchDecisionModelId } from "@langwatch/model-provider-contract";
 import {
   callsNoModel,
+  hasModelCalls,
   describeBatchLimit,
   describeBatchOverlap,
   isExactCheck,
@@ -785,6 +786,7 @@ export function OnlineEvaluationEditor({
           </Grid>
           <CostStrip
             estimate={estimate}
+            hasModelCalls={hasModelCalls(running)}
             promptCacheShare={promptCacheShare}
             dailyCap={
               // An exact check calls no model, so it has no spend to cap (ADR-247).

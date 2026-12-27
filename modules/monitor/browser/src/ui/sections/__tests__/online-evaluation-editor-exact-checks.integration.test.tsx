@@ -187,6 +187,47 @@ describe("given Exact checks on a new evaluation", () => {
   });
 });
 
+describe("given an estimate of 100 calls a day", () => {
+  /** @scenario "The cost strip shows no model calls for a check that calls no model" */
+  it("shows the model calls of an LLM judge and none for a check or own code", async () => {
+    store.estimate = {
+      valid: true,
+      window: { days: 7, start: "2026-12-01T00:00:00Z", end: "2026-12-08T00:00:00Z" },
+      traces: { perDay: 100, isAtLeast: false },
+      matched: { perDay: 100, isAtLeast: false },
+      calls: { perDay: 100, isAtLeast: false },
+      costPerCallUsd: 0,
+      costPerDayUsd: 0,
+      pricing: { basis: "model_rate", tokensPerCall: 0, sizedFrom: "sample" },
+      countedAt: "2026-12-08T00:00:00Z",
+      isCached: false,
+    };
+    const strip = () => screen.getByTestId("cost-strip");
+    // The estimate is asked once the edits have paused.
+    const shows = (text: string) =>
+      waitFor(() => expect(strip()).toHaveTextContent(text), { timeout: 3000 });
+    const showsNoCalls = async () => {
+      await shows("Estimated cost$0.00 a day");
+      expect(strip()).toHaveTextContent("Matched100 a day");
+      expect(strip()).not.toHaveTextContent(/model/i);
+    };
+    await openNew({ statement: BOTH_OUTPUTS });
+    await user().click(screen.getByTestId("engine-llm_judge"));
+    await shows("Model calls100 a day");
+
+    await user().click(screen.getByTestId("engine-exact_checks"));
+    await showsNoCalls();
+    await pickCheck("Text rules");
+    await showsNoCalls();
+    await pickCheck("Query result");
+    await showsNoCalls();
+    await pickCheck("Exact match");
+    await changeCode();
+    expect(screen.getByTestId("own-code")).toBeInTheDocument();
+    await showsNoCalls();
+  });
+});
+
 describe("given the code of an exact match", () => {
   /** @scenario "Show code opens the whole program" */
   it("shows the whole program, follows the switches and closes again", async () => {

@@ -141,6 +141,11 @@ export function callsNoModel({ engine }: JudgeDraft): boolean {
   return engine === "query" || isExactCheck(engine);
 }
 
+/** Whether there are model calls to count; the member's own code is priced as making none. */
+export function hasModelCalls(judge: JudgeDraft): boolean {
+  return judge.engine !== "code" && !callsNoModel(judge);
+}
+
 /** Whether an engine can be picked where the editor stands. */
 export function isEngineOffered({
   needs,

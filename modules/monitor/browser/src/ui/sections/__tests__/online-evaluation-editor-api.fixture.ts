@@ -15,6 +15,8 @@ export const store = {
   evaluatorRead: Promise.resolve() as Promise<void>,
   /** The project's online evaluations. */
   monitors: [] as readonly Readonly<Record<string, unknown>>[],
+  /** What the cost strip is answered; undefined while it is counted. */
+  estimate: undefined as unknown,
   /** Each evaluator's versions and labels. */
   versions: {} as Record<string, unknown>,
 };
@@ -26,6 +28,7 @@ export function resetStore(): void {
   store.monitors = [];
   store.versions = {};
   store.evaluatorRead = Promise.resolve();
+  store.estimate = undefined;
 }
 
 export function wrote(procedure: string): Record<string, unknown>[] {
@@ -139,7 +142,7 @@ export function monitorApiModule() {
             estimateOnlineEvaluationCost: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
                 if (options.enabled) store.writes.push({ procedure: "estimate", input });
-                return answered(undefined);
+                return answered(options.enabled ? store.estimate : undefined);
               },
             },
             testOnlineEvaluation: mutation("test", () => ({

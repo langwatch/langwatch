@@ -69,6 +69,15 @@ Feature: Exact checks in the online evaluation editor
     Then a rule on the output saves
     And a rule on the input says the query does not select it
 
+  # Cost
+
+  @integration
+  Scenario: The cost strip shows no model calls for a check that calls no model
+    Given an LLM judge, whose model calls a day the cost strip shows
+    When the member picks Exact match, Text rules, Query result, then code of their own
+    Then with none of them does the cost strip show model calls or name a model
+    And it shows the matched traces and the estimated cost with each
+
   # Saved evaluators
 
   @unit
