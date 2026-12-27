@@ -31,12 +31,15 @@ export function evaluatorOverMemory({
   workflows = {},
   enabledFlags = [],
   piiAccess = { kind: "available" },
+  isSaas = false,
 }: {
   workflows?: Partial<WorkflowApi>;
   /** The feature flags on for every project, release_online_evaluations_editor among them. */
   enabledFlags?: readonly string[];
   /** Whether a project may run the PII model, or a read that fails; available unless said. */
   piiAccess?: PiiEvaluationAccess | Error;
+  /** The hosted product, whose moved language checks ask LangWatch Instant. */
+  isSaas?: boolean;
 } = {}): EvaluatorApi {
   const graph: EvaluatorGraph = {
     findLinkedWorkflow: unreachable("a linked workflow"),
@@ -69,6 +72,18 @@ export function evaluatorOverMemory({
         modelProviders: createApiFixture<ModelProviderApi>({
           resolveDecisionModel: async () => ({ kind: "langwatch" }),
           listDecisionModelsForProject: async () => [],
+          resolveModelForFeature: async ({ featureKey }) => ({
+            model: "openai/gpt-5-mini",
+            source: "role_default",
+            scope: "project",
+            feature: {
+              key: featureKey,
+              role: "DEFAULT",
+              displayName: "New evaluator model",
+              description: "",
+            },
+          }),
+          assertEvaluatorModelEnabled: async () => void 0,
         }),
         projects: createApiFixture<ProjectApi>({
           getOrganizationId: async () => "organization-1",
@@ -99,7 +114,7 @@ export function evaluatorOverMemory({
           },
         }),
       },
-      config: { publicBaseUrl: "https://langwatch.test", isSaas: false },
+      config: { publicBaseUrl: "https://langwatch.test", isSaas },
       resources: new ResourceScope(),
       secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
     },

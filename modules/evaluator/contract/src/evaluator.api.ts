@@ -19,9 +19,11 @@ import type {
   AssignEvaluatorLabelInput,
   EvaluatorCaller,
   EvaluatorLabel,
+  EvaluatorVersionRestore,
   EvaluatorVersions,
   EvaluatorVersionSelector,
   RemoveEvaluatorLabelInput,
+  RestoreEvaluatorVersionInput,
 } from "./evaluator-version.ts";
 import type {
   EvaluatorCascadeArchive,
@@ -94,6 +96,8 @@ export type ExactCheckRun = Readonly<{
   /** The caller cannot wait for a sandbox to start, so only an answer without one helps. */
   isDirectOnly?: boolean;
   signal?: AbortSignal | undefined;
+  /** Nobody waits for the check, so it starts after the runs somebody waits for. */
+  isBackground?: boolean | undefined;
 }>;
 
 export type NativeEvaluatorExecutionInput = {
@@ -299,6 +303,10 @@ export interface EvaluatorApi {
   ): Promise<EvaluatorCascadeArchive>;
   /** Every version of the evaluator, newest first, with the labels on each. */
   listVersions(input: EvaluatorLineageScope): Promise<EvaluatorVersions>;
+  /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
+  restoreVersion(
+    input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
+  ): Promise<EvaluatorVersionRestore>;
   /** Points a deploy label at one of the evaluator's versions. */
   assignLabel(
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },

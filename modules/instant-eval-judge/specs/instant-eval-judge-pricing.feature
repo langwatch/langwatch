@@ -52,8 +52,15 @@ Feature: What the Instant Evals judge costs us, and what the customer is charged
     Then the cost is 0 and its input tokens are not priced at the classifier's rate
 
   @unit
+  Scenario: An unrouted judged query is held at the hosted classifier's rate where one answers it
+    Given a route table that names a hosted classifier and dearer backends
+    When the budget hold of a judged query that sends no route is priced
+    Then it is priced at the classifier's published rate and the one markup, since the classifier answers it
+    And so a table deployed before an organization is routed never makes its free budget too small for a query
+
+  @unit
   Scenario: A judged query is held at the dearest rate a route can reach
-    Given a route table whose enabled backends have different input rates
+    Given a route table that names no hosted classifier, whose enabled backends have different input rates
     When a judged query's budget hold is priced
     Then it is priced at the dearest base input rate any enabled backend or fallback of a search or LLM-judge route reaches
     And never below the classifier's published rate, at the one markup

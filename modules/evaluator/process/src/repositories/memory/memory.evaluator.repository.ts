@@ -3,6 +3,7 @@ import {
   EvaluatorIdTakenError,
   evaluatorSchema,
   EvaluatorVersionNotFoundError,
+  EvaluatorWorkflowAlreadyAssignedError,
   EvaluatorWorkflowChangedError,
   type Evaluator,
   type EvaluatorConfig,
@@ -48,7 +49,7 @@ const memoryFullPath = (projectId: string): string => `memory / memory / ${proje
 
 type WriteTarget = Pick<
   UpdatePersistedEvaluatorInput,
-  "id" | "projectId" | "onRead" | "onWorkflowId"
+  "id" | "projectId" | "onRead" | "onWorkflowId" | "isRestore"
 >;
 
 export class MemoryEvaluatorRepository implements EvaluatorRepository {
@@ -230,6 +231,16 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     return row;
   }
 
+  /** Refuses to move an evaluator onto a workflow another one runs. */
+  #assertWorkflowFree({ before, after }: { before: Evaluator; after: Evaluator }): void {
+    const { id, projectId, workflowId } = after;
+    if (!workflowId || workflowId === before.workflowId) return;
+    const isTaken = this.#live().some(
+      (row) => row.projectId === projectId && row.workflowId === workflowId && row.id !== id,
+    );
+    if (isTaken) throw new EvaluatorWorkflowAlreadyAssignedError(workflowId);
+  }
+
   /** Writes what `changedFrom` makes of the row, read again after version 1 was recorded. */
   async #writeWithVersion({
     target,
@@ -250,8 +261,11 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     // Another write may have landed while version 1 was recorded.
     const before = this.#writable(target);
     const after = changedFrom(before);
+    const isChanged = evaluatorVersionChanged({ before, after });
+    if (target.isRestore && !isChanged) return { ...structuredClone(before), version: null };
+    if (target.isRestore) this.#assertWorkflowFree({ before, after });
     this.#rows.set(after.id, after);
-    const version = evaluatorVersionChanged({ before, after })
+    const version = isChanged
       ? this.#appendVersion({ evaluator: after, author, commitMessage })
       : null;
     return { ...structuredClone(after), version };

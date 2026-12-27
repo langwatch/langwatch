@@ -4,6 +4,7 @@ import type { Authorization } from "@langwatch/authorization";
 import {
   AuthorizedClickHouse,
   type ClickHouseQueryClient,
+  COUNT_SETTINGS,
   type RequestedMutation,
   idIndexName,
   indexWindow,
@@ -551,7 +552,12 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
       if (whenNotReady === "refuse") throw new SessionIdIndexNotReadyError({ read });
       return UNBOUNDED;
     }
-    const span = await this.sessionSpan({ tenants, overlapping, excludeSessionIds });
+    const span = await this.sessionSpan({
+      tenants,
+      overlapping,
+      excludeSessionIds,
+      isUsageCount: read === "usage_count",
+    });
     return span.n === 0 ? null : startedAtWithin(span);
   }
 
@@ -582,10 +588,12 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     tenants,
     overlapping,
     excludeSessionIds,
+    isUsageCount,
   }: {
     tenants: SpanTenants;
     overlapping?: { fromMs: number; toMs?: number };
     excludeSessionIds?: string[];
+    isUsageCount: boolean;
   }): Promise<SessionSpan> {
     const { tenantId, tenantIds } = tenants;
     const tenantPredicate =
@@ -630,6 +638,7 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
         ...(overlapping === undefined ? {} : { overlapFrom: overlapping.fromMs }),
         ...(overlapping?.toMs === undefined ? {} : { overlapTo: overlapping.toMs }),
       },
+      ...(isUsageCount ? { settings: COUNT_SETTINGS, retryOnTimeout: false as const } : {}),
     });
     return sessionSpanRowsSchema.parse(rows)[0] ?? { n: 0, fromMs: 0, toMs: 0 };
   }
@@ -1353,6 +1362,8 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
                   ...lifetime.params,
                   ...(since === undefined ? {} : { since }),
                 },
+                settings: COUNT_SETTINGS,
+                retryOnTimeout: false,
               })
             ).rows,
           )[0];
