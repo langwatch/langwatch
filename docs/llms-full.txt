@@ -89736,7 +89736,9 @@ When more than five traces in a row fail, the import stops, because LangWatch it
 
 ### The import is slow
 
-Look at the workers first: they redact, price and store the imported traces, many at a time. The import waits for them when more than 5,000 traces are on their way. More workers make it faster. When the app is the slow part, raise `-concurrency`. On a test cluster with three workers and one ClickHouse server with 5 CPUs, traces of two spans were imported at 272 a second. At that speed 36 million traces take about a day and a half.
+Look at the workers first: they redact, price and store the imported traces, many at a time. The import waits for them when more than 5,000 traces are on their way. More workers make it faster. When the app is the slow part, raise `-concurrency`.
+
+On a test cluster with three workers and one ClickHouse server with 5 CPUs, traces of two spans were imported at 272 a second. At that speed 36 million traces take about a day and a half.
 
 The import waits, up to ten minutes, while Redis uses more than 80% of its memory limit. Give Redis a `maxmemory` of 512 MB or more, which is `redis.master.resources.limits.memory: 1Gi` in the Helm chart. On the test cluster the import took about 60 MB of it and did not grow further. Large traces take more while they wait. When the import stands still, the command prints what it waits for.
 
