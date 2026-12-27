@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable automation capability shared by transports and process peers.
 
-Peers call these through the token, declared at `../contract/src/automation.api.ts:94`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/automation.api.ts:96`; nothing else in this package is public.
 
 #### `getAllForProject`
 
@@ -202,6 +202,14 @@ Runs the query as the member over the last 7 days: at most 5 trace ids, never th
 
 ```typescript
 previewTriggerQueryMatches(input: AutomationApiPreviewQueryMatchesInput, member: AutomationAuthor): Promise<TriggerMatchPreview>;
+```
+
+#### `checkTriggerQueryForKey`
+
+A query checked and run as an API key: why a save refuses it, or what it recently matched.
+
+```typescript
+checkTriggerQueryForKey(request: TriggerQueryCheckRequest): Promise<TriggerQueryCheck>;
 ```
 
 #### `findFollowUpActions`
@@ -544,7 +552,7 @@ findEvaluationAlertFires(input: AutomationEvaluationAlertFireQuery): Promise<Aut
 
 |             |                                          |
 | ----------- | ---------------------------------------- |
-| Declared at | `src/transport/automation.rest.ts:184`   |
+| Declared at | `src/transport/automation.rest.ts:220`   |
 | Base URL    | `/api/triggers`, twin `/api/v1/triggers` |
 | Addressing  | dated                                    |
 | Credential  | project                                  |
@@ -554,24 +562,24 @@ findEvaluationAlertFires(input: AutomationEvaluationAlertFireQuery): Promise<Aut
 
 List the project's automations, newest first. Paused automations are included.
 
-Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:188`.
+Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:224`.
 
 Answers at `/api/triggers`, `/api/v1/triggers`; also, undocumented, `/api/triggers/2026-08-07`, `/api/v1/triggers/2026-08-07`, `/api/triggers/latest`, `/api/v1/triggers/latest`.
 
 ```typescript
-// Response: z.array(automationRestResponseSchema) (inline, src/transport/automation.rest.ts:190)
+// Response: z.array(automationRestResponseSchema) (inline, src/transport/automation.rest.ts:226)
 ```
 
 #### `GET /:triggerId` · `getApiTriggersById`
 
 Get a trigger by its ID
 
-Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:209`.
+Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:245`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
 ```typescript
-// Params: automationRestIdParamsSchema, ../contract/src/automation-rest.schemas.ts:395
+// Params: automationRestIdParamsSchema, ../contract/src/automation-rest.schemas.ts:396
 interface Params {
   triggerId: string;
 }
@@ -581,13 +589,13 @@ interface Params {
 
 What this automation has done: its fires, newest first. Metadata only (no trace ids and no trace content). Send `nextCursor` back as `cursor` to read the page after this one.
 
-Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:231`.
+Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:267`.
 
 Answers at `/api/triggers/:triggerId/fires`, `/api/v1/triggers/:triggerId/fires`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/fires`, `/api/v1/triggers/2026-08-07/:triggerId/fires`, `/api/triggers/latest/:triggerId/fires`, `/api/v1/triggers/latest/:triggerId/fires`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:395
-// Query: automationRestFiresQuerySchema, ../contract/src/automation-rest.schemas.ts:562
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:396
+// Query: automationRestFiresQuerySchema, ../contract/src/automation-rest.schemas.ts:563
 interface Query {
   limit?: number;
   cursor?: string;
@@ -598,39 +606,56 @@ interface Query {
 
 Create an automation. Send `customGraphId` + `graphAlert` for an alert on a metric, `report` for a scheduled report, or conditions for a trace automation. The delivery channel is fixed at creation.
 
-Permission `triggers:create`. Declared at `src/transport/automation.rest.ts:256`.
+Permission `triggers:create`. Declared at `src/transport/automation.rest.ts:292`.
 
 Answers at `/api/triggers`, `/api/v1/triggers`; also, undocumented, `/api/triggers/2026-08-07`, `/api/v1/triggers/2026-08-07`, `/api/triggers/latest`, `/api/v1/triggers/latest`.
 
 ```typescript
-type Body = z.infer<typeof automationRestCreateInputSchema>; // ../contract/src/automation-rest.schemas.ts:462
-type Response = z.infer<typeof automationRestResponseSchema>; // ../contract/src/automation-rest.schemas.ts:387
+type Body = z.infer<typeof automationRestCreateInputSchema>; // ../contract/src/automation-rest.schemas.ts:463
+type Response = z.infer<typeof automationRestResponseSchema>; // ../contract/src/automation-rest.schemas.ts:388
+```
+
+#### `POST /check-query` · `postApiTriggersCheckQuery`
+
+Check an automation's query
+
+Permission `triggers:view and traces:view`. Declared at `src/transport/automation.rest.ts:324`.
+
+Answers at `/api/triggers/check-query`, `/api/v1/triggers/check-query`; also, undocumented, `/api/triggers/2026-08-07/check-query`, `/api/v1/triggers/2026-08-07/check-query`, `/api/triggers/latest/check-query`, `/api/v1/triggers/latest/check-query`.
+
+```typescript
+// Body: automationRestQueryCheckInputSchema, ../contract/src/automation-rest.schemas.ts:621
+interface Body {
+  query: string;
+  monitorId?: string;
+}
+type Response = z.infer<typeof automationRestQueryCheckSchema>; // ../contract/src/automation-rest.schemas.ts:668
 ```
 
 #### `PATCH /:triggerId` · `patchApiTriggersById`
 
 Update an automation. Every field is optional and what is left out is left alone, except `actionParams`, which replaces the delivery configuration as a whole. The delivery channel and an alert's graph cannot be changed.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:288`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:352`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:395
-type Body = z.infer<typeof automationRestUpdateInputSchema>; // ../contract/src/automation-rest.schemas.ts:512
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:396
+type Body = z.infer<typeof automationRestUpdateInputSchema>; // ../contract/src/automation-rest.schemas.ts:513
 ```
 
 #### `POST /:triggerId/enable` · `postApiTriggersByIdEnable`
 
 Resume a paused automation. A report goes back on its schedule; the pause record is cleared.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:329`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:393`.
 
 Answers at `/api/triggers/:triggerId/enable`, `/api/v1/triggers/:triggerId/enable`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/enable`, `/api/v1/triggers/2026-08-07/:triggerId/enable`, `/api/triggers/latest/:triggerId/enable`, `/api/v1/triggers/latest/:triggerId/enable`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:395
-// Body: automationRestNoBodySchema, ../contract/src/automation-rest.schemas.ts:610
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:396
+// Body: automationRestNoBodySchema, ../contract/src/automation-rest.schemas.ts:677
 type Body = Record<string, unknown>;
 ```
 
@@ -638,38 +663,38 @@ type Body = Record<string, unknown>;
 
 Pause an automation. A report stops claiming its schedule.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:356`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:420`.
 
 Answers at `/api/triggers/:triggerId/disable`, `/api/v1/triggers/:triggerId/disable`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/disable`, `/api/v1/triggers/2026-08-07/:triggerId/disable`, `/api/triggers/latest/:triggerId/disable`, `/api/v1/triggers/latest/:triggerId/disable`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:395
-type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/automation-rest.schemas.ts:610
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:396
+type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/automation-rest.schemas.ts:677
 ```
 
 #### `POST /:triggerId/test-fire` · `postApiTriggersByIdTestFire`
 
 Send this automation's message to the destination it is configured with, so you can confirm it arrives. Nothing is recorded as a fire.
 
-Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:384`.
+Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:448`.
 
 Answers at `/api/triggers/:triggerId/test-fire`, `/api/v1/triggers/:triggerId/test-fire`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/test-fire`, `/api/v1/triggers/2026-08-07/:triggerId/test-fire`, `/api/triggers/latest/:triggerId/test-fire`, `/api/v1/triggers/latest/:triggerId/test-fire`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:395
-type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/automation-rest.schemas.ts:610
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:396
+type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/automation-rest.schemas.ts:677
 ```
 
 #### `DELETE /:triggerId` · `deleteApiTriggersById`
 
 Delete (soft-delete) a trigger
 
-Permission `triggers:delete`. Declared at `src/transport/automation.rest.ts:408`.
+Permission `triggers:delete`. Declared at `src/transport/automation.rest.ts:472`.
 
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:395
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:396
 ```
 
 ### `slackAutomationRest`
@@ -690,7 +715,7 @@ Permission `triggers:create`. Declared at `src/transport/slack-trigger.rest.ts:2
 Answers at `/api/trigger/slack`, `/api/v1/trigger/slack`.
 
 ```typescript
-// Body: slackAutomationRestInputSchema, ../contract/src/automation-rest.schemas.ts:658
+// Body: slackAutomationRestInputSchema, ../contract/src/automation-rest.schemas.ts:725
 interface Body {
   slack_webhook?: string;
   slack_connection_id?: string;
@@ -703,7 +728,7 @@ interface Body {
   >;
   alert_type: "CRITICAL" | "WARNING" | "INFO";
 }
-// Response: slackAutomationRestCreatedSchema, ../contract/src/automation-rest.schemas.ts:666
+// Response: slackAutomationRestCreatedSchema, ../contract/src/automation-rest.schemas.ts:733
 interface Response {
   message: string;
 }
@@ -731,7 +756,7 @@ Answers at `/api/unsubscribe`, `/api/v1/unsubscribe`.
 interface Query {
   token?: string;
 }
-// Response: unsubscribeRestAcknowledgedSchema, ../contract/src/automation-rest.schemas.ts:674
+// Response: unsubscribeRestAcknowledgedSchema, ../contract/src/automation-rest.schemas.ts:741
 interface Response {
   ok: boolean;
 }
@@ -996,7 +1021,7 @@ interface Input {
   projectId: string;
   query: string;
 }
-type Output = z.infer<typeof triggerMatchPreviewSchema>; // ../contract/src/trigger.queries.ts:127
+type Output = z.infer<typeof triggerMatchPreviewSchema>; // ../contract/src/trigger.queries.ts:129
 
 // automation.findFollowUpActions
 // Input: automationApiFollowUpScopeSchema, ../contract/src/follow-up-actions.ts:34
@@ -1158,7 +1183,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                   | Declared at                               |
 | ------ | --------------------------- | -------------------------------------- | ----------------------------------------- |
-| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:513`           |
+| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:515`           |
 | config | `emailHourlyCap`            | `TRIGGER_EMAIL_HOURLY_CAP`             | `../contract/src/automation.config.ts:24` |
 | config | `tenantDailyCap`            | `TRIGGER_EMAIL_TENANT_DAILY_CAP`       | `../contract/src/automation.config.ts:25` |
 | config | `persistDailyCapFree`       | `TRIGGER_PERSIST_DAILY_CAP_FREE`       | `../contract/src/automation.config.ts:26` |

@@ -6,7 +6,7 @@ The server half of [evaluation](../README.md). Evaluations: running evaluators a
 
 ## Installation
 
-`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationReviewTrpcTransport, evaluationsLegacyRest, onlineEvaluationEstimateRest, onlineEvaluationResultsRest, onlineEvaluationTestRest).provideMiddlewareContext(…).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withEventing(evaluationMicrobatchEventing).withEventing(evaluationBatchEventing).withEventing(evaluationProviderSpendEventing).withEventing(evaluationCorrectionEventing).withMigrations(…).withTasks(…).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:37`.
+`defineProcessModule("evaluation").withRepositories(evaluationRepositories).withChannels(evaluationChannels).withApi(EvaluationModule).withTransports(evaluationTrpcTransport, evaluationReviewTrpcTransport, evaluationsLegacyRest, onlineEvaluationEstimateRest, onlineEvaluationResultsRest, onlineEvaluationTestRest, evaluatorTestRest).provideMiddlewareContext(…).withEventing(evaluationProcessingEventing).withEventing(evaluationLifecycleEventing).withEventing(evaluationMicrobatchEventing).withEventing(evaluationBatchEventing).withEventing(evaluationProviderSpendEventing).withEventing(evaluationCorrectionEventing).withMigrations(…).withTasks(…).withIdIndexes(EVALUATION_ID_INDEXES, …).withIdIndexes(EVALUATION_SECOND_ID_INDEXES, …)`, `src/evaluation.module.ts:38`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:147`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:149`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -118,6 +118,14 @@ The same on a dataset's first rows, beside the expected answers.
 
 ```typescript
 backtestOnlineEvaluationOnDatasetForKey(request: OnlineEvaluationKeyRequest<OnlineEvaluationRestDatasetBacktestInput>): Promise<OnlineEvaluationRestDatasetBacktestResult>;
+```
+
+#### `testEvaluatorForKey`
+
+An evaluator, saved or not, judging rows the caller typed: the same limit and answer.
+
+```typescript
+testEvaluatorForKey(request: OnlineEvaluationKeyRequest<EvaluatorRestTestInput>): Promise<EvaluatorRestTestResult>;
 ```
 
 #### `warmupEvaluators`
@@ -541,6 +549,29 @@ type Body = z.infer<typeof evaluateBodySchema>; // ../contract/src/evaluation-gu
 type Response = unknown;
 ```
 
+### `evaluatorTestRest`
+
+|             |                                              |
+| ----------- | -------------------------------------------- |
+| Declared at | `src/transport/evaluator-test.rest.ts:21`    |
+| Base URL    | `/api/evaluators`, twin `/api/v1/evaluators` |
+| Addressing  | dated                                        |
+| Credential  | project                                      |
+| Versions    | `2026-08-07`                                 |
+
+#### `POST /test` · `postApiEvaluatorsTest`
+
+Test an evaluator on rows you send
+
+Permission `evaluations:manage and traces:view and cost:view`. Declared at `src/transport/evaluator-test.rest.ts:26`.
+
+Answers at `/api/evaluators/test`, `/api/v1/evaluators/test`; also, undocumented, `/api/evaluators/2026-08-07/test`, `/api/v1/evaluators/2026-08-07/test`, `/api/evaluators/latest/test`, `/api/v1/evaluators/latest/test`.
+
+```typescript
+type Body = z.infer<typeof evaluatorRestTestInputSchema>; // ../contract/src/evaluator-test-rest.ts:67
+type Response = z.infer<typeof evaluatorRestTestResultSchema>; // ../contract/src/evaluator-test-rest.ts:84
+```
+
 ### `onlineEvaluationEstimateRest`
 
 |             |                                                       |
@@ -675,7 +706,7 @@ type Response = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src
 
 |             |                                                   |
 | ----------- | ------------------------------------------------- |
-| Declared at | `src/transport/online-evaluation-test.rest.ts:60` |
+| Declared at | `src/transport/online-evaluation-test.rest.ts:62` |
 | Base URL    | `/api/monitors`, twin `/api/v1/monitors`          |
 | Addressing  | dated                                             |
 | Credential  | project                                           |
@@ -685,52 +716,52 @@ type Response = z.infer<typeof onlineEvaluationTopicsSchema>; // ../contract/src
 
 Preview the traces an online evaluation picks
 
-Permission `evaluations:manage and traces:view`. Declared at `src/transport/online-evaluation-test.rest.ts:65`.
+Permission `evaluations:manage and traces:view`. Declared at `src/transport/online-evaluation-test.rest.ts:67`.
 
 Answers at `/api/monitors/preview`, `/api/v1/monitors/preview`; also, undocumented, `/api/monitors/2026-08-07/preview`, `/api/v1/monitors/2026-08-07/preview`, `/api/monitors/latest/preview`, `/api/v1/monitors/latest/preview`.
 
 ```typescript
-type Body = z.infer<typeof onlineEvaluationRestPreviewInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:165
-type Response = z.infer<typeof onlineEvaluationRestPreviewSchema>; // ../contract/src/online-evaluation-test-rest.ts:304
+type Body = z.infer<typeof onlineEvaluationRestPreviewInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:123
+type Response = z.infer<typeof onlineEvaluationRestPreviewSchema>; // ../contract/src/online-evaluation-test-rest.ts:262
 ```
 
 #### `POST /test` · `postApiMonitorsTest`
 
 Test an online evaluation on recent traces
 
-Permission `evaluations:manage and traces:view and cost:view`. Declared at `src/transport/online-evaluation-test.rest.ts:93`.
+Permission `evaluations:manage and traces:view and cost:view`. Declared at `src/transport/online-evaluation-test.rest.ts:95`.
 
 Answers at `/api/monitors/test`, `/api/v1/monitors/test`; also, undocumented, `/api/monitors/2026-08-07/test`, `/api/v1/monitors/2026-08-07/test`, `/api/monitors/latest/test`, `/api/v1/monitors/latest/test`.
 
 ```typescript
-type Body = z.infer<typeof onlineEvaluationRestTestInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:192
-type Response = z.infer<typeof onlineEvaluationRestTestResultSchema>; // ../contract/src/online-evaluation-test-rest.ts:315
+type Body = z.infer<typeof onlineEvaluationRestTestInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:150
+type Response = z.infer<typeof onlineEvaluationRestTestResultSchema>; // ../contract/src/online-evaluation-test-rest.ts:273
 ```
 
 #### `POST /backtest` · `postApiMonitorsBacktest`
 
 Backtest an online evaluation on past traces
 
-Permission `evaluations:manage and traces:view and cost:view`. Declared at `src/transport/online-evaluation-test.rest.ts:118`.
+Permission `evaluations:manage and traces:view and cost:view`. Declared at `src/transport/online-evaluation-test.rest.ts:120`.
 
 Answers at `/api/monitors/backtest`, `/api/v1/monitors/backtest`; also, undocumented, `/api/monitors/2026-08-07/backtest`, `/api/v1/monitors/2026-08-07/backtest`, `/api/monitors/latest/backtest`, `/api/v1/monitors/latest/backtest`.
 
 ```typescript
-type Body = z.infer<typeof onlineEvaluationRestBacktestInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:219
-type Response = z.infer<typeof onlineEvaluationRestBacktestResultSchema>; // ../contract/src/online-evaluation-test-rest.ts:326
+type Body = z.infer<typeof onlineEvaluationRestBacktestInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:177
+type Response = z.infer<typeof onlineEvaluationRestBacktestResultSchema>; // ../contract/src/online-evaluation-test-rest.ts:284
 ```
 
 #### `POST /backtest/dataset` · `postApiMonitorsBacktestDataset`
 
 Backtest an online evaluation on a dataset
 
-Permission `evaluations:manage and datasets:view and cost:view`. Declared at `src/transport/online-evaluation-test.rest.ts:145`.
+Permission `evaluations:manage and datasets:view and cost:view`. Declared at `src/transport/online-evaluation-test.rest.ts:147`.
 
 Answers at `/api/monitors/backtest/dataset`, `/api/v1/monitors/backtest/dataset`; also, undocumented, `/api/monitors/2026-08-07/backtest/dataset`, `/api/v1/monitors/2026-08-07/backtest/dataset`, `/api/monitors/latest/backtest/dataset`, `/api/v1/monitors/latest/backtest/dataset`.
 
 ```typescript
-type Body = z.infer<typeof onlineEvaluationRestDatasetBacktestInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:256
-type Response = z.infer<typeof onlineEvaluationRestDatasetBacktestResultSchema>; // ../contract/src/online-evaluation-test-rest.ts:339
+type Body = z.infer<typeof onlineEvaluationRestDatasetBacktestInputSchema>; // ../contract/src/online-evaluation-test-rest.ts:214
+type Response = z.infer<typeof onlineEvaluationRestDatasetBacktestResultSchema>; // ../contract/src/online-evaluation-test-rest.ts:297
 ```
 
 ## tRPC transport
@@ -1138,8 +1169,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:474`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:475`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:477`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:478`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:46` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:47` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:48` |
