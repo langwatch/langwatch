@@ -201,4 +201,5 @@ func TestOpenAIVoiceEndpointFollowsTheCredentialsHost(t *testing.T) {
 		OpenAIVoiceEndpoint(domain.Credential{ProviderID: domain.ProviderOpenAI}, "/v1/live/sessions/live_1/hangup"))
 	assert.Equal(t, "https://eu.api.openai.com/v1/realtime/calls/rtc_1/hangup",
 		OpenAIVoiceEndpoint(regional, "/v1/realtime/calls/rtc_1/hangup"))
+	assert.Equal(t, "https://eu.api.openai.com/v1/live/sessions", VoiceRelayEndpoint(regional, "/v1/live/sessions"))
 }
