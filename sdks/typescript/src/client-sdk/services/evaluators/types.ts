@@ -17,6 +17,10 @@ export type UpdateEvaluatorBody = NonNullable<
   paths["/api/v1/evaluators/{id}"]["put"]["requestBody"]
 >["content"]["application/json"];
 
+/** An evaluator that ships with LangWatch: what it asks, the query it reads and how it judges. */
+export type EvaluatorTemplate =
+  paths["/api/v1/evaluators/templates"]["get"]["responses"]["200"]["content"]["application/json"][number];
+
 export type DeleteEvaluatorResponse =
   paths["/api/v1/evaluators/{id}"]["delete"]["responses"]["200"]["content"]["application/json"];
 
@@ -26,6 +30,10 @@ export type EvaluatorVersionSelector = { label?: string; version?: number };
 /** An evaluator's versions, newest first, and where each deploy label points. */
 export type EvaluatorVersionsResponse =
   paths["/api/v1/evaluators/{evaluatorId}/versions"]["get"]["responses"]["200"]["content"]["application/json"];
+
+/** What a restore answers: whether a new version was saved, and which one it was made from. */
+export type EvaluatorRestoreResponse =
+  paths["/api/v1/evaluators/{evaluatorId}/versions/{version}/restore"]["post"]["responses"]["200"]["content"]["application/json"];
 
 /** A deploy label after it was moved. */
 export type EvaluatorLabelResponse =

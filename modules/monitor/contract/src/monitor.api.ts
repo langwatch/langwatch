@@ -32,7 +32,6 @@ import type {
   MonitorPreviewEnableInput,
   MonitorSpendingPreview,
   MonitorReplicationInput,
-  MonitorRunnableCheckInput,
   MonitorSummary,
   MonitorToggleInput,
   MonitorUpdateInput,
@@ -146,8 +145,7 @@ export interface MonitorApi {
   /** The guardrails that run one evaluator, on or off, each with the version it runs. */
   findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]>;
   isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }>;
-  /** Refuses by name when this check cannot run; answers nothing when it can. */
-  assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void>;
+  /** Refuses, before anything is written, a check type or settings no run can use. */
   create(input: MonitorCreateInput): Promise<Monitor>;
   /** What {@link create} would switch on, after the same checks and the same refusals. */
   previewCreate(input: MonitorCreateInput): Promise<MonitorSpendingPreview>;
