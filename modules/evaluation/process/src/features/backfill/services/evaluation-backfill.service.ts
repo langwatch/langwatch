@@ -232,7 +232,7 @@ export class EvaluationBackfillService {
     target: BackfillTarget;
     range: { from: number; to: number };
   }> {
-    const eligibility = backfillEligibilityOf(
+    const eligibility = await this.eligibilityOf(
       await this.deps.monitors.getById({ projectId, id: monitorId }),
     );
     if (eligibility.kind === "refused") {
