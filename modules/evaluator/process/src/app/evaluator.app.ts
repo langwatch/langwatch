@@ -878,20 +878,19 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       ? copies.filter((copy) => input.copyIds?.includes(copy.id))
       : copies;
     const writable = await this.#reachable(selected, input.actorId, "evaluations:manage");
-    if (writable.length > 0) {
-      const { config, engine } = await this.getById({
-        id: input.evaluatorId,
-        projectId: input.projectId,
-      });
-      for (const { id: evaluatorId, projectId } of writable) {
-        const next = { config, engine };
-        await this.#dependencies.piiStart.assertNewVersion({ evaluatorId, projectId, next });
-      }
+    const source = await this.#dependencies.evaluators.getById({
+      id: input.evaluatorId,
+      projectId: input.projectId,
+    });
+    for (const { id: evaluatorId, projectId } of writable) {
+      const next = { config: source.config, engine: source.engine };
+      await this.#dependencies.piiStart.assertNewVersion({ evaluatorId, projectId, next });
     }
 
     return this.#dependencies.evaluators.pushToCopies({
       projectId: input.projectId,
       evaluatorId: input.evaluatorId,
+      source,
       ...(input.copyIds !== void 0 && { copyIds: input.copyIds }),
       allowedProjectIds: writable.map((copy) => copy.projectId),
     });
@@ -926,6 +925,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.evaluators.syncFromSource({
       projectId: input.projectId,
       evaluatorId: input.evaluatorId,
+      source,
     });
   }
 

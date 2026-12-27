@@ -4427,6 +4427,18 @@ describe("given PII detection", () => {
         isOffered: false,
       },
       {
+        by: "an evaluation at a label that points to a version",
+        monitors: [{ ...OTHER, enabled: true, evaluatorLabel: "production" }],
+        guardrails: [],
+        isOffered: true,
+      },
+      {
+        by: "an evaluation at a label that points nowhere",
+        monitors: [{ ...OTHER, enabled: true, evaluatorLabel: "staging" }],
+        guardrails: [],
+        isOffered: false,
+      },
+      {
         by: "a guardrail",
         monitors: [],
         guardrails: [{ ...GUARDRAIL, usesMonitor: false }],
@@ -4438,6 +4450,11 @@ describe("given PII detection", () => {
         store.saved = { kind: "found", monitor: savedMonitor({ enabled: true }) };
         store.projectMonitors = monitors;
         store.guardrails = guardrails;
+        store.versions = {
+          versions: [],
+          labels: [{ label: "production", version: 1 }],
+          availableLabels: ["production", "staging"],
+        } as never;
         renderEdit();
         await pickEngine("pii");
         await save();

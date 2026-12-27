@@ -512,23 +512,23 @@ interface Response {
 
 Contract `../contract/src/monitor.trpc.ts:33`, router `src/transport/monitor.trpc.ts:10`.
 
-| Procedure                       | Kind     | Gate                            | Input                                   | Output                           |
-| ------------------------------- | -------- | ------------------------------- | --------------------------------------- | -------------------------------- |
-| `monitors.getAllForProject`     | query    | Permission `evaluations:view`   | `monitorApiProjectInputSchema`          | inline                           |
-| `monitors.getById`              | query    | Permission `evaluations:view`   | `monitorApiMonitorInputSchema`          | `monitorWithEvaluatorSchema`     |
-| `monitors.isNameAvailable`      | mutation | Permission `evaluations:view`   | `monitorApiNameAvailabilityInputSchema` | `monitorNameAvailabilitySchema`  |
-| `monitors.create`               | mutation | Permission `evaluations:create` | `monitorApiCreateInputSchema`           | `monitorSchema`                  |
-| `monitors.update`               | mutation | Permission `evaluations:update` | `monitorApiUpdateInputSchema`           | `monitorSchema`                  |
-| `monitors.patch`                | mutation | Permission `evaluations:update` | `monitorApiPatchInputSchema`            | `monitorSchema`                  |
-| `monitors.toggle`               | mutation | Permission `evaluations:update` | `monitorApiToggleInputSchema`           | `monitorWriteAcknowledgedSchema` |
-| `monitors.delete`               | mutation | Permission `evaluations:delete` | `monitorApiMonitorInputSchema`          | `monitorWriteAcknowledgedSchema` |
-| `monitors.copy`                 | mutation | Permission `evaluations:manage` | `monitorApiCopyInputSchema`             | `monitorSchema`                  |
-| `monitors.describeQuery`        | query    | Permission `evaluations:view`   | `monitorDescribeQueryInputSchema`       | `monitorQueryDescriptionSchema`  |
-| `monitors.rewriteQuery`         | mutation | Permission `evaluations:manage` | `monitorRewriteQueryInputSchema`        | `monitorQueryRewriteSchema`      |
-| `monitors.applyTemplates`       | mutation | Permission `evaluations:create` | `monitorApplyTemplatesInputSchema`      | `monitorAppliedTemplatesSchema`  |
-| `monitors.templateSpanNames`    | query    | Permission `evaluations:view`   | `monitorApiProjectInputSchema`          | `monitorTemplateSpanNamesSchema` |
-| `monitors.getPiiCheckTerms`     | query    | Permission `evaluations:view`   | `monitorApiProjectInputSchema`          | `monitorPiiCheckTermsSchema`     |
-| `monitors.acceptPiiChecksPrice` | mutation | Permission `evaluations:view`   | `monitorApiProjectInputSchema`          | `monitorWriteAcknowledgedSchema` |
+| Procedure                       | Kind     | Gate                                            | Input                                   | Output                           |
+| ------------------------------- | -------- | ----------------------------------------------- | --------------------------------------- | -------------------------------- |
+| `monitors.getAllForProject`     | query    | Permission `evaluations:view`                   | `monitorApiProjectInputSchema`          | inline                           |
+| `monitors.getById`              | query    | Permission `evaluations:view`                   | `monitorApiMonitorInputSchema`          | `monitorWithEvaluatorSchema`     |
+| `monitors.isNameAvailable`      | mutation | Permission `evaluations:view`                   | `monitorApiNameAvailabilityInputSchema` | `monitorNameAvailabilitySchema`  |
+| `monitors.create`               | mutation | Permission `evaluations:create`                 | `monitorApiCreateInputSchema`           | `monitorSchema`                  |
+| `monitors.update`               | mutation | Permission `evaluations:update`                 | `monitorApiUpdateInputSchema`           | `monitorSchema`                  |
+| `monitors.patch`                | mutation | Permission `evaluations:update`                 | `monitorApiPatchInputSchema`            | `monitorSchema`                  |
+| `monitors.toggle`               | mutation | Permission `evaluations:update`                 | `monitorApiToggleInputSchema`           | `monitorWriteAcknowledgedSchema` |
+| `monitors.delete`               | mutation | Permission `evaluations:delete`                 | `monitorApiMonitorInputSchema`          | `monitorWriteAcknowledgedSchema` |
+| `monitors.copy`                 | mutation | Permission `evaluations:manage`                 | `monitorApiCopyInputSchema`             | `monitorSchema`                  |
+| `monitors.describeQuery`        | query    | Permission `evaluations:view`                   | `monitorDescribeQueryInputSchema`       | `monitorQueryDescriptionSchema`  |
+| `monitors.rewriteQuery`         | mutation | Permission `evaluations:manage`                 | `monitorRewriteQueryInputSchema`        | `monitorQueryRewriteSchema`      |
+| `monitors.applyTemplates`       | mutation | Permission `evaluations:create`                 | `monitorApplyTemplatesInputSchema`      | `monitorAppliedTemplatesSchema`  |
+| `monitors.templateSpanNames`    | query    | Permission `evaluations:view`                   | `monitorApiProjectInputSchema`          | `monitorTemplateSpanNamesSchema` |
+| `monitors.getPiiCheckTerms`     | query    | Permission `evaluations:view`                   | `monitorApiProjectInputSchema`          | `monitorPiiCheckTermsSchema`     |
+| `monitors.acceptPiiChecksPrice` | mutation | Permission `organization:manage, via projectId` | `monitorApiProjectInputSchema`          | `monitorWriteAcknowledgedSchema` |
 
 ```typescript
 // monitors.getAllForProject

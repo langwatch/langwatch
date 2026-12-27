@@ -23,12 +23,22 @@ export function useFollowedElsewhere({
     { projectId },
     { enabled, retry: false },
   );
+  const versions = monitorApi.evaluators.listVersions.useQuery(
+    { projectId, evaluatorId: evaluatorId ?? "" },
+    { enabled },
+  );
   if (!enabled) return false;
   // Lists that are not known count as followed: the version would start there unasked.
-  if (!monitors.data || !guardrails.data) return true;
+  if (!monitors.data || !guardrails.data || !versions.data) return true;
+  const placed = new Set(versions.data.labels.map(({ label }) => label));
   const others = [
     ...monitors.data.filter((monitor) => monitor.enabled && monitor.id !== monitorId),
     ...guardrails.data.filter(({ usesMonitor }) => !usesMonitor),
   ];
-  return others.some((check) => check.evaluatorId === evaluatorId);
+  // One at a label that points to a version stays there; a label that points nowhere does not.
+  return others.some(
+    (check) =>
+      check.evaluatorId === evaluatorId &&
+      !(check.evaluatorLabel && placed.has(check.evaluatorLabel)),
+  );
 }

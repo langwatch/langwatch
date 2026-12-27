@@ -47,7 +47,11 @@ async function evaluatorWith({
     terms: { kind: "licensed" },
     access: { kind: "available" },
   };
+  const during: { check?: () => Promise<unknown> } = {};
   const rowsOf = (checks: readonly Check[], of: "monitors" | "guardrails") => async () => {
+    const { check } = during;
+    delete during.check;
+    await check?.();
     if (unreadable === of) throw new Error("the store is down");
     return checks.map((check) => ({ enabled: true, usesMonitor: false, evaluatorId, ...check }));
   };
@@ -91,7 +95,7 @@ async function evaluatorWith({
   const move = (version: number) =>
     app.assignLabel({ projectId, evaluatorId, label: "production", version });
   const labels = async () => (await app.listVersions({ projectId, evaluatorId })).labels;
-  return { app, plan, latest, save, move, labels };
+  return { app, plan, during, latest, save, move, labels };
 }
 
 describe("given a price of PII checks that no admin accepted", () => {
@@ -235,4 +239,46 @@ describe("given a price of PII checks that no admin accepted", () => {
     );
     expect((await app.listVersions(copy)).versions).toHaveLength(1);
   });
+
+  /** @scenario "A new version starts PII detection only once an admin accepted the price" */
+  it.each(["pushToCopies", "syncFromSource"] as const)(
+    "writes the source it checked when that changes during %s",
+    async (write) => {
+      const source = { evaluatorId: "evaluator_source", projectId: "project-2" };
+      const copy = { evaluatorId: "evaluator_copy", projectId };
+      const { app, during } = await evaluatorWith({});
+      await app.create({
+        id: source.evaluatorId,
+        projectId: source.projectId,
+        name: "Source",
+        type: "evaluator",
+        config: JUDGE,
+        caller: ada,
+      });
+      await app.copy({
+        evaluatorId: source.evaluatorId,
+        sourceProjectId: source.projectId,
+        projectId,
+        newEvaluatorId: copy.evaluatorId,
+        actorId: ada.id,
+      });
+      const change = (config: typeof PII | typeof JUDGE) =>
+        app.update({
+          id: source.evaluatorId,
+          projectId: source.projectId,
+          data: { config },
+          caller: ada,
+        });
+      await change(PII);
+      during.check = () => change(JUDGE);
+
+      await app[write]({ ...(write === "pushToCopies" ? source : copy), actorId: ada.id });
+
+      expect(during.check).toBeUndefined();
+      expect(
+        (await app.getById({ id: source.evaluatorId, projectId: source.projectId })).config,
+      ).toMatchObject(JUDGE);
+      expect((await app.getById({ id: copy.evaluatorId, projectId })).config).toMatchObject(PII);
+    },
+  );
 });
