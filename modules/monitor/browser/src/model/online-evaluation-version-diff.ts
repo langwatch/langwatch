@@ -3,9 +3,13 @@
  * prompt module's version diff draws (copied from modules/prompt/browser prompt-version-diff.ts):
  * prose compared word by word, single settings as before and after. Pure.
  */
-import { isMessagesJudge, judgeOfEvaluator, type JudgeDraft } from "./online-evaluation-judge.ts";
-import { PII_ENTITY_CHOICES } from "./online-evaluation-pii.ts";
 
+import {
+  isMessagesJudge,
+  type JudgeDraft,
+  judgeOfEvaluator,
+  PII_ENTITY_CHOICES,
+} from "@langwatch/monitor-contract/draft";
 export type VersionChangeStatus = "added" | "removed" | "changed";
 
 export type VersionChange = Readonly<{

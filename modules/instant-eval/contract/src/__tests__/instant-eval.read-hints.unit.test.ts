@@ -1,6 +1,7 @@
 /**
  * The free allowance read is hinted when a judge call is priced, under the organization the
- * price was charged to. Spec: modules/instant-eval/specs/instant-eval-billing.feature.
+ * price was charged to, and a run is hinted when a charge is added to it.
+ * Spec: modules/instant-eval/specs/instant-eval-billing.feature.
  */
 import {
   INSTANT_EVAL_JUDGE_SPEND_PRICED_EVENT_TYPE,
@@ -8,6 +9,7 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it } from "vitest";
 
+import { INSTANT_EVAL_EVENT_TYPES } from "../instant-eval-event.constants.ts";
 import { instantEvalTrpc } from "../instant-eval.trpc.ts";
 
 const pricedCall = {
@@ -26,5 +28,16 @@ describe("given an open page that shows the organization's free allowance", () =
     expect(Object.keys(instantEvalJudgeSpendPricedEventDataSchema.shape)).toContain(
       pricedCall.scope,
     );
+  });
+});
+
+describe("given an open page that shows what a run has cost", () => {
+  /** @scenario "A charge added after a run ended reaches the page that is open on it" */
+  it.each([
+    INSTANT_EVAL_EVENT_TYPES.FINISHED,
+    INSTANT_EVAL_EVENT_TYPES.LATE_PAGE_BILLED,
+    INSTANT_EVAL_EVENT_TYPES.SPEND_BESIDE_BILLED,
+  ])("hints the run's read on %s, which moves its price", (event) => {
+    expect(instantEvalTrpc.members.get.invalidatedBy).toContain(event);
   });
 });

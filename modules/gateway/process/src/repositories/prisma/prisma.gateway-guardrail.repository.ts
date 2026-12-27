@@ -1,5 +1,6 @@
 import {
   type ArchiveGatewayGuardrailInput,
+  type GatewayAttachedGuardrail,
   GatewayGuardrailChangedError,
   type GatewayGuardrailResource,
   type GatewayGuardrailBundleEntry,
@@ -7,8 +8,9 @@ import {
   type GatewayGuardrailVariables,
   gatewayGuardrailVariablesSchema,
 } from "@langwatch/gateway-contract";
+import { skipTenantCheck } from "@langwatch/prisma-client";
 import type { GatewayGuardrail, Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
-import { nowInstant, toDate } from "@langwatch/time";
+import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.rules.ts";
 import { editedAt } from "../../rules/gateway-guardrails-version.rules.ts";
@@ -24,7 +26,7 @@ import type { GatewayPersistenceTransaction } from "../gateway-transaction.repos
  * The client slice the guardrail catalogue binds to, named here so the
  * composition adapter can state what it needs without importing it directly.
  */
-export type GatewayGuardrailDatabase = Pick<PrismaClient, "gatewayGuardrail"> & {
+export type GatewayGuardrailDatabase = Pick<PrismaClient, "gatewayGuardrail" | "$queryRaw"> & {
   $transaction<Result>(work: (client: GuardrailTransaction) => Promise<Result>): Promise<Result>;
 };
 type GuardrailTransaction = Pick<Prisma.TransactionClient, "gatewayGuardrail" | "$queryRaw">;
@@ -86,6 +88,34 @@ export class PrismaGatewayGuardrailRepository extends GatewayGuardrailRepository
       failureMode: row.failureMode === "FAIL_OPEN" ? "fail_open" : "fail_closed",
       readsRequest: guardrailReadsRequest({ ...row, ...storedVariables(row) }),
     }));
+  }
+
+  findAttached({
+    evaluatorIds,
+    now,
+  }: {
+    evaluatorIds: readonly string[];
+    now: Instant;
+  }): Promise<GatewayAttachedGuardrail[]> {
+    return this.database.$queryRaw<GatewayAttachedGuardrail[]>`
+      SELECT g."projectId", g."evaluatorId", g."evaluatorLabel", g."usesMonitor"
+      FROM "GatewayGuardrail" g
+      WHERE g."archivedAt" IS NULL
+        AND g."evaluatorId" = ANY(${[...evaluatorIds]}::text[])
+        AND (g."projectId", g."id") IN (
+          SELECT k."traceProjectId", attached."id" #>> '{}'
+          FROM "VirtualKey" k
+          CROSS JOIN LATERAL jsonb_path_query(
+            k."config", '$.guardrailAttachments[*].guardrailIds[*]'
+          ) AS attached("id")
+          WHERE k."status" = 'ACTIVE'
+            AND (k."expiresAt" IS NULL OR k."expiresAt" > ${toDate(now)})
+        )
+      ${skipTenantCheck({
+        // Staff read which projects run a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
   }
 
   async findById({

@@ -81,7 +81,9 @@ When the statement matches more rows than the limit, the run judges the first pa
 | `failed`            | Rows the judge could not answer                                                     |
 | `skipped`           | Rows the judge declined, for instance because the text was too large                |
 | `tokens`            | Input tokens billed so far                                                          |
-| `priceUsd`          | What the run has cost you, written when it finishes                                 |
+| `priceUsd`          | What the run has been charged so far; the rows judged are added when it ends        |
+
+In rare failures a late charge is billed without being added to `priceUsd`; your usage counts it.
 
 `GET /api/v1/instant-evals` lists the project's runs newest first, paged with `before` as an ISO 8601 cursor.
 
@@ -99,7 +101,7 @@ The judged text is not stored. `GET /api/v1/instant-evals/{id}/sample?n=5` re-re
 
 ## Cancelling
 
-`POST /api/v1/instant-evals/{id}/cancel` stops a run that is still going. The page in flight finishes its current chunk, then the run ends as `CANCELLED` and is billed for what it judged. Cancelling a run that already ended answers `instant_eval_already_finished`.
+`POST /api/v1/instant-evals/{id}/cancel` stops a run that is still going. The page in flight finishes its current chunk, then the run ends as `CANCELLED` and is billed for what it judged. A check still under way at that moment may be added to `priceUsd` once it finishes. Cancelling a run that already ended answers `instant_eval_already_finished`.
 
 ## Querying Judgements Alongside Your Traces
 

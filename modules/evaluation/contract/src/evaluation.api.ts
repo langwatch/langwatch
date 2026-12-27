@@ -55,6 +55,7 @@ import type {
   EvaluatorTypeUsage,
   EvaluatorVersionCoverageCount,
   EvaluatorTypeUsageQuery,
+  ProjectLastEvaluation,
 } from "./evaluation.ops.ts";
 import type {
   MonitorPerformanceForProjectInput,
@@ -218,6 +219,8 @@ export interface EvaluationApi {
   listOnlineEvaluationTopics(input: OnlineEvaluationTopicsInput): Promise<OnlineEvaluationTopics>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]>;
+  /** Each project's newest run scheduled in `[since, until)`; one that ran none is left out. */
+  findLastEvaluations(input: EvaluatorOutcomeCountQuery): Promise<ProjectLastEvaluation[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, busiest first (ADR-202). */
   countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, with and without a version. */

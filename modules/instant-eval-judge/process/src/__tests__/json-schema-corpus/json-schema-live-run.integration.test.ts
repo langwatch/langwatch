@@ -195,7 +195,7 @@ describe("calls that go wrong", () => {
     return rest;
   };
 
-  it("charges the whole worst case for every call whose usage was not read", async () => {
+  it("charges an answer that reports no usage from its size", async () => {
     const {
       jev,
       decisions,
@@ -223,7 +223,7 @@ describe("calls that go wrong", () => {
     const worst = printed[0]?.match(/worst case: ([\d.]+) USD/)?.[1];
     const spent = printed.at(-1)?.match(/spent: ([\d.]+) USD/)?.[1];
     expect(Number(spent)).toBeGreaterThan(0);
-    expect(Number(spent)).toBeCloseTo(Number(worst), 3);
+    expect(Number(spent)).toBeLessThanOrEqual(Number(worst));
   });
 
   it("records a refused call and carries on instead of losing the table", async () => {
