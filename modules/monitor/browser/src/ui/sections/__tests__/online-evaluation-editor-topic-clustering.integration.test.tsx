@@ -191,7 +191,7 @@ describe("given the address names the topic clustering template", () => {
     renderNew({ template: "topic-clustering" });
     await pause();
 
-    expect(screen.getByTestId("evaluation-name")).toHaveValue("Topics");
+    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Topics");
     expect(screen.getByTestId("engine-topics")).toHaveAttribute("aria-pressed", "true");
     await user().click(screen.getByTestId("save-evaluation"));
     await pause();
