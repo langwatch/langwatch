@@ -4,6 +4,7 @@
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 
 import type { CodeEvaluatorConfig, ExactCheckType } from "@langwatch/evaluator-contract";
@@ -215,6 +216,69 @@ describe("given the program of basic rules", () => {
       kind: "answered",
       answer: { passed: true, score: 1 },
     });
+  });
+});
+
+const CONTEXT_CHECKS = [
+  "ragas/context_precision",
+  "ragas/context_recall",
+  "ragas/context_f1",
+] as const;
+type RecordedVerdict = {
+  name: string;
+  evaluatorType: ExactCheckType;
+  settings: Record<string, unknown>;
+  data: { contexts: string[]; expected_contexts: string[] };
+  langevals: Record<string, unknown>;
+};
+const recordedVerdicts: RecordedVerdict[] = JSON.parse(
+  readFileSync(
+    new URL(
+      "../../../../contract/src/__tests__/fixtures/context-check-verdicts.json",
+      import.meta.url,
+    ),
+    "utf8",
+  ),
+);
+
+describe("given the program of a context check", () => {
+  /** @scenario "A context check answered in our process has the recorded verdict" */
+  it("gives the score and details langevals gave on every recorded case", () => {
+    const differences = recordedVerdicts.flatMap(
+      ({ name, evaluatorType, settings, data, langevals }) => {
+        const here = directAnswerOf({ config: configOf({ evaluatorType, settings }), data });
+        const { status: _status, ...answer } = langevals;
+        const there = { kind: "answered", answer };
+        return isDeepStrictEqual(here, there) ? [] : [{ name, here, there }];
+      },
+    );
+
+    expect(recordedVerdicts.length).toBeGreaterThan(100);
+    expect(differences).toEqual([]);
+  });
+
+  /** @scenario "Contexts that take long to compare run in the sandbox" */
+  it.each([
+    ["long contexts", Array.from({ length: 5 }, () => "a".repeat(4_000))],
+    ["very many contexts", Array.from({ length: 400 }, () => "a")],
+    ["contexts with half of a character", ["\ud83d"]],
+  ])("leaves %s to the program", (_name, texts) => {
+    for (const evaluatorType of CONTEXT_CHECKS) {
+      const config = configOf({ evaluatorType, settings: {} });
+      const data = { contexts: texts, expected_contexts: texts };
+
+      expect(directAnswerOf({ config, data })).toEqual(LEFT);
+    }
+  });
+
+  /** @scenario "A context check answered in our process has the recorded verdict" */
+  it("answers five retrieved contexts of usual length", () => {
+    const texts = Array.from({ length: 5 }, (_, at) => String(at).repeat(1_500));
+    const config = configOf({ evaluatorType: "ragas/context_f1", settings: {} });
+
+    expect(
+      directAnswerOf({ config, data: { contexts: texts, expected_contexts: texts } }),
+    ).toMatchObject({ kind: "answered" });
   });
 });
 

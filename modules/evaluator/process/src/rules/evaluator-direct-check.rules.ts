@@ -11,9 +11,11 @@ import {
 import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
 
 import { basicCheckAnswerOf } from "./evaluator-basic-check.rules.ts";
+import { contextCheckAnswerOf, type ContextCheckType } from "./evaluator-context-check.rules.ts";
 import { exactMatchAnswerOf } from "./evaluator-exact-match.rules.ts";
 
 type Texts = Readonly<Record<string, string>>;
+type Lists = Readonly<Record<string, readonly string[]>>;
 /** The answer of a program this process knows, or that the sandbox has to run the code. */
 export type DirectAnswer =
   | Readonly<{ kind: "answered"; answer: Readonly<Record<string, unknown>> }>
@@ -26,7 +28,7 @@ type DirectCheck = Readonly<{
   maxCharacters: number;
   /** The settings written at the top of the program; the program they write has to be the code. */
   settingsOf: (code: string) => Record<string, unknown>;
-  judge: (input: { settings: Record<string, unknown>; texts: Texts }) => DirectAnswer;
+  judge: (input: { settings: Record<string, unknown>; texts: Texts; lists: Lists }) => DirectAnswer;
 }>;
 
 /** Longer code goes to the sandbox unread: finding out whether it is a program takes time too. */
@@ -34,7 +36,30 @@ const MAX_CODE_CHARACTERS = 100_000;
 
 const SWITCH = /^([A-Z_]+) = (True|False)$/gm;
 const RULE_LINE = /^ {4}(\{[^\n]*\}),$/gm;
+const DISTANCE = /^from rapidfuzz\.distance import ([A-Za-z]+)$/m;
+/** The setting each measure's import stands for. */
+const DISTANCE_SETTING: Readonly<Record<string, string>> = {
+  Levenshtein: "levenshtein",
+  Hamming: "hamming",
+  Jaro: "jaro",
+  JaroWinkler: "jaro_winkler",
+};
 const { shape } = evaluatorsSchema;
+
+const contextCheckOf = (evaluatorType: ContextCheckType): DirectCheck => ({
+  evaluatorType,
+  maxCharacters: 1_000_000,
+  settingsOf: (code) => ({
+    distance_measure: DISTANCE_SETTING[DISTANCE.exec(code)?.[1] ?? ""],
+  }),
+  judge: ({ settings, lists: { contexts = [], expected_contexts: expected = [] } }) =>
+    contextCheckAnswerOf({
+      evaluatorType,
+      distance: shape[evaluatorType].shape.settings.parse(settings).distance_measure,
+      contexts,
+      expected,
+    }),
+});
 
 const DIRECT_CHECKS: readonly DirectCheck[] = [
   {
@@ -66,6 +91,9 @@ const DIRECT_CHECKS: readonly DirectCheck[] = [
         texts: { input, output },
       }),
   },
+  contextCheckOf("ragas/context_precision"),
+  contextCheckOf("ragas/context_recall"),
+  contextCheckOf("ragas/context_f1"),
 ];
 
 const namesOf = ({ inputs }: CodeEvaluatorConfig): string =>
@@ -96,6 +124,11 @@ function findSettings({
   }
 }
 
+/** Whole characters only: the two languages count half of one differently. */
+const isListOfTexts = (value: unknown): value is string[] =>
+  Array.isArray(value) &&
+  value.every((text) => typeof text === "string" && !/\p{Surrogate}/u.test(text));
+
 /** What a fixed program answers on these texts, when this process knows the program. */
 export function directAnswerOf({
   config,
@@ -106,17 +139,23 @@ export function directAnswerOf({
 }): DirectAnswer {
   if (config.code.length > MAX_CODE_CHARACTERS) return LEFT_TO_PROGRAM;
   const texts: Record<string, string> = {};
+  const lists: Record<string, string[]> = {};
   let characters = 0;
-  for (const { identifier } of config.inputs) {
+  for (const { identifier, type } of config.inputs) {
     const value = data[identifier];
-    if (typeof value !== "string") return LEFT_TO_PROGRAM;
+    if (type === "list[str]" && isListOfTexts(value)) {
+      lists[identifier] = value;
+      characters += value.join("").length;
+      continue;
+    }
+    if (type === "list[str]" || typeof value !== "string") return LEFT_TO_PROGRAM;
     texts[identifier] = value;
     characters += value.length;
   }
   for (const check of DIRECT_CHECKS) {
     if (characters > check.maxCharacters) continue;
     const [settings] = findSettings({ check, config });
-    if (settings) return check.judge({ settings, texts });
+    if (settings) return check.judge({ settings, texts, lists });
   }
   return LEFT_TO_PROGRAM;
 }

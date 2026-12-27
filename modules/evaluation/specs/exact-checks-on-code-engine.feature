@@ -7,8 +7,8 @@ Feature: Exact checks run on the code engine
   ADR-287. `langevals/exact_match`, `langevals/basic`, `langevals/competitor_blocklist`,
   `langevals/valid_format`, `ragas/context_precision`, `ragas/context_recall` and
   `ragas/context_f1` keep their type, settings and results. Each is a short Python program
-  written from its settings. Our own process answers exact match and plain basic rules, with the
-  program's own verdict. The code sandbox of the NLP service runs the others, guardrails included.
+  written from its settings. Our own process answers exact match, plain basic rules and the
+  context checks, with the program's own verdict. The code sandbox of the NLP service runs the others, guardrails included.
   langevals answers only a streamed chunk that needs the sandbox, and a server whose sandbox
   cannot run the program.
 
@@ -16,7 +16,7 @@ Feature: Exact checks run on the code engine
 
     @unit
     Scenario: A check answered in our process starts no code
-      Given an exact match, or basic rules that only look for text
+      Given an exact match, basic rules that only look for text, or a context check
       When it runs from an evaluation, a guardrail or a streamed chunk
       Then it has its verdict, and the code engine is not asked
       And a code evaluator that holds the same program is answered the same way
@@ -39,6 +39,19 @@ Feature: Exact checks run on the code engine
       Given rules that look for text, and patterns that are only words, or words with | between
       When each text is judged by our process and by the Python program
       Then the verdict, the score and the details are the same
+
+    @unit
+    Scenario: A context check answered in our process has the recorded verdict
+      Given the recorded cases of context precision, recall and F1, for every distance measure
+      When our process compares the contexts
+      Then the score and the details are the ones langevals gave
+      And five contexts of 1,500 characters on each side are answered in our process
+
+    @unit
+    Scenario: Contexts that take long to compare run in the sandbox
+      Given long contexts, very many of them, or one with half of a character
+      When a context check runs
+      Then the sandbox runs the program
 
     @unit
     Scenario: A pattern a member wrote runs in the sandbox

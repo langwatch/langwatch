@@ -103,7 +103,7 @@ describe("given an exact check with its stored settings", () => {
 
     /** @scenario "Contexts reach the program as the list of texts langevals reads" */
     it("hands a context check its lists as they are", async () => {
-      const data = { contexts: ["a", "b"], expected_contexts: ["a"] };
+      const data = { contexts: ["a", "b".repeat(1_000_001)], expected_contexts: ["a"] };
       const { events } = await check({ evaluatorType: "ragas/context_f1", settings: {}, data });
 
       const [event] = events;
