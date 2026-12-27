@@ -1,0 +1,147 @@
+/**
+ * A provider lists the catalogue models filed under its vendor's id, and a model picked from
+ * that list reads its catalogue entry.
+ * Spec: specs/model-providers/provider-catalogue-vendors.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import { allModelOptions } from "../../model-options.ts";
+import { modelProviders, type ModelProviderEditorValue } from "../../model-provider-registry.ts";
+import { getModelMetadataForFrontend } from "../../model-provider.compatibility.ts";
+import { modelSelectionFrom } from "../../model-selection.ts";
+import {
+  findModelById,
+  getAllModels,
+  getPickableProviderModelOptions,
+  getProviderModelOptions,
+  pickModelMetadata,
+  pickServedModelMetadata,
+  servedModelIdOf,
+} from "../model-catalog.ts";
+import { buildProviderOnboardingDefaultPlan } from "../onboarding-defaults.ts";
+
+const offered = ({
+  providers,
+  mode,
+}: {
+  providers: ModelProviderEditorValue[];
+  mode: "chat" | "embedding";
+}): { value: string; isCustom?: boolean }[] =>
+  modelSelectionFrom({ providers, options: allModelOptions, mode, featureKey: undefined })
+    .selectOptions;
+
+const valuesOf = (options: { value: string }[]): string[] => options.map(({ value }) => value);
+
+/** Lower case, no punctuation, no trailing "ai": "mistralai", "mistral" and "x-ai" read alike. */
+const companyOf = (id: string): string =>
+  id
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "")
+    .replace(/ai$/, "");
+
+describe("provider catalogue vendors", () => {
+  describe("when the Mistral provider's chat models are listed", () => {
+    /** @scenario A Mistral provider lists its catalogue chat models */
+    it("lists Mistral 5 Nano and Mistral 5 Flash by their bare ids", () => {
+      const chat = valuesOf(getPickableProviderModelOptions("mistral", "chat"));
+
+      expect(chat).toContain("mistral-5-nano");
+      expect(chat).toContain("mistral-5-flash");
+      expect(chat.some((id) => id.includes("/"))).toBe(false);
+    });
+  });
+
+  describe("when the Voyage provider's embedding models are listed", () => {
+    /** @scenario A Voyage provider lists the embedding models of both its vendor ids */
+    it("lists the models of voyageai and voyage once each", () => {
+      const embeddings = valuesOf(getProviderModelOptions("voyage", "embedding"));
+
+      expect(embeddings).toContain("voyage-4");
+      expect(embeddings).toContain("voyage-3.5");
+      expect(new Set(embeddings).size).toBe(embeddings.length);
+    });
+  });
+
+  describe("when a chat picker is opened with an enabled Mistral provider", () => {
+    /** @scenario A chat model picker offers an enabled Mistral provider's catalogue models */
+    it("offers its catalogue models under the provider id", () => {
+      const ids = valuesOf(
+        offered({ providers: [{ provider: "mistral", enabled: true }], mode: "chat" }),
+      );
+
+      expect(ids).toContain("mistral/mistral-5-nano");
+      expect(ids).toContain("mistral/mistral-5-flash");
+      expect(ids.some((id) => id.startsWith("mistralai/"))).toBe(false);
+    });
+  });
+
+  describe("when an embeddings picker is opened with an enabled Voyage provider", () => {
+    /** @scenario An embeddings picker offers an enabled Voyage provider's catalogue models */
+    it("offers the models of both vendor ids once each under the provider id", () => {
+      const ids = valuesOf(
+        offered({ providers: [{ provider: "voyage", enabled: true }], mode: "embedding" }),
+      );
+
+      expect(ids.filter((id) => id === "voyage/voyage-4")).toHaveLength(1);
+      expect(ids.filter((id) => id === "voyage/voyage-3.5")).toHaveLength(1);
+    });
+  });
+
+  describe("when a Mistral provider saved a catalogue model as a custom one", () => {
+    /** @scenario A custom model with a catalogue model's id is offered once */
+    it("offers it once, as the custom model", () => {
+      const options = offered({
+        providers: [
+          {
+            provider: "mistral",
+            enabled: true,
+            customModels: [{ modelId: "mistral-5-nano", displayName: "Nano", mode: "chat" }],
+          },
+        ],
+        mode: "chat",
+      }).filter((option) => option.value === "mistral/mistral-5-nano");
+
+      expect(options).toHaveLength(1);
+      expect(options[0]?.isCustom).toBe(true);
+    });
+  });
+
+  describe("when a model picked as mistral/mistral-5-nano reads its metadata", () => {
+    /** @scenario A model picked from a provider's list reads its catalogue entry */
+    it("answers with the entry filed under mistralai", () => {
+      expect(servedModelIdOf("mistral/mistral-5-nano")).toBe("mistralai/mistral-5-nano");
+      expect(pickServedModelMetadata("voyage/voyage-4")).not.toBeNull();
+      expect(pickModelMetadata("mistral/mistral-5-nano")?.contextLength).toBeGreaterThan(0);
+      expect(findModelById("mistral/mistral-5-nano")[0]?.id).toBe("mistralai/mistral-5-nano");
+      expect(getModelMetadataForFrontend()["mistral/mistral-5-nano"]?.id).toBe(
+        "mistralai/mistral-5-nano",
+      );
+    });
+  });
+
+  describe("when a Voyage provider's default embedding model is chosen", () => {
+    /** @scenario A provider's onboarding default embedding model is a callable id */
+    it("names it under the provider id", () => {
+      expect(buildProviderOnboardingDefaultPlan("voyage").EMBEDDINGS).toBe("voyage/voyage-4");
+    });
+  });
+
+  describe("when every registry provider is matched against the catalogue's vendor ids", () => {
+    /** @scenario Every provider lists the catalogue models filed under a vendor id like its own */
+    it.each(Object.keys(modelProviders))("%s lists its vendors' models", (provider) => {
+      const filed = Object.values(getAllModels())
+        .filter((model) => !model.provider.startsWith("~"))
+        .filter((model) => companyOf(model.provider) === companyOf(provider))
+        .filter((model) => model.mode === "chat" || model.mode === "embedding");
+      const listed = new Set([
+        ...valuesOf(getProviderModelOptions(provider, "chat")),
+        ...valuesOf(getProviderModelOptions(provider, "embedding")),
+      ]);
+
+      const unlisted = filed
+        .map((model) => model.id.slice(model.id.indexOf("/") + 1))
+        .filter((bare) => !listed.has(bare));
+      expect(unlisted).toEqual([]);
+    });
+  });
+});

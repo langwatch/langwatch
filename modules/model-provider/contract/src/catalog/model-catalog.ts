@@ -11,6 +11,11 @@ import llmModelsRaw from "./model-catalog.json" with { type: "json" };
 import llmModelsOverlayRaw from "./model-catalog.overlay.json" with { type: "json" };
 import type { LLMModelEntry, LLMModelRegistry } from "./model-catalog.types.ts";
 import { isShutDownModel } from "./model-shutdowns.ts";
+import {
+  catalogueVendorsOf,
+  providerModelIdOf,
+  vendorCatalogueIdsOf,
+} from "./provider-catalogue-vendors.ts";
 
 /**
  * The rates a request is priced at once its prompt (fresh input, cache reads and cache writes)
@@ -130,7 +135,9 @@ export type ModelMetadata = {
 };
 
 export function pickModelMetadata(modelId: string): ModelMetadata | null {
-  const model = llmModels.models[modelId];
+  const model = [modelId, ...vendorCatalogueIdsOf(modelId)]
+    .map((id) => llmModels.models[id])
+    .find((entry) => entry !== undefined);
   if (model === undefined) {
     return null;
   }
@@ -148,13 +155,15 @@ export function pickModelMetadata(modelId: string): ModelMetadata | null {
 }
 
 /**
- * The catalogue id of the model a served id runs: the id itself, else the model behind a Bedrock
- * inference profile, else the one an Azure deployment or a custom endpoint's model is named after
- * (trusted for temperature and reasoning, never to refuse media). An unknown id answers itself.
+ * The catalogue id of the model a served id runs: the id itself, else its entry under the
+ * provider's catalogue vendor or behind a Bedrock profile, else the model an Azure deployment or
+ * custom endpoint is named after (trusted for temperature and reasoning, never to refuse media).
  */
 export function servedModelIdOf(modelId: string): string {
   const [, provider, name] = /^(azure|custom)\/(.+)$/i.exec(modelId) ?? [];
-  const candidates = provider ? [`${name}`, `openai/${name}`] : bedrockCatalogueIdsOf(modelId);
+  const candidates = provider
+    ? [`${name}`, `openai/${name}`]
+    : [...vendorCatalogueIdsOf(modelId), ...bedrockCatalogueIdsOf(modelId)];
   return [modelId, ...candidates].find((id) => llmModels.models[id] !== undefined) ?? modelId;
 }
 
@@ -167,22 +176,37 @@ export function getAllModels(): Record<string, LLMModelEntry> {
   return llmModels.models;
 }
 
+/** The catalogue entry of a model id, a `<provider>/<id>` call id included (`mistral/…`). */
 export function findModelById(modelId: string): LLMModelEntry[] {
-  if (!Object.hasOwn(llmModels.models, modelId)) return [];
-  const entry = llmModels.models[modelId];
+  const id = [modelId, ...vendorCatalogueIdsOf(modelId)].find((candidate) =>
+    Object.hasOwn(llmModels.models, candidate),
+  );
+  const entry = id === undefined ? undefined : llmModels.models[id];
   return entry ? [entry] : [];
+}
+
+/** The id a catalogue entry is called by at its provider: `<provider>/<id without its vendor>`. */
+const bareCatalogueId = (model: LLMModelEntry): string => model.id.split("/").slice(1).join("/");
+
+/** A provider's catalogue models of one mode, once per bare id, under every vendor id it maps. */
+function providerModelsOfMode(provider: string, mode: "chat" | "embedding"): LLMModelEntry[] {
+  const seen = new Set<string>();
+  return getModelsForProvider(provider).filter((model) => {
+    const bare = bareCatalogueId(model);
+    if (model.mode !== mode || seen.has(bare)) return false;
+    seen.add(bare);
+    return true;
+  });
 }
 
 export function getProviderModelOptions(
   provider: string,
   mode: "chat" | "embedding",
 ): { value: string; label: string }[] {
-  return Object.values(llmModels.models)
-    .filter((model) => model.provider === provider && model.mode === mode)
-    .map((model) => {
-      const value = model.id.split("/").slice(1).join("/");
-      return { value, label: value };
-    });
+  return providerModelsOfMode(provider, mode).map((model) => {
+    const value = bareCatalogueId(model);
+    return { value, label: value };
+  });
 }
 
 /** The provider's catalogue models a reader may pick, leaving out the ids a call cannot name. */
@@ -190,13 +214,18 @@ export function getPickableProviderModelOptions(
   provider: string,
   mode: "chat" | "embedding",
 ): { value: string; label: string }[] {
-  return getProviderModelOptions(provider, mode).filter((option) =>
-    isPickableCatalogModel(`${provider}/${option.value}`),
-  );
+  return providerModelsOfMode(provider, mode)
+    .filter((model) => isPickableCatalogModel(model.id))
+    .map((model) => {
+      const value = bareCatalogueId(model);
+      return { value, label: value };
+    });
 }
 
+/** Every catalogue entry a provider serves, under each catalogue vendor id the provider maps. */
 export function getModelsForProvider(provider: string): LLMModelEntry[] {
-  return Object.values(llmModels.models).filter((model) => model.provider === provider);
+  const vendors = new Set(catalogueVendorsOf(provider));
+  return Object.values(llmModels.models).filter((model) => vendors.has(model.provider));
 }
 
 export function getAllProviders(): string[] {
@@ -254,19 +283,24 @@ export function isPickableCatalogModel(modelId: string): boolean {
  */
 export function isChatSurfaceCatalogModel(modelId: string): boolean {
   if (/deep-research/.test(modelId)) return false;
-  const entry = llmModels.models[modelId];
+  const entry = llmModels.models[servedModelIdOf(modelId)];
   if (!entry) return true;
   const output = entry.modality.split("->")[1] ?? "";
   if (output.includes("audio")) return false;
   return !output.includes("image") || modelId.startsWith("openrouter/");
 }
 
+const pickableModelsByCalledId = new Map<string, { mode: LLMModelEntry["mode"] }>();
+for (const [id, model] of Object.entries(llmModels.models)) {
+  const called = providerModelIdOf(id);
+  if (isPickableCatalogModel(id) && !pickableModelsByCalledId.has(called)) {
+    pickableModelsByCalledId.set(called, { mode: model.mode });
+  }
+}
+
+/** Every pickable catalogue model by the id a call names it by (`mistral/…`, not `mistralai/…`). */
 export const allLitellmModels: Record<string, { mode: "chat" | "embedding" | "audio" | "image" }> =
-  Object.fromEntries(
-    Object.entries(llmModels.models)
-      .filter(([id]) => isPickableCatalogModel(id))
-      .map(([id, model]) => [id, { mode: model.mode }]),
-  );
+  Object.fromEntries(pickableModelsByCalledId);
 
 /** Ids the overlay overrides in the base catalog. The weekly price audit
  *  reports these so an override that is no longer needed gets retired. */
