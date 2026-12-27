@@ -3,6 +3,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
 import { LISTED, planOf, verdict, WINDOW } from "./online-evaluation-editor-moved.fixture.ts";
+import { useRewriteDouble } from "./rewrite-query.fixture.ts";
 
 type EvaluatorRow = Readonly<{ id: string }> & Readonly<Record<string, unknown>>;
 
@@ -17,7 +18,25 @@ export const store = {
   monitors: [] as readonly Readonly<Record<string, unknown>>[],
   /** Each evaluator's versions and labels. */
   versions: {} as Record<string, unknown>,
+  /** What the server refuses of a query, by a text the query holds. */
+  refusals: {} as Record<string, string>,
+  /** Settles before a query Langy sends is read, for a check the test holds back. */
+  queryRead: Promise.resolve() as Promise<void>,
+  /** The cost strip's figures; undefined while they are counted. */
+  estimate: undefined as unknown,
+  /** What Edit with Langy answers, at once unless `held` is a list. */
+  answer: undefined as unknown,
+  held: undefined as (() => void)[] | undefined,
 };
+
+/** describeQuery as the server answers it. */
+function describe(input: { level: string; query: string }) {
+  const refused = Object.keys(store.refusals).find((text) => input.query.includes(text));
+  if (refused === undefined) {
+    return { valid: true, matchPlan: planOf(input), deterministicIssues: [] };
+  }
+  return { valid: false, issues: [{ field: "query", message: store.refusals[refused] }] };
+}
 
 export function resetStore(): void {
   store.writes = [];
@@ -26,6 +45,11 @@ export function resetStore(): void {
   store.monitors = [];
   store.versions = {};
   store.evaluatorRead = Promise.resolve();
+  store.refusals = {};
+  store.queryRead = Promise.resolve();
+  store.estimate = undefined;
+  store.answer = undefined;
+  store.held = undefined;
 }
 
 export function wrote(procedure: string): Record<string, unknown>[] {
@@ -64,7 +88,16 @@ export function monitorApiModule() {
     monitorApi: createApiFixture<MonitorApiMap & { useUtils: unknown }>(
       {
         useUtils: (() => ({
-          monitors: { getAllForProject: invalidate, getById: invalidate },
+          monitors: {
+            getAllForProject: invalidate,
+            getById: invalidate,
+            describeQuery: {
+              fetch: async (input: { level: string; query: string }) => {
+                await store.queryRead;
+                return describe(input);
+              },
+            },
+          },
           evaluators: {
             listVersions: invalidate,
             getAll: invalidate,
@@ -92,14 +125,10 @@ export function monitorApiModule() {
               useQuery: (_input: unknown, options?: { enabled?: boolean }) =>
                 answered(options?.enabled === false ? undefined : store.monitors),
             },
-            rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
+            rewriteQuery: { useMutation: () => useRewriteDouble(store) },
             describeQuery: {
               useQuery: (input: { level: string; query: string }, options: { enabled: boolean }) =>
-                answered(
-                  options.enabled
-                    ? { valid: true, matchPlan: planOf(input), deterministicIssues: [] }
-                    : undefined,
-                ),
+                answered(options.enabled ? describe(input) : undefined),
             },
             getById: { useQuery: () => answered(store.saved) },
             create: mutation("monitors.create", () => ({ id: "monitor_new" })),
@@ -139,7 +168,7 @@ export function monitorApiModule() {
             estimateOnlineEvaluationCost: {
               useQuery: (input: Record<string, unknown>, options: { enabled: boolean }) => {
                 if (options.enabled) store.writes.push({ procedure: "estimate", input });
-                return answered(undefined);
+                return answered(store.estimate);
               },
             },
             testOnlineEvaluation: mutation("test", () => ({

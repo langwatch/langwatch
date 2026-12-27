@@ -5,6 +5,7 @@
 import { InputGroup } from "@langwatch/design-system/input-group";
 import { Field, HStack, Input } from "@langwatch/design-system/primitives";
 
+import type { LangyMark } from "../../behavior/langy/langy-marks.ts";
 import { DailyCapHelp } from "../elements/daily-cap-help.tsx";
 
 export type DailyCapField = Readonly<{
@@ -16,6 +17,8 @@ export type DailyCapField = Readonly<{
   isWorkflow?: boolean | undefined;
   /** The judge's model has no price, from a cost rule or the catalogue: its calls count as 0. */
   isUnpriced?: boolean | undefined;
+  /** Whether the cap is what Langy wrote, with its Keep and Undo. */
+  mark: LangyMark;
 }>;
 
 export function DailyCap({ cap }: { cap: DailyCapField }) {

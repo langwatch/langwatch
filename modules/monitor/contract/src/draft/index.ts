@@ -15,5 +15,6 @@ export * from "./online-evaluation-monitor-update.ts";
 export * from "./online-evaluation-pii.ts";
 export * from "./online-evaluation-prompt-over-query.ts";
 export * from "./online-evaluation-query-words.ts";
+export * from "./online-evaluation-revision.ts";
 export * from "./online-evaluation-saved-evaluator.ts";
 export * from "./online-evaluation-variable-rename.ts";

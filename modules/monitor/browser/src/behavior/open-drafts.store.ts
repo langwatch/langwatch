@@ -6,6 +6,7 @@
  */
 import { defineSlice } from "@langwatch/browser-host/global-store";
 import type { EditorDraft, QueryDraft } from "@langwatch/monitor-contract/draft";
+import { nowInstant } from "@langwatch/time";
 import { useLayoutEffect, useState } from "react";
 
 /** An open draft, and what it opened as: that value tells one opening of an id from the next. */
@@ -42,6 +43,8 @@ const QUERIES: Shelf<QueryDraft> = {
 
 /** The draft a page shows, and the one way it changes: a function from the draft as it is now. */
 export type HeldDraft<Draft> = Readonly<{
+  /** Tells this opening of the page from every other one of the same draft. */
+  opening: string;
   draft: Draft;
   edit: (change: (draft: Draft) => Draft) => void;
 }>;
@@ -96,7 +99,11 @@ function useHeldDraft<Draft>({
   /** What the draft opens as, asked once. */
   opens: () => Draft;
 }): HeldDraft<Draft> {
-  const [{ id, start }] = useState(() => ({ id: currentId, start: opens() }));
+  const [{ id, start, opening }] = useState(() => ({
+    id: currentId,
+    start: opens(),
+    opening: nowInstant().epochMilliseconds.toString(36),
+  }));
   const entry = useOpenDrafts((all) => shelf.read(all)[id]);
   // Before every other effect of the page, so the first of them finds the draft open.
   useLayoutEffect(() => {
@@ -104,6 +111,7 @@ function useHeldDraft<Draft>({
     return () => close({ shelf, id, start });
   }, [shelf, id, start]);
   return {
+    opening,
     draft: entry?.start === start ? entry.draft : start,
     edit: (to) => change({ shelf, id, start, to }),
   };

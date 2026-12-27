@@ -84,13 +84,23 @@ type Undoing<Draft> = Readonly<{
   open: LangyChanges;
 }>;
 
-/**
- * The query, its level and its timing as they were. A level goes back only with its query: one
- * the member wrote since belongs to the level it was written at.
- */
+/** Whether the level can go back: a query the member wrote since belongs to the level it is at. */
+function isLevelLangys({ draft, open }: Undoing<QueryDraft>): boolean {
+  return Boolean(open.query) || draft.what.query === open.level?.from.what.query;
+}
+
+/** What Langy wrote of the query, its level and its timing that Undo can still take back. */
+export function langyQueryChangesOf(draft: QueryDraft): LangyChanges {
+  const { level, query, endRule, schedule } = langyChangesOf(draft);
+  const open = { level, query, endRule, schedule };
+  const undoable = { ...open, level: isLevelLangys({ draft, open }) ? level : undefined };
+  return Object.fromEntries(entriesOf(undoable).filter(([, change]) => change !== undefined));
+}
+
+/** The query, its level and its timing as they were. */
 function withWhatBefore<Draft extends QueryDraft>({ draft, open }: Undoing<Draft>): Draft {
   const [query, endRule, schedule] = [open.query, open.endRule, open.schedule];
-  const level = query ? open.level?.from.what : undefined;
+  const level = isLevelLangys({ draft, open }) ? open.level?.from.what : undefined;
   return withWhat({
     draft,
     change: {

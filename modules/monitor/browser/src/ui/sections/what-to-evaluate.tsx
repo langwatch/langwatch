@@ -12,8 +12,8 @@ import type {
 } from "@langwatch/monitor-contract/draft";
 import type { ComponentProps } from "react";
 
+import type { LangyEdit } from "../../behavior/langy/use-langy-edit.ts";
 import { lentQueryInput } from "../../behavior/lent-query-editor.tsx";
-import type { LangyEdit } from "../../behavior/use-langy-edit.ts";
 import { useProjectFields } from "../../behavior/use-project-fields.ts";
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";

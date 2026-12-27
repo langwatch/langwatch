@@ -7,6 +7,7 @@ import { Clock } from "lucide-react";
 
 import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate.ts";
 import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
+import { LangyLight } from "../elements/langy-light.tsx";
 import { DailyCap, type DailyCapField } from "./daily-cap.tsx";
 
 type Estimated = Extract<CostEstimate, { status: "estimated" }>;
@@ -192,7 +193,9 @@ export function CostStrip({
       {dailyCap && (
         <>
           <Separator orientation="vertical" height="28px" />
-          <DailyCap cap={dailyCap} />
+          <LangyLight mark={dailyCap.mark} label="daily cap" testId="langy-daily-cap">
+            <DailyCap cap={dailyCap} />
+          </LangyLight>
         </>
       )}
       {cached && (
