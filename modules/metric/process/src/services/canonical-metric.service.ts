@@ -151,6 +151,7 @@ async function prepareResourceMetric({
   const resourceMetricParsed = unknownRecordSchema.safeParse(resourceMetricRaw);
   if (!resourceMetricParsed.success) return;
   const resourceMetric = structuredClone(resourceMetricParsed.data);
+  await redaction.dropContent({ resourceMetric, projectId: args.tenantId });
   const scopeMetrics = containerArray({
     value: resourceMetric.scopeMetrics,
     label: "scopeMetrics",
@@ -221,9 +222,9 @@ interface PrepareMetricDataPointsArgs {
 }
 
 /**
- * Canonicalizes an OTLP metric request into immutable data points. Nothing here
- * throws for bad input: every malformed container or point becomes a counted
- * rejection so the caller can answer with OTLP partial success.
+ * Canonicalizes an OTLP metric request into immutable data points. It throws only when the
+ * project's drop rules cannot be read, never for bad input: every malformed container or
+ * point becomes a counted rejection, so the caller can answer with OTLP partial success.
  */
 async function prepareMetricDataPoints(
   args: PrepareMetricDataPointsArgs,

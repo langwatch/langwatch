@@ -165,7 +165,6 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
         expect(keys(target)).not.toContain("gen_ai.tool.call.result");
       });
 
-      /** @scenario A coding-agent's full request body is never stored when input is dropped */
       it("removes the raw request body carried under gen_ai.prompt but keeps the completion", () => {
         const target = span([
           { key: "gen_ai.prompt", value: { stringValue: "FULL RAW REQUEST BODY" } },
@@ -193,12 +192,89 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
         expect(marker(target, PRIVACY_DROPPED_MARKER_ATTR)).toBe("input,tools");
       });
 
+      /** @scenario "Claude Code's own span attributes follow the categories they hold" */
+      it.each<[ContentCategory, string[]]>([
+        ["input", ["output"]],
+        ["output", ["full_command"]],
+        ["system", ["full_command", "content", "output"]],
+        ["tools", []],
+      ])("removes the tool run's text that %s covers", (category, kept) => {
+        const target = {
+          ...span(
+            [
+              { key: "full_command", value: { stringValue: "made-up command" } },
+              { key: "tool_name", value: { stringValue: "Bash" } },
+            ],
+            [
+              {
+                attributes: [
+                  { key: "content", value: { stringValue: "made-up file" } },
+                  { key: "output", value: { stringValue: "made-up result" } },
+                ],
+              },
+            ],
+          ),
+          name: "claude_code.tool",
+        };
+        target.events[0]!.name = "tool.output";
+
+        pureDrop().stripSpanContent({ span: target, policy: policy({ [category]: "drop" }) });
+
+        const left = [...keys(target), ...target.events[0]!.attributes.map(({ key }) => key)];
+        expect(left.filter((key) => key !== PRIVACY_DROPPED_MARKER_ATTR)).toEqual(
+          ["full_command", "tool_name", "content", "output"].filter(
+            (key) => key === "tool_name" || kept.includes(key),
+          ),
+        );
+      });
+
+      /** @scenario "Claude Code's own span attributes follow the categories they hold" */
+      it("keeps the same attribute names on any other service's span", () => {
+        const target = span([
+          { key: "user_prompt", value: { stringValue: "a setting's name" } },
+          { key: "error", value: { stringValue: "timeout" } },
+        ]);
+
+        pureDrop().stripSpanContent({
+          span: target,
+          policy: policy({ input: "drop", output: "drop", system: "drop", tools: "drop" }),
+        });
+
+        expect(keys(target)).toEqual(["user_prompt", "error", PRIVACY_DROPPED_MARKER_ATTR]);
+      });
+
+      /** @scenario "A conversation spread over numbered attributes is dropped" */
+      it("removes a dropped key's numbered parts and keeps the other category's", () => {
+        const target = span([
+          { key: "gen_ai.prompt.0.content", value: { stringValue: "secret" } },
+          { key: "llm.input_messages.0.message.content", value: { stringValue: "secret" } },
+          { key: "gen_ai.completion.0.content", value: { stringValue: "kept" } },
+          { key: "gen_ai.prompt_tokens", value: { stringValue: "12" } },
+        ]);
+
+        pureDrop().stripSpanContent({ span: target, policy: policy({ input: "drop" }) });
+
+        expect(keys(target)).toEqual([
+          "gen_ai.completion.0.content",
+          "gen_ai.prompt_tokens",
+          PRIVACY_DROPPED_MARKER_ATTR,
+        ]);
+      });
+
       /** @scenario "A span event's attributes are dropped too" */
-      it("strips the same keys from every event", () => {
+      it("strips the same keys from every event and link", () => {
         const target = span(
           [{ key: "gen_ai.usage.input_tokens", value: { stringValue: "12" } }],
           [{ attributes: [{ key: "gen_ai.prompt", value: { stringValue: "secret" } }] }],
         );
+        target.links = [
+          {
+            traceId: "trace-2",
+            spanId: "span-2",
+            attributes: [{ key: "gen_ai.prompt", value: { stringValue: "secret" } }],
+            droppedAttributesCount: 0,
+          },
+        ];
 
         const result = pureDrop().stripSpanContent({
           span: target,
@@ -206,7 +282,8 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
         });
 
         expect(target.events[0]!.attributes).toEqual([]);
-        expect(result.droppedCount).toBe(1);
+        expect(target.links[0]!.attributes).toEqual([]);
+        expect(result.droppedCount).toBe(2);
       });
     });
   });

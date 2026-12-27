@@ -65,3 +65,15 @@ Feature: Canonical OTLP metric processing
     Given cumulative points stored in ClickHouse before, inside and after a period
     When their increases inside the period are read
     Then every series reads the increase the memory store answers
+
+  @unit
+  Scenario: Dropped content is in no stored data point
+    Given a project whose privacy policy drops an attribute
+    When the Metric service prepares a point carrying it
+    Then the prepared point and its series have no copy of it
+
+  @unit
+  Scenario: A metric request whose drop rules cannot be read is refused whole
+    Given a project whose privacy policy cannot be read
+    When a metric request arrives
+    Then nothing is stored and it answers unavailable so the sender retries

@@ -4,6 +4,11 @@ import { isRecord, type UnknownRecord } from "../rules/metric-serialization.rule
 
 /** Private redaction dependency for metric preparation. */
 export interface MetricRedaction {
+  /** Removes what the project's policy never stores, in place; throws when it cannot be read. */
+  dropMetricContent(input: {
+    resourceMetrics: readonly unknown[];
+    projectId: string;
+  }): Promise<void>;
   redactMetricAttributes(
     input: {
       attributes: Record<string, string>;
@@ -80,6 +85,17 @@ export class MetricRedactionService {
 
   static create(options: { redaction: MetricRedaction }): MetricRedactionService {
     return new MetricRedactionService(options.redaction);
+  }
+
+  /** Removes dropped content from one resource's metrics, before any text is redacted. */
+  dropContent({
+    resourceMetric,
+    projectId,
+  }: {
+    resourceMetric: UnknownRecord;
+    projectId: string;
+  }): Promise<void> {
+    return this.redaction.dropMetricContent({ resourceMetrics: [resourceMetric], projectId });
   }
 
   /** Redacts every nested AnyValue string without flattening its stored type. */

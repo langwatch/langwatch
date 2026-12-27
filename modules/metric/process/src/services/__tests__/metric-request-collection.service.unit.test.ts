@@ -13,7 +13,10 @@ import { MetricRequestCollectionService } from "../metric-request-collection.ser
 import { MetricService } from "../metric.service.ts";
 
 /** The request context below asks for no redaction, so the port never rewrites. */
-const disabledRedaction: MetricRedaction = { redactMetricAttributes: async () => {} };
+const disabledRedaction: MetricRedaction = {
+  dropMetricContent: async () => undefined,
+  redactMetricAttributes: async () => {},
+};
 
 /** Narrows the result union so a test can assert on the collected counters. */
 function expectCollected(
@@ -27,6 +30,7 @@ function expectCollected(
 
 function makeService(
   recordDataPointsImpl: (data: CanonicalMetricDataPoint[]) => Promise<void> = async () => {},
+  redaction: MetricRedaction = disabledRedaction,
 ) {
   const recordDataPoints =
     vi.fn<(data: CanonicalMetricDataPoint[]) => Promise<void>>(recordDataPointsImpl);
@@ -35,7 +39,7 @@ function makeService(
   >(async () => {});
   const metrics = MetricService.create({
     preparation: CanonicalMetricService.create({
-      redaction: disabledRedaction,
+      redaction,
     }),
     cumulativeIncreases: MemoryMetricRepositories.create().cumulativeIncreases,
   });
@@ -112,6 +116,56 @@ describe("MetricRequestCollectionService", () => {
       timeUnixNano: "1700000000000000000",
     });
     expect(recordMetricCorrelations).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A metric request whose drop rules cannot be read is refused whole" */
+  it("answers unavailable and stores nothing when the points cannot be prepared", async () => {
+    const { service, recordDataPoints } = makeService(undefined, {
+      ...disabledRedaction,
+      dropMetricContent: async () => {
+        throw new Error("privacy-policy.internal refused");
+      },
+    });
+
+    const result = await service.handleOtlpMetricRequest({
+      ...requestContext,
+      metricRequest: gaugeRequest({ value: 42 }),
+    });
+
+    expect(result).toEqual({
+      outcome: "unavailable",
+      errorMessage: "failed to prepare data points",
+    });
+    expect(recordDataPoints).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "Dropped content is in no stored data point" */
+  it("stores no copy of an attribute the policy drops", async () => {
+    const { service, recordDataPoints } = makeService(undefined, {
+      ...disabledRedaction,
+      dropMetricContent: async ({ resourceMetrics }) => {
+        for (const resourceMetric of resourceMetrics as ReturnType<
+          typeof gaugeRequest
+        >["resourceMetrics"]) {
+          const [scopeMetric] = resourceMetric.scopeMetrics;
+          for (const point of scopeMetric?.metrics[0]?.gauge.dataPoints ?? []) {
+            point.attributes = [];
+          }
+        }
+      },
+    });
+
+    await service.handleOtlpMetricRequest({
+      ...requestContext,
+      metricRequest: gaugeRequest({
+        value: 42,
+        pointAttributes: [{ key: "note", value: { stringValue: "made-up note" } }],
+      }),
+    });
+
+    const stored = recordDataPoints.mock.calls[0]![0];
+    expect(stored).toHaveLength(1);
+    expect(JSON.stringify(stored)).not.toContain("made-up note");
   });
 
   it("enqueues all accepted points in one batch", async () => {

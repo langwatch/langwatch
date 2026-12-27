@@ -238,6 +238,22 @@ Every organization's tallied PII redaction model usage per UTC day, use and outc
 findPiiRedactionUsage(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionUsageCount[]>;
 ```
 
+#### `dropLogContent`
+
+Strips the content the project's policy never stores from decoded OTLP `resourceLogs`, in place, before redaction. Throws when the policy cannot be read: store nothing then.
+
+```typescript
+dropLogContent(input: { resourceLogs: readonly unknown[]; projectId: string }): Promise<void>;
+```
+
+#### `dropMetricContent`
+
+As `dropLogContent`, for the attributes of decoded OTLP `resourceMetrics`.
+
+```typescript
+dropMetricContent(input: { resourceMetrics: readonly unknown[]; projectId: string; }): Promise<void>;
+```
+
 #### `redactLog`
 
 ```typescript
