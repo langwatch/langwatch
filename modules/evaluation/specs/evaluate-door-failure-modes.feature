@@ -67,6 +67,22 @@ Feature: The evaluate and guardrail doors fail cleanly
     Then it answers 504 with code "evaluation_response_timeout"
     And the message says to send Accept text/event-stream or use online evaluations to get a grade
 
+  # A caller that reads `passed` without the status must not read a missing field as a verdict.
+  @integration
+  Scenario: A guardrail call whose judge outlasts the plain JSON wait still answers passed
+    Given a guardrail call, on the guardrail door or the evaluate door with as_guardrail, that does not ask for an event stream
+    And a judge that is still working 95 seconds after the call started
+    When 95 seconds pass
+    Then it answers 504 with code "evaluation_response_timeout"
+    And the answer carries passed false, as for any guardrail whose evaluator ran out of time
+
+  @integration
+  Scenario: A plain evaluate call whose judge outlasts the wait carries no passed
+    Given an evaluate call without as_guardrail that does not ask for an event stream
+    And a judge that is still working 95 seconds after the call started
+    When 95 seconds pass
+    Then it answers 504 with code "evaluation_response_timeout" and no passed field
+
   @integration
   Scenario: A judge that finishes after its plain JSON caller stopped waiting is recorded once
     Given a plain JSON evaluate call that answered 504 because its judge was slow
