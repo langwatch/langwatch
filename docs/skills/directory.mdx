@@ -820,7 +820,7 @@ For an online evaluation:
 
 1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Check every 15 seconds, for up to 3 minutes, or 6 when the trace names no origin, until the result of that trace has the status `processed`. A conversation is judged once it ended, on one of its traces, and a batch on its schedule:
+3. Check every 15 seconds, for up to 3 minutes, or 6 when the trace names no origin, until the result of that trace has the status `processed`. A conversation is judged once it ended, on one of its traces: look for its `conversationId`. A batch is judged on its schedule:
 
    ```bash
    langwatch monitor results <monitorId> --latest --format json
@@ -828,7 +828,7 @@ For an online evaluation:
 
    `error` or `skipped` means it gave no verdict. Without a result, sampling or the query may have left the trace out: read `sample` with `langwatch monitor get <monitorId>`, run `langwatch monitor check-query`, and try up to 3 other interactions the query matches. Then tell the user the evaluation is not verified yet.
 
-   The project needs the new online evaluations editor. Without it the command answers 403. Read the results with a query instead, where `EvaluatorId` is the monitor's id:
+   The list holds the newest 10 results, so on busy traffic yours can drop out of it. The command also answers 403 without the new online evaluations editor. In both cases read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
 
    ```bash
    langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
@@ -4676,7 +4676,7 @@ For an online evaluation:
 
 1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Check every 15 seconds, for up to 3 minutes, or 6 when the trace names no origin, until the result of that trace has the status `processed`. A conversation is judged once it ended, on one of its traces, and a batch on its schedule:
+3. Check every 15 seconds, for up to 3 minutes, or 6 when the trace names no origin, until the result of that trace has the status `processed`. A conversation is judged once it ended, on one of its traces: look for its `conversationId`. A batch is judged on its schedule:
 
    ```bash
    langwatch monitor results <monitorId> --latest --format json
@@ -4684,7 +4684,7 @@ For an online evaluation:
 
    `error` or `skipped` means it gave no verdict. Without a result, sampling or the query may have left the trace out: read `sample` with `langwatch monitor get <monitorId>`, run `langwatch monitor check-query`, and try up to 3 other interactions the query matches. Then tell the user the evaluation is not verified yet.
 
-   The project needs the new online evaluations editor. Without it the command answers 403. Read the results with a query instead, where `EvaluatorId` is the monitor's id:
+   The list holds the newest 10 results, so on busy traffic yours can drop out of it. The command also answers 403 without the new online evaluations editor. In both cases read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
 
    ```bash
    langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"

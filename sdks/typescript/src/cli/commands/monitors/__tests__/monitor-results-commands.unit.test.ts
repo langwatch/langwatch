@@ -340,6 +340,26 @@ describe("monitorTopicsCommand()", () => {
     expect(text).toContain("Solved (monitor_2)");
   });
 
+  /** @scenario Read the topics of a topic evaluation */
+  it("keeps the period it read in the next command", async () => {
+    platform({
+      "/api/v1/monitors/monitor_1/topics": {
+        monitorId: "monitor_1",
+        totalItems: 1,
+        conversationItems: 1,
+        topics: [{ name: "Refunds", items: 1, share: 1, resolved: null }],
+        outcome: null,
+        outcomes: [],
+      },
+    });
+
+    const result = await monitorTopicsCommand("monitor_1", { days: "30" });
+
+    expect((result as Result).data.next).toEqual([
+      "langwatch monitor results monitor_1 --latest --days 30",
+    ]);
+  });
+
   /** @scenario An outcome that judged none of the items is refused */
   it("names the evaluations that can be used instead", async () => {
     const solved = { monitorId: "monitor_2", name: "Solved\u001b[2J", sharedItems: 10 };
