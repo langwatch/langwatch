@@ -5,9 +5,11 @@
 import { LANGWATCH_WRITTEN_MODEL_ID } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
+import { setDailyCap } from "../online-evaluation-draft-edits.ts";
 import {
   editorDraftOf,
   judgeOfFields,
+  type MonitorDraftJudge,
   monitorDraftOf,
   monitorDraftSchema,
   openedDraftOf,
@@ -53,12 +55,12 @@ const draftOf = (judge: Partial<JudgeDraft>) =>
 describe("the draft as the API's fields", () => {
   /** @scenario "A draft written as API fields and opened again saves the same judge" */
   it.each(Object.entries(JUDGES))("opens %s as the judge it was", (_engine, judge) => {
-    const fields = monitorDraftOf({ draft: draftOf(judge), variables: VARIABLES });
+    const { fields } = monitorDraftOf({ draft: draftOf(judge), variables: VARIABLES });
     expect(monitorDraftSchema.parse(fields)).toEqual(fields);
     const reading = editorDraftOf({ fields, ...PLACE });
     if (reading.kind !== "draft") throw new Error(reading.reason);
 
-    expect(monitorDraftOf({ draft: reading.draft, variables: VARIABLES })).toEqual(fields);
+    expect(monitorDraftOf({ ...reading, variables: VARIABLES }).fields).toEqual(fields);
     const read = fields.judge && judgeOfFields(fields.judge);
     if (read?.kind !== "editable") throw new Error("The judge was not read.");
     expect(judgeWriteOf({ judge: read.judge, variables: VARIABLES })).toEqual(
@@ -68,7 +70,7 @@ describe("the draft as the API's fields", () => {
 
   it("names each field as the API does, a field its level does not read as null", () => {
     expect(
-      monitorDraftOf({ draft: draftOf({ engine: "topics" }), variables: VARIABLES }),
+      monitorDraftOf({ draft: draftOf({ engine: "topics" }), variables: VARIABLES }).fields,
     ).toMatchObject({
       name: "Refunds",
       level: "conversation",
@@ -91,11 +93,60 @@ describe("the draft as the API's fields", () => {
       config: { evaluatorType: "ragas/faithfulness" },
     };
     const draft = draftOf({ engine: "specialised", saved: evaluator });
-    const fields = monitorDraftOf({ draft, variables: VARIABLES });
+    const { fields } = monitorDraftOf({ draft, variables: VARIABLES });
     expect(fields).toMatchObject({ evaluatorId: "evaluator_1", judge: null });
 
     const reading = editorDraftOf({ fields, ...PLACE, evaluator });
     if (reading.kind !== "draft") throw new Error(reading.reason);
-    expect(monitorDraftOf({ draft: reading.draft, variables: VARIABLES })).toEqual(fields);
+    expect(monitorDraftOf({ ...reading, variables: VARIABLES }).fields).toEqual(fields);
+  });
+
+  /** @scenario "Settings the form does not show stay when a draft is written again" */
+  it.each<[string, MonitorDraftJudge]>([
+    [
+      "the type of an input",
+      {
+        type: "code",
+        config: { code: "class Code: ...", inputs: [{ identifier: "contexts", type: "list" }] },
+        failOn: null,
+        decisionAsks: null,
+      },
+    ],
+    [
+      "the token limit of a judge",
+      {
+        type: "evaluator",
+        config: {
+          evaluatorType: "langevals/llm_boolean",
+          settings: { model: "openai/gpt-5.5", max_tokens: 4000, prompt: "Is it polite?" },
+        },
+        failOn: ["false"],
+        decisionAsks: null,
+      },
+    ],
+  ])("keeps %s", (_setting, judge) => {
+    const { fields } = monitorDraftOf({ draft: draftOf({}), variables: VARIABLES });
+    const reading = editorDraftOf({ fields: { ...fields, judge }, ...PLACE });
+    if (reading.kind !== "draft") throw new Error(reading.reason);
+
+    const written = monitorDraftOf({ ...reading, variables: ["contexts"] });
+    expect(written.fields.judge).toMatchObject(judge);
+  });
+
+  /** @scenario "A daily cap that is no amount is reported and not written as no cap" */
+  it("names a daily cap that is no amount, except on a check that has none", () => {
+    const written = (judge: Partial<JudgeDraft>) =>
+      monitorDraftOf({
+        draft: setDailyCap({ draft: draftOf(judge), dailyCap: "1O" }),
+        variables: VARIABLES,
+      });
+
+    expect(written({ engine: "topics" }).issues).toEqual([
+      { field: "dailyCapUsd", message: "A daily cap is a dollar amount." },
+    ]);
+    expect(written({ engine: "query" })).toMatchObject({
+      fields: { dailyCapUsd: null },
+      issues: [],
+    });
   });
 });

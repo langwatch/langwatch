@@ -1,6 +1,6 @@
 /**
- * The draft in the API's field names, both ways: what a save, a preview and a test send, and the
- * draft an online evaluation or a set of fields opens as. Pure.
+ * The draft in the API's field names, both ways: what the page's own save writes of each field, all
+ * of them at once for code outside the page, and the draft a set of fields opens as. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-draft.feature
  */
 import {
@@ -112,10 +112,35 @@ export function readDailyCap(text: string): DailyCapReading {
   return { kind: "amount", usd: parsed.data };
 }
 
+/** Why a field cannot be written, by the API's name for it. */
+export type DraftIssue = Readonly<{ field: string; message: string }>;
+
+/** The daily cap a save writes. A deterministic check costs nothing, so it holds none (ADR-247). */
+export function sentDailyCapOf({ dailyCap, judge }: { dailyCap: string; judge: JudgeDraft }): {
+  usd: number | null;
+  /** Why what was typed is no amount; the cap is then not known, and nothing may be written. */
+  issue: string | undefined;
+} {
+  if (judgeRunOf(judge).engine === "query") return { usd: null, issue: undefined };
+  const cap = readDailyCap(dailyCap);
+  return {
+    usd: cap.kind === "amount" ? cap.usd : null,
+    issue: cap.kind === "invalid" ? cap.message : undefined,
+  };
+}
+
+/** The share of matches a save writes: a batch judges every item it matched (ADR-261). */
+export function sentSampleOf({ isBatch, sample }: { isBatch: boolean; sample: number }): number {
+  return isBatch ? 1 : sample;
+}
+
+/** What to evaluate under the API's names. */
+export type SentWhat = Pick<MonitorDraft, "level" | "query" | "endRule" | "schedule">;
+
 /** What to evaluate as sent: the fields its level does not read are null, so a save clears them. */
 export function sentWhatOf(
-  what: WhatDraft,
-): Pick<MonitorDraft, "level" | "query" | "endRule" | "schedule"> {
+  what: Pick<WhatDraft, "level" | "isBatch" | "query" | "endRule" | "schedule">,
+): SentWhat {
   const { query, level, isBatch } = what;
   const sent = isBatch ? batchBoundingOf({ statement: query, item: level }).statement : query;
   const savedLevel = savedLevelOf(what);
@@ -154,7 +179,10 @@ function buildJudgeFields({
   return { type, config, failOn, decisionAsks };
 }
 
-/** The draft under the API's names. */
+/** The draft under the API's names, and what keeps those fields from being written. */
+export type DraftWriting = Readonly<{ fields: MonitorDraft; issues: readonly DraftIssue[] }>;
+
+/** The draft under the API's names; one with an issue is to show, not to write. */
 export function monitorDraftOf({
   draft,
   variables,
@@ -168,23 +196,22 @@ export function monitorDraftOf({
   evaluatorId?: string | undefined;
   /** That evaluator as saved, whose settings the form does not show are kept. */
   base?: JudgeBase | undefined;
-}): MonitorDraft {
+}): DraftWriting {
   const { what, form } = draft;
   const judge = shownJudgeOf({ draft, variables });
   const isPicked = judge.engine === "specialised";
-  const cap = readDailyCap(form.dailyCap);
-  const hasCap = cap.kind === "amount" && judgeRunOf(judge).engine !== "query";
-  return {
+  const cap = sentDailyCapOf({ dailyCap: form.dailyCap, judge });
+  const fields = {
     ...sentWhatOf(what),
     name: form.name.trim(),
-    // A batch judges every item it matched (ADR-261).
-    sample: what.isBatch ? 1 : form.sample,
-    dailyCapUsd: hasCap ? cap.usd : null,
+    sample: sentSampleOf({ isBatch: what.isBatch, sample: form.sample }),
+    dailyCapUsd: cap.usd,
     preconditions: sentConditionsOf(form.conditions),
     evaluatorId: (isPicked ? judge.saved?.id : evaluatorId) ?? null,
     evaluatorLabel: form.label ?? null,
     judge: buildJudgeFields({ judge, variables: variables ?? [], base }),
   };
+  return { fields, issues: cap.issue ? [{ field: "dailyCapUsd", message: cap.issue }] : [] };
 }
 
 function engineOf({ type, config, failOn, decisionAsks }: MonitorDraftJudge) {
@@ -244,7 +271,12 @@ export function openedDraftOf({
 
 /** The draft a set of API fields opens as, or why the editor cannot hold their judge. */
 export type FieldsReading =
-  | Readonly<{ kind: "draft"; draft: EditorDraft }>
+  | Readonly<{
+      kind: "draft";
+      draft: EditorDraft;
+      /** The evaluator as given: a write starts from it, so settings the form lacks are kept. */
+      base: JudgeBase | undefined;
+    }>
   | Extract<JudgeReading, { kind: "read_only" }>;
 
 export function editorDraftOf({
@@ -281,5 +313,5 @@ export function editorDraftOf({
         : { kind: "stored", value: preconditions },
     },
   });
-  return { kind: "draft", draft };
+  return { kind: "draft", draft, base: reading?.base };
 }

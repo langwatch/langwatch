@@ -4,15 +4,13 @@
  * evaluator version only when How to judge changed, as the query is not versioned with it.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
-import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
 import {
+  acceptEvaluator,
   acceptQuery,
-  type BatchSchedule,
   codeInputsOf,
   editJudge,
   type EditorDraft,
   type EndRuleIssues,
-  endRuleOf,
   fillModel,
   hasEndRuleIssues,
   isSameJudge,
@@ -26,10 +24,12 @@ import {
   type KeptConditions,
   type NamedExpression,
   type QuerySelection,
-  readDailyCap,
   savedCheckTypeOf,
   type SavedEvaluator,
   sentConditionsOf,
+  sentDailyCapOf,
+  sentSampleOf,
+  type SentWhat,
   setConditions,
   setDailyCap,
   setLabel,
@@ -95,6 +95,8 @@ export type OnlineEvaluationForm = Readonly<{
   setName: (name: string) => void;
   judge: JudgeDraft;
   setJudge: (judge: JudgeDraft) => void;
+  /** The picked evaluator as it was read again, which is no edit of the member's. */
+  readEvaluator: (saved: SavedEvaluator) => void;
   /** Where the model a new LLM judge starts on stands. */
   defaultModel: DefaultJudgeModel;
   variables: readonly string[];
@@ -170,7 +172,7 @@ function issuesOf({
   what,
   judge,
   variables,
-  dailyCap,
+  dailyCapIssue,
   sample,
   savedSample,
   queryRefusal,
@@ -182,7 +184,7 @@ function issuesOf({
   what: WhatToEvaluate;
   judge: JudgeDraft;
   variables: readonly string[];
-  dailyCap: string;
+  dailyCapIssue: string | undefined;
   sample: number;
   /** The sample the evaluation was saved with; kept as is, it never blocks a save. */
   savedSample: number | undefined;
@@ -191,7 +193,6 @@ function issuesOf({
   /** Why the PII model cannot run for this project, when it cannot. */
   piiUnavailableReason?: string | undefined;
 }): FormIssues {
-  const cap = readDailyCap(dailyCap);
   const endRule = what.savedLevel === "conversation" ? what.endRuleIssues : {};
   return {
     name: name.trim().length === 0 ? "Name this evaluation." : undefined,
@@ -207,9 +208,7 @@ function issuesOf({
         what.parts.variables.map((variable) => [variable.name, variable.expression]),
       ),
     }),
-    // A deterministic evaluation holds no cap, so its hidden field cannot block a save (ADR-247).
-    dailyCap:
-      judgeRunOf(judge).engine !== "query" && cap.kind === "invalid" ? cap.message : undefined,
+    dailyCap: dailyCapIssue,
     // A batch judges every item it matched; its cap bounds what it spends (ADR-261).
     sample:
       what.isBatch || (sample > 0 && sample <= 1) || sample === savedSample
@@ -446,7 +445,13 @@ function formEditsOf({
   origin: EditOrigin | undefined;
 }): Pick<
   OnlineEvaluationForm,
-  "setName" | "setJudge" | "setSample" | "setDailyCap" | "setLabel" | "setConditions"
+  | "setName"
+  | "setJudge"
+  | "readEvaluator"
+  | "setSample"
+  | "setDailyCap"
+  | "setLabel"
+  | "setConditions"
 > {
   return {
     setName: (name) => edit((draft) => setName({ draft, name })),
@@ -457,6 +462,7 @@ function formEditsOf({
           label: labelAfterJudge({ label: draft.form.label, judge, next, origin }),
         }),
       ),
+    readEvaluator: (saved) => edit((draft) => acceptEvaluator({ draft, saved })),
     setSample: (sample) => edit((draft) => setSample({ draft, sample })),
     setDailyCap: (dailyCap) => edit((draft) => setDailyCap({ draft, dailyCap })),
     setLabel: (label) => edit((draft) => setLabel({ draft, label })),
@@ -522,10 +528,10 @@ export function useOnlineEvaluationForm({
     ...inputs,
     judge,
   });
-  const endRule = sentEndRuleOf(what);
+  const cap = sentDailyCapOf({ dailyCap, judge });
   const refusal = useQueryRefusal({
     statement: what.statement,
-    endRuleKey: JSON.stringify(endRule),
+    endRuleKey: JSON.stringify(what.sent.endRule),
     onFailed,
   });
   const piiUnavailable = usePiiModelUnavailability({
@@ -538,7 +544,7 @@ export function useOnlineEvaluationForm({
     what,
     judge,
     variables,
-    dailyCap,
+    dailyCapIssue: cap.issue,
     sample,
     savedSample: monitor?.sample,
     queryRefusal: undefined,
@@ -570,8 +576,7 @@ export function useOnlineEvaluationForm({
       settings: settingsOf({ monitor, isJudgeKept: keepsEvaluator && !isJudgeChanged }),
       executionMode: "ON_MESSAGE",
       ...levelFieldsOf({ what, sample }),
-      endRule,
-      dailyCapUsd: judgeRunOf(judge).engine === "query" ? null : dailyCapUsdOf(dailyCap),
+      dailyCapUsd: cap.usd,
       evaluatorLabel: label ?? null,
     },
     label,
@@ -763,22 +768,9 @@ function useQueryRefusal({
   };
 }
 
-/**
- * The level, statement, schedule and sample a save sends. A batch judges every item it matched
- * (ADR-261), and null clears a schedule a batch-level version stored.
- */
+/** What to evaluate and the sample, as a save sends them. */
 export function levelFieldsOf({ what, sample }: { what: WhatToEvaluate; sample: number }) {
-  return {
-    sample: what.isBatch ? 1 : sample,
-    level: what.savedLevel,
-    query: what.sentStatement.trim(),
-    schedule: what.isBatch ? what.schedule : null,
-  };
-}
-
-/** The end rule a save sends: a conversation's, or null to clear one at another level. */
-export function sentEndRuleOf(what: WhatToEvaluate) {
-  return what.savedLevel === "conversation" ? endRuleOf(what.endRule) : null;
+  return { ...what.sent, sample: sentSampleOf({ isBatch: what.isBatch, sample }) };
 }
 
 /** The form's issues with what the server refused on the last save shown over them. */
@@ -821,21 +813,17 @@ type SaveWriter = Readonly<{
   /** An edit goes on running the evaluator it was saved with. */
   keepsEvaluator: boolean;
   /** The online evaluation's fields, the same for a new one and an edit. */
-  fields: Readonly<{
-    projectId: string;
-    name: string;
-    settings: StoredSettings;
-    sample: number;
-    executionMode: "ON_MESSAGE";
-    level: MonitorQueryLevel;
-    query: string;
-    /** Sent at every level: null clears one a conversation-level version stored. */
-    endRule: ReturnType<typeof endRuleOf> | null;
-    /** Sent at every level: null clears one a batch-level version stored. */
-    schedule: BatchSchedule | null;
-    dailyCapUsd: number | null;
-    evaluatorLabel: string | null;
-  }>;
+  fields: Readonly<
+    SentWhat & {
+      projectId: string;
+      name: string;
+      settings: StoredSettings;
+      sample: number;
+      executionMode: "ON_MESSAGE";
+      dailyCapUsd: number | null;
+      evaluatorLabel: string | null;
+    }
+  >;
   label: string | undefined;
   /** What an edit writes back as its preconditions; a new evaluation writes none. */
   conditions: KeptConditions;
@@ -925,11 +913,6 @@ function settingsOf({
   const stored = monitor?.parameters;
   if (!isJudgeKept || !stored || typeof stored !== "object" || Array.isArray(stored)) return {};
   return stored;
-}
-
-function dailyCapUsdOf(text: string): number | null {
-  const cap = readDailyCap(text);
-  return cap.kind === "amount" ? cap.usd : null;
 }
 
 function checkTypeOf({

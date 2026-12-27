@@ -62,7 +62,7 @@ function useNamedFields({
       if (expression === undefined || isSelected) return held;
       return withVariableReading({ parts: held, name, expression });
     }, what.parts);
-    if (parts !== what.parts) what.editParts(parts);
+    if (parts !== what.parts) what.acceptParts(parts);
   });
 }
 
