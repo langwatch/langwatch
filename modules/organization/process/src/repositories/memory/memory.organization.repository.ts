@@ -387,6 +387,8 @@ export class MemoryOrganizationRepository extends OrganizationRepository {
     return {
       organizationAcceptedAt: organization?.piiRedactionModelAcceptedAt?.epochMilliseconds ?? null,
       checksAcceptedAt: organization?.piiChecksPriceAcceptedAt?.epochMilliseconds ?? null,
+      checksSetByStaff:
+        !!organization?.piiChecksPriceAcceptedAt && !organization.piiChecksPriceAcceptedByUserId,
     };
   }
 
@@ -396,9 +398,20 @@ export class MemoryOrganizationRepository extends OrganizationRepository {
     at: Instant;
   }): Promise<void> {
     const organization = this.memory.organizations.get(input.organizationId);
-    if (!organization || organization.piiChecksPriceAcceptedAt) return;
-    organization.piiChecksPriceAcceptedAt = input.at;
+    if (!organization || organization.piiChecksPriceAcceptedByUserId) return;
+    organization.piiChecksPriceAcceptedAt ??= input.at;
     organization.piiChecksPriceAcceptedByUserId = input.userId;
+  }
+
+  async recordPiiChecksStaffCharge(input: { organizationId: string; at: Instant }): Promise<void> {
+    const organization = this.memory.organizations.get(input.organizationId);
+    if (organization) organization.piiChecksPriceAcceptedAt ??= input.at;
+  }
+
+  async withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void> {
+    const organization = this.memory.organizations.get(input.organizationId);
+    if (!organization || organization.piiChecksPriceAcceptedByUserId) return;
+    organization.piiChecksPriceAcceptedAt = null;
   }
 
   async saveJoinSetting({

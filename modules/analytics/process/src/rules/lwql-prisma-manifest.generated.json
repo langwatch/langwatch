@@ -5222,7 +5222,7 @@
           "kind": "scalar",
           "isList": false,
           "isOptional": true,
-          "documentation": "The admin who accepted it."
+          "documentation": "The admin who accepted it. Null beside a date: LangWatch staff set the\ncharge, and can take it away until an admin accepts."
         },
         {
           "name": "connectLastSyncAt",

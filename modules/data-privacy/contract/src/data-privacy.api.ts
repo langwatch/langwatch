@@ -173,9 +173,10 @@ export interface DataPrivacyApi {
    */
   setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree>;
   /**
-   * Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month, sets
-   * their maximum, or takes either away.
+   * Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month,
+   * charges them from now with no admin's yes, sets their maximum, or takes any of it away.
    * @throws {PiiChecksPriceAlreadyAcceptedError} for free checks once an admin accepted a price
+   * @throws {PiiFinancingNotChargeableError} for a charge no bill or credits can carry
    */
   setPiiCheckTerms(input: PiiCheckTermsWrite): Promise<PiiCheckTerms>;
 

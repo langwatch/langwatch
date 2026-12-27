@@ -116,7 +116,7 @@ setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree>;
 
 #### `setPiiCheckTerms`
 
-Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month, sets their maximum, or takes either away.
+Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month, charges them from now with no admin's yes, sets their maximum, or takes any of it away.
 
 ```typescript
 setPiiCheckTerms(input: PiiCheckTermsWrite): Promise<PiiCheckTerms>;

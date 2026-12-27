@@ -218,9 +218,10 @@ monthly maximum of their own, apart from traces (decision 15).
     acceptance on. The replay is not bounded in time: that limit is the shared meter reporter's, as
     the trade-offs state. Self-hosted is unchanged: the licence decides and no call is priced.
 
-    **PII checks have an acceptance and a maximum of their own (revised 2026-12-26).** An admin can
-    accept the price for checks alone (`Organization.piiChecksPriceAcceptedAt` and
-    `piiChecksPriceAcceptedByUserId`, written by `acceptPiiChecksPrice`, never for an API key).
+    **PII checks have an acceptance and a maximum of their own (revised 2026-12-27).** The price can
+    be accepted for checks alone (`Organization.piiChecksPriceAcceptedAt` and
+    `piiChecksPriceAcceptedByUserId`), through `DataPrivacyApi.acceptPiiChecksPrice`, which takes an
+    admin's user id and refuses an API key.
     The acceptance above covers checks too, from its own date. Billing counts from the first of
     the two: before the organization-wide one only checks are priced, so traces add nothing. On
     Cloud an organization's checks share one maximum per UTC month at list price, 100 USD unless
@@ -231,7 +232,12 @@ monthly maximum of their own, apart from traces (decision 15).
     counts: those checks are billed but not counted towards the maximum. Admins (through nurturing)
     and operators hear once at 80 percent and once at the maximum, and again once the organization
     starts to pay or its maximum changes. A second acceptance repeats nothing.
-    Staff can keep an organization's checks free up to an amount; an acceptance ends that. For an
+    Staff can keep an organization's checks free up to an amount; an acceptance ends that. Staff can
+    also charge checks for an organization that agreed with LangWatch outside the product, with
+    `privacy.set_pii_check_terms` (ADR-202). That stores the date and no user, so billing counts
+    from it as from an acceptance and never earlier. It is refused on the free plan and when neither
+    the bill nor credits can be charged. Staff can take it away until an admin accepts: what the
+    meter already sent stays billed, and nothing after that is. For an
     organization on the free list their cost counts towards the monthly cap on what LangWatch pays,
     which its traces share. A late trace refused at the maximum is not sent again. Self-hosted has
     neither price nor maximum. Spec:

@@ -182,6 +182,7 @@ function peersOf({
   const acceptances: { -readonly [Key in keyof PiiPriceAcceptances]: PiiPriceAcceptances[Key] } = {
     organizationAcceptedAt: accepted ? 1_000 : null,
     checksAcceptedAt: null,
+    checksSetByStaff: false,
   };
   const checksAcceptedBy: string[] = [];
   const checksNotices: PiiChecksMaximumNotice[] = [];
@@ -215,6 +216,17 @@ function peersOf({
       recordPiiChecksPriceAcceptance: async ({ userId }) => {
         checksAcceptedBy.push(userId);
         acceptances.checksAcceptedAt ??= nowInstant().epochMilliseconds;
+        acceptances.checksSetByStaff = false;
+      },
+      recordPiiChecksStaffCharge: async () => {
+        if (acceptances.checksAcceptedAt !== null) return;
+        acceptances.checksAcceptedAt = nowInstant().epochMilliseconds;
+        acceptances.checksSetByStaff = true;
+      },
+      withdrawPiiChecksStaffCharge: async () => {
+        if (!acceptances.checksSetByStaff) return;
+        acceptances.checksAcceptedAt = null;
+        acceptances.checksSetByStaff = false;
       },
     }),
     billing: createApiFixture<BillingApi>({

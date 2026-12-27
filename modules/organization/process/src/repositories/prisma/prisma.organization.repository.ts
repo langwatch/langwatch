@@ -434,11 +434,17 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
   }): Promise<PiiPriceAcceptances> {
     const row = await this.database.organization.findUnique({
       where: { id: organizationId },
-      select: { piiRedactionModelAcceptedAt: true, piiChecksPriceAcceptedAt: true },
+      select: {
+        piiRedactionModelAcceptedAt: true,
+        piiChecksPriceAcceptedAt: true,
+        piiChecksPriceAcceptedByUserId: true,
+      },
     });
+    const checksAcceptedAt = row?.piiChecksPriceAcceptedAt?.getTime() ?? null;
     return {
       organizationAcceptedAt: row?.piiRedactionModelAcceptedAt?.getTime() ?? null,
-      checksAcceptedAt: row?.piiChecksPriceAcceptedAt?.getTime() ?? null,
+      checksAcceptedAt,
+      checksSetByStaff: checksAcceptedAt !== null && !row?.piiChecksPriceAcceptedByUserId,
     };
   }
 
@@ -453,11 +459,44 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
         SKIP_TENANT_CHECK: true,
       })}
       UPDATE "Organization"
-         SET "piiChecksPriceAcceptedAt" = ${toDate(input.at)},
+         SET "piiChecksPriceAcceptedAt" = COALESCE("piiChecksPriceAcceptedAt", ${toDate(input.at)}),
              "piiChecksPriceAcceptedByUserId" = ${input.userId},
              "updatedAt" = now()
        WHERE "id" = ${input.organizationId}
+         AND "piiChecksPriceAcceptedByUserId" IS NULL
+    `;
+  }
+
+  async recordPiiChecksStaffCharge(input: { organizationId: string; at: Instant }): Promise<void> {
+    await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // An organization is addressed by its own primary key.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "Organization"
+         SET "piiChecksPriceAcceptedAt" = ${toDate(input.at)},
+             "updatedAt" = now()
+       WHERE "id" = ${input.organizationId}
          AND "piiChecksPriceAcceptedAt" IS NULL
+    `;
+  }
+
+  async withdrawPiiChecksStaffCharge({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<void> {
+    await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // An organization is addressed by its own primary key.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "Organization"
+         SET "piiChecksPriceAcceptedAt" = NULL,
+             "updatedAt" = now()
+       WHERE "id" = ${organizationId}
+         AND "piiChecksPriceAcceptedAt" IS NOT NULL
+         AND "piiChecksPriceAcceptedByUserId" IS NULL
     `;
   }
 

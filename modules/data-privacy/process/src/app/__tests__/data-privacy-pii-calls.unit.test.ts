@@ -71,6 +71,7 @@ async function piiCaller({
         getPiiPriceAcceptances: async () => ({
           organizationAcceptedAt: null,
           checksAcceptedAt: null,
+          checksSetByStaff: false,
         }),
         isPiiRedactionModelAccepted: async () => accepted,
       }),

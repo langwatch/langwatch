@@ -1517,7 +1517,8 @@ model Organization {
   /// evaluators, guardrails and /v1/pii (ADR-201 decision 15). Traces keep
   /// waiting for the acceptance above. Billing counts from the earlier one.
   piiChecksPriceAcceptedAt DateTime?
-  /// The admin who accepted it.
+  /// The admin who accepted it. Null beside a date: LangWatch staff set the
+  /// charge, and can take it away until an admin accepts.
   piiChecksPriceAcceptedByUserId String?
   /// When the last license sync succeeded.
   connectLastSyncAt       DateTime?

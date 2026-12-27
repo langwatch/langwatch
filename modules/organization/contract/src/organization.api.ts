@@ -170,10 +170,12 @@ export interface OrganizationCaller {
   readonly impersonatorId?: string | null;
 }
 
-/** When admins accepted the PII price, epoch ms: traces and checks alike, or checks only. */
+/** When the PII price was accepted, epoch ms: for traces and checks alike, or checks only. */
 export type PiiPriceAcceptances = Readonly<{
   organizationAcceptedAt: number | null;
   checksAcceptedAt: number | null;
+  /** LangWatch staff set the date for checks, and no admin of the organization accepted it. */
+  checksSetByStaff: boolean;
 }>;
 
 export type OrganizationRestMemberSummary = Readonly<{
@@ -594,10 +596,17 @@ export interface OrganizationApi {
     organizationId: string;
     userId: string;
   }): Promise<void>;
-  /** When admins accepted the PII price, epoch ms: for the whole organization, for checks only. */
+  /** When the PII price was accepted, epoch ms: for the whole organization, for checks only. */
   getPiiPriceAcceptances(input: { organizationId: string }): Promise<PiiPriceAcceptances>;
-  /** An admin's acceptance of the PII price for checks only; the first record is kept. */
+  /**
+   * An admin's acceptance of the PII price for checks only; the first admin's is kept. Over a
+   * charge staff set it adds the admin and keeps the date.
+   */
   recordPiiChecksPriceAcceptance(input: { organizationId: string; userId: string }): Promise<void>;
+  /** Charges PII checks from now on LangWatch's word, naming no user; an earlier date is kept. */
+  recordPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
+  /** Takes a charge staff set away; an admin's acceptance stays. */
+  withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
   /** Replaces the record, leaving every other sign-up answer where it is. */
   writeGuidedOnboardingState(input: {
     organizationId: string;

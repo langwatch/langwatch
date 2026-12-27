@@ -14,7 +14,9 @@ Feature: PII checks have a price of their own and a monthly maximum
   little.
 
   Staff can keep an organization's checks free up to an amount a month. An admin's
-  acceptance ends that. Their cost counts towards what LangWatch pays for the organization's
+  acceptance ends that. Staff can also charge them without an admin's yes, for an
+  organization that agreed with LangWatch outside the product: the record then holds the date
+  and no user, and billing counts from that date. The cost of free checks counts towards what LangWatch pays for the organization's
   PII model in a month, which its traces share. Self-hosted has no price and no maximum. ADR-201 decision 15.
 
   Rule: An admin accepts the price for checks alone
@@ -127,7 +129,7 @@ Feature: PII checks have a price of their own and a monthly maximum
     Scenario: A check runs when this month's use cannot be read
       Given an organization whose use, or whose terms, cannot be read
       When it runs a PII evaluator
-      Then it runs as it did before the maximum existed
+      Then it runs, and no maximum pauses it
 
     @integration
     Scenario: Checks that may be free run at no price when their terms cannot be read
@@ -172,6 +174,48 @@ Feature: PII checks have a price of their own and a monthly maximum
       Then its checks run again
       And taking the terms away brings 100 USD back
 
+    @integration
+    Scenario: Staff charge the checks of an organization whose admins accepted nothing
+      Given an organization on a paid plan with no accepted price
+      When staff charge its checks, with a maximum or without one
+      Then its terms are charged by staff from that moment, with that maximum or 100 USD
+      And its checks are priced from then on, and may stay switched on
+      And charging it again, or changing the maximum, keeps the first moment
+
+    @integration
+    Scenario: Staff cannot charge checks nobody could bill
+      Given an organization on the free plan, or one billing cannot charge or read
+      When staff charge its checks
+      Then it is refused with pii_model_plan_required, pii_financing_not_chargeable or hosted_service_unavailable
+      And its terms stay as they were
+
+    @integration
+    Scenario: Staff take their charge away
+      Given an organization whose checks staff charge
+      When staff set its terms to none, or keep its checks free
+      Then its checks are no longer charged
+      And a later charge starts from its own moment, never from the first one's
+
+    @integration
+    Scenario: An admin's yes takes a staff charge over
+      Given an organization whose checks staff charge
+      When an organization admin accepts the price for checks
+      Then its terms are charged by checks_price from the moment staff set
+      And staff can no longer take the charge away or keep its checks free
+
+    @integration
+    Scenario: A staff charge adds nothing to an admin's yes
+      Given an organization whose admin accepted a price
+      When staff charge its checks with a maximum
+      Then only the maximum changes
+
+    @integration
+    Scenario: A charge LangWatch set is recorded without a user, and an admin's yes takes it over
+      Given a charge for checks recorded with a date and no user
+      When it is recorded again, taken away, or accepted by an admin
+      Then the first date stays, the date goes, or the date stays and names the admin
+      And a charge that names an admin is not taken away
+
   Rule: Admins and LangWatch hear before and at the maximum
 
     @integration
@@ -211,7 +255,7 @@ Feature: PII checks have a price of their own and a monthly maximum
 
     @integration
     Scenario: Whether a project's PII checks may stay on
-      Given organizations that accepted either price, are kept free, or did neither
+      Given organizations that accepted either price, are charged by staff, are kept free, or none of these
       When it is asked whether their checks may stay on
-      Then it is yes for either price and for kept free, and no otherwise
+      Then it is yes for either price, a staff charge and kept free, and no otherwise
       And terms that cannot be read are an error, never a no
