@@ -1550,9 +1550,9 @@ describe("<RunDialog/>", () => {
       config: {},
       parameters: [{ name: "tone", defaultValue: "formal" }],
     };
-    const openOnWorldAgent = async () => {
+    const openOnWorldAgent = async (other: typeof TONE_AGENT = TONE_AGENT) => {
       const user = userEvent.setup();
-      mockAgentsGetAll.mockReturnValue({ data: [WORLD_AGENT, TONE_AGENT] });
+      mockAgentsGetAll.mockReturnValue({ data: [WORLD_AGENT, other] });
       renderDialog(suiteSubject({ initialTarget: { type: "http", id: WORLD_AGENT.id } }));
       await user.click(screen.getByTestId("customize-chip-params"));
       const line = screen.getByTestId("run-dialog-parameter-line");
@@ -1567,6 +1567,19 @@ describe("<RunDialog/>", () => {
       await user.click(screen.getByTestId(`run-dialog-agent-${TONE_AGENT.id}`));
 
       expect(line).toHaveValue("tone=formal");
+    });
+
+    /** @scenario "Switching agents swaps the defaults the dialog filled in" */
+    it("takes the new agent's default for a name both agents declare", async () => {
+      const stormyAgent = {
+        ...TONE_AGENT,
+        parameters: [{ name: "world", defaultValue: "stormy" }],
+      };
+      const { user, line } = await openOnWorldAgent(stormyAgent);
+
+      await user.click(screen.getByTestId(`run-dialog-agent-${stormyAgent.id}`));
+
+      expect(line).toHaveValue("world=stormy");
     });
 
     /** @scenario "Switching agents never changes a typed line" */
