@@ -148,6 +148,30 @@ export const removeReviewExampleInputSchema: RemoveReviewExampleInputSchema =
   removeReviewExampleInputSchemaDefinition;
 export type RemoveReviewExampleInput = z.infer<typeof removeReviewExampleInputSchema>;
 
+const evaluatorCorrectionsInputSchemaDefinition = z.object({
+  projectId: z.string(),
+  evaluatorId: z.string().min(1),
+});
+export interface EvaluatorCorrectionsInputSchema extends Named<
+  typeof evaluatorCorrectionsInputSchemaDefinition
+> {}
+export const evaluatorCorrectionsInputSchema: EvaluatorCorrectionsInputSchema =
+  evaluatorCorrectionsInputSchemaDefinition;
+export type EvaluatorCorrectionsInput = z.infer<typeof evaluatorCorrectionsInputSchema>;
+
+/** The newest corrections of an evaluator's results, each as the example its judge would keep. */
+const evaluatorCorrectionsSchemaDefinition = z.object({
+  examples: z.array(judgeExampleSchema),
+  /** Whether older corrections were left out, of this evaluator's or before the ones looked at. */
+  hasMore: z.boolean(),
+});
+export interface EvaluatorCorrectionsSchema extends Named<
+  typeof evaluatorCorrectionsSchemaDefinition
+> {}
+export const evaluatorCorrectionsSchema: EvaluatorCorrectionsSchema =
+  evaluatorCorrectionsSchemaDefinition;
+export type EvaluatorCorrections = z.infer<typeof evaluatorCorrectionsSchema>;
+
 /** The examples the judge holds after a change. */
 const reviewExamplesHeldSchemaDefinition = z.object({
   count: z.number(),

@@ -4,7 +4,12 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { onlineEvaluationEstimateEngineSchema } from "@langwatch/evaluation-contract";
-import { promptVariablesOf, readRetiredEvaluator } from "@langwatch/evaluator-contract";
+import {
+  judgeExamplesBytesOf,
+  judgeExamplesOf,
+  promptVariablesOf,
+  readRetiredEvaluator,
+} from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import { canHoldQueryResult } from "../online-evaluation-deterministic.ts";
@@ -389,6 +394,40 @@ describe("given a saved evaluator", () => {
     expect(reading.kind === "editable" && reading.judge.engine).toBe("code");
   });
 
+  /** @scenario "A test leaves out an example the draft can no longer answer" */
+  it("judges with the examples whose answer the draft can still give", () => {
+    const exampleOf = (label: string) => ({
+      annotationId: `annotation_${label}`,
+      variables: { output: label },
+      expected: { label },
+      note: "",
+    });
+    const examples = [exampleOf("resolved"), exampleOf("escalated")];
+    const reading = judgeOfEvaluator({
+      id: "evaluator_1",
+      type: "evaluator",
+      config: {
+        evaluatorType: "langevals/llm_category",
+        settings: {
+          model: "openai/gpt-5",
+          prompt: "Which one is {{output}}?",
+          categories: ["resolved", "escalated", "open"].map((name) => ({ name })),
+        },
+      },
+      engine: { kind: "llm_judge", resultType: "category", examples },
+    });
+    if (reading.kind !== "editable") throw new Error("expected an editable judge");
+    const { judge, base } = reading;
+    const heldBy = (draft: JudgeDraft) =>
+      judgeExamplesOf(judgeWriteOf({ judge: draft, variables: VARIABLES, base }).engine);
+    expect(heldBy(judge)).toEqual(examples);
+    expect(heldBy(withCategories(judge, ["resolved", "open"]))).toEqual([examples[0]]);
+    expect(heldBy(withResultType(judge, "pass_fail"))).toEqual([]);
+    expect(heldBy(withResultType(withResultType(judge, "pass_fail"), "category"))).toEqual(
+      examples,
+    );
+  });
+
   it("reads back the same evaluator it would write, so an untouched judge is unchanged", () => {
     const reading = judgeOfEvaluator({
       id: "evaluator_1",
@@ -496,6 +535,23 @@ describe("given a draft to save", () => {
       reasons: ["wrong_order_status"],
     });
     expect(engine?.questions).toBe(6);
+  });
+
+  /** @scenario "A judge's examples count in its estimated cost" */
+  it("sizes the examples it can answer, and none for a judge without any", () => {
+    const passed = {
+      annotationId: "annotation_1",
+      variables: { output: "Sure, whatever." },
+      expected: { passed: false },
+      note: "Dismissive.",
+    };
+    const scored = { ...passed, annotationId: "annotation_2", expected: { score: 2 } };
+    const bytes = judgeExamplesBytesOf([passed]);
+
+    expect(deriveEstimateEngine({ ...LLM, examples: [passed, scored] })?.examplesBytes).toBe(bytes);
+    const decision = { ...LLM, engine: "decision" as const, examples: [passed] };
+    expect(deriveEstimateEngine(decision)?.examplesBytes).toBe(bytes);
+    expect(deriveEstimateEngine(LLM)).not.toHaveProperty("examplesBytes");
   });
 
   it("writes no failing answers for a score judge", () => {

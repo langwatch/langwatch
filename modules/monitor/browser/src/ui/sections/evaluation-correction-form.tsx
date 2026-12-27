@@ -30,6 +30,7 @@ import {
   firstCorrectionOf,
   otherLabelsOf,
 } from "../../model/evaluation-correction.ts";
+import { EXAMPLE_COPY_NOTE } from "../../model/judge-examples.ts";
 
 export function EvaluationCorrectionForm({
   projectId,
@@ -192,7 +193,7 @@ function ExampleChoice({
         Use as an example for this judge
       </Checkbox>
       <Text textStyle="2xs" color="fg.muted">
-        Copies the judged text into the evaluator, where everyone who can open it can read it.
+        {EXAMPLE_COPY_NOTE}
       </Text>
     </VStack>
   );
