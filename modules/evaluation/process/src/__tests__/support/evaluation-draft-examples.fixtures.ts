@@ -19,7 +19,7 @@ export const exampleOf = (annotationId: string): JudgeExample => ({
 
 /**
  * A saved yes or no judge whose version 1 holds one example and version 2 two; the "production"
- * label stands on version 1. A test may correct one more result while a run is under way.
+ * label stands on version 1.
  */
 export function taughtJudge() {
   const versions = [[exampleOf("first")], [exampleOf("first"), exampleOf("second")]];
@@ -44,6 +44,5 @@ export function taughtJudge() {
       atLabelOrLatest: async ({ evaluator, label }) => (label === "production" ? at(1) : evaluator),
     }),
   });
-  const correctOneMore = () => void versions.push([...(versions.at(-1) ?? []), exampleOf("third")]);
-  return { examples, correctOneMore };
+  return { examples };
 }

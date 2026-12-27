@@ -18,7 +18,7 @@ import type { LlmJudgeVerdict } from "./evaluation-llm-judge.rules.ts";
 import { reviewedJudgeOf } from "./evaluation-review.rules.ts";
 
 /** A judge without its examples. */
-export function engineWithoutExamples(engine: EvaluatorJudgeEngine): EvaluatorJudgeEngine {
+function engineWithoutExamples(engine: EvaluatorJudgeEngine): EvaluatorJudgeEngine {
   const { examples: _held, ...judge } = engine;
   return judge;
 }

@@ -160,7 +160,11 @@ export const evaluatorCorrectionsInputSchema: EvaluatorCorrectionsInputSchema =
 export type EvaluatorCorrectionsInput = z.infer<typeof evaluatorCorrectionsInputSchema>;
 
 /** The newest corrections of an evaluator's results, each as the example its judge would keep. */
-const evaluatorCorrectionsSchemaDefinition = z.object({ examples: z.array(judgeExampleSchema) });
+const evaluatorCorrectionsSchemaDefinition = z.object({
+  examples: z.array(judgeExampleSchema),
+  /** Whether older corrections were left out, of this evaluator's or before the ones looked at. */
+  hasMore: z.boolean(),
+});
 export interface EvaluatorCorrectionsSchema extends Named<
   typeof evaluatorCorrectionsSchemaDefinition
 > {}

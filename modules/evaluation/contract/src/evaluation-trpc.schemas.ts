@@ -185,13 +185,12 @@ const onlineEvaluationDraftSchemaDefinition = z
     evaluatorVersion: z.number().int().positive().nullable().optional(),
     /**
      * The saved evaluator the draft edits or picked, whose corrected examples the judge under test
-     * reads as its online runs do (ADR-283): at `version`, else at `label`, else the latest.
+     * reads as its online runs do (ADR-283): at `label`, else the latest.
      */
     examplesOf: z
       .object({
         evaluatorId: z.string().min(1),
         label: z.string().min(1).max(64).optional(),
-        version: z.number().int().positive().optional(),
       })
       .strict()
       .optional(),
@@ -578,8 +577,15 @@ const onlineEvaluationEstimateEngineSchemaDefinition = z
     reasons: decisionDraftReasonsSchema
       .optional()
       .describe("The reasons a Decision model picks from when the check fails."),
-    /** The bytes the judge's examples add to every call (ADR-283). */
-    examplesBytes: z.number().int().min(0).max(10_000_000).optional(),
+    examplesBytes: z
+      .number()
+      .int()
+      .min(0)
+      .max(10_000_000)
+      .optional()
+      .describe(
+        "The size in bytes of the corrected examples the judge reads before each result; it adds to every call's cost.",
+      ),
   })
   .strict()
   .refine(

@@ -68,9 +68,9 @@ export const evaluationReviewTrpcTransport: TrpcRouterDeclaration<
   .withPermission("evaluations:update")
   .handle(({ app, input, actor }) => app.corrections().removeExample(input, { id: actor.id }))
 
-  // As `addExample`: what it answers is copied onto the judge.
+  // As `addExample`: what it answers is copied onto the judge, the reviewers' notes included.
   .procedure("getCorrections")
-  .withPermission(["evaluations:update", "traces:view"])
+  .withPermission(["evaluations:update", "traces:view", "annotations:view"])
   .handle(({ app, input, actor }) => app.correctionLists().getCorrections(input, { id: actor.id }))
 
   .procedure("getReviews")

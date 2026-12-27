@@ -23,6 +23,8 @@ const CORRECTIONS_READ = 200;
 /** The evaluator's own corrections answered. */
 const CORRECTIONS_LISTED = 30;
 
+const NONE: EvaluatorCorrections = { examples: [], hasMore: false };
+
 type EvaluatorCorrectionListDeps = Readonly<{
   runs: Pick<EvaluationService, "findRunsOfTraces" | "readStoredInputs">;
   annotations: Pick<AnnotationApi, "list">;
@@ -50,17 +52,24 @@ export class EvaluatorCorrectionListService {
       this.deps.traces.resolveViewerProtections({ projectId, userId: by.id }),
       this.deps.monitors.findByEvaluator({ projectId, evaluatorId }),
     ]);
-    if (monitors.length === 0 || !canReadEvaluationContent(protections)) return { examples: [] };
-    const corrections = await this.deps.annotations.list({
+    if (monitors.length === 0 || !canReadEvaluationContent(protections)) return NONE;
+    const newest = await this.deps.annotations.list({
       projectId,
       anchor: "all",
       isCorrection: true,
       order: "desc",
-      limit: CORRECTIONS_READ,
+      limit: CORRECTIONS_READ + 1,
     });
+    const corrections = newest.slice(0, CORRECTIONS_READ);
     const monitorIds = new Set(monitors.map(({ id }) => id));
     const own = await this.ownOf({ projectId, corrections, monitorIds });
-    return { examples: await this.examplesOf({ projectId, corrections: own }) };
+    return {
+      examples: await this.examplesOf({
+        projectId,
+        corrections: own.slice(0, CORRECTIONS_LISTED),
+      }),
+      hasMore: newest.length > CORRECTIONS_READ || own.length > CORRECTIONS_LISTED,
+    };
   }
 
   /** The corrections of results these online evaluations gave. */
@@ -74,9 +83,9 @@ export class EvaluatorCorrectionListService {
     monitorIds: ReadonlySet<string>;
   }): Promise<Annotation[]> {
     const runs = await this.runsOf({ projectId, corrections, withInputs: false });
-    return corrections
-      .filter(({ anchorId }) => monitorIds.has(runs.get(anchorId ?? "")?.evaluatorId ?? ""))
-      .slice(0, CORRECTIONS_LISTED);
+    return corrections.filter(({ anchorId }) =>
+      monitorIds.has(runs.get(anchorId ?? "")?.evaluatorId ?? ""),
+    );
   }
 
   private async examplesOf({

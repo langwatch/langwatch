@@ -39,8 +39,9 @@ describe("Feature: The corrections an evaluator's editor picks examples from", (
       const second = await corrections.correct(correctionOf("b"), BEN);
       await corrections.correct(correctionOf("other"), ANN);
 
-      const { examples } = await correctionLists.getCorrections(ASKED, ANN);
+      const { examples, hasMore } = await correctionLists.getCorrections(ASKED, ANN);
 
+      expect(hasMore).toBe(false);
       expect(examples).toEqual([
         {
           annotationId: second.annotationId,
@@ -65,7 +66,10 @@ describe("Feature: The corrections an evaluator's editor picks examples from", (
       const { corrections, correctionLists } = setUpReviews({ runs, ...access });
       await corrections.correct(correctionOf("a"), ANN);
 
-      expect(await correctionLists.getCorrections(ASKED, ANN)).toEqual({ examples: [] });
+      expect(await correctionLists.getCorrections(ASKED, ANN)).toEqual({
+        examples: [],
+        hasMore: false,
+      });
     });
 
     it("refuses while online evaluations are off", async () => {
@@ -73,6 +77,42 @@ describe("Feature: The corrections an evaluator's editor picks examples from", (
 
       await expect(correctionLists.getCorrections(ASKED, ANN)).rejects.toMatchObject({
         code: "online_evaluations_editor_not_enabled",
+      });
+    });
+  });
+
+  describe("given more corrections than are listed", () => {
+    const named = (name: string, count: number) =>
+      Array.from({ length: count }, (_, index) => `${name}-${index}`);
+    const listAfter = async (names: string[]) => {
+      const runs = names.map((name) =>
+        resultOf(name, name.startsWith("other") ? { evaluatorId: "monitor-other" } : {}),
+      );
+      const { corrections, correctionLists } = setUpReviews({ runs });
+      for (const name of names) await corrections.correct(correctionOf(name), ANN);
+      const { examples, hasMore } = await correctionLists.getCorrections(ASKED, ANN);
+      return { texts: examples.map(({ variables }) => variables.output), hasMore };
+    };
+
+    /** @scenario "Corrections left out of the list are said to be" */
+    it("lists its newest 30 and says there are more", async () => {
+      const all = await listAfter(named("own", 30));
+      const cut = await listAfter(named("own", 31));
+
+      expect(all).toMatchObject({ hasMore: false, texts: { length: 30 } });
+      expect(cut).toMatchObject({ hasMore: true, texts: { length: 30 } });
+      expect(cut.texts).not.toContain("Reply own-0");
+    });
+
+    /** @scenario "Corrections left out of the list are said to be" */
+    it("says there are more when the project's newest 200 leave its own out", async () => {
+      expect(await listAfter(["own-0", ...named("other", 199)])).toEqual({
+        texts: ["Reply own-0"],
+        hasMore: false,
+      });
+      expect(await listAfter(["own-0", ...named("other", 200)])).toEqual({
+        texts: [],
+        hasMore: true,
       });
     });
   });
