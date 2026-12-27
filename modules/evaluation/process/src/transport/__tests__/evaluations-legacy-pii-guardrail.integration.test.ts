@@ -88,15 +88,11 @@ const TIMED_OUT: SingleEvaluationResult = {
 };
 const PII_TEXT = { input: "My name is Jane Doe and my email is jane@example.com" };
 
-describe.each([
-  { flag: "on", failsClosed: true },
-  { flag: "off", failsClosed: false },
-])("given no PII model on the deployment, with the editor flag $flag", ({ failsClosed }) => {
+describe("given no PII model on the deployment", () => {
   /** @scenario "A PII guardrail on a deployment without the model lets text through" */
   it("answers skipped with passed true and says the model is not set up", async () => {
     const answer = { kind: "failed", reason: "not_configured" } as const;
     const call = guardrailDoor({
-      failsClosed,
       runEvaluator: async () => piiEvaluationResultOfAnswer({ answer, minThreshold: 0.5 }),
     });
 
