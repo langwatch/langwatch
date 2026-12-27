@@ -522,7 +522,7 @@ describe("GatewayGuardrailService", () => {
     const textCheck = builtIn("langevals/basic");
     const codeTaking = (...inputs: string[]): SeededEvaluator["versions"][0] => ({
       type: "code",
-      config: { code: "class Code: ...", inputs: inputs.map(text), outputs: [] },
+      config: { code: "class Code: ...", inputs: inputs.map(text), outputs: [text("passed")] },
     });
     const askAbout = async ({
       service,

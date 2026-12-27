@@ -1164,10 +1164,9 @@ async function updateSavedMonitor({
 }
 
 /**
- * The new judge goes live last, so a save that stops half way never runs it over the old query.
- * Appending is what puts it live for an evaluation on the latest version; for one on a label,
- * moving the label is. A check that calls no model is appended first: the server may refuse it,
- * and the cap of the judge it replaces is lifted only once it runs. Save can retry every call.
+ * The new judge goes live last, by its version or by moving the label, so a save that stops half
+ * way never runs it over the old query. A check that calls no model is appended first: the server
+ * may refuse it, and the old judge's cap is lifted only once it runs. Save can retry every call.
  */
 async function writeKeptEvaluator(
   input: SaveEditInput & { evaluatorId: string },

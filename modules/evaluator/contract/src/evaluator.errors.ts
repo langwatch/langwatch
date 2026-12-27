@@ -273,7 +273,7 @@ export class EvaluatorVersionSelectorConflictError extends HandledError {
   }
 }
 
-/** A save that would leave gateway guardrails on the evaluator's latest version without a verdict. */
+/** A save after which gateway guardrails on the evaluator's latest version could not run it. */
 export class EvaluatorGuardrailsStoppedError extends HandledError {
   declare readonly code: "evaluator_guardrails_stopped";
 

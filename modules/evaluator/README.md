@@ -17,12 +17,13 @@ Evaluators: their definitions, and executing them as code or native checks with 
 
 ## What evaluator owns
 
-| Kind           | Name                                            | Declared at                                                          |
-| -------------- | ----------------------------------------------- | -------------------------------------------------------------------- |
-| Postgres table | `Evaluator`                                     | `process/src/repositories/prisma/prisma.evaluator.repository.ts:221` |
-| Postgres table | `EvaluatorVersion`                              | `process/src/repositories/prisma/prisma.evaluator.repository.ts:221` |
-| Postgres table | `EvaluatorVersionLabel`                         | `process/src/repositories/prisma/prisma.evaluator.repository.ts:221` |
-| Config         | `publicBaseUrl` (BASE_HOST), `isSaas` (IS_SAAS) | `contract/src/evaluator.config.ts:7`                                 |
+| Kind            | Name                                            | Declared at                                                          |
+| --------------- | ----------------------------------------------- | -------------------------------------------------------------------- |
+| Postgres table  | `Evaluator`                                     | `process/src/repositories/prisma/prisma.evaluator.repository.ts:221` |
+| Postgres table  | `EvaluatorVersion`                              | `process/src/repositories/prisma/prisma.evaluator.repository.ts:221` |
+| Postgres table  | `EvaluatorVersionLabel`                         | `process/src/repositories/prisma/prisma.evaluator.repository.ts:221` |
+| Stores required |                                                 | `process/src/channels/evaluator.channels.ts:15`                      |
+| Config          | `publicBaseUrl` (BASE_HOST), `isSaas` (IS_SAAS) | `contract/src/evaluator.config.ts:7`                                 |
 
 Anything else evaluator needs belongs to another module and is reached through its `*Api`.
 
