@@ -571,7 +571,7 @@ Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:209`.
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
 ```typescript
-// Params: automationRestIdParamsSchema, ../contract/src/automation-rest.schemas.ts:395
+// Params: automationRestIdParamsSchema, ../contract/src/automation-rest.schemas.ts:394
 interface Params {
   triggerId: string;
 }
@@ -586,8 +586,8 @@ Permission `triggers:view`. Declared at `src/transport/automation.rest.ts:231`.
 Answers at `/api/triggers/:triggerId/fires`, `/api/v1/triggers/:triggerId/fires`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/fires`, `/api/v1/triggers/2026-08-07/:triggerId/fires`, `/api/triggers/latest/:triggerId/fires`, `/api/v1/triggers/latest/:triggerId/fires`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:395
-// Query: automationRestFiresQuerySchema, ../contract/src/automation-rest.schemas.ts:562
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:394
+// Query: automationRestFiresQuerySchema, ../contract/src/automation-rest.schemas.ts:561
 interface Query {
   limit?: number;
   cursor?: string;
@@ -603,8 +603,8 @@ Permission `triggers:create`. Declared at `src/transport/automation.rest.ts:256`
 Answers at `/api/triggers`, `/api/v1/triggers`; also, undocumented, `/api/triggers/2026-08-07`, `/api/v1/triggers/2026-08-07`, `/api/triggers/latest`, `/api/v1/triggers/latest`.
 
 ```typescript
-type Body = z.infer<typeof automationRestCreateInputSchema>; // ../contract/src/automation-rest.schemas.ts:462
-type Response = z.infer<typeof automationRestResponseSchema>; // ../contract/src/automation-rest.schemas.ts:387
+type Body = z.infer<typeof automationRestCreateInputSchema>; // ../contract/src/automation-rest.schemas.ts:461
+type Response = z.infer<typeof automationRestResponseSchema>; // ../contract/src/automation-rest.schemas.ts:386
 ```
 
 #### `PATCH /:triggerId` · `patchApiTriggersById`
@@ -616,8 +616,8 @@ Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:288`
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:395
-type Body = z.infer<typeof automationRestUpdateInputSchema>; // ../contract/src/automation-rest.schemas.ts:512
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:394
+type Body = z.infer<typeof automationRestUpdateInputSchema>; // ../contract/src/automation-rest.schemas.ts:511
 ```
 
 #### `POST /:triggerId/enable` · `postApiTriggersByIdEnable`
@@ -629,8 +629,8 @@ Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:329`
 Answers at `/api/triggers/:triggerId/enable`, `/api/v1/triggers/:triggerId/enable`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/enable`, `/api/v1/triggers/2026-08-07/:triggerId/enable`, `/api/triggers/latest/:triggerId/enable`, `/api/v1/triggers/latest/:triggerId/enable`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:395
-// Body: automationRestNoBodySchema, ../contract/src/automation-rest.schemas.ts:610
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:394
+// Body: automationRestNoBodySchema, ../contract/src/automation-rest.schemas.ts:609
 type Body = Record<string, unknown>;
 ```
 
@@ -643,8 +643,8 @@ Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:356`
 Answers at `/api/triggers/:triggerId/disable`, `/api/v1/triggers/:triggerId/disable`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/disable`, `/api/v1/triggers/2026-08-07/:triggerId/disable`, `/api/triggers/latest/:triggerId/disable`, `/api/v1/triggers/latest/:triggerId/disable`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:395
-type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/automation-rest.schemas.ts:610
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:394
+type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/automation-rest.schemas.ts:609
 ```
 
 #### `POST /:triggerId/test-fire` · `postApiTriggersByIdTestFire`
@@ -656,8 +656,8 @@ Permission `triggers:update`. Declared at `src/transport/automation.rest.ts:384`
 Answers at `/api/triggers/:triggerId/test-fire`, `/api/v1/triggers/:triggerId/test-fire`; also, undocumented, `/api/triggers/2026-08-07/:triggerId/test-fire`, `/api/v1/triggers/2026-08-07/:triggerId/test-fire`, `/api/triggers/latest/:triggerId/test-fire`, `/api/v1/triggers/latest/:triggerId/test-fire`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:395
-type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/automation-rest.schemas.ts:610
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:394
+type Body = z.infer<typeof automationRestNoBodySchema>; // ../contract/src/automation-rest.schemas.ts:609
 ```
 
 #### `DELETE /:triggerId` · `deleteApiTriggersById`
@@ -669,7 +669,7 @@ Permission `triggers:delete`. Declared at `src/transport/automation.rest.ts:408`
 Answers at `/api/triggers/:triggerId`, `/api/v1/triggers/:triggerId`; also, undocumented, `/api/triggers/2026-08-07/:triggerId`, `/api/v1/triggers/2026-08-07/:triggerId`, `/api/triggers/latest/:triggerId`, `/api/v1/triggers/latest/:triggerId`.
 
 ```typescript
-type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:395
+type Params = z.infer<typeof automationRestIdParamsSchema>; // ../contract/src/automation-rest.schemas.ts:394
 ```
 
 ### `slackAutomationRest`
@@ -690,7 +690,7 @@ Permission `triggers:create`. Declared at `src/transport/slack-trigger.rest.ts:2
 Answers at `/api/trigger/slack`, `/api/v1/trigger/slack`.
 
 ```typescript
-// Body: slackAutomationRestInputSchema, ../contract/src/automation-rest.schemas.ts:658
+// Body: slackAutomationRestInputSchema, ../contract/src/automation-rest.schemas.ts:657
 interface Body {
   slack_webhook?: string;
   slack_connection_id?: string;
@@ -703,7 +703,7 @@ interface Body {
   >;
   alert_type: "CRITICAL" | "WARNING" | "INFO";
 }
-// Response: slackAutomationRestCreatedSchema, ../contract/src/automation-rest.schemas.ts:666
+// Response: slackAutomationRestCreatedSchema, ../contract/src/automation-rest.schemas.ts:665
 interface Response {
   message: string;
 }
@@ -731,7 +731,7 @@ Answers at `/api/unsubscribe`, `/api/v1/unsubscribe`.
 interface Query {
   token?: string;
 }
-// Response: unsubscribeRestAcknowledgedSchema, ../contract/src/automation-rest.schemas.ts:674
+// Response: unsubscribeRestAcknowledgedSchema, ../contract/src/automation-rest.schemas.ts:673
 interface Response {
   ok: boolean;
 }
@@ -1158,7 +1158,7 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                        | Environment variable                   | Declared at                               |
 | ------ | --------------------------- | -------------------------------------- | ----------------------------------------- |
-| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:513`           |
+| secret | `unsubscribe`               | `NEXTAUTH_SECRET`                      | `src/app/automation.app.ts:507`           |
 | config | `emailHourlyCap`            | `TRIGGER_EMAIL_HOURLY_CAP`             | `../contract/src/automation.config.ts:24` |
 | config | `tenantDailyCap`            | `TRIGGER_EMAIL_TENANT_DAILY_CAP`       | `../contract/src/automation.config.ts:25` |
 | config | `persistDailyCapFree`       | `TRIGGER_PERSIST_DAILY_CAP_FREE`       | `../contract/src/automation.config.ts:26` |

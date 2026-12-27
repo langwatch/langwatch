@@ -35,7 +35,6 @@ Anything else topic needs belongs to another module and is reached through its `
 | ---------------- | ------------------ | --------------------------------------------- |
 | `evaluations`    | `EvaluationApi`    | [evaluation](../evaluation/README.md)         |
 | `evaluators`     | `EvaluatorApi`     | [evaluator](../evaluator/README.md)           |
-| `flags`          | `FeatureFlagApi`   | [feature-flag](../feature-flag/README.md)     |
 | `modelProviders` | `ModelProviderApi` | [model-provider](../model-provider/README.md) |
 | `monitors`       | `MonitorApi`       | [monitor](../monitor/README.md)               |
 | `projects`       | `ProjectApi`       | [project](../project/README.md)               |

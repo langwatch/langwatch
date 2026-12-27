@@ -28,16 +28,15 @@ class PostApiGuardrailsByEvaluatorEvaluateBody:
         evaluation_id (None | str | Unset): Supply your own id to make the call idempotent
         evaluator_id (None | str | Unset):
         name (None | str | Unset): Overrides the name the result is recorded under
-        data (PostApiGuardrailsByEvaluatorEvaluateBodyData | Unset): The evaluator's variables. While online evaluations
-            run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none;
-            before it, this field is required.
+        data (PostApiGuardrailsByEvaluatorEvaluateBodyData | Unset): The evaluator's variables. They can be top-level
+            keys instead, and a call that sends `thread_id` may send none.
         settings (None | PostApiGuardrailsByEvaluatorEvaluateBodySettingsType0 | Unset): Per-call overrides of the
             evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's own
             defaults.
         as_guardrail (bool | None | Unset): Evaluate as a guardrail: a skipped or failed evaluation answers `passed`
-            rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so
-            does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails
-            path sets this for you. Default: False.
+            rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed:
+            false`, unless it is switched off or is PII detection that is not paid for. The /api/guardrails path sets this
+            for you. Default: False.
         thread_id (str | Unset): Guardrails only: the conversation this request belongs to. Its stored traces are read
             into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
     """

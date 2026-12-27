@@ -34,9 +34,9 @@ class PostApiEvaluationsByEvaluatorBySubpathEvaluateBody:
             the evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's
             own defaults.
         as_guardrail (bool | None | Unset): Evaluate as a guardrail: a skipped or failed evaluation answers `passed`
-            rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so
-            does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails
-            path sets this for you. Default: False.
+            rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed:
+            false`, unless it is switched off or is PII detection that is not paid for. The /api/guardrails path sets this
+            for you. Default: False.
         thread_id (str | Unset): Guardrails only: the conversation this request belongs to. Its stored traces are read
             into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
     """
