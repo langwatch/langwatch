@@ -3,6 +3,8 @@
  * @see modules/hosted-mcp/specs/hosted-mcp.feature
  */
 import { initConfig, tryGetConfig } from "@langwatch/mcp-server/config";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { describe, expect, it, vi } from "vitest";
 
@@ -82,7 +84,7 @@ describe("given a session's tools are installed", () => {
     const sessions = McpSessionService.create({
       records: MemoryMcpSessionRepository.create(),
       sessionTools: {
-        registerMcpTools: ({ callerUserId }) => {
+        registerMcpTools: async ({ callerUserId }) => {
           asked.push(callerUserId);
         },
       },
@@ -112,5 +114,65 @@ describe("given a session's tools are installed", () => {
         undefined,
       ]);
     });
+  });
+});
+
+const API_KEY = `sk-lw-${"a".repeat(16)}_${"b".repeat(48)}`;
+
+describe("given a session opened with an API key made in Settings", () => {
+  async function toolsOf(apiKey: string): Promise<string[]> {
+    initConfig({ endpoint: "https://app.langwatch.ai" });
+    const sessions = McpSessionService.create({
+      records: MemoryMcpSessionRepository.create(),
+      sessionTools: undefined,
+    });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await sessions.connectServer({
+      transport: serverTransport,
+      apiKey,
+      projectId: "project-1",
+      userId: undefined,
+    });
+    const client = new Client({ name: "session-test", version: "0.0.0" });
+    await client.connect(clientTransport);
+    const { tools } = await client.listTools();
+    await client.close();
+    return tools.map((tool) => tool.name);
+  }
+
+  /** @scenario "An API key session is offered every tool and each runs as the key in its project" */
+  it("is offered the API key tool set, which a legacy project key is not", async () => {
+    const withApiKey = await toolsOf(API_KEY);
+    const withProjectKey = await toolsOf("sk-lw-project");
+
+    expect(withApiKey).toEqual(
+      expect.arrayContaining(["platform_list_models", "platform_get_credits"]),
+    );
+    expect(withProjectKey).not.toContain("platform_list_models");
+    expect(withApiKey.length).toBeGreaterThan(withProjectKey.length);
+  });
+
+  /** @scenario "Each in-process tool is held to the API key's own permissions" */
+  it("installs the governance tools with the key, so each one asks what the key holds", async () => {
+    const installed: unknown[] = [];
+    const sessions = McpSessionService.create({
+      records: MemoryMcpSessionRepository.create(),
+      sessionTools: {
+        registerMcpTools: async ({ projectId, callerUserId, callerApiKey }) =>
+          void installed.push({ projectId, callerUserId, callerApiKey }),
+      },
+    });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => "s-3" });
+    await sessions.connectServer({
+      transport,
+      apiKey: API_KEY,
+      projectId: "project-1",
+      userId: undefined,
+    });
+    await transport.close();
+
+    expect(installed).toEqual([
+      { projectId: "project-1", callerUserId: undefined, callerApiKey: API_KEY },
+    ]);
   });
 });

@@ -696,6 +696,7 @@ export const APP_ERROR_CODES = [
   "mcp_session_id_required",
   "mcp_session_limit_reached",
   "mcp_session_not_found",
+  "mcp_session_project_mismatch",
   "mcp_store_unavailable",
   "member_additions_held_for_payment",
   "member_not_found",
