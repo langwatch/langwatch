@@ -51,7 +51,8 @@ func (p *pace) sent(ctx context.Context, items []*item) error {
 // were sent, so the worker has come that far, and one it could not store holds nothing back.
 func (p *pace) stored(ctx context.Context, page sentPage) error {
 	p.since = p.now()
-	for before := -1; ; {
+	before := -1
+	for attempt := 0; ; attempt++ {
 		found, err := p.found(ctx, page)
 		if err != nil || 2*found >= len(page.ids) {
 			return err
@@ -65,6 +66,7 @@ func (p *pace) stored(ctx context.Context, page sentPage) error {
 				p.options.SettleFor,
 			)
 		}
+		p.sender.notice.waiting(attempt, fmt.Sprintf("waiting for the workers, %d traces are on their way", p.ahead))
 		if err := pause(ctx, 2*p.options.backoff); err != nil {
 			return err
 		}

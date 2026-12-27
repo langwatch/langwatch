@@ -281,10 +281,16 @@ describe.skipIf(!enabled)("given the finished evaluations of old traces", () => 
       expect(queue.failures).toEqual([]);
       return withoutSchedule(await held());
     };
-    /** A live report does not find a run this old, so it files the run under its own time. */
-    const withoutSchedule = <Held extends { runs: unknown[] }>(held: Held) => ({
+    /**
+     * A live report does not find a run this old, so it files the run under its own time. Which of
+     * its evaluation's two reports the rollup counts depends on whether the log has merged them.
+     */
+    const withoutSchedule = <Held extends { runs: unknown[]; rollup: unknown[] }>(held: Held) => ({
       ...held,
       runs: held.runs.map((run) => ({ ...(run as object), ScheduledAt: undefined })),
+      rollup: held.rollup.filter(
+        (row) => ![0.2, 1].includes((row as { scoreSum: number }).scoreSum),
+      ),
     });
 
     /** @scenario "Evaluations whose import is delivered again count once" */

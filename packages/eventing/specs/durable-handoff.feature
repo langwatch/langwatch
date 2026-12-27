@@ -40,10 +40,18 @@ Feature: Durable hand-off from an append to its lanes
     And the fold's state equals a full replay of the log
 
   @unit
-  Scenario: A rebuild reads the log from the aggregate's first event
+  Scenario: A rebuild for old events reads the log from the aggregate's first event
+    Given an aggregate a history command brought old events into
+    When the rebuild of the aggregate runs with the time of its first and last event
+    Then the history is read from the first event on
+    And the stored state is looked for from the first event to the last, then everywhere
+
+  @unit
+  Scenario: A rebuild for a missed hand-off reads the log from the event it missed
     Given an aggregate whose first event is much older than the one its fold missed
     When the rebuild of the aggregate runs
-    Then the history is read from the first event on
+    Then the history is read from the missed event on
+    And no other read of the log is made to find the first one
 
   @unit
   Scenario: A rebuild leaves the stored row where it is filed

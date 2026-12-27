@@ -1,5 +1,5 @@
 /** Spec: packages/eventing/specs/history-command.feature */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import type { Command, CommandHandler } from "../../commands/command.ts";
@@ -63,6 +63,14 @@ function worker({
   const refusals = new Set<string>();
   const tokens = new Set<string>();
   const duringWrites: (() => Promise<void>)[] = [];
+  const refusedGames = new Set<string>();
+  const unseenKeys = new Set<string>();
+  const readEvents = eventing.log.getEvents.bind(eventing.log);
+  vi.spyOn(eventing.log, "getEvents").mockImplementation(async (request) =>
+    (await readEvents(request)).filter(
+      ({ idempotencyKey }) => !unseenKeys.has(idempotencyKey ?? ""),
+    ),
+  );
   const write = (store: string) => {
     if (refusals.delete(store)) throw new Error(`${store} is unreachable`);
     writes.push(store);
@@ -70,6 +78,9 @@ function worker({
   const pipeline = eventing.runtime.register(
     definePipeline({ name: "scores", aggregate: defineAggregate({ type: "trace" }) })
       .withEvents([scoredSchema])
+      .withEventAdmission(async ({ events }) =>
+        events.filter(({ aggregateId }) => !refusedGames.has(aggregateId)),
+      )
       .withCommand("recordScores", RecordScoresCommand)
       .withCommand("importScores", RecordScoresCommand, {
         history: true,
@@ -151,6 +162,10 @@ function worker({
     refuseOnce: (store: string) => refusals.add(store),
     /** Runs once the job has read the log and before its fold is written. */
     beforeFoldWrite: (during: () => Promise<void>) => duringWrites.push(during),
+    /** From now on the pipeline takes no event of this game, as after an erasure. */
+    refuse: (game: string) => refusedGames.add(game),
+    /** The log holds this event, but the replica that is read does not show it yet. */
+    hideFromReads: (game: string, points: number) => unseenKeys.add(`${TENANT}:${game}:${points}`),
     writes,
     told,
     uncached,
@@ -309,6 +324,38 @@ describe("given a command that brings in history", () => {
 
       expect(queue.failures).toEqual([]);
       expect([await stored("chess"), await stored("go")]).toEqual([3, 2]);
+      expect(held()).toEqual(TWO_GAMES_AND_ONE_HELD);
+    });
+  });
+
+  describe("when one of its aggregates is refused before its job is delivered again", () => {
+    /** @scenario "A retry with fewer aggregates adds no row a second time" */
+    it("adds nothing to the rows that add up", async () => {
+      const { importScores, queue, held, refuse } = worker();
+      await importScores.send(TWO_GAMES);
+      await queue.drain();
+      refuse("go");
+
+      await importScores.send(TWO_GAMES);
+      await queue.drain({ rounds: 3 });
+
+      expect(queue.failures).toEqual([]);
+      expect(held()).toEqual(TWO_GAMES_HELD);
+    });
+  });
+
+  describe("when the log does not show one of the events it brought in yet", () => {
+    /** @scenario "An event the log does not show yet is folded in" */
+    it("folds that event in too", async () => {
+      const { recordScores, importScores, queue, held, hideFromReads } = worker();
+      await recordScores.send(batchOf(score("chess", 16)));
+      await queue.drain({ rounds: 3 });
+      hideFromReads("chess", 2);
+
+      await importScores.send(TWO_GAMES);
+      await queue.drain({ rounds: 5 });
+
+      expect(queue.failures).toEqual([]);
       expect(held()).toEqual(TWO_GAMES_AND_ONE_HELD);
     });
   });

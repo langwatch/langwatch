@@ -1,6 +1,8 @@
 package esimport
 
 import (
+	"bytes"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,9 +22,12 @@ func TestImportWaitsForAWorkerThatIsBehind(t *testing.T) {
 		return asked <= 5
 	}
 
-	summary, err := Run(t.Context(), options, t.Output())
+	var screen bytes.Buffer
+
+	summary, err := Run(t.Context(), options, &screen)
 
 	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(screen.String(), "waiting for the workers, 12 traces are on their way"))
 	assert.Equal(t, 12, sentWhileBehind, "one page of six past the six it may be ahead")
 	assert.Len(t, target.traces, 30)
 	assert.Zero(t, summary.Missing)

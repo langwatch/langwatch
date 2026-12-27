@@ -49,7 +49,12 @@ type notice struct {
 // patience is how many tries in a row fail before the operator hears of it.
 const patience = 3
 
-func (n *notice) waiting(attempt int, reason error) {
+// retrying says why a call is made again.
+func (n *notice) retrying(attempt int, reason error) {
+	n.waiting(attempt, fmt.Sprintf("waiting, and trying again: %v", reason))
+}
+
+func (n *notice) waiting(attempt int, line string) {
 	if n == nil || attempt+1 < patience {
 		return
 	}
@@ -60,7 +65,7 @@ func (n *notice) waiting(attempt int, reason error) {
 		return
 	}
 	n.last = now
-	_, _ = fmt.Fprintf(n.log, "%s  waiting, and trying again: %v\n", now.Format(time.TimeOnly), reason)
+	_, _ = fmt.Fprintf(n.log, "%s  %s\n", now.Format(time.TimeOnly), line)
 }
 
 type question struct {
@@ -117,7 +122,10 @@ func (e endpoint) retrying(ctx context.Context, ask question) ([]byte, error) {
 		if !mayPass(err) {
 			return nil, err
 		}
-		e.notice.waiting(attempt, err)
+		if attempt == tries-1 {
+			break
+		}
+		e.notice.retrying(attempt, err)
 		if err := pause(ctx, e.wait(attempt, err)); err != nil {
 			return nil, err
 		}

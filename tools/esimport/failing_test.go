@@ -5,10 +5,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -136,6 +138,49 @@ func TestTheOperatorReadsWhyTheImportStandsStill(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, 1, strings.Count(screen.String(), "waiting, and trying again: answered 503"))
+}
+
+func TestTheLastTryIsFollowedByNoWait(t *testing.T) {
+	down := httptest.NewServer(http.HandlerFunc(func(answer http.ResponseWriter, _ *http.Request) {
+		answer.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer down.Close()
+	var screen bytes.Buffer
+	asked := endpoint{
+		client: down.Client(), base: down.URL, header: http.Header{}, backoff: time.Millisecond,
+		notice: &notice{log: &screen},
+	}
+
+	_, err := asked.retrying(t.Context(), question{method: http.MethodGet, tries: patience})
+
+	require.ErrorContains(t, err, "gave up after 3 tries")
+	assert.Empty(t, screen.String())
+
+	asked.backoff = time.Hour
+	short, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	_, err = asked.retrying(short, question{method: http.MethodGet, tries: 1})
+	require.ErrorContains(t, err, "gave up after 1 tries")
+}
+
+func TestABatchThatFailedForTheLastTimeIsNotWaitedFor(t *testing.T) {
+	_, target, options := install(t, 1)
+	posts := 0
+	var last time.Time
+	target.answer = func(object) result {
+		posts, last = posts+1, time.Now()
+		return result{Status: statusFailed, Error: "queue down"}
+	}
+	options.backoff = 10 * time.Millisecond
+	sending := sender{langwatch: newLangWatch(options), project: "project_new", batch: 1, maxBytes: 1 << 20, concurrency: 1}
+	old := storedTrace(0, time.Now().AddDate(0, -2, 0))
+	entry := itemOf(hit{ID: old.id, Source: []byte(old.source)})
+
+	require.NoError(t, sending.send(t.Context(), []*item{entry}))
+
+	assert.Equal(t, attempts, posts)
+	assert.Less(t, time.Since(last), sending.wait(attempts-1, nil)/2)
+	assert.Contains(t, entry.outcome.Error, "in 8 tries")
 }
 
 func TestAnOutageInTheMiddleOfAPageLosesNoTrace(t *testing.T) {

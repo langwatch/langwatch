@@ -108,6 +108,15 @@ func (i *importer) leftBehind() error {
 	)
 }
 
+// hitOf picks the document of one trace out of a page.
+func hitOf(hits []hit, id string) (hit, bool) {
+	at := slices.IndexFunc(hits, func(found hit) bool { return found.trace().id == id })
+	if at < 0 {
+		return hit{}, false
+	}
+	return hits[at], true
+}
+
 // document loads one trace by its place in the scan.
 func (e *elastic) document(ctx context.Context, trace sourceTrace) (hit, error) {
 	at := time.UnixMilli(trace.startedAt)
@@ -116,10 +125,8 @@ func (e *elastic) document(ctx context.Context, trace sourceTrace) (hit, error) 
 		if err != nil {
 			return hit{}, err
 		}
-		for _, found := range read.hits {
-			if found.trace().id == trace.id {
-				return found, nil
-			}
+		if found, ok := hitOf(read.hits, trace.id); ok {
+			return found, nil
 		}
 		if slices.Contains(read.unreadable, trace.id) {
 			return hit{}, errUnreadable

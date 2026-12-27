@@ -337,6 +337,13 @@ Feature: Old traces of a self-hosted install come in through an import door
     Then they run one after the other, and the second one adds nothing
 
   @integration
+  Scenario: An import into a stored trace leaves its rows where they are filed
+    Given a trace that is stored, live or by an import, and that no worker holds in its cache
+    When an import brings in a span of it from 4 or 12 days before, or 12 days after
+    Then the trace's rows count both spans
+    And they stay in the week they were filed under
+
+  @integration
   Scenario: Old traces of many weeks are all stored
     Given 200 old traces, each a week older than the next
     When they are imported in one request

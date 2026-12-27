@@ -60,15 +60,6 @@ export interface FoldProjectionDefinition<State, E extends Event = Event> {
     occurredAtMs?: number;
   }) => Promise<Event[]>;
 
-  /**
-   * When the aggregate's first event occurred, or none where the log is empty: a rebuild reads
-   * from there, since the event it was asked for may be much later. Auto-wired as eventLoader is.
-   */
-  findFirstOccurredAt?: (context: {
-    tenantId: string;
-    aggregateId: string;
-  }) => Promise<number | null>;
-
   // Loads aggregate's events up to and including upToEvent; bounding prevents
   // re-folds from pre-applying persisted but still-queued events.
   eventLoaderUpTo?: (context: {

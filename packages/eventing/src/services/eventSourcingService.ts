@@ -23,7 +23,13 @@ import type { ProjectionRegistry } from "../projections/projectionRegistry.ts";
 import { ProjectionRouter } from "../projections/projectionRouter.ts";
 import { DispatchError } from "../queues/dispatchError.ts";
 import type { DeduplicationConfig, EventSourcedQueueProcessor } from "../queues/index.ts";
-import { foldHistory, historyToken, splitHistory, withStableIds } from "../replay/historyFold.ts";
+import {
+  foldHistory,
+  type HistoryCommand,
+  historyToken,
+  splitHistory,
+  withStableIds,
+} from "../replay/historyFold.ts";
 import type { RetentionPolicyResolver } from "../runtime.types.ts";
 import type { EventAdmission } from "../stores/eventAdmission.types.ts";
 import type { EventStore, EventStoreReadContext } from "../stores/eventStore.types.ts";
@@ -186,7 +192,7 @@ export class EventSourcingService<
         commandRegistrations,
         (events, context, history) =>
           history
-            ? this.storeHistory({ events, context, sentAtMs: history.sentAtMs })
+            ? this.storeHistory({ events, context, command: history })
             : this.storeEvents(events, context),
         pipelineName,
       );
@@ -384,12 +390,11 @@ export class EventSourcingService<
   async storeHistory({
     events,
     context,
-    sentAtMs,
+    command,
   }: {
     events: readonly EventType[];
     context: EventStoreReadContext<EventType>;
-    /** The command's own time, the same on each of its retries. */
-    sentAtMs: number;
+    command: HistoryCommand;
   }): Promise<void> {
     return this.tracer.withActiveSpan(
       "EventSourcingService.storeHistory",
@@ -403,9 +408,10 @@ export class EventSourcingService<
       },
       (span) =>
         this.storeAdmittedEvents({
-          produced: withStableIds({ events, sentAtMs }),
+          produced: withStableIds({ events, sentAtMs: command.sentAtMs }),
           context,
-          store: (admitted) => this.storeHistoryWithinSpan({ events: admitted, context, span }),
+          store: (admitted) =>
+            this.storeHistoryWithinSpan({ events: admitted, context, command, span }),
         }),
     );
   }
@@ -413,10 +419,12 @@ export class EventSourcingService<
   private async storeHistoryWithinSpan({
     events,
     context,
+    command,
     span,
   }: {
     events: readonly EventType[];
     context: EventStoreReadContext<EventType>;
+    command: HistoryCommand;
     span: Span;
   }): Promise<void> {
     const projections = this.router.historyProjections();
@@ -431,7 +439,7 @@ export class EventSourcingService<
       ...projections,
       events: leanedEvents,
       shared,
-      deduplicationToken: historyToken(events),
+      deduplicationToken: historyToken({ tenantId: String(context.tenantId), ...command }),
       retentionResolver: this.retentionPolicyResolver,
       refoldShared: () => this.refoldShared({ events: leanedEvents, context }),
     });
@@ -448,9 +456,7 @@ export class EventSourcingService<
     context: EventStoreReadContext<EventType>;
   }): Promise<void> {
     const { shared } = await this.splitByStored({ events, context });
-    await this.router.rebuildAggregatesOf(
-      events.filter(({ aggregateId }) => shared.has(aggregateId)),
-    );
+    await this.router.rebuildAggregatesOf({ events, spans: shared });
   }
 
   private async splitByStored({

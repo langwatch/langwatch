@@ -68,7 +68,7 @@ const retention = { traces: 365, scenarios: 30, experiments: 30 };
 
 type Job = Record<string, unknown>;
 
-const STORING_JOBS = new Set(["command", "projection", "projectionRebuild", "handler"]);
+const STORING_JOBS = new Set(["command", "projection", "projectionHistoryRebuild", "handler"]);
 
 /** The shared queue as a list the test runs, in order, one job at a time. */
 class SteppedQueue implements EventSourcedQueueProcessor<Job> {
@@ -273,7 +273,7 @@ function importer({
     /** Many at a time, as the door sends old traces. */
     sendHistory: (traces: Job[]) => send({ traces }),
     /** Span by span, as the door sends traces of today: the clock stands at the traces' own. */
-    sendLive: (traces: Job[]) => send({ traces, at: OLD + DAY_MS }),
+    sendLive: (traces: Job[], at = OLD + DAY_MS) => send({ traces, at }),
     drain: (options?: { failOnce?: boolean; leaveFailed?: boolean }) => queue!.drain(options),
     redeliver: () => queue!.redeliver(),
     ran: () => queue!.ran,
@@ -696,6 +696,55 @@ describe.skipIf(!testClickHouseConfigured())("given old traces with evaluations 
         await after.drain();
 
         expect(await rowsOf({ client, tenant })).toEqual(expected[later]);
+      }
+    });
+  });
+
+  describe("when an import brings in a span of another week than its stored trace", () => {
+    /** Noon on a Monday, so the days before it fall in another weekly partition. */
+    const monday = OLD - (OLD % (7 * DAY_MS)) + 4.5 * DAY_MS;
+    const spansOf = (span: string, at: number): Job => {
+      const { trace_id, spans } = traceOf({ id: "trace-long", index: 0, at });
+      const [root] = spans as Job[];
+      return { trace_id, spans: [{ ...root, span_id: span }] };
+    };
+    const filedIn = async ({ table, tenant }: { table: string; tenant: string }) => {
+      const answer = await client.query({
+        query:
+          `SELECT DISTINCT toUnixTimestamp64Milli(OccurredAt) AS at FROM ${table}` +
+          " WHERE TenantId = {tenant:String}",
+        query_params: { tenant },
+        format: "JSONEachRow",
+      });
+      return (await answer.json<{ at: string }>()).map(({ at }) => Number(at));
+    };
+
+    /** @scenario "An import into a stored trace leaves its rows where they are filed" */
+    it.each([
+      { first: "sendLive", days: -4 },
+      { first: "sendLive", days: -12 },
+      { first: "sendLive", days: 12 },
+      { first: "sendHistory", days: 12 },
+    ] as const)("keeps the trace's rows in their week, $days days from $first", async (shape) => {
+      const tenant = tenantOf();
+      const before = importer({ client, tenant });
+      // A rebuild reads spans by id, so the imported one comes first.
+      const stored = [spansOf("span-b", monday)];
+      if (shape.first === "sendLive") await before.sendLive(stored, monday + DAY_MS);
+      else await before.sendHistory(stored);
+      await before.drain();
+
+      // A worker of its own, which holds no fold of the trace in its cache.
+      const door = importer({ client, tenant });
+      await door.sendHistory([spansOf("span-a", monday + shape.days * DAY_MS)]);
+      await door.drain();
+
+      expect(door.ran()).toContain("projectionHistoryRebuild/traceSummary");
+      const { trace_summaries, trace_analytics } = await rowsOf({ client, tenant });
+      expect(trace_summaries).toEqual([expect.objectContaining({ SpanCount: 2 })]);
+      expect(trace_analytics).toEqual([expect.objectContaining({ SpanCount: 2 })]);
+      for (const table of ["trace_summaries", "trace_analytics"]) {
+        expect(await filedIn({ table, tenant })).toEqual([monday]);
       }
     });
   });

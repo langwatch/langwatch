@@ -17,6 +17,7 @@ import {
   eventLogPageCursorAfter,
 } from "../stores/event-log-page-order.ts";
 import { compareOrdinal } from "../utils/compareOrdinal.ts";
+import type { AggregateSpan } from "./aggregateRefold.ts";
 import {
   type AppliedArrival,
   appliedTokenOf,
@@ -154,6 +155,27 @@ function withReadHints<State, E extends Event>({
     readWindow: {
       fromMs: Math.min(around.fromMs, anchorMs - readWindow.widthMs),
       toMs: Math.max(around.toMs, anchorMs + readWindow.widthMs),
+    },
+  };
+}
+
+/** The same read, with its window wide enough for a row filed anywhere in the aggregate's span. */
+function withSpan({
+  context,
+  widthMs,
+  span,
+}: {
+  context: ProjectionStoreContext;
+  widthMs: number;
+  span: AggregateSpan | undefined;
+}): ProjectionStoreContext {
+  const { readWindow } = context;
+  if (!span || !readWindow) return context;
+  return {
+    ...context,
+    readWindow: {
+      fromMs: Math.min(readWindow.fromMs, span.firstAtMs - widthMs),
+      toMs: Math.max(readWindow.toMs, span.lastAtMs + widthMs),
     },
   };
 }
@@ -386,10 +408,13 @@ export class FoldProjectionExecutor {
     projection,
     key,
     context,
+    isStored = false,
   }: {
     projection: FoldProjectionDefinition<State, E>;
     key: string;
     context: ProjectionStoreContext;
+    /** The caller knows of a row, so a miss in the window means it is filed outside it. */
+    isStored?: boolean;
   }): Promise<{
     state: State | null;
     appliedEventIds: string[];
@@ -428,7 +453,7 @@ export class FoldProjectionExecutor {
     if (windowed.miss === "undecodable") {
       return windowed;
     }
-    if (this.trustsAbsentMiss(projection)) {
+    if (!isStored && this.trustsAbsentMiss(projection)) {
       incrementEsFoldAbsentMissTrustedTotal(projectionName, "fallback_read");
       return windowed;
     }
@@ -1112,16 +1137,17 @@ export class FoldProjectionExecutor {
     missed: E,
     context: ProjectionStoreContext,
   ): Promise<State> {
-    return this.rebuildBatch(projection, [missed], context);
+    return this.rebuildBatch(projection, { missed: [missed] }, context);
   }
 
   /**
    * `rebuild` for several missed events of one aggregate, from one read of its history. The
-   * read reaches back from the earliest of them, so it holds what each one's own would.
+   * read reaches back from the earliest of them, so it holds what each one's own would; the
+   * aggregate's `span`, where known, takes it and the read of the stored state as far as needed.
    */
   async rebuildBatch<State, E extends Event>(
     projection: FoldProjectionDefinition<State, E>,
-    missed: readonly E[],
+    { missed, span }: { missed: readonly E[]; span?: AggregateSpan | undefined },
     context: ProjectionStoreContext,
   ): Promise<State> {
     const key = context.key ?? context.aggregateId;
@@ -1129,7 +1155,13 @@ export class FoldProjectionExecutor {
     const { state: loaded, appliedEventIds } = await this.loadWithApplied({
       projection,
       key,
-      context: withReadHints({ context, event: earliest, projection }),
+      context: withSpan({
+        context: withReadHints({ context, event: earliest, projection }),
+        widthMs: projection.options?.readWindow?.widthMs ?? 0,
+        span,
+      }),
+      // A span is known of an aggregate that another command wrote to before.
+      isStored: span !== undefined,
     });
     incrementEsProjectionRebuildTotal({
       projectionKind: "fold",
@@ -1152,11 +1184,7 @@ export class FoldProjectionExecutor {
     // Only the earliest vouches otherwise, so a later one cannot hide a history that lags
     // behind the stored state: the batch is fenced as strictly as each event alone.
     const vouching = redeliversAppliedKey ? [] : [earliest];
-    const first = await projection.findFirstOccurredAt?.({
-      tenantId: context.tenantId,
-      aggregateId: context.aggregateId,
-    });
-    const readFromMs = Math.min(earliest.occurredAt, first ?? earliest.occurredAt);
+    const readFromMs = Math.min(earliest.occurredAt, span?.firstAtMs ?? earliest.occurredAt);
     if (readsKeyOrderedPages(projection)) {
       return this.streamRebuild({
         projection,

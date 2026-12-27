@@ -58,6 +58,19 @@ Feature: A command brings in old aggregates whole
     Then every event counts once
 
   @unit
+  Scenario: A retry with fewer aggregates adds no row a second time
+    Given a history command that wrote every store
+    And one of its aggregates that is refused since then
+    When the history job is delivered again
+    Then the rows that add up are as they were
+
+  @unit
+  Scenario: An event the log does not show yet is folded in
+    Given an aggregate with an event another command recorded
+    When a history command brings in two events for it and the log shows only the first
+    Then the fold holds all three events
+
+  @unit
   Scenario: An event recorded while history is written is not lost
     Given a history command that is writing its folds
     When another command records an event for one of the aggregates before the job ends

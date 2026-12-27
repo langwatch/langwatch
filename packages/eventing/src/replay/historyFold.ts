@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { derive, getEnvironment } from "@langwatch/ksuid";
 
 import type { Event } from "../domain/types.ts";
+import type { AggregateSpan } from "../projections/aggregateRefold.ts";
 import type { SealedFoldProjection, SealedMapProjection } from "../projections/sealedProjection.ts";
 import type { RetentionPolicyResolver } from "../runtime.types.ts";
 import type { StoredEventKey } from "../stores/eventStore.types.ts";
@@ -33,17 +34,31 @@ export function withStableIds<E extends Event>({
   });
 }
 
-/** Names what a command writes, the same on each of its attempts whatever the log holds by then. */
-export function historyToken(events: readonly Event[]): string {
+/** The command that brings in history: its own id, and the time it was sent. */
+export interface HistoryCommand {
+  readonly commandId: string;
+  /** The same on each of the command's retries. */
+  readonly sentAtMs: number;
+}
+
+/**
+ * Names what a command writes, the same on each of its attempts: it comes from the command and
+ * not from its events, of which an erasure may refuse some in between.
+ */
+export function historyToken({
+  tenantId,
+  commandId,
+  sentAtMs,
+}: HistoryCommand & { tenantId: string }): string {
   return createHash("sha256")
-    .update(events.map(({ id }) => id).join("\n"), "utf8")
+    .update([tenantId, commandId, sentAtMs].join("\n"), "utf8")
     .digest("hex");
 }
 
 /**
  * What of a batch goes in, what of that the log still misses, and which of its aggregates other
- * commands wrote to. An event another command recorded under the same key stays out, unless an
- * earlier attempt took it already.
+ * commands wrote to, with the span of each. An event another command recorded under the same key
+ * stays out, unless an earlier attempt took it already.
  */
 export function splitHistory<E extends Event>({
   events,
@@ -51,7 +66,7 @@ export function splitHistory<E extends Event>({
 }: {
   events: readonly E[];
   stored: readonly StoredEventKey[];
-}): { taken: E[]; missing: E[]; shared: ReadonlySet<string> } {
+}): { taken: E[]; missing: E[]; shared: ReadonlyMap<string, AggregateSpan> } {
   const batch = new Set(events.map(({ id }) => id));
   const attempted = new Set(stored.map(({ id }) => id));
   const others = stored.filter(({ id }) => !batch.has(id));
@@ -63,8 +78,38 @@ export function splitHistory<E extends Event>({
   return {
     taken,
     missing: taken.filter(({ id }) => !attempted.has(id)),
-    shared: new Set(others.map(({ aggregateId }) => aggregateId)),
+    shared: spansOf({
+      aggregateIds: new Set(others.map(({ aggregateId }) => aggregateId)),
+      events: [...stored, ...events],
+    }),
   };
+}
+
+/** The first and last time in each of these aggregates; an event with no time says nothing. */
+function spansOf({
+  aggregateIds,
+  events,
+}: {
+  aggregateIds: ReadonlySet<string>;
+  events: readonly { aggregateId: string; occurredAt: number }[];
+}): Map<string, AggregateSpan> {
+  const times = new Map<string, number[]>();
+  for (const aggregateId of aggregateIds) times.set(aggregateId, []);
+  for (const { aggregateId, occurredAt } of events) {
+    if (occurredAt > 0) times.get(aggregateId)?.push(occurredAt);
+  }
+  return new Map(
+    [...times].map(([aggregateId, known]) => [
+      aggregateId,
+      known.reduce(
+        ({ firstAtMs, lastAtMs }, at) => ({
+          firstAtMs: Math.min(firstAtMs, at),
+          lastAtMs: Math.max(lastAtMs, at),
+        }),
+        { firstAtMs: known[0] ?? 0, lastAtMs: known[0] ?? 0 },
+      ),
+    ]),
+  );
 }
 
 /**
@@ -83,7 +128,7 @@ export async function foldHistory<E extends Event>({
 }: {
   events: readonly E[];
   /** The aggregates that hold more than this batch, whose state no batch may write alone. */
-  shared: ReadonlySet<string>;
+  shared: ReadonlyMap<string, AggregateSpan>;
   folds: readonly SealedFoldProjection<E>[];
   maps: readonly SealedMapProjection<E>[];
   deduplicationToken: string;

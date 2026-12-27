@@ -22,11 +22,7 @@ export function wireFoldEventLoaders<Stored extends Event>({
 }: {
   fold: Pick<
     FoldProjectionDefinition<unknown>,
-    | "eventLoader"
-    | "eventLoaderUpTo"
-    | "eventLoaderUpToPaged"
-    | "eventLogProbe"
-    | "findFirstOccurredAt"
+    "eventLoader" | "eventLoaderUpTo" | "eventLoaderUpToPaged" | "eventLogProbe"
   > & { options?: { lastCopyWins?: boolean } };
   log: AggregateEventLog<Stored>;
 }): void {
@@ -40,14 +36,6 @@ export function wireFoldEventLoaders<Stored extends Event>({
       everyCopy,
     });
     return [...events].toSorted((a, b) => (a.occurredAt ?? 0) - (b.occurredAt ?? 0));
-  };
-  fold.findFirstOccurredAt ??= async ({ tenantId, aggregateId }) => {
-    const stored = await eventStore.findEventKeysOfAggregates({
-      aggregates: [{ tenantId: createTenantId(tenantId), aggregateId }],
-      aggregateType,
-    });
-    const known = stored.map(({ occurredAt }) => occurredAt).filter((at) => at > 0);
-    return known.length === 0 ? null : known.reduce((first, at) => Math.min(first, at));
   };
   // History up to AND including the delivered event in log order, so a store-miss re-fold
   // never pre-applies an event persisted but still queued (per-aggregate FIFO delivers it next).

@@ -94,30 +94,38 @@ func (s sender) tooLarge(entry *item) string {
 	return fmt.Sprintf("the trace is %d bytes and the install takes %d in one request: raise OTLP_TRACES_MAX_BODY_BYTES", len(entry.encoded), s.maxBytes)
 }
 
-// deliver sends one batch, then the traces it reported as failed again, then the refused ones
-// once more with their chat messages as JSON.
+// deliver sends one batch, then the refused traces once more with their chat messages as JSON.
 func (s sender) deliver(ctx context.Context, batch []*item) error {
-	pending := batch
-	for attempt := range attempts {
-		if err := s.post(ctx, pending); err != nil {
-			return err
-		}
-		if pending = withStatus(batch, statusFailed); len(pending) == 0 {
-			break
-		}
-		s.notice.waiting(attempt, fmt.Errorf("%d traces were not stored: %s", len(pending), pending[0].outcome.Error))
-		if err := pause(ctx, s.wait(attempt, nil)); err != nil {
-			return err
-		}
-	}
-	for _, entry := range pending {
-		entry.outcome.Error = fmt.Sprintf("LangWatch did not store the trace in %d tries: %s", attempts, entry.outcome.Error)
+	if err := s.persist(ctx, batch); err != nil {
+		return err
 	}
 	if err := s.sendPlain(ctx, withStatus(batch, statusRejected)); err != nil {
 		return err
 	}
 	if len(withStatus(batch, statusOverLimit)) > 0 {
 		return errMonthFull
+	}
+	return nil
+}
+
+// persist sends one batch, then the traces it reported as failed again, until none is left or it
+// was tried often enough.
+func (s sender) persist(ctx context.Context, batch []*item) error {
+	pending := batch
+	for attempt := range attempts {
+		if err := s.post(ctx, pending); err != nil {
+			return err
+		}
+		if pending = withStatus(batch, statusFailed); len(pending) == 0 || attempt == attempts-1 {
+			break
+		}
+		s.notice.retrying(attempt, fmt.Errorf("%d traces were not stored: %s", len(pending), pending[0].outcome.Error))
+		if err := pause(ctx, s.wait(attempt, nil)); err != nil {
+			return err
+		}
+	}
+	for _, entry := range pending {
+		entry.outcome.Error = fmt.Sprintf("LangWatch did not store the trace in %d tries: %s", attempts, entry.outcome.Error)
 	}
 	return nil
 }
