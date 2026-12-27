@@ -551,7 +551,6 @@ const evaluatorsSchemaDefinition = z.object({
         .describe("JSON schema to validate against when format is 'json'"),
     }),
   }),
-  "ragas/bleu_score": z.object({ settings: z.record(z.string(), z.never()) }),
   "ragas/context_f1": z.object({
     settings: z.object({
       distance_measure: z
@@ -661,20 +660,8 @@ const evaluatorsSchemaDefinition = z.object({
         .default(2048),
       embeddings_model: z
         .string()
-        .describe("The model to use for embeddings.")
+        .describe("No longer used: the judge reads the answer itself")
         .default("openai/text-embedding-ada-002"),
-    }),
-  }),
-  "ragas/rouge_score": z.object({
-    settings: z.object({
-      rouge_type: z
-        .union([z.literal("rouge1"), z.literal("rougeL")])
-        .describe("ROUGE type")
-        .default("rouge1"),
-      measure_type: z
-        .union([z.literal("fmeasure"), z.literal("precision"), z.literal("recall")])
-        .describe("ROUGE measure type")
-        .default("fmeasure"),
     }),
   }),
   "ragas/rubrics_based_scoring": z.object({
@@ -1626,25 +1613,6 @@ For JSON, can optionally validate against a provided schema.
       },
     },
   },
-  "ragas/bleu_score": {
-    name: `BLEU Score`,
-    description: `
-Traditional NLP metric. BLEU score for evaluating the similarity between two strings.
-`,
-    category: "quality",
-    docsUrl:
-      "https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/traditional/#bleu-score",
-    isGuardrail: false,
-    requiredFields: ["output", "expected_output"],
-    optionalFields: [],
-    settings: {},
-    envVars: [],
-    result: {
-      score: {
-        description: "BLEU similarity score",
-      },
-    },
-  },
   "ragas/context_f1": {
     name: `Context F1`,
     description: `
@@ -1872,7 +1840,7 @@ Evaluates how pertinent the generated answer is to the given prompt. Higher scor
         default: 2048,
       },
       embeddings_model: {
-        description: "The model to use for embeddings.",
+        description: "No longer used: the judge reads the answer itself",
         default: "openai/text-embedding-ada-002",
       },
     },
@@ -1880,34 +1848,6 @@ Evaluates how pertinent the generated answer is to the given prompt. Higher scor
     result: {
       score: {
         description: "A score between 0.0 and 1.0 indicating the relevance of the answer.",
-      },
-    },
-  },
-  "ragas/rouge_score": {
-    name: `ROUGE Score`,
-    description: `
-Traditional NLP metric. ROUGE score for evaluating the similarity between two strings.
-`,
-    category: "quality",
-    docsUrl:
-      "https://docs.ragas.io/en/stable/concepts/metrics/available_metrics/traditional/#rouge-score",
-    isGuardrail: false,
-    requiredFields: ["output", "expected_output"],
-    optionalFields: [],
-    settings: {
-      rouge_type: {
-        description: "ROUGE type",
-        default: "rouge1",
-      },
-      measure_type: {
-        description: "ROUGE measure type",
-        default: "fmeasure",
-      },
-    },
-    envVars: [],
-    result: {
-      score: {
-        description: "ROUGE similarity score",
       },
     },
   },

@@ -1,13 +1,16 @@
 /**
- * A run that names a retired evaluator (ADR-286), as the judge its id and settings mean: the same
- * judge the upgrade writes for a saved one, and the same path from there on.
+ * A run that names a retired evaluator (ADR-286) or a RAGAS check, as the judge its id and
+ * settings mean: for a retired one, the same judge the upgrade writes for a saved one.
  * @see modules/evaluator/specs/retired-evaluators.feature
  */
 import {
   promptVariablesOf,
+  type RagasJudge,
+  ragasJudgesOf,
   readRetiredEvaluator,
   type RetiredEvaluatorJudge,
   RIGHT_LANGUAGE_PROMPT,
+  SAME_MEANING_PROMPT,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import {
@@ -26,6 +29,7 @@ type EvaluationRetiredEvaluatorDeps = Readonly<{
   isSaas: boolean;
 }>;
 
+const NO_EXPECTED_OUTPUT = "Skipped: there is no expected output to compare the output with.";
 const NO_LANGUAGE_TO_COMPARE_WITH =
   "Skipped: there is no input to compare the output with, and no expected language is set.";
 
@@ -40,6 +44,14 @@ export class EvaluationRetiredEvaluatorService {
 
   private constructor(private readonly deps: EvaluationRetiredEvaluatorDeps) {}
 
+  /** The judge a check that keeps its id asks of its own model: one, or none for any other id. */
+  modelJudgesOf(input: {
+    evaluatorType: string;
+    settings: Record<string, unknown> | null | undefined;
+  }): RagasJudge[] {
+    return ragasJudgesOf(input);
+  }
+
   /** The judge a run is answered by; none for an evaluator that still answers itself. */
   async judgesOf({
     projectId,
@@ -49,7 +61,9 @@ export class EvaluationRetiredEvaluatorService {
     projectId: string;
     evaluatorType: string;
     settings: Record<string, unknown> | null | undefined;
-  }): Promise<RetiredEvaluatorJudge[]> {
+  }): Promise<(RetiredEvaluatorJudge | RagasJudge)[]> {
+    const ragas = this.modelJudgesOf({ evaluatorType, settings });
+    if (ragas.length > 0) return ragas;
     const read = readRetiredEvaluator({ evaluatorType, settings });
     if (read.kind === "current") return [];
     const { isSaas, decisionModels } = this.deps;
@@ -62,7 +76,8 @@ export class EvaluationRetiredEvaluatorService {
 
   /**
    * What the judge reads of a call: the fields its question names. With no input there is no
-   * language to compare with, so a question that names none of its own has no answer.
+   * language to compare with, so a question that names none of its own has no answer, and with
+   * no expected output nothing to compare the output with.
    */
   readingOf({
     judge,
@@ -80,6 +95,9 @@ export class EvaluationRetiredEvaluatorService {
         kind: "skipped",
         result: { status: "skipped", details: NO_LANGUAGE_TO_COMPARE_WITH },
       };
+    }
+    if (judge.settings.prompt === SAME_MEANING_PROMPT && isBlank(read.expected_output)) {
+      return { kind: "skipped", result: { status: "skipped", details: NO_EXPECTED_OUTPUT } };
     }
     return { kind: "asked", data: read };
   }

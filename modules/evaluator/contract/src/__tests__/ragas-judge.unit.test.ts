@@ -11,6 +11,7 @@ import {
   RAGAS_FAITHFULNESS,
   RAGAS_RESPONSE_CONTEXT_PRECISION,
   RAGAS_RESPONSE_CONTEXT_RECALL,
+  RAGAS_RESPONSE_RELEVANCY,
   RAGAS_RUBRICS_BASED_SCORING,
   RAGAS_SQL_QUERY_EQUIVALENCE,
   RAGAS_SUMMARIZATION_SCORE,
@@ -210,6 +211,7 @@ describe("ragasJudgesOf", () => {
     { evaluatorType: RAGAS_FACTUAL_CORRECTNESS, optional: [] },
     { evaluatorType: RAGAS_SUMMARIZATION_SCORE, optional: [] },
     { evaluatorType: RAGAS_SQL_QUERY_EQUIVALENCE, optional: [] },
+    { evaluatorType: RAGAS_RESPONSE_RELEVANCY, optional: [] },
   ])("$evaluatorType can go without $optional", ({ evaluatorType, optional }) => {
     const { prompt } = judgeOf({ evaluatorType }).settings;
 
@@ -217,8 +219,21 @@ describe("ragasJudgesOf", () => {
     expect(promptConditionCheckOf(prompt)).toEqual({ kind: "closed" });
   });
 
+  /** @scenario Response relevancy asks how well the answer addresses the question */
+  it("scores relevancy from 0 to 1 on the question and the answer", () => {
+    const { evaluatorType, settings } = judgeOf({
+      evaluatorType: RAGAS_RESPONSE_RELEVANCY,
+      settings: { model: "openai/gpt-6-luna", embeddings_model: "openai/text-embedding-ada-002" },
+    });
+
+    expect(evaluatorType).toBe("langevals/llm_score");
+    expect(settings).toMatchObject({ model: "openai/gpt-6-luna", min: 0, max: 1 });
+    expect(settings).not.toHaveProperty("embeddings_model");
+    expect(promptVariablesOf(settings.prompt)).toEqual(["input", "output"]);
+  });
+
   /** @scenario Another evaluator has no RAGAS judge */
-  it.each(["ragas/bleu_score", "ragas/response_relevancy", "langevals/llm_score"])(
+  it.each(["ragas/bleu_score", "ragas/context_recall", "langevals/llm_score"])(
     "reads none for %s",
     (evaluatorType) => {
       expect(ragasJudgesOf({ evaluatorType, settings: {} })).toEqual([]);

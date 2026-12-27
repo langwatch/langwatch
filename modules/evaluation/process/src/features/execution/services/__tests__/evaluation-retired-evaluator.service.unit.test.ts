@@ -6,6 +6,7 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   LANGUAGE_DETECTION,
   RIGHT_LANGUAGE_PROMPT,
+  SAME_MEANING_PROMPT,
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
 import {
@@ -116,10 +117,15 @@ function setup({
   const run = ({
     settings = {},
     data = TEXTS,
-  }: { settings?: Record<string, unknown>; data?: Record<string, unknown> } = {}) =>
+    evaluatorType = LANGUAGE_DETECTION,
+  }: {
+    settings?: Record<string, unknown>;
+    data?: Record<string, unknown>;
+    evaluatorType?: string;
+  } = {}) =>
     service.executeForData({
       projectId: "project-1",
-      evaluatorType: LANGUAGE_DETECTION,
+      evaluatorType,
       data: { type: "default", data },
       settings,
     });
@@ -257,5 +263,41 @@ describe("a run that names a retired evaluator", () => {
         expect(calls).toEqual([]);
       },
     );
+  });
+
+  describe("given a word-overlap score", () => {
+    const data = { output: "It ships tomorrow.", expected_output: "It leaves in a day." };
+
+    /** @scenario "The BLEU and ROUGE scores ask whether the two texts say the same" */
+    it.each([
+      { evaluatorType: "ragas/bleu_score", probability: 0.96, passed: true, score: 1 },
+      { evaluatorType: "ragas/rouge_score", probability: 0.03, passed: false, score: 0 },
+    ])("answers $evaluatorType with $score", async ({ evaluatorType, probability, ...verdict }) => {
+      const { run, calls, instructions } = setup({ judge: answering(probability) });
+
+      const result = await run({ evaluatorType, data, settings: { rouge_type: "rougeL" } });
+
+      expect(instructions()).toEqual([
+        SAME_MEANING_PROMPT.replace("{{expected_output}}", "the expected output below"),
+      ]);
+      expect(calls[0]?.text).toContain(data.expected_output);
+      expect(result).toMatchObject({ status: "processed", ...verdict });
+    });
+
+    /** @scenario "With no expected output there is nothing to compare" */
+    it("skips a call with no expected output and asks no model", async () => {
+      const { run, calls } = setup({ judge: answering(0.9) });
+
+      const result = await run({
+        evaluatorType: "ragas/bleu_score",
+        data: { output: data.output },
+      });
+
+      expect(result).toMatchObject({
+        status: "skipped",
+        details: expect.stringContaining("no expected output"),
+      });
+      expect(calls).toEqual([]);
+    });
   });
 });

@@ -19,6 +19,7 @@ export const RAGAS_FAITHFULNESS = "ragas/faithfulness";
 export const RAGAS_FACTUAL_CORRECTNESS = "ragas/factual_correctness";
 export const RAGAS_RESPONSE_CONTEXT_RECALL = "ragas/response_context_recall";
 export const RAGAS_RESPONSE_CONTEXT_PRECISION = "ragas/response_context_precision";
+export const RAGAS_RESPONSE_RELEVANCY = "ragas/response_relevancy";
 export const RAGAS_SUMMARIZATION_SCORE = "ragas/summarization_score";
 export const RAGAS_RUBRICS_BASED_SCORING = "ragas/rubrics_based_scoring";
 export const RAGAS_SQL_QUERY_EQUIVALENCE = "ragas/sql_query_equivalence";
@@ -194,6 +195,28 @@ function contextPrecisionJudgeOf({ settings }: JudgeInput): RagasJudge {
   });
 }
 
+const RELEVANCY_PROMPT = `Score how well the answer addresses the question, from 0 to 1.
+
+# Question
+{{input}}
+
+# Answer
+{{output}}
+
+1: the answer is about what was asked, covers all of it and adds nothing beside it.
+0.5: the answer covers only part of the question, or mixes the answer with other matters.
+0: the answer is about something else, or avoids the question, as "I don't know" does.
+Judge only whether it addresses the question. Whether it is true does not count.`;
+
+/** RAGAS compared made-up questions by their embeddings; the judge is asked what that stood for. */
+function relevancyJudgeOf({ settings }: JudgeInput): RagasJudge {
+  return {
+    evaluatorType: "langevals/llm_score",
+    engine: { kind: "llm_judge", resultType: "score" },
+    settings: { ...keptSettingsOf(settings), prompt: RELEVANCY_PROMPT, min: 0, max: 1 },
+  };
+}
+
 type JudgeInput = Readonly<{ settings: RagasSettings }>;
 
 const JUDGES: Readonly<Record<string, (input: JudgeInput) => RagasJudge>> = {
@@ -202,6 +225,7 @@ const JUDGES: Readonly<Record<string, (input: JudgeInput) => RagasJudge>> = {
   [RAGAS_RESPONSE_CONTEXT_RECALL]: ({ settings }) =>
     listJudgeOf({ settings, prompt: contextRecallPrompt(), formula: "share" }),
   [RAGAS_RESPONSE_CONTEXT_PRECISION]: contextPrecisionJudgeOf,
+  [RAGAS_RESPONSE_RELEVANCY]: relevancyJudgeOf,
   [RAGAS_SUMMARIZATION_SCORE]: ({ settings }) =>
     listJudgeOf({ settings, prompt: summarizationPrompt(), formula: "coverage_and_brevity" }),
   [RAGAS_RUBRICS_BASED_SCORING]: rubricJudgeOf,

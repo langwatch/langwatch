@@ -18,8 +18,6 @@ const evaluatorCategoryMap: Record<EvaluatorTypes, EvaluatorPickerCategory> = {
   "langevals/exact_match": "expected_answer",
   "langevals/llm_answer_match": "expected_answer",
   "ragas/factual_correctness": "expected_answer",
-  "ragas/rouge_score": "expected_answer",
-  "ragas/bleu_score": "expected_answer",
   "langevals/llm_boolean": "llm_judge",
   "langevals/llm_score": "llm_judge",
   "langevals/llm_category": "llm_judge",

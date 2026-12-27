@@ -9,6 +9,7 @@ import {
   RIGHT_LANGUAGE_PROMPT,
   findEvaluatorDefinitions,
   readRetiredEvaluator,
+  refusedEvaluatorTypeMessage,
   savedEvaluatorSettingsOf,
 } from "../index.ts";
 
@@ -27,6 +28,15 @@ describe("the retired evaluators table", () => {
     expect(findEvaluatorDefinitions(LANGUAGE_DETECTION)).toMatchObject([
       { name: "Language Detection", requiredFields: ["output"], optionalFields: ["input"] },
     ]);
+  });
+
+  /** @scenario "A retired evaluator with no template says to create a judge" */
+  it.each(["ragas/bleu_score", "ragas/rouge_score"])("refuses a new %s", (evaluatorType) => {
+    expect(Object.keys(AVAILABLE_EVALUATORS)).not.toContain(evaluatorType);
+    expect(refusedEvaluatorTypeMessage(evaluatorType)).toBe(
+      `${evaluatorType} is no longer an evaluator. Create an LLM judge with your own question instead.`,
+    );
+    expect(refusedEvaluatorTypeMessage(LANGUAGE_DETECTION)).toContain("template");
   });
 
   it("answers current for an evaluator that still runs as itself", () => {

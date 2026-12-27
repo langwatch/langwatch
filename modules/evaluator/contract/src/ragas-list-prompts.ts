@@ -81,7 +81,7 @@ export function summarizationPrompt(): string {
     "Check whether the summary below keeps the key information of its source.",
     "# Source\n{{contexts}}",
     "# Summary\n{{output}}",
-    "Find the key phrases of the source: people, organisations, places, dates and times, amounts of money and percentages. For each, write a question that the source answers with yes, and list it as an item.",
+    "Find the key phrases of the source: people, organisations, places, dates and times, amounts of money and percentages. When it has none of these, take its main subjects. For each, write a question that the source answers with yes, and list it as an item.",
     "An item passes when the summary holds enough to answer the question with yes. It fails when it does not.",
   ]);
 }

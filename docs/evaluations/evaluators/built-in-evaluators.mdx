@@ -31,6 +31,16 @@ The evaluators are grouped in the same five categories the platform shows:
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
+### Checks on RAGAS
+
+The RAGAS checks that ask a model run on the LangWatch judge, with the model you picked: \`ragas/faithfulness\`, \`ragas/factual_correctness\`, \`ragas/response_context_precision\`, \`ragas/response_context_recall\`, \`ragas/response_relevancy\`, \`ragas/rubrics_based_scoring\`, \`ragas/sql_query_equivalence\` and \`ragas/summarization_score\`. Their names, settings and score ranges are the same as before, and the details list each claim, context or question with its verdict and the reason.
+
+- **Faithfulness:** scores can be higher than before. Claims that repeat words of the question are no longer marked as unsupported.
+- **Response relevancy:** the judge scores from 0 to 1 how well the answer addresses the question. The \`embeddings_model\` setting is accepted and not used.
+- **SQL query equivalence:** the result also has a \`score\` of 1 or 0 and the answer in \`label\`.
+
+\`ragas/bleu_score\` and \`ragas/rouge_score\` are no longer evaluators. They counted shared words, which does not tell whether an answer is right. Saved ones become a yes or no question at the upgrade: does the output say the same as the expected output? A call that still names one runs the same question on a [decision model](/features/instant-evals/overview), and is skipped without an expected output. The \`score\` is 1 or 0. For new checks use \`langevals/llm_answer_match\`, or an LLM judge with your own question.
+
 ### Checking the language of a reply
 
 Create an evaluator from the **Replies in the right language** template. It is a yes or no question on a [decision model](/features/instant-evals/overview) with a prompt you can read and edit. When the person asks for another language, that language is the right one.

@@ -1268,8 +1268,6 @@
                   "api-reference/evaluators/exact-match-evaluator",
                   "api-reference/evaluators/llm-answer-match",
                   "api-reference/evaluators/llm-factual-match",
-                  "api-reference/evaluators/bleu-score",
-                  "api-reference/evaluators/rouge-score",
                   "api-reference/evaluators/sql-query-equivalence",
                   "api-reference/evaluators/semantic-similarity-evaluator"
                 ]
@@ -1985,6 +1983,14 @@
     }
   },
   "redirects": [
+    {
+      "source": "/api-reference/evaluators/bleu-score",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/rouge-score",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
     {
       "source": "/api-reference/evaluators/lingua-language-detection",
       "destination": "/evaluations/evaluators/built-in-evaluators"

@@ -10,6 +10,10 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
   that is written in the judge's settings, and a new judge without them has long content cut to fit.
   A field a run may lack sits in a condition of the prompt, so a saved evaluator has one prompt.
 
+  Response relevancy compared the question with questions made up from the answer. It asks the judge
+  what that stood for: how well the answer addresses the question. The checks keep their ids, their
+  names and their settings; nothing saved is rewritten.
+
   @unit
   Scenario: A rubric becomes a score judge with the rubric in its prompt
     Given a "ragas/rubrics_based_scoring" evaluator with three levels of its own
@@ -56,8 +60,33 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     And every condition in it is closed
 
   @unit
+  Scenario: Response relevancy asks how well the answer addresses the question
+    Given a "ragas/response_relevancy" evaluator with an embeddings model saved
+    When its judge is read
+    Then it is a score judge from 0 to 1 that reads the question and the answer
+    And it names no embeddings model, since it compares no made-up questions
+
+  @unit
+  Scenario: A RAGAS check is answered by its judge whatever the editor flag says
+    Given a project whose online evaluations editor is off
+    When a call names any of the eight RAGAS checks that ask a model
+    Then the model picked for it is asked, and the evaluator service is not called
+
+  @unit
+  Scenario: An online evaluation of a RAGAS check runs the same judge
+    Given an online evaluation that names "ragas/faithfulness"
+    When it is evaluated
+    Then the judge is asked, and the evaluation keeps its name and its settings
+
+  @unit
+  Scenario: A RAGAS check on a model that is not enabled is refused before it is asked
+    Given a "ragas/faithfulness" evaluator on a model the project did not enable
+    When it is evaluated
+    Then the refusal of the model is the answer, and no model is asked
+
+  @unit
   Scenario: Another evaluator has no RAGAS judge
-    When the judge of "ragas/bleu_score", "ragas/response_relevancy" or "langevals/llm_score" is read
+    When the judge of "ragas/bleu_score", "ragas/context_recall" or "langevals/llm_score" is read
     Then there is none
 
   @unit

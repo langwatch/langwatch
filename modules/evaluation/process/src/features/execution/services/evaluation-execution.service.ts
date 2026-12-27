@@ -17,6 +17,7 @@ import {
   type EvaluatorApi,
   type EvaluatorTypes,
   PII_DETECTION_EVALUATOR,
+  type RagasJudge,
   type SingleEvaluationResult,
   isExactCheckType,
   isLlmJudgeEvaluator,
@@ -106,7 +107,7 @@ export interface EvaluationExecutionDeps {
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "isOn">;
+  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "judgeAs" | "isOn">;
   /** The organization's plan, read only when the judge refuses at the $1 limit (ADR-174 d. 19). */
   plans?: EvaluationPlanReader;
   editorFlag?: { isOn(projectId: string): Promise<boolean> };
@@ -429,8 +430,38 @@ export class EvaluationExecutionService {
     });
   }
 
-  /** A retired evaluator's id runs the judge it means (ADR-286); any other runs as it is. */
+  /**
+   * A RAGAS check and a retired evaluator's id each run the judge they mean (ADR-286); any other
+   * evaluator runs as it is.
+   */
   private async runEvaluation(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    const [modelJudge] = this.retired.modelJudgesOf(params);
+    if (modelJudge) return this.runModelJudge({ params, judge: modelJudge });
+    return this.runRetired(params);
+  }
+
+  private runModelJudge({
+    params,
+    judge,
+  }: {
+    params: RunEvaluationParams;
+    judge: RagasJudge;
+  }): Promise<SingleEvaluationResult> {
+    const { projectId, evaluatorType, monitor, signal, onlineEvaluation } = params;
+    if (!this.deps.llmJudge) throw new Error("This process runs no LLM judge");
+    return this.deps.llmJudge.judgeAs({
+      projectId,
+      evaluatorType,
+      judge,
+      data: params.data.data,
+      monitor,
+      signal,
+      onlineEvaluation,
+      droppedCategories: params.droppedCategories ?? params.trace?.privacy?.droppedCategories ?? [],
+    });
+  }
+
+  private async runRetired(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
     const [judge] = await this.retired.judgesOf({
       projectId: params.projectId,
       evaluatorType: params.evaluatorType,
