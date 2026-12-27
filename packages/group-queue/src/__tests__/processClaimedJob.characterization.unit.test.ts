@@ -361,6 +361,7 @@ describe("given a claimed job", () => {
         stageError: new Error("OOM command not allowed"),
         ...scenario,
       });
+      const logged = vi.spyOn(processor["logger"], "error");
       const outcome = processor["processClaimedJob"]({
         stagedJobId: "job-1",
         groupId: GROUP,
@@ -369,12 +370,13 @@ describe("given a claimed job", () => {
         claimToken: "claim-1",
       });
       await expect(outcome).rejects.toMatchObject({ operation: "restageDrainedSiblings" });
-      return calls.map((call) => (Array.isArray(call) ? call[0] : undefined));
+      const names = calls.map((call) => (Array.isArray(call) ? call[0] : undefined));
+      return { names, errors: logged.mock.calls.map(([fields]) => fields) };
     };
 
     /** @scenario "A refused re-stage of a batch sibling leaves the whole claim for recovery" */
     it("tries every sibling and finishes nothing after its batch failed", async () => {
-      const names = await refusedRun({
+      const { names, errors } = await refusedRun({
         siblings: [sibling("job-2"), sibling("job-3")],
         processBatch: async () => {
           throw new Error("batch failed");
@@ -386,11 +388,16 @@ describe("given a claimed job", () => {
       expect(names).not.toContain("scripts.retryRestage");
       expect(names).not.toContain("scripts.restageAndBlock");
       expect(names).not.toContain("scripts.complete");
+      expect(errors).toEqual([
+        expect.objectContaining({ refusedSiblings: 2, siblings: 2 }),
+        expect.objectContaining({ stagedJobId: "job-1", attempt: 1 }),
+      ]);
+      expect(String(errors[1]?.error)).toContain("batch failed");
     });
 
     /** @scenario "A refused re-stage of a batch sibling leaves the whole claim for recovery" */
     it("runs nothing when the sibling belongs to another job", async () => {
-      const names = await refusedRun({
+      const { names } = await refusedRun({
         siblings: [foreignSibling],
         processBatch: async () => {},
       });

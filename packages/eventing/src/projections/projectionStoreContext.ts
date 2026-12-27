@@ -95,7 +95,7 @@ export interface ProjectionStoreContext {
   isReplay?: boolean;
 }
 
-/** `hit`: the state came from the cache. `failed`: Redis did not answer, so an entry may be there. */
+/** `hit`: the state came from the cache. `failed`: Redis did not answer, an entry may be there. */
 export type FoldCacheRead = "hit" | "failed";
 
 /** What a rebuild after an erasure hands a store (ADR-217 §12). */
