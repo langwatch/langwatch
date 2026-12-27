@@ -306,9 +306,13 @@ export class HttpInstantEvalClassifierChannel implements InstantEvalClassifierCh
     }
 
     if (response.status === 200) {
-      const answer = await readBody({ response, signal });
+      const answer = await readBody({ response, signal }).catch((error: unknown) => {
+        request.onUsageUnread?.();
+        throw error;
+      });
       // A cut-off body or a proxy's page is a failed send, worth another try like a dropped socket.
       if (answer.kind === "unreadable") {
+        request.onUsageUnread?.();
         return { kind: "retry", waitMs: backoffMs(attempt), isRateLimited: false };
       }
       return readAnswer({ body: answer.body, request, isTruncated });
@@ -351,6 +355,7 @@ function readAnswer({
   isTruncated: boolean;
 }): Attempt {
   const parsed = classifierResponseSchema.safeParse(body);
+  if (parsed.data?.usage?.input_tokens === undefined) request.onUsageUnread?.();
   if (!parsed.success) {
     return {
       kind: "permanent",

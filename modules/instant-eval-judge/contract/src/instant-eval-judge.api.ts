@@ -201,6 +201,8 @@ export interface InstantEvalClassification {
   readonly countsTowardBreaker?: boolean;
   /** Told what a routed LLM send cost when its usage came only after the call gave it up. */
   readonly onLateSpend?: (spend: InstantEvalLateSpend) => void;
+  /** Told when the hosted classifier answered and its usage was lost, also when the call throws. */
+  readonly onUsageUnread?: () => void;
 }
 
 /** What a send given up on, at its time limit or on the caller's stop, turned out to cost us. */
@@ -545,6 +547,8 @@ export interface InstantEvalJudgement {
   readonly routing?: InstantEvalJudgeRouting;
   /** The call sent a route and the classifier alone answered: not kept as a routed answer. */
   readonly isRouteDropped?: true;
+  /** Nothing was sent, for a reason that passes: a caller that can wait asks again. */
+  readonly isUnsent?: true;
 }
 
 /** What the classifier charges, and what the customer is charged. */
