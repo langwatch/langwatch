@@ -343,6 +343,7 @@ func TestSSEEnds_OnlyAWholeDataLineIsAnEnd(t *testing.T) {
 		"data: {\"choices\":[{\"delta\":{\"content\":\"end with data: [DONE]\"}}]}\n\n":      false,
 		"data: {\"type\":\"content_block_delta\",\"delta\":{\"text\":\"message_stop\"}}\n\n": false,
 		"data: {\"type\":\"message_st":                                                       false,
+		"data: {\"type\":\"response.completed\",\"response\":{\"output\":[{\"text\":\"hal":   false,
 	} {
 		assert.Equal(t, ends, sseEnds([]byte(raw)), raw)
 	}

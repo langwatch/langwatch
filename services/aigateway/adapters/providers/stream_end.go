@@ -83,8 +83,8 @@ func chunkEnds(chunk *bfschemas.BifrostStreamChunk) bool {
 }
 
 // sseEnds reports whether raw SSE bytes hold a final event: a `data: [DONE]`
-// line, or a data line whose object's type ends its dialect. Only a line that
-// starts with `data:` counts, so an answer quoting one is not an end.
+// line, or a whole data object whose type ends its dialect. Only a line that
+// starts with `data:` counts, and a frame cut midway is not an end.
 func sseEnds(raw []byte) bool {
 	for _, line := range bytes.Split(raw, []byte("\n")) {
 		payload, ok := bytes.CutPrefix(bytes.TrimRight(line, "\r"), []byte("data:"))
@@ -94,6 +94,9 @@ func sseEnds(raw []byte) bool {
 		payload = bytes.TrimSpace(payload)
 		if bytes.Equal(payload, []byte("[DONE]")) {
 			return true
+		}
+		if !gjson.ValidBytes(payload) {
+			continue
 		}
 		kind := gjson.GetBytes(payload, "type").String()
 		if finalResponsesEvents[kind] || finalWireEvents[kind] {
