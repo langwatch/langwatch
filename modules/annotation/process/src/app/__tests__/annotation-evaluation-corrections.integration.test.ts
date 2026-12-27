@@ -4,7 +4,7 @@
  */
 import {
   ANNOTATION_CREATED_EVENT_TYPE,
-  ANNOTATION_UPDATED_EVENT_TYPE,
+  AnnotationCorrectionExistsError,
 } from "@langwatch/annotation-contract";
 import { createLogger } from "@langwatch/observability";
 import {
@@ -22,9 +22,24 @@ import { recordingLifecycleSenders } from "../../eventing/__tests__/annotation-l
 import { PostgresAnnotationRepositories } from "../../repositories/prisma/prisma.annotation.repositories.ts";
 import { createAnnotationTestApp, createAnnotationTestTraces } from "./annotation.fixture.ts";
 
-class AllowTestQueries extends PrismaQueryGuard {
-  execute(context: PrismaQueryContext, next: PrismaQueryExecutor): Promise<unknown> {
-    return next(context.args);
+/** Hold the first two empty lookups until both transactions have read the same gap. */
+class ConcurrentReads extends PrismaQueryGuard {
+  readonly #ready = Promise.withResolvers<void>();
+  emptyReads = 0;
+
+  async execute(context: PrismaQueryContext, next: PrismaQueryExecutor): Promise<unknown> {
+    const result = await next(context.args);
+    if (
+      context.model === "Annotation" &&
+      context.action === "findFirst" &&
+      result === null &&
+      this.emptyReads < 2
+    ) {
+      this.emptyReads++;
+      if (this.emptyReads === 2) this.#ready.resolve();
+      await this.#ready.promise;
+    }
+    return result;
   }
 }
 
@@ -32,10 +47,11 @@ const databaseUrl = process.env.LANGWATCH_TEST_DATABASE_URL ?? process.env.DATAB
 
 describe.skipIf(!databaseUrl)("given a result with no correction yet in Postgres", () => {
   /** @scenario Two simultaneous corrections by one reviewer leave one annotation */
-  it("records a creation and an edit for the same person and result", async () => {
+  it("keeps the first correction and refuses a duplicate create without editing it", async () => {
     if (!databaseUrl) throw new Error("A test database is required");
+    const guard = new ConcurrentReads();
     const connection = PrismaConnectionService.create({
-      guard: new AllowTestQueries(),
+      guard,
       logger: createLogger("langwatch:annotation:test:corrections"),
     }).connect(PrismaConfigService.create().resolve({ databaseUrl, log: ["error"] }));
     const prisma = connection.client;
@@ -62,18 +78,44 @@ describe.skipIf(!databaseUrl)("given a result with no correction yet in Postgres
       });
 
     try {
-      const [first, second] = await Promise.all([save("ann", "one"), save("ann", "two")]);
-      expect(first.id).toBe(second.id);
-      expect([first.comment, second.comment].toSorted()).toEqual(["one", "two"]);
-      expect(await prisma.annotation.count({ where: { projectId } })).toBe(1);
+      const results = await Promise.allSettled([save("ann", "one"), save("ann", "two")]);
+      expect(guard.emptyReads).toBe(2);
+      const saved = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+      expect(saved).toHaveLength(1);
+      expect(results).toContainEqual({
+        status: "rejected",
+        reason: expect.any(AnnotationCorrectionExistsError),
+      });
       expect(
-        facts
-          .events()
-          .map((event) => event.type)
-          .toSorted(),
-      ).toEqual([ANNOTATION_CREATED_EVENT_TYPE, ANNOTATION_UPDATED_EVENT_TYPE].toSorted());
+        await prisma.annotation.findMany({
+          where: { projectId },
+          select: { id: true, comment: true },
+        }),
+      ).toEqual([{ id: saved[0]!.id, comment: saved[0]!.comment }]);
+      expect(facts.events().map((event) => event.type)).toEqual([ANNOTATION_CREATED_EVENT_TYPE]);
       const other = await save("ben", "three");
-      expect(other.id).not.toBe(first.id);
+      expect(other.id).not.toBe(saved[0]!.id);
+
+      const comment = await app.createReview({
+        projectId,
+        actorId: "ann",
+        traceId: "trace-1",
+        anchorKind: "evaluation",
+        anchorId: "evaluation-1",
+        comment: "Just a comment",
+        scoreOptions: {},
+      });
+      await expect(
+        app.updateReview({
+          projectId,
+          actorId: "ann",
+          traceId: "trace-1",
+          id: comment.id,
+          comment: "A second correction",
+          correction: { passed: false },
+          scoreOptions: {},
+        }),
+      ).rejects.toBeInstanceOf(AnnotationCorrectionExistsError);
     } finally {
       await cleanupTestRows(prisma, [["annotation", { projectId }]]);
       await connection.closeOnce();
