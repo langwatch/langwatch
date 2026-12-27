@@ -674,10 +674,7 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
       expect(attr(second, PII_INCOMPLETE)).toBeUndefined();
     });
 
-    it("does not mark the span when PII redaction is intentionally disabled by the kill switch", async () => {
-      // The strict-PII analysis kill switch is on, so buildOptions returns null
-      // even though langevals is configured. That is a deliberate opt-out, not an
-      // outage, so the incomplete marker must NOT show.
+    it("marks the span when the kill switch stops strict analysis, as its names stay", async () => {
       const switches = flagSwitches();
       switches.setFlag("ops_pii_strict_redaction_disabled", true);
       const batchSpy = vi.fn<BatchClearPIIFunction>(async (texts) => texts.map(() => "[REDACTED]"));
@@ -698,7 +695,7 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
         tenantId: TENANT,
       });
 
-      expect(attr(span, PII_INCOMPLETE)).toBeUndefined();
+      expect(attr(span, PII_INCOMPLETE)).toBe("strict");
       expect(batchSpy).not.toHaveBeenCalled();
     });
 
