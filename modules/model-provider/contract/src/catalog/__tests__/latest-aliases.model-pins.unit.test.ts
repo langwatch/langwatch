@@ -126,8 +126,11 @@ describe("given a catalog sync that brings a newer flagship for every pinned pro
   describe("when the outdated pins are listed", () => {
     /** @scenario A pin behind the newest release is reported */
     it("names each pin and the newer model, and leaves out a pin that is newest", () => {
+      const rankedPins = Object.entries(MODEL_PINS).filter(([provider]) =>
+        TIERED_PROVIDERS.includes(provider),
+      );
       expect(findOutdatedModelPins()).toEqual(
-        Object.entries(MODEL_PINS).flatMap(([provider, { main, fast }]) => [
+        rankedPins.flatMap(([provider, { main, fast }]) => [
           {
             provider,
             variant: "main",
