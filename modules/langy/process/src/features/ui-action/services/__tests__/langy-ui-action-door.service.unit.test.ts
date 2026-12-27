@@ -237,7 +237,11 @@ describe("given the CLI's UI-action door", () => {
 
     /** @scenario "The actions are absent while the editor is not released" */
     it("lists none of its actions and refuses one as unknown", async () => {
-      const listed = await door({ closed }).list({ actor: null, projectId: PROJECT.id });
+      const listed = await door({ closed }).list({
+        actor: null,
+        projectId: PROJECT.id,
+        credential: SCOPED_KEY,
+      });
       if (listed.dark) throw new Error("the channel is open in this test");
       const kinds = listed.actions.map((action) => action.kind);
       expect(kinds.filter((kind) => kind.startsWith("monitor."))).toEqual([]);
@@ -251,7 +255,11 @@ describe("given the CLI's UI-action door", () => {
 
   describe("when a caller names one of the server's own steps", () => {
     it.each(["monitor.quoteTest", "monitor.startTest"])("refuses %s as unknown", async (kind) => {
-      const listed = await door({}).list({ actor: null, projectId: PROJECT.id });
+      const listed = await door({}).list({
+        actor: null,
+        projectId: PROJECT.id,
+        credential: SCOPED_KEY,
+      });
       if (listed.dark) throw new Error("the channel is open in this test");
       expect(listed.actions.map((action) => action.kind)).not.toContain(kind);
 

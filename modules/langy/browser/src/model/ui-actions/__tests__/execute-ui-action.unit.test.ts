@@ -171,7 +171,7 @@ describe("executeUiAction", () => {
 
       expect(await executeUiAction(callOf(legs, run))).toBe("executed");
       expect(legs.claim).toHaveBeenCalledTimes(2);
-      const [[first], [second]] = legs.claim.mock.calls as unknown[][];
+      const [first, second]: unknown[] = legs.claim.mock.calls.flat();
       expect(first).toEqual({ actionId: "a1", attemptId: expect.any(String) });
       expect(second).toEqual(first);
       expect(run).toHaveBeenCalledTimes(1);
