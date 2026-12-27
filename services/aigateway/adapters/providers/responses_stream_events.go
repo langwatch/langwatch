@@ -290,7 +290,7 @@ func (e *responsesEvents) finishItem(event *bfschemas.BifrostResponsesStreamResp
 	}
 	thought := e.thoughts[indexOf(event)]
 	if thought != nil && thought.endedAsMessage(item) {
-		item.Type, item.Role, item.Status, item.Content = bfschemas.Ptr(bfschemas.ResponsesMessageTypeReasoning), nil, nil, nil
+		item.Type, item.Role, item.Content = bfschemas.Ptr(bfschemas.ResponsesMessageTypeReasoning), nil, nil
 		item.ResponsesReasoning = &bfschemas.ResponsesReasoning{Summary: []bfschemas.ResponsesReasoningSummary{}}
 	}
 	if item.ResponsesReasoning != nil && thought != nil {

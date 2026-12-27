@@ -91,10 +91,16 @@ func claudeAPI(t *testing.T, script string) (*httptest.Server, func() [][]byte) 
 
 const weatherTool = `"tools":[{"type":"function","name":"get_weather","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]`
 
+// streamedItems are the items one streamed answer announced, finished and
+// ended with.
+type streamedItems struct {
+	added, done []gjson.Result
+	output      gjson.Result
+}
+
 // streamClaudeResponses streams one /v1/responses call to Claude on the
-// Anthropic API and returns the items of every output_item.done and the final
-// event's output.
-func streamClaudeResponses(t *testing.T, server *httptest.Server, input string) (done []gjson.Result, output gjson.Result) {
+// Anthropic API and returns its items.
+func streamClaudeResponses(t *testing.T, server *httptest.Server, input string) streamedItems {
 	t.Helper()
 	cred := domain.Credential{ID: "a", ProviderID: domain.ProviderAnthropic, APIKey: "k", Extra: map[string]string{"base_url": server.URL}}
 	const model = "claude-haiku-4-5"
@@ -105,18 +111,21 @@ func streamClaudeResponses(t *testing.T, server *httptest.Server, input string) 
 	}, cred)
 	require.NoError(t, err)
 	defer func() { _ = iter.Close() }()
+	var got streamedItems
 	for iter.Next(context.Background()) {
 		event := gjson.ParseBytes(iter.Chunk())
 		switch event.Get("type").String() {
+		case "response.output_item.added":
+			got.added = append(got.added, event.Get("item"))
 		case "response.output_item.done":
-			done = append(done, event.Get("item"))
+			got.done = append(got.done, event.Get("item"))
 		case "response.completed":
-			output = event.Get("response.output")
+			got.output = event.Get("response.output")
 		}
 	}
 	require.NoError(t, iter.Err())
-	require.True(t, output.Exists(), "the stream ends with response.completed")
-	return done, output
+	require.True(t, got.output.Exists(), "the stream ends with response.completed")
+	return got
 }
 
 // shapeOf names an item by its type, and a reasoning item by what it carries.
@@ -126,12 +135,26 @@ func shapeOf(item gjson.Result) string {
 		if data := item.Get("encrypted_content").String(); data != "" {
 			return "reasoning(redacted " + data + ")"
 		}
+		if item.Get("status").String() != "completed" {
+			return "reasoning(not completed)"
+		}
 		return fmt.Sprintf("reasoning(%s|%s)", item.Get("content.0.text").String(), item.Get("content.0.signature").String())
 	case "message":
 		return "message(" + item.Get("content.#.text").Raw + ")"
 	default:
 		return item.Get("type").String()
 	}
+}
+
+// fieldsOf reads the same fields of every item.
+func fieldsOf(items []gjson.Result, fields ...string) []string {
+	out := make([]string, len(items))
+	for i, item := range items {
+		for _, field := range fields {
+			out[i] += field + "=" + item.Get(field).String() + " "
+		}
+	}
+	return out
 }
 
 func shapesOf(items []gjson.Result) []string {
@@ -171,9 +194,12 @@ func TestResponsesStream_ClaudeReasoningEndsAsASignedReasoningItem(t *testing.T)
 	} {
 		t.Run(name, func(t *testing.T) {
 			server, _ := claudeAPI(t, tc.script)
-			done, output := streamClaudeResponses(t, server, `"Weather in Paris?"`)
-			assert.Equal(t, tc.want, shapesOf(output.Array()), "response.completed: %s", output.Raw)
-			assert.Equal(t, tc.want, shapesOf(done), "output_item.done events")
+			got := streamClaudeResponses(t, server, `"Weather in Paris?"`)
+			output := got.output.Array()
+			assert.Equal(t, tc.want, shapesOf(output), "response.completed: %s", got.output.Raw)
+			assert.Equal(t, tc.want, shapesOf(got.done), "output_item.done events")
+			assert.Equal(t, fieldsOf(output, "id", "status"), fieldsOf(got.done, "id", "status"), "output_item.done carries the item of response.completed")
+			assert.Equal(t, fieldsOf(got.done, "id", "type"), fieldsOf(got.added, "id", "type"), "output_item.added announces the item output_item.done ends")
 		})
 	}
 }
@@ -181,10 +207,10 @@ func TestResponsesStream_ClaudeReasoningEndsAsASignedReasoningItem(t *testing.T)
 // @scenario "Streamed Claude reasoning goes back signed with the tool result"
 func TestResponsesStream_ClaudeReasoningGoesBackBeforeTheToolCall(t *testing.T) {
 	server, bodies := claudeAPI(t, claudeStream("tool_use", thinkingBlock("Paris needs a tool", "sig-1"), weatherToolBlock))
-	_, output := streamClaudeResponses(t, server, `"Weather in Paris?"`)
+	first := streamClaudeResponses(t, server, `"Weather in Paris?"`)
 
 	items := []json.RawMessage{json.RawMessage(`{"role":"user","content":"Weather in Paris?"}`)}
-	for _, item := range output.Array() {
+	for _, item := range first.output.Array() {
 		items = append(items, json.RawMessage(item.Raw))
 	}
 	items = append(items, json.RawMessage(`{"type":"function_call_output","call_id":"toolu_1","output":"Sunny, 21C"}`))
