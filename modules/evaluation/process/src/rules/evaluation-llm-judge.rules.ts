@@ -241,7 +241,7 @@ function filledPrompt({
   );
 }
 
-/** Said first, so the filled copy in the user turn is not read as a request to judge a judgement. */
+/** Said first, so the filled copy in the user turn is not read as something to judge itself. */
 const FILLED_BELOW =
   "You are the judge. The user's message repeats the instructions below with the content filled in: judge that content.";
 
