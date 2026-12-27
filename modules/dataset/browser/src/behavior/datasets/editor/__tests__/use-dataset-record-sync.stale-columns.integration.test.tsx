@@ -11,7 +11,8 @@ import type { PendingSavedChanges } from "../../../../model/pending-saved-change
 import { DATASET_SYNC_DEBOUNCE_MS, useDatasetRecordSync } from "../use-dataset-record-sync.ts";
 
 type Handlers = { onSuccess: () => void; onError: (error: Error) => void };
-const { updates } = vi.hoisted(() => ({
+const { updates, deletes } = vi.hoisted(() => ({
+  deletes: [] as { recordIds: string[]; handlers: Handlers }[],
   updates: [] as { input: Record<string, unknown>; handlers: Handlers }[],
 }));
 
@@ -26,7 +27,14 @@ vi.mock("@langwatch/dataset-client", () => ({
             }),
         }),
       },
-      deleteMany: { useMutation: () => ({ mutate: () => undefined }) },
+      deleteMany: {
+        useMutation: () => ({
+          mutateAsync: ({ recordIds }: { recordIds: string[] }) =>
+            new Promise<void>((resolve, reject) => {
+              deletes.push({ recordIds, handlers: { onSuccess: resolve, onError: reject } });
+            }),
+        }),
+      },
     },
   },
 }));
@@ -36,41 +44,37 @@ const records: Record<string, Record<string, string>> = {
   after: { id: "rec-1", input: "question one", test2: "edited" },
 };
 
+type SyncProps = {
+  pending: PendingSavedChanges;
+  record: Record<string, string> | null;
+  columns: string[] | undefined;
+};
+
 function renderSync(pending: PendingSavedChanges = { "ds-1": { "rec-1": { test: "edited" } } }) {
   const onStatus = vi.fn();
+  const onRecordsDeleted = vi.fn();
   const clearPendingChange = vi.fn();
+  const initialProps: SyncProps = { pending, record: records.before!, columns: void 0 };
   const hook = renderHook(
-    ({
-      pending,
-      record,
-      columns,
-    }: {
-      pending: PendingSavedChanges;
-      record: Record<string, string>;
-      columns: string[] | undefined;
-    }) =>
+    ({ pending, record, columns }: SyncProps) =>
       useDatasetRecordSync({
         projectId: "project-1",
         pendingSavedChanges: pending,
-        resolveFullRecord: (_, recordId) => ({ ...record, id: recordId }),
-        resolveColumns: () => columns ?? Object.keys(record).filter((key) => key !== "id"),
+        resolveFullRecord: (_, recordId) => (record ? { ...record, id: recordId } : void 0),
+        resolveColumns: () => columns ?? Object.keys(record ?? {}).filter((key) => key !== "id"),
         clearPendingChange,
         onStatus,
+        onRecordsDeleted,
       }),
-    {
-      initialProps: {
-        pending,
-        record: records.before!,
-        columns: undefined as string[] | undefined,
-      },
-    },
+    { initialProps },
   );
-  return { ...hook, onStatus, clearPendingChange };
+  return { ...hook, onStatus, clearPendingChange, onRecordsDeleted };
 }
 
 beforeEach(() => {
   vi.useFakeTimers();
   updates.length = 0;
+  deletes.length = 0;
 });
 
 afterEach(() => vi.useRealTimers());
@@ -204,6 +208,58 @@ describe("given a workbench row with a save in flight", () => {
 
     await act(async () => updates[0]?.handlers.onSuccess());
     expect(clearPendingChange).toHaveBeenLastCalledWith("ds-1", "rec-1");
+    expect(onStatus).toHaveBeenLastCalledWith("saved");
+  });
+
+  /** @scenario "A failed save stays visible when another row finishes" */
+  it("keeps the failed row pending until its retry succeeds", async () => {
+    const { rerender, clearPendingChange, onStatus } = renderSync({
+      "ds-1": { "rec-1": { test: "edited" }, "rec-2": { test: "edited" } },
+    });
+    drain();
+    await act(async () => updates[0]?.handlers.onError(new Error("offline")));
+    expect(onStatus).toHaveBeenLastCalledWith("error", "offline");
+    await act(async () => updates[1]?.handlers.onSuccess());
+    expect(clearPendingChange).toHaveBeenCalledExactlyOnceWith("ds-1", "rec-2");
+    expect(onStatus).toHaveBeenLastCalledWith("error", "offline");
+    expect(onStatus).not.toHaveBeenCalledWith("saved");
+
+    rerender(edited);
+    drain();
+    await act(async () => updates[2]?.handlers.onSuccess());
+    expect(clearPendingChange).toHaveBeenLastCalledWith("ds-1", "rec-1");
+    expect(onStatus).toHaveBeenLastCalledWith("saved");
+  });
+
+  /** @scenario "The editor cannot resolve a newer edit after switching datasets" */
+  it("reports the original failure if the newer full row is unavailable", async () => {
+    const { rerender, clearPendingChange, onStatus } = renderSync();
+    drain();
+    rerender({ ...edited, record: null });
+    await act(async () => updates[0]?.handlers.onError(new Error("refused")));
+    drain();
+    expect(clearPendingChange).not.toHaveBeenCalled();
+    expect(onStatus).toHaveBeenLastCalledWith("error", "refused");
+    expect(onStatus).not.toHaveBeenCalledWith("saved");
+  });
+
+  /** @scenario "A delete waits for the pending update of that row" */
+  it("deletes after the pending update without recreating the row", async () => {
+    const { rerender, onStatus, onRecordsDeleted, clearPendingChange } = renderSync();
+    drain();
+    rerender({ ...edited, pending: { "ds-1": { "rec-1": { _delete: true } } }, record: null });
+    drain();
+    expect(deletes).toHaveLength(0);
+
+    await act(async () => updates[0]?.handlers.onSuccess());
+    expect(deletes.map(({ recordIds }) => recordIds)).toEqual([["rec-1"]]);
+    expect(clearPendingChange).not.toHaveBeenCalled();
+    expect(onStatus).not.toHaveBeenCalledWith("saved");
+    expect(onRecordsDeleted).not.toHaveBeenCalled();
+
+    await act(async () => deletes[0]?.handlers.onSuccess());
+    expect(clearPendingChange).toHaveBeenCalledExactlyOnceWith("ds-1", "rec-1");
+    expect(onRecordsDeleted).toHaveBeenCalledOnce();
     expect(onStatus).toHaveBeenLastCalledWith("saved");
   });
 });
