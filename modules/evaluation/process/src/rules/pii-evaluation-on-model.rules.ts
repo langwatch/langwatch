@@ -13,7 +13,6 @@ import {
 } from "@langwatch/data-privacy-contract";
 import { convertTo } from "@langwatch/dataset-contract";
 import {
-  EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
   EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
   type EvaluatorUnavailability,
   PII_CHECKS_MAXIMUM_MAIL,
@@ -25,6 +24,7 @@ import {
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 
+import { NOT_RUN_SKIP_REASONS } from "./evaluation-backfill.rules.ts";
 import type { CausedEvaluationResult } from "./evaluation-failure-cause.rules.ts";
 
 /** The threshold langevals' Presidio evaluator defaults to. */
@@ -106,20 +106,29 @@ export function piiEvaluationErrorOf(reason: PiiModelFailure): SingleEvaluationR
 const PII_MODEL_MISSING_RESULT = {
   status: "skipped",
   details: "PII detection did not check this text: the PII model is not set up on this server.",
-  reason: EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
+  reason: NOT_RUN_SKIP_REASONS.piiModelNotConfigured,
 } as const satisfies CausedEvaluationResult;
 
 /** A guardrail that is not paid for: skipped with the reason, its text goes through unchecked. */
-export function piiNotPaidResultOf({ message }: { message: string }): SingleEvaluationResult {
-  return { status: "skipped", details: message };
+export function piiNotPaidResultOf({ message }: { message: string }): CausedEvaluationResult {
+  return { status: "skipped", details: message, reason: NOT_RUN_SKIP_REASONS.piiPlanRequired };
 }
 
-/** A check with no payer; one paused at the monthly maximum also names that as its reason. */
+/** The reason a check with no payer is stored with: none of them was judged. */
+const REFUSAL_SKIP_REASONS: Readonly<Record<PiiCheckRefusal, string>> = {
+  price_not_accepted: NOT_RUN_SKIP_REASONS.piiPriceNotAccepted,
+  not_chargeable: NOT_RUN_SKIP_REASONS.piiNotChargeable,
+  plan_required: NOT_RUN_SKIP_REASONS.piiPlanRequired,
+  monthly_maximum_reached: EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
+};
+
+/** A check with no payer: skipped with why. */
 function piiRefusedResultOf(reason: PiiCheckRefusal): CausedEvaluationResult {
-  const skipped = { status: "skipped", details: PII_CHECK_REFUSAL_TEXTS[reason] } as const;
-  return reason === "monthly_maximum_reached"
-    ? { ...skipped, reason: EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON }
-    : skipped;
+  return {
+    status: "skipped",
+    details: PII_CHECK_REFUSAL_TEXTS[reason],
+    reason: REFUSAL_SKIP_REASONS[reason],
+  };
 }
 
 /** The evaluation result of any answer, or of why there is none. */
