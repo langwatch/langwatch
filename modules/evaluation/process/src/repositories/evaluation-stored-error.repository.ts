@@ -4,6 +4,10 @@ import type {
   StoredErrorRows,
   StoredErrorRow,
 } from "@langwatch/evaluation-contract";
+import type {
+  StoredErrorLeftoverRows,
+  StoredErrorVersion,
+} from "@langwatch/evaluation-contract/stored-error-leftovers";
 
 /** The latest version of one evaluation run, with the texts an evaluator error is stored in. */
 export interface EvaluationStoredErrorRow {
@@ -21,7 +25,11 @@ export interface EvaluationStoredErrorRow {
 }
 
 /** The stored evaluation runs whose error texts may hold a key-shaped string. */
-export abstract class EvaluationStoredErrorRepository implements StoredErrorRows<EvaluationStoredErrorRow> {
+export abstract class EvaluationStoredErrorRepository
+  implements
+    StoredErrorRows<EvaluationStoredErrorRow>,
+    StoredErrorLeftoverRows<EvaluationStoredErrorRow>
+{
   abstract findTenantsWithSecretShapedErrors(params: {
     afterTenantId: string;
     limit: number;
@@ -44,4 +52,21 @@ export abstract class EvaluationStoredErrorRepository implements StoredErrorRows
   }): Promise<StoredErrorRewrite>;
 
   abstract eraseRows(params: { tenantId: string; rows: StoredErrorRow[] }): Promise<void>;
+
+  abstract findVersions(params: {
+    tenantId: string;
+    keys: readonly string[];
+  }): Promise<StoredErrorVersion[]>;
+
+  abstract findNewestRows(params: {
+    tenantId: string;
+    week: number;
+    keys: readonly string[];
+  }): Promise<EvaluationStoredErrorRow[]>;
+
+  abstract deleteExpiredRows(params: {
+    tenantId: string;
+    week: number;
+    keys: readonly string[];
+  }): Promise<void>;
 }

@@ -4,6 +4,10 @@ import type {
   StoredErrorRows,
   StoredErrorRow,
 } from "@langwatch/evaluation-contract";
+import type {
+  StoredErrorLeftoverRows,
+  StoredErrorVersion,
+} from "@langwatch/evaluation-contract/stored-error-leftovers";
 
 /** The latest version of one experiment result row, with the texts an error is stored in. */
 export interface ExperimentStoredErrorRow {
@@ -21,7 +25,11 @@ export interface ExperimentStoredErrorRow {
 }
 
 /** The stored experiment results whose error texts may hold a key-shaped string. */
-export abstract class ExperimentStoredErrorRepository implements StoredErrorRows<ExperimentStoredErrorRow> {
+export abstract class ExperimentStoredErrorRepository
+  implements
+    StoredErrorRows<ExperimentStoredErrorRow>,
+    StoredErrorLeftoverRows<ExperimentStoredErrorRow>
+{
   abstract findTenantsWithSecretShapedErrors(params: {
     afterTenantId: string;
     limit: number;
@@ -44,4 +52,21 @@ export abstract class ExperimentStoredErrorRepository implements StoredErrorRows
   }): Promise<StoredErrorRewrite>;
 
   abstract eraseRows(params: { tenantId: string; rows: StoredErrorRow[] }): Promise<void>;
+
+  abstract findVersions(params: {
+    tenantId: string;
+    keys: readonly string[];
+  }): Promise<StoredErrorVersion[]>;
+
+  abstract findNewestRows(params: {
+    tenantId: string;
+    week: number;
+    keys: readonly string[];
+  }): Promise<ExperimentStoredErrorRow[]>;
+
+  abstract deleteExpiredRows(params: {
+    tenantId: string;
+    week: number;
+    keys: readonly string[];
+  }): Promise<void>;
 }

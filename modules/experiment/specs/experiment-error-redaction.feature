@@ -71,6 +71,19 @@ Feature: Experiment runs keep no key text in their errors
     And running the task again changes nothing
 
   @integration
+  Scenario: The stored-error task deletes a result past its retention from ClickHouse
+    Given a leaked experiment result past its retention and others within it
+    When an operator runs the "experiment-redact-stored-errors" task with --delete-expired for the project
+    Then ClickHouse holds no version of the expired result, and every other result as it was
+
+  @integration
+  Scenario: The stored-error task keeps an expired result on its week's edge until a clean version exists
+    Given an expired leaked experiment result on its week's last millisecond
+    When an operator runs the "experiment-redact-stored-errors" task with --delete-expired for the project
+    Then the result stays, counted as on its week's edge
+    And once a newer version without a key is stored, the same command deletes the leaked one and keeps the newer
+
+  @integration
   Scenario: A run with an expired result the stored-error cleanup kept still opens and lists
     Given a leaked experiment result past its retention that ClickHouse has not deleted yet
     When the background step "experiment:redact-stored-evaluator-errors" has finished and kept it

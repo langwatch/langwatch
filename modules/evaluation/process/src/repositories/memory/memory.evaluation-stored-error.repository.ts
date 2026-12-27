@@ -4,6 +4,7 @@ import {
   type StoredErrorRewrite,
   type StoredErrorRow,
 } from "@langwatch/evaluation-contract";
+import type { StoredErrorVersion } from "@langwatch/evaluation-contract/stored-error-leftovers";
 
 import {
   EvaluationStoredErrorRepository,
@@ -30,8 +31,12 @@ export class MemoryEvaluationStoredErrorRepository extends EvaluationStoredError
     return new MemoryEvaluationStoredErrorRepository();
   }
 
-  private readonly versions: { tenantId: string; week: number; row: EvaluationStoredErrorRow }[] =
-    [];
+  private readonly versions: {
+    tenantId: string;
+    week: number;
+    isPastRetention: boolean;
+    row: EvaluationStoredErrorRow;
+  }[] = [];
 
   private constructor() {
     super();
@@ -41,13 +46,15 @@ export class MemoryEvaluationStoredErrorRepository extends EvaluationStoredError
   store({
     tenantId,
     week = 202601,
+    isPastRetention = false,
     row,
   }: {
     tenantId: string;
     week?: number;
+    isPastRetention?: boolean;
     row: EvaluationStoredErrorRow;
   }): void {
-    this.versions.push({ tenantId, week, row });
+    this.versions.push({ tenantId, week, isPastRetention, row });
   }
 
   /** The latest version of every run of a tenant, in one week or in all, by key. */
@@ -137,8 +144,57 @@ export class MemoryEvaluationStoredErrorRepository extends EvaluationStoredError
         entry.row.version === version,
     );
     if (tied) return "kept";
-    this.versions.push({ tenantId, week, row: { ...row, version } });
+    this.versions.push({ tenantId, week, isPastRetention: false, row: { ...row, version } });
     return "written";
+  }
+
+  async findVersions({
+    tenantId,
+    keys,
+  }: {
+    tenantId: string;
+    keys: readonly string[];
+  }): Promise<StoredErrorVersion[]> {
+    return this.versions
+      .filter((entry) => entry.tenantId === tenantId && keys.includes(entry.row.key))
+      .map(({ week, isPastRetention, row: { key, version } }) => ({
+        key,
+        week,
+        version,
+        isPastRetention,
+        isWeekEdge: false,
+      }));
+  }
+
+  async findNewestRows({
+    tenantId,
+    week,
+    keys,
+  }: {
+    tenantId: string;
+    week: number;
+    keys: readonly string[];
+  }): Promise<EvaluationStoredErrorRow[]> {
+    return this.findLatest({ tenantId, week }).filter((row) => keys.includes(row.key));
+  }
+
+  async deleteExpiredRows({
+    tenantId,
+    week,
+    keys,
+  }: {
+    tenantId: string;
+    week: number;
+    keys: readonly string[];
+  }): Promise<void> {
+    const kept = this.versions.filter(
+      (entry) =>
+        entry.tenantId !== tenantId ||
+        entry.week !== week ||
+        !entry.isPastRetention ||
+        !keys.includes(entry.row.key),
+    );
+    this.versions.splice(0, this.versions.length, ...kept);
   }
 
   async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {

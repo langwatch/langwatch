@@ -1,4 +1,5 @@
-import type { StoredErrorRedactionReport } from "./stored-error-redaction.ts";
+import type { StoredErrorLeftovers } from "./stored-error-leftovers.ts";
+import { isUnroutableTenant, type StoredErrorRedactionReport } from "./stored-error-redaction.ts";
 
 /** What an operator's task sweeps with: a module's own cleanup, and the project directory. */
 export interface StoredErrorProjectSources {
@@ -10,6 +11,10 @@ export interface StoredErrorProjectSources {
       save: (report: StoredErrorRedactionReport) => Promise<void>;
       onlyTenantId: string;
     }): Promise<StoredErrorRedactionReport>;
+    /** Counts the project's rows that still hold a key; it writes nothing. */
+    survey(params: { tenantId: string; signal: AbortSignal }): Promise<StoredErrorLeftovers>;
+    /** Deletes the project's rows that hold a key and are past their retention, and counts them. */
+    deleteExpired(params: { tenantId: string; signal: AbortSignal }): Promise<number>;
   };
   projects: {
     findOrganizationIds(input: { projectIds: readonly string[] }): Promise<{ id: string }[]>;
@@ -20,8 +25,14 @@ export interface StoredErrorProjectSources {
 export interface StoredErrorProjectOutcome {
   projectId: string;
   apply: boolean;
+  deleteExpired: boolean;
+  /** On a dry run, the rows `--apply` would rewrite and keep. */
   rowsRewritten: number;
   rowsKept: number;
+  rowsDeleted: number;
+  /** The rows holding a key before the run, with why each is kept; `after` once it wrote. */
+  before?: StoredErrorLeftovers;
+  after?: StoredErrorLeftovers;
   failure?: string;
   /** Traces no lookup could confirm as not erased; a copy of one erased meanwhile may remain. */
   uncheckedTraceIds?: string[];
@@ -50,9 +61,25 @@ const codeOf = (error: unknown): string => {
   return "code" in error ? String(error.code) : error.name;
 };
 
+const OPTIONS = ["--apply", "--delete-expired"] as const;
+
+/** What the operator asked for. @throws for no project, an unknown option, or two to delete from */
+function askedOf({ task, args }: { task: string; args: readonly string[] }) {
+  const [apply, deleteExpired] = OPTIONS.map((option) => args.includes(option));
+  const projectIds = [...new Set(args.filter((arg) => !OPTIONS.some((option) => option === arg)))];
+  const isUnclear = projectIds.length === 0 || projectIds.some((id) => id === "" || id[0] === "-");
+  // Deleting is its own run, for one project: its counts before and after then speak for it alone.
+  if (isUnclear || (deleteExpired && (apply || projectIds.length > 1))) {
+    throw new Error(
+      `Usage: ${task} [--apply] <projectId> [more project ids], or ${task} --delete-expired <projectId>`,
+    );
+  }
+  return { apply: apply === true, deleteExpired: deleteExpired === true, projectIds };
+}
+
 /**
  * Runs a module's stored-error cleanup again for the projects named, whatever its upgrade step
- * did: progress stays in memory. A dry run unless `--apply`; a second run rewrites nothing.
+ * did: progress stays in memory. A dry run unless `--apply`, or `--delete-expired` for one project.
  */
 export async function redactStoredErrorsOfProjects({
   task,
@@ -69,11 +96,7 @@ export async function redactStoredErrorsOfProjects({
   log: (outcome: StoredErrorProjectOutcome) => void;
   wait?: typeof pause;
 }): Promise<void> {
-  const apply = args.includes("--apply");
-  const projectIds = [...new Set(args.filter((arg) => arg !== "--apply"))];
-  if (projectIds.length === 0 || projectIds.some((id) => id === "" || id.startsWith("-"))) {
-    throw new Error(`Usage: ${task} [--apply] <projectId> [more project ids]`);
-  }
+  const { apply, deleteExpired, projectIds } = askedOf({ task, args });
   const known = await projects.findOrganizationIds({ projectIds });
   const unknown = projectIds.filter((projectId) => !known.some(({ id }) => id === projectId));
   if (unknown.length > 0) throw new Error(`Unknown project: ${unknown.join(", ")}`);
@@ -81,7 +104,8 @@ export async function redactStoredErrorsOfProjects({
   const failed: string[] = [];
   for (const projectId of projectIds) {
     signal.throwIfAborted();
-    const outcome = await redactProject({ ...sources, projectId, apply, signal, wait });
+    const asked = { projectId, apply, deleteExpired };
+    const outcome = await outcomeOfProject({ ...sources, asked, signal, wait });
     log(outcome);
     if (outcome.failure !== undefined) failed.push(projectId);
   }
@@ -112,6 +136,53 @@ async function runOwedErasureChecks({
   }
 }
 
+type AskedOfProject = Pick<StoredErrorProjectOutcome, "projectId" | "apply" | "deleteExpired">;
+
+/** One project's run between two surveys: a dry run is the first survey alone. */
+async function outcomeOfProject({
+  redaction,
+  asked,
+  signal,
+  wait,
+}: Pick<StoredErrorProjectSources, "redaction"> & {
+  asked: AskedOfProject;
+  signal: AbortSignal;
+  wait: typeof pause;
+}): Promise<StoredErrorProjectOutcome> {
+  const survey = { tenantId: asked.projectId, signal };
+  let outcome: StoredErrorProjectOutcome = {
+    ...asked,
+    rowsRewritten: 0,
+    rowsKept: 0,
+    rowsDeleted: 0,
+  };
+  try {
+    const before = await redaction.survey(survey);
+    outcome = { ...outcome, before };
+    if (!asked.apply && !asked.deleteExpired) {
+      const { rewritable, keyLikeRows } = before;
+      return { ...outcome, rowsRewritten: rewritable, rowsKept: keyLikeRows - rewritable };
+    }
+    if (asked.deleteExpired) {
+      outcome = { ...outcome, rowsDeleted: await redaction.deleteExpired(survey) };
+    } else {
+      const { projectId } = asked;
+      outcome = { ...outcome, ...(await redactProject({ redaction, projectId, signal, wait })) };
+      if (outcome.failure !== undefined) return outcome;
+    }
+    return { ...outcome, after: await redaction.survey(survey) };
+  } catch (error) {
+    const isUnroutable = isUnroutableTenant({ error, tenantId: asked.projectId });
+    return { ...outcome, failure: isUnroutable ? "no_clickhouse_route" : codeOf(error) };
+  }
+}
+
+/** What a sweep adds to its project's outcome. */
+type SweepOutcome = Pick<
+  StoredErrorProjectOutcome,
+  "rowsRewritten" | "rowsKept" | "failure" | "uncheckedTraceIds"
+>;
+
 /**
  * One project's sweep. A later run finds no key in a row this one rewrote, so it would not check
  * that row's trace again: a check left over is tried here until it runs, or its traces are named.
@@ -119,23 +190,19 @@ async function runOwedErasureChecks({
 async function redactProject({
   redaction,
   projectId,
-  apply,
   signal,
   wait,
 }: Pick<StoredErrorProjectSources, "redaction"> & {
   projectId: string;
-  apply: boolean;
   signal: AbortSignal;
   wait: typeof pause;
-}): Promise<StoredErrorProjectOutcome> {
+}): Promise<SweepOutcome> {
   const saved: StoredErrorRedactionReport[] = [];
   const save = async (report: StoredErrorRedactionReport): Promise<void> => {
     saved.splice(0, 1, report);
   };
-  const sweep = { dryRun: !apply, onlyTenantId: projectId, save };
+  const sweep = { dryRun: false, onlyTenantId: projectId, save };
   const outcomeOf = (report?: StoredErrorRedactionReport) => ({
-    projectId,
-    apply,
     rowsRewritten: report?.rowsRewritten ?? 0,
     rowsKept: report?.rowsKept ?? 0,
   });

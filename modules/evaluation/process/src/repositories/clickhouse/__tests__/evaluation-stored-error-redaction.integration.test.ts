@@ -12,7 +12,7 @@ import {
 import { reconcileTTL } from "@langwatch/clickhouse-migrations";
 import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
 import type { StoredErrorRedactionReport } from "@langwatch/evaluation-contract";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../../__tests__/support/authorization-proofs.fixture.ts";
 import {
@@ -571,6 +571,57 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
     expect(await errorAfter("--apply")).toEqual([
       { error: "Error code: 401 - Incorrect API key provided: [redacted]" },
     ]);
+  });
+
+  /** @scenario "The stored-error task deletes a run past its retention from ClickHouse" */
+  it("deletes the expired run only with --delete-expired, and leaves the others as they were", async () => {
+    await client.command({ query: "SYSTEM STOP TTL MERGES evaluation_runs" });
+    const written = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    try {
+      const task = EvaluationRedactStoredErrorsTask.create({
+        redaction: EvaluationStoredErrorRedactionService.create({
+          storedErrors: ClickHouseEvaluationStoredErrorRepository.create({
+            client: vendorQueryClient({ vendor: client, indexes: [] }),
+          }),
+          traces: { findErasedTraceIds: async () => [] },
+        }),
+        projects: { findOrganizationIds: async () => [{ id: RETENTION_TENANT }] },
+      });
+      const keysAfter = async (...args: string[]) => {
+        await task.run({ args: [...args, RETENTION_TENANT], signal: new AbortController().signal });
+        const rows = await client.query({
+          query: `
+            SELECT EvaluationId AS id, Error AS error FROM evaluation_runs
+            WHERE TenantId = {tenantId:String} ORDER BY id
+          `,
+          query_params: { tenantId: RETENTION_TENANT },
+          format: "JSONEachRow",
+        });
+        return rows.json<{ id: string; error: string }>();
+      };
+
+      const stored = await keysAfter();
+      expect(stored.map(({ id }) => id)).toContain("a_expired");
+      expect(await keysAfter("--delete-expired")).toEqual(
+        stored.filter(({ id }) => id !== "a_expired"),
+      );
+      const outcomes = written.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith('{"projectId"'))
+        .map((line) => JSON.parse(line) as unknown);
+      expect(outcomes).toMatchObject([
+        { deleteExpired: false, rowsDeleted: 0, before: { pastRetention: 1, deletable: 1 } },
+        {
+          deleteExpired: true,
+          rowsDeleted: 1,
+          before: { pastRetention: 1 },
+          after: { pastRetention: 0, deletable: 0 },
+        },
+      ]);
+    } finally {
+      written.mockRestore();
+      await client.command({ query: "SYSTEM START TTL MERGES evaluation_runs" });
+    }
   });
 
   /** @scenario "A run the stored-error cleanup kept still opens and lists" */

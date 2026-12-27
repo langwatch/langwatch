@@ -276,6 +276,45 @@ Feature: Evaluation service boundary
     Then without --apply it stays as it was, and with --apply it reads "[redacted]" in place of the key
     And running the task again changes nothing
 
+  @unit
+  Scenario: The stored-error task says why it keeps each row
+    Given a project with a leaked row past its retention, one on its week's edge, one another week's version ties with, and one a copy can replace
+    When an operator runs the task without --apply
+    Then it answers one row to rewrite and one kept for each reason, with their weeks, and writes nothing
+    And no row key or error text is in its answer
+
+  @unit
+  Scenario: The stored-error task deletes expired rows only when told to, for one project
+    Given two projects that each hold a leaked row past its retention
+    When an operator runs the task without an option, with --apply, and with --delete-expired for one of them
+    Then only --delete-expired deletes, only that project's row, and it answers the counts before and after
+    And --delete-expired with two projects, with --apply or without a project is refused before a row is read
+
+  @unit
+  Scenario: The stored-error task deletes no row that is still within its retention
+    Given a leaked row past its retention whose earlier version is not, and a leaked row on its week's edge within its retention
+    When an operator runs the task with --delete-expired
+    Then both rows stay
+
+  @unit
+  Scenario: The stored-error task deletes a row no copy could replace only when a clean one exists
+    Given expired leaked rows no copy can replace in place: one with a newer version without a key, one whose newer version holds a key too, and one with none
+    When an operator runs the task with --delete-expired
+    Then only the row with the clean newer version is deleted
+
+  @integration
+  Scenario: The stored-error task deletes a run past its retention from ClickHouse
+    Given a leaked evaluation run past its retention and others within it
+    When an operator runs the "evaluation-redact-stored-errors" task with --delete-expired for the project
+    Then ClickHouse holds no version of the expired run, and every other run as it was
+
+  @unit
+  Scenario: Projects whose stored errors still hold a key are listed with counts only
+    Given a project with leaked rows, one whose rows are clean, and one no ClickHouse route reaches
+    When the module lists the leftovers of its stored errors
+    Then it answers the first with its counts and the last as not reachable, and leaves the clean one out
+    And a project with more pages than one answer reads is answered as not complete
+
   @integration
   Scenario: A run the stored-error cleanup kept still opens and lists
     Given a leaked evaluation run past its retention that ClickHouse has not deleted yet

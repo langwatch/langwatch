@@ -1,13 +1,14 @@
 /** Spec: modules/evaluation/specs/evaluation-service.feature */
 import { describe, expect, it } from "vitest";
 
+import { deleteExpiredStoredErrors, surveyStoredErrors } from "../stored-error-leftovers.ts";
 import {
   redactStoredErrorsOfProjects,
   type StoredErrorProjectOutcome,
 } from "../stored-error-project-redaction.ts";
 import { redactStoredErrorTexts, type StoredErrorRow } from "../stored-error-redaction.ts";
 
-type Row = StoredErrorRow & { text: string };
+type Row = StoredErrorRow & { text: string; isExpired?: boolean };
 
 const leaked = (key: string): Row => ({ key, traceIds: [`trace_${key}`], text: "leaked" });
 
@@ -17,15 +18,55 @@ function world({
   erased = [],
   failedLookups = 0,
   refusal = "Error",
-}: { failing?: string; erased?: string[]; failedLookups?: number; refusal?: string } = {}) {
+  isExpired = false,
+}: {
+  failing?: string;
+  erased?: string[];
+  failedLookups?: number;
+  refusal?: string;
+  isExpired?: boolean;
+} = {}) {
   const tables: Record<string, Row[]> = {
     project_a: [leaked("a1"), leaked("a2")],
     project_b: [leaked("b1")],
   };
+  if (isExpired) for (const rows of Object.values(tables)) rows[0]!.isExpired = true;
   const outcomes: StoredErrorProjectOutcome[] = [];
   let reads = 0;
   let lookups = 0;
   const waits: number[] = [];
+  const findWeeks = async ({ afterWeek }: { afterWeek: number }) => (afterWeek < 1 ? [1] : []);
+  const findLeaked = async ({ tenantId }: { tenantId: string }) => {
+    reads += 1;
+    const rows = tables[tenantId]!.filter(({ text }) => text === "leaked");
+    return { rows, nextKey: null };
+  };
+  const leftovers = {
+    redact: (row: Row): Row => ({ ...row, text: "redacted" }),
+    rows: {
+      findTenantsWithSecretShapedErrors: () => Promise.reject(new Error("lists every tenant")),
+      findWeeks,
+      findRowsWithSecretShapedErrors: findLeaked,
+      findVersions: async ({ tenantId }: { tenantId: string }) =>
+        tables[tenantId]!.map(({ key, isExpired: isPastRetention = false }) => ({
+          key,
+          week: 1,
+          version: "1",
+          isPastRetention,
+          isWeekEdge: false,
+        })),
+      findNewestRows: async () => [],
+      deleteExpiredRows: async ({
+        tenantId,
+        keys,
+      }: {
+        tenantId: string;
+        keys: readonly string[];
+      }) => {
+        tables[tenantId] = tables[tenantId]!.filter(({ key }) => !keys.includes(key));
+      },
+    },
+  };
   const run = (...args: string[]) =>
     redactStoredErrorsOfProjects({
       task: "redact",
@@ -38,6 +79,8 @@ function world({
           projectIds.filter((id) => id in tables).map((id) => ({ id })),
       },
       redaction: {
+        survey: (params) => surveyStoredErrors<Row>({ ...leftovers, ...params }),
+        deleteExpired: (params) => deleteExpiredStoredErrors<Row>({ ...leftovers, ...params }),
         redact: (params) =>
           redactStoredErrorTexts<Row>({
             ...params,
@@ -55,12 +98,8 @@ function world({
             rows: {
               findTenantsWithSecretShapedErrors: () =>
                 Promise.reject(new Error("lists every tenant")),
-              findWeeks: async ({ afterWeek }) => (afterWeek < 1 ? [1] : []),
-              findRowsWithSecretShapedErrors: async ({ tenantId }) => {
-                reads += 1;
-                const rows = tables[tenantId]!.filter(({ text }) => text === "leaked");
-                return { rows, nextKey: null };
-              },
+              findWeeks,
+              findRowsWithSecretShapedErrors: findLeaked,
               rewriteErrorTexts: async ({ tenantId, row }) => {
                 if (row.key === failing) throw new Error(`row ${row.key} says leaked`);
                 tables[tenantId] = tables[tenantId]!.map((old) =>
@@ -92,12 +131,50 @@ describe("redactStoredErrorsOfProjects", () => {
 
     expect(texts("project_a")).toEqual(["redacted", "redacted"]);
     expect(texts("project_b")).toEqual(["leaked"]);
-    const outcome = { projectId: "project_a", rowsKept: 0 };
-    expect(outcomes).toEqual([
-      { ...outcome, apply: false, rowsRewritten: 2 },
-      { ...outcome, apply: true, rowsRewritten: 2 },
-      { ...outcome, apply: true, rowsRewritten: 0 },
+    const outcome = { projectId: "project_a", rowsKept: 0, rowsDeleted: 0 };
+    const none = { keyLikeRows: 0, rewritable: 0 };
+    expect(outcomes).toMatchObject([
+      { ...outcome, apply: false, rowsRewritten: 2, before: { keyLikeRows: 2, rewritable: 2 } },
+      { ...outcome, apply: true, rowsRewritten: 2, before: { rewritable: 2 }, after: none },
+      { ...outcome, apply: true, rowsRewritten: 0, before: none, after: none },
     ]);
+    expect(outcomes[0]).not.toHaveProperty("after");
+    expect(JSON.stringify(outcomes)).not.toMatch(/a1|a2|leaked/);
+  });
+
+  /** @scenario "The stored-error task deletes expired rows only when told to, for one project" */
+  it("deletes only with --delete-expired, only the expired row of the named project", async () => {
+    const { run, texts, outcomes } = world({ isExpired: true });
+
+    await run("project_a");
+    expect(texts("project_a")).toHaveLength(2);
+    await run("--delete-expired", "project_a");
+
+    expect(texts("project_a")).toEqual(["leaked"]);
+    expect(texts("project_b")).toEqual(["leaked"]);
+    expect(outcomes).toMatchObject([
+      { deleteExpired: false, rowsDeleted: 0, before: { pastRetention: 1, deletable: 1 } },
+      {
+        deleteExpired: true,
+        rowsDeleted: 1,
+        rowsRewritten: 0,
+        before: { keyLikeRows: 2, deletable: 1 },
+        after: { keyLikeRows: 1, pastRetention: 0, deletable: 0 },
+      },
+    ]);
+  });
+
+  /** @scenario "The stored-error task deletes expired rows only when told to, for one project" */
+  it.each([
+    [["--delete-expired"]],
+    [["--delete-expired", "project_a", "project_b"]],
+    [["--delete-expired", "--apply", "project_a"]],
+  ])("refuses %j before it reads a row", async (args) => {
+    const { run, reads, texts } = world({ isExpired: true });
+
+    await expect(run(...args)).rejects.toThrow(/^Usage: redact/);
+    expect(reads()).toBe(0);
+    expect(texts("project_a")).toHaveLength(2);
   });
 
   /** @scenario "The stored-error task refuses to start without a project it knows" */
