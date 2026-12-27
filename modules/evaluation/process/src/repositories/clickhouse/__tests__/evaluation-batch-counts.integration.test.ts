@@ -233,6 +233,7 @@ describe.skipIf(!clickHouseUrl)("batch window counts on ClickHouse", () => {
   });
 
   /** @scenario "The late items a spent cap refused are read from evaluation_runs" */
+  /** @scenario "A late trace the monthly maximum of PII checks refused is not sent again" */
   it("names the listed items whose latest run a spent cap refused, by their trace", async () => {
     const run = { periodEndMs: FIFTH_END, status: "skipped", reason: "daily_cap_reached" } as const;
     const judged = { periodEndMs: FIFTH_END, status: "processed", afterMs: HOUR_MS } as const;
@@ -244,6 +245,7 @@ describe.skipIf(!clickHouseUrl)("batch window counts on ClickHouse", () => {
         row({ ...run, traceId: "judged-after" }),
         row({ ...judged, traceId: "judged-after" }),
         row({ ...run, traceId: "left-out", reason: "no_input" }),
+        row({ ...run, traceId: "over-pii-maximum", reason: "pii_monthly_maximum_reached" }),
         row({ ...run, traceId: "refused-turn", conversationId: "a", afterMs: 2 * HOUR_MS }),
         row({ ...judged, traceId: "judged-turn", conversationId: "a" }),
         row({ ...run, traceId: "not-listed" }),
@@ -260,7 +262,7 @@ describe.skipIf(!clickHouseUrl)("batch window counts on ClickHouse", () => {
           items,
         })
       ).toSorted();
-    const traces = ["refused", "over-budget", "judged-after", "left-out"].map(
+    const traces = ["refused", "over-budget", "judged-after", "left-out", "over-pii-maximum"].map(
       (id) => `trace:${id}`,
     );
 

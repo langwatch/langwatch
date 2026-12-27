@@ -6,28 +6,46 @@
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
+  PII_CHECKS_MAXIMUM_NOTICED_EVENT_TYPE,
+  PII_REDACTION_NANO_USD_PER_CHARACTER,
   PII_REDACTION_SPEND_AGGREGATE_TYPE,
+  PII_REDACTION_SPEND_PRICED_EVENT_TYPE,
+  type PiiChecksMaximumNoticedEventData,
+  piiChecksMaximumNoticedEventDataSchema,
   type PiiRedactionSpendPricedEventData,
   piiRedactionSpendPricedEventDataSchema,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import type { BillingApi, PiiChargeability } from "@langwatch/enterprise-billing-contract";
+import type {
+  BillingApi,
+  PiiChargeability,
+  PiiChecksMaximumNotice,
+} from "@langwatch/enterprise-billing-contract";
 import { entitlementOverMemory } from "@langwatch/entitlement-process/testing";
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evaluation-contract";
 import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { OrganizationApi } from "@langwatch/organization-contract";
+import type { OrganizationApi, PiiPriceAcceptances } from "@langwatch/organization-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { nowInstant } from "@langwatch/time";
 
 import { DataPrivacyModule } from "../../app/data-privacy.app.ts";
 import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
 import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
+import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { MemoryDataPrivacyRepositories } from "../../repositories/memory/memory.data-privacy.repositories.ts";
+import { MemoryPiiRedactionOutcomeRepository } from "../../repositories/memory/memory.pii-redaction-outcome.repository.ts";
+import type { PiiRedactionOutcomeTally } from "../../repositories/pii-redaction-outcome.repository.ts";
+import { utcDayStartOf } from "../../rules/pii-redaction-outcome.rules.ts";
 
 const PROJECT_ID = "project-1";
 const ORGANIZATION_ID = "organization-1";
+
+/** The one person who manages the organization. */
+export const ORGANIZATION_ADMIN = "user-admin";
+export const OTHER_ORGANIZATION_ADMIN = "user-admin-2";
 
 const FREE_FLAG = "release_pii_redaction_model_free";
 
@@ -68,6 +86,16 @@ type DataPrivacyOverMemoryOrganization = {
   flags?: readonly string[];
   /** Whether an admin already accepted the PII price. */
   accepted?: boolean;
+  /** What its checks, guardrails apart, and its traces used this UTC month at list price. */
+  checksUsedUsd?: number;
+  guardrailsUsedUsd?: number;
+  tracesUsedUsd?: number;
+  /** Runs before its use is read. */
+  usageRead?: () => Promise<void>;
+  /** Runs before its accepted prices are read. */
+  acceptancesRead?: () => Promise<void>;
+  /** Billing's answer to a notice about its checks' maximum: whether it was sent. */
+  sendChecksNotice?: () => Promise<boolean>;
   /** Billing's answer to whether PII can be charged to it. */
   chargeability?: () => Promise<PiiChargeability>;
   /** Whether the deployment names a PII model at all. */
@@ -147,9 +175,16 @@ function peersOf({
   accepted = false,
   chargeability = async () => "chargeable",
   planRead,
+  acceptancesRead = async () => undefined,
+  sendChecksNotice = async () => true,
 }: DataPrivacyOverMemoryOrganization) {
   const flagReads: string[] = [];
-  const acceptance = { accepted };
+  const acceptances: { -readonly [Key in keyof PiiPriceAcceptances]: PiiPriceAcceptances[Key] } = {
+    organizationAcceptedAt: accepted ? 1_000 : null,
+    checksAcceptedAt: null,
+  };
+  const checksAcceptedBy: string[] = [];
+  const checksNotices: PiiChecksMaximumNotice[] = [];
   const notChargeable: string[] = [];
   const dependencies = {
     featureFlags: createApiFixture<FeatureFlagApi>({
@@ -160,6 +195,8 @@ function peersOf({
     }),
     permissions: createApiFixture<AuthzApi>({
       checkScopeLineage: async () => ({ kind: "consistent" }),
+      hasPermission: async ({ userId }) =>
+        userId === ORGANIZATION_ADMIN || userId === OTHER_ORGANIZATION_ADMIN,
     }),
     entitlements: entitlementOverMemory({
       selfHosted,
@@ -167,9 +204,17 @@ function peersOf({
       planRead,
     }),
     organizations: createApiFixture<OrganizationApi>({
-      isPiiRedactionModelAccepted: async () => acceptance.accepted,
+      isPiiRedactionModelAccepted: async () => acceptances.organizationAcceptedAt !== null,
       recordPiiRedactionModelAcceptance: async () => {
-        acceptance.accepted = true;
+        acceptances.organizationAcceptedAt ??= nowInstant().epochMilliseconds;
+      },
+      getPiiPriceAcceptances: async () => {
+        await acceptancesRead();
+        return { ...acceptances };
+      },
+      recordPiiChecksPriceAcceptance: async ({ userId }) => {
+        checksAcceptedBy.push(userId);
+        acceptances.checksAcceptedAt ??= nowInstant().epochMilliseconds;
       },
     }),
     billing: createApiFixture<BillingApi>({
@@ -177,12 +222,79 @@ function peersOf({
       noticePiiNotChargeable: async ({ organizationId }) => {
         notChargeable.push(organizationId);
       },
+      noticePiiChecksMaximum: async (notice) => {
+        checksNotices.push(notice);
+        return sendChecksNotice();
+      },
     }),
   };
-  return { dependencies, flagReads, notChargeable };
+  return { dependencies, flagReads, notChargeable, acceptances, checksAcceptedBy, checksNotices };
 }
 
-/** Connects the module's spend pipeline to a memory store; reads back its priced facts. */
+const NO_FIGURES = {
+  batches: 0,
+  texts: 0,
+  characters: 0,
+  calls: 0,
+  heldTexts: 0,
+  heldCalls: 0,
+  oversizedBatches: 0,
+  freeCharacters: 0,
+  freeCostNanoUsd: 0,
+};
+
+const charactersOf = (usd: number) =>
+  Math.round((usd * 1_000_000_000) / PII_REDACTION_NANO_USD_PER_CHARACTER);
+
+/** Today's answered checks of an organization, worth `usd` at list price. */
+export function checksUsing({
+  organizationId,
+  usd,
+  use,
+}: {
+  organizationId: string;
+  usd: number;
+  use: "evaluator" | "guardrail" | "gateway";
+}): PiiRedactionOutcomeTally {
+  const day = utcDayStartOf(nowInstant().epochMilliseconds);
+  const characters = charactersOf(usd);
+  return { ...NO_FIGURES, organizationId, day, use, outcome: "ok", characters };
+}
+
+/** Today's masked traces of an organization, worth `usd` at list price. */
+function tracesUsing({
+  organizationId,
+  usd,
+}: {
+  organizationId: string;
+  usd: number;
+}): PiiRedactionOutcomeTally {
+  return { ...checksUsing({ organizationId, usd, use: "evaluator" }), use: "trace_masking" };
+}
+
+/** The month's use an organization starts with, in tallies whose reads run `usageRead` first. */
+async function outcomesOf({
+  checksUsedUsd = 0,
+  guardrailsUsedUsd = 0,
+  tracesUsedUsd = 0,
+  usageRead = async () => undefined,
+}: DataPrivacyOverMemoryOrganization) {
+  const outcomes = MemoryPiiRedactionOutcomeRepository.create();
+  const organizationId = ORGANIZATION_ID;
+  await outcomes.addTallies([
+    checksUsing({ organizationId, usd: checksUsedUsd, use: "evaluator" }),
+    checksUsing({ organizationId, usd: guardrailsUsedUsd, use: "guardrail" }),
+    tracesUsing({ organizationId, usd: tracesUsedUsd }),
+  ]);
+  const sum = outcomes.sumCheckCharacters.bind(outcomes);
+  outcomes.sumCheckCharacters = async (input) => {
+    await usageRead();
+    return sum(input);
+  };
+  return outcomes;
+}
+
+/** Connects the module's spend pipeline to a memory store; reads back what it recorded. */
 function spendOverMemory(app: DataPrivacyModule) {
   const eventStore = EventStoreMemory.createForTesting();
   const eventing = new EventSourcing({
@@ -190,13 +302,24 @@ function spendOverMemory(app: DataPrivacyModule) {
     processStore: InMemoryProcessStore.createForTesting(),
   });
   app.connectSpendCommands(eventing.register(app.spendPipeline()).commands);
-  return async (): Promise<PiiRedactionSpendPricedEventData[]> => {
+  const dataOf = async (type: string): Promise<unknown[]> => {
     const events = await eventStore.getEvents({
       aggregateId: ORGANIZATION_ID,
       context: { tenantId: createTenantId(ORGANIZATION_ID) },
       aggregateType: PII_REDACTION_SPEND_AGGREGATE_TYPE,
     });
-    return events.map((event) => piiRedactionSpendPricedEventDataSchema.parse(event.data));
+    return events.filter((event) => event.type === type).map((event) => event.data);
+  };
+  return {
+    priced: async (): Promise<PiiRedactionSpendPricedEventData[]> =>
+      (await dataOf(PII_REDACTION_SPEND_PRICED_EVENT_TYPE)).map((data) =>
+        piiRedactionSpendPricedEventDataSchema.parse(data),
+      ),
+    /** The facts its admins are told about the maximum of its checks from. */
+    checksNoticed: async (): Promise<PiiChecksMaximumNoticedEventData[]> =>
+      (await dataOf(PII_CHECKS_MAXIMUM_NOTICED_EVENT_TYPE)).map((data) =>
+        piiChecksMaximumNoticedEventDataSchema.parse(data),
+      ),
   };
 }
 
@@ -205,6 +328,7 @@ export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryO
   const model = modelOverMemory(organization);
   const peers = peersOf(organization);
   const presidio = MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" });
+  const outcomes = await outcomesOf(organization);
   const placement = {
     projectId: PROJECT_ID,
     organizationId: ORGANIZATION_ID,
@@ -215,6 +339,10 @@ export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryO
   const app = await DataPrivacyModule.create({
     repositories: {
       ...MemoryDataPrivacyRepositories.create(),
+      outcomes,
+      directory: MemoryDataPrivacyDirectoryRepository.create({
+        scopeOrganizationId: ORGANIZATION_ID,
+      }),
       projectScopes: MemoryDataPrivacyProjectScopeRepository.create({ projects: [placement] }),
     },
     dependencies: peers.dependencies,
@@ -238,7 +366,14 @@ export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryO
   });
   return {
     app,
-    priced: spendOverMemory(app),
+    ...spendOverMemory(app),
+    outcomes,
+    /** The notices operators were sent about the maximum of its checks. */
+    checksNotices: peers.checksNotices,
+    /** When its admins accepted each price; a suite may set one. */
+    acceptances: peers.acceptances,
+    /** Who the price for checks was recorded for, in order. */
+    checksAcceptedBy: peers.checksAcceptedBy,
     modelCalls: () => model.sent,
     /** The most model calls that ran at the same time. */
     mostCallsAtOnce: model.mostCallsAtOnce,

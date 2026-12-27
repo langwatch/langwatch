@@ -871,6 +871,8 @@ type GatewayControlPlanePeers = Readonly<{
   evaluators: EvaluatorApi;
   /** The monitors a guardrail attachment names. */
   monitors: MonitorApi;
+  /** Whether the organization's plan runs PII detection, for a guardrail that starts it. */
+  dataPrivacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
   /** The deployment's own providers, which a license's managed key dispatches on. */
   platformProviders: GatewayPlatformProviders;
   /** The stored provider row a judge's model runs on, which one-provider budgets name. */
@@ -961,6 +963,7 @@ function gatewayControlPlane(options: GatewayControlPlaneOptions): GatewayContro
         flags: peers.featureFlags,
       }),
       monitors: peers.monitors,
+      privacy: peers.dataPrivacy,
       projects,
       audit: repositories.audit,
       virtualKeys: repositories.virtualKeys,
@@ -1358,6 +1361,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
         organizations: setup.dependencies.organizations,
         evaluators: setup.dependencies.evaluators,
         monitors: setup.dependencies.monitors,
+        dataPrivacy: setup.dependencies.dataPrivacy,
         platformProviders: setup.dependencies.modelProviders,
         providerRows: setup.dependencies.modelProviders,
         featureFlags: setup.dependencies.featureFlags,

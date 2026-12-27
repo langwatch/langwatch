@@ -284,6 +284,12 @@ Feature: A scenario judgement answered by the judge router
     And a call stopped at that cap is skipped, billed and logged with its stop reason
 
   @unit
+  Scenario: The shared verdict call is sent once to a backend that sets a retry
+    Given an LLM backend whose table entry sets one retry
+    When the provider refuses the shared verdict call in a way a retry could mend
+    Then the call is not sent to that backend again
+
+  @unit
   Scenario: A Gemini backend answers the judge's own call as a forced function call
     Given a backend of kind gemini_generate_content naming its model
     When the judge's own call is sent on it

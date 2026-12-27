@@ -103,6 +103,7 @@ async function cloudCustomer({
   const acceptance = { accepted };
   const acceptances: { organizationId: string; userId: string }[] = [];
   const organizations = createApiFixture<OrganizationApi>({
+    getPiiPriceAcceptances: async () => ({ organizationAcceptedAt: null, checksAcceptedAt: null }),
     isPiiRedactionModelAccepted: async () => acceptance.accepted,
     recordPiiRedactionModelAcceptance: async (input) => {
       acceptances.push(input);

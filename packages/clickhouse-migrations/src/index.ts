@@ -64,6 +64,12 @@ export type {
 export { OrganizationMoveContents } from "./organization-move.contents.ts";
 export { OrganizationMoveServer } from "./organization-move.server.ts";
 export {
+  alignShapes,
+  assertSameShapes,
+  MoveShapeError,
+  sayShapesToAlign,
+} from "./organization-move.shape.ts";
+export {
   OrganizationCopyRefusedError,
   OrganizationCopyShortfallError,
 } from "./organization-copy.errors.ts";

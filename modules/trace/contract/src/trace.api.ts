@@ -507,6 +507,8 @@ export interface TraceApi
     protections: unknown;
     occurredAt?: { from: number; to: number };
     withEditOverlay?: boolean;
+    /** One named trace may be answered from a copy read within the last minute, if unchanged. */
+    allowsRecentCopy?: boolean;
   }): Promise<Trace[]>;
   readTracesWithSpansPreview(input: {
     projectId: string;

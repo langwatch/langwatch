@@ -115,7 +115,7 @@ Things the sandbox enforces, in the order people trip on them:
 - **Entry point**: `class Code` with `__call__` (no constructor arguments).
 - **`secrets` is injected** into the module globals. It is _not_ the Python stdlib `secrets` module. Do **not** `import secrets`; that would shadow the injected namespace. `os.environ` is _not_ populated in the sandbox.
 - **Return every declared output key**, or the run fails with `missing_output`.
-- **Available packages**: `requests`, `httpx`, `pydantic`, `sqlglot`, `markdown`, `jsonschema`, `langwatch`.
+- **Available packages**: `requests`, `httpx`, `pydantic`, `sqlglot`, `markdown`, `jsonschema`, `rapidfuzz`, `langwatch`.
 - **Budget**: the token fetch _plus_ your API call must finish inside the runner's wall-clock limit (60s by default). Keep explicit timeouts on both requests.
 - **Failure behavior**: `raise_for_status()` puts the URL and status code in the error, never the request body, so a rejected credential fails with a clear error and does not expose the secret.
 
@@ -7332,7 +7332,7 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `schema_unusable` | 400 | The JSON schema is not a valid schema of an object, or it uses `patternProperties`. | Send a valid schema whose top level is an object, without `patternProperties`. |
 | `llm_unavailable` | 503 | No LLM can write this JSON schema here just now. The call is not charged. A call whose LLM did not answer in time gets `hosted_service_unavailable` instead, or `model_call_incomplete` when part of its work was already charged. | Retry later, or send a schema one decision can answer. |
 | `invalid_request` | 400 | A [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [PII](/ai-gateway/api/pii), [chat completions](/ai-gateway/api/chat-completions) or [Responses](/ai-gateway/api/responses) body is missing a field or breaks a rule, named in `message`. | Fix the field, and send the request again. |
-| `pii_checks_not_paid` | 402 | [PII](/ai-gateway/api/pii) calls are a paid feature on this plan, and there is no accepted price (`meta.reason` is `price_not_accepted`) or no bill to charge (`not_chargeable`). | Ask an organization admin to accept the price in Settings, Data privacy, or contact support@langwatch.ai. |
+| `pii_checks_not_paid` | 402 | [PII](/ai-gateway/api/pii) calls are a paid feature on this plan, and there is no accepted price or no bill to charge, or this month's maximum for PII checks is reached. The message says which. | Ask an organization admin to accept the price in Settings, Data privacy, or contact support@langwatch.ai. At the maximum, calls work again on the 1st (UTC). |
 | `pii_price_not_accepted` | 403 | No organization admin has accepted the PII Redaction 1 price, so [PII](/ai-gateway/api/pii) calls are refused and not charged. | Ask an organization admin to accept the price. |
 | `model_provider_not_bound` | 400 | The request names a provider the key holds no credential for. | Bind that provider to the key, or send the model to a provider the key holds. |
 | `model_not_recognized` | 400 | No provider on the key declares the model, its name matches no vendor prefix, and the key holds more than one provider. | Send the model as `provider/model`. |
@@ -8569,7 +8569,7 @@ A refusal is not charged, and neither is a call the model failed on, timed out o
 | `bad_request`                | 400  | The body is not JSON.                                                                                                                                                                    |
 | `invalid_request`            | 400  | The body has no `text`, or `entities` is not a list of names.                                                                                                                            |
 | `budget_exceeded`            | 402  | A blocking gateway budget on the project is spent.                                                                                                                                       |
-| `pii_checks_not_paid`        | 402  | PII checks are a paid feature on this plan, and there is no accepted price or no bill to charge. `meta.reason` is `price_not_accepted` or `not_chargeable`.                              |
+| `pii_checks_not_paid`        | 402  | PII checks are a paid feature on this plan, and there is no accepted price or no bill to charge, or this month's [maximum for PII checks](/platform/data-privacy) is reached. The message says which.                             |
 | `pii_price_not_accepted`     | 403  | No organization admin has accepted the PII Redaction 1 price.                                                                                                                            |
 | `payload_too_large`          | 413  | The text is over 8,000 UTF-16 code units, or the body is over 2 MiB. Split the text across calls.                                                                                        |
 | `hosted_service_unavailable` | 503  | The PII model failed, timed out, answered unreadably or is off for the organization. Read the message before retrying.                                                                   |
@@ -12863,7 +12863,7 @@ A request is checked with all its messages and tool definitions, so a long conve
 
 An evaluation that cannot complete (a timeout, an evaluator error, an evaluator that is no longer marked as a guardrail) is not a pass.
 
-- **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch to run the check, the check does not answer within the timeout, or LangWatch cannot read the guardrail's evaluator, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
+- **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
 
 The `503` carries `"retryable": true`: the same request can pass when you send it again. After a check on the response, a retry calls the model again and is billed again.
@@ -12957,7 +12957,9 @@ A code evaluator or a workflow has the variables it declares. A decision model h
 
 An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
 
-PII Detection that is not paid for is the exception. When your plan does not include it, or its price is not accepted, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
+PII Detection that is not paid for is the exception. When your plan does not include it, or LangWatch asks your organization to accept its price in Data privacy and no admin has yet, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
+
+Without the paid plan or the Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is.
 
 Moving a label changes which version runs on the next request. You do not need to save the guardrail again. Guardrails created before this setup keep running the settings of their monitor.
 
@@ -39015,18 +39017,19 @@ Create an evaluator from the **Replies in the right language** template. It is a
 `presidio/pii_detection` finds personal data such as names, emails, phone numbers and addresses in the input and output. It runs on the LangWatch PII Redaction Model, the same model as the Strict level of [PII redaction](/platform/data-privacy#pii-redaction), and works as a guardrail.
 
 - **LangWatch Cloud:** needs a paid plan. Each check is billed by the characters it reads, at the Strict PII price. To turn checks on, an organization admin accepts the price in Settings, Data privacy. Where that page asks to contact us or shows no price to accept, write to support@langwatch.ai.
-- **Skipped checks on LangWatch Cloud:** a check nobody pays for does not run. It returns `status: "skipped"` with the reason, and with `as_guardrail` also `passed: true`, so the text goes through unchecked. Read `status`. The AI Gateway lets the call through as well, also on a guardrail that fails closed. This can happen where the price is not accepted or cannot be charged.
+- **Skipped checks on LangWatch Cloud:** a check nobody pays for does not run. It returns `status: "skipped"` with the reason, and with `as_guardrail` also `passed: true`, so the text goes through unchecked. Read `status`. The AI Gateway lets the call through too, even on fail closed. This can happen where the price is not accepted, cannot be charged, or the [monthly maximum](/platform/data-privacy) is reached.
 - **Self-hosted:** needs an Enterprise license and the PII model endpoint, `PII_REDACTION_MODEL_ENDPOINT`, see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 - **Length:** up to 1,000,000 characters per check, counting the input, the output and the two line breaks that join them, after whitespace at the start and end is removed. Characters are counted in UTF-16 code units, so most emoji count as two. A longer check returns an error result that names the limit, and is not billed.
 - **Speed:** on LangWatch Cloud, about 2 seconds for prose or chat messages of up to 8,000 characters, and 5 to 7 seconds for that much JSON with tool definitions. There, a check is read in parts of up to 1,000 characters, up to 10 at the same time, so longer texts take longer. A self-hosted model behind a URL reads up to 8,000 characters in one call, and the parts of a longer check one after another.
 - **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
 - **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint or a model failure, returns `status: "error"` with `passed: false`. One without the paid plan or licence returns `status: "skipped"` with `passed: true`, and its text goes through unchecked. Other evaluators that error return `passed: true`, except on a timeout, which returns `passed: false`.
 - **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, also when its retry then fails with another error, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
-- **Off after an upgrade:** the upgrade that moves online evaluations to the new editor switches off, once, every PII evaluation and guardrail that is still on from before. One you switched on since then stays on. A project without the new editor keeps its own as they are until it moves. An organization whose online evaluations had already moved before this release keeps its own on.
+- **Off after an upgrade:** the upgrade that moves online evaluations to the new editor switches off, once, every PII evaluation and guardrail that is still on from before. One you switched on since then stays on. On LangWatch Cloud, all of them stay on if an admin had accepted the price. A project without the new editor keeps its own as they are until it moves.
+- **Moved before this release:** an organization whose online evaluations had already moved before this release keeps its own on.
 - **Switching PII detection on:** on LangWatch Cloud, the page shows the price first. Switching one on, or creating one that is on, needs the paid plan or the Enterprise license, and is refused with `pii_model_plan_required` without it.
-- **Switched on without checking yet:** PII detection can also be switched on when the server cannot read the plan, when no PII model is set up, or when an admin has yet to accept the price in Data privacy. Until that is settled, its runs do not check the text and are not billed.
-- **Disabled PII monitors:** a guardrail call (`as_guardrail: true`) to a disabled PII monitor skips the check and returns `status: "skipped"` with `passed: true`, and is not billed. A call without `as_guardrail` runs the evaluator even when its monitor is disabled, and can be billed. Read `status` when you need a completed check.
-- **PII evaluators whose guardrails are all disabled:** a guardrail call to `evaluators/<slug>` of such an evaluator returns the same skipped result, and the AI Gateway allows the request.
+- **Switched on without checking yet:** PII detection can also be switched on when the server cannot read the plan, or when no PII model is set up. Until that is settled, its runs do not check the text and are not billed. The same holds for an organization that LangWatch asks to accept the price in Data privacy, until an admin accepts it. A check is charged only once your organization has accepted the price.
+- **Disabled PII monitors:** a guardrail call (`as_guardrail: true`) to a disabled PII monitor skips the check and returns `status: "skipped"` with `passed: true`, and is not billed. A call without `as_guardrail` runs the evaluator even when its monitor is disabled, and is charged once your organization has accepted the price. Read `status` when you need a completed check.
+- **PII evaluators whose guardrails are all disabled:** a guardrail call to `evaluators/<slug>` of such an evaluator returns the same skipped result. The AI Gateway allows the request when its guardrail runs one of those guardrail monitors; one that names the evaluator itself still runs the check.
 
 ### API Keys & Secrets Detection
 
@@ -40027,7 +40030,7 @@ LangWatch provides a library of ready-to-use evaluators:
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
-The evaluator picker in the platform has two more entries. **Custom (Code)** runs a Python function you write in a sandbox with `requests`, `httpx`, `pydantic`, `sqlglot`, `markdown`, `jsonschema` and the LangWatch SDK available, with a 10 minute limit per call by default. **Custom (from Workflow)** runs one of your workflows as the evaluator.
+The evaluator picker in the platform has two more entries. **Custom (Code)** runs a Python function you write in a sandbox with `requests`, `httpx`, `pydantic`, `sqlglot`, `markdown`, `jsonschema`, `rapidfuzz` and the LangWatch SDK available, with a 10 minute limit per call by default. **Custom (from Workflow)** runs one of your workflows as the evaluator.
 
 ## Quick Examples
 
@@ -74991,6 +74994,8 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 - **Past the monthly limit:** the Strict check stops until the 1st of the next month and only Essential redaction runs: names and places in new traces, logs and metrics are stored as sent. The page then shows "Stopped until" with the date. Each trace span stored meanwhile is marked as not fully checked; logs and metrics carry no mark.
 - **Starting it again sooner:** an organization admin accepts the price and later traces are charged. Where the page has no price to accept, write to support@langwatch.ai.
 - **PII checks where Strict is included:** PII evaluators and guardrails are included too, unless this page says that they are paid features. In that case an organization admin accepts the price on this page, or contacts us where it shows **Contact us**. The [PII API](/ai-gateway/api/pii) always needs an accepted price.
+- **Monthly maximum for PII checks:** on LangWatch Cloud, PII evaluators, PII guardrails and PII API calls of an organization use at most about \$100 a month together by default. Traces do not count. At the maximum these checks pause, uncharged, until the 1st of the next month (UTC): evaluators are skipped, the API answers `402 pii_checks_not_paid`, and a guardrail lets the text pass, marked as not checked.
+- **What the maximum does not promise:** it is not a hard cap. Checks keep running while usage is added up or cannot be read, and paid ones are billed. To raise the maximum, write to support@langwatch.ai.
 - **Already on Strict:** where Strict is not included, an organization on it without a recorded acceptance, including one that confirmed the price before this change, keeps rule-based detection (Presidio) at no charge until an organization admin accepts again. This holds however Strict was set: on the organization, a team or a project, through the API or by a member who is not an organization admin.
 - **Switching to the model:** the page shows Strict as "Currently on rule-based (Presidio), no charge", also when only a team or project rule sets it. An organization admin can press **Switch to the PII Redaction Model** and accept the price; billing starts from that moment.
 
@@ -81287,6 +81292,52 @@ queryable; gated surfaces re-gate.
 
 ---
 
+# FILE: ./self-hosting/configuration/background-work.mdx
+
+---
+title: Background work and a busy PostgreSQL
+description: "Make LangWatch's background work give way while PostgreSQL is busy: the settings, the metrics and what they affect"
+---
+
+Workers and the app share one PostgreSQL. Each worker times a small test query to see when the database is busy. By default it only measures, and holds no background work back.
+
+## Make background work give way
+
+Set `OUTBOX_DATABASE_PRESSURE_GATE` to `enforce` to make background work give way. Each worker then runs less background work at once while the test query is slow, pauses if it stays slow, and picks up again as the database calms.
+
+When there is no room for more work and no piece has started for 30 seconds, a worker may still start one more piece, as soon as one of its queues is free to run it.
+
+Look at [the metrics](#metrics) first, and check that requests improve after you turn it on: the test query can miss some kinds of load. One slow test query is enough to slow background work for a few seconds.
+
+Background work here means the follow-up steps LangWatch's process managers queue in PostgreSQL. Trace ingestion, other queue jobs and the retry of failed hand-offs between them are not slowed.
+
+The test query uses one extra database connection per worker, or two for a moment when it replaces one that stopped answering. With the setting `off` it uses none.
+
+## Settings
+
+Two settings in `workers.extraEnvs` control this:
+
+| Setting                             | Default   | What it does                                                                                           |
+| ----------------------------------- | --------- | ------------------------------------------------------------------------------------------------------ |
+| `OUTBOX_DATABASE_PRESSURE_GATE`     | `observe` | `observe` measures and counts without holding anything back; `enforce` slows background work while the database is busy; `off` turns it off |
+| `OUTBOX_DATABASE_PRESSURE_FLOOR_MS` | `2`       | How slow the test query must be, in milliseconds, before the database can count as busy |
+
+## Metrics
+
+Three metrics show what each worker sees. With `observe` they are estimates of what `enforce` would do, based on the work that ran while no work was held back:
+
+- `es_process_outbox_pressure_limit`: how much background work may run at once (`0` while paused)
+- `es_process_outbox_pressure_paused_seconds_total`: how long background work has been paused
+- `es_process_outbox_pressure_held_total`: how often background work was held back. The `held` label says whether it was one piece of work (`intent`) or a check for new work (`drain`); a `drain` can count when no work was waiting
+
+## Stop a statement that runs too long
+
+To stop any single statement from a worker running too long, add `statement_timeout` in milliseconds to that role's `DATABASE_URL`, for example `?statement_timeout=30000`.
+
+See [Sizing & Scaling](/self-hosting/configuration/sizing-and-scaling#what-to-scale-first) for what to scale when PostgreSQL stays busy.
+
+---
+
 # FILE: ./self-hosting/configuration/backups.mdx
 
 ---
@@ -81491,7 +81542,7 @@ The name to restore is the path after `Disk('backups', ...)`. Replace `default` 
 
 ## ClickHouse Cold Storage
 
-Cold storage is separate from backups, and optional. It moves older data from local disk to S3. It is off by default, and we recommend leaving it off: S3 requests usually cost more than the disk it frees, and older data is slower to query. [Give ClickHouse a larger local disk](/self-hosting/configuration/sizing-and-scaling#clickhouse-cold-storage-s3-optional) instead.
+Cold storage is separate from backups, and optional. It moves older data from local disk to S3. It is off by default, and we recommend leaving it off: S3 requests usually cost more than the disk it frees, and older data is slower to query. [Give ClickHouse a larger local disk](/self-hosting/configuration/storage-sizing#clickhouse-cold-storage-s3-optional) instead.
 
 ### How It Works
 
@@ -83168,7 +83219,7 @@ How much trace data each profile can take. Each profile accepts spans faster tha
 - Per day, per month and disk follow the processing rate, which is what the install keeps up with all day.
 - Treat these as ceilings and plan to run at about 70% of them. Long prompts and completions lower them.
 - Per day and per month assume the same rate around the clock. Size for your busiest hour.
-- Disk is an estimate at about 4.7 KB per span, before free space for merges; short texts take less. `size-prod.yaml` gives ClickHouse 100Gi, which fills in about 9 hours at full rate: give it more storage. See [Storage sizing](#storage-sizing).
+- Disk is an estimate at about 4.7 KB per span, before free space for merges; short texts take less. `size-prod.yaml` gives ClickHouse 100Gi, which fills in about 9 hours at full rate: give it more storage. See [Storage sizing](/self-hosting/configuration/storage-sizing).
 - `size-minimal.yaml` and `size-dev.yaml` give Redis more memory than their rate needs, which leaves room for queued jobs when the workers fall behind. Keep at least the limit the profile ships.
 - `size-minimal.yaml` is held back by ClickHouse memory. Setting `clickhouse.memory` to 2Gi roughly doubles its processing rate.
 
@@ -83210,34 +83261,67 @@ Evaluations running for a project, with the jobs that store their results, use a
 
 The other 20% also needs free slots on the workers: one worker starts with 100, shared by all projects. Before you raise the limit, or when several projects run many evaluations at once, add up 80% of the limit for each busy project and keep the total below 100 for each worker replica.
 
+### Traces per second with online evaluations
+
+Highest steady rate of one project, with the default settings:
+
+| LLM evaluations on each trace | Traces per second | Evaluations per second | New trace processed within (p50 / p95) | ClickHouse CPU used |
+| --- | --- | --- | --- | --- |
+| 0 | 16 (about 1.4 million a day) | 0 | 1.8 / 2.2 s | 3.7 to 4.3 |
+| 10 | 1.4 (about 120,000 a day) | 14 | 1.7 / 2.6 s | 3.7 to 4.4 |
+
+- **Setup.** 3 workers with 2 CPUs and 4Gi each, and one ClickHouse server with 5 CPUs, on nodes with 8 CPUs and 32Gi. The traces were small, with 3 spans each, and a test model answered each evaluation in 0.9 s.
+- **Version.** These rates need the release that added `clickhouse.asyncInsertBusyTimeoutMs`, or a later one. Earlier releases handle less than half.
+- **Above the limit.** At 22 traces per second without evaluations, the project completed about 20 and its delay kept growing. A small project beside it still had its traces within 1.9 s.
+- **Small traces.** Spans per second are much lower here than in [Throughput by size](#throughput-by-size). If your traces have few spans, size by traces per second with this section.
+
+To size ClickHouse, estimate the CPU it needs at your busiest hour:
+
+```text
+ClickHouse CPUs = traces per second x (0.25 + 0.25 x LLM evaluations per trace)
+```
+
+Then leave 20 to 30% of the CPU free. For example, 2 traces per second with 5 evaluations each need 3 CPUs, so set `clickhouse.cpu: 4`. The formula fits a busy server. At 8 traces per second without evaluations it gives 2 CPUs, and ClickHouse used 2.7 to 3.5.
+
+### How long a write waits
+
+ClickHouse holds small writes for a moment and stores them together. A worker waits until its write is stored before it finishes the job, so the wait takes up one of its job slots. `clickhouse.asyncInsertBusyTimeoutMs` sets the longest time ClickHouse holds a write before it starts to store it, in milliseconds (default `200`). Storing the batch comes on top.
+
+Measured with 1.8 traces per second and 10 LLM evaluations on each trace, on 3 workers and one ClickHouse server limited to 5 CPUs. One project could use 150 job slots:
+
+| | `1000` | `500` | `200` |
+| --- | --- | --- | --- |
+| Evaluations done per second (18 needed) | 10 to 11 | about 18 | 18 |
+| Job slots used, of 150 | 150 | 150 | 60 to 110 |
+| New trace processed within (p50 / p95) | 4.0 / 12.4 s | 2.6 / 7.0 s | 1.7 / 2.3 s |
+| New parts per second, whole server | 20 | 36 | 77 |
+| Most active parts in one weekly partition | 13 to 19 | 14 | 13 |
+| ClickHouse CPU used | 2.6 to 2.9 | 3.5 to 4.3 | 4.8 to 4.9 |
+
+With the default of 50 slots per project, `200` completed about 14 evaluations per second for that project, and its new traces took 2.7 s at p95.
+
+- **More, smaller parts.** A shorter wait makes ClickHouse store more parts, each with fewer rows, and merge them in the background. Merges kept up at every setting here, and at `200` ClickHouse delayed and rejected no inserts in 30 minutes.
+- **CPU.** Each evaluation costs the same ClickHouse CPU at every setting. ClickHouse uses more in total at `200` because it completes more work, so give it room.
+- **When to raise it.** The bundled ClickHouse slows writes down at 150 active parts in one partition and refuses them at 250 with `Too many parts`. If you get near 150, give it more CPU first, then raise the wait.
+- **Object storage.** With the default settings the chart stores new parts on the local disk, with cold storage on too, so a shorter wait adds no S3 request for each write. New parts go straight to S3 in two cases: the local disk is almost full, or you set `MAX_DATA_PART_SIZE_BYTES` and the part is larger than that.
+- **Your own ClickHouse.** The chart value doesn't apply: set `async_insert_busy_timeout_ms` on that server. If its new data goes straight to object storage, every part costs at least one write request, and 77 parts per second is about 6.7 million a day. Keep `1000` there.
+
+An `ASYNC_INSERT_BUSY_TIMEOUT_MS` under `clickhouse.env` wins over the chart value. Changing either restarts the ClickHouse pods.
+
+To see how many active parts the fullest partitions hold:
+
+```sql
+SELECT table, partition, count() AS parts
+FROM system.parts
+WHERE active AND database = 'langwatch'
+GROUP BY table, partition
+ORDER BY parts DESC
+LIMIT 10
+```
+
 ### Background work and a busy PostgreSQL
 
-Workers and the app share one PostgreSQL. Each worker times a small test query to see when the database is busy. By default it only measures, and holds no background work back.
-
-Set `OUTBOX_DATABASE_PRESSURE_GATE` to `enforce` to make background work give way. Each worker then runs less background work at once while the test query is slow, pauses if it stays slow, and picks up again as the database calms.
-
-When there is no room for more work and no piece has started for 30 seconds, a worker may still start one more piece, as soon as one of its queues is free to run it.
-
-Look at the metrics below first, and check that requests improve after you turn it on: the test query can miss some kinds of load. One slow test query is enough to slow background work for a few seconds.
-
-Background work here means the follow-up steps LangWatch's process managers queue in PostgreSQL. Trace ingestion, other queue jobs and the retry of failed hand-offs between them are not slowed.
-
-The test query uses one extra database connection per worker, or two for a moment when it replaces one that stopped answering. With the setting `off` it uses none.
-
-Two settings in `workers.extraEnvs` control this:
-
-| Setting                             | Default   | What it does                                                                                           |
-| ----------------------------------- | --------- | ------------------------------------------------------------------------------------------------------ |
-| `OUTBOX_DATABASE_PRESSURE_GATE`     | `observe` | `observe` measures and counts without holding anything back; `enforce` slows background work while the database is busy; `off` turns it off |
-| `OUTBOX_DATABASE_PRESSURE_FLOOR_MS` | `2`       | How slow the test query must be, in milliseconds, before the database can count as busy |
-
-Three metrics show what each worker sees. With `observe` they are estimates of what `enforce` would do, based on the work that ran while no work was held back:
-
-- `es_process_outbox_pressure_limit`: how much background work may run at once (`0` while paused)
-- `es_process_outbox_pressure_paused_seconds_total`: how long background work has been paused
-- `es_process_outbox_pressure_held_total`: how often background work was held back. The `held` label says whether it was one piece of work (`intent`) or a check for new work (`drain`); a `drain` can count when no work was waiting
-
-To stop any single statement from a worker running too long, add `statement_timeout` in milliseconds to that role's `DATABASE_URL`, for example `?statement_timeout=30000`.
+Workers can slow their background work down while PostgreSQL is busy. By default they only measure. See [Background work and a busy PostgreSQL](/self-hosting/configuration/background-work) for the settings and the metrics.
 
 ## Scaling Guidelines
 
@@ -83250,25 +83334,46 @@ To stop any single statement from a worker running too long, add `statement_time
 | Trace ingestion is slow, each worker near one core | LangWatch Workers | Increase `workers.replicaCount` (about 350 spans per second each) |
 | One project falls behind while others keep up       | LangWatch Workers  | Raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers.extraEnvs` (default `50`) |
 | UI is slow, many concurrent users                   | LangWatch App      | Increase `app.replicaCount`                                          |
-| Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](#background-work-and-a-busy-postgresql) |
+| Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](/self-hosting/configuration/background-work) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
+| Traces wait while the workers' CPU is low           | ClickHouse         | Check `clickhouse.asyncInsertBusyTimeoutMs`; see [How long a write waits](#how-long-a-write-waits) |
 | Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
-| Code, exact match, basic rule, blocklist or format evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once). Exact match, basic rule, blocklist and format guardrails run on LangEvals: for those, increase `langevals.replicaCount` |
+| Code, regex rule, blocklist, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
 | Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
 
 ### Code runs at once
 
-Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and exact match, basic rule, blocklist and format evaluations. Each replica starts a limited number of them at once, and the rest wait their turn.
+Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and regex rule, blocklist, format and context evaluations, also as guardrails. Each replica starts a limited number of them at once, and the rest wait their turn.
 
-Exact match, basic rule, blocklist and format guardrails run on LangEvals and do not count here.
+Exact match evaluations and basic rules without a regular expression run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, and many rules on a long text. Guardrails with a regex rule, blocklist, format or context check on streamed chunks run on LangEvals and do not count here.
 
-- The limit is 8 for each CPU the replica may use, counting at least 2 CPUs. A replica with the chart's 1 CPU limit runs 16 at once.
+- The limit is 4 for each CPU of the container's CPU limit, and at least 2. A replica with the chart's 1 CPU limit runs 4 at once, and one with 2 CPUs runs 8. Without a CPU limit, and on AWS Lambda, it is 8 for each CPU the service may use (`GOMAXPROCS`), counting at least 2 CPUs, so never below 16.
+- A short run is nearly all CPU, so a higher limit does not complete more of them and makes each one slower. With 1 CPU and 360 traces to evaluate at once, a code check called over the API took 1.7 s (slowest 5%: 2.4 s) at 4 runs at once, and 3.5 s (4.4 s) at 8. On an idle service it took 0.3 s.
+- If your code spends most of its time waiting for other services, raise the limit. For code that waits 1 second, a 1 CPU service completed about 3 runs a second at 4 at once and 6 at 8 or more.
 - To change it, set `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS` in `langwatch_nlp.extraEnvs`. Each process takes about 14 MB before the memory your code uses, so raise the memory limit with it.
 - One short run takes about 0.25 CPU seconds, nearly all of it to start Python. A replica completes about 2 runs a second with a 500m CPU limit, 3 with 1 CPU and 6 with 2 CPUs. Plan for half of that: a replica that receives runs as fast as it can complete them does not catch up after a burst. Your own code adds to it.
 - A run waits for at most half of its time limit, or half of the time its caller waits if that is shorter.
-- A queued online evaluation with a code evaluator, a workflow evaluator or an exact check that gets no turn is tried again after 5 seconds, until its retry window ends. Every other run ends with an error that asks to try again.
+- A run somebody waits for, such as a guardrail or a call to the evaluate API, starts before queued online evaluations. After 3 of them in a row, one queued evaluation starts, so the queue always advances. If a queued evaluation runs a workflow, an evaluator or an agent that calls another one through LangWatch, the code of that second call starts with the runs somebody waits for.
+- A queued online evaluation with a code evaluator, a workflow evaluator or an exact check that gets no turn is tried again after 5 seconds, until its retry window ends. A gateway guardrail that gets no turn answers a `503` the caller can send again, or lets the request through if you set it to fail open. Every other run ends with an error that asks to try again.
 - The limit is soft. Code with an open connection to the host and port of the configured `LANGWATCH_ENDPOINT` does not count towards it, so that code which calls a workflow does not hold back that workflow's own code. When the connection closes the code counts again, and a replica can run more processes than the limit until enough of them end.
+
+### Exact checks used as guardrails
+
+A guardrail that runs a regex rule, blocklist, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, LangEvals runs these checks: the numbers and the limit below do not apply, and `langevals.replicaCount` is the setting to raise.
+
+The more code runs at once, the longer a check waits. On one CPU and 1 GiB:
+
+| Checks at once | Regex rule, typical and slowest 5% | SQL format, typical and slowest 5% |
+| -------------- | --------------------------------- | --------------------------------- |
+| 1              | 0.06 s, 0.07 s                    | 0.12 s, 0.14 s                    |
+| 8              | 0.7 s, 0.8 s                      | 1.3 s, 1.5 s                      |
+| 16             | 1.5 s, 2 s                        | 2.8 s, 3.7 s                      |
+| 32, half waiting | 3 s, 5 s                          | 5.5 s, 9 s                        |
+
+That is about 11 regex rules or 6 SQL checks a second for each CPU. A check waits up to 5 seconds for its turn and is stopped after 10 seconds of running. In both cases the gateway answers a `503` the caller can send again, or lets the request through if you set the guardrail to fail open.
+
+If your guarded traffic runs 8 or more checks at once, raise `langwatch_nlp.replicaCount` or give the service more CPU. Guardrails on streamed chunks do not use the NLP service.
 
 ### Horizontal Pod Autoscaler (HPA)
 
@@ -83296,62 +83401,7 @@ spec:
 
 ## Storage Sizing
 
-### ClickHouse hot storage
-
-Disk use depends on how many spans a trace has and how long its inputs and outputs are. These are compressed sizes on one replica, for the tables that hold traces, spans and their events:
-
-| Spans per trace | GB per million traces, short texts | GB per million traces, average | Disk to provision, average |
-| --- | --- | --- | --- |
-| 1 | ~3 | ~6 | ~9 GB |
-| 3 | ~7 | ~16 | ~22 GB |
-| 6 | ~12 | ~30 | ~42 GB |
-| 10 | ~19 | ~48 | ~69 GB |
-| 20 | ~37 | ~95 | ~136 GB |
-| 50 | ~91 | ~236 | ~338 GB |
-
-- The average is about 1.4 KB per trace plus 4.7 KB per span, measured across all kinds of traffic, coding agents included. Short texts take about 1.8 KB per span. Long prompts, long tool results and retrieved documents can take 10 KB per span or more.
-- "Disk to provision" leaves 30% of the volume free. ClickHouse writes a merged copy before it deletes the originals, so a full disk stops merges and then inserts.
-- Each replica stores all the data. With `clickhouse.replicas: 3`, provision this size three times.
-- An online evaluation that runs on every trace adds at least 1 GB per million runs, more when it reads long inputs.
-- Not included: log records and metrics, which coding agents also send, stored files, and ClickHouse's own system logs.
-
-Multiply by the traces you keep. For 1 million traces a month at the average size, one replica needs:
-
-| Spans per trace | Disk, 90 days | Disk, 1 year | Disk, 5 years |
-| --- | --- | --- | --- |
-| 3 | ~65 GB | ~270 GB | ~1.3 TB |
-| 6 | ~125 GB | ~510 GB | ~2.5 TB |
-| 10 | ~210 GB | ~830 GB | ~4.1 TB |
-| 20 | ~400 GB | ~1.6 TB | ~8.2 TB |
-
-Set the size with `clickhouse.storage.size` when you install. On a running install, grow the `data` PersistentVolumeClaim of each ClickHouse pod: Kubernetes refuses a new size through the chart, and the storage class must allow volume expansion.
-
-### ClickHouse cold storage (S3, optional)
-
-Cold storage moves older data to S3. It is off by default, and we recommend leaving it off: it usually costs more than it saves. Give ClickHouse a larger local disk instead.
-
-- S3 charges for every request. ClickHouse rewrites whole parts on S3 when it merges them and when rows in them expire, and those requests can cost far more than storing the data.
-- Every replica writes its own copy to S3, so 3 replicas store the cold data three times and pay for the requests three times.
-- Queries without a date range read the old data from S3, which is much slower than local disk.
-
-If you still want it, set `clickhouse.cold.enabled: true`, plus `clickhouse.objectStorage.bucket` and its `region` or `endpoint`. Data older than `clickhouse.cold.defaultTtlDays` (49) then moves to S3. Keep it a multiple of 7, to match ClickHouse's weekly partitions, and size the local disk for the days before the move.
-
-<Warning>
-  Decide before the first start. ClickHouse refuses to switch an existing table to the cold storage policy. It also can't start once `clickhouse.cold.enabled` goes back to `false`, because the tables still use that policy. To stop moving data by age, raise `clickhouse.cold.defaultTtlDays` to `9999` instead.
-  Raise or remove any `CLICKHOUSE_COLD_STORAGE_<TABLE>_TTL_DAYS` you set too, since it takes precedence, then check the result with `SHOW CREATE TABLE`.
-
-  Keep the bucket: data already on S3 stays there, and new data still goes there when the local disk is full.
-</Warning>
-
-### PostgreSQL
-
-- Grows slowly: metadata only (users, projects, configurations)
-- 10-20 GB is sufficient for the size profiles on this page
-
-### Redis
-
-- Minimal storage: job queue, cache and sessions
-- 1-5 GB is sufficient
+See [Storage Sizing](/self-hosting/configuration/storage-sizing) for the ClickHouse disk to provision per million traces, S3 cold storage, PostgreSQL and Redis.
 
 ## Redis or Valkey
 
@@ -83375,7 +83425,6 @@ For an external server, use Redis 7.0 or later, or Valkey 7.2 or later.
   For ClickHouse, prioritize memory over CPU. ClickHouse benefits from large memory for caching and
   merge operations.
 </Tip>
-
 ---
 
 # FILE: ./self-hosting/configuration/sso.mdx
@@ -83619,6 +83668,74 @@ Installations that configure a sign-in provider in the deployment settings
 keep working after an upgrade, with the same redirect URI. To move to a
 connection set up in **Settings**, follow
 [Move to your own identity provider](/platform/sso-update).
+
+---
+
+# FILE: ./self-hosting/configuration/storage-sizing.mdx
+
+---
+title: Storage Sizing
+description: "How much disk ClickHouse, PostgreSQL and Redis need for your traces, and when to use S3 cold storage"
+---
+
+ClickHouse holds your traces and needs most of the disk. PostgreSQL and Redis stay small. For CPU, memory and throughput, see [Sizing & Scaling](/self-hosting/configuration/sizing-and-scaling).
+
+## ClickHouse hot storage
+
+Disk use depends on how many spans a trace has and how long its inputs and outputs are. These are compressed sizes on one replica, for the tables that hold traces, spans and their events:
+
+| Spans per trace | GB per million traces, short texts | GB per million traces, average | Disk to provision, average |
+| --- | --- | --- | --- |
+| 1 | ~3 | ~6 | ~9 GB |
+| 3 | ~7 | ~16 | ~22 GB |
+| 6 | ~12 | ~30 | ~42 GB |
+| 10 | ~19 | ~48 | ~69 GB |
+| 20 | ~37 | ~95 | ~136 GB |
+| 50 | ~91 | ~236 | ~338 GB |
+
+- The average is about 1.4 KB per trace plus 4.7 KB per span, measured across all kinds of traffic, coding agents included. Short texts take about 1.8 KB per span. Long prompts, long tool results and retrieved documents can take 10 KB per span or more.
+- "Disk to provision" leaves 30% of the volume free. ClickHouse writes a merged copy before it deletes the originals, so a full disk stops merges and then inserts.
+- Each replica stores all the data. With `clickhouse.replicas: 3`, provision this size three times.
+- An online evaluation that runs on every trace adds at least 1 GB per million runs, more when it reads long inputs.
+- Not included: log records and metrics, which coding agents also send, stored files, and ClickHouse's own system logs.
+
+Multiply by the traces you keep. For 1 million traces a month at the average size, one replica needs:
+
+| Spans per trace | Disk, 90 days | Disk, 1 year | Disk, 5 years |
+| --- | --- | --- | --- |
+| 3 | ~65 GB | ~270 GB | ~1.3 TB |
+| 6 | ~125 GB | ~510 GB | ~2.5 TB |
+| 10 | ~210 GB | ~830 GB | ~4.1 TB |
+| 20 | ~400 GB | ~1.6 TB | ~8.2 TB |
+
+Set the size with `clickhouse.storage.size` when you install. On a running install, grow the `data` PersistentVolumeClaim of each ClickHouse pod: Kubernetes refuses a new size through the chart, and the storage class must allow volume expansion.
+
+## ClickHouse cold storage (S3, optional)
+
+Cold storage moves older data to S3. It is off by default, and we recommend leaving it off: it usually costs more than it saves. Give ClickHouse a larger local disk instead.
+
+- S3 charges for every request. ClickHouse rewrites whole parts on S3 when it merges them and when rows in them expire, and those requests can cost far more than storing the data.
+- Every replica writes its own copy to S3, so 3 replicas store the cold data three times and pay for the requests three times.
+- Queries without a date range read the old data from S3, which is much slower than local disk.
+
+If you still want it, set `clickhouse.cold.enabled: true`, plus `clickhouse.objectStorage.bucket` and its `region` or `endpoint`. Data older than `clickhouse.cold.defaultTtlDays` (49) then moves to S3. Keep it a multiple of 7, to match ClickHouse's weekly partitions, and size the local disk for the days before the move.
+
+<Warning>
+  Decide before the first start. ClickHouse refuses to switch an existing table to the cold storage policy. It also can't start once `clickhouse.cold.enabled` goes back to `false`, because the tables still use that policy. To stop moving data by age, raise `clickhouse.cold.defaultTtlDays` to `9999` instead.
+  Raise or remove any `CLICKHOUSE_COLD_STORAGE_<TABLE>_TTL_DAYS` you set too, since it takes precedence, then check the result with `SHOW CREATE TABLE`.
+
+  Keep the bucket: data already on S3 stays there, and new data still goes there when the local disk is full.
+</Warning>
+
+## PostgreSQL
+
+- Grows slowly: metadata only (users, projects, configurations)
+- 10-20 GB is sufficient for the [size profiles](/self-hosting/configuration/sizing-and-scaling#size-profiles)
+
+## Redis
+
+- Minimal storage: job queue, cache and sessions
+- 1-5 GB is sufficient
 
 ---
 
@@ -86081,7 +86198,7 @@ The `clickhouse-serverless` subchart auto-tunes internal parameters from two inp
 
 The `langwatch/clickhouse-serverless` Docker image is a performance-tweaked ClickHouse build optimized for LangWatch's traffic patterns, high-throughput event ingestion with concurrent analytical queries.
 
-**Storage**: all data on local SSD by default, with native `BACKUP`/`RESTORE` to S3. Moving older data to S3 is [optional and off by default](/self-hosting/configuration/sizing-and-scaling#clickhouse-cold-storage-s3-optional).
+**Storage**: all data on local SSD by default, with native `BACKUP`/`RESTORE` to S3. Moving older data to S3 is [optional and off by default](/self-hosting/configuration/storage-sizing#clickhouse-cold-storage-s3-optional).
 
 ### Redis
 
@@ -89103,7 +89220,7 @@ LangWatch includes Skynet, an internal event debugging tool that lets you inspec
 
 ### How much disk space does ClickHouse need?
 
-Roughly 2 to 5 KB per span (compressed), more with long texts. See [Sizing & Scaling](/self-hosting/configuration/sizing-and-scaling#storage-sizing) for detailed estimates.
+Roughly 2 to 5 KB per span (compressed), more with long texts. See [Storage Sizing](/self-hosting/configuration/storage-sizing) for detailed estimates.
 
 ### Can I use an existing PostgreSQL, Redis?
 
@@ -89793,6 +89910,10 @@ The bundled ClickHouse now gives `default` the right to manage users, roles and 
 
 The bundled ClickHouse also hides the value of the LangWatchQL capability setting, `custom_api_key_hash`, in logged statements and request URLs, and any 64-character hex value in every log line. Set `CLICKHOUSE_MASK_SHA256_HEX=false` to keep those visible. List other settings to hide in `CLICKHOUSE_MASKED_SETTINGS`, or set it empty to turn masking off. If you run your own ClickHouse, add the same `query_masking_rules` entry yourself.
 
+### Shorter write wait on chart-managed ClickHouse
+
+The bundled ClickHouse now holds a small write for at most 200 ms before it starts to store it, instead of 1 second, so workers finish jobs sooner. It stores more, smaller parts in return. To keep the earlier wait, set `clickhouse.asyncInsertBusyTimeoutMs: 1000`. See [How long a write waits](/self-hosting/configuration/sizing-and-scaling#how-long-a-write-waits).
+
 ### Database privileges
 
 The upgrade keeps its ledger in its own Postgres schema, `<schema>_upgrade_ledger`, beside the installation's. The `DATABASE_URL` role needs `CREATE` on the database to create it, or you can create that schema beforehand, owned by the role. Without either, the api and the worker refuse to start and name the missing privilege.
@@ -90208,7 +90329,7 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 This applies only with `clickhouse.cold.enabled: true`, which is off by default. New data used to go straight to S3. It now stays on the local disk until it is older than `clickhouse.cold.defaultTtlDays` (49 days by default), and then moves to S3. Data already on S3 stays there.
 
-Before you upgrade, grow the `data` PersistentVolumeClaim of each ClickHouse pod so it holds that many days. See [Storage sizing](/self-hosting/configuration/sizing-and-scaling#storage-sizing) for how much that is.
+Before you upgrade, grow the `data` PersistentVolumeClaim of each ClickHouse pod so it holds that many days. See [Storage sizing](/self-hosting/configuration/storage-sizing) for how much that is.
 
 If the disk can't grow, make ClickHouse move its largest parts to S3 early. With `0.2` it does so once less than 20% of the disk is free:
 

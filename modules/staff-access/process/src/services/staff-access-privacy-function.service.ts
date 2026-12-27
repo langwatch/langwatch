@@ -1,6 +1,6 @@
 /**
  * The privacy ops functions (ADR-202), all through data-privacy's `*Api` (§3): the PII model
- * scope and its write, what its patterns would cost, and the mark that keeps the model free.
+ * scope, what its patterns would cost, and what staff set on the model's and the checks' price.
  * Spec: modules/staff-access/specs/staff-access-functions-privacy.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
@@ -11,6 +11,7 @@ import type {
   StaffAccessFunctionInput,
   StaffAccessFunctionOutput,
 } from "@langwatch/staff-access-contract";
+import { Temporal } from "@langwatch/time";
 
 import {
   pageInputOf,
@@ -18,12 +19,17 @@ import {
   PROJECT_READS_IN_FLIGHT,
   type StaffAccessCalledFunctionRuns,
 } from "../rules/staff-access-function.rules.ts";
+import { isoText } from "../rules/staff-access.rules.ts";
 
 type PrivacyFunctionDeps = Readonly<{
   projects: Pick<ProjectApi, "listIdsByOrganization">;
   dataPrivacy: Pick<
     DataPrivacyApi,
-    "findPiiReadAroundEstimates" | "getPiiModelScope" | "setPiiModelScope" | "setPiiModelKeptFree"
+    | "findPiiReadAroundEstimates"
+    | "getPiiModelScope"
+    | "setPiiModelScope"
+    | "setPiiModelKeptFree"
+    | "setPiiCheckTerms"
   >;
 }>;
 
@@ -38,11 +44,34 @@ export class StaffAccessPrivacyFunctionService {
       "privacy.pii_read_around_estimates": (call) => this.piiReadAroundEstimates(call),
       "privacy.set_pii_model_kept_free": ({ input, organizationId }) =>
         this.deps.dataPrivacy.setPiiModelKeptFree({ organizationId, keptFree: input.keptFree }),
+      "privacy.set_pii_check_terms": (call) => this.setPiiCheckTerms(call),
     };
   }
 
   static create(deps: PrivacyFunctionDeps): StaffAccessPrivacyFunctionService {
     return new StaffAccessPrivacyFunctionService(deps);
+  }
+
+  private async setPiiCheckTerms({
+    input: { kind, monthlyMaximumUsd },
+    organizationId,
+  }: Readonly<{
+    input: StaffAccessFunctionInput<"privacy.set_pii_check_terms">;
+    organizationId: string;
+  }>): Promise<StaffAccessFunctionOutput<"privacy.set_pii_check_terms">> {
+    const written = await this.deps.dataPrivacy.setPiiCheckTerms(
+      kind === "none" || monthlyMaximumUsd === undefined
+        ? { organizationId, kind: "none" }
+        : { organizationId, kind, monthlyMaximumUsd },
+    );
+    const { terms, monthlyMaximumNanoUsd, usedNanoUsd, pausedUntil } = written;
+    return {
+      terms: terms.kind,
+      monthlyMaximumNanoUsd,
+      usedNanoUsd,
+      pausedUntil:
+        pausedUntil === null ? null : isoText(Temporal.Instant.fromEpochMilliseconds(pausedUntil)),
+    };
   }
 
   /**

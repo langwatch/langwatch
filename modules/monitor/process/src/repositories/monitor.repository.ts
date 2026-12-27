@@ -15,7 +15,6 @@ import type {
   MonitorUpdateInput,
   MonitorWithEvaluator,
   MonitorsOfEvaluatorInput,
-  MonitorModelCount,
   MonitorModelRunQuery,
   MonitorPromptConditionsQuery,
   MonitorUsageCount,
@@ -23,7 +22,7 @@ import type {
 } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 
-import type { MonitorModelRunRow } from "../rules/monitor-model-count.rules.ts";
+import type { MonitorModelRunRow, MonitorOwnModelRow } from "../rules/monitor-model-count.rules.ts";
 import type { PiiSwitch } from "../rules/monitor-pii.rules.ts";
 import type { MonitorPromptRow } from "../rules/monitor-prompt-conditions.rules.ts";
 
@@ -166,8 +165,8 @@ export interface MonitorRepository {
   ): Promise<Monitor>;
   /** The usage report's count; the caller never passes an empty project list. */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount>;
-  /** Monitors that run one of the models from their own settings, not a saved evaluator's. */
-  countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
+  /** Monitors whose own settings name one of the models, whether or not those settings run. */
+  findNamingModels(input: { models: readonly string[] }): Promise<MonitorOwnModelRow[]>;
   /** Enabled evaluations and guardrails naming the models or the evaluators, oldest first. */
   findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRunRow[]>;
   /** Monitors with a `{%` in their own settings, enabled or not, by id. */

@@ -30,6 +30,7 @@ import {
   type EventingParticipation,
   type FoldProjectionStore,
   type FoldReadAuthorizer,
+  type PriorEventsRead,
   type RetentionPolicyResolver,
   createTenantId,
 } from "@langwatch/eventing";
@@ -288,7 +289,7 @@ import {
   buildTraceProjectMilestonesPipeline,
   type TraceProjectMilestonesDefinition,
 } from "../eventing/trace-project-milestones.pipeline.ts";
-import { TraceSummaryStore } from "../eventing/trace-summary.store.ts";
+import { hasPersistableSignal, TraceSummaryStore } from "../eventing/trace-summary.store.ts";
 import { EventingTraceTopicAssignment } from "../eventing/trace-topic-assignment.commands.ts";
 import type { TraceBraidReadsRepository } from "../features/braid/repositories/trace-braid-reads.repository.ts";
 import {
@@ -450,6 +451,7 @@ import {
   TraceReadFullIoService,
   type TraceFullIo,
 } from "../features/read/services/trace-read-full-io.service.ts";
+import { TraceRecentReadService } from "../features/read/services/trace-recent-read.service.ts";
 import { SpanStorageService } from "../features/read/services/trace-span-storage-read.service.ts";
 import { TraceSummaryService } from "../features/read/services/trace-summary-read.service.ts";
 import {
@@ -459,8 +461,10 @@ import {
   type TraceRemovalPipelineDefinition,
 } from "../features/removal/eventing/trace-removal.pipeline.ts";
 import { TraceRemovalsStore } from "../features/removal/eventing/trace-removals.store.ts";
+import type { TraceRemovalRepository } from "../features/removal/repositories/trace-removal.repository.ts";
 import { TraceErasedIngestService } from "../features/removal/services/trace-erased-ingest.service.ts";
 import { TraceErasedWriteService } from "../features/removal/services/trace-erased-write.service.ts";
+import { TraceErasureAlertService } from "../features/removal/services/trace-erasure-alert.service.ts";
 import { TraceErasureFailedService } from "../features/removal/services/trace-erasure-failed.service.ts";
 import { TraceErasureJobService } from "../features/removal/services/trace-erasure-job.service.ts";
 import { TraceErasureMarkingService } from "../features/removal/services/trace-erasure-marking.service.ts";
@@ -499,6 +503,7 @@ import type { TracePayloadReaderRepository } from "../repositories/trace-payload
 import type { TraceProjectedReadRepository } from "../repositories/trace-projected-read.repository.ts";
 import { TraceRecordRepository } from "../repositories/trace-record.repository.ts";
 import type { TraceSpanDedupRepository } from "../repositories/trace-span-dedup.repository.ts";
+import type { CachedTraceSummaryReader } from "../repositories/trace-summary-fold-cache.repository.ts";
 import { TraceSummaryReaderRepository } from "../repositories/trace-summary-reader.repository.ts";
 import {
   TRACE_SUMMARY_LOOKUP_FORWARD_MS,
@@ -517,6 +522,7 @@ import {
 import { generateAsciiTree } from "../rules/trace-formatting.rules.ts";
 import { tracePath, tracePlatformUrl } from "../rules/trace-platform-url.rules.ts";
 import { formatSpansDigest, formatSpansDigestBounded } from "../rules/trace-readable-span.rules.ts";
+import { summaryAsStored } from "../rules/trace-summary-stored-values.rules.ts";
 import { spanAnalyticsFloorOf } from "../rules/trace-widget-columns.rules.ts";
 import {
   clampToWithheld,
@@ -619,6 +625,11 @@ import type {
 const logger = createLogger("langwatch:trace:app");
 
 const FACETS_DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Stands in where a hand-built setup hands the erasure pipeline no event log. */
+const refuseWithoutEventLog: PriorEventsRead = async ({ aggregateId }) => {
+  throw new Error(`No event log to read the erasure request ${aggregateId} from`);
+};
 
 /** One facets window bound as epoch milliseconds, whichever way it was written. */
 function facetWindowBound(value: string): number {
@@ -895,6 +906,8 @@ export interface TraceAppDependencies {
     braidReads: TraceBraidReadsRepository;
     /** The legacy trace read the `traces.*` and `spans.*` surfaces call. */
     read: TraceLegacyRead;
+    /** One read of a trace shared by the evaluations that judge it; absent, each reads its own. */
+    recent?: Pick<TraceRecentReadService, "readTrace"> | undefined;
     list: TracesListReader;
     sessionGroups: TracesSessionGroupsReader;
     spans: TracesSpanReader;
@@ -1125,6 +1138,7 @@ type TraceRemovalComposition = {
   recovery: TraceErasureRecoveryService;
   marking: TraceErasureMarkingService;
   notifications: TraceErasureNotificationService;
+  alerts: TraceErasureAlertService;
   erasedWrites: TraceErasedWriteService;
 };
 
@@ -1431,7 +1445,11 @@ export class TraceModule implements TraceApi, CollectorApp {
           queryClassification: TraceQueryClassificationService.create({
             evaluation: TraceModule.#composeQuery().evaluation,
           }),
-          summaryReader: FoldedTraceSummaryReader.create(summaryStore),
+          summaryReader: FoldedTraceSummaryReader.create({
+            store: summaryStore,
+            cache: options.repositories.summaryFoldCache,
+            removals: options.repositories.removals,
+          }),
           records: {
             getById: async ({ projectId, traceId }) => {
               const resolved = await protections.resolve({
@@ -1476,6 +1494,10 @@ export class TraceModule implements TraceApi, CollectorApp {
         erasedIngest,
         braidReads: options.repositories.braidReads,
         read,
+        recent: TraceRecentReadService.create({
+          summaries: options.repositories.summaryFoldCache,
+          removals: options.repositories.removals,
+        }),
         list,
         sessionGroups: SessionGroupsService.create({
           repository: options.repositories.sessionGroups,
@@ -1749,6 +1771,7 @@ export class TraceModule implements TraceApi, CollectorApp {
         renderer: ReactEmailMailRenderer.create(),
         publicBaseUrl: setup.config.publicBaseUrl,
       }),
+      alerts: TraceErasureAlertService.create(),
       erasedWrites: TraceErasedWriteService.create({
         removals: repositories.removals,
         storage: repositories.erasureStorage,
@@ -1776,8 +1799,10 @@ export class TraceModule implements TraceApi, CollectorApp {
   }
 
   /** trace_erasure: the request's record, its marks, and the worker's erase job. */
-  traceErasurePipeline(): TraceErasurePipelineDefinition {
-    return buildTraceErasurePipeline(this.#removalComposition());
+  traceErasurePipeline({
+    priorEvents = refuseWithoutEventLog,
+  }: { priorEvents?: PriorEventsRead | undefined } = {}): TraceErasurePipelineDefinition {
+    return buildTraceErasurePipeline({ ...this.#removalComposition(), priorEvents });
   }
 
   connectTraceErasure(commands: EventingCommands<TraceErasurePipelineDefinition>): void {
@@ -2824,15 +2849,34 @@ export class TraceModule implements TraceApi, CollectorApp {
     return { ...saved, patch: redactPatchForViewer({ patch: saved.patch, ...view }) };
   }
 
-  async readTracesWithSpans(input: TraceReadTracesWithSpansInput): Promise<Trace[]> {
-    await this.#readBounds.assertIdsWithinBound(input.projectId, input.traceIds);
+  async readTracesWithSpans({
+    allowsRecentCopy,
+    ...input
+  }: TraceReadTracesWithSpansInput): Promise<Trace[]> {
+    const { projectId, traceIds, protections } = input;
+    await this.#readBounds.assertIdsWithinBound(projectId, traceIds);
+    const authorization = await this.#authorizeContentRead({
+      projectId,
+      route: "TraceApi.readTracesWithSpans",
+    });
+    const read = (how: Pick<typeof input, "occurredAt"> & { onPreviewKept?: () => void }) =>
+      this.#contentReader.readTracesWithSpans({
+        ...input,
+        occurredAt: how.occurredAt,
+        authorization,
+        ...(how.onPreviewKept ? { onPreviewKept: how.onPreviewKept } : {}),
+      });
 
-    return this.#contentReader.readTracesWithSpans({
-      ...input,
-      authorization: await this.#authorizeContentRead({
-        projectId: input.projectId,
-        route: "TraceApi.readTracesWithSpans",
-      }),
+    const { recent } = this.#dependencies.traces;
+    const [traceId] = traceIds;
+    // An edited view or a caller's own time bound is not what a copy holds.
+    const asksWholeTrace = traceIds.length === 1 && !input.withEditOverlay && !input.occurredAt;
+    if (!allowsRecentCopy || !recent || !traceId || !asksWholeTrace) return read(input);
+    return recent.readTrace({
+      projectId,
+      traceId,
+      protections,
+      read,
     });
   }
 
@@ -5251,17 +5295,27 @@ class TraceComposedIngressCommand extends TraceIngressCommand {
   }
 }
 
-/** The trace tree's summary, read from the folded `trace_summaries` projection. */
+type FoldedSummaryDeps = Readonly<{
+  store: FoldProjectionStore<TraceSummaryData>;
+  cache?: CachedTraceSummaryReader;
+  removals?: Pick<TraceRemovalRepository, "findRows">;
+}>;
+
+/** The trace's summary: what its fold cached, else the `trace_summaries` row the fold wrote. */
 export class FoldedTraceSummaryReader extends TraceSummaryReaderRepository {
-  static create(store: FoldProjectionStore<TraceSummaryData>): FoldedTraceSummaryReader {
-    return new FoldedTraceSummaryReader(store);
+  static create(deps: FoldedSummaryDeps): FoldedTraceSummaryReader {
+    return new FoldedTraceSummaryReader(deps);
   }
 
   #store: FoldProjectionStore<TraceSummaryData>;
+  #cache: FoldedSummaryDeps["cache"];
+  #removals: FoldedSummaryDeps["removals"];
 
-  private constructor(store: FoldProjectionStore<TraceSummaryData>) {
+  private constructor({ store, cache, removals }: FoldedSummaryDeps) {
     super();
     this.#store = store;
+    this.#cache = cache;
+    this.#removals = removals;
   }
 
   async findSummary({
@@ -5275,6 +5329,8 @@ export class FoldedTraceSummaryReader extends TraceSummaryReaderRepository {
     occurredAtMs?: number;
     widen?: boolean;
   }): Promise<TraceSummaryData | null> {
+    const [cached] = await this.#findCached({ tenantId, traceId });
+    if (cached) return cached;
     const context = { aggregateId: traceId, tenantId: createTenantId(tenantId) };
     if (occurredAtMs === undefined) {
       const read = await this.#store.get(traceId, context);
@@ -5295,6 +5351,30 @@ export class FoldedTraceSummaryReader extends TraceSummaryReaderRepository {
     }
 
     return null;
+  }
+
+  /**
+   * The state the fold cached after it wrote the row, as a read of the row answers it. None for a
+   * state the store would not have written, or a trace with a removal or whose removals cannot be
+   * read: the store decides those.
+   */
+  async #findCached({
+    tenantId,
+    traceId,
+  }: {
+    tenantId: string;
+    traceId: string;
+  }): Promise<TraceSummaryData[]> {
+    if (!this.#cache || !this.#removals) return [];
+    const [state] = await this.#cache.findCachedSummary({ tenantId, traceId });
+    if (!state || !hasPersistableSignal(state)) return [];
+    try {
+      const removed = await this.#removals.findRows({ tenantId, traceIds: [traceId] });
+      if (removed.length > 0) return [];
+    } catch {
+      return [];
+    }
+    return [summaryAsStored({ state, traceId })];
   }
 }
 
