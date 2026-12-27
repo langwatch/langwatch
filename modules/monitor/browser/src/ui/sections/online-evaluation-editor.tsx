@@ -13,6 +13,7 @@ import {
   describeBatchOverlap,
   judgeRunOf,
   sentenceReadingOf,
+  sentSampleOf,
   unreadVariablesOf,
 } from "@langwatch/monitor-contract/draft";
 import { History } from "lucide-react";
@@ -445,11 +446,6 @@ function VersionDialogs({
   );
 }
 
-/** A batch judges every item it matched, so its estimate is never sampled (ADR-261). */
-function judgedShareOf({ what, sample }: { what: WhatToEvaluate; sample: number }): number {
-  return what.isBatch ? 1 : sample;
-}
-
 /** At batch level, what one batch judges as a plural noun; undefined at the other levels. */
 function batchItemsOf(what: WhatToEvaluate): string | undefined {
   if (!what.isBatch) return undefined;
@@ -597,7 +593,7 @@ export function OnlineEvaluationEditor({
     statement: what.sentStatement,
     level: what.savedLevel,
     parses: what.isConfirmed,
-    sample: judgedShareOf({ what, sample: form.sample }),
+    sample: sentSampleOf({ isBatch: what.isBatch, sample: form.sample }),
     preconditions: checkedConditionsOf({ kept: form.conditions, isBatch: what.isBatch }),
   });
   // What the judge is once it runs: a picked evaluator this editor can read is that judge.
@@ -651,6 +647,7 @@ export function OnlineEvaluationEditor({
     written: form.written,
     persisted: form.persisted,
     hasMore: hasFollowUps && followUps.isChanged,
+    isDraftEdited: held.draft.revision > 0,
   });
 
   const save = () => {
@@ -731,6 +728,7 @@ export function OnlineEvaluationEditor({
                     projectId={projectId}
                     judge={form.judge}
                     onChange={form.setJudge}
+                    onEvaluatorRead={form.readEvaluator}
                     defaultModel={form.defaultModel}
                     variables={form.variables}
                     ownInputs={form.ownInputs}

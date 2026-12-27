@@ -5,13 +5,19 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  acceptParts,
   acceptQuery,
   editJudge,
   editParts,
   fillModel,
+  setConditions,
+  setDailyCap,
+  setEndRule,
+  setLabel,
   setLevel,
   setName,
   setSample,
+  setSchedule,
   writeQuery,
 } from "../online-evaluation-draft-edits.ts";
 import { openedDraftOf, shownJudgeOf } from "../online-evaluation-draft-fields.ts";
@@ -20,6 +26,7 @@ import { DEFAULT_JUDGE, withPrompt, type JudgeDraft } from "../online-evaluation
 
 const NAMES = ["input", "output"];
 const GIVEN = NAMES.map((name) => ({ name, expression: name }));
+const OUTPUT_ONLY = { conditions: [], variables: [{ name: "output", expression: "output" }] };
 const SELECTION = { level: "trace", variables: NAMES } as const;
 
 const opened = (judge: Partial<JudgeDraft> = {}): EditorDraft =>
@@ -53,6 +60,43 @@ describe("an edit of the draft", () => {
     expect(shownOf(draft).prompt).toBe("Is {{output}} polite?");
   });
 
+  /** @scenario "Each edit of the draft marks the fields it changed" */
+  it.each<[string, (draft: EditorDraft) => EditorDraft, string[]]>([
+    ["the name", (draft) => setName({ draft, name: "Refunds" }), ["name"]],
+    ["the sample", (draft) => setSample({ draft, sample: 0.5 }), ["sample"]],
+    ["the daily cap", (draft) => setDailyCap({ draft, dailyCap: "7" }), ["dailyCapUsd"]],
+    ["the label", (draft) => setLabel({ draft, label: "production" }), ["evaluatorLabel"]],
+    [
+      "the conditions",
+      (draft) => setConditions({ draft, conditions: { kind: "stored", value: { kept: true } } }),
+      ["preconditions"],
+    ],
+    [
+      "when a conversation ends",
+      (draft) =>
+        setEndRule({ draft, endRule: { ...draft.what.endRule, alsoEndsWhen: "SpanCount > 9" } }),
+      ["endRule"],
+    ],
+    [
+      "when a batch runs",
+      (draft) => setSchedule({ draft, schedule: { ...draft.what.schedule, cron: "5 4 * * *" } }),
+      ["schedule"],
+    ],
+    [
+      "the query as text",
+      (draft) => writeQuery({ draft, query: "SELECT output FROM traces" }),
+      ["query"],
+    ],
+    ["the query in words", (draft) => editParts({ draft, parts: OUTPUT_ONLY }), ["query"]],
+    [
+      "the level, which reads another view",
+      (draft) => setLevel({ draft, choice: "conversation", shown: inWords(draft) }),
+      ["level", "query"],
+    ],
+  ])("marks %s and no other field", (_what, edit, fields) => {
+    expect(Object.keys(edit(opened()).changedAt).toSorted()).toEqual(fields);
+  });
+
   /** @scenario "An edit that changes nothing leaves the draft as it was" */
   it("is the same draft when nothing changed", () => {
     const draft = opened();
@@ -60,6 +104,16 @@ describe("an edit of the draft", () => {
     expect(setSample({ draft, sample: 1 })).toBe(draft);
     const shown = shownOf(draft);
     expect(editJudge({ draft, shown, next: { ...shown }, selection: SELECTION })).toBe(draft);
+  });
+
+  /** @scenario "A judge setting that already has its new value is no change" */
+  it("is the same draft when the judge already holds what was picked", () => {
+    const start = opened();
+    const shown = shownOf(start);
+    const next = { ...shown, llmModel: "openai/gpt-5.5-mini" };
+    const picked = editJudge({ draft: start, shown, next, selection: SELECTION });
+
+    expect(editJudge({ draft: picked, shown, next, selection: SELECTION })).toBe(picked);
   });
 
   /** @scenario "Two edits of different judge settings both stay" */
@@ -115,12 +169,21 @@ describe("what the page corrects by itself", () => {
   });
 });
 
+describe("a field the page adds to the query", () => {
+  /** @scenario "A field the judge reads joins the query and is no change of the member's" */
+  it("is selected and marks nothing", () => {
+    const draft = acceptParts({ draft: opened(), parts: OUTPUT_ONLY });
+
+    expect(draft.what.query).toBe(editParts({ draft: opened(), parts: OUTPUT_ONLY }).what.query);
+    expect(draft).toMatchObject({ revision: 0, changedAt: {} });
+  });
+});
+
 describe("a level change", () => {
   /** @scenario "Going back to a level brings back the query it had" */
   it("brings back the query the level had", () => {
     const start = opened();
-    const parts = { conditions: [], variables: [{ name: "output", expression: "output" }] };
-    const written = editParts({ draft: start, parts });
+    const written = editParts({ draft: start, parts: OUTPUT_ONLY });
     const conversation = setLevel({
       draft: written,
       choice: "conversation",

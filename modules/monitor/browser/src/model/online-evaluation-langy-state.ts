@@ -177,7 +177,7 @@ export function editorStateOf({
     revision,
     monitorId: origin?.monitor.id ?? null,
     draft: {
-      ...monitorDraftOf({ draft, variables, evaluatorId: kept, base }),
+      ...monitorDraftOf({ draft, variables, evaluatorId: kept, base }).fields,
       // The member's own text: a batch is sent with bounds the editor adds, which Langy leaves out.
       query: draft.what.query,
     },

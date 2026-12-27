@@ -1,7 +1,7 @@
 Feature: The online evaluation editor keeps one draft
   As a member writing an online evaluation
-  I want every field I set to be one draft, whatever wrote it
-  So that a change made for me from outside the page and my own typing never overwrite each other
+  I want every field I set to be one draft that records which fields changed, whatever wrote them
+  So that a change made for me from outside the page can leave the fields I changed alone
 
   Background:
     Given the online evaluation editor is open
@@ -17,6 +17,12 @@ Feature: The online evaluation editor keeps one draft
   @unit
   Scenario: An edit that changes nothing leaves the draft as it was
     When a field is set to the value it has
+    Then the draft and its revision stay the same
+
+  @unit
+  Scenario: A judge setting that already has its new value is no change
+    Given the judge got another model while the model menu was open
+    When I pick that same model from the menu
     Then the draft and its revision stay the same
 
   @unit
@@ -36,6 +42,19 @@ Feature: The online evaluation editor keeps one draft
     When the project's default model fills in the judge's empty model
     Then the judge has that model
     And no field is marked as changed
+
+  @unit
+  Scenario: A field the judge reads joins the query and is no change of the member's
+    When the page adds the field the prompt names to the query by itself
+    Then the query selects that field
+    And no field is marked as changed
+
+  @integration
+  Scenario: A picked evaluator edited elsewhere is no change of the member's
+    Given I picked a saved evaluator
+    When that evaluator is renamed on its own page
+    Then the editor shows the new name
+    And the draft marks no change for it
 
   @unit
   Scenario: Going back to a level brings back the query it had
@@ -67,6 +86,19 @@ Feature: The online evaluation editor keeps one draft
       | topic clustering |
 
   @unit
+  Scenario: Settings the form does not show stay when a draft is written again
+    Given an evaluator with settings the form does not show
+    When a draft is opened from its API fields and written as them again
+    Then those settings are as they were
+
+  @unit
+  Scenario: A daily cap that is no amount is reported and not written as no cap
+    Given I typed "1O" as the daily cap
+    When the draft is written as the API's fields
+    Then the daily cap is named as a field that cannot be saved
+    And a deterministic check, which has no cap, reports none
+
+  @unit
   Scenario: A draft on a saved evaluator names it instead of a judge
     Given a draft that runs an evaluator the project already has
     When it is written as the API's fields
@@ -96,3 +128,15 @@ Feature: The online evaluation editor keeps one draft
   Scenario: A change made to the draft from outside the page shows on it
     When the draft's query is changed from outside the page
     Then the page shows the new query and checks it
+
+  @integration
+  Scenario: Leaving the page closes the draft
+    When I leave the page
+    Then its draft is gone
+    And a change from outside the page is refused
+
+  @integration
+  Scenario: Leaving after a change made from outside the page asks first
+    Given I pressed nothing on the page
+    When the draft's query is changed from outside the page
+    Then leaving asks whether to drop the change

@@ -29,7 +29,7 @@ import {
   type ShownWords,
   writeQuery,
 } from "./online-evaluation-draft-edits.ts";
-import { savedLevelOf } from "./online-evaluation-draft-fields.ts";
+import { type DraftIssue, savedLevelOf } from "./online-evaluation-draft-fields.ts";
 import type { DraftField, DraftRevision, EditorDraft } from "./online-evaluation-draft.ts";
 import { endRuleDraftOf } from "./online-evaluation-end-rule.ts";
 import { judgeOverSelection } from "./online-evaluation-judge-source.ts";
@@ -110,9 +110,6 @@ export type MonitorUpdate = z.infer<typeof monitorUpdatePayloadSchema>;
 
 /** A field of the update, by the name it is sent under. */
 export type MonitorUpdateField = Exclude<keyof MonitorUpdate, "revision">;
-
-/** Something that keeps a draft from being saved or an update from being written. */
-export type DraftIssue = Readonly<{ field: string; message: string }>;
 
 /** The name the API has for a draft's field. */
 export function apiFieldOf(

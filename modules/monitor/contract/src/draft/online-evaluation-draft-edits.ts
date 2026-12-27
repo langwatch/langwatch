@@ -38,6 +38,7 @@ import {
   type LevelChoice,
   type QueryParts,
 } from "./online-evaluation-query-words.ts";
+import type { SavedEvaluator } from "./online-evaluation-saved-evaluator.ts";
 import { detectVariableRename, type NamedExpression } from "./online-evaluation-variable-rename.ts";
 
 /** The query replaced, with the words it was printed from when it was. */
@@ -64,6 +65,15 @@ export function editParts<Draft extends QueryDraft>({
   const { level, isBatch } = draft.what;
   const query = printStatement(parts, level, { isBatch });
   return withWhat({ draft, change: { query, words: { parts, level } } });
+}
+
+/** The page's own correction: a field the judge reads, selected by the query. */
+export function acceptParts<Draft extends QueryDraft>(input: {
+  draft: Draft;
+  parts: QueryParts;
+}): Draft {
+  const { query, words } = editParts(input).what;
+  return { ...input.draft, what: { ...input.draft.what, query, words } };
 }
 
 /** What the words show of the query now, and whether they hold all of it. */
@@ -214,11 +224,14 @@ export function editJudge({
   const { judge: source } = draft.form;
   const now = judgeOverSelection({ source, selection });
   const edited = { ...now, ...Object.fromEntries(keys.map((key) => [key, next[key]])) };
+  // The judge may hold what was set since it was drawn.
+  const changed = changedKeysOf(now, edited);
+  if (changed.length === 0) return draft;
   const judge = sourceAfterEdit({ source, next: edited, selection });
   return marked({
     before: draft,
     after: { ...draft, form: { ...draft.form, judge } },
-    fields: keys.map((key) => `judge.${key}` as const),
+    fields: changed.map((key) => `judge.${key}` as const),
   });
 }
 
@@ -291,4 +304,19 @@ export function fillModel({
   const next = { ...judgeOverSelection({ source, selection }), llmModel: model };
   const judge = sourceAfterEdit({ source, next, selection });
   return { ...draft, form: { ...draft.form, judge, filledModel: model } };
+}
+
+/** The page's own correction: the picked evaluator as it was read again, edited elsewhere. */
+export function acceptEvaluator({
+  draft,
+  saved,
+}: {
+  draft: EditorDraft;
+  saved: SavedEvaluator;
+}): EditorDraft {
+  const { judge: source } = draft.form;
+  const { engine, saved: held } = source.judge;
+  if (engine !== "specialised" || held?.id !== saved.id || isSame(held, saved)) return draft;
+  const judge = { ...source, judge: { ...source.judge, saved } };
+  return { ...draft, form: { ...draft.form, judge } };
 }

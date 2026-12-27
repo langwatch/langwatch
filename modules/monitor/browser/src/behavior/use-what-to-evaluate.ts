@@ -16,6 +16,7 @@ import {
   type MonitorQueryLevel,
 } from "@langwatch/monitor-contract";
 import {
+  acceptParts,
   type BatchBounding,
   batchBoundingOf,
   type BatchSchedule,
@@ -34,6 +35,8 @@ import {
   type QueryParts,
   type QueryWords,
   savedLevelOf,
+  type SentWhat,
+  sentWhatOf,
   setBatchItem,
   setEndRule,
   setLevel,
@@ -75,6 +78,8 @@ export type WhatToEvaluate = Readonly<{
   statement: string;
   /** The statement a save, Test it and the estimate send: a batch's is bounded by its window. */
   sentStatement: string;
+  /** The query, its level and when it runs, as a save writes them. */
+  sent: SentWhat;
   /** The parts of this statement when they are drawn, else of the last statement that parsed. */
   parts: QueryParts;
   /** Whether the parts print back this whole statement, so an edit in words keeps all of it. */
@@ -116,6 +121,8 @@ export type WhatToEvaluate = Readonly<{
   endRuleIssues: EndRuleIssues;
   writeStatement: (statement: string) => void;
   editParts: (parts: QueryParts) => void;
+  /** Parts the page adds by itself, which is no edit of the member's. */
+  acceptParts: (parts: QueryParts) => void;
   retry: () => void;
 }>;
 
@@ -262,6 +269,7 @@ export function useWhatToEvaluate({
   return {
     statement: query,
     sentStatement: sentOf(query),
+    sent: sentWhatOf(what),
     parts: parsed.parts,
     isEditableInWords,
     isBeyondWords: statement.isBeyondWords,
@@ -286,6 +294,7 @@ export function useWhatToEvaluate({
     endRuleIssues: { ...endConditionIssue, ...definedOf(endRuleIssuesOf(endRule)) },
     writeStatement: (next) => edit((draft) => writeQuery({ draft, query: next })),
     editParts: (parts) => edit((draft) => editParts({ draft, parts })),
+    acceptParts: (parts) => edit((draft) => acceptParts({ draft, parts })),
     retry: statement.retry,
   };
 }
