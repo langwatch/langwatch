@@ -47,14 +47,19 @@ export class WorkflowRowPrismaRepository extends WorkflowRowRepository {
   async countByModel({
     models,
     pinnedVersionIds,
+    publishedOnly = false,
   }: {
     models: readonly string[];
     pinnedVersionIds: readonly string[];
+    publishedOnly?: boolean;
   }): Promise<WorkflowModelCount[]> {
     const versions = await this.database.$queryRaw<WorkflowVersionRow[]>`
       WITH run AS (
         SELECT w."id" AS "workflowId", w."projectId",
-          unnest(ARRAY[w."latestVersionId", w."currentVersionId", w."publishedId"]) AS "versionId"
+          unnest(
+            CASE WHEN ${publishedOnly} THEN ARRAY[w."publishedId"]
+              ELSE ARRAY[w."latestVersionId", w."currentVersionId", w."publishedId"] END
+          ) AS "versionId"
         FROM "Workflow" w
         WHERE w."archivedAt" IS NULL
         UNION

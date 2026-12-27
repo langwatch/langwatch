@@ -11513,7 +11513,7 @@ export interface operations {
                             skipped: number;
                             /** @description Input tokens the judge billed for. */
                             tokens: number;
-                            /** @description What the judging costs you, in United States dollars. */
+                            /** @description What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here. */
                             priceUsd: number;
                             /** @description The code of the failure that ended the run, when one did. */
                             error: string | null;
@@ -11661,7 +11661,7 @@ export interface operations {
                         skipped: number;
                         /** @description Input tokens the judge billed for. */
                         tokens: number;
-                        /** @description What the judging costs you, in United States dollars. */
+                        /** @description What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here. */
                         priceUsd: number;
                         /** @description The code of the failure that ended the run, when one did. */
                         error: string | null;
@@ -11848,7 +11848,7 @@ export interface operations {
                         skipped: number;
                         /** @description Input tokens the judge billed for. */
                         tokens: number;
-                        /** @description What the judging costs you, in United States dollars. */
+                        /** @description What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here. */
                         priceUsd: number;
                         /** @description The code of the failure that ended the run, when one did. */
                         error: string | null;
@@ -11940,7 +11940,7 @@ export interface operations {
                         skipped: number;
                         /** @description Input tokens the judge billed for. */
                         tokens: number;
-                        /** @description What the judging costs you, in United States dollars. */
+                        /** @description What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here. */
                         priceUsd: number;
                         /** @description The code of the failure that ended the run, when one did. */
                         error: string | null;

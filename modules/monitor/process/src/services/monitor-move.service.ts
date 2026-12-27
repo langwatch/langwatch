@@ -19,6 +19,7 @@ import { fromDate } from "@langwatch/time";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import { evaluatorTypeOr, monitorParametersOf } from "../rules/monitor-move.rules.ts";
+import { moveSwitchesOff } from "../rules/monitor-pii.rules.ts";
 import type { MonitorMoveHoldService } from "./monitor-move-hold.service.ts";
 import type { MonitorQueryService } from "./monitor-query.service.ts";
 
@@ -40,10 +41,26 @@ type ProjectPass = Readonly<{
   reportOnly: boolean;
 }>;
 
+/** The query's report with what else the move does to the monitor. */
+function reportOf(input: {
+  report: MonitorMoveItem["query"];
+  marks: boolean;
+  switchesOff: boolean;
+}): MonitorMoveItem["query"] {
+  const { report, marks, switchesOff } = input;
+  return {
+    ...report,
+    notes: [
+      ...(marks ? (["query_only_marked"] as const) : report.notes),
+      ...(switchesOff ? (["pii_switched_off"] as const) : []),
+    ],
+  };
+}
+
 /**
  * Moves an organization's online evaluations onto LangWatch engines and onto the every-trace or
- * every-conversation query, the preconditions applied after it. Never touches enabled, mappings,
- * sample or parameters, nor preconditions beyond the query-only mark; a second pass is a no-op.
+ * every-conversation query, the preconditions applied after it. Switches off paid PII detection,
+ * and touches no other enabled state, mapping, sample or parameter; a second pass is a no-op.
  * @see modules/monitor/specs/monitor-move-to-queries.feature
  */
 export class MonitorMoveService {
@@ -145,10 +162,12 @@ export class MonitorMoveService {
     const moves = !pass.dryRun && (checkTypeAfter !== monitor.checkType || writesQuery);
     // The mark only holds back the old path, so a project held for its editor flag gets it too.
     const marks = query.outcome === "already_has_query" && needsQueryOnlyMark(monitor);
-    const report: MonitorMoveItem["query"] = marks
-      ? { ...query.report, notes: ["query_only_marked"] }
-      : query.report;
-    if (!moves && !(marks && !pass.reportOnly)) return { ...base, checkTypeAfter, query: report };
+    const switchesOff =
+      pass.hold === null &&
+      moveSwitchesOff({ ...monitor, evaluator: version ?? monitor.evaluator });
+    const report = reportOf({ report: query.report, marks, switchesOff });
+    const writes = moves || ((marks || switchesOff) && !pass.reportOnly);
+    if (!writes) return { ...base, checkTypeAfter, query: report };
     const written = await this.deps.repository.recordMove({
       id: monitor.id,
       projectId: monitor.projectId,
@@ -157,6 +176,7 @@ export class MonitorMoveService {
       checkType: moves ? checkTypeAfter : monitor.checkType,
       ...(moves && writesQuery && query.columns ? { query: query.columns } : {}),
       ...(marks ? { queryOnlyPreconditions: [{ ...QUERY_ONLY_PRECONDITION }] } : {}),
+      ...(switchesOff ? { switchOff: true as const } : {}),
     });
     if (written) return { ...base, checkTypeAfter, query: report };
     return {

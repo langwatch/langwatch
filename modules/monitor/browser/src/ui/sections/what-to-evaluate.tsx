@@ -5,6 +5,11 @@
  */
 import { VStack } from "@langwatch/design-system/primitives";
 import { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
+import type {
+  EditorLevel,
+  EndRuleIssues,
+  SentenceReading,
+} from "@langwatch/monitor-contract/draft";
 import type { ComponentProps } from "react";
 
 import { lentQueryInput } from "../../behavior/lent-query-editor.tsx";
@@ -13,10 +18,7 @@ import { useProjectFields } from "../../behavior/use-project-fields.ts";
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import type { EndRuleIssues } from "../../model/online-evaluation-end-rule.ts";
-import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
 import type { LitParts, MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
-import type { EditorLevel } from "../../model/online-evaluation-query-words.ts";
 import { UPSTREAM_VARIABLE_NAMES } from "../../model/online-evaluation-variable-mapping.ts";
 import type { LevelSettingsValue } from "../blocks/level-settings.tsx";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";

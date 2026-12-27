@@ -29,7 +29,7 @@ import type {
   OnlineEvaluationResultBucket,
   OnlineEvaluationResultsRepository,
 } from "../../../repositories/online-evaluation-results.repository.ts";
-import { batchConversationSpansOf } from "../../../rules/evaluation-batch-item.rules.ts";
+import { batchItemsFieldOf } from "../../../rules/evaluation-batch-item.rules.ts";
 import { countsLatestPerConversation } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   activeDays,
@@ -414,8 +414,7 @@ export class OnlineEvaluationResultsService {
       afterMs: startMs,
       untilMs: endMs,
     });
-    if (units.length === 0) return {};
-    return { batchItems: { conversationSpans: batchConversationSpansOf(units) } };
+    return batchItemsFieldOf(units);
   }
 
   private protectionsOf({

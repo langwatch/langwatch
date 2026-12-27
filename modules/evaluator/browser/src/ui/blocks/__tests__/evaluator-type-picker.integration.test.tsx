@@ -149,7 +149,7 @@ describe("EvaluatorTypePicker", () => {
     const availability = {
       "presidio/pii_detection": {
         unavailable: {
-          reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+          reason: "PII detection needs a paid plan.",
           howToEnable: "Upgrade your plan to use it.",
           upgrade: true,
         },

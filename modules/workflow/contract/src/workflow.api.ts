@@ -1,4 +1,5 @@
 import type { AuthzPermission } from "@langwatch/authorization";
+import type { CodeEvaluatorConfig } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 
 import type { StudioClientEvent, StudioServerEvent } from "./studio-events.ts";
@@ -37,6 +38,14 @@ import type {
   WorkflowVersionHistoryMode,
   WorkflowWithVersion,
 } from "./workflow.ts";
+
+/** A program LangWatch wrote, the values it reads and when it is stopped (ADR-287). */
+export type FixedProgram = Readonly<{
+  name: string;
+  config: CodeEvaluatorConfig;
+  data: Readonly<Record<string, unknown>>;
+  timeoutMs: number;
+}>;
 
 export type WorkflowMappingFields = {
   inputFields: Field[];
@@ -279,6 +288,16 @@ export interface WorkflowApi {
     signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer>;
   /**
+   * One program LangWatch wrote itself, on the shared engine where the deployment has one, so it
+   * never waits for the project's own function. The run is built from the program here, so no key,
+   * secret or other graph can be sent there (ADR-287).
+   */
+  executeFixedProgramSync(input: {
+    projectId: string;
+    program: FixedProgram;
+    signal?: AbortSignal;
+  }): Promise<WorkflowRunAnswer>;
+  /**
    * The evaluator-fields shape a peer's guard and run read off this workflow: of `versionId` when
    * named (refused with `WorkflowVersionNotFoundError` when it is not this workflow's), else of
    * the current version. Always says which version the workflow publishes.
@@ -447,11 +466,12 @@ export interface WorkflowApi {
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<WorkflowUsageCount>;
   /**
    * Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a
-   * node on one of the models.
+   * node on one of the models. `publishedOnly` leaves out the latest and current versions.
    */
   countByModel(input: {
     models: readonly string[];
     pinnedVersionIds: readonly string[];
+    publishedOnly?: boolean;
   }): Promise<WorkflowModelCount[]>;
 
   // -- suspension (ADR-209) ---------------------------------------------------

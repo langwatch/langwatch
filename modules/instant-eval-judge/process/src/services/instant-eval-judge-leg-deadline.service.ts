@@ -9,7 +9,8 @@ import type { InstantEvalRateLimiter } from "../channels/instant-eval-classifier
 
 /**
  * A leg's provider timeout, apart from the caller's stop. Its clock runs only while the leg is
- * with the provider: waiting on a rate limiter pauses it, so queueing never times a leg out.
+ * with the provider: waiting on a rate limiter pauses it, so queueing never times a leg out. A
+ * `limitMs`, a guardrail's, counts that wait too.
  */
 export class InstantEvalJudgeLegDeadlineService {
   private readonly controller = new AbortController();
@@ -17,24 +18,33 @@ export class InstantEvalJudgeLegDeadlineService {
   private startedAtMs = 0;
   private isStopped = false;
 
-  private constructor(private remainingMs: number) {}
+  private constructor(
+    private remainingMs: number,
+    private readonly limit: AbortSignal | undefined,
+  ) {}
 
   /** Starts the clock at once: a leg's deadline exists only while the leg runs. */
-  static create(timeoutMs: number): InstantEvalJudgeLegDeadlineService {
-    const deadline = new InstantEvalJudgeLegDeadlineService(timeoutMs);
+  static create({
+    timeoutMs,
+    limitMs,
+  }: {
+    timeoutMs: number;
+    limitMs?: number | undefined;
+  }): InstantEvalJudgeLegDeadlineService {
+    const limit = limitMs === undefined ? undefined : AbortSignal.timeout(limitMs);
+    const deadline = new InstantEvalJudgeLegDeadlineService(timeoutMs, limit);
     deadline.resume();
     return deadline;
   }
 
   /** Whether the leg's own clock ran out, whatever the channel threw for it. */
   get isTimedOut(): boolean {
-    return this.controller.signal.aborted;
+    return this.controller.signal.aborted || this.limit?.aborted === true;
   }
 
   /** What the channel is handed: the leg's timeout, and the caller's stop when there is one. */
   signalWith(caller: AbortSignal | undefined): AbortSignal {
-    const own = this.controller.signal;
-    return caller ? AbortSignal.any([caller, own]) : own;
+    return anyOf([this.controller.signal, this.limit, caller]);
   }
 
   pausing({
@@ -48,7 +58,7 @@ export class InstantEvalJudgeLegDeadlineService {
       acquire: async (permit) => {
         this.pause();
         try {
-          await limiter.acquire(permit, signal);
+          await limiter.acquire(permit, this.limit ? anyOf([this.limit, signal]) : signal);
         } finally {
           this.resume();
         }
@@ -83,4 +93,8 @@ export class InstantEvalJudgeLegDeadlineService {
       Math.max(0, this.remainingMs),
     );
   }
+}
+
+function anyOf(signals: readonly (AbortSignal | undefined)[]): AbortSignal {
+  return AbortSignal.any(signals.filter((signal) => signal !== undefined));
 }

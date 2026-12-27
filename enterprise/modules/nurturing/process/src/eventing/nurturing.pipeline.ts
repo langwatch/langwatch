@@ -432,6 +432,7 @@ export function buildNurturingPipeline(deps: {
         nurturingBatchLane({
           eventType: EVALUATION_REPORTED_EVENT_TYPE,
           data: reportedEvaluationSchema,
+          limitedSlots: "first",
           handleBatch: (items) =>
             deps.evaluationsCompleted({
               // A backfill or audit result is no use of the product.

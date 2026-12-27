@@ -1,3 +1,11 @@
+import {
+  DEFAULT_JUDGE,
+  isSameJudge,
+  type JudgeBase,
+  type JudgeDraft,
+  type JudgeWrite,
+  judgeWriteOf,
+} from "@langwatch/monitor-contract/draft";
 /**
  * The evaluator page's form. A save writes the queries changed under Test it, the evaluator, then
  * the labels to move; what it wrote is held, so Save after a failure finishes and repeats nothing.
@@ -7,14 +15,6 @@ import { useState } from "react";
 
 import { evaluatorIssuesOf, variablesReadBy } from "../model/evaluator-variables.ts";
 import type { EditOrigin } from "../model/online-evaluation-edit.ts";
-import {
-  DEFAULT_JUDGE,
-  isSameJudge,
-  judgeWriteOf,
-  type JudgeBase,
-  type JudgeDraft,
-  type JudgeWrite,
-} from "../model/online-evaluation-judge.ts";
 import type { TemplateStart } from "../model/online-evaluation-templates.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts";
@@ -25,7 +25,6 @@ import {
   isQueryWrong,
   judgeAnswersOf,
   levelFieldsOf,
-  sentEndRuleOf,
   withoutFilledModel,
 } from "./use-online-evaluation-form.ts";
 import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
@@ -45,7 +44,7 @@ type Revision = EditOrigin["monitor"]["updatedAt"];
 export type SharedQuery = Readonly<{
   origin: EditOrigin;
   /** The fields a save writes, as the online evaluation's own editor sends them. */
-  fields: ReturnType<typeof levelFieldsOf> & { endRule: ReturnType<typeof sentEndRuleOf> };
+  fields: ReturnType<typeof levelFieldsOf>;
   /** The same fields as the page opened on them. */
   opened: string;
   /** When the online evaluation was last changed, as the page opened on it; a save holds to it. */
@@ -65,10 +64,7 @@ export function sharedQueryOf({
   what: WhatToEvaluate;
   opened?: Pick<SharedQuery, "opened" | "revision"> | undefined;
 }): SharedQuery {
-  const fields = {
-    ...levelFieldsOf({ what, sample: origin.monitor.sample }),
-    endRule: sentEndRuleOf(what),
-  };
+  const fields = levelFieldsOf({ what, sample: origin.monitor.sample });
   return {
     origin,
     fields,
@@ -443,7 +439,6 @@ export function useEvaluatorForm({
     projectId,
     judge: heldJudge,
     setJudge,
-    enabled: true,
   });
   const piiUnavailable = usePiiModelUnavailability({ projectId, enabled: judge.engine === "pii" });
   const trimmed = name.trim();

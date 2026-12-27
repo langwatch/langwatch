@@ -887,6 +887,32 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the check counts the trace's rows in trace's tables and its events
     And after the repeat finishes, no row of the trace is left
 
+  # ── Failed erasures, for staff ──────────────────────────────────────────
+
+  @integration
+  Scenario: Staff find a failed request and retry it
+    Given an erasure request that reads failed because evaluation gave up
+    When staff list the organization's failed requests and retry it
+    Then the list names the project, evaluation and one failed part, with no error text or trace ID
+    And only evaluation is asked again, and the request reads done and is no longer listed
+
+  @integration
+  Scenario: Failed requests are listed oldest first
+    Given two erasure requests of the organization that read failed
+    When staff list the organization's failed requests
+    Then the one filed first comes first
+
+  @unit
+  Scenario: A request whose marking stopped is listed as failed without a module
+    Given a failed request whose traces were not all marked
+    When staff list the organization's failed requests
+    Then its project says that marking stopped, and names no module
+
+  @unit
+  Scenario: Staff cannot retry a request the organization does not have
+    When staff retry a request ID of another organization
+    Then it is refused as not found and no retry is recorded
+
   # ── What a member sees ──────────────────────────────────────────────────
 
   @integration

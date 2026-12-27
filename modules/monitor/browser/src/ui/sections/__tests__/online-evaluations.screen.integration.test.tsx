@@ -55,8 +55,8 @@ const calls = vi.hoisted(() => ({
 /** The cache writes the list's actions make, and nothing more. */
 type ListUtils = {
   monitors: {
-    getAllForProject: { setData: () => void };
-    getById: { setData: () => void };
+    getAllForProject: { setData: () => void; invalidate: () => void };
+    getById: { setData: () => void; invalidate: () => void };
   };
   evaluations: { getOnlineEvaluationBackfill: { invalidate: () => void } };
 };
@@ -83,7 +83,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         createApiFixture<ListUtils>(
           {
             monitors: createApiFixture<ListUtils["monitors"]>(
-              { getAllForProject: { setData: () => {} }, getById: { setData: () => {} } },
+              {
+                getAllForProject: { setData: () => {}, invalidate: () => {} },
+                getById: { setData: () => {}, invalidate: () => {} },
+              },
               "utils.monitors",
             ),
             evaluations: { getOnlineEvaluationBackfill: { invalidate: () => {} } },
@@ -91,6 +94,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           "utils",
         ),
       plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
+      currency: {
+        billedCurrency: { useQuery: () => ({ data: undefined, isLoading: false }) },
+        detectCurrency: { useQuery: () => ({ data: { currency: "USD" }, isLoading: false }) },
+      },
       monitors: {
         getAllForProject: {
           useQuery: () => ({
@@ -106,6 +113,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         copy: mutation(calls.copy),
       },
       evaluations: {
+        availableEvaluators: { useQuery: () => ({ data: {} }) },
         listOnlineEvaluationSummaries: {
           useQuery: () => ({ data: undefined, isError: false, refetch: () => {} }),
         },
@@ -280,6 +288,65 @@ describe("given a project with online evaluations and a guardrail", () => {
         projectId: "proj-1",
         enabled: false,
       });
+    });
+  });
+
+  describe("when PII detection that is off is switched on", () => {
+    /** @scenario "Switching PII detection on shows its price first" */
+    it("shows the price, and switches it on only once confirmed", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: false })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
+      await user.click(await screen.findByText("Enable"));
+
+      const dialog = await screen.findByTestId("pii-price-dialog");
+      expect(dialog).toHaveTextContent("$0.50 per 1M characters");
+      expect(calls.toggle).not.toHaveBeenCalled();
+      expect(dialog).not.toHaveTextContent("This guardrail checks nothing");
+      await user.click(within(dialog).getByRole("button", { name: "Switch on" }));
+      expect(calls.toggle).toHaveBeenCalledWith({
+        id: "mon_1",
+        projectId: "proj-1",
+        enabled: true,
+        confirmsPiiPrice: true,
+      });
+    });
+  });
+
+  describe("when PII detection is on without a yes to its price", () => {
+    /** @scenario "PII detection that is on without a yes offers its price again" */
+    it("offers the price in the list, and confirming saves the yes", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      await user.click(screen.getByRole("button", { name: /^Confirm the price of/ }));
+      const dialog = await screen.findByTestId("pii-price-dialog");
+      expect(dialog).toHaveTextContent("$0.50 per 1M characters");
+      await user.click(within(dialog).getByRole("button", { name: "Confirm price" }));
+
+      expect(calls.toggle).toHaveBeenCalledWith({
+        id: "mon_1",
+        projectId: "proj-1",
+        enabled: true,
+        confirmsPiiPrice: true,
+      });
+    });
+
+    /** @scenario "PII detection that is on without a yes offers its price again" */
+    it("offers nothing once somebody said yes", () => {
+      state.monitors = [
+        monitor({
+          checkType: "presidio/pii_detection",
+          enabled: true,
+          piiPriceConfirmedAt: "2026-12-26T10:00:00.000Z",
+        }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      expect(screen.queryByTestId("pii-confirm-price")).not.toBeInTheDocument();
     });
   });
 

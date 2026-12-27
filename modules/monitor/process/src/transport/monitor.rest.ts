@@ -131,7 +131,7 @@ function enableSpends(call: "update" | "toggle"): RestSpendingConfirmation<Monit
       const { name, starts, dailyCapUsd } = await app.previewEnable({
         id,
         projectId,
-        // A toggle saves nothing else, so it has nothing to be refused for.
+        // A toggle saves nothing else, so only switching on can be refused.
         ...(call === "update" ? { changes: monitorRestUpdateInputSchema.parse(input) } : {}),
       });
       return starts ? { name, recordId: id, cost: dailyLimitSentence(dailyCapUsd) } : null;

@@ -2,10 +2,15 @@
  * The estimate for a judge being written, and why no price shows where the project cannot run its
  * model. The online evaluation editor and the evaluator page read their prices from it (ADR-243).
  */
-import { estimateEngineOf, type JudgeDraft, judgeRunOf } from "../model/online-evaluation-judge.ts";
+import {
+  deriveEstimateEngine,
+  type JudgeDraft,
+  judgeRunOf,
+} from "@langwatch/monitor-contract/draft";
+
 import { pricePerThousand } from "../model/online-evaluation-price.ts";
+import { monitorApi } from "./monitor-api.ts";
 import { type DecisionModels, useDecisionModels } from "./use-decision-models.ts";
-import { useModelCallable } from "./use-model-callable.ts";
 import {
   type CostEstimate,
   useOnlineEvaluationEstimate,
@@ -28,7 +33,7 @@ export function useJudgeEstimate({
     model: running.llmModel,
     enabled: running.engine === "llm_judge",
   });
-  const estimate = useOnlineEvaluationEstimate({ ...counted, engine: estimateEngineOf(judge) });
+  const estimate = useOnlineEvaluationEstimate({ ...counted, engine: deriveEstimateEngine(judge) });
   if (estimate.status !== "estimated") return estimate;
   // The server read the picked own model, which is missing from the list once its provider is off.
   if (estimate.estimate.pricing.detail === "own_unavailable") return estimate;
@@ -50,6 +55,29 @@ export function modelPriceOf({
     estimate.estimate.costPerCallUsd,
     engine === "decision" ? "decisions" : "calls",
   );
+}
+
+/**
+ * Whether the project can call the LLM judge's model: the provider in front of its id is enabled.
+ * While the providers load, or if they cannot be read, the model is taken as callable, so a slow
+ * read never hides a price that is real.
+ */
+function useModelCallable({
+  projectId,
+  model,
+  enabled,
+}: {
+  projectId: string;
+  model: string;
+  enabled: boolean;
+}): boolean {
+  const providers = monitorApi.modelProvider.listAllForProjectForFrontend.useQuery(
+    { projectId },
+    { enabled },
+  );
+  if (!enabled || providers.isError || !providers.data) return true;
+  const provider = model.split("/")[0] ?? "";
+  return providers.data.some((row) => row.provider === provider && row.enabled);
 }
 
 /** Why no cost is shown for the draft's model: none to run on, none chosen, or none callable. */

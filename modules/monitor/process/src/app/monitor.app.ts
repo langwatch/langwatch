@@ -5,6 +5,7 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { type AuthzPermission } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
@@ -41,7 +42,12 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorsOfEvaluatorInput,
   type MonitorModelCount,
+  type MonitorModelRun,
+  type MonitorModelRunQuery,
+  type MonitorPromptConditions,
+  type MonitorPromptConditionsQuery,
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
   type MonitorBatchSchedule,
@@ -116,6 +122,8 @@ export class MonitorModule implements MonitorApi {
     analytics: AnalyticsApi,
     /** The models the project can call: a template's LLM judge, and the one Langy edits on. */
     modelProviders: ModelProviderApi,
+    /** Whether the project's plan or licence includes paid PII detection. */
+    privacy: DataPrivacyApi,
   };
   /** The shared deployment origin, absent where the deployment named no `BASE_HOST`. */
   static readonly config = monitorConfig;
@@ -149,6 +157,7 @@ export class MonitorModule implements MonitorApi {
       evaluators: dependencies.evaluators,
       featureFlags: dependencies.featureFlags,
       users: dependencies.users,
+      privacy: dependencies.privacy,
       generateId: () => generate(MONITOR_KSUID_RESOURCE).toString(),
       lifecycleFacts: this.#lifecycleFacts,
     });
@@ -300,11 +309,12 @@ export class MonitorModule implements MonitorApi {
     return this.#templates.findSpanNames(input);
   }
 
-  findByEvaluator(input: {
-    projectId: string;
-    evaluatorId: string;
-  }): Promise<{ id: string; name: string }[]> {
+  findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<{ id: string; name: string }[]> {
     return this.#monitors.findByEvaluator(input);
+  }
+
+  findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]> {
+    return this.#monitors.findGuardrailsByEvaluator(input);
   }
 
   getById(input: MonitorIdInput): Promise<MonitorWithEvaluator> {
@@ -506,7 +516,15 @@ export class MonitorModule implements MonitorApi {
   }
 
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]> {
-    return this.#usage.countByOwnModel(input);
+    return this.#monitors.countByOwnModel(input);
+  }
+
+  findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]> {
+    return this.#monitors.findEnabledOnModels(input);
+  }
+
+  findPromptConditions(input: MonitorPromptConditionsQuery): Promise<MonitorPromptConditions[]> {
+    return this.#monitors.findPromptConditions(input);
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

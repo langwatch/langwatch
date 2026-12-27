@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:116`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:152`; nothing else in this package is public.
 
 #### `executeCode`
 
@@ -54,12 +54,28 @@ Unarchived evaluators saved on any of the models, across every project (staff re
 countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
 ```
 
+#### `findModelUses`
+
+Evaluators saved on any of the models, across every project (staff reads). Archived ones are included, because an online evaluation or a guardrail still on one runs it.
+
+```typescript
+findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]>;
+```
+
 #### `findPinnedWorkflowVersionIds`
 
 Workflow versions unarchived evaluators are pinned to, across every project (staff reads).
 
 ```typescript
 findPinnedWorkflowVersionIds(): Promise<string[]>;
+```
+
+#### `findPromptConditions`
+
+Judges whose prompt or messages hold `{% %}` tags, in every project (staff reads), in the store's id order: every one, or the first `limit` after `afterEvaluatorId`.
+
+```typescript
+findPromptConditions(input: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]>;
 ```
 
 #### `getAll`
@@ -260,6 +276,30 @@ The workflow version a run of `workflowId` as an evaluator uses: the one `evalua
 
 ```typescript
 resolveWorkflowVersion(input: { projectId: string; workflowId: string; evaluatorId?: string; version?: number | null; }): Promise<EvaluatorWorkflowRun>;
+```
+
+#### `addJudgeExample`
+
+Keeps a corrected result on the judge as an example it reads before judging, as a new version (ADR-283); the same correction replaces its own. Refused for no judge, or past the limit.
+
+```typescript
+addJudgeExample(input: EvaluatorLineageScope & { example: JudgeExample; caller: EvaluatorCaller }): Promise<JudgeExamplesHeld>;
+```
+
+#### `followJudgeExample`
+
+Brings every judge of the project holding the correction's example in line with it, each as one new version: the answer and note it has now, or no example where it has none or the judge cannot give it. A judge that holds none is left as it is.
+
+```typescript
+followJudgeExample(input: { projectId: string; annotationId: string; correction: Pick<JudgeExample, "expected" | "note"> | null; caller: EvaluatorCaller; }): Promise<void>;
+```
+
+#### `removeJudgeExample`
+
+Takes the example made from this correction off the judge, as a new version.
+
+```typescript
+removeJudgeExample(input: EvaluatorLineageScope & { annotationId: string; caller: EvaluatorCaller }): Promise<JudgeExamplesHeld>;
 ```
 
 #### `archive`

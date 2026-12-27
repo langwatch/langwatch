@@ -13,6 +13,7 @@ import {
   instantEvalJudgeSpendAfterCall,
   type InstantEvalJudgeSpend,
 } from "../rules/instant-eval-judge-route-cost.rules.ts";
+import type { InstantEvalJudgeSendSpend } from "./instant-eval-judge-backend-send.service.ts";
 
 type InstantEvalJudgeRouteSpendInput = Readonly<{
   pricing: InstantEvalJudgeRoutePricing;
@@ -22,6 +23,7 @@ type InstantEvalJudgeRouteSpendInput = Readonly<{
 
 export class InstantEvalJudgeRouteSpendService {
   private spend: InstantEvalJudgeSpend = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
+  private late: Readonly<{ mayStillBeCharged?: true }> = {};
 
   private constructor(private readonly input: InstantEvalJudgeRouteSpendInput) {}
 
@@ -34,11 +36,9 @@ export class InstantEvalJudgeRouteSpendService {
     backend,
     inputTokens,
     outputTokens,
-  }: {
-    backend: string;
-    inputTokens: number;
-    outputTokens: number;
-  }): number {
+    mayStillBeCharged,
+  }: InstantEvalJudgeSendSpend): number {
+    if (mayStillBeCharged) this.late = { mayStillBeCharged };
     const { pricing, logger, flag } = this.input;
     const { spend } = this;
     const after = instantEvalJudgeSpendAfterCall({
@@ -56,8 +56,9 @@ export class InstantEvalJudgeRouteSpendService {
     return 0;
   }
 
-  spent(): InstantEvalJudgeSpend {
-    return this.spend;
+  /** What was billed, and whether a send given up on may still be. */
+  spent(): InstantEvalJudgeSpend & Readonly<{ mayStillBeCharged?: true }> {
+    return { ...this.spend, ...this.late };
   }
 
   /** Whether a leg billed anything, input tokens or a cost for output alone. */

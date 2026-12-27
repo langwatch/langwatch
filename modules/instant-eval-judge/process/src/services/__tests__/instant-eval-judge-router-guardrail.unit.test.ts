@@ -36,6 +36,7 @@ const PRICING: InstantEvalJudgeRoutePricing = {
     "llm-a": { usdPerMillionInputTokens: 2, usdPerMillionOutputTokens: 8 },
     "llm-b": { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 5 },
     "llm-c": { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 5 },
+    "gate-a": { usdPerMillionInputTokens: 0, usdPerMillionOutputTokens: 0 },
     "decision-a": { usdPerMillionInputTokens: 0, usdPerMillionOutputTokens: 0 },
     "decision-c": { usdPerMillionInputTokens: 0, usdPerMillionOutputTokens: 0 },
   },
@@ -76,6 +77,7 @@ function llmTable({
       "llm-a": { ...llm, model: "llm-model-a", fallbacks },
       "llm-b": { ...llm, model: "llm-model-b", fallbacks: fallbacksOfB },
       "llm-c": { ...llm, model: "llm-model-c" },
+      "gate-a": { kind: "decisions", model: "gate-model" },
       "decision-a": { kind: "decisions", model: "decision-model-a", fallbacks: ["decision-c"] },
       "decision-c": { kind: "decisions", model: "decision-model-c" },
     },
@@ -100,16 +102,22 @@ function routerOver({
   llm,
   table = llmTable(),
   decide = () => instantEvalSkipped("classifier_provider_unavailable"),
+  waitMs = 0,
 }: {
   llm: (
     request: InstantEvalLlmJudgeRequest,
     signal?: AbortSignal,
   ) => InstantEvalLlmJudgeAnswer | Promise<InstantEvalLlmJudgeAnswer>;
   table?: InstantEvalJudgeRouteTable;
-  decide?: (model: string) => InstantEvalJudgement;
+  /** How long each send waits on the rate limiter. */
+  waitMs?: number;
+  decide?: (
+    model: string,
+    signal?: AbortSignal,
+  ) => InstantEvalJudgement | Promise<InstantEvalJudgement>;
 }) {
   const hostedDecisions = ScriptedInstantEvalHostedDecisionsChannel.create({
-    answer: ({ model }) => decide(model),
+    answer: ({ model }, signal) => decide(model, signal),
   });
   const llmJudge = ScriptedInstantEvalLlmJudgeChannel.create({ answer: llm });
   const router = InstantEvalJudgeRouterService.create({
@@ -118,7 +126,7 @@ function routerOver({
     classifier: undefined,
     hostedDecisions,
     llmJudge,
-    limiter: MemoryInstantEvalRateLimiter.create(),
+    limiter: MemoryInstantEvalRateLimiter.create({ waitMs }),
     logger: { error: vi.fn(), warn: vi.fn() },
   });
   const classify = (route: InstantEvalJudgeRouteRequest, signal?: AbortSignal) =>
@@ -134,21 +142,21 @@ function routerOver({
   return { classify, asked, decided };
 }
 
-describe("InstantEvalJudgeRouterService on a guardrail check", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    // The native timeout signal keeps real time, so the fake clock drives a stand-in.
-    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
-      const limit = new AbortController();
-      setTimeout(() => limit.abort(new DOMException("timed out", "TimeoutError")), ms);
-      return limit.signal;
-    });
+beforeEach(() => {
+  vi.useFakeTimers();
+  // The native timeout signal keeps real time, so the fake clock drives a stand-in.
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const limit = new AbortController();
+    setTimeout(() => limit.abort(new DOMException("timed out", "TimeoutError")), ms);
+    return limit.signal;
   });
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.useRealTimers();
-  });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
+describe("InstantEvalJudgeRouterService on a guardrail check", () => {
   describe("when the first model answers", () => {
     /** @scenario "A guardrail asks the model of the same check run directly" */
     it("asks the direct check's model and answers alike", async () => {
@@ -200,6 +208,84 @@ describe("InstantEvalJudgeRouterService on a guardrail check", () => {
         ["llm-model-a", 120_000],
         ["llm-model-b", 120_000],
       ]);
+    });
+  });
+
+  describe("when no retry is free for the first try", () => {
+    /** @scenario "A guardrail's first try is short only while another model can still be asked" */
+    it.each([
+      { named: "a fallback", asked: { fallbacks: ["llm-b"] } },
+      {
+        named: "the escalation",
+        asked: {
+          fallbacks: [],
+          entry: { primary: "llm-a", escalateTo: "llm-b", threshold: 0.6 },
+        },
+      },
+    ])("keeps the own timeout where $named is switched off", async ({ asked: route }) => {
+      const table = llmTable(route);
+      const off = { ...table.backends["llm-b"]!, enabled: false };
+      const { classify, asked } = routerOver({
+        llm: () => after(8_000, answered),
+        table: { ...table, backends: { ...table.backends, "llm-b": off } },
+      });
+
+      const judgement = classify(GUARDRAIL);
+      await vi.advanceTimersByTimeAsync(8_000);
+
+      await expect(judgement).resolves.toMatchObject({ verdicts: [{ probability: 1 }] });
+      expect(asked()).toEqual([["llm-model-a", 120_000]]);
+    });
+
+    /** @scenario "A guardrail's first try is short only while another model can still be asked" */
+    it("gives one leg of a pair the retry they share and the other its own timeout", async () => {
+      const { classify, asked } = routerOver({
+        llm: ({ model }) => (model === "llm-model-b" ? after(6_000, answered) : unavailable),
+        table: llmTable({
+          fallbacks: ["llm-c"],
+          fallbacksOfB: ["llm-c"],
+          entry: { primary: "llm-a", pairWith: "llm-b" },
+        }),
+      });
+
+      const judgement = classify(GUARDRAIL);
+      await vi.advanceTimersByTimeAsync(6_000);
+
+      await expect(judgement).resolves.toMatchObject({ verdicts: [{ probability: 1 }] });
+      expect(asked()).toEqual([
+        ["llm-model-a", 5_000],
+        ["llm-model-b", 120_000],
+        ["llm-model-c", 120_000],
+      ]);
+    });
+  });
+
+  describe("when a gate is asked first", () => {
+    const entry = {
+      primary: "llm-a",
+      escalateTo: "llm-b",
+      gate: { backend: "gate-a", question: "difficulty_v1" as const, easyBelow: 1.5 },
+    };
+
+    /** @scenario "A gate before a guardrail's first try leaves time for the second model" */
+    it("leaves the second model 7 seconds when the gate and the first model hang", async () => {
+      const { classify, asked, decided } = routerOver({
+        llm: (request) =>
+          request.model === "llm-model-b" ? timesOut(request) : after(6_900, answered),
+        table: llmTable({ fallbacks: [], entry }),
+        decide: (_model, signal) => hangUntilAborted(signal),
+      });
+
+      const judgement = classify(GUARDRAIL);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(asked()).toEqual([["llm-model-b", 3_000]]);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(asked()).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(6_900);
+
+      await expect(judgement).resolves.toMatchObject({ verdicts: [{ probability: 1 }] });
+      expect(asked()[1]).toEqual(["llm-model-a", 120_000]);
+      expect(decided()).toEqual(["gate-model"]);
     });
   });
 
@@ -319,6 +405,59 @@ describe("InstantEvalJudgeRouterService on a guardrail check", () => {
     });
   });
 
+  describe("when more than two models could be asked", () => {
+    /** @scenario "A guardrail asks at most two models in turn" */
+    it("asks no third model once the first and its fallback failed", async () => {
+      const entry = { primary: "llm-a", escalateTo: "llm-c", threshold: 0.6 };
+      const { classify, asked } = routerOver({
+        llm: () => unavailable,
+        table: llmTable({ entry }),
+      });
+
+      await classify(GUARDRAIL);
+      expect(asked().map(([model]) => model)).toEqual(["llm-model-a", "llm-model-b"]);
+      await classify(DIRECT);
+      expect(asked()).toHaveLength(5);
+    });
+
+    /** @scenario "A guardrail asks at most two models in turn" */
+    it("takes an unsure answer of the fallback without escalating it", async () => {
+      const entry = { primary: "decision-a", escalateTo: "llm-c", threshold: 0.9 };
+      const { classify, asked, decided } = routerOver({
+        llm: () => answered,
+        table: llmTable({ entry }),
+        decide: (model) =>
+          model === "decision-model-a"
+            ? instantEvalSkipped("classifier_provider_unavailable")
+            : {
+                verdicts: [{ questionId: "q", probability: 0.55 }],
+                inputTokens: 10,
+                isTextTruncated: false,
+              },
+      });
+
+      const judgement = await classify(GUARDRAIL);
+      expect(judgement.verdicts).toMatchObject([{ questionId: "q", probability: 0.55 }]);
+      expect(judgement.routing?.flags).toContain("escalation_skipped");
+      expect(decided()).toEqual(["decision-model-a", "decision-model-c"]);
+      expect(asked()).toHaveLength(0);
+    });
+  });
+
+  describe("when the caller stops the check itself", () => {
+    /** @scenario "A guardrail with no answer in 12 seconds is not judged" */
+    it("throws the caller's stop, not a timeout", async () => {
+      const { classify } = routerOver({ llm: (_request, signal) => hangUntilAborted(signal) });
+      const stop = new AbortController();
+      const outcome = classify(GUARDRAIL, stop.signal).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(100);
+      stop.abort(new DOMException("stopped", "AbortError"));
+      await expect(outcome).resolves.toBeInstanceOf(Error);
+    });
+  });
+});
+
+describe("InstantEvalJudgeRouterService on a guardrail with an unsure first answer", () => {
   describe("when the first model answers but is unsure", () => {
     const entry = { primary: "llm-a", escalateTo: "llm-b", threshold: 0.6 };
     const unsure: InstantEvalLlmJudgeAnswer = { ...answered, statedPercent: 60 };
@@ -391,56 +530,44 @@ describe("InstantEvalJudgeRouterService on a guardrail check", () => {
       expect(answer.routing?.flags).toContain("escalation_skipped");
       expect(asked()).toHaveLength(1);
     });
-  });
 
-  describe("when more than two models could be asked", () => {
-    /** @scenario "A guardrail asks at most two models in turn" */
-    it("asks no third model once the first and its fallback failed", async () => {
-      const entry = { primary: "llm-a", escalateTo: "llm-c", threshold: 0.6 };
+    /** @scenario "A guardrail escalates an unsure first answer, and keeps it when the escalation gives none" */
+    it("counts the wait on the rate limiter in the escalation's 9 seconds", async () => {
       const { classify, asked } = routerOver({
-        llm: () => unavailable,
-        table: llmTable({ entry }),
+        llm: (request) => (request.model === "llm-model-a" ? unsure : timesOut(request)),
+        table: llmTable({ fallbacks: [], entry }),
+        waitMs: 4_000,
       });
 
-      await classify(GUARDRAIL);
-      expect(asked().map(([model]) => model)).toEqual(["llm-model-a", "llm-model-b"]);
-      await classify(DIRECT);
-      expect(asked()).toHaveLength(5);
+      const judgement = classify(GUARDRAIL);
+      await vi.advanceTimersByTimeAsync(9_000);
+
+      await expect(judgement).resolves.toMatchObject(kept);
+      expect(asked()).toEqual([
+        ["llm-model-a", 1_000],
+        ["llm-model-b", 1_000],
+      ]);
     });
 
-    /** @scenario "A guardrail asks at most two models in turn" */
-    it("takes an unsure answer of the fallback without escalating it", async () => {
-      const entry = { primary: "decision-a", escalateTo: "llm-c", threshold: 0.9 };
-      const { classify, asked, decided } = routerOver({
-        llm: () => answered,
-        table: llmTable({ entry }),
-        decide: (model) =>
-          model === "decision-model-a"
-            ? instantEvalSkipped("classifier_provider_unavailable")
-            : {
-                verdicts: [{ questionId: "q", probability: 0.55 }],
-                inputTokens: 10,
-                isTextTruncated: false,
-              },
-      });
+    /** @scenario "A guardrail escalates an unsure first answer, and keeps it when the escalation gives none" */
+    it.each(["llm-b", "decision-a"])(
+      "keeps the first answer when %s is still waiting on the rate limiter 9 seconds in",
+      async (escalateTo) => {
+        const { classify, asked, decided } = routerOver({
+          llm: () => unsure,
+          table: llmTable({ fallbacks: [], entry: { ...entry, escalateTo } }),
+          waitMs: 4_900,
+        });
 
-      const judgement = await classify(GUARDRAIL);
-      expect(judgement.verdicts).toMatchObject([{ questionId: "q", probability: 0.55 }]);
-      expect(judgement.routing?.flags).toContain("escalation_skipped");
-      expect(decided()).toEqual(["decision-model-a", "decision-model-c"]);
-      expect(asked()).toHaveLength(0);
-    });
-  });
+        const judgement = classify(GUARDRAIL);
+        await vi.advanceTimersByTimeAsync(9_000);
 
-  describe("when the caller stops the check itself", () => {
-    /** @scenario "A guardrail with no answer in 12 seconds is not judged" */
-    it("throws the caller's stop, not a timeout", async () => {
-      const { classify } = routerOver({ llm: (_request, signal) => hangUntilAborted(signal) });
-      const stop = new AbortController();
-      const outcome = classify(GUARDRAIL, stop.signal).catch((error: unknown) => error);
-      await vi.advanceTimersByTimeAsync(100);
-      stop.abort(new DOMException("stopped", "AbortError"));
-      await expect(outcome).resolves.toBeInstanceOf(Error);
-    });
+        const answer = await judgement;
+        expect(answer).toMatchObject(kept);
+        expect(answer.routing?.flags).toContain("escalation_failed");
+        expect(asked()).toHaveLength(1);
+        expect(decided()).toHaveLength(0);
+      },
+    );
   });
 });

@@ -184,7 +184,9 @@ func ComputeFromResources(cpu int, ramBytes int64, input *Input) *Computed {
 	c.AsyncInsertEnabled = 1
 	c.AsyncInsertWait = 1
 	c.AsyncInsertMaxDataSize = int(mb10)
-	c.AsyncInsertBusyTimeoutMs = 1000
+	// How long a batch may collect before its flush starts. A waited insert
+	// also waits for the flush. Higher means fewer, larger parts.
+	c.AsyncInsertBusyTimeoutMs = 200
 
 	// --- Insert performance ---
 	c.OptimizeOnInsert = 0

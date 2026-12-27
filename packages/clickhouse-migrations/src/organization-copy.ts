@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 
-import type { ClickHouseClient } from "@clickhouse/client";
+import { type ClickHouseClient, SettingsMap } from "@clickhouse/client";
 
 import { eachAtOnce } from "./each-at-once.ts";
 import { mergeTreeEngineOf } from "./merge-tree-engine.ts";
@@ -13,6 +13,7 @@ import {
   applyQueryIdOf,
   catchUpStatements,
   COPY_TABLE_ROLES,
+  copyQueryPrefix,
   copyTablePrefix,
   type CopyTableRole,
   type CopyTableStatement,
@@ -30,6 +31,7 @@ import {
 } from "./organization-copy.config.ts";
 import {
   CopyCutShortError,
+  CopyFailedError,
   OrganizationCopyRefusedError,
   OrganizationCopyShortfallError,
   redactedCopyFailure,
@@ -37,14 +39,27 @@ import {
 import { assertDeletable, assertFits, bytesOf } from "./organization-copy.fit.ts";
 import {
   type AddedRows,
+  andAmong,
   anyOf,
+  hashOf,
   lackingFrom,
   type LackingRows,
   returnedQueryOf,
   type ReturnedRows,
   rowNameOf,
+  withinOf,
 } from "./organization-copy.lacking.ts";
+import { type LaterRows, laterRowsOf } from "./organization-copy.later.ts";
 import type { ServerMemoryGate } from "./organization-copy.memory.ts";
+import {
+  countFinal,
+  countStored,
+  IN_ONE_PARTITION,
+  KEYS_AT_ONCE,
+  keyPartsOf,
+  partitionsWith,
+  partsFor,
+} from "./organization-copy.parts.ts";
 import {
   type ReplacedRows,
   countsWithFinal,
@@ -68,10 +83,21 @@ import {
 import { type RepeatSettings, repeatSettingsOf } from "./organization-copy.servers.ts";
 import { sourceIdentityRefusal } from "./organization-copy.source-identity.ts";
 import { literal, quoted, markedAsOwn } from "./organization-copy.sql.ts";
-import { killStatement, unlessAborted } from "./organization-copy.stop.ts";
+import {
+  isOutOfMemory,
+  killStatement,
+  unlessAborted,
+  untilStatementEnded,
+} from "./organization-copy.stop.ts";
 
 /** An insert's memory grows with its block, and customers' statements run beside the copy. */
 const COPY_BLOCK_BYTES = String(32 * 1024 * 1024);
+
+/**
+ * How many rows a thread reads at once. The server's limits in bytes go by the average row, and do
+ * not hold where many large payloads stand together. More rows at once are hardly faster.
+ */
+const ROWS_AT_ONCE = "128";
 
 /**
  * Long copies keep the HTTP connection alive with progress headers and never time out. A block
@@ -83,6 +109,7 @@ const COPY_SETTINGS = {
   http_headers_progress_interval_ms: "60000",
   max_execution_time: 0,
   max_partitions_per_insert_block: "0",
+  max_block_size: ROWS_AT_ONCE,
   min_insert_block_size_bytes: COPY_BLOCK_BYTES,
   min_insert_block_size_bytes_for_materialized_views: COPY_BLOCK_BYTES,
   connect_timeout_with_failover_secure_ms: 10_000,
@@ -101,6 +128,12 @@ const CONSISTENT_SETTINGS = { select_sequential_consistency: "1" } as const;
 
 /** A replica may need long to fetch a large part. */
 const REPLICAS_WITHIN_MS = 3_600_000;
+
+/** For a few late rows, on a server that serves the organization. */
+const ADDED_WITHIN_MS = 3 * 60_000;
+
+type FullCopyPlan = Extract<TableCopyPlan, { action: "copy" }>;
+type RefillPlan = Extract<TableCopyPlan, { action: "refill" }>;
 
 interface ApplyingStates {
   added: string[];
@@ -129,6 +162,8 @@ export class ClickHouseOrganizationCopy {
       excluded: readonly string[];
       targetTakesWrites: boolean;
       replaceExisting: boolean;
+      again: ReadonlyMap<string, readonly string[]> | undefined;
+      say: (line: string) => void;
       refuseExistingRows: boolean;
       targetMigrated: boolean;
       targetCluster: string | undefined;
@@ -136,8 +171,10 @@ export class ClickHouseOrganizationCopy {
       targetReplicas: number | undefined;
       only: readonly string[] | undefined;
       written: ReadonlyMap<string, readonly string[]>;
+      later: ReadonlyMap<string, LaterRows>;
       replaced: ReplacedRows;
       tablesAtOnce: number;
+      keysAtOnce: number;
       isComparedLater: boolean;
       limit: CopyLimit | undefined;
       signal: AbortSignal | undefined;
@@ -175,6 +212,13 @@ export class ClickHouseOrganizationCopy {
      */
     replaceExisting?: boolean;
     /**
+     * With `replaceExisting`: the partitions the target does not hold yet, by table, as a compare
+     * of both servers found them. The rows of its other partitions stay, and are not copied. A
+     * table that is not named is copied as a whole.
+     */
+    again?: ReadonlyMap<string, readonly string[]> | undefined;
+    say?: (line: string) => void;
+    /**
      * A full copy refuses every table already holding the organization's rows, even one that
      * collapses repeats: copying over old rows would keep rows the source has deleted since.
      */
@@ -196,10 +240,14 @@ export class ClickHouseOrganizationCopy {
     only?: readonly string[] | undefined;
     /** The partitions written since the window began, by table: a table named reads no other. */
     written?: ReadonlyMap<string, readonly string[]>;
+    /** What the source took after a moment, by table: a table named copies no other row. */
+    later?: ReadonlyMap<string, LaterRows>;
     /** What a delta to a target that takes no writes copies again, whatever its time. */
     replaced?: ReplacedRows;
     /** Tables counted and copied beside each other; one unless given. */
     tablesAtOnce?: number;
+    /** How many keys a statement that compares both servers' rows holds in memory. */
+    keysAtOnce?: number;
     /**
      * Whoever runs the copy compares both servers after it, and copies again a table that differs:
      * the copy then counts nothing it does not decide by, and a catch-up leaves no marks.
@@ -234,6 +282,8 @@ export class ClickHouseOrganizationCopy {
       excluded: options.excluded ?? [],
       targetTakesWrites,
       replaceExisting: options.replaceExisting ?? false,
+      again: options.again,
+      say: options.say ?? (() => undefined),
       refuseExistingRows: options.refuseExistingRows ?? false,
       targetMigrated: options.targetMigrated ?? false,
       targetCluster: options.targetCluster === "" ? undefined : options.targetCluster,
@@ -241,8 +291,10 @@ export class ClickHouseOrganizationCopy {
       targetReplicas: options.targetReplicas,
       only: options.only,
       written: options.written ?? new Map(),
+      later: options.later ?? new Map(),
       replaced: options.replaced ?? new Map(),
       tablesAtOnce: options.tablesAtOnce ?? 1,
+      keysAtOnce: options.keysAtOnce ?? KEYS_AT_ONCE,
       isComparedLater: options.isComparedLater ?? false,
       limit: options.limit,
       signal: options.signal,
@@ -318,11 +370,16 @@ export class ClickHouseOrganizationCopy {
 
   /**
    * Plans over the migrated target, refuses before writing anything if any table is refused, then
-   * copies and verifies. `beforeWrite` runs once the plan is accepted, before the first write.
+   * copies and verifies. `beforeWrite` runs once the plan is accepted, before the first write, and
+   * `beforeRows` once the rows a full copy replaces are deleted, before the first one is copied.
    */
   async copy({
     beforeWrite,
-  }: { beforeWrite?: () => Promise<void> } = {}): Promise<OrganizationCopyReport> {
+    beforeRows,
+  }: {
+    beforeWrite?: () => Promise<void>;
+    beforeRows?: () => Promise<void>;
+  } = {}): Promise<OrganizationCopyReport> {
     const isCounted = !this.options.isComparedLater;
     const planned = await this.planWith({ migrated: true, isCounted });
     if (planned.refusals.length > 0) throw new OrganizationCopyRefusedError(planned);
@@ -331,13 +388,18 @@ export class ClickHouseOrganizationCopy {
     await this.assertTargetTakes({ planned });
     await beforeWrite?.();
     await this.settleApplying();
-    if (this.options.replaceExisting) await this.deleteExistingRows({ planned });
+    if (this.options.again !== undefined) await this.dropHelperTables();
+    else if (this.options.replaceExisting) await this.deleteExistingRows({ planned });
+    await beforeRows?.();
+    const refills = planned.tables.flatMap(({ plan }) => (plan.action === "refill" ? [plan] : []));
     await this.eachTable({
       items: planned.tables,
       run: async ({ plan }) => {
         if (plan.action !== "copy") return;
         await this.untilRoom();
-        await this.copyTable({ plan });
+        if (this.windowed()) await this.copyTable({ plan });
+        else
+          await this.copyInFull({ plan, refills: refills.filter((r) => r.source === plan.table) });
       },
     });
     const tables = await this.eachTable({
@@ -389,13 +451,29 @@ export class ClickHouseOrganizationCopy {
         items: full,
         run: async (plan): Promise<[string, number]> => [
           plan.table,
-          await this.count({ plan, side: "source", final: false }),
+          await this.countToCopy({ plan }),
         ],
       }),
     );
     const { source, sourceDatabase } = this.options;
     const bytes = await bytesOf({ client: source, database: sourceDatabase, rowsByTable });
     await assertFits({ target, tables, bytes, minFreePercent });
+  }
+
+  /** The stored rows a full copy still has to bring over. */
+  private async countToCopy({ plan }: { plan: FullCopyPlan | RefillPlan }): Promise<number> {
+    const { source: client, sourceDatabase, again } = this.options;
+    const partitions = again?.get(plan.table);
+    if (partitions === undefined) {
+      return this.count({ plan, side: "source", final: false });
+    }
+    const { where, params } = this.filterOf({ plan, timeColumn: null });
+    return countStored({
+      client,
+      from: `${quoted({ identifier: sourceDatabase })}.${quoted({ identifier: plan.table })}`,
+      where: `${where} AND ${IN_PARTITIONS}`,
+      params: { ...params, partitions: [...partitions] },
+    });
   }
 
   /**
@@ -529,6 +607,10 @@ export class ClickHouseOrganizationCopy {
   /** The organization's own id, which the task lists before its project ids. */
   private organizationId(): string {
     return this.options.tenantIds[0] ?? "";
+  }
+
+  private newQueryId(): string {
+    return `${copyQueryPrefix({ organizationId: this.organizationId() })}${randomUUID()}`;
   }
 
   private windowed(): boolean {
@@ -745,6 +827,190 @@ export class ClickHouseOrganizationCopy {
     return row?.id;
   }
 
+  /** Copies a table one partition a statement, so that a failure costs one of them. */
+  private async copyInFull({
+    plan,
+    refills,
+  }: {
+    plan: FullCopyPlan;
+    refills: readonly RefillPlan[];
+  }): Promise<void> {
+    const { source: client, sourceDatabase, again } = this.options;
+    const from = `${quoted({ identifier: sourceDatabase })}.${quoted({ identifier: plan.table })}`;
+    const { where, params } = this.filterOf({ plan, timeColumn: null });
+    // A sum that a view keeps is right only where each row was added to it once.
+    const named = again?.get(plan.table);
+    const isWhole = named === undefined || refills.some(({ takesRepeats }) => !takesRepeats);
+    try {
+      const held = await partitionsWith({ client, from, where, params });
+      const partitions = isWhole ? held : held.filter((partition) => named.includes(partition));
+      if (again !== undefined && isWhole) await this.deleteWithRefills({ plan, refills });
+      if (!isWhole) await this.keepAllBut({ plan, refills, partitions: named });
+      let isRowByRow = false;
+      for (let next = 0; next < partitions.length;) {
+        const partition = partitions[next] ?? "";
+        const isStarted = await this.copyPartition({ plan, refills, partition, isRowByRow });
+        next = isStarted ? next + 1 : 0;
+        isRowByRow ||= !isStarted;
+      }
+      const kept = isWhole ? 0 : held.length - partitions.length;
+      const rest = kept === 0 ? "" : `, ${kept} were there already`;
+      this.options.say(`Copied ${plan.table}: ${partitions.length} partitions${rest}`);
+    } catch (error) {
+      throw this.redacted({ error, table: plan.table });
+    }
+  }
+
+  /**
+   * Copies one partition, and once more row by row where the first try took too much memory. False
+   * where the table has to start again, as a view keeps a sum of the rows of the first try.
+   */
+  private async copyPartition({
+    plan,
+    refills,
+    partition,
+    isRowByRow,
+  }: {
+    plan: FullCopyPlan;
+    refills: readonly RefillPlan[];
+    partition: string;
+    isRowByRow: boolean;
+  }): Promise<boolean> {
+    const queryId = this.newQueryId();
+    const label = `${plan.table}, partition ${partition}`;
+    try {
+      await this.insertPartition({ plan, partition, isRowByRow, queryId });
+      return true;
+    } catch (error) {
+      // The rows of a server in use are not only the copy's.
+      if (isRowByRow || this.options.targetTakesWrites || !isOutOfMemory(error)) {
+        throw this.redacted({ error, table: label });
+      }
+    }
+    this.options.say(`Copying ${label} again, one row at a time: it took too much memory`);
+    try {
+      const { target: client, targetCluster: cluster } = this.options;
+      await untilStatementEnded({ client, cluster, queryId });
+      if (refills.some(({ takesRepeats }) => !takesRepeats)) {
+        await this.deleteWithRefills({ plan, refills });
+        return false;
+      }
+      await this.deletePartitions({ plan, partitions: [partition] });
+      await this.insertPartition({ plan, partition, isRowByRow: true });
+      return true;
+    } catch (error) {
+      throw this.redacted({ error, table: label });
+    }
+  }
+
+  private async insertPartition({
+    plan,
+    partition,
+    isRowByRow,
+    queryId,
+  }: {
+    plan: FullCopyPlan;
+    partition: string;
+    isRowByRow: boolean;
+    queryId?: string;
+  }): Promise<void> {
+    const { table } = plan;
+    const columns = plan.columns.map((identifier) => quoted({ identifier })).join(", ");
+    const transport = this.transportOf({ table });
+    const { where, params } = this.filterOf({ plan, timeColumn: null });
+    const query = `INSERT INTO ${transport.into("live")} (${columns}) SELECT ${columns} FROM ${transport.source} WHERE ${where} AND ${IN_ONE_PARTITION}`;
+    await this.untilRoom();
+    await this.runStatements({
+      table,
+      params: { ...params, partition },
+      statements: [{ query, ...runsOnOf(transport), isRowByRow }],
+      queryId,
+    });
+  }
+
+  private async deleteWithRefills({
+    plan,
+    refills,
+  }: {
+    plan: FullCopyPlan;
+    refills: readonly RefillPlan[];
+  }): Promise<void> {
+    for (const { table, tenantColumn } of [plan, ...refills]) {
+      await this.deleteOrganizationRows({ table, tenantColumn });
+    }
+  }
+
+  private async deletePartitions({
+    plan,
+    partitions,
+  }: {
+    plan: FullCopyPlan;
+    partitions: readonly string[];
+  }): Promise<void> {
+    // With no partition named, a delete takes every row.
+    if (partitions.length === 0) return;
+    const { table, tenantColumn } = plan;
+    await this.deleteOrganizationRows({ table, tenantColumn, partitions });
+    const { where, params } = this.filterOf({ plan, timeColumn: null });
+    const left = await countStored({
+      client: this.options.target,
+      from: this.targetTable({ table }),
+      where: `${where} AND ${IN_PARTITIONS}`,
+      params: { ...params, partitions: [...partitions] },
+    });
+    if (left > 0) throw new Error(`${left} rows are left of what was deleted to be copied again`);
+  }
+
+  /**
+   * Makes room for the partitions named. An insert that failed may have left rows whose view never
+   * wrote them, so the views' tables get the rows of every partition that stays once more.
+   */
+  private async keepAllBut({
+    plan,
+    refills,
+    partitions,
+  }: {
+    plan: FullCopyPlan;
+    refills: readonly RefillPlan[];
+    partitions: readonly string[];
+  }): Promise<void> {
+    await this.deletePartitions({ plan, partitions });
+    if (refills.length === 0) return;
+    const { target: client, targetDatabase: database } = this.options;
+    const { where, params } = this.filterOf({ plan, timeColumn: null });
+    const from = this.targetTable({ table: plan.table });
+    const kept = await partitionsWith({ client, from, where, params });
+    const views = await rowsOf<{ name: string; query: string; columns: string[] }>({
+      client,
+      query: `SELECT name, as_select AS query, (SELECT groupArray((c.table, c.name))
+          FROM system.columns AS c WHERE c.database = {database:String}) AS all,
+          arrayMap(each -> each.2, arrayFilter(each -> each.1 = name, all)) AS columns
+        FROM system.tables WHERE database = {database:String} AND has({views:Array(String)}, name)`,
+      params: { database, views: refills.map(({ view }) => view) },
+    });
+    for (const { table, view } of refills) {
+      const made = views.find(({ name }) => name === view);
+      if (made === undefined) throw new Error(`the target has no view ${view}`);
+      const columns = made.columns.map((identifier) => quoted({ identifier })).join(", ");
+      for (const partition of kept) {
+        await this.untilRoom();
+        await client.command({
+          query: `INSERT INTO ${this.targetTable({ table })} (${columns}) SELECT ${columns} FROM (${made.query})`,
+          clickhouse_settings: {
+            ...COPY_SETTINGS,
+            ...this.repeats.target,
+            // Most views group by what the table is sorted by: their keys then need no memory.
+            optimize_aggregation_in_order: 1,
+            additional_table_filters: SettingsMap.from({
+              // The client quotes the condition as a text and escapes nothing in it.
+              [`${database}.${plan.table}`]: `_partition_id = \\'${partition}\\'`,
+            }),
+          },
+        });
+      }
+    }
+  }
+
   private async copyTable({
     plan,
   }: {
@@ -763,9 +1029,12 @@ export class ClickHouseOrganizationCopy {
     try {
       if (plan.catchUp !== null) {
         const quotedColumns = plan.columns.map((identifier) => quoted({ identifier }));
+        const read = { client: this.options.target, from: base, where, params };
+        const isJoined = plan.catchUp.kind === "new-rows";
+        const keyParts = isJoined ? this.partsFor(await countStored(read)) : 1;
         if (this.options.isComparedLater) {
           const { catchUp } = plan;
-          const gain = { into, base, transport, columns: quotedColumns, where, catchUp };
+          const gain = { into, base, transport, columns: quotedColumns, where, catchUp, keyParts };
           await run(directCatchUpStatements(gain));
           return;
         }
@@ -780,31 +1049,90 @@ export class ClickHouseOrganizationCopy {
             columns: quotedColumns,
             where,
             catchUp: plan.catchUp,
+            keyParts,
             engine: this.copyTableEngine(),
           }),
         );
         return;
       }
+      if (plan.replace && plan.repeatable) {
+        await this.replaceByPartition({ plan });
+        return;
+      }
       if (plan.replace) {
-        for (const cleared of [
-          { table: plan.table, tenantColumn: plan.tenantColumn },
-          ...plan.clears,
-        ])
-          await this.deleteOrganizationRows(cleared);
         const marks = [pending, applying, done];
         const engine = this.copyTableEngine();
-        await run(replaceStatements({ into, base, marks, transport, columns, where, engine }));
+        const of = { into, base, marks, transport, columns, where, engine };
+        await this.replaceWithBase({ plan, params, statements: replaceStatements(of) });
         return;
       }
       if (plan.partitions.length > 0) await this.deleteOrganizationRows(plan);
-      await run([
-        {
-          query: `INSERT INTO ${transport.into("live")} (${columns}) SELECT ${columns} FROM ${transport.source} WHERE ${where}`,
-          ...runsOnOf(transport),
-        },
-      ]);
+      const insert = {
+        query: `INSERT INTO ${transport.into("live")} (${columns}) SELECT ${columns} FROM ${transport.source} WHERE ${where}`,
+        ...runsOnOf(transport),
+      };
+      try {
+        await run([insert]);
+      } catch (error) {
+        const mayRepeat = plan.repeatable && this.options.limit === undefined;
+        if (!mayRepeat || !isOutOfMemory(error)) throw error;
+        this.options.say(`Copying ${plan.table} again, one row at a time: it took too much memory`);
+        await run([{ ...insert, isRowByRow: true }]);
+      }
     } catch (error) {
       throw this.redacted({ error, table: plan.table });
+    }
+  }
+
+  /**
+   * Copies a whole table again, one partition a statement. It keeps no base: its rows may arrive
+   * twice, so a later delta needs none.
+   */
+  private async replaceByPartition({ plan }: { plan: FullCopyPlan }): Promise<void> {
+    const { source: client, sourceDatabase } = this.options;
+    await this.deleteWithCleared({ plan });
+    const from = `${quoted({ identifier: sourceDatabase })}.${quoted({ identifier: plan.table })}`;
+    const { where, params } = this.filterOf({ plan, timeColumn: null });
+    for (const partition of await partitionsWith({ client, from, where, params })) {
+      await this.copyPartition({ plan, refills: [], partition, isRowByRow: false });
+    }
+  }
+
+  /** Replaces a table and its base, and does both once more where that took too much memory. */
+  private async replaceWithBase({
+    plan,
+    params,
+    statements,
+  }: {
+    plan: FullCopyPlan;
+    params: Record<string, unknown>;
+    statements: readonly CopyTableStatement[];
+  }): Promise<void> {
+    const { table } = plan;
+    let queryId = "";
+    await this.deleteWithCleared({ plan });
+    try {
+      for (const statement of statements) {
+        queryId = this.newQueryId();
+        await this.runStatements({ table, params, statements: [statement], queryId });
+      }
+    } catch (error) {
+      if (this.options.limit !== undefined || !isOutOfMemory(error)) throw error;
+      this.options.say(`Copying ${table} again, one row at a time: it took too much memory`);
+      const { target: client, targetCluster: cluster } = this.options;
+      await untilStatementEnded({ client, cluster, queryId });
+      await this.deleteWithCleared({ plan });
+      const byRow = statements.map((statement) => ({
+        ...statement,
+        isRowByRow: statement.query.startsWith("INSERT"),
+      }));
+      await this.runStatements({ table, params, statements: byRow });
+    }
+  }
+
+  private async deleteWithCleared({ plan }: { plan: FullCopyPlan }): Promise<void> {
+    for (const { table, tenantColumn } of [plan, ...plan.clears]) {
+      await this.deleteOrganizationRows({ table, tenantColumn });
     }
   }
 
@@ -832,7 +1160,7 @@ export class ClickHouseOrganizationCopy {
     return added.flat();
   }
 
-  /** Deletes again what the live target deleted while its lacking rows were added. */
+  /** Deletes again what the live target deleted and a move added after that. */
   async dropReturned({ returned }: { returned: readonly ReturnedRows[] }): Promise<void> {
     const planned = await this.planWith({ migrated: true, isCounted: false });
     for (const each of returned) {
@@ -853,26 +1181,51 @@ export class ClickHouseOrganizationCopy {
     tenantColumn: string;
     returned: ReturnedRows;
   }): Promise<void> {
-    const { table, deletedSince } = returned;
+    const { table, partitions, deletedSince } = returned;
     const transport = this.transportOf({ table });
-    const rows = await rowsOf<{ name: string }>({
-      client: transport.runsOn === "source" ? this.options.source : this.options.target,
-      query: returnedQueryOf({ returned, tenantColumn, transport }),
-      params: { tenants: [...this.options.tenantIds], partitions: [...returned.partitions] },
-      settings: this.targetReplicated ? CONSISTENT_SETTINGS : {},
+    const read = this.besideTheAppOf({ transport, partitions });
+    const deleted = await countStored({
+      ...read,
+      from: transport.liveRead,
+      where: `${withinOf(tenantColumn)} AND ${anyOf(deletedSince)}`,
     });
+    const hash = hashOf(returned.key);
     const isNamed = `${rowNameOf(returned)} IN {names:Array(String)}`;
-    for (let from = 0; from < rows.length; from += NAMES_AT_ONCE) {
-      const names = rows.slice(from, from + NAMES_AT_ONCE).map(({ name }) => name);
-      await this.deleteOrganizationRows({
-        table,
-        tenantColumn,
-        partitions: returned.partitions,
-        only: { condition: `${anyOf(deletedSince)} AND ${isNamed}`, params: { names } },
-      });
+    for (const keys of keyPartsOf({ parts: this.partsFor(deleted), hash })) {
+      const query = returnedQueryOf({ returned, tenantColumn, transport, keys });
+      const rows = await rowsOf<{ name: string }>({ ...read, query });
+      for (let from = 0; from < rows.length; from += NAMES_AT_ONCE) {
+        const names = rows.slice(from, from + NAMES_AT_ONCE).map(({ name }) => name);
+        await this.deleteOrganizationRows({
+          table,
+          tenantColumn,
+          partitions,
+          only: { condition: `${anyOf(deletedSince)} AND ${isNamed}`, params: { names } },
+        });
+      }
     }
   }
 
+  private partsFor(rows: number): number {
+    return partsFor({ rows, keysAtOnce: this.options.keysAtOnce });
+  }
+
+  /** How a statement that joins the target in use with the other server is read. */
+  private besideTheAppOf({
+    transport,
+    partitions,
+  }: {
+    transport: CopyTransport;
+    partitions: readonly string[];
+  }) {
+    return {
+      client: transport.runsOn === "source" ? this.options.source : this.options.target,
+      params: { tenants: [...this.options.tenantIds], partitions: [...partitions] },
+      settings: this.targetReplicated ? CONSISTENT_SETTINGS : {},
+    };
+  }
+
+  /** Adds one part of the keys after another: the join holds every key it reads in memory. */
   private async addLackingOf({
     plan,
     lacking,
@@ -884,27 +1237,48 @@ export class ClickHouseOrganizationCopy {
     const transport = this.transportOf({ table });
     const columns = plan.columns.map((identifier) => quoted({ identifier })).join(", ");
     const { tenantColumn } = plan;
-    const from = lackingFrom({ lacking, columns, tenantColumn, transport });
-    const params = { tenants: [...this.options.tenantIds], partitions: [...lacking.partitions] };
-    const client = transport.runsOn === "source" ? this.options.source : this.options.target;
-    const count = async () => {
-      const [row] = await rowsOf<{ rows: number }>({
-        client,
-        query: `SELECT toUInt32(uniqExact(late_key)) AS rows ${from}`,
-        params,
-        settings: this.targetReplicated ? CONSISTENT_SETTINGS : {},
-      });
+    const read = this.besideTheAppOf({ transport, partitions: lacking.partitions });
+    const { among } = lacking;
+    const where = withinOf(tenantColumn);
+    const [late, live] = await Promise.all([
+      countStored({ ...read, from: transport.source, where: andAmong({ where, among }) }),
+      // Of a few late rows, only the live ones with their keys are read.
+      among === null ? countStored({ ...read, from: transport.liveRead, where }) : 0,
+    ]);
+    if (late === 0) return { table, added: 0, left: 0 };
+    const parts = keyPartsOf({
+      parts: this.partsFor(Math.max(late, live)),
+      hash: hashOf(lacking.key),
+    });
+    const fromOf = (keys: string) =>
+      lackingFrom({ lacking, columns, tenantColumn, transport, keys });
+    const count = async (keys: string) => {
+      const query = `SELECT toUInt32(uniqExact(late_key)) AS rows ${fromOf(keys)}`;
+      const [row] = await rowsOf<{ rows: number }>({ ...read, query });
       return row?.rows ?? 0;
     };
-    const rows = await count();
-    if (rows === 0) return { table, added: 0, left: 0 };
-    const query = `INSERT INTO ${transport.into("live")} (${columns}) SELECT ${columns} ${from}`;
-    await this.runStatements({
-      table,
-      params,
-      statements: [{ query, ...runsOnOf(transport), consistent: true }],
-    });
-    return { table, added: rows, left: await count() };
+    let added = 0;
+    for (const keys of parts) {
+      const rows = await count(keys);
+      if (rows === 0) continue;
+      const query = `INSERT INTO ${transport.into("live")} (${columns}) SELECT ${columns} ${fromOf(keys)}`;
+      await this.runStatements({
+        table,
+        params: read.params,
+        statements: [{ query, ...runsOnOf(transport), consistent: true }],
+      });
+      added += rows;
+    }
+    if (added === 0) return { table, added, left: 0 };
+    // The next read may ask a replica that has not fetched these rows yet.
+    const server = this.managedServer();
+    if (server !== undefined) {
+      const work = untilEveryReplicaHas({ server, tables: [table], withinMs: ADDED_WITHIN_MS });
+      await unlessAborted({ signal: this.options.signal, work });
+    }
+    let left = 0;
+    for (const keys of parts) left += await count(keys);
+    return { table, added, left };
   }
 
   /** Runs one table's statements in order; the catch-up's insert runs under its pending id. */
@@ -912,10 +1286,13 @@ export class ClickHouseOrganizationCopy {
     table,
     params,
     statements,
+    queryId: givenId,
   }: {
     table: string;
     params: Record<string, unknown>;
     statements: readonly CopyTableStatement[];
+    /** The id of a single statement, for a caller that asks about it afterwards. */
+    queryId?: string | undefined;
   }): Promise<void> {
     for (const statement of statements) {
       const { query, runsOn, apply } = statement;
@@ -924,7 +1301,7 @@ export class ClickHouseOrganizationCopy {
       const [client, cluster] =
         runsOn === "source" ? [source, sourceCluster] : [target, targetCluster];
       const queryId =
-        pendingId === undefined ? `langwatch-copy-${randomUUID()}` : applyQueryIdOf({ pendingId });
+        pendingId === undefined ? (givenId ?? this.newQueryId()) : applyQueryIdOf({ pendingId });
       const command = {
         query,
         query_params: params,
@@ -1004,7 +1381,7 @@ export class ClickHouseOrganizationCopy {
     };
   }
 
-  private settingsOf({ runsOn, sync, quorum, consistent }: CopyTableStatement) {
+  private settingsOf({ runsOn, sync, quorum, consistent, isRowByRow }: CopyTableStatement) {
     const { targetReplicas, limit } = this.options;
     const replicated = this.targetReplicated;
     return {
@@ -1013,6 +1390,7 @@ export class ClickHouseOrganizationCopy {
       ...(limit === undefined ? {} : { max_execution_time: limit.statementMs / 1_000 }),
       ...this.repeats[runsOn ?? "target"],
       ...(runsOn === "source" ? PUSH_SETTINGS : {}),
+      ...(isRowByRow ? { max_block_size: "1", max_threads: 1 } : {}),
       ...(sync ? { lightweight_deletes_sync: "2" } : {}),
       ...(replicated && quorum ? quorumSettingsOf({ targetReplicas }) : {}),
       ...(replicated && consistent ? CONSISTENT_SETTINGS : {}),
@@ -1064,7 +1442,7 @@ export class ClickHouseOrganizationCopy {
   }
 
   private redacted({ error, table }: { error: unknown; table: string }): Error {
-    if (error instanceof CopyCutShortError) return error;
+    if (error instanceof CopyCutShortError || error instanceof CopyFailedError) return error;
     return redactedCopyFailure({ error, table, password: this.options.access.password });
   }
 
@@ -1115,6 +1493,16 @@ export class ClickHouseOrganizationCopy {
     return this.count({ plan, side: "target" });
   }
 
+  /** The later rows of a table that takes them beside its own: any other one is read as a whole. */
+  private laterOf({
+    plan,
+  }: {
+    plan: Extract<TableCopyPlan, { action: "copy" | "refill" }>;
+  }): LaterRows | undefined {
+    if (plan.action !== "copy" || !plan.repeatable || plan.replace) return undefined;
+    return plan.partitions.length > 0 ? undefined : this.options.later.get(plan.table);
+  }
+
   private filterOf({
     plan,
     timeColumn,
@@ -1126,6 +1514,10 @@ export class ClickHouseOrganizationCopy {
     const params: Record<string, unknown> = { tenants: [...this.options.tenantIds] };
     const { since, until } = this.options.window;
     const partitions = plan.action === "copy" ? plan.partitions : [];
+    const later = this.laterOf({ plan });
+    if (later !== undefined) {
+      return { where: [...clauses, laterRowsOf({ later, timeColumn })].join(" AND "), params };
+    }
     if (timeColumn !== null && since !== undefined) {
       const isLater = `${quoted({ identifier: timeColumn })} >= parseDateTime64BestEffort({since:String}, 3, 'UTC')`;
       clauses.push(partitions.length === 0 ? isLater : `(${isLater} OR ${IN_PARTITIONS})`);
@@ -1160,14 +1552,9 @@ export class ClickHouseOrganizationCopy {
     const database = side === "source" ? this.options.sourceDatabase : this.options.targetDatabase;
     const timeColumn = plan.action === "copy" ? plan.timeColumn : null;
     const { where, params } = this.filterOf({ plan, timeColumn });
-    const withFinal = final && countsWithFinal({ engine: plan.engine }) ? " FINAL" : "";
-    const from = `${quoted({ identifier: database })}.${quoted({ identifier: plan.table })}${withFinal}`;
-    const result = await client.query({
-      query: `SELECT count() AS rows FROM ${from} WHERE ${where}`,
-      query_params: params,
-      format: "JSONEachRow",
-    });
-    const [row] = await result.json<{ rows: string | number }>();
-    return Number(row?.rows ?? 0);
+    const from = `${quoted({ identifier: database })}.${quoted({ identifier: plan.table })}`;
+    const read = { client, from, where, params };
+    const isFinal = final && countsWithFinal({ engine: plan.engine });
+    return isFinal ? countFinal(read) : countStored(read);
   }
 }
