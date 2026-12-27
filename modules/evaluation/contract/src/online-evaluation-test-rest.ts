@@ -14,7 +14,6 @@ import {
   onlineEvaluationTestInputSchema,
   onlineEvaluationTestPreviewSchema,
   onlineEvaluationTestResultSchema,
-  onlineEvaluationTraceBacktestInputSchema,
   onlineEvaluationTraceBacktestResultSchema,
 } from "./evaluation-trpc.schemas.ts";
 
@@ -205,7 +204,7 @@ const onlineEvaluationRestBacktestInputSchemaDefinition = z
       .max(ONLINE_EVALUATION_TEST_MAX_TRACES)
       .default(20)
       .describe("How many past traces to judge, newest first, 1 to 50."),
-    window: onlineEvaluationTraceBacktestInputSchema.shape.window.describe(
+    window: onlineEvaluationTestInputSchema.shape.window.describe(
       "The last days, or from and to as ISO 8601 instants, 90 days at most. Default: the last 7 days.",
     ),
   })

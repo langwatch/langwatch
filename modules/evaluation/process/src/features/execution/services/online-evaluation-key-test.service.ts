@@ -138,7 +138,7 @@ export class OnlineEvaluationKeyTestService {
 
   async backtest({
     projectId,
-    input: { limit, window, traceIds, conversationIds, limitUsd, ...subject },
+    input: { limit, window = { days: 7 }, traceIds, conversationIds, limitUsd, ...subject },
     by,
     signal,
   }: OnlineEvaluationKeyRequest<OnlineEvaluationRestBacktestInput>): Promise<OnlineEvaluationRestBacktestResult> {

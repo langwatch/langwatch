@@ -60,7 +60,7 @@ const NOW_MS = nowInstant().epochMilliseconds;
 const HOUR_MS = 60 * 60 * 1000;
 /** The fields the tests read, over every answer of these routes. */
 type AnswerBody = Pick<OnlineEvaluationRestPreview, "hasMore"> &
-  Pick<OnlineEvaluationRestTestResult, "traces" | "totalCostUsd" | "contentHidden"> &
+  Pick<OnlineEvaluationRestTestResult, "traces" | "totalCostUsd" | "contentHidden" | "window"> &
   Pick<OnlineEvaluationRestDatasetBacktestResult, "rows" | "agreement">;
 
 const SAVED_QUERY = "SELECT TraceId, ComputedInput AS input FROM traces";
@@ -686,6 +686,7 @@ describe("POST /api/v1/monitors/backtest", () => {
     expect(body.agreement).toEqual({ matched: 1, compared: 2 });
     expect(body.rows.map((row) => row.agrees)).toEqual([true, false]);
     expect(body).toMatchObject({ limitUsd: 1, totalCostUsd: 0.04, judgeCalls: 2 });
+    expect(Date.parse(body.window.to) - Date.parse(body.window.from)).toBe(7 * 24 * HOUR_MS);
   });
 
   /** @scenario "A dataset backtest compares with the expected answers" */
