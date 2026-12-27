@@ -47,14 +47,33 @@ describe("lineWithMissingDefaults()", () => {
 });
 
 describe("formatParameterLine()", () => {
-  describe("when a default holds a comma", () => {
-    it("leaves it to the run, since the line would cut it short", () => {
+  describe("when a default would send something other than leaving it out", () => {
+    it.each([
+      ["holds a comma", { name: "city", defaultValue: "New York, NY" }],
+      ["has spaces around it", { name: "mood", type: "string" as const, defaultValue: " calm " }],
+      ["is quoted", { name: "mood", type: "string" as const, defaultValue: '"calm"' }],
+      ["is outside its own options", { name: "weather", defaultValue: "empty", options: ["busy"] }],
+      [
+        "differs between the run's scenarios",
+        { name: "city", defaultValue: "Amsterdam", defaultVaries: true },
+      ],
+      ["is an object", { name: "customer", defaultValue: { id: 1, plan: "free" } }],
+    ])("leaves out a default that %s", (_reason, definition) => {
+      expect(formatParameterLine([definition, { name: "world", defaultValue: "calm" }])).toBe(
+        "world=calm",
+      );
+    });
+  });
+
+  describe("when sending a default gives what leaving it out gives", () => {
+    it("writes it, typed values and options included", () => {
       expect(
         formatParameterLine([
-          { name: "city", defaultValue: "New York, NY" },
-          { name: "world", defaultValue: "calm" },
+          { name: "seats", type: "number", defaultValue: 5 },
+          { name: "model", defaultValue: "gpt-5", options: ["gpt-5", "gpt-5-mini"] },
+          { name: "note" },
         ]),
-      ).toBe("world=calm");
+      ).toBe("seats=5, model=gpt-5, note=");
     });
   });
 });

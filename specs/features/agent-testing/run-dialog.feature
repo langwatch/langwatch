@@ -681,6 +681,14 @@ Feature: The run dialog
     Then the parameter line holds world=calm as the saved run had it
 
   @integration
+  Scenario: A saved line leaves a default the scenarios disagree on to the run
+    Given a suite of two scenarios that declare city with defaults Amsterdam and Berlin
+    And it remembers a run against an agent that declares world, holding world=stormy
+    When the dialog opens on that run
+    Then the parameter line holds world=stormy and no city
+    And each scenario takes its own city default when the run starts
+
+  @integration
   Scenario: Switching agents never changes a typed line
     Given the run dialog with parameter overrides added on an agent that declares world with default calm
     And world=stormy has been typed on the line

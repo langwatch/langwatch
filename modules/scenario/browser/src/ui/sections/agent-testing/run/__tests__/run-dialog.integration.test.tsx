@@ -1643,6 +1643,32 @@ describe("<RunDialog/>", () => {
       expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("");
     });
 
+    /** @scenario "A saved line leaves a default the scenarios disagree on to the run" */
+    it("does not write a default two scenarios of the run declare differently", async () => {
+      const twoCities = (city: string, id: string) => ({
+        ...casesDeclaring([{ name: "city", defaultValue: city }]).data[0]!,
+        id,
+      });
+      mockScenariosGetAll.mockReturnValue({
+        data: [twoCities("Amsterdam", "case_1"), twoCities("Berlin", "case_2")],
+        isLoading: false,
+      });
+      mockAgentsGetAll.mockReturnValue({ data: [WORLD_AGENT, TONE_AGENT] });
+      renderDialog(
+        suiteSubject({
+          scenarioIds: ["case_1", "case_2"],
+          initialTarget: { type: "http", id: WORLD_AGENT.id },
+          persistedTarget: {
+            type: "http",
+            referenceId: WORLD_AGENT.id,
+            runParameters: { world: "stormy" },
+          },
+        }),
+      );
+
+      expect(await screen.findByTestId("run-dialog-parameter-line")).toHaveValue("world=stormy");
+    });
+
     /** @scenario "Switching agents never changes a typed line" */
     it("keeps a typed line as it was typed", async () => {
       const { user, line } = await openOnWorldAgent();
