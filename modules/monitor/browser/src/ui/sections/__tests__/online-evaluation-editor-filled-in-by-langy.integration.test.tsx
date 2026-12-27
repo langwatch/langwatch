@@ -201,6 +201,24 @@ describe("given a new online evaluation is open", () => {
     });
     expect(box).toHaveValue(OTHER_QUERY);
   });
+
+  it("writes nothing once the check took longer than Langy waits", async () => {
+    await open();
+    const { revision } = await read();
+    let release = () => {};
+    store.queryRead = new Promise((resolve) => {
+      release = resolve;
+    });
+    const { payloadSchema, run } = page.handlers["monitor.update"] as Handler;
+    const answer = run(payloadSchema.parse({ revision, name: "Apologies", query: QUERY }));
+    const later = Date.now() + 12_000;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+    release();
+    await pause(100);
+    clock.mockRestore();
+
+    expect(await answerOf(answer)).toMatchObject({ status: "refused", state: { langyWrote: [] } });
+  });
 });
 
 describe("given Langy wrote into the form", () => {

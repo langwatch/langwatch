@@ -5,7 +5,7 @@
  */
 import type { EditorDraft, MonitorEditorState } from "@langwatch/monitor-contract/draft";
 import { revisionTextOf } from "@langwatch/monitor-contract/draft";
-import { nowInstant } from "@langwatch/time";
+import { nowEpochMs } from "@langwatch/time";
 
 import type { EditOrigin } from "../../model/online-evaluation-edit.ts";
 import type { MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
@@ -57,6 +57,10 @@ export type ReadEditor = () => OpenEditor;
 
 /** How long an action waits for the server to read the draft, within its 14 seconds. */
 const SETTLE_MS = 8_000;
+/** How long an update may take to write: past it Langy may already be told it failed. */
+const WRITE_MS = 11_000;
+/** What the page is given to draw an update, however long the server took to read it. */
+const DRAW_MS = 2_000;
 const LOOK_AGAIN_MS = 100;
 
 export function revisionOf({ held }: OpenEditor): string {
@@ -89,7 +93,18 @@ function isRead({ what, matched }: OpenEditor): boolean {
 
 /** Until when an action that starts now may wait. */
 export function deadlineOf(): number {
-  return nowInstant().epochMilliseconds + SETTLE_MS;
+  return nowEpochMs() + SETTLE_MS;
+}
+
+/** Whether an update that starts now can no longer write. */
+export function writeWindowOf(): () => boolean {
+  const end = nowEpochMs() + WRITE_MS;
+  return () => nowEpochMs() >= end;
+}
+
+/** The deadline of an action once it wrote, with time left to draw what it wrote. */
+export function afterWritingOf(until: number): number {
+  return Math.max(until, nowEpochMs() + DRAW_MS);
 }
 
 /** The editor once it has settled, or as it is when time is up. */
@@ -110,7 +125,7 @@ export async function settledEditor({
     const editor = read();
     const isDrawn = editor.held.draft.revision >= revision;
     if (isDrawn && isRead(editor) && isReady(editor)) return editor;
-    if (nowInstant().epochMilliseconds >= until) return editor;
+    if (nowEpochMs() >= until) return editor;
     await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS));
   }
 }

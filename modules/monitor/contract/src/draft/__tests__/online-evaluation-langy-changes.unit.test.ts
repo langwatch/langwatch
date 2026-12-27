@@ -102,6 +102,38 @@ describe("undoing what Langy wrote", () => {
     expect(undo(twice, JUDGE_FIELDS).form).toEqual(start.form);
   });
 
+  it("goes back to the prompt the member wrote between two writes", () => {
+    const written = asLangy(opened(), (draft) =>
+      prompted(
+        withJudge(draft, (judge) => ({ ...judge, llmModel: "openai/gpt-5.5-mini" })),
+        "Is {{output}} an apology?",
+      ),
+    );
+    const typed = prompted(written, "Is {{output}} a real apology?");
+    const again = asLangy(typed, (draft) => prompted(draft, "Is {{output}} sorry?"));
+
+    expect(shownOf(undo(again, JUDGE_FIELDS))).toMatchObject({
+      prompt: "Is {{output}} a real apology?",
+      llmModel: "openai/gpt-5.5",
+    });
+  });
+
+  it("goes back to the query the member wrote between two writes, at its level", () => {
+    const shown = { parts: { conditions: [], variables: [] }, isEditableInWords: false };
+    const query = "SELECT turns FROM conversations";
+    const written = asLangy(opened(), (draft) =>
+      writeQuery({
+        draft: setLevel({ draft, choice: "conversation", shown }),
+        query: "SELECT id FROM conversations",
+      }),
+    );
+    const again = asLangy(writeQuery({ draft: written, query }), (draft) =>
+      writeQuery({ draft, query: "SELECT id, turns FROM conversations" }),
+    );
+
+    expect(undo(again, ["level", "query"]).what).toMatchObject({ level: "conversation", query });
+  });
+
   it("leaves a level the member wrote another query at", () => {
     const start = opened();
     const written = asLangy(start, (draft) => ({

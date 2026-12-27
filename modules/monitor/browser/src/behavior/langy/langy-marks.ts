@@ -9,9 +9,12 @@ import {
   keepLangyChanges,
   langyChangesOf,
   type QuerySelection,
+  setLabel,
   undoLangyChanges,
 } from "@langwatch/monitor-contract/draft";
 
+import type { EditOrigin } from "../../model/online-evaluation-edit.ts";
+import { labelAfterJudge } from "../../model/online-evaluation-evaluator-target.ts";
 import type { HeldDraft } from "../open-drafts.store.ts";
 
 /** One part of the form as Langy left it. */
@@ -29,19 +32,40 @@ function isJudgeField(field: DraftField): boolean {
   return field.startsWith("judge.") || field === "evaluatorLabel";
 }
 
-export function langyMarksOf({
-  held,
-  selection,
-}: {
-  held: HeldDraft<EditorDraft>;
+type Undoing = Readonly<{
   /** What the query gives the judge now. */
   selection: QuerySelection;
-}): LangyMarks {
+  origin: EditOrigin | undefined;
+}>;
+
+/** The fields as they were before Langy; a deploy label never goes along to another evaluator. */
+function undoneOf({
+  draft,
+  fields,
+  selection,
+  origin,
+}: Undoing & { draft: EditorDraft; fields: readonly DraftField[] }): EditorDraft {
+  const undone = undoLangyChanges({ draft, fields, selection });
+  // The form the label left in place was set in.
+  const labelled = langyChangesOf(draft).evaluatorLabel?.from.form ?? draft.form;
+  const label = labelAfterJudge({
+    label: undone.form.label,
+    judge: labelled.judge.judge,
+    next: undone.form.judge.judge,
+    origin,
+  });
+  return fields.some(isJudgeField) ? setLabel({ draft: undone, label }) : undone;
+}
+
+export function langyMarksOf({
+  held,
+  ...undoing
+}: Undoing & { held: HeldDraft<EditorDraft> }): LangyMarks {
   const lit = Object.keys(langyChangesOf(held.draft)) as DraftField[];
   const markOf = (fields: readonly DraftField[]): LangyMark => ({
     isLit: fields.length > 0,
     keep: () => held.edit((draft) => keepLangyChanges({ draft, fields })),
-    undo: () => held.edit((draft) => undoLangyChanges({ draft, fields, selection })),
+    undo: () => held.edit((draft) => undoneOf({ draft, fields, ...undoing })),
   });
   return {
     name: markOf(lit.filter((field) => field === "name")),

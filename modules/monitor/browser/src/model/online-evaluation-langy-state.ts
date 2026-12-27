@@ -45,13 +45,28 @@ export type QueryStanding = Readonly<{ check: StatementCheckLike; isConfirmed: b
 /** The longest text of a verdict, and of a variable, Langy is given. */
 const DETAILS_LENGTH = 300;
 const VARIABLE_LENGTH = 500;
-/** All the variables together, so the answer stays within what a page may send. */
-const VARIABLES_LENGTH = 40_000;
+/** All the variables together, in bytes, so the answer stays within what a page may send. */
+const VARIABLES_BYTES = 40_000;
 
 const EMPTY_VERDICT = { passed: null, score: null, label: null, details: null } as const;
 
 function cutTo({ text, length }: { text: string; length: number }): string {
   return text.length > length ? `${text.slice(0, length)}…` : text;
+}
+
+function bytesOf(text: string): number {
+  return new TextEncoder().encode(JSON.stringify(text)).length;
+}
+
+/** The text cut to a number of bytes as sent, which another script takes more of per letter. */
+function cutToBytes({ text, bytes }: { text: string; bytes: number }): string {
+  let length = Math.min(text.length, VARIABLE_LENGTH);
+  let cut = cutTo({ text, length });
+  while (length > 0 && bytesOf(cut) > bytes) {
+    length = Math.min(length - 1, Math.floor((length * bytes) / bytesOf(cut)));
+    cut = cutTo({ text, length });
+  }
+  return cut;
 }
 
 function verdictRowOf(trace: Verdict): MonitorTestedRow {
@@ -193,14 +208,14 @@ export function listedForLangy(
   traces: readonly ListedTrace[],
 ): Extract<MonitorPreviewResult, { status: "listed" }>["traces"] {
   const cells = traces.reduce((sum, trace) => sum + Object.keys(trace.variables).length, 0);
-  const length = Math.min(VARIABLE_LENGTH, Math.floor(VARIABLES_LENGTH / Math.max(1, cells)));
+  const bytes = Math.floor(VARIABLES_BYTES / Math.max(1, cells));
   return traces.map(({ traceId, conversationId, variables }) => ({
     traceId,
     ...(conversationId === undefined ? {} : { conversationId }),
     variables: Object.fromEntries(
       Object.entries(variables).map(([name, value]) => [
         name,
-        cutTo({ text: textOf(value), length }),
+        cutToBytes({ text: textOf(value), bytes }),
       ]),
     ),
   }));

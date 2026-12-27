@@ -63,7 +63,10 @@ function readUpdate({ judge, update }: { judge: JudgeDraft; update: JudgeUpdate 
   const now = isStarted ? judgeWriteOf({ judge, variables: [] }) : undefined;
   const named = update.config.evaluatorType ?? now?.evaluatorType;
   const kept = now && (isPrompted(judge) || named === now.evaluatorType) ? now.settings : {};
-  const settings = { ...kept, ...settingsOf(update.config) };
+  const sent = settingsOf(update.config);
+  // Messages kept from before would be read in place of the prompt sent.
+  const isPromptAlone = sent.prompt !== undefined && sent.messages === undefined;
+  const settings = { ...kept, ...(isPromptAlone ? { messages: undefined } : {}), ...sent };
   const config = type === "code" ? update.config : { evaluatorType: named, settings };
   return judgeOfFields({ type, config, failOn, decisionAsks });
 }

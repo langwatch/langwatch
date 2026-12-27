@@ -84,9 +84,13 @@ type Undoing<Draft> = Readonly<{
   open: LangyChanges;
 }>;
 
-/** Whether the level can go back: a query the member wrote since belongs to the level it is at. */
+/** Whether the level can go back: the query left in place has to be one written at that level. */
 function isLevelLangys({ draft, open }: Undoing<QueryDraft>): boolean {
-  return Boolean(open.query) || draft.what.query === open.level?.from.what.query;
+  const before = open.level?.from.what;
+  if (!before) return false;
+  const query = open.query?.from.what;
+  if (!query) return draft.what.query === before.query;
+  return query.level === before.level && query.isBatch === before.isBatch;
 }
 
 /** What Langy wrote of the query, its level and its timing that Undo can still take back. */
@@ -133,14 +137,20 @@ function withFormBefore({ draft, open }: Undoing<EditorDraft>): EditorDraft {
   return withForm({ draft, change: Object.fromEntries(before) as Partial<FormDraft> });
 }
 
-/** Whether nothing changed the judge since this draft but what is being undone. */
+/**
+ * Whether nothing changed the judge since this draft but what is being undone, with no setting the
+ * member typed between two of Langy's writes.
+ */
 function isJudgeUntouchedSince({
   from,
   draft,
   open,
 }: Undoing<EditorDraft> & { from: LangyChange["from"] }): boolean {
   const changed = changedKeysOf(from.changedAt, draft.changedAt).filter(isJudgeField);
-  return changed.every((field) => open[field] !== undefined);
+  return changed.every((field) => {
+    const before = open[field]?.from.changedAt;
+    return before !== undefined && before[field] === from.changedAt[field];
+  });
 }
 
 function latestOf({ changedAt }: LangyChange["from"]): number {

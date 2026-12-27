@@ -632,7 +632,7 @@ export function OnlineEvaluationEditor({
       onRun: test.onRun,
     },
   });
-  const marks = langyMarksOf({ held, selection: form.selection });
+  const marks = langyMarksOf({ held, selection: form.selection, origin });
   const sharedNote = sharedEvaluatorNoteOf(
     useEvaluatorSharers({
       projectId,

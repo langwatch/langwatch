@@ -12,6 +12,25 @@ export type ListedMatches<Trace> =
   | Readonly<{ status: "idle" | "loading" | "failed" }>
   | Readonly<{ status: "ready"; traces: readonly Trace[] }>;
 
+type Quoted = Readonly<{
+  revision: string;
+  name: string;
+  /** What still stops a save; only the query's and the judge's stop a test. */
+  issues: readonly DraftIssue[];
+  /** Why Run is disabled on the page. */
+  blockedReason: string | undefined;
+  isRunning: boolean;
+  /** Whether the matches are still being counted, which the price comes with. */
+  isCounting: boolean;
+  /** Whether the test reads more than the matches listed. */
+  isOverWholeRange: boolean;
+  listed: ListedMatches<unknown>;
+  noun: string;
+  estimate: TestEstimate;
+  /** What else the yes is about: the range, the number of examples and the evaluator's version. */
+  runsWith: Readonly<Record<string, unknown>>;
+}>;
+
 /** Why the matches cannot be read; undefined once they are listed. */
 export function unlistedReasonOf(listed: ListedMatches<unknown>): string | undefined {
   if (listed.status === "ready") return undefined;
@@ -45,30 +64,36 @@ export function testCostSentenceOf({
   return `It runs on ${count} ${items}${priceWordsOf({ count, estimate })}`;
 }
 
+/** Why a test cannot be quoted: Run is disabled, its price is on its way, or nothing is listed. */
+function unquotedReasonOf({
+  blockedReason,
+  isRunning,
+  isCounting,
+  isOverWholeRange,
+  listed,
+}: Pick<Quoted, "blockedReason" | "isRunning" | "isCounting" | "isOverWholeRange" | "listed">):
+  | string
+  | undefined {
+  if (blockedReason !== undefined) return blockedReason;
+  if (isRunning) return "A test of this draft is already running.";
+  if (isOverWholeRange) {
+    return "Topics are found over every trace in the range, not the ones listed. The member runs this test.";
+  }
+  const unlisted = unlistedReasonOf(listed);
+  if (unlisted !== undefined) return unlisted;
+  return isCounting ? "The price is still being worked out. Ask again." : undefined;
+}
+
 export function testQuoteOf({
   revision,
   name,
   issues,
-  blockedReason,
-  isRunning,
   listed,
   noun,
   estimate,
   runsWith,
-}: {
-  revision: string;
-  name: string;
-  /** What still stops a save; only the query's and the judge's stop a test. */
-  issues: readonly DraftIssue[];
-  /** Why Run is disabled on the page. */
-  blockedReason: string | undefined;
-  isRunning: boolean;
-  listed: ListedMatches<unknown>;
-  noun: string;
-  estimate: TestEstimate;
-  /** What else the yes is about: the range, the number of examples and the evaluator's version. */
-  runsWith: Readonly<Record<string, unknown>>;
-}): MonitorTestQuote {
+  ...standing
+}: Quoted): MonitorTestQuote {
   const stops = issues.filter(({ field }) => field === "query" || field === "judge");
   const blocked = (reasons: readonly DraftIssue[]): MonitorTestQuote => ({
     status: "blocked",
@@ -76,9 +101,7 @@ export function testQuoteOf({
     issues: [...reasons],
   });
   if (stops.length > 0) return blocked(stops);
-  const reason =
-    blockedReason ??
-    (isRunning ? "A test of this draft is already running." : unlistedReasonOf(listed));
+  const reason = unquotedReasonOf({ ...standing, listed });
   if (reason !== undefined) return blocked([{ field: "test", message: reason }]);
   const count = listed.status === "ready" ? listed.traces.length : 0;
   if (count === 0) {

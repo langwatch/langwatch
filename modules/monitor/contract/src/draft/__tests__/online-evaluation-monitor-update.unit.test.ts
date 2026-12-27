@@ -111,6 +111,21 @@ describe("writing an update", () => {
     });
   });
 
+  it("writes a prompt over the messages of a judge that runs on messages", () => {
+    const messages = [
+      { role: "system", content: "Judge the answer." },
+      { role: "user", content: "{{output}}" },
+    ] as const;
+    const start = opened({ ...LLM, promptMode: "messages", messages: [...messages] });
+    const prompt = "Is {{output}} polite?";
+    const update = { judge: { config: { settings: { prompt } } } };
+
+    expect(judgeOf(writtenOf({ draft: start, update }))).toMatchObject({
+      prompt,
+      messages: [{ role: "system", content: prompt }, messages[1]],
+    });
+  });
+
   /** @scenario "A new query and the prompt that reads its variables land together" */
   it("takes the prompt as sent beside a query with a new variable", () => {
     const update = {
@@ -206,6 +221,21 @@ describe("what the member changed since", () => {
     const update = parsed({ judge: boolean({ prompt: "Another {{output}}" }) });
 
     expect(changedSinceOf({ draft, revision: start.revision, update })).toEqual([]);
+  });
+
+  it("holds back a label for an evaluator picked since, and an evaluator for a label", () => {
+    const start = opened(LLM);
+    const changedSince = (field: "judge.saved" | "evaluatorLabel", update: object) =>
+      changedSinceOf({
+        draft: { ...start, revision: 1, changedAt: { [field]: 1 } },
+        revision: 0,
+        update: parsed(update),
+      });
+
+    expect(changedSince("judge.saved", { evaluatorLabel: "production" })).toEqual([
+      "evaluatorLabel",
+    ]);
+    expect(changedSince("evaluatorLabel", { evaluatorId: "evaluator_1" })).toEqual(["evaluatorId"]);
   });
 
   it("holds back a level for a query typed since, which it would replace", () => {

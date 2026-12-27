@@ -129,11 +129,16 @@ export function sentFieldsOf(update: MonitorUpdate): MonitorUpdateField[] {
   );
 }
 
-/** Fields that write one another: a new level brings its own query, an evaluator is the judge. */
+const WHAT_IS_JUDGED = ["level", "query"];
+const WHICH_JUDGE = ["judge", "evaluatorLabel"];
+
+/** Fields that write one another: a level brings its query, a label belongs to one evaluator. */
 const WRITTEN_WITH: Partial<Record<MonitorUpdateField, readonly string[]>> = {
-  level: ["level", "query"],
-  query: ["level", "query"],
-  evaluatorId: ["judge"],
+  level: WHAT_IS_JUDGED,
+  query: WHAT_IS_JUDGED,
+  judge: WHICH_JUDGE,
+  evaluatorId: WHICH_JUDGE,
+  evaluatorLabel: WHICH_JUDGE,
 };
 
 /**

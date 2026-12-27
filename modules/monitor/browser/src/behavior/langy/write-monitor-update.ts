@@ -29,7 +29,7 @@ import {
 } from "../../model/online-evaluation-evaluator-picker.ts";
 import { labelAfterJudge } from "../../model/online-evaluation-evaluator-target.ts";
 import { type GivenToJudge, givenToJudgeOf } from "../../model/online-evaluation-given.ts";
-import type { OpenEditor, ReadEditor } from "./open-editor.ts";
+import { type OpenEditor, type ReadEditor, writeWindowOf } from "./open-editor.ts";
 import { wordsBeforeOf } from "./use-langy-edit.ts";
 
 type Refused = Readonly<{ kind: "refused"; issues: readonly DraftIssue[] }>;
@@ -48,6 +48,10 @@ function refusedFor(issue: DraftIssue): Refused {
 }
 
 const UNCHECKED = { field: "query", message: "The query could not be checked. Try again." };
+const TOO_LATE = {
+  field: "revision",
+  message: "Checking it took too long, so nothing was written. Try again.",
+};
 
 /** What the server says of the query, its level and its timing as the update leaves them. */
 async function describeUpdated({
@@ -203,6 +207,7 @@ export async function writeLangyUpdate({
   read: ReadEditor;
   update: MonitorUpdate;
 }): Promise<UpdateOutcome> {
+  const isTooLate = writeWindowOf();
   const editor = read();
   const { opening, draft } = editor.held;
   const readFrom = readRevisionText({ text: update.revision, opening });
@@ -218,6 +223,7 @@ export async function writeLangyUpdate({
   ]);
   if (given.kind === "refused") return given;
   if (picked.kind === "refused") return picked;
+  if (isTooLate()) return refusedFor(TOO_LATE);
   return writeAtOnce({
     editor: read(),
     update,

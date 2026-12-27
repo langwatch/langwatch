@@ -5,6 +5,7 @@
  */
 import { useRegisterLangyActions } from "@langwatch/langy-client";
 import {
+  judgeRunOf,
   MONITOR_ACTIONS,
   MONITOR_TEST_QUOTE_KIND,
   MONITOR_TEST_START_KIND,
@@ -23,6 +24,7 @@ import { listedForLangy } from "../../model/online-evaluation-langy-state.ts";
 import { testQuoteOf, unlistedReasonOf } from "../../model/online-evaluation-langy-test.ts";
 import { monitorApi } from "../monitor-api.ts";
 import {
+  afterWritingOf,
   deadlineOf,
   isTestRunning,
   type OpenEditor,
@@ -49,8 +51,9 @@ async function update({
   read: ReadEditor;
   sent: MonitorUpdate;
 }): Promise<MonitorUpdateResult> {
-  const until = deadlineOf();
+  const settleBy = deadlineOf();
   const outcome = await writeLangyUpdate({ read, update: sent });
+  const until = afterWritingOf(settleBy);
   const revision = outcome.kind === "written" ? outcome.revision : undefined;
   const state = stateOf(await settledEditor({ read, until, revision }));
   if (outcome.kind === "written") return { status: "written", state };
@@ -80,6 +83,8 @@ function quoteOf(editor: OpenEditor): MonitorTestQuote {
     name: editor.held.draft.form.name,
     issues: stateOf(editor).issues,
     isRunning: isTestRunning(editor),
+    isCounting: editor.matched === "counting",
+    isOverWholeRange: judgeRunOf(editor.form.judge).engine === "topics",
     listed,
     noun,
     estimate,
