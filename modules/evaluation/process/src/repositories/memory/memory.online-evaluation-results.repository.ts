@@ -16,6 +16,7 @@ import {
   type BatchWindowRunCounts,
   batchCountsOfRuns,
 } from "../../rules/evaluation-batch.rules.ts";
+import { isOnlineRun } from "../../rules/evaluation-online-origin.rules.ts";
 import {
   bucketStartOf,
   shownFailureReasons,
@@ -48,10 +49,6 @@ import {
   type TopicItemCounts,
 } from "../online-evaluation-results.repository.ts";
 import type { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
-
-/** A run without an origin predates the column: online unless a guardrail, as in ClickHouse. */
-const isOnline = (run: EvaluationRunData): boolean =>
-  run.origin === "online" || run.origin === "backfill" || (run.origin == null && !run.isGuardrail);
 
 /** What the run counts as in its batch window. */
 const itemOf = ({
@@ -389,7 +386,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
         monitors.has(run.evaluatorId) &&
         scheduledAt >= input.startMs &&
         scheduledAt < input.endMs &&
-        isOnline(run)
+        isOnlineRun(run)
       );
     });
   }

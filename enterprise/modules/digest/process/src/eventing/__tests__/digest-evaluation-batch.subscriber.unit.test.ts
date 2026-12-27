@@ -30,6 +30,15 @@ const context = (evaluationId: string) => ({
 });
 
 describe("digest's evaluation lanes", () => {
+  /** @scenario "The jobs an evaluation's result starts in another pipeline are limited" */
+  it("are limited to the evaluations' share and go first", () => {
+    const handle = async () => undefined;
+
+    for (const lane of [evaluationReportedLane(handle), evaluationLifecycleCompletedLane(handle)]) {
+      expect(lane.options?.limitedSlots).toBe("first");
+    }
+  });
+
   /** @scenario "A project's backed-up evaluations are recorded in one batch" */
   it("queue per project and coalesce a backed-up project", () => {
     const recorded = new RecordingBatches();
