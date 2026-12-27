@@ -18,6 +18,7 @@ import { HandledError } from "@langwatch/handled-error";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
+import { UNJUDGED_SKIP_REASONS } from "../rules/evaluation-backfill.rules.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -152,20 +153,27 @@ describe("Feature: Evaluator misconfiguration is a visible error, never a platfo
     });
   });
 
-  describe("given an online PII evaluation whose organization has no Enterprise licence", () => {
-    /** @scenario "An online PII evaluation without the plan is an error, not a skip" */
-    it("emits an error event saying what PII detection needs, and counts it as one", async () => {
+  describe("given an online PII evaluation of an organization without the plan", () => {
+    /** @scenario "An online PII evaluation without the plan is skipped, not failed" */
+    it.each([
+      { selfHosted: true, says: "needs an Enterprise licence" },
+      { selfHosted: false, says: "needs a paid plan" },
+    ])("skips it and says that PII detection $says", async ({ selfHosted, says }) => {
       const { command, monitorErrorRates } = buildCommandWithMocks({
-        thrown: new PiiModelPlanRequiredError({ selfHosted: true }),
+        thrown: new PiiModelPlanRequiredError({ selfHosted }),
       });
 
       const events = await command.handle(buildCommand());
 
       expect(events).toHaveLength(1);
-      expect(eventDataOf(events).status).toBe("error");
-      expect(eventDataOf(events).error).toContain("needs an Enterprise licence");
-      expect(monitorErrorRates.observe).toHaveBeenCalledExactlyOnceWith(
-        expect.objectContaining({ monitorId: "mon_cfg", outcome: "error" }),
+      expect(eventDataOf(events)).toMatchObject({
+        status: "skipped",
+        details: expect.stringContaining(says),
+        reason: "pii_model_plan_required",
+      });
+      expect(UNJUDGED_SKIP_REASONS).toContain("pii_model_plan_required");
+      expect(monitorErrorRates.observe).not.toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "error" }),
       );
     });
   });

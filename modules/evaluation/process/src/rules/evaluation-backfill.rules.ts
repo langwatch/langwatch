@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 
 import {
   EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
+  EVALUATION_PII_PLAN_REQUIRED_SKIP_REASON,
   EVALUATION_SPEND_SKIP_REASONS,
   type EvaluationResultColumns,
   type ExecuteEvaluationCommandData,
@@ -82,7 +83,15 @@ export const NOT_RUN_SKIP_REASONS = {
   unconfirmedOrganization: "organization_unconfirmed",
   azureNotConfigured: "azure_safety_not_configured",
   piiModelNotConfigured: EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
+  piiPlanRequired: EVALUATION_PII_PLAN_REQUIRED_SKIP_REASON,
+  piiPriceNotAccepted: "pii_price_not_accepted",
+  piiNotChargeable: "pii_not_chargeable",
 } as const;
+
+/** Whether a refusal's code is itself the reason of a skip: the check could not run at all. */
+export function isNotRunSkipReason(code: string): boolean {
+  return Object.values<string>(NOT_RUN_SKIP_REASONS).includes(code);
+}
 
 /** Skips by what stopped the evaluation, not by its evaluator: the trace was never judged. */
 export const UNJUDGED_SKIP_REASONS: readonly string[] = [

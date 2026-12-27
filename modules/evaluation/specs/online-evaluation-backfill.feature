@@ -36,6 +36,19 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     And it can be backfilled once the price is accepted, or where its checks are free or licensed
 
   @unit
+  Scenario: PII detection is backfilled where staff set who pays for its checks
+    Given an organization whose admins accepted no price, and whose PII checks staff charge or keep free up to an amount a month
+    When a member previews or starts a backfill of PII detection
+    Then it is not refused
+
+  @unit
+  Scenario: The monthly maximum for PII checks stops a backfill
+    Given a running backfill of PII detection in an organization that reached its monthly maximum for PII checks
+    When the next trace is checked
+    Then its text is not sent to the model and it is not billed
+    And the backfill stops and names the monthly maximum, so the other waiting traces are not checked
+
+  @unit
   Scenario: A backfill starts at the oldest trace the project still keeps
     Given a project that keeps traces for 30 days
     When a member asks for a backfill from 60 days ago

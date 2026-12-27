@@ -509,6 +509,7 @@ describe("given the PII evaluator on the PII model", () => {
       expect(result).toEqual({
         status: "skipped",
         details: PII_CHECK_REFUSAL_TEXTS.price_not_accepted,
+        reason: "pii_price_not_accepted",
       });
       expect(run.modelCalls()).toEqual([]);
       expect(run.langevalsCalls).toEqual([]);
@@ -553,6 +554,7 @@ describe("given the PII evaluator on the PII model", () => {
       expect(result).toEqual({
         status: "skipped",
         details: PII_CHECK_REFUSAL_TEXTS.price_not_accepted,
+        reason: "pii_price_not_accepted",
       });
       expect(run.augmented).toEqual([]);
     });
@@ -621,6 +623,7 @@ describe("given the PII evaluator on the PII model", () => {
       expect(result).toEqual({
         status: "skipped",
         details: "PII detection needs a paid plan.",
+        reason: "pii_model_plan_required",
       });
       expect(run.langevalsCalls).toEqual([]);
     });

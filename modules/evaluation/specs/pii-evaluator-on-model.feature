@@ -99,11 +99,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the check is refused with the code pii_model_plan_required
 
     @unit
-    Scenario: An online PII evaluation without the plan is an error, not a skip
-      Given an online PII evaluation of a self-hosted organization without the Enterprise licence
+    Scenario: An online PII evaluation without the plan is skipped, not failed
+      Given an online PII evaluation of an organization without the paid plan or the Enterprise licence
       When it runs for a trace
-      Then the run is an error that says PII detection needs an Enterprise licence
-      And it counts toward the monitor's error rate
+      Then the run is skipped, says what PII detection needs and carries the reason "pii_model_plan_required"
+      And it never counts toward the monitor's error rate, so it does not pause the evaluation
+      And a backfill can still judge that trace once the organization has the plan
 
     @unit
     Scenario: The refusal reaches the caller instead of a Presidio result
@@ -273,6 +274,12 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then data-privacy answers that the check failed as not configured
 
     @unit
+    Scenario: A check with no payer names why, so a backfill can judge its trace later
+      Given PII detection whose price is not accepted, cannot be charged or needs a paid plan
+      When it checks a text
+      Then the skip carries its own reason, and a backfill counts the trace as not judged
+
+    @unit
     Scenario: An online PII evaluation on a deployment without the model is skipped, not failed
       Given a deployment that names no PII model, with or without the licence
       When an online PII evaluation runs on a trace
@@ -319,7 +326,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the guardrails API or the gateway checks a text with PII detection
       Then the answer is skipped with passed true
       And the details say what PII detection needs
-      And an evaluation outside a guardrail still fails with pii_model_plan_required
+      And a direct evaluate call outside a guardrail still fails with pii_model_plan_required
 
     @integration
     Scenario: A switched-off PII guardrail lets text through

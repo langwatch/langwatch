@@ -1,4 +1,5 @@
 /** @see modules/evaluation/specs/online-evaluation-backfill.feature */
+import { dataPrivacyOverMemory } from "@langwatch/data-privacy-process/testing";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -82,6 +83,30 @@ describe("which evaluations and dates a backfill takes", () => {
 
     expect((await harness.preview(WEEK_AGO)).toJudge.count).toBe(3);
   });
+
+  /** @scenario "PII detection is backfilled where staff set who pays for its checks" */
+  it.each(["kept_free", "charged"] as const)(
+    "backfills PII detection whose checks staff set to %s up to an amount a month",
+    async (kind) => {
+      const { app } = await dataPrivacyOverMemory({ flags: ["release_pii_checks_need_payer"] });
+      const input = { monitor: piiMonitor(), traces: storedTraces({ count: 3 }) };
+      const harness = backfillHarness({
+        ...input,
+        privacy: { getPiiCheckTerms: () => app.getPiiCheckTerms({ projectId: "project-1" }) },
+      });
+      const refusal = "pii_price_not_accepted";
+      await expect(harness.start(WEEK_AGO)).rejects.toMatchObject({ meta: { refusal } });
+
+      await app.setPiiCheckTerms({
+        organizationId: "organization-1",
+        kind,
+        monthlyMaximumUsd: 5,
+      });
+
+      expect((await harness.preview(WEEK_AGO)).toJudge.count).toBe(3);
+      expect(await harness.start(WEEK_AGO)).toMatchObject({ status: "running" });
+    },
+  );
 
   /** @scenario "A backfill starts at the oldest trace the project still keeps" */
   it("starts at the oldest day the project keeps", async () => {

@@ -159,6 +159,8 @@ type HarnessInput = Readonly<{
   canSeeCosts?: boolean;
   /** The terms PII checks run under; the price is accepted unless a test says. */
   piiTerms?: PiiCheckTerms["terms"];
+  /** The data-privacy module that answers them instead. */
+  privacy?: Pick<DataPrivacyApi, "getPiiCheckTerms">;
   /** The most traces one row read holds before it reads incomplete. */
   maxRowRead?: number;
 }>;
@@ -301,14 +303,16 @@ export function backfillHarness(input: HarnessInput = {}) {
     settingsRecovery: { isDisabled: async () => false },
     pages,
     preconditions: EvaluationDraftPreconditionService.create({ traces }),
-    privacy: createApiFixture<DataPrivacyApi>({
-      getPiiCheckTerms: async () => ({
-        terms: input.piiTerms ?? { kind: "charged", by: "checks_price", since: 0 },
-        monthlyMaximumNanoUsd: null,
-        usedNanoUsd: null,
-        pausedUntil: null,
+    privacy:
+      input.privacy ??
+      createApiFixture<DataPrivacyApi>({
+        getPiiCheckTerms: async () => ({
+          terms: input.piiTerms ?? { kind: "charged", by: "checks_price", since: 0 },
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: null,
+          pausedUntil: null,
+        }),
       }),
-    }),
     now: () => state.now,
   });
   const worker = () =>

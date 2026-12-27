@@ -110,6 +110,9 @@ export const EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON = "pii_monthly_maximum_r
 /** Why a PII check was skipped on a server with no PII model: nothing was checked. */
 export const EVALUATION_PII_MODEL_MISSING_SKIP_REASON = "pii_model_not_configured";
 
+/** Why a PII check was skipped without the paid plan or the licence: nothing was checked. */
+export const EVALUATION_PII_PLAN_REQUIRED_SKIP_REASON = "pii_model_plan_required";
+
 /** Every reason a run was skipped because its spending limit was reached: nothing was judged. */
 export const EVALUATION_SPEND_SKIP_REASONS: readonly string[] = [
   EVALUATION_DAILY_CAP_SKIP_REASON,
