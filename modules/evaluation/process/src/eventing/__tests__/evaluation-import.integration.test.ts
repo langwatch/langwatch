@@ -282,16 +282,16 @@ describe.skipIf(!enabled)("given the finished evaluations of old traces", () => 
       return withoutSchedule(await held());
     };
     /**
-     * A live report does not find a run this old, so it files the run under its own time. Which of
-     * its evaluation's two reports the rollup counts depends on whether the log has merged them.
+     * A live report does not find a run this old, so it files the run under its own time. Two live
+     * reports of one evaluation leave one or two rollup rows, as the log has merged them or not.
      */
     const withoutSchedule = <Held extends { runs: unknown[]; rollup: unknown[] }>(held: Held) => ({
       ...held,
       runs: held.runs.map((run) => ({ ...(run as object), ScheduledAt: undefined })),
-      rollup: held.rollup.filter(
-        (row) => ![0.2, 1].includes((row as { scoreSum: number }).scoreSum),
-      ),
+      rollup: held.rollup.filter((row) => !isOfTwiceReported(row)),
     });
+    const scoreSumOf = (row: unknown) => (row as { scoreSum: number }).scoreSum;
+    const isOfTwiceReported = (row: unknown) => [0.2, 1].includes(scoreSumOf(row));
 
     /** @scenario "Evaluations whose import is delivered again count once" */
     it.each<{ refused?: Store }>([{}, { refused: "rollup" }])(
@@ -311,7 +311,13 @@ describe.skipIf(!enabled)("given the finished evaluations of old traces", () => 
         await queue.drain({ rounds: 5 });
 
         expect(queue.failures).toHaveLength(refused ? 1 : 0);
-        expect(withoutSchedule(await held())).toEqual(await importedThenReported());
+        const rows = await held();
+        expect(withoutSchedule(rows)).toEqual(await importedThenReported());
+        const ofReport = (score: number) =>
+          rows.rollup.filter((row) => scoreSumOf(row) === score).length;
+        // The import adds its row once, or not at all when the log kept only the live report.
+        expect(refused ? [0, 1] : [1]).toContain(ofReport(1));
+        expect([0, 1]).toContain(ofReport(0.2));
       },
       120_000,
     );

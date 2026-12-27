@@ -21,7 +21,7 @@ import type { RetentionPolicy, RetentionPolicyResolver } from "../runtime.types.
 import type { ReplayEvent } from "./replayEventSource.ts";
 
 /** Default number of projection entries per ClickHouse INSERT batch. */
-const DEFAULT_WRITE_BATCH_SIZE = 5000;
+export const DEFAULT_WRITE_BATCH_SIZE = 5000;
 
 /** Resolves a tenant's effective retention for a replay-built store context. */
 export type ReplayRetentionResolver = (tenantId: string) => Promise<RetentionPolicy | null>;

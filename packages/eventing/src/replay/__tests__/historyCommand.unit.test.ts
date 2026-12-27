@@ -60,7 +60,7 @@ function worker({
   const writes: string[] = [];
   const told: string[] = [];
   const uncached: string[] = [];
-  const refusals = new Set<string>();
+  const refusals = new Map<string, number>();
   const tokens = new Set<string>();
   const duringWrites: (() => Promise<void>)[] = [];
   const refusedGames = new Set<string>();
@@ -72,7 +72,12 @@ function worker({
     ),
   );
   const write = (store: string) => {
-    if (refusals.delete(store)) throw new Error(`${store} is unreachable`);
+    const passing = refusals.get(store);
+    if (passing === 0) {
+      refusals.delete(store);
+      throw new Error(`${store} is unreachable`);
+    }
+    if (passing) refusals.set(store, passing - 1);
     writes.push(store);
   };
   const pipeline = eventing.runtime.register(
@@ -159,7 +164,8 @@ function worker({
   return {
     ...pipeline.commands,
     queue: eventing.queue,
-    refuseOnce: (store: string) => refusals.add(store),
+    /** The store fails one write, after it took so many. */
+    refuseOnce: (store: string, { after = 0 } = {}) => refusals.set(store, after),
     /** Runs once the job has read the log and before its fold is written. */
     beforeFoldWrite: (during: () => Promise<void>) => duringWrites.push(during),
     /** From now on the pipeline takes no event of this game, as after an erasure. */
@@ -342,6 +348,24 @@ describe("given a command that brings in history", () => {
       expect(queue.failures).toEqual([]);
       expect(held()).toEqual(TWO_GAMES_HELD);
     });
+
+    /** @scenario "A retry with fewer aggregates loses no row of the others" */
+    it("adds the rows of the others that were not written yet", async () => {
+      const { importScores, queue, held, refuse, refuseOnce } = worker();
+      const scores = Array.from({ length: 5_100 }, (_, index) =>
+        score(index < 100 ? "go" : "chess", index),
+      );
+      refuseOnce("sums", { after: 1 });
+      await importScores.send(batchOf(...scores));
+      await queue.drain();
+      expect(held().added).toHaveLength(5_000);
+      refuse("go");
+
+      await queue.drain({ rounds: 3 });
+
+      expect(queue.failures).toHaveLength(1);
+      expect(held().added).toEqual(scores.map(({ points }) => points));
+    });
   });
 
   describe("when the log does not show one of the events it brought in yet", () => {
@@ -350,7 +374,7 @@ describe("given a command that brings in history", () => {
       const { recordScores, importScores, queue, held, hideFromReads } = worker();
       await recordScores.send(batchOf(score("chess", 16)));
       await queue.drain({ rounds: 3 });
-      hideFromReads("chess", 2);
+      hideFromReads("chess", 1);
 
       await importScores.send(TWO_GAMES);
       await queue.drain({ rounds: 5 });

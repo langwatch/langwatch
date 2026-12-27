@@ -5030,6 +5030,7 @@
     "EventingClickHouseEventStore.countEventsBefore",
     "EventingClickHouseEventStore.eraseAggregates",
     "EventingClickHouseEventStore.findAggregateIdsOfTraces",
+    "EventingClickHouseEventStore.findEventKeysOfAggregates",
     "EventingClickHouseEventStore.findEventsOfAggregates",
     "EventingClickHouseEventStore.getEvent",
     "EventingClickHouseEventStore.getEvents",

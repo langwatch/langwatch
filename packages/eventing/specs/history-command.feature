@@ -65,6 +65,13 @@ Feature: A command brings in old aggregates whole
     Then the rows that add up are as they were
 
   @unit
+  Scenario: A retry with fewer aggregates loses no row of the others
+    Given a history command of 5,100 events whose second insert of rows that add up was refused
+    And one of its aggregates that is refused since then
+    When the history job runs again
+    Then the rows of the other aggregate's last 100 events are added
+
+  @unit
   Scenario: An event the log does not show yet is folded in
     Given an aggregate with an event another command recorded
     When a history command brings in two events for it and the log shows only the first

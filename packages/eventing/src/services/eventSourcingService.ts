@@ -27,6 +27,7 @@ import {
   foldHistory,
   type HistoryCommand,
   historyToken,
+  insertsOf,
   splitHistory,
   withStableIds,
 } from "../replay/historyFold.ts";
@@ -396,6 +397,7 @@ export class EventSourcingService<
     context: EventStoreReadContext<EventType>;
     command: HistoryCommand;
   }): Promise<void> {
+    const produced = withStableIds({ events, sentAtMs: command.sentAtMs });
     return this.tracer.withActiveSpan(
       "EventSourcingService.storeHistory",
       {
@@ -408,21 +410,24 @@ export class EventSourcingService<
       },
       (span) =>
         this.storeAdmittedEvents({
-          produced: withStableIds({ events, sentAtMs: command.sentAtMs }),
+          produced,
           context,
           store: (admitted) =>
-            this.storeHistoryWithinSpan({ events: admitted, context, command, span }),
+            this.storeHistoryWithinSpan({ events: admitted, produced, context, command, span }),
         }),
     );
   }
 
   private async storeHistoryWithinSpan({
     events,
+    produced,
     context,
     command,
     span,
   }: {
     events: readonly EventType[];
+    /** Every event of the command, with those its pipeline refused. */
+    produced: readonly EventType[];
     context: EventStoreReadContext<EventType>;
     command: HistoryCommand;
     span: Span;
@@ -439,6 +444,7 @@ export class EventSourcingService<
       ...projections,
       events: leanedEvents,
       shared,
+      inserts: insertsOf({ events: produced }),
       deduplicationToken: historyToken({ tenantId: String(context.tenantId), ...command }),
       retentionResolver: this.retentionPolicyResolver,
       refoldShared: () => this.refoldShared({ events: leanedEvents, context }),

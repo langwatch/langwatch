@@ -8,7 +8,12 @@ import type { SealedFoldProjection, SealedMapProjection } from "../projections/s
 import type { RetentionPolicyResolver } from "../runtime.types.ts";
 import type { StoredEventKey } from "../stores/eventStore.types.ts";
 import type { ReplayEvent } from "./replayEventSource.ts";
-import { FoldAccumulator, MapAccumulator, type ReplayAccumulator } from "./replayExecutor.ts";
+import {
+  DEFAULT_WRITE_BATCH_SIZE,
+  FoldAccumulator,
+  MapAccumulator,
+  type ReplayAccumulator,
+} from "./replayExecutor.ts";
 import { replayFold } from "./replayProjections.ts";
 
 /**
@@ -53,6 +58,14 @@ export function historyToken({
   return createHash("sha256")
     .update([tenantId, commandId, sentAtMs].join("\n"), "utf8")
     .digest("hex");
+}
+
+/**
+ * Which insert the rows of each event go in, by event id. Cut from all a command made, so an
+ * event refused on a later attempt moves no other event into an insert that was written.
+ */
+export function insertsOf({ events }: { events: readonly Event[] }): ReadonlyMap<string, number> {
+  return new Map(events.map(({ id }, index) => [id, Math.floor(index / DEFAULT_WRITE_BATCH_SIZE)]));
 }
 
 /**
@@ -122,6 +135,7 @@ export async function foldHistory<E extends Event>({
   shared,
   folds,
   maps,
+  inserts,
   deduplicationToken,
   retentionResolver,
   refoldShared,
@@ -131,6 +145,8 @@ export async function foldHistory<E extends Event>({
   shared: ReadonlyMap<string, AggregateSpan>;
   folds: readonly SealedFoldProjection<E>[];
   maps: readonly SealedMapProjection<E>[];
+  /** From `insertsOf`: the insert that takes an event's rows in a store whose rows add up. */
+  inserts: ReadonlyMap<string, number>;
   deduplicationToken: string;
   retentionResolver: RetentionPolicyResolver | undefined;
   /** Runs once the folds are written, so it sees what another command recorded meanwhile. */
@@ -138,9 +154,13 @@ export async function foldHistory<E extends Event>({
 }): Promise<void> {
   const retention = retentionResolver === undefined ? {} : { retentionResolver };
   const enabledMaps = maps.filter(({ definition }) => !definition.options?.disabled);
-  const openMap = (sealed: SealedMapProjection<E>): ReplayAccumulator =>
+  const openMap = (sealed: SealedMapProjection<E>, insert?: number): ReplayAccumulator =>
     sealed.open(
-      (map): ReplayAccumulator => new MapAccumulator(map, { ...retention, deduplicationToken }),
+      (map): ReplayAccumulator =>
+        new MapAccumulator(map, {
+          ...retention,
+          ...(insert !== undefined && { deduplicationToken: `${deduplicationToken}:${insert}` }),
+        }),
     );
   const folded = folds
     .filter(({ definition }) => !definition.options?.disabled)
@@ -150,8 +170,14 @@ export async function foldHistory<E extends Event>({
           new FoldAccumulator(fold, { ...retention, leavesNoCopy: true }),
       ),
     );
-  const replaced = enabledMaps.filter((sealed) => !addsUp(sealed)).map(openMap);
-  const addedUp = enabledMaps.filter(addsUp).map(openMap);
+  const replaced = enabledMaps.filter((sealed) => !addsUp(sealed)).map((map) => openMap(map));
+  const addedUp = enabledMaps.filter(addsUp);
+  const added = new Map<number, ReplayAccumulator[]>();
+  const addingTo = (insert: number): ReplayAccumulator[] => {
+    const open = added.get(insert) ?? addedUp.map((map) => openMap(map, insert));
+    added.set(insert, open);
+    return open;
+  };
   for (const event of events) {
     const replayed: ReplayEvent = {
       ...event,
@@ -159,13 +185,14 @@ export async function foldHistory<E extends Event>({
       idempotencyKey: event.idempotencyKey ?? event.id,
     };
     const taking = shared.has(event.aggregateId) ? [] : folded;
-    for (const accumulator of [...taking, ...replaced, ...addedUp]) accumulator.apply(replayed);
+    const adding = addingTo(inserts.get(event.id) ?? 0);
+    for (const accumulator of [...taking, ...replaced, ...adding]) accumulator.apply(replayed);
   }
   const written = await Promise.allSettled([...folded, ...replaced].map((each) => each.flush()));
   const failed = written.find((outcome) => outcome.status === "rejected");
   if (failed) throw failed.reason;
   await refoldShared();
-  for (const each of addedUp) await each.flush();
+  for (const each of [...added.values()].flat()) await each.flush();
 }
 
 function addsUp<E extends Event>(sealed: SealedMapProjection<E>): boolean {
