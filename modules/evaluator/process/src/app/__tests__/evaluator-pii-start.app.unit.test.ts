@@ -59,6 +59,7 @@ async function evaluatorWith({
     channels: {
       monitors: createApiFixture<MonitorApi>({ list: rowsOf(monitors, "monitors") as never }),
       guardrails: createApiFixture<GatewayApi>({
+        findGuardrailsStoppedBy: async () => [],
         listGuardrails: rowsOf(guardrails, "guardrails") as never,
       }),
     },
