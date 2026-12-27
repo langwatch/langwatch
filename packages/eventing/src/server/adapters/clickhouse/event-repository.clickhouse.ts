@@ -21,9 +21,9 @@ import type { EventingRetentionConfiguration } from "../../eventing-server-runti
 import {
   EVENT_LOG_ERASURE_MAX_AGGREGATES,
   EventLogErasure,
+  type EventLogErasureClient,
 } from "../../tables/event-log-erasure.ts";
 import { type EventLogIdIndex, eventLogOccurredRange } from "../../tables/event-log-id-index.ts";
-import type { EventLogRetentionClient } from "../../tables/event-log-retention.ts";
 import { EventLogAppendFold, type EventLogInsert } from "./event-log-append-fold.ts";
 
 const NUMERIC_STRING_REGEX = /^-?\d+(\.\d+)?$/;
@@ -168,7 +168,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
     retention?: EventingRetentionConfiguration;
     organizationOf?: (tenantId: string) => Promise<string | null>;
     eventLogIndex?: EventLogIdIndex;
-    erasureClient?: EventLogRetentionClient;
+    erasureClient?: EventLogErasureClient;
   }) {
     this.resolveClient = options.resolveClient;
     this.erasure =
@@ -203,7 +203,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
     organizationOf?: (tenantId: string) => Promise<string | null>;
     eventLogIndex?: EventLogIdIndex;
     /** The routed member's write client; with it the store can erase its aggregates. */
-    erasureClient?: EventLogRetentionClient;
+    erasureClient?: EventLogErasureClient;
   }): EventingClickHouseEventRepository {
     return new EventingClickHouseEventRepository(options);
   }
@@ -340,11 +340,13 @@ export class EventingClickHouseEventRepository implements EventRepository {
     aggregateType,
     aggregateId,
     occurredAtFromMs: requestedFromMs,
+    shouldApplyDeletes = false,
   }: {
     tenantId: string;
     aggregateType: string;
     aggregateId: string;
     occurredAtFromMs?: number;
+    shouldApplyDeletes?: boolean;
   }): Promise<EventRecord[]> {
     try {
       const occurredAtFromMs = await this.occurredAtFloor({
@@ -373,6 +375,7 @@ export class EventingClickHouseEventRepository implements EventRepository {
             AND AggregateId = {aggregateId:String}
             ${occurredAtFilter}
           ORDER BY EventTimestamp ASC, EventId ASC
+          ${shouldApplyDeletes ? "SETTINGS apply_mutations_on_fly = 1" : ""}
         `,
         query_params: {
           tenantId,
@@ -567,8 +570,10 @@ export class EventingClickHouseEventRepository implements EventRepository {
         { aggregateType },
       );
     }
-    for (let at = 0; at < aggregateIds.length; at += EVENT_LOG_ERASURE_MAX_AGGREGATES) {
-      const chunk = aggregateIds.slice(at, at + EVENT_LOG_ERASURE_MAX_AGGREGATES);
+    // In one order, so a retry asks for the same chunks and finds their deletes.
+    const ordered = aggregateIds.toSorted();
+    for (let at = 0; at < ordered.length; at += EVENT_LOG_ERASURE_MAX_AGGREGATES) {
+      const chunk = ordered.slice(at, at + EVENT_LOG_ERASURE_MAX_AGGREGATES);
       if (scope.kind === "traces") {
         await erasure.eraseEventsOfTraces({
           tenantId,

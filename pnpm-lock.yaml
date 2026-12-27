@@ -4256,6 +4256,9 @@ importers:
       '@langwatch/coding-agent-contract':
         specifier: workspace:*
         version: link:../../../../modules/coding-agent/contract
+      '@langwatch/data-privacy-contract':
+        specifier: workspace:*
+        version: link:../../../../modules/data-privacy/contract
       '@langwatch/enterprise-billing-contract':
         specifier: workspace:*
         version: link:../../billing/contract
@@ -10097,6 +10100,9 @@ importers:
       '@langwatch/model-provider-contract':
         specifier: workspace:*
         version: link:../../model-provider/contract
+      '@langwatch/monitor-client':
+        specifier: workspace:*
+        version: link:../../monitor/client
       '@langwatch/onboarding-client':
         specifier: workspace:*
         version: link:../../onboarding/client
@@ -12462,6 +12468,9 @@ importers:
       '@langwatch/feature-flag-contract':
         specifier: workspace:*
         version: link:../../feature-flag/contract
+      '@langwatch/gateway-client':
+        specifier: workspace:*
+        version: link:../../gateway/client
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../packages/handled-error
