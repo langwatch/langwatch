@@ -313,14 +313,14 @@ function mostJudged({
   input,
   judge,
 }: {
-  input: Omit<OnlineEvaluationTestSpendingRequest["input"], "limitUsd">;
+  input: OnlineEvaluationTestSpendingRequest["input"];
   judge: OnlineEvaluationTestJudge;
 }): string {
   if ("datasetId" in input) return counted({ count: input.limit, noun: "dataset row" });
   if (isTopicClusteringEngine(judge.engine)) {
     return counted({ count: DRAFT_TOPIC_TEST_TRACES, noun: "trace" });
   }
-  const picked = "traceIds" in input ? input.traceIds : undefined;
+  const picked = input.traceIds;
   return counted({
     count: picked === undefined ? input.limit : new Set(picked).size,
     noun: "trace",
