@@ -236,10 +236,11 @@ monthly maximum of their own, apart from traces (decision 15).
     also charge checks for an organization that agreed with LangWatch outside the product, with
     `privacy.set_pii_check_terms` (ADR-202). That stores the date and no user, so billing counts
     from it as from an acceptance and never earlier. It is refused on the free plan and when neither
-    the bill nor credits can be charged. Staff can take it away until an admin accepts either price: what the
-    meter already sent stays billed, and nothing after that is. For an
-    organization on the free list their cost counts towards the monthly cap on what LangWatch pays,
-    which its traces share. A late trace refused at the maximum is not sent again. Self-hosted has
+    the bill nor credits can be charged. Staff can take it away until an admin accepts either price:
+    what the meter already sent stays billed, a report under way may still arrive with use from
+    before, and nothing after that is billed. Charged again in the same month, new use is billed
+    once it passes what was already sent. For an organization on the free list the cost of free
+    checks counts towards the monthly cap on what LangWatch pays, which its traces share. A late trace refused at the maximum is not sent again. Self-hosted has
     neither price nor maximum. Spec:
     `modules/data-privacy/specs/pii-checks-monthly-maximum.feature`.
 

@@ -118,15 +118,15 @@ describe("given a store that fails while staff change who pays", () => {
 
   /** @scenario "A change of who pays that stops halfway leaves whole terms" */
   it.each([
-    { from: KEEP_FREE, to: CHARGE_25, write: 1, left: FREE },
-    { from: KEEP_FREE, to: CHARGE_25, write: 2, left: FREE },
-    { from: KEEP_FREE, to: CHARGE_25, write: 3, left: CHARGED },
+    { from: KEEP_FREE, to: CHARGE_25, write: 1, left: FREE, since: LATER },
+    { from: KEEP_FREE, to: CHARGE_25, write: 2, left: FREE, since: LATER },
+    { from: KEEP_FREE, to: CHARGE_25, write: 3, left: CHARGED, since: NOW },
     { from: CHARGE_25, to: KEEP_FREE, write: 1, left: CHARGED },
     { from: CHARGE_25, to: KEEP_FREE, write: 2, left: CHARGED },
     { from: CHARGE_25, to: KEEP_FREE, write: 3, left: FREE },
   ])(
     "from $from.kind to $to.kind, stopped at write $write, leaves $left.terms.kind",
-    async ({ from, to, write, left }) => {
+    async ({ from, to, write, left, since }) => {
       let writesLeft = Infinity;
       const org = await dataPrivacyOverMemory({
         checkTermsWrite: async () => {
@@ -139,10 +139,11 @@ describe("given a store that fails while staff change who pays", () => {
       writesLeft = write - 1;
       await expect(org.app.setPiiCheckTerms(to)).rejects.toThrow("the store is down");
       writesLeft = Infinity;
+      vi.setSystemTime(LATER);
 
       await expect(org.app.getPiiCheckTerms(PROJECT)).resolves.toMatchObject(left);
       await expect(org.app.setPiiCheckTerms(to)).resolves.toMatchObject({
-        terms: { kind: to.kind },
+        terms: since === undefined ? { kind: to.kind } : { kind: to.kind, since },
         monthlyMaximumNanoUsd: to.monthlyMaximumUsd * USD,
       });
     },
