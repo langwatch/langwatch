@@ -38,10 +38,13 @@ traces looked lost until the evaluations ended.
    jobs filled the free part. They now declare `limitedSlots: "first"` and count in the same 80%.
 7. **They go before new evaluations.** Otherwise results come late, and the jobs left behind grow
    with the backlog. They wait in the limited parked set with `1e13` taken off their score, which
-   puts them ahead of every evaluation; they get their due time back when they leave the set. While
-   one of them waits, no evaluation of that project starts. A completed job restores one limited
-   group, not as many as there is room for: a restored group is not counted until it is claimed, so
-   a burst of completions would let evaluations past the jobs it left.
+   puts them ahead of every evaluation. While one of them waits, no evaluation of that project
+   starts. A completed job restores one limited group, not as many as there is room for: a restored
+   group is not counted until it is claimed, so a burst of completions would let evaluations past
+   the jobs it left. For the same reason they keep that score in `ready` until a claim: the next
+   completion or the two-second reconcile may restore an older evaluation beside them. In `ready`
+   they also go before the groups of other projects, up to 80% of their own project's cap. A cap of
+   0 gives them their due time back.
 8. **Idle slots.** With a global budget, idle slots still go to groups over the cap. Limited ones
    take them up to 80% of the budget, and only after the tenant's other groups. Limited groups past
    their share never count against the part kept for the rest.
