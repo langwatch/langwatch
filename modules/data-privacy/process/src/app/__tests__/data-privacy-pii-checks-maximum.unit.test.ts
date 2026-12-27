@@ -503,6 +503,28 @@ describe("given staff keep an organization's checks free up to 2.35 USD", () => 
   });
 
   /** @scenario "An acceptance ends the free checks" */
+  it.each([
+    {
+      price: "checks alone",
+      accept: (org: Organization) => org.app.acceptPiiChecksPrice(ACCEPT),
+    },
+    {
+      price: "the whole organization",
+      accept: (org: Organization) =>
+        org.app.acceptPiiRedactionModel({ ...ORGANIZATION, userId: ORGANIZATION_ADMIN }),
+    },
+  ])("runs a paused check at once after the price for $price is accepted", async ({ accept }) => {
+    const org = await dataPrivacyOverMemory({ checksUsedUsd: 2.35 });
+    await org.app.setPiiCheckTerms(KEEP_FREE);
+    await expect(org.app.evaluatePiiOnModel(CHECK)).resolves.toEqual(MAXIMUM_REACHED);
+
+    await accept(org);
+    await org.app.evaluatePiiOnModel(CHECK);
+
+    await expect(pricesOf(org)).resolves.toEqual([PRICE]);
+  });
+
+  /** @scenario "An acceptance ends the free checks" */
   it("prices them after an acceptance, and refuses to keep them free again", async () => {
     const org = await dataPrivacyOverMemory({ checksUsedUsd: 2.35 });
     await org.app.setPiiCheckTerms(KEEP_FREE);

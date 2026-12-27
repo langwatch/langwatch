@@ -50,7 +50,10 @@ export abstract class PiiModelFinancingRepository {
   /** Replaces both marks. */
   abstract setCheckMarks(input: { organizationId: string; marks: PiiCheckMarks }): Promise<void>;
 
-  /** Takes the notice; false when it, or a later one for the same maximum, was already taken. */
+  /**
+   * Takes the notice; false when the last one taken is it, or a later one of the same maximum. Only
+   * the last is kept: a maximum that comes back pauses checks anew, so it is told again.
+   */
   abstract claimChecksNotice(claim: PiiChecksNoticeClaim): Promise<boolean>;
 
   /** Gives a notice that failed to send back. */
