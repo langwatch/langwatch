@@ -109,6 +109,40 @@ Feature: Redacting personal data out of a span at ingestion
     And neither langevals nor Google DLP is called
 
   @unit
+  Scenario: A strict span is checked in the process when the model does not answer and there is no Presidio
+    Given a deployment that names the PII redaction model, which is down, and no LANGEVALS_ENDPOINT
+    When a production process redacts a strict span
+    Then the names that check finds are masked
+    And the span is stored with the marker that says names may remain
+
+  @unit
+  Scenario: Strict analysis switched off marks the span where there is no Presidio
+    Given a deployment without Presidio whose switch for strict analysis is off
+    When a process redacts a strict span
+    Then no service and no check in the process reads it
+    And the span carries the marker, as its names were stored as sent
+    And the marker replaces one the sender put there that is not text
+
+  @unit
+  Scenario: A span whose rule could not be read is marked where there is no Presidio
+    Given a deployment without the model or Presidio, and a project whose rule cannot be read
+    When a process redacts a span at the essential level
+    Then the span carries the marker, as the rule may have asked for names
+
+  @unit
+  Scenario: The check in the process keeps what is not a name or must not be hidden
+    Given a deployment without the model or Presidio
+    Then a text that is only a span type or an HTTP method, such as CHAIN or POST, is stored as sent
+    And a finding a do-not-redact exception matches whole is stored as sent
+    And JSON text stays valid JSON
+    And a custom rule with only places masks people too, as the check cannot tell them apart
+
+  @unit
+  Scenario: Presidio counts as not set up when LANGWATCH_ENABLE_PRESIDIO is an off word
+    Then 0, false, no and off, in any case, leave Presidio without an endpoint
+    And an unset or empty value, and any other word, keep the one LANGEVALS_ENDPOINT names
+
+  @unit
   Scenario: A pass without the native floor masks its identifiers in the local check too
     Given a deployment without the model or Presidio, whose native floor is turned off
     When a process redacts a span at the essential level
@@ -119,7 +153,8 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: Log records and metric points are checked in the process the same way
     Given a deployment without the model or Presidio
     When a process redacts a strict log record and a strict metric point
-    Then their names are masked
+    Then the names that check finds are masked
+    And a name it misses is stored as sent, with no marker, as only spans carry one
 
   @unit
   Scenario: Nothing resolvable falls back to the analysis-service path unchanged

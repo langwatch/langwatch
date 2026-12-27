@@ -7,6 +7,7 @@ import { PLATFORM_DEFAULT_DATA_PRIVACY } from "@langwatch/data-privacy-contract"
 import { formatPiiMarker, redactionMarkerRanges } from "@langwatch/redaction";
 import {
   findStrictOnlyIds,
+  matchesPiiException,
   redactStringInTurns,
   type RedactionPolicy,
   subtractProtectedRanges,
@@ -15,6 +16,7 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { overlappingIn } from "./covering-ranges.rules.ts";
 import { readEscapedLineBreaks } from "./escaped-line-breaks.rules.ts";
+import { withWholeEscapes } from "./json-analysis-text.rules.ts";
 import {
   mergeOverlapping,
   NAME_AND_PLACE_ENTITIES,
@@ -40,7 +42,17 @@ type CheckedText = Readonly<{
 export type LocalCheckScope = Readonly<{
   level: PIIRedactionLevel;
   entities?: readonly string[] | undefined;
+  /** The rule's do-not-redact exceptions, each matching a finding's whole text. */
+  exceptions?: readonly RegExp[] | undefined;
 }>;
+
+/** Whole texts that are a span type or an HTTP method, written like a name in capitals. */
+const FIXED_WORDS: ReadonlySet<string> = new Set(
+  (
+    "LLM CHAIN TOOL AGENT RETRIEVER EMBEDDING RERANKER GUARDRAIL EVALUATOR UNKNOWN " +
+    "GET HEAD POST PUT PATCH DELETE OPTIONS CONNECT TRACE"
+  ).split(" "),
+);
 
 /** Whether the scope asks for names or places, which this check only finds by their shape. */
 export function asksForNames({ level, entities }: LocalCheckScope): boolean {
@@ -61,11 +73,13 @@ export async function locallyMaskedText({
   const { text } = hasNativeFloor
     ? item
     : await redactStringInTurns({ text: item.text, policy: NATIVE_FLOOR });
-  return maskedText({
+  const cleared = maskedText({
     item: { ...item, text },
     findings: likelyFindingsIn({ text, scope }),
     entities: presidioEntitiesFor(scope.level, scope.entities),
+    exceptions: scope.exceptions,
   });
+  return withWholeEscapes({ sent: text, cleared });
 }
 
 function likelyFindingsIn({
@@ -75,7 +89,7 @@ function likelyFindingsIn({
   text: string;
   scope: LocalCheckScope;
 }): PresidioFinding[] {
-  if (!asksForNames(scope)) return [];
+  if (!asksForNames(scope) || FIXED_WORDS.has(text)) return [];
   const isPerson = presidioEntitiesFor(scope.level, scope.entities).includes("PERSON");
   return likelyNamesIn({ text, within: [{ start: 0, end: text.length }] }).map((range) => ({
     entity_type: isPerson ? "PERSON" : "LOCATION",
@@ -89,11 +103,13 @@ export function maskedText({
   item: { text, isNameExempt },
   findings,
   entities,
+  exceptions = [],
 }: {
   item: CheckedText;
   findings: readonly PresidioFinding[];
   /** The identifiers looked for by pattern; every one of them when absent. */
   entities?: readonly string[] | undefined;
+  exceptions?: readonly RegExp[] | undefined;
 }): string {
   const read = readEscapedCharacters(readEscapedLineBreaks(text));
   const ids = findStrictOnlyIds(read.text)
@@ -107,7 +123,10 @@ export function maskedText({
     ? findings.filter(({ entity_type }) => !NAME_AND_PLACE_ENTITIES.has(entity_type))
     : findings;
   const markersAt = overlappingIn(redactionMarkerRanges(text));
-  const apart = [...kept, ...ids].flatMap((finding) =>
+  const wanted = [...kept, ...ids].filter(
+    ({ start, end }) => !matchesPiiException(text.slice(start, end), exceptions),
+  );
+  const apart = wanted.flatMap((finding) =>
     subtractProtectedRanges(finding, markersAt(finding)).map((range) => ({ ...finding, ...range })),
   );
   const ranges = mergeOverlapping(apart);

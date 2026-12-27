@@ -295,7 +295,10 @@ export class OtlpSpanPiiRedactionService {
       readAround: lambda?.readAround,
       levelUnresolved,
     });
-    if (redaction.kind === "skip_redaction") return;
+    if (redaction.kind === "skip_redaction") {
+      if (redaction.leavesNames) markUnfinishedIncomplete({ spans, finished });
+      return;
+    }
     const { options } = redaction;
 
     const collected = spans.map(({ span, resource }) => {

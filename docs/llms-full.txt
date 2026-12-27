@@ -74972,7 +74972,7 @@ PII redaction masks personal data in stored content and replaces each value with
 
 Card numbers and Brazilian CPF are checksum-validated before redaction. Strict checks the first 1,000,000 characters of each span, log record or metric point. The value that crosses that limit keeps its start followed by `[TRUNCATED]`, and each value after it is stored as `[TRUNCATED]`. When the Strict check does not run, values keep their full length, and only the Essential and secrets redaction applies.
 
-When deep detection does not run, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`.
+When deep detection does not run, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`. A self-hosted deployment without a detection service also masks the names it can find on its own, which [misses some](/self-hosting/security), and marks the span the same way. Log records and metric points carry no mark.
 
 Every value of one kind gets the same marker, and the original is not kept. When name detection runs (Strict, or Custom with names ticked) and finds both names in "Alice told Bob to call Alice back", both become `[PERSON]`, so a stored trace cannot tell two people apart.
 
@@ -82414,6 +82414,7 @@ If your outbound calls leave through a proxy, have the proxy refuse private, loo
 | `LANGWATCH_NLP_SERVICE`         | URL of the NLP service. Required                                                                                                                                                                                                                | - (Docker Compose: `http://langwatch_nlp:5561`, Helm: `http://<release>-langwatch-nlp:5561`) |
 | `LANGWATCH_NLP_INTERNAL_SECRET` | Shared credential for the app to NLP service hop. The app sends it on every NLP request and the NLP service refuses requests that do not carry it, so set the same value on both. Unset on the NLP service, it accepts unauthenticated requests | -                                                                                            |
 | `LANGEVALS_ENDPOINT`            | URL of the LangEvals service                                                                                                                                                                                                                    | - (Docker Compose: `http://langevals:5562`, Helm: `http://<release>-langevals:5562`)         |
+| `LANGWATCH_ENABLE_PRESIDIO` | Set `false`, `0`, `no` or `off` on the app and the workers when your LangEvals runs without Presidio. [Strict PII redaction](/self-hosting/security#pii-redaction) then never calls it. `npx @langwatch/server` sets it for you | - (Presidio is used) |
 | `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | How long an evaluation keeps retrying while LangEvals is unreachable or starting before it is recorded as an error, in minutes (at most 120) | `120` |
 | `OTLP_TRACES_MAX_BODY_BYTES` | Largest OTLP trace export accepted at `/api/otel/v1/traces`, in bytes, checked on the wire and again after decompression. The default fits about an hour of compressed call audio sent inline. Each request is held in memory while it is read, so size the app's memory for a few of these at once. A proxy in front of the app needs a body limit at least this large; the Helm chart sets 64m on an nginx Ingress | `67108864` (64 MiB) |
 
@@ -88821,7 +88822,11 @@ LangWatch includes a built-in PII redaction pipeline step that automatically det
 
 - **On by default** at the essential level (secrets and common identifiers), configurable per project
 - The strict level adds a pass through the Presidio analysis service in LangEvals
-- Without that service (`LANGEVALS_ENDPOINT` unset, or a `npx @langwatch/server` install) and without the PII redaction model, strict checks names and places inside the LangWatch process. That check misses some names and can hide words that are not names. Each span it checked is marked as not fully redacted
+- Without that service (`LANGEVALS_ENDPOINT` unset, or a `npx @langwatch/server` install), and when the PII redaction model is not set up or does not answer, strict checks names and places inside the LangWatch process:
+  - It goes by capital letters, so it misses names in small letters, never finds names in scripts without capitals (Japanese, Chinese, Korean, Arabic, Hebrew, Hindi) and can hide words that are not names
+  - It cannot tell a person from a place: a Custom rule with only one of the two hides both
+  - Each span it checked is marked as not fully redacted. Log records and metric points carry no mark, so they can hold names without saying so
+- If your LangEvals runs without Presidio, set `LANGWATCH_ENABLE_PRESIDIO=false` on the app and the workers. `npx @langwatch/server` sets it for you
 - `app.features.disableStrictPiiRedaction: true` skips only that strict pass. Secrets and essential PII redaction still run (not recommended)
 - Runs as part of the event sourcing pipeline in workers
 

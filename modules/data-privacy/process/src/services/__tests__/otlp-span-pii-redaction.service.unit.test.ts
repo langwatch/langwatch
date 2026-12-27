@@ -119,6 +119,8 @@ function serviceWith(options: {
   isProduction?: boolean;
   nativePolicyEnforced?: boolean;
   maxAttributeLength?: number;
+  isSwitchedOff?: boolean;
+  hasPresidio?: boolean;
 }): OtlpSpanPiiRedactionService {
   return OtlpSpanPiiRedactionService.create({
     transport: options.transport,
@@ -126,7 +128,8 @@ function serviceWith(options: {
     nativePolicyEnforced: options.nativePolicyEnforced ?? true,
     piiRedactionMaxAttributeLength: options.maxAttributeLength ?? 250_000,
     dataPrivacy: dataPrivacyReturning(options.policy ?? resolvedPolicy()),
-    featureFlags: flagsSaying(false),
+    featureFlags: flagsSaying(options.isSwitchedOff ?? false),
+    hasPresidio: async () => options.hasPresidio ?? true,
   });
 }
 
@@ -501,6 +504,61 @@ describe("given no policy can be resolved for the span", () => {
 
     expect(transport.presidioCalls).toEqual([]);
     expect(attributeValue(span, "langwatch.input")).toBe("ana@example.com");
+  });
+});
+
+describe("given strict analysis is switched off", () => {
+  const strict = resolvedPolicy({ pii: { level: "strict", entities: [], exceptPatterns: [] } });
+
+  /** @scenario "Strict analysis switched off marks the span where there is no Presidio" */
+  it.each([
+    [false, "strict"],
+    [true, undefined],
+  ])("with Presidio set up: %s, stores the name with the marker %s", async (hasPresidio, mark) => {
+    const transport = new FakePiiAnalysis();
+    const span = spanWith([{ key: "langwatch.input", value: { stringValue: "Ana Silva" } }]);
+
+    await serviceWith({
+      transport,
+      isSwitchedOff: true,
+      hasPresidio,
+      policy: strict,
+    }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
+
+    expect(transport.presidioCalls).toEqual([]);
+    expect(attributeValue(span, "langwatch.input")).toBe("Ana Silva");
+    expect(attributeValue(span, PRIVACY_PII_INCOMPLETE_MARKER_ATTR)).toBe(mark);
+  });
+
+  /** @scenario "Strict analysis switched off marks the span where there is no Presidio" */
+  it("replaces a marker the sender put there that is not text", async () => {
+    const span = spanWith([{ key: "langwatch.input", value: { stringValue: "Ana Silva" } }]);
+    span.attributes.push({ key: PRIVACY_PII_INCOMPLETE_MARKER_ATTR, value: { boolValue: false } });
+
+    await serviceWith({
+      transport: new FakePiiAnalysis(),
+      isSwitchedOff: true,
+      hasPresidio: false,
+      policy: strict,
+    }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
+
+    const markers = span.attributes.filter(({ key }) => key === PRIVACY_PII_INCOMPLETE_MARKER_ATTR);
+    expect(markers.map(({ value }) => value)).toEqual([{ stringValue: "strict" }]);
+  });
+});
+
+describe("given a rule that cannot be read and no analysis service", () => {
+  /** @scenario "A span whose rule could not be read is marked where there is no Presidio" */
+  it("marks the span, as the rule may have asked for names", async () => {
+    const span = spanWith([{ key: "langwatch.input", value: { stringValue: "I am Ana Silva" } }]);
+
+    await serviceWith({
+      transport: notConfigured(),
+      policy: new Error("database unreachable"),
+      isProduction: true,
+    }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
+
+    expect(attributeValue(span, PRIVACY_PII_INCOMPLETE_MARKER_ATTR)).toBe("strict");
   });
 });
 

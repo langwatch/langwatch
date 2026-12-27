@@ -161,5 +161,31 @@ describe("given a production install under a strict rule", () => {
       expect(log.body).toBe("then [PERSON] wrote");
       expect(metric.attributes.note).toBe("then [PERSON] wrote");
     });
+
+    /** @scenario "Log records and metric points are checked in the process the same way" */
+    it("stores a name it misses in a log record as sent, adding no marker", async () => {
+      const { app } = await install({ settings: NPX });
+      const log = { body: "maria lopez called", attributes: {}, resourceAttributes: {} };
+
+      await app.redactLog(log, "STRICT", dataPrivacyTestGraph.projectId);
+
+      expect(log).toEqual({ body: "maria lopez called", attributes: {}, resourceAttributes: {} });
+    });
+  });
+
+  describe("when its model is down and there is no Presidio", () => {
+    /** @scenario "A strict span is checked in the process when the model does not answer and there is no Presidio" */
+    it("stores the span masked by the process and marked", async () => {
+      vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
+      const { redact, dlp } = await install({
+        licensed: true,
+        settings: { piiRedactionModelEndpoint: MODEL },
+      });
+
+      const stored = await redact("then Maria wrote to ana@example.com");
+
+      expect(stored).toEqual({ text: "then [PERSON] wrote to [EMAIL_ADDRESS]", isMarked: true });
+      expect(dlp.inspections).toEqual([]);
+    });
   });
 });

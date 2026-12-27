@@ -427,6 +427,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         dataPrivacy: privacy,
         featureFlags: dependencies.featureFlags,
         readAround,
+        hasPresidio: () => presidio.isConfigured(),
       }),
       snapshots: DataPrivacySnapshotService.create({
         policies: privacy,

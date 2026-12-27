@@ -22,10 +22,11 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { withPlainPunctuation, withWholeEscapes } from "../rules/json-analysis-text.rules.ts";
 import { NAME_AND_PLACE_ENTITIES, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
-import { asksForNames, locallyMaskedText } from "../rules/pii-local-check.rules.ts";
+import { asksForNames } from "../rules/pii-local-check.rules.ts";
 import { reconcilePiiLevel } from "../rules/pii-redaction-level.rules.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
 import { type PiiAnalysisService, PresidioNotConfiguredError } from "./pii-analysis.service.ts";
+import { type ClearedBatch, PiiLocalCheckService } from "./pii-local-check.service.ts";
 import type { PiiReadAroundRedactionService } from "./pii-read-around-redaction.service.ts";
 import { PiiCheckStoppedError } from "./pii-redaction-model.service.ts";
 
@@ -81,7 +82,10 @@ type NativeContext =
     };
 
 /** The options for one analysis-service call, or the reason nothing is sent. */
-type RedactionOptions = { kind: "redact"; options: PIICheckOptions } | { kind: "skip_redaction" };
+type RedactionOptions =
+  | { kind: "redact"; options: PIICheckOptions }
+  /** `leavesNames`: names were asked for, and no Presidio could have checked them. */
+  | { kind: "skip_redaction"; leavesNames: boolean };
 
 /**
  * Dependencies for OtlpSpanPiiRedactionService that can be injected for testing.
@@ -101,13 +105,9 @@ export interface OtlpSpanPiiRedactionServiceDependencies {
   featureFlags?: FeatureFlagApi;
   /** Reads around a rule's patterns; without it a batch under such a rule is refused. */
   readAround?: Pick<PiiReadAroundRedactionService, "clear" | "count">;
+  /** Whether this deployment has Presidio; taken as true when absent. */
+  hasPresidio?: () => Promise<boolean>;
 }
-
-/**
- * One result per text: its masked form, or null where it stays as it was. `mayHoldNames` when only
- * this process checked them, which misses some names.
- */
-export type ClearedBatch = Readonly<{ texts: (string | null)[]; mayHoldNames: boolean }>;
 
 /**
  * Default batch PII clearing: uses Presidio batch API, falls back to individual Google DLP calls.
@@ -267,7 +267,7 @@ export class PiiRedactionPolicyService {
 
   private readonly logger = createLogger("langwatch:trace-processing:span-pii-redaction-service");
 
-  private warnedOfLocalCheck = false;
+  private readonly localCheck = PiiLocalCheckService.create();
 
   private constructor(private readonly deps: OtlpSpanPiiRedactionServiceDependencies) {}
 
@@ -284,33 +284,8 @@ export class PiiRedactionPolicyService {
       return { texts: await this.clearByService(items, options), mayHoldNames: false };
     } catch (error) {
       if (!(error instanceof PresidioNotConfiguredError)) throw error;
-      return this.clearInProcess(items, options);
+      return this.localCheck.clear({ items, options });
     }
-  }
-
-  private async clearInProcess(
-    items: readonly PiiAnalysisItem[],
-    options: PIICheckOptions,
-  ): Promise<ClearedBatch> {
-    const scope = { level: options.piiRedactionLevel, entities: options.entities };
-    const hasNativeFloor = options.effectivePiiLevel !== undefined;
-    const mayHoldNames = asksForNames(scope);
-    if (mayHoldNames) this.warnOfLocalCheck();
-    const texts: (string | null)[] = [];
-    for (const item of items) {
-      const masked = await locallyMaskedText({ item, scope, hasNativeFloor });
-      texts.push(masked === item.text ? null : masked);
-    }
-    return { texts, mayHoldNames };
-  }
-
-  /** Said once per process: every such span carries its own mark. */
-  private warnOfLocalCheck(): void {
-    if (this.warnedOfLocalCheck) return;
-    this.warnedOfLocalCheck = true;
-    this.logger.warn(
-      "a rule hides names and no PII redaction model or Presidio is set up: names are checked in this process, which misses some",
-    );
   }
 
   private async clearByService(
@@ -427,17 +402,6 @@ export class PiiRedactionPolicyService {
   }
 
   /**
-   * The analysis-service entities a resolved policy still needs after the native
-   * pass. The custom level selects them explicitly; everything else native
-   * already covered, so only these are sent out.
-   */
-  private customLambdaEntities(policy: ResolvedDataPrivacy): string[] {
-    const selected = new Set(policy.pii.entities);
-
-    return STRICT_ONLY_PII_ENTITIES.filter((entity) => selected.has(entity));
-  }
-
-  /**
    * The analysis-service call a resolved policy still needs after the native pass: `{}` for
    * strict (its default entity list), `{ entities }` for a custom level that selected
    * analysis-service identifiers, or null to skip it.
@@ -457,7 +421,9 @@ export class PiiRedactionPolicyService {
     }
 
     if (policy.pii.level === "custom") {
-      const entities = this.customLambdaEntities(policy);
+      // The native pass covered every other one the rule selects.
+      const selected = new Set(policy.pii.entities);
+      const entities = STRICT_ONLY_PII_ENTITIES.filter((entity) => selected.has(entity));
 
       return entities.length > 0 ? { entities, exceptPatterns } : null;
     }
@@ -503,12 +469,11 @@ export class PiiRedactionPolicyService {
           kind: "system",
         })
       : false;
+    if (piiRedactionLevel === "DISABLED") return { kind: "skip_redaction", leavesNames: false };
     if (disabled) {
-      return { kind: "skip_redaction" };
-    }
-
-    if (piiRedactionLevel === "DISABLED") {
-      return { kind: "skip_redaction" };
+      const asked = asksForNames({ level: piiRedactionLevel, entities });
+      const hasPresidio = (await this.deps.hasPresidio?.()) ?? true;
+      return { kind: "skip_redaction", leavesNames: asked && !hasPresidio };
     }
 
     return {

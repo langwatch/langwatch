@@ -1,7 +1,11 @@
 import { parseProcessConfig } from "@langwatch/config";
 import { describe, expect, it } from "vitest";
 
-import { dataPrivacyConfig, isGoogleDlpDisabled } from "../data-privacy.config.ts";
+import {
+  dataPrivacyConfig,
+  isGoogleDlpDisabled,
+  presidioChannelSettingsOf,
+} from "../data-privacy.config.ts";
 
 const read = (source: Record<string, string | undefined>) =>
   parseProcessConfig({
@@ -34,6 +38,27 @@ describe("data privacy server configuration", () => {
           false,
         );
       }
+    });
+  });
+
+  describe("given a langevals and what the deployment says of its Presidio", () => {
+    /** @scenario "Presidio counts as not set up when LANGWATCH_ENABLE_PRESIDIO is an off word" */
+    it.each([
+      ["false", false],
+      ["0", false],
+      ["No", false],
+      [" OFF ", false],
+      [undefined, true],
+      ["", true],
+      ["true", true],
+      ["1", true],
+    ])("reads %s as set up: %s", (value, isSetUp) => {
+      const endpoint = "http://langevals:5562";
+      const config = read({ LANGEVALS_ENDPOINT: endpoint, LANGWATCH_ENABLE_PRESIDIO: value });
+
+      expect(presidioChannelSettingsOf({ config })).toEqual({
+        endpoint: isSetUp ? endpoint : undefined,
+      });
     });
   });
 
