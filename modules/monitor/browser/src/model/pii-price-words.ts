@@ -51,7 +51,7 @@ function maximumReachedTextOf({
   return `Your organization used ${amounts.used} of its ${amounts.maximum} monthly maximum for PII checks.`;
 }
 
-/** Why PII checks stopped for the month, and when they start again; no amount without a currency. */
+/** Why PII checks stopped for the month and when they start again; no currency, no amounts. */
 export function piiPausedTextOf({
   pausedUntil,
   timeZone,
