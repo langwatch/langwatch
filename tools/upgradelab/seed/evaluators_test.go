@@ -20,6 +20,9 @@ var (
 	evaluatorEntry  = regexp.MustCompile(`^  "([a-z_]+/[a-z_0-9]+)": \{$`)
 	retiredEntry    = regexp.MustCompile(`^  \[([A-Z_]+)\]: \{$`)
 	retiredTypeID   = regexp.MustCompile(`^export const ([A-Z_]+) = "([a-z_]+/[a-z_0-9]+)";$`)
+	retiredRow      = regexp.MustCompile(`^const ([a-zA-Z]+): RetiredEvaluator = \{$`)
+	retiredRowBase  = regexp.MustCompile(`^  \.\.\.([a-zA-Z]+),$`)
+	retiredRowType  = regexp.MustCompile(`^  "([a-z_]+/[a-z_0-9]+)": ([a-zA-Z]+),$`)
 	guardrailLine   = regexp.MustCompile(`^ {4,6}isGuardrail: (true|false),`)
 	requiredLine    = regexp.MustCompile(`^ {4,6}requiredFields: \[(.*)$`)
 	quotedFieldName = regexp.MustCompile(`"([a-z_]+)"`)
@@ -79,37 +82,17 @@ func productEvaluators(t *testing.T) map[string]*productEvaluator {
 	return listed
 }
 
-// retiredEvaluators reads RetiredEvaluatorListFile and RetiredEvaluatorListFiles, the types a saved evaluator can still name.
+// retiredEvaluators reads RetiredEvaluatorListFile, the types a saved evaluator can still name.
 func retiredEvaluators(t *testing.T) map[string]*productEvaluator {
 	t.Helper()
-	root := filepath.Join("..", "..", "..")
-	files, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(RetiredEvaluatorListFiles)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	retired := map[string]*productEvaluator{}
-	for _, file := range append(files, filepath.Join(root, filepath.FromSlash(RetiredEvaluatorListFile))) {
-		path, err := filepath.Rel(root, file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		listed := retiredEvaluatorsIn(sourceLines(t, filepath.ToSlash(path)))
-		if len(listed) == 0 {
-			t.Fatalf("read no retired evaluator from %s: its shape changed", path)
-		}
-		maps.Copy(retired, listed)
-	}
-	return retired
-}
-
-func retiredEvaluatorsIn(lines []string) map[string]*productEvaluator {
+	lines := sourceLines(t, RetiredEvaluatorListFile)
 	types := map[string]string{}
 	for _, line := range lines {
 		if match := retiredTypeID.FindStringSubmatch(line); match != nil {
 			types[match[1]] = match[2]
 		}
 	}
-	return readEvaluators(lines, func(line string) (string, bool) {
+	retired := readEvaluators(lines, func(line string) (string, bool) {
 		match := retiredEntry.FindStringSubmatch(line)
 		if match == nil {
 			return "", false
@@ -117,6 +100,41 @@ func retiredEvaluatorsIn(lines []string) map[string]*productEvaluator {
 		name, known := types[match[1]]
 		return name, known
 	})
+	if len(retired) == 0 {
+		t.Fatalf("read no retired evaluator from %s: its shape changed", RetiredEvaluatorListFile)
+	}
+	return retired
+}
+
+// retiredRows reads one of RetiredRowsFiles; a row that spreads another starts from what that one says.
+func retiredRows(t *testing.T, file string) map[string]*productEvaluator {
+	t.Helper()
+	lines := sourceLines(t, file)
+	rows := readEvaluators(lines, func(line string) (string, bool) {
+		match := retiredRow.FindStringSubmatch(line)
+		if match == nil {
+			return "", false
+		}
+		return match[1], true
+	})
+	retired := map[string]*productEvaluator{}
+	name := ""
+	for _, line := range lines {
+		if match := retiredRow.FindStringSubmatch(line); match != nil {
+			name = match[1]
+		}
+		if match := retiredRowBase.FindStringSubmatch(line); match != nil && rows[name] != nil && rows[match[1]] != nil {
+			rows[name].guardrail = rows[name].guardrail || rows[match[1]].guardrail
+			rows[name].required = append(rows[name].required, rows[match[1]].required...)
+		}
+		if match := retiredRowType.FindStringSubmatch(line); match != nil && rows[match[2]] != nil {
+			retired[match[1]] = rows[match[2]]
+		}
+	}
+	if len(retired) == 0 {
+		t.Fatalf("read no retired evaluator from %s: its shape changed", file)
+	}
+	return retired
 }
 
 // @scenario "Every evaluator type the product lists or has retired has a case"
@@ -127,6 +145,9 @@ func TestEveryEvaluatorTypeHasACase(t *testing.T) {
 	}
 	listed := productEvaluators(t)
 	maps.Copy(listed, retiredEvaluators(t))
+	for _, file := range RetiredRowsFiles {
+		maps.Copy(listed, retiredRows(t, file))
+	}
 	for index := range cases {
 		each := &cases[index]
 		product, ok := listed[each.Type]

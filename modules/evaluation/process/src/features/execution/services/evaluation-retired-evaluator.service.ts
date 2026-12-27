@@ -103,10 +103,8 @@ export class EvaluationRetiredEvaluatorService {
   }
 
   /**
-   * What the judge reads of a call: the fields its question names. With no input there is no
-   * language to compare with, so a question that names none of its own has no answer, and with
-   * no expected output nothing to compare the output with. With no model to ask, the result says
-   * what to set up.
+   * What the judge reads of a call: the fields its question names. Without an input or an expected
+   * output to compare the output with, nothing is asked. With no model, the result says so.
    */
   readingOf({
     judge,
