@@ -339,6 +339,24 @@ describe("gatewaySpend fold", () => {
     expect(records.map(({ occurredAtMs }) => occurredAtMs)).toEqual([T0, T0, T0]);
   });
 
+  /** @scenario Usage reports of a realtime session are dated at the start of the session */
+  it("dates every usage report of a realtime session at the time the session was opened", () => {
+    const reports = [T0 + 60_000, T0 + 3_600_000].map((reportedAt) => {
+      const { data } = confirmed();
+      return makeEvent<GatewaySpendConfirmedEvent>(
+        GATEWAY_SPEND_CONFIRMED_EVENT_TYPE,
+        { ...data, request_type: "realtime_response", occurred_at: reportedAt, admitted_at: T0 },
+        reportedAt,
+      );
+    });
+
+    const records = reports.map((report) =>
+      projection.handleGatewaySpendConfirmed(report, initial()),
+    );
+
+    expect(records.map(({ occurredAtMs }) => occurredAtMs)).toEqual([T0, T0]);
+  });
+
   /** @scenario A later admission does not move the time of a stored record */
   it("keeps the stored time when the admission comes after an outcome that names none", () => {
     const early = projection.handleGatewaySpendConfirmed(confirmed(), initial());

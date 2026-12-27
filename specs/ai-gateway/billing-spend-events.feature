@@ -349,6 +349,12 @@ Feature: Billing spend events, one durable record per gateway request
       Then the record is dated at the admission, not at the outcome
 
     @unit
+    Scenario: Usage reports of a realtime session are dated at the start of the session
+      Given a realtime session whose usage reports have no admission of their own
+      When two reports sent at different times fold
+      Then both records are dated at the time the session was opened
+
+    @unit
     Scenario: A later admission does not move the time of a stored record
       Given an outcome that does not state when its request was admitted
       When the admission folds afterwards
