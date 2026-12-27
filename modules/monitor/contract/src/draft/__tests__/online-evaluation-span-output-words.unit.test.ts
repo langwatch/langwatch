@@ -8,8 +8,8 @@ import { describe, expect, it } from "vitest";
 import {
   printSpanOutput,
   printStatement,
-  readSpanOutput,
-  spanOutputProblem,
+  parseSpanOutput,
+  describeSpanOutputProblem,
   variableLabel,
   withSpanOutputVariable,
   type QueryParts,
@@ -39,8 +39,8 @@ describe("given a span output written in the form", () => {
   it("reads the span and the path back from the expression, quotes included", () => {
     const words = { spanName: "it's", path: "$['order id']" };
 
-    expect(readSpanOutput(printSpanOutput(words))).toEqual(words);
-    expect(readSpanOutput("llm_readable_trace(TraceId, 8000)")).toBeUndefined();
+    expect(parseSpanOutput(printSpanOutput(words))).toEqual(words);
+    expect(parseSpanOutput("llm_readable_trace(TraceId, 8000)")).toBeUndefined();
   });
 
   it("keeps the span name exactly as typed, spaces included", () => {
@@ -77,10 +77,10 @@ describe("given a span output written in the form", () => {
 
   /** @scenario "A span output variable prints as span_output over the trace and reads back" */
   it("names a missing span name and a path that does not start with $", () => {
-    expect(spanOutputProblem({ spanName: " ", path: "$" })).toBe("Name the span.");
-    expect(spanOutputProblem({ spanName: "get_order", path: "status" })).toBe(
+    expect(describeSpanOutputProblem({ spanName: " ", path: "$" })).toBe("Name the span.");
+    expect(describeSpanOutputProblem({ spanName: "get_order", path: "status" })).toBe(
       "Start the path with $, such as $.status.",
     );
-    expect(spanOutputProblem({ spanName: "get_order", path: "$.status" })).toBeUndefined();
+    expect(describeSpanOutputProblem({ spanName: "get_order", path: "$.status" })).toBeUndefined();
   });
 });

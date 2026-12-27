@@ -3,9 +3,13 @@
  * personal data, or the query. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
-import { judgePromptText, type JudgeDraft } from "./online-evaluation-judge.ts";
-import { PII_ENTITY_CHOICES, type PiiJudge } from "./online-evaluation-pii.ts";
 
+import {
+  type JudgeDraft,
+  judgePromptText,
+  PII_ENTITY_CHOICES,
+  type PiiJudge,
+} from "@langwatch/monitor-contract/draft";
 export type JudgedOn = Readonly<{
   /** The line over `text` in the question. */
   heading: string;

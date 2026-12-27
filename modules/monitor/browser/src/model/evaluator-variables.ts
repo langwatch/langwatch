@@ -4,21 +4,18 @@
  * @see modules/monitor/specs/evaluator-editor.feature
  */
 import { promptVariablesOf } from "@langwatch/evaluator-contract";
-
-import {
-  codeParametersOf,
-  isCallFollowed,
-  takesAnyVariable,
-} from "./online-evaluation-code-names.ts";
 import {
   codeInputsOf,
-  judgeIssuesOf,
-  judgePromptText,
+  codeParametersOf,
   type ENGINE_CHOICES,
+  isCallFollowed,
   type JudgeBase,
   type JudgeDraft,
   type JudgeIssue,
-} from "./online-evaluation-judge.ts";
+  judgeIssuesOf,
+  judgePromptText,
+  takesAnyVariable,
+} from "@langwatch/monitor-contract/draft";
 
 /** The engines that judge one row by itself: Deterministic reads a query, topics a whole window. */
 export const EVALUATOR_PAGE_ENGINES: readonly (typeof ENGINE_CHOICES)[number]["kind"][] = [

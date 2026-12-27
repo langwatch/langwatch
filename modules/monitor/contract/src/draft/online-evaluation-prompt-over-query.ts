@@ -6,7 +6,7 @@
 import { promptVariablesOf } from "@langwatch/evaluator-contract";
 
 import {
-  defaultPromptsHolding,
+  detectDefaultPrompts,
   defaultPromptsOf,
   type JudgeDraft,
 } from "./online-evaluation-judge.ts";
@@ -83,7 +83,7 @@ function renamedIn(name: string, { to: { variables = [] }, renames }: QueryChang
 }
 
 /** What a name the query does not select is read as: undefined for one that stays. */
-function namesInstead({
+function pickNamesInstead({
   name,
   text: { replaced },
   change,
@@ -109,7 +109,7 @@ function namesInstead({
 }
 
 /** The other view's default the text is, reworded for the query before and otherwise untouched. */
-function defaultBehind(text: string, { from, resultType }: QueryChange): string | undefined {
+function detectDefaultBehind(text: string, { from, resultType }: QueryChange): string | undefined {
   const other = defaultPromptsOf(from.level === "trace" ? "conversation" : "trace")[resultType];
   const became = LEVEL_VARIABLES[from.level].filter((name) => from.variables?.includes(name));
   const names = Object.fromEntries(promptVariablesOf(other).map((name) => [name, became]));
@@ -117,7 +117,7 @@ function defaultBehind(text: string, { from, resultType }: QueryChange): string 
 }
 
 /** The default an untouched default prompt becomes; undefined when it is not one or stays. */
-function defaultInstead({
+function pickDefaultInstead({
   text,
   isLost,
   change: { to, resultType, followsDefaults },
@@ -126,7 +126,7 @@ function defaultInstead({
   isLost: boolean;
   change: QueryChange;
 }): string | undefined {
-  const own = defaultPromptsHolding(text)?.[resultType];
+  const own = detectDefaultPrompts(text)?.[resultType];
   if (own === undefined) return undefined;
   const isAnswered = (one: string) =>
     promptVariablesOf(one).every((name) => to.variables?.includes(name));
@@ -144,9 +144,9 @@ function lostIn({ text, isAll, change }: { text: string; isAll: boolean; change:
 }
 
 /** The words behind a text not edited since they were replaced, when they are to be shown again. */
-function wordsBack({ text, replaced }: JudgeText, change: QueryChange): string | undefined {
+function pickWordsBack({ text, replaced }: JudgeText, change: QueryChange): string | undefined {
   const unedited = replaced?.after === text ? replaced : undefined;
-  const before = unedited?.before ?? defaultBehind(text, change);
+  const before = unedited?.before ?? detectDefaultBehind(text, change);
   if (before === undefined) return undefined;
   const isRename = unedited?.isRename === true;
   const missing = lostIn({ text: before, isAll: true, change });
@@ -161,16 +161,16 @@ function wordsBack({ text, replaced }: JudgeText, change: QueryChange): string |
  * replaced: those this change took away or that were renamed, and all of them on a new view.
  */
 export function textOverQuery(text: JudgeText, change: QueryChange): JudgeText {
-  const back = wordsBack(text, change);
+  const back = pickWordsBack(text, change);
   const before = back ?? text.text;
   const isAll = back !== undefined || change.from.level !== change.to.level;
   const lost = lostIn({ text: before, isAll, change }).flatMap((name) => {
     const held = back === undefined ? text : { text: before };
-    const became = namesInstead({ name, text: held, change });
+    const became = pickNamesInstead({ name, text: held, change });
     return became ? [{ name, became }] : [];
   });
   const names = Object.fromEntries(lost.map(({ name, became }) => [name, became]));
-  const byDefault = defaultInstead({ text: before, isLost: lost.length > 0, change });
+  const byDefault = pickDefaultInstead({ text: before, isLost: lost.length > 0, change });
   const after = byDefault ?? withNames(before, names);
   if (after === text.text) return text;
   if (after === before) return { text: after };

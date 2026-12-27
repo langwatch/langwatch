@@ -39,7 +39,7 @@ func routableChain(ctx context.Context, bundle *domain.Bundle, req *domain.Reque
 		resolved:     req.Resolved,
 		cfg:          bundle.Config,
 		reachable:    reachableOnRoute(bundle.Credentials, req.InboundSurface()),
-		declaredOnly: relayedToSurfaceOnlyProvider(req.InboundSurface()) && !resolvedByAlias(req.Resolved),
+		declaredOnly: servedBySurfaceOnlyProvider(req.InboundSurface()) && !resolvedByAlias(req.Resolved),
 		ownRouteOnly: heldSurfaceOnlyOnTranslatedRoute(bundle.Credentials, req),
 	})
 	if err != nil {
@@ -258,12 +258,10 @@ func resolvedByAlias(resolved *domain.ResolvedModel) bool {
 	return resolved != nil && resolved.Source == domain.ModelSourceAlias
 }
 
-// relayedToSurfaceOnlyProvider reports a raw-forward route that only surface-only
-// providers serve (POST /v1/systemone).
-func relayedToSurfaceOnlyProvider(surface domain.Surface) bool {
-	return len(surface.Providers) > 0 && !slices.ContainsFunc(surface.Providers, func(p domain.ProviderID) bool {
-		return !domain.IsSurfaceOnlyProvider(p)
-	})
+// servedBySurfaceOnlyProvider reports a raw-forward route a surface-only provider
+// answers (POST /v1/systemone), where a bare model must be declared to be sent.
+func servedBySurfaceOnlyProvider(surface domain.Surface) bool {
+	return slices.ContainsFunc(surface.Providers, domain.IsSurfaceOnlyProvider)
 }
 
 // pinnedInstance answers a request that named a routing handle. A handle names

@@ -11,11 +11,24 @@ Feature: The evaluations service follows the shared outbound policy on the chart
   #   services/langevals/langevals_core/langevals_core/egress.py — what reads it.
 
   @e2e
-  Scenario: the evaluations service refuses local addresses by default
+  Scenario: the evaluations service reaches the same model servers as the NLP service by default
     Given the chart's default values
     When the evaluations Deployment is rendered
-    Then BLOCK_LOCAL_HTTP_CALLS is "true"
+    Then BLOCK_LOCAL_HTTP_CALLS is "false", as on the NLP service
     And no ALLOWED_PROXY_HOSTS is set
+
+  @e2e
+  Scenario: blocking private addresses for the install blocks them for evaluators too
+    Given the NLP service or the app blocks local addresses, in its security values or its extraEnvs, and langevals sets nothing
+    When the evaluations Deployment is rendered
+    Then BLOCK_LOCAL_HTTP_CALLS is "true"
+    And ALLOWED_PROXY_HOSTS names the hosts both services allow
+
+  @e2e
+  Scenario: a block set for the evaluations service alone wins
+    Given langevals.security.blockLocalHTTPCalls is set and the NLP service says the opposite
+    When the evaluations Deployment is rendered
+    Then BLOCK_LOCAL_HTTP_CALLS is what langevals set
 
   @e2e
   Scenario: the evaluations service reaches the hosts an operator allow-lists
