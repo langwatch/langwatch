@@ -13,6 +13,7 @@ import {
   instantEvalCancelRequestedEventDataSchema,
   instantEvalFinishedEventDataSchema,
   instantEvalLatePageBilledEventDataSchema,
+  instantEvalSpendBesideBilledEventDataSchema,
   instantEvalPageFailedEventDataSchema,
   instantEvalPageJudgedEventDataSchema,
   instantEvalPlannedEventDataSchema,
@@ -145,6 +146,20 @@ const RecordInstantEvalLatePageBilledCommand = defineCommand({
   makeJobId: (data) => runKey({ ...data, phase: `late-page-${data.page}` }),
 });
 
+/** One per spend row beside the run: a repeated send collapses rather than adding it twice. */
+const RecordInstantEvalSpendBesideBilledCommand = defineCommand({
+  commandType: INSTANT_EVAL_COMMAND_TYPES.RECORD_SPEND_BESIDE_BILLED,
+  eventType: INSTANT_EVAL_EVENT_TYPES.SPEND_BESIDE_BILLED,
+  eventVersion: INSTANT_EVAL_EVENT_VERSIONS.SPEND_BESIDE_BILLED,
+  aggregateType: INSTANT_EVAL_AGGREGATE_TYPE,
+  schema: instantEvalSpendBesideBilledEventDataSchema,
+  aggregateId: (data) => data.runId,
+  groupKey: groupByTenant,
+  idempotencyKey: (data) => runKey({ ...data, phase: `beside-${data.besideId}` }),
+  spanAttributes: (data) => ({ "payload.price_usd": data.priceUsd }),
+  makeJobId: (data) => runKey({ ...data, phase: `beside-${data.besideId}` }),
+});
+
 /** One per page: a redelivered failure collapses, and the run's process finishes it once. */
 const RecordInstantEvalPageFailedCommand = defineCommand({
   commandType: INSTANT_EVAL_COMMAND_TYPES.RECORD_PAGE_FAILED,
@@ -162,7 +177,7 @@ const RecordInstantEvalPageFailedCommand = defineCommand({
   makeJobId: (data) => runKey({ ...data, phase: `page-failed-${data.page}` }),
 });
 
-/** The seven, named as the pipeline registers them and the app sends them. */
+/** The eight, named as the pipeline registers them and the app sends them. */
 export class InstantEvalProcessingCommandsAdapter {
   readonly requestRun = RequestInstantEvalRunCommand;
   readonly recordPlanned = RecordInstantEvalPlannedCommand;
@@ -170,6 +185,7 @@ export class InstantEvalProcessingCommandsAdapter {
   readonly requestCancel = RequestInstantEvalCancelCommand;
   readonly recordFinished = RecordInstantEvalFinishedCommand;
   readonly recordLatePageBilled = RecordInstantEvalLatePageBilledCommand;
+  readonly recordSpendBesideBilled = RecordInstantEvalSpendBesideBilledCommand;
   readonly recordPageFailed = RecordInstantEvalPageFailedCommand;
 
   private constructor() {}

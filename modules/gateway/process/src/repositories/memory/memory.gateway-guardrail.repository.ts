@@ -1,11 +1,13 @@
 import {
   type ArchiveGatewayGuardrailInput,
+  type GatewayAttachedGuardrail,
   type GatewayGuardrailBundleEntry,
   GatewayGuardrailChangedError,
   type GatewayGuardrailDirection,
   type GatewayGuardrailResource,
+  parseVirtualKeyConfig,
 } from "@langwatch/gateway-contract";
-import { fromDate, nowInstant, toDate } from "@langwatch/time";
+import { fromDate, type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.rules.ts";
 import { editedAt } from "../../rules/gateway-guardrails-version.rules.ts";
@@ -42,6 +44,38 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
       failureMode: row.failureMode === "FAIL_OPEN" ? "fail_open" : "fail_closed",
       readsRequest: guardrailReadsRequest(row),
     }));
+  }
+
+  async findAttached(input: {
+    evaluatorIds: readonly string[];
+    now: Instant;
+  }): Promise<GatewayAttachedGuardrail[]> {
+    const attached = new Set(
+      [...this.store.virtualKeys.values()]
+        .filter(
+          ({ status, expiresAt }) =>
+            status === "ACTIVE" &&
+            (!expiresAt || expiresAt.epochMilliseconds > input.now.epochMilliseconds),
+        )
+        .flatMap(({ config, traceProjectId }) =>
+          parseVirtualKeyConfig(config).guardrailAttachments.flatMap(({ guardrailIds }) =>
+            guardrailIds.map((id) => `${traceProjectId} ${id}`),
+          ),
+        ),
+    );
+    return [...this.store.guardrails.values()]
+      .filter(
+        (row) =>
+          attached.has(`${row.projectId} ${row.id}`) &&
+          row.archivedAt === null &&
+          input.evaluatorIds.includes(row.evaluatorId),
+      )
+      .map(({ projectId, evaluatorId, evaluatorLabel, usesMonitor }) => ({
+        projectId,
+        evaluatorId,
+        evaluatorLabel,
+        usesMonitor,
+      }));
   }
 
   async findById(input: {

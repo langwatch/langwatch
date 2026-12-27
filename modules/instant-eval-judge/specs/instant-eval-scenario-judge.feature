@@ -218,6 +218,12 @@ Feature: A scenario judgement answered by the judge router
     Then the paid legs are recorded under a freshly minted request id
 
   @unit
+  Scenario: A criterion's decision request that answers too late is still billed
+    Given a verdict whose decision requests ran out of their time before they answered
+    When their answers land after the judgement was returned
+    Then what each one cost is recorded as a spend row of its own
+
+  @unit
   Scenario: The judge's own call is sent on the leg's wire with its tool forced
     Given an LLM leg on each wire
     When the judge's verdict call is sent
@@ -276,6 +282,12 @@ Feature: A scenario judgement answered by the judge router
     When the judge's own verdict call or its turn decision call is sent on it
     Then the request carries that cap, not the wire's default
     And a call stopped at that cap is skipped, billed and logged with its stop reason
+
+  @unit
+  Scenario: The shared verdict call is sent once to a backend that sets a retry
+    Given an LLM backend whose table entry sets one retry
+    When the provider refuses the shared verdict call in a way a retry could mend
+    Then the call is not sent to that backend again
 
   @unit
   Scenario: A Gemini backend answers the judge's own call as a forced function call

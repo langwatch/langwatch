@@ -19,14 +19,19 @@ export interface InstantEvalDecisionModelRequest {
   readonly decisionModel: InstantEvalOwnDecisionModel;
   /** LangWatch's own key (the router's hosted leg): the provider's input tokens are kept. */
   readonly isBilledToLangWatch?: boolean;
+  /** Told right before a request goes out, from when the provider may charge it. */
+  readonly onSent?: (() => void) | undefined;
 }
 
 /**
- * A judgement plus, on the organization's own key, the tokens the provider billed it for. They
- * never price the judgement; they go to the spend ledger (ADR-193).
+ * A judgement plus, on the organization's own key, the tokens the provider billed it for, which go
+ * to the spend ledger and never price it (ADR-193). `isUsageUnread`: LangWatch's own call went out
+ * and no usage came back. `isRetryable`: refused with a 429 or a 5xx, so it may be sent again.
  */
 export type InstantEvalDecisionModelAnswer = InstantEvalJudgement & {
   readonly providerUsage?: Readonly<{ inputTokens: number; outputTokens: number }>;
+  readonly isUsageUnread?: true;
+  readonly isRetryable?: true;
 };
 
 export interface InstantEvalDecisionModelChannel {

@@ -68,11 +68,13 @@ function notHeldIssueOf({
   name: string;
   backend: RouteBackend;
 }): InstantEvalJudgeRouteIssue {
-  if (backend.kind === "decisions" && isInstantEvalGeminiDecisionsModel(backend.model)) {
+  const isGemini = backend.kind === "decisions" && isInstantEvalGeminiDecisionsModel(backend.model);
+  if (isGemini || backend.kind === "systemone") {
+    const what = isGemini ? "a Gemini decisions model" : "a systemone backend";
     return {
       backend: name,
       problem: "route_needs_gateway",
-      message: `backend ${name}: a Gemini decisions model needs the gateway; set INSTANT_EVAL_GATEWAY_BASE_URL and INSTANT_EVAL_GATEWAY_API_KEY`,
+      message: `backend ${name}: ${what} needs the gateway; set INSTANT_EVAL_GATEWAY_BASE_URL and INSTANT_EVAL_GATEWAY_API_KEY`,
     };
   }
   return {

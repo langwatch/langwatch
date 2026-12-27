@@ -726,6 +726,14 @@ export interface GatewaySpendDay {
   readonly requestsWithoutAmount: number;
 }
 
+/** What one guardrail runs: its evaluator at its label, or what the evaluator's monitor says. */
+export type GatewayAttachedGuardrail = Readonly<{
+  projectId: string;
+  evaluatorId: string;
+  evaluatorLabel: string | null;
+  usesMonitor: boolean;
+}>;
+
 export interface GatewayApi extends GatewayInternalProtocol {
   /**
    * The door that verifies the Go data plane's signed calls. A peer family the
@@ -887,6 +895,10 @@ export interface GatewayApi extends GatewayInternalProtocol {
   createGuardrail(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
   updateGuardrail(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
   archiveGuardrail(input: ArchiveGatewayGuardrailInput): Promise<void>;
+  /** Guardrails on these evaluators that a working key attaches, in any project (staff reads). */
+  findAttachedGuardrails(input: {
+    evaluatorIds: readonly string[];
+  }): Promise<GatewayAttachedGuardrail[]>;
 
   // ── Virtual keys: visibility, projection, and the writes ─────────────────
 

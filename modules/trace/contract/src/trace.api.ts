@@ -177,6 +177,7 @@ import type {
 } from "./trace.responses.ts";
 import type { NormalizedSpan, OwnedSpan } from "./trace.spans.ts";
 import type {
+  FailedTraceErasureApi,
   SpanTreeNode,
   SpanTreePage,
   TraceErasureRepeatApi,
@@ -244,7 +245,12 @@ export type TraceDrawerReadInput = {
 };
 
 export interface TraceApi
-  extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemovalReadsApi, TraceErasureRepeatApi {
+  extends
+    TraceOtlpIngestApi,
+    TraceRemovalApi,
+    TraceRemovalReadsApi,
+    TraceErasureRepeatApi,
+    FailedTraceErasureApi {
   extractInlineMediaFromEvent(input: {
     event: unknown;
     projectId: string;
@@ -500,6 +506,8 @@ export interface TraceApi
     protections: unknown;
     occurredAt?: { from: number; to: number };
     withEditOverlay?: boolean;
+    /** One named trace may be answered from a copy read within the last minute, if unchanged. */
+    allowsRecentCopy?: boolean;
   }): Promise<Trace[]>;
   readTracesWithSpansPreview(input: {
     projectId: string;
@@ -924,9 +932,9 @@ export interface TraceApi
     spanAnalyticsFloor?: SpanAnalyticsFloor | null;
   }): { conditions: string[]; params: Record<string, unknown>; hasUnsupportedFilters: boolean };
   /**
-   * The Explorer's own filter: the query compiled, hidden origins left out
-   * unless the query (or `originNamed`) names one or the project is personal;
-   * `dateField` refuses a span/event clause on the `updated` axis.
+   * The Explorer's own filter: the query compiled, hidden origins left out unless the query (or
+   * `originNamed`) names one or the project is personal; `dateField` refuses a span/event clause
+   * on the `updated` axis; `traceIds`, the ids the read selects, bound the hidden-origin lookup.
    */
   compileExplorerTraceFilter(input: {
     query: string;
@@ -936,6 +944,7 @@ export interface TraceApi
     originNamed?: boolean;
     dateField?: TraceDateField;
     protections?: Protections;
+    traceIds?: readonly string[];
   }): Promise<{ sql: string; params: Record<string, unknown> }>;
   /**
    * The filter compiled against the LangWatchQL trace view, for a statement a

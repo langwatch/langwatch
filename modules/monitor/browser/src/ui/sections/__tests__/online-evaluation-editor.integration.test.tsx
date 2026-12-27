@@ -156,6 +156,8 @@ const store = vi.hoisted(() => ({
     | { kind: "loading" }
     | { kind: "fail"; code?: string }
     | { kind: "found"; monitor: unknown },
+  /** The project's gateway guardrails. */
+  guardrails: [] as unknown[],
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   estimated: [] as unknown[],
   /** How each estimate was sent: a long draft asks to go in a request's body. */
@@ -404,6 +406,12 @@ async function readListAgain(_input: unknown, filters: unknown): Promise<void> {
   if (store.listReadFails) throw new Error("offline");
 }
 
+vi.mock("@langwatch/gateway-client", () => ({
+  gatewayClient: {
+    gatewayGuardrails: { list: { useQuery: () => ({ data: store.guardrails }) } },
+  },
+}));
+
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const invalidate = { invalidate: () => Promise.resolve() };
   const mutation = (procedure: string, answer: (input: Record<string, unknown>) => unknown) => ({
@@ -463,6 +471,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           ),
         })) as never,
         dataPrivacy: dataPrivacyFixture() as never,
+        plan: { getActivePlan: { useQuery: () => answeredRead({ type: "FREE" }) } } as never,
+        currency: {
+          billedCurrency: { useQuery: () => answeredRead(undefined) },
+          detectCurrency: { useQuery: () => answeredRead({ currency: "USD" }) },
+        } as never,
         monitors: createApiFixture(
           {
             getAllForProject: {
@@ -734,6 +747,7 @@ beforeEach(() => {
   store.providers = [{ provider: "openai", enabled: true }];
   store.saved = { kind: "none" };
   store.versions = { versions: [], labels: [], availableLabels: [] };
+  store.guardrails = [];
   store.estimated = [];
   store.estimateContexts = [];
   store.estimate = undefined;
@@ -2682,6 +2696,29 @@ describe("given Save on a new evaluation", () => {
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
   });
 
+  /** @scenario "A save that waits stops when the judge becomes PII detection" */
+  it("writes nothing once the judge becomes PII detection, and asks its price on the next Save", async () => {
+    store.describePendingFor = "";
+    renderNew();
+    await name("Personal data");
+    await pickEngine("llm_judge");
+    await save();
+    expect(screen.getByTestId("save-evaluation")).toHaveAttribute("data-loading");
+
+    await pickEngine("pii");
+    await waitFor(() =>
+      expect(screen.getByTestId("save-evaluation")).not.toHaveAttribute("data-loading"),
+    );
+    store.describePendingFor = undefined;
+    await name("Personal data, checked");
+    expect(store.writes).toEqual([]);
+
+    await save();
+    await user().click(await screen.findByTestId("pii-switch-on"));
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ confirmsPiiPrice: true });
+  });
+
   /** @scenario "Save while the query is still being checked shows the issue if the check refuses it" */
   it("saves nothing and names the issue once the check refuses the query", async () => {
     store.describePendingFor = "";
@@ -4193,6 +4230,7 @@ describe("given PII detection", () => {
     expect(note).toHaveTextContent("markers such as [PERSON]");
     expect(note).toHaveTextContent("Each marker still counts as found.");
     await save();
+    await user().click(await screen.findByTestId("pii-switch-on"));
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("evaluators.create")[0]).toMatchObject({
       config: { evaluatorType: "presidio/pii_detection" },
@@ -4207,6 +4245,84 @@ describe("given PII detection", () => {
 
     expect(screen.queryByTestId("pii-redaction-note")).toBeNull();
     expect(screen.getByTestId("pii-body")).toBeInTheDocument();
+  });
+
+  /** @scenario "Saving a new PII evaluation shows its price first" */
+  it("shows the price on Save, and writes only once confirmed", async () => {
+    renderNew();
+    await name("Personal data");
+    await pickEngine("pii");
+    await save();
+
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    expect(dialog).toHaveTextContent("$0.50 per 1M characters");
+    expect(store.writes).toEqual([]);
+    await user().click(within(dialog).getByRole("button", { name: "Switch on" }));
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ confirmsPiiPrice: true });
+  });
+
+  /** @scenario "Where PII detection has no price it is switched on without a question" */
+  it("saves no yes when Save was pressed before the server said there is no price", async () => {
+    const host = new FakeMonitorHost({ grants: EDITOR_GRANTS });
+    renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
+    await name("Personal data");
+    await pickEngine("pii");
+    vi.spyOn(host, "isPiiPriced").mockReturnValue(false);
+    await save();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).not.toHaveProperty("confirmsPiiPrice");
+    expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
+  });
+
+  /** @scenario "Turning an evaluation into PII detection asks for the price, then for the version" */
+  it("asks the price of an edit before its version, and saves with the yes", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor({ enabled: true }) };
+    renderEdit();
+    await pickEngine("pii");
+    await save();
+
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    expect(dialog).toHaveTextContent("Switch on PII detection?");
+    expect(screen.queryByTestId("save-version-dialog")).toBeNull();
+    await user().click(screen.getByTestId("pii-switch-on"));
+    await screen.findByTestId("save-version-dialog");
+    expect(store.writes).toEqual([]);
+    await user().click(screen.getByTestId("save-version"));
+
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).toMatchObject({ confirmsPiiPrice: true });
+  });
+
+  const savePausedAsPii = async ({ guardrailEvaluatorId }: { guardrailEvaluatorId: string }) => {
+    store.saved = { kind: "found", monitor: savedMonitor({ enabled: false }) };
+    store.guardrails = [
+      { id: "gr_1", evaluatorId: guardrailEvaluatorId, evaluatorLabel: null, usesMonitor: false },
+    ];
+    renderEdit();
+    await pickEngine("pii");
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+  };
+
+  /** @scenario "The editor counts the gateway guardrails that name the evaluator" */
+  it("asks the price of a paused evaluation when a guardrail names its evaluator", async () => {
+    await savePausedAsPii({ guardrailEvaluatorId: "evaluator_saved" });
+    await screen.findByTestId("pii-price-dialog");
+    expect(store.writes).toEqual([]);
+    await user().click(screen.getByTestId("pii-switch-on"));
+
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("monitors.update")[0]).not.toHaveProperty("confirmsPiiPrice");
+  });
+
+  /** @scenario "The editor counts the gateway guardrails that name the evaluator" */
+  it("asks no price of a paused evaluation when the guardrail names another", async () => {
+    await savePausedAsPii({ guardrailEvaluatorId: "evaluator_other" });
+
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
   });
 
   /** @scenario "A deployment with no PII model says so and Save is refused" */
@@ -4250,7 +4366,7 @@ describe("given PII detection", () => {
   /** @scenario "An organization without a plan for the PII model is told to upgrade" */
   it("says a paid plan is needed and Save writes nothing", async () => {
     store.piiUnavailable = {
-      reason: "PII detection runs on the LangWatch PII model, which needs a paid plan.",
+      reason: "PII detection needs a paid plan.",
       howToEnable: "Upgrade your plan to use it.",
       upgrade: true,
     };
@@ -4258,7 +4374,9 @@ describe("given PII detection", () => {
     await name("Personal data");
     await pickEngine("pii");
 
-    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent("which needs a paid plan.");
+    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent(
+      "PII detection needs a paid plan.",
+    );
     await save();
     expect(store.writes).toEqual([]);
     expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");

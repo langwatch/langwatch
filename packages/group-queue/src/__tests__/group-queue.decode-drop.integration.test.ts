@@ -3,6 +3,7 @@ import IORedis, { type Redis } from "ioredis";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { GroupQueueRuntimeDefinition } from "../contracts.ts";
+import { GroupQueueError } from "../errors.ts";
 import { GroupQueueProcessor, JOB_RETRY_CONFIG } from "../groupQueue.ts";
 import { encodeJobEnvelope, withJobAttempt } from "../jobEnvelope.ts";
 import { GroupStagingScripts } from "../scripts.ts";
@@ -38,6 +39,28 @@ const STORAGE_DESTINATION = async () => ({
 
 // > the 256 KiB s3 threshold once gzipped (see group-queue.gq2.integration.test.ts).
 const OFFLOADABLE_S3_VALUE = () => incompressible(768 * 1024);
+
+/**
+ * Serves and stores normally, but starts rejecting `put` after N writes — so
+ * the initial stage succeeds and a LATER re-encode fails.
+ */
+class PutFailsAfterObjectStore extends InMemoryObjectStore {
+  private putsLeft: number;
+  constructor(putsBeforeFailing: number) {
+    super();
+    this.putsLeft = putsBeforeFailing;
+  }
+  override async put(uri: string, bytes: Buffer): Promise<void> {
+    if (this.putsLeft <= 0) throw new Error("blob store unavailable on write");
+    this.putsLeft--;
+    return super.put(uri, bytes);
+  }
+}
+
+/** Replaces every stored body with bytes no worker can decode. */
+function corruptBodies({ store }: InMemoryObjectStore): void {
+  for (const uri of store.keys()) store.set(uri, Buffer.from("not a valid gzip body"));
+}
 
 describe("GroupQueueProcessor — decode-drop durability (#5538)", () => {
   let redis: Redis;
@@ -80,17 +103,20 @@ describe("GroupQueueProcessor — decode-drop durability (#5538)", () => {
     processFn,
     consumerEnabled,
     objectStore,
+    keepsPlace,
   }: {
     name: string;
-    processFn: (payload: TestPayload) => Promise<void>;
+    processFn: GroupQueueRuntimeDefinition<TestPayload>["process"];
     consumerEnabled: boolean;
     objectStore: InMemoryObjectStore;
+    keepsPlace?: (payload: TestPayload) => boolean;
   }): GroupQueueProcessor<TestPayload> {
     const definition: GroupQueueRuntimeDefinition<TestPayload> = {
       name,
       groupKey: (p) => p.groupId,
       identify: (p) => p.id,
       process: processFn,
+      keepsPlace,
     };
     const queue = new GroupQueueProcessor<TestPayload>(definition, redis, {
       consumerEnabled,
@@ -145,80 +171,33 @@ describe("GroupQueueProcessor — decode-drop durability (#5538)", () => {
     });
   }
 
-  /**
-   * Serves and stores normally, but starts rejecting `put` after N writes — so
-   * the initial stage succeeds and a LATER re-encode fails. That is the only
-   * way to reach the retry-re-encode discard site.
-   */
-  class PutFailsAfterObjectStore extends InMemoryObjectStore {
-    private putsLeft: number;
-    constructor(putsBeforeFailing: number) {
-      super();
-      this.putsLeft = putsBeforeFailing;
-    }
-    override async put(uri: string, bytes: Buffer): Promise<void> {
-      if (this.putsLeft <= 0) throw new Error("blob store unavailable on write");
-      this.putsLeft--;
-      return super.put(uri, bytes);
-    }
-  }
-
-  describe("given a job whose retry cannot re-encode its payload", () => {
-    describe("when the retry's re-encode fails", () => {
-      it("counts the discard with the retry-encode-failed reason", async () => {
-        // The 5th discard site, and the only one that had NO test and no
-        // @unimplemented marker until a review counted them (#5538). It decodes
-        // fine, then process() throws, then the retry's re-encode dies — so it
-        // never reaches the decode drop branch the other tests exercise.
+  describe("given a job over the inline limit whose new body cannot be written", () => {
+    describe("when its handler fails and the blob store refuses the write", () => {
+      /** @scenario "A job whose new body cannot be written stays in the queue on the body it has" */
+      it("runs it again with the body it was staged with", async () => {
         const name = freshName();
-        const groupId = `${TENANT}/retry-encode-fails`;
-        const objectStore = new PutFailsAfterObjectStore(1); // stage ok, re-encode fails
-
+        const value = OFFLOADABLE_S3_VALUE();
+        const runs: { value: string; attempt: number | undefined }[] = [];
         const consumer = newQueue({
           name,
-          // A plain Error is retryable (isRetryableJobError → not CRITICAL), so
-          // this drives the job into the retry path rather than the fail-safe.
-          processFn: async () => {
-            throw new Error("handler blew up");
+          processFn: async (payload, delivery) => {
+            runs.push({ value: payload.value, attempt: delivery?.attempt });
+            if (runs.length === 1) throw new Error("handler blew up");
           },
           consumerEnabled: true,
-          objectStore,
+          objectStore: new PutFailsAfterObjectStore(1),
         });
         await consumer.waitUntilReady();
-        await consumer.send({
-          id: "retry-victim",
-          groupId,
-          value: OFFLOADABLE_S3_VALUE(),
+
+        await consumer.send({ id: "kept", groupId: `${TENANT}/retry-encode-fails`, value });
+
+        await vi.waitFor(async () => expect(await completedStat(name)).toBe("1"), {
+          timeout: 15000,
+          interval: 100,
         });
-
-        await vi.waitFor(
-          async () => {
-            expect(await dropsFor(name)).toHaveLength(1);
-          },
-          { timeout: 15000, interval: 100 },
-        );
-
-        const [entry] = await dropsFor(name);
-        // Revert-check: before #5538 this site logged, INCR'd stats:completed as
-        // a SUCCESS, and incremented only gqRetryEncodeFailuresTotal — nothing
-        // named it a drop. Reverting removes gq_jobs_dropped_total entirely, so
-        // dropsFor() stays empty and the waitFor above times out.
-        expect(entry!.labels.reason).toBe("retry_encode_failed");
-        // Unlike body-present decode failures, this path retires its lease: the body was
-        // already read, so keeping the lease buys a later worker nothing. Shared bytes remain
-        // for lazy lifecycle reclaim. Polled rather than asserted once: the drop counter
-        // increments in process memory, while the release is a Redis round-trip issued after
-        // it, so the two are not observable at the same instant.
-        await vi.waitFor(
-          async () => {
-            expect(await redis.keys(`${name}:gq:blobleases:*`)).toHaveLength(0);
-          },
-          { timeout: 15000, interval: 100 },
-        );
-        expect(objectStore.deleted).toHaveLength(0);
-        expect(objectStore.store.size).toBe(1);
-        // AC8 still holds here: a discard is not a completion.
-        expect(await completedStat(name)).toBeNull();
+        expect(runs.map((run) => run.attempt)).toEqual([1, 2]);
+        expect(runs[1]?.value === value).toBe(true);
+        expect(await dropsFor(name)).toHaveLength(0);
       });
     });
   });
@@ -236,9 +215,7 @@ describe("GroupQueueProcessor — decode-drop durability (#5538)", () => {
         // codec-skew shape (ADR-030), not an eviction. The key is left
         // present; only its bytes are replaced.
         expect(objectStore.store.size).toBe(1);
-        for (const uri of objectStore.store.keys()) {
-          objectStore.store.set(uri, Buffer.from("not a valid gzip body"));
-        }
+        corruptBodies(objectStore);
 
         const processed = vi.fn<(p: TestPayload) => Promise<void>>();
         newQueue({
@@ -348,9 +325,7 @@ describe("GroupQueueProcessor — decode-drop durability (#5538)", () => {
           },
         });
 
-        for (const uri of objectStore.store.keys()) {
-          objectStore.store.set(uri, Buffer.from("not a valid gzip body"));
-        }
+        corruptBodies(objectStore);
 
         newQueue({
           name,
@@ -392,9 +367,7 @@ describe("GroupQueueProcessor — decode-drop durability (#5538)", () => {
         const objectStore = new InMemoryObjectStore();
         await stageOffloaded({ name, groupId, objectStore });
 
-        for (const uri of objectStore.store.keys()) {
-          objectStore.store.set(uri, Buffer.from("not a valid gzip body"));
-        }
+        corruptBodies(objectStore);
 
         newQueue({
           name,
@@ -424,9 +397,7 @@ describe("GroupQueueProcessor — decode-drop durability (#5538)", () => {
         const objectStore = new InMemoryObjectStore();
         await stageOffloaded({ name, groupId, objectStore });
 
-        for (const uri of objectStore.store.keys()) {
-          objectStore.store.set(uri, Buffer.from("not a valid gzip body"));
-        }
+        corruptBodies(objectStore);
 
         const processed = vi.fn<(p: TestPayload) => Promise<void>>();
         const consumer = newQueue({
@@ -466,9 +437,7 @@ describe("GroupQueueProcessor — decode-drop durability (#5538)", () => {
         const objectStore = new InMemoryObjectStore();
         await stageOffloaded({ name, groupId, objectStore });
 
-        for (const uri of objectStore.store.keys()) {
-          objectStore.store.set(uri, Buffer.from("not a valid gzip body"));
-        }
+        corruptBodies(objectStore);
 
         // A prior genuine success, so "unchanged" is a real before/after
         // comparison rather than a vacuous null-stays-null check.
@@ -505,9 +474,7 @@ describe("GroupQueueProcessor — decode-drop durability (#5538)", () => {
         const objectStore = new InMemoryObjectStore();
         await stageOffloaded({ name, groupId, objectStore });
 
-        for (const uri of objectStore.store.keys()) {
-          objectStore.store.set(uri, Buffer.from("not a valid gzip body"));
-        }
+        corruptBodies(objectStore);
 
         await redis.hset(
           `${name}:gq:group:${groupId}:error`,
@@ -604,6 +571,55 @@ describe("GroupQueueProcessor — decode-drop durability (#5538)", () => {
         // transient errors too.
         expect(await dropsFor(name)).toHaveLength(0);
       }, 20000);
+    });
+  });
+
+  describe("given a job that keeps its place, waits, and then cannot be read for a moment", () => {
+    describe("when another job of its group is due", () => {
+      /** @scenario "A job that keeps its place stays first while its body cannot be read" */
+      it("runs the other job only after the one that keeps its place", async () => {
+        const name = freshName();
+        const groupId = `${TENANT}/keeps-place`;
+        class FailsOnceAfterWait extends InMemoryObjectStore {
+          failuresLeft = 0;
+          override async get(uri: string) {
+            if (this.failuresLeft > 0) {
+              this.failuresLeft -= 1;
+              throw new Error("transient ECONNRESET");
+            }
+            return super.get(uri);
+          }
+        }
+        const objectStore = new FailsOnceAfterWait();
+        const runs: string[] = [];
+        const queue = newQueue({
+          name,
+          processFn: async ({ id }) => {
+            runs.push(id);
+            if (runs.length > 1) return;
+            objectStore.failuresLeft = 1;
+            throw new GroupQueueError({
+              queueName: name,
+              operation: "process",
+              message: "the work this job waits on is still running",
+              waiting: true,
+              retryAfterMs: 1_000,
+            });
+          },
+          consumerEnabled: true,
+          objectStore,
+          keepsPlace: ({ id }) => id === "held",
+        });
+        await queue.waitUntilReady();
+
+        await queue.send({ id: "held", groupId, value: OFFLOADABLE_S3_VALUE() });
+        await vi.waitFor(() => expect(runs).toEqual(["held"]), { timeout: 10_000, interval: 20 });
+        await queue.send({ id: "other", groupId, value: "small" });
+
+        await vi.waitFor(() => expect(runs).toHaveLength(3), { timeout: 15_000, interval: 50 });
+        expect(objectStore.failuresLeft).toBe(0);
+        expect(runs).toEqual(["held", "held", "other"]);
+      }, 30_000);
     });
   });
 

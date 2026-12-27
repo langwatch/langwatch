@@ -61,6 +61,7 @@ import {
   type BillingSubscriptionCount,
   type OrganizationBillingFacts,
   type PiiChargeability,
+  type PiiChecksMaximumNotice,
   type PiiFinancingCapNotice,
 } from "@langwatch/enterprise-billing-contract";
 import { LicensingApi, type PlanInfo } from "@langwatch/enterprise-licensing-contract";
@@ -246,7 +247,10 @@ type StripeWebhookComposition = Readonly<{
 }>;
 
 /** What operators hear about an organization another module asks billing to tell them of. */
-type OperatorAlerts = Pick<BillingUsageNoticeService, "sendSlackPiiFinancingCap">;
+type OperatorAlerts = Pick<
+  BillingUsageNoticeService,
+  "sendSlackPiiFinancingCap" | "sendSlackPiiChecksMaximum"
+>;
 
 type PaymentRecoveryComposition = Readonly<{
   emails: PaymentRecoveryEmailChannel;
@@ -1459,6 +1463,10 @@ export class BillingModule
 
   async noticePiiFinancingCapReached(input: PiiFinancingCapNotice): Promise<boolean> {
     return (await this.#operatorAlerts?.sendSlackPiiFinancingCap(input)) ?? false;
+  }
+
+  async noticePiiChecksMaximum(input: PiiChecksMaximumNotice): Promise<boolean> {
+    return (await this.#operatorAlerts?.sendSlackPiiChecksMaximum(input)) ?? false;
   }
 
   async getPiiChargeability(input: { organizationId: string }): Promise<PiiChargeability> {

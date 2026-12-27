@@ -259,6 +259,13 @@ describe("evaluatorResultFailureOf", () => {
     expect(evaluatorResultErrorTextOf({ details, error_type })).toBe(details);
   });
 
+  /** @scenario "Every error type our own code sets names its cause without its text" */
+  it("files a check the project has no model for under a disabled model", () => {
+    const result = { details: "column order_401 over quota", error_type: "model_not_configured" };
+
+    expect(evaluatorResultFailureOf(result).cause).toBe("evaluator_model_disabled");
+  });
+
   it("still redacts a key a customer's own message quotes", () => {
     const text = evaluatorResultErrorTextOf({
       details: "ValueError: sk-proj-abcd1234wxyz refused",
@@ -268,9 +275,12 @@ describe("evaluatorResultFailureOf", () => {
     expect(text).toBe("ValueError: [redacted] refused");
   });
 
-  it("reads code stopped at its limit as a timeout, and an unknown type by its text", () => {
+  it("reads code stopped at its limit as a timeout, code with no turn as busy, and an unknown type by its text", () => {
     expect(deriveEvaluatorResultCause({ error_type: CODE_ENGINE_ERROR_TYPES.timeout })).toBe(
       "evaluator_timeout",
+    );
+    expect(deriveEvaluatorResultCause({ error_type: CODE_ENGINE_ERROR_TYPES.busy })).toBe(
+      "evaluator_busy",
     );
     const provider = { details: "Error code: 401", error_type: "AuthenticationError" };
     expect(deriveEvaluatorResultCause(provider)).toBeUndefined();

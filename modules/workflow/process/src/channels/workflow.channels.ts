@@ -31,6 +31,8 @@ type WorkflowLambdaEngine = Readonly<{
   resolver: NlpLambdaArnResolver;
   streamInvoke: NlpLambdaStreamInvoke;
   invoke: NlpLambdaInvoke;
+  /** The deployment's shared engine, for LangWatch's own programs only (ADR-287). */
+  sharedRuntime?: WorkflowNlpRuntime | undefined;
   fleet: AwsNlpLambdaFleetChannel;
   imageUri: string;
   /** Where this deployment's image sits in rollout order; absent where the fleet names none. */

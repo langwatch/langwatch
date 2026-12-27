@@ -23,7 +23,15 @@ class ProjectRowsRepository extends MonitorPerformanceRepository {
     throw new Error("not read by this suite");
   }
 
+  findLastRunRows(): never {
+    throw new Error("not read by this suite");
+  }
+
   findOutcomeRows(): never {
+    throw new Error("not read by this suite");
+  }
+
+  findOnlineRunTallies(): never {
     throw new Error("not read by this suite");
   }
 

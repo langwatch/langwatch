@@ -6,6 +6,7 @@
  */
 import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import { deriveMonitorMatchPlan } from "@langwatch/monitor-contract";
+import { newBatchMinuteOf } from "@langwatch/monitor-contract/draft";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type * as Time from "@langwatch/time";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -13,7 +14,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
-import { newBatchMinuteOf } from "../../../model/online-evaluation-batch.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";

@@ -342,7 +342,7 @@ describe("monitorTopicsCommand()", () => {
 
   /** @scenario An outcome that judged none of the items is refused */
   it("names the evaluations that can be used instead", async () => {
-    const solved = { monitorId: "monitor_2", name: "Solved", sharedItems: 10 };
+    const solved = { monitorId: "monitor_2", name: "Solved\u001b[2J", sharedItems: 10 };
     platform({
       "/api/v1/monitors/monitor_1/topics": {
         monitorId: "monitor_1",
@@ -355,14 +355,15 @@ describe("monitorTopicsCommand()", () => {
     });
     await applyOutputContext(resolveOutputOptions({ output: "json" }, {}));
 
-    await expect(monitorTopicsCommand("monitor_1", { outcome: "Solvd" })).rejects.toThrow(
+    await expect(monitorTopicsCommand("monitor_1", { outcome: "Solvd\u001b[2J" })).rejects.toThrow(
       ProcessExitError,
     );
 
     const printedJson = vi.mocked(console.log).mock.calls.map((line) => String(line[0]));
     await applyOutputContext(resolveOutputOptions({}, {}));
     expect(printedJson.join("\n")).toContain("validation_error");
-    expect(printedJson.join("\n")).toContain("monitor_2 (Solved)");
+    expect(printedJson.join("\n")).toContain("monitor_2 (Solved\uFFFD[2J)");
+    expect(printedJson.join("\n")).toContain("Solvd\uFFFD[2J");
   });
 
   /** @scenario No topics in the period suggests a longer one, once */

@@ -31,6 +31,9 @@ const { state, calls } = vi.hoisted(() => ({
     experimentsPending: false,
     experimentsError: null as unknown,
     toggleError: null as unknown,
+    /** Why the PII model cannot run here; null when it can. */
+    piiUnavailable: null as Record<string, unknown> | null,
+    piiRead: "ready" as "ready" | "loading" | "error",
     latest: null as { results: Record<string, unknown>[] } | null,
     latestError: null as unknown,
     /** The organization's plan as `plan.getActivePlan` answers it; null while unread. */
@@ -39,6 +42,7 @@ const { state, calls } = vi.hoisted(() => ({
   },
   calls: {
     latestRefetch: vi.fn(),
+    piiRefetch: vi.fn(),
     resultsQuery: vi.fn(),
     toggle: vi.fn(),
     written: vi.fn(),
@@ -49,7 +53,10 @@ const { state, calls } = vi.hoisted(() => ({
 }));
 
 type Query = { useQuery: (input: unknown, options: { enabled: boolean }) => unknown };
-type Written = { setData: (input: unknown, update: (held: unknown) => unknown) => void };
+type Written = {
+  setData: (input: unknown, update: (held: unknown) => unknown) => void;
+  invalidate: () => void;
+};
 /** The slice of the monitor client the details page calls, and nothing more. */
 type DetailsClient = {
   useUtils: () => {
@@ -67,16 +74,19 @@ type DetailsClient = {
   };
   experiments: { getAllByProjectId: Query };
   plan: { getActivePlan: Query };
+  currency: { billedCurrency: Query; detectCurrency: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
     listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationTopics: Query;
     listOnlineEvaluationLatestResults: Query;
+    availableEvaluators: Query;
   };
 };
 
 /** Records what a cache write leaves behind, applied to a list or a monitor that was active. */
 const writtenTo = ({ name, held }: { name: string; held: unknown }): Written => ({
+  invalidate: () => {},
   setData: (input, update) => calls.written(name, input, update(held)),
 });
 
@@ -134,6 +144,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         },
         "monitorApi.plan",
       ),
+      currency: createApiFixture<DetailsClient["currency"]>(
+        {
+          billedCurrency: { useQuery: () => ({ data: undefined, isError: false }) },
+          detectCurrency: {
+            useQuery: () => ({ data: { currency: "USD" }, isError: false, refetch: () => {} }),
+          },
+        },
+        "monitorApi.currency",
+      ),
       experiments: createApiFixture<DetailsClient["experiments"]>(
         {
           getAllByProjectId: {
@@ -161,6 +180,16 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
           },
           listOnlineEvaluationTopics: {
             useQuery: () => ({ data: undefined, isError: false, error: null, isLoading: false }),
+          },
+          availableEvaluators: {
+            useQuery: () => ({
+              data:
+                state.piiRead === "ready"
+                  ? { "presidio/pii_detection": { unavailable: state.piiUnavailable ?? undefined } }
+                  : undefined,
+              isError: state.piiRead === "error",
+              refetch: calls.piiRefetch,
+            }),
           },
           listOnlineEvaluationLatestResults: {
             useQuery: (_input, options) => ({
@@ -786,6 +815,113 @@ describe("given the viewer pauses the evaluation on its details page", () => {
       { projectId: "proj-1", id: "mon_judge" },
       { id: "mon_judge", enabled: false },
     );
+  });
+});
+
+describe("given PII detection that is switched off", () => {
+  beforeEach(() => {
+    state.monitor = monitor({
+      enabled: false,
+      checkType: "presidio/pii_detection",
+      evaluator: null,
+    });
+    state.piiUnavailable = null;
+    state.piiRead = "ready";
+  });
+
+  const switchOn = async (user: ReturnType<typeof userEvent.setup>) => {
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    await user.click(screen.getByRole("checkbox", { name: "Resume Refund within policy" }));
+    return screen.findByTestId("pii-price-dialog");
+  };
+
+  /** @scenario "Switching PII detection on shows its price first" */
+  it("shows the price, and switches it on only once confirmed", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const dialog = await switchOn(user);
+
+    expect(dialog).toHaveTextContent("$0.50 per 1M characters");
+    expect(calls.toggle).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Switch on" }));
+    expect(calls.toggle).toHaveBeenCalledWith({
+      id: "mon_judge",
+      projectId: "proj-1",
+      enabled: true,
+      confirmsPiiPrice: true,
+    });
+  });
+
+  /** @scenario "A PII guardrail that is off says what that means" */
+  it("says a guardrail that is off lets everything through, on the page and not in the dialog", async () => {
+    const line = "Off. This guardrail checks nothing and lets everything through.";
+    state.monitor = { ...state.monitor, executionMode: "AS_GUARDRAIL" };
+    const dialog = await switchOn(userEvent.setup({ pointerEventsCheck: 0 }));
+
+    expect(screen.getByTestId("pii-guardrail-off")).toHaveTextContent(line);
+    expect(dialog).not.toHaveTextContent("This guardrail checks nothing");
+  });
+
+  /** @scenario "A PII guardrail that is off says what that means" */
+  it("does not say it of an evaluation that is off", async () => {
+    const dialog = await switchOn(userEvent.setup({ pointerEventsCheck: 0 }));
+
+    expect(screen.queryByTestId("pii-guardrail-off")).not.toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent("This guardrail checks nothing");
+  });
+
+  /** @scenario "PII detection that is on without a yes offers its price again" */
+  it("offers the price again on one that is on without a yes", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitor = { ...state.monitor, enabled: true };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    await user.click(screen.getByTestId("pii-confirm-price"));
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Confirm price" }));
+
+    expect(calls.toggle).toHaveBeenCalledWith({
+      id: "mon_judge",
+      projectId: "proj-1",
+      enabled: true,
+      confirmsPiiPrice: true,
+    });
+  });
+
+  /** @scenario "The dialog waits until the server says whether PII detection can run" */
+  it("keeps the button busy while the plan is read, so a click switches nothing on", async () => {
+    state.piiRead = "loading";
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const dialog = await switchOn(user);
+
+    await user.click(within(dialog).getByTestId("pii-switch-on"));
+
+    expect(calls.toggle).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "The dialog waits until the server says whether PII detection can run" */
+  it("says the read failed and offers to try again, with no button to switch it on", async () => {
+    state.piiRead = "error";
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const dialog = await switchOn(user);
+
+    expect(dialog).toHaveTextContent("Couldn't check PII detection");
+    expect(within(dialog).queryByTestId("pii-switch-on")).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
+    expect(calls.piiRefetch).toHaveBeenCalledTimes(1);
+  });
+
+  /** @scenario "The dialog says why PII detection cannot be switched on" */
+  it("says it needs a paid plan, with no button to switch it on", async () => {
+    state.piiUnavailable = {
+      reason: "PII detection needs a paid plan.",
+      howToEnable: "Upgrade your plan to use it.",
+      upgrade: true,
+    };
+    const dialog = await switchOn(userEvent.setup({ pointerEventsCheck: 0 }));
+
+    expect(dialog).toHaveTextContent("PII detection needs a paid plan.");
+    expect(dialog).not.toHaveTextContent("Upgrade your plan");
+    expect(within(dialog).queryByRole("button", { name: "Switch on" })).not.toBeInTheDocument();
   });
 });
 

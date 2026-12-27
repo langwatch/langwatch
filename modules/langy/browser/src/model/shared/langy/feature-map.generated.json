@@ -296,9 +296,8 @@
               "cli": [
                 "monitor list",
                 "monitor get",
-                "monitor results",
-                "monitor batches",
-                "monitor topics",
+                "monitor templates",
+                "monitor apply-template",
                 "monitor check-query",
                 "monitor preview",
                 "monitor test",
@@ -310,9 +309,8 @@
               "hints": {
                 "monitor list": "langwatch monitor list -o json",
                 "monitor get": "langwatch monitor get <id> -o json",
-                "monitor results": "langwatch monitor results <id> --failed -o json",
-                "monitor batches": "langwatch monitor batches <id> -o json",
-                "monitor topics": "langwatch monitor topics <id> --days 30 -o json",
+                "monitor templates": "langwatch monitor templates -o json",
+                "monitor apply-template": "langwatch monitor apply-template <templateId>",
                 "monitor check-query": "langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id> -o json",
                 "monitor preview": "langwatch monitor preview <id> -o json",
                 "monitor test": "langwatch monitor test <id> --limit-usd <usd> -o json",
@@ -329,7 +327,8 @@
               "mcp": [
                 "platform_list_monitors",
                 "platform_get_monitor",
-                "platform_get_monitor_results",
+                "platform_list_monitor_templates",
+                "platform_apply_monitor_template",
                 "platform_check_monitor_query",
                 "platform_preview_monitor",
                 "platform_test_monitor",
@@ -842,6 +841,7 @@
                 "evaluator update",
                 "evaluator test",
                 "evaluator versions",
+                "evaluator restore",
                 "evaluator deploy",
                 "evaluator undeploy",
                 "evaluator delete"
@@ -854,6 +854,7 @@
                 "evaluator update": "langwatch evaluator update <idOrSlug> --settings '{\"model\":\"openai/gpt-6-luna\"}'",
                 "evaluator test": "langwatch evaluator test <idOrSlug> --row '{\"variables\":{\"input\":\"hi\"},\"expected\":\"true\"}' --limit-usd <usd> -o json",
                 "evaluator versions": "langwatch evaluator versions <idOrSlug> -o json",
+                "evaluator restore": "langwatch evaluator restore <idOrSlug> 2",
                 "evaluator deploy": "langwatch evaluator deploy <idOrSlug> production --version 2",
                 "evaluator undeploy": "langwatch evaluator undeploy <idOrSlug> staging",
                 "evaluator delete": "langwatch evaluator delete <idOrSlug>"
@@ -869,6 +870,9 @@
                 "platform_get_evaluator",
                 "platform_test_evaluator",
                 "platform_update_evaluator",
+                "platform_list_evaluator_versions",
+                "platform_restore_evaluator_version",
+                "platform_set_evaluator_label",
                 "platform_delete_evaluator"
               ],
               "skill": "evaluations",

@@ -14,15 +14,15 @@ import {
   VStack,
 } from "@langwatch/design-system/primitives";
 import type { EvaluatorUnavailability } from "@langwatch/evaluation-contract";
+import {
+  PII_ENTITY_CHOICES,
+  type PiiJudge,
+  piiRedactionNoteOf,
+  withPiiEntityToggled,
+} from "@langwatch/monitor-contract/draft";
 import { useId, useState } from "react";
 
 import type { PiiRedaction } from "../../behavior/use-pii-redaction.ts";
-import {
-  PII_ENTITY_CHOICES,
-  piiRedactionNoteOf,
-  withPiiEntityToggled,
-  type PiiJudge,
-} from "../../model/online-evaluation-pii.ts";
 import { EditorRow, RowField } from "../elements/editor-row.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 

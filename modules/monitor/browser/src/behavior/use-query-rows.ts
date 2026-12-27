@@ -9,6 +9,7 @@ import { type JudgeTestRow, rowsOfTraces } from "../model/judge-test-rows.ts";
 import type { JudgeTestWork } from "../model/judge-test-work.ts";
 import { useMonitorHost } from "../model/monitor-host.ts";
 import type { EditOrigin } from "../model/online-evaluation-edit.ts";
+import { openedQueryOf } from "../model/online-evaluation-opened-draft.ts";
 import {
   areConditionsUnreadable,
   checkedConditionsOf,
@@ -25,6 +26,7 @@ import {
   variableMappingSourcesOf,
   withVariableReading,
 } from "../model/online-evaluation-variable-mapping.ts";
+import { useTestedQueryDraft } from "./open-drafts.store.ts";
 import { useMissingConversationIds } from "./use-missing-conversation-ids.ts";
 import { useOnlineEvaluationPreview } from "./use-online-evaluation-preview.ts";
 import { useProjectFields } from "./use-project-fields.ts";
@@ -60,7 +62,7 @@ function useNamedFields({
       if (expression === undefined || isSelected) return held;
       return withVariableReading({ parts: held, name, expression });
     }, what.parts);
-    if (parts !== what.parts) what.editParts(parts);
+    if (parts !== what.parts) what.acceptParts(parts);
   });
 }
 
@@ -94,35 +96,6 @@ function emptyWordsOf({
     : `No ${items} in this range matches the query.`;
 }
 
-/** What the query starts from: the online evaluation's, the member's, the template's or neither. */
-function initialQueryOf({
-  origin,
-  start,
-  own,
-  variables,
-}: {
-  origin: EditOrigin | undefined;
-  start: TemplateStart | undefined;
-  own: JudgeTestWork["query"];
-  variables: readonly string[];
-}) {
-  if (!origin) {
-    return {
-      initialStatement: own?.statement ?? start?.statement,
-      initialLevel: own?.level ?? start?.level ?? startLevelOf(variables),
-      isSaved: false,
-    };
-  }
-  const { query, level, endRule, schedule } = origin.monitor;
-  return {
-    initialStatement: query ?? undefined,
-    initialLevel: level ?? undefined,
-    initialEndRule: endRule,
-    initialSchedule: schedule,
-    isSaved: true,
-  };
-}
-
 function statusOf({
   hasRows,
   canRead,
@@ -150,6 +123,7 @@ function readingOf({ what, name }: { what: WhatToEvaluate; name: string }): stri
 
 export function useQueryRows({
   projectId,
+  evaluatorId,
   origin,
   start,
   own,
@@ -157,6 +131,8 @@ export function useQueryRows({
   isShown,
 }: {
   projectId: string;
+  /** The evaluator tested; absent until it is saved. */
+  evaluatorId: string | undefined;
   /** The online evaluation whose query this is; absent for the member's own. */
   origin: EditOrigin | undefined;
   start: TemplateStart | undefined;
@@ -167,10 +143,21 @@ export function useQueryRows({
   /** Rows are read only while they show; the query itself is kept. */
   isShown: boolean;
 }) {
-  const what = useWhatToEvaluate({
+  const held = useTestedQueryDraft({
     projectId,
-    ...initialQueryOf({ origin, start, own, variables }),
+    evaluatorId,
+    monitorId: origin?.monitor.id,
+    opens: () =>
+      openedQueryOf({
+        projectId,
+        origin,
+        own: {
+          query: own?.statement ?? start?.statement,
+          level: own?.level ?? start?.level ?? startLevelOf(variables),
+        },
+      }),
   });
+  const what = useWhatToEvaluate({ projectId, held });
   useNamedFields({ what, variables, isOwn: origin === undefined });
   const picks = useTestReads({ isBatch: what.isBatch, initialCount: 10 });
   const level = what.savedLevel;

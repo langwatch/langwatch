@@ -38,6 +38,7 @@ import {
   readServerAddress,
 } from "../rules/lwql-private-route.rules.ts";
 import type { LangWatchQLNames } from "../services/langwatch-ql-access-model.service.ts";
+import { LwqlManagedServerOtherReaderError } from "../services/langwatch-ql-managed-reader.service.ts";
 import { LwqlManagedServerUnprovenError } from "../services/langwatch-ql-managed-server-guard.service.ts";
 import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-sql-mode-cluster-guard.service.ts";
 import { LangWatchQLSqlTextService } from "../services/langwatch-ql-sql-text.service.ts";
@@ -391,6 +392,14 @@ function warnNotProvisioned({
       "LangWatchQL private provisioning stopped: system.replicas reports more replicas than " +
         "any cluster holding this host reaches, so the lwql_postgres collection cannot be " +
         "proven on each; define a cluster spanning every replica",
+    );
+    return;
+  }
+  if (error instanceof LwqlManagedServerOtherReaderError) {
+    const { database, readers } = error;
+    logger.warn(
+      { organizationId, database, readers },
+      "LangWatchQL private provisioning stopped: the database on the organisation's managed ClickHouse already has another reader; drop that user if its organisation has left the server, then run the upgrade again. Nothing was written",
     );
     return;
   }

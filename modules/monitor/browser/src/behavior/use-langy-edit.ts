@@ -1,3 +1,4 @@
+import type { QueryParts } from "@langwatch/monitor-contract/draft";
 /**
  * Edit with Langy on one statement: what it was before Langy changed it, what is lit since, and
  * the tab that shows it. An edit by the member ends it, leaving the statement as they wrote it. It
@@ -15,7 +16,6 @@ import {
   type LitParts,
   type RemovedParts,
 } from "../model/online-evaluation-langy-edit.ts";
-import type { QueryParts } from "../model/online-evaluation-query-words.ts";
 import { useLangyRequest, type LangyRequest } from "./use-langy-request.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 

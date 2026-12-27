@@ -57830,7 +57830,7 @@
             }
           }
         },
-        "description": "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that ran out of time, which answer `passed: false`. PII detection that is not paid for is skipped with `passed: true` either way, and its text goes through unchecked.",
+        "description": "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that ran out of time, which answer `passed: false`. PII detection that is not paid for, or whose guardrails are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through unchecked. When you need a completed check, also read `status`.",
         "summary": "Run an evaluator as a guardrail",
         "tags": [
           "Evaluations"
@@ -58744,7 +58744,7 @@
             }
           }
         },
-        "description": "Count what a draft online evaluation matches a day and what judging it costs, before saving it. Counts the last 7 days, or the last day when the project sends over 100,000 traces a day; `isAtLeast` marks a count that stopped at its limit. An invalid query answers 200 with `valid: false` and its issues. No trace content is returned. Answers are cached for 5 minutes and count against the project's LangWatchQL rate limit.",
+        "description": "Count what a draft online evaluation matches a day and what judging it costs, before saving it. Counts the last 7 days, or the last day when the project sends over 100,000 traces a day; `isAtLeast` marks a count that stopped at its limit. `preconditions` counts only the matches that also meet the monitor's own conditions, as a run checks them; a batch ignores them. An invalid query answers 200 with `valid: false` and its issues. No trace content is returned. Answers are cached for 5 minutes and count against the project's LangWatchQL rate limit.",
         "summary": "Count what a query matches",
         "tags": [
           "Monitors"
@@ -58783,6 +58783,84 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20000
+                  },
+                  "preconditions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "topics.topics",
+                                "topics.subtopics",
+                                "metadata.user_id",
+                                "metadata.thread_id",
+                                "metadata.customer_id",
+                                "metadata.labels",
+                                "metadata.key",
+                                "metadata.value",
+                                "metadata.prompt_ids",
+                                "traces.origin",
+                                "traces.error",
+                                "traces.name",
+                                "spans.type",
+                                "spans.model",
+                                "evaluations.evaluator_id",
+                                "evaluations.evaluator_id.guardrails_only",
+                                "evaluations.evaluator_id.has_passed",
+                                "evaluations.evaluator_id.has_score",
+                                "evaluations.evaluator_id.has_label",
+                                "evaluations.passed",
+                                "evaluations.score",
+                                "evaluations.state",
+                                "evaluations.label",
+                                "events.event_type",
+                                "events.metrics.key",
+                                "events.metrics.value",
+                                "events.event_details.key",
+                                "annotations.hasAnnotation"
+                              ]
+                            },
+                            {
+                              "type": "string",
+                              "const": "input"
+                            },
+                            {
+                              "type": "string",
+                              "const": "output"
+                            }
+                          ]
+                        },
+                        "rule": {
+                          "type": "string",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches_regex",
+                            "is"
+                          ]
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "subkey": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "rule",
+                        "value"
+                      ]
+                    }
                   },
                   "sample": {
                     "type": "number",
@@ -60902,6 +60980,1868 @@
             "description": "The evaluation whose pass counts as resolved. Default: the one that judged most of the same items, also when the one sent judged none of them; `outcome` names the one read."
           }
         ]
+      }
+    },
+    "/api/v1/monitors/preview": {
+      "post": {
+        "operationId": "postApiMonitorsPreview",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "window": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "cutToDays": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "traces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "traceId": {
+                            "type": "string"
+                          },
+                          "conversationId": {
+                            "type": "string"
+                          },
+                          "variables": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          }
+                        },
+                        "required": [
+                          "traceId",
+                          "variables"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    },
+                    "checkedMatches": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "contentHidden": {
+                      "description": "true when the project hides captured content from this key.",
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "window",
+                    "cutToDays",
+                    "traces",
+                    "hasMore"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "description": "List the latest traces a saved online evaluation, or a query that is not saved, picks, with the variables its evaluator would read. At conversation level each trace stands for the conversation it ends. No judge runs and nothing is spent. Text is read as this key may see it, and `contentHidden` is true when the project hides captured content from it.",
+        "summary": "Preview the traces an online evaluation picks",
+        "tags": [
+          "Monitors"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:manage",
+            "traces:view"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "monitorId": {
+                    "description": "A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "query": {
+                    "description": "The LangWatchQL query that picks the traces; its aliased selections are the evaluator's variables. Needed without monitorId.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000
+                  },
+                  "level": {
+                    "description": "What one result is about: trace, conversation or batch. Default: trace.",
+                    "type": "string",
+                    "enum": [
+                      "trace",
+                      "thread",
+                      "conversation",
+                      "batch"
+                    ]
+                  },
+                  "schedule": {
+                    "description": "At batch level, the schedule whose latest closed window is read. Default: the last day.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "cron": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "timezone": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          },
+                          "windowDays": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 90
+                          }
+                        },
+                        "required": [
+                          "cron",
+                          "timezone"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "preconditions": {
+                    "description": "Conditions a matched trace must also meet, as POST /api/v1/monitors takes them.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "topics.topics",
+                                "topics.subtopics",
+                                "metadata.user_id",
+                                "metadata.thread_id",
+                                "metadata.customer_id",
+                                "metadata.labels",
+                                "metadata.key",
+                                "metadata.value",
+                                "metadata.prompt_ids",
+                                "traces.origin",
+                                "traces.error",
+                                "traces.name",
+                                "spans.type",
+                                "spans.model",
+                                "evaluations.evaluator_id",
+                                "evaluations.evaluator_id.guardrails_only",
+                                "evaluations.evaluator_id.has_passed",
+                                "evaluations.evaluator_id.has_score",
+                                "evaluations.evaluator_id.has_label",
+                                "evaluations.passed",
+                                "evaluations.score",
+                                "evaluations.state",
+                                "evaluations.label",
+                                "events.event_type",
+                                "events.metrics.key",
+                                "events.metrics.value",
+                                "events.event_details.key",
+                                "annotations.hasAnnotation"
+                              ]
+                            },
+                            {
+                              "type": "string",
+                              "const": "input"
+                            },
+                            {
+                              "type": "string",
+                              "const": "output"
+                            }
+                          ]
+                        },
+                        "rule": {
+                          "type": "string",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches_regex",
+                            "is"
+                          ]
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "subkey": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "rule",
+                        "value"
+                      ]
+                    }
+                  },
+                  "evaluatorId": {
+                    "description": "A saved evaluator, in place of the online evaluation's own.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "evaluatorLabel": {
+                    "description": "The evaluator's deploy label to run. Default: its latest version.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "evaluatorVersion": {
+                    "description": "The evaluator's version to run, in place of a label.",
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "evaluator": {
+                    "description": "An evaluator that is not saved, in place of evaluatorId.",
+                    "type": "object",
+                    "properties": {
+                      "evaluatorType": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A built-in evaluator, e.g. langevals/llm_boolean."
+                      },
+                      "settings": {
+                        "default": {},
+                        "description": "Its settings, such as model and prompt.",
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "evaluatorType"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "limit": {
+                    "default": 5,
+                    "description": "How many traces to list, newest first, 1 to 50.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50
+                  },
+                  "window": {
+                    "description": "The last days, or from and to as ISO 8601 instants, 90 days at most. Default: the last 7 days, or a batch's latest window.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "days": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 90
+                          }
+                        },
+                        "required": [
+                          "days"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "from": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "to": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          }
+                        },
+                        "required": [
+                          "from",
+                          "to"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/monitors/test": {
+      "post": {
+        "operationId": "postApiMonitorsTest",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "window": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "traces": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "traceId": {
+                            "type": "string"
+                          },
+                          "conversationId": {
+                            "type": "string"
+                          },
+                          "variables": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "processed",
+                              "skipped",
+                              "error"
+                            ]
+                          },
+                          "passed": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "score": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "label": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "details": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "costUsd": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "traceId",
+                          "variables",
+                          "status",
+                          "passed",
+                          "score",
+                          "label",
+                          "details",
+                          "costUsd"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    },
+                    "totalCostUsd": {
+                      "description": "What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them.",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "hasLateCosts": {
+                      "type": "boolean",
+                      "description": "Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes."
+                    },
+                    "limitUsd": {
+                      "description": "The spending limit that was sent; null for an evaluator that costs nothing.",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "judgeCalls": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many judge calls were started."
+                    },
+                    "unknownCostCalls": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Calls that may have cost money and answered no cost. They are not in totalCostUsd."
+                    },
+                    "stoppedAtLimit": {
+                      "type": "boolean",
+                      "description": "Whether rows were left unjudged, as skipped, because of limitUsd."
+                    },
+                    "contentHidden": {
+                      "description": "true when the project hides captured content from this key.",
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "window",
+                    "traces",
+                    "hasMore",
+                    "totalCostUsd",
+                    "hasLateCosts",
+                    "limitUsd",
+                    "judgeCalls",
+                    "unknownCostCalls",
+                    "stoppedAtLimit"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "description": "Run the judge of a saved online evaluation, or of one that is not saved, on the latest traces its query picks. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's, are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
+        "summary": "Test an online evaluation on recent traces",
+        "tags": [
+          "Monitors"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:manage",
+            "traces:view",
+            "cost:view"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "monitorId": {
+                    "description": "A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "query": {
+                    "description": "The LangWatchQL query that picks the traces; its aliased selections are the evaluator's variables. Needed without monitorId.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000
+                  },
+                  "level": {
+                    "description": "What one result is about: trace, conversation or batch. Default: trace.",
+                    "type": "string",
+                    "enum": [
+                      "trace",
+                      "thread",
+                      "conversation",
+                      "batch"
+                    ]
+                  },
+                  "schedule": {
+                    "description": "At batch level, the schedule whose latest closed window is read. Default: the last day.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "cron": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "timezone": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          },
+                          "windowDays": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 90
+                          }
+                        },
+                        "required": [
+                          "cron",
+                          "timezone"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "preconditions": {
+                    "description": "Conditions a matched trace must also meet, as POST /api/v1/monitors takes them.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "topics.topics",
+                                "topics.subtopics",
+                                "metadata.user_id",
+                                "metadata.thread_id",
+                                "metadata.customer_id",
+                                "metadata.labels",
+                                "metadata.key",
+                                "metadata.value",
+                                "metadata.prompt_ids",
+                                "traces.origin",
+                                "traces.error",
+                                "traces.name",
+                                "spans.type",
+                                "spans.model",
+                                "evaluations.evaluator_id",
+                                "evaluations.evaluator_id.guardrails_only",
+                                "evaluations.evaluator_id.has_passed",
+                                "evaluations.evaluator_id.has_score",
+                                "evaluations.evaluator_id.has_label",
+                                "evaluations.passed",
+                                "evaluations.score",
+                                "evaluations.state",
+                                "evaluations.label",
+                                "events.event_type",
+                                "events.metrics.key",
+                                "events.metrics.value",
+                                "events.event_details.key",
+                                "annotations.hasAnnotation"
+                              ]
+                            },
+                            {
+                              "type": "string",
+                              "const": "input"
+                            },
+                            {
+                              "type": "string",
+                              "const": "output"
+                            }
+                          ]
+                        },
+                        "rule": {
+                          "type": "string",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches_regex",
+                            "is"
+                          ]
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "subkey": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "rule",
+                        "value"
+                      ]
+                    }
+                  },
+                  "evaluatorId": {
+                    "description": "A saved evaluator, in place of the online evaluation's own.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "evaluatorLabel": {
+                    "description": "The evaluator's deploy label to run. Default: its latest version.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "evaluatorVersion": {
+                    "description": "The evaluator's version to run, in place of a label.",
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "evaluator": {
+                    "description": "An evaluator that is not saved, in place of evaluatorId.",
+                    "type": "object",
+                    "properties": {
+                      "evaluatorType": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A built-in evaluator, e.g. langevals/llm_boolean."
+                      },
+                      "settings": {
+                        "default": {},
+                        "description": "Its settings, such as model and prompt.",
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "evaluatorType"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "traceIds": {
+                    "description": "Judge these traces of the preview in place of the latest matches. One the query does not match is left out.",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "conversationIds": {
+                    "description": "At conversation level, the conversations of the traces in traceIds.",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "limitUsd": {
+                    "description": "The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.",
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000
+                  },
+                  "limit": {
+                    "default": 5,
+                    "description": "How many traces to judge, newest first, 1 to 50.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50
+                  },
+                  "window": {
+                    "description": "The last days, or from and to as ISO 8601 instants, 90 days at most. Default: the last 7 days, or a batch's latest window.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "days": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 90
+                          }
+                        },
+                        "required": [
+                          "days"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "from": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "to": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          }
+                        },
+                        "required": [
+                          "from",
+                          "to"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/monitors/backtest": {
+      "post": {
+        "operationId": "postApiMonitorsBacktest",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "window": {
+                      "type": "object",
+                      "properties": {
+                        "from": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "from",
+                        "to"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "traceId": {
+                            "type": "string"
+                          },
+                          "conversationId": {
+                            "type": "string"
+                          },
+                          "variables": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "processed",
+                              "skipped",
+                              "error"
+                            ]
+                          },
+                          "passed": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "score": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "label": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "details": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "costUsd": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "previous": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": [
+                                      "processed",
+                                      "skipped",
+                                      "error"
+                                    ]
+                                  },
+                                  "passed": {
+                                    "type": [
+                                      "boolean",
+                                      "null"
+                                    ]
+                                  },
+                                  "score": {
+                                    "type": [
+                                      "number",
+                                      "null"
+                                    ]
+                                  },
+                                  "label": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "status",
+                                  "passed",
+                                  "score",
+                                  "label"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "agrees": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "traceId",
+                          "variables",
+                          "status",
+                          "passed",
+                          "score",
+                          "label",
+                          "details",
+                          "costUsd",
+                          "previous",
+                          "agrees"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    },
+                    "agreement": {
+                      "type": "object",
+                      "properties": {
+                        "matched": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "compared": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "matched",
+                        "compared"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "totalCostUsd": {
+                      "description": "What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them.",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "hasLateCosts": {
+                      "type": "boolean",
+                      "description": "Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes."
+                    },
+                    "limitUsd": {
+                      "description": "The spending limit that was sent; null for an evaluator that costs nothing.",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "judgeCalls": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many judge calls were started."
+                    },
+                    "unknownCostCalls": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Calls that may have cost money and answered no cost. They are not in totalCostUsd."
+                    },
+                    "stoppedAtLimit": {
+                      "type": "boolean",
+                      "description": "Whether rows were left unjudged, as skipped, because of limitUsd."
+                    },
+                    "contentHidden": {
+                      "description": "true when the project hides captured content from this key.",
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "window",
+                    "rows",
+                    "hasMore",
+                    "agreement",
+                    "totalCostUsd",
+                    "hasLateCosts",
+                    "limitUsd",
+                    "judgeCalls",
+                    "unknownCostCalls",
+                    "stoppedAtLimit"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "description": "Run the judge on up to 50 past traces and, with `monitorId`, compare each answer with the one that evaluation stored for the trace. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's, are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
+        "summary": "Backtest an online evaluation on past traces",
+        "tags": [
+          "Monitors"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:manage",
+            "traces:view",
+            "cost:view"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "monitorId": {
+                    "description": "A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "query": {
+                    "description": "The LangWatchQL query that picks the traces; its aliased selections are the evaluator's variables. Needed without monitorId.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000
+                  },
+                  "level": {
+                    "description": "What one result is about: trace, conversation or batch. Default: trace.",
+                    "type": "string",
+                    "enum": [
+                      "trace",
+                      "thread",
+                      "conversation",
+                      "batch"
+                    ]
+                  },
+                  "schedule": {
+                    "description": "At batch level, the schedule whose latest closed window is read. Default: the last day.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "cron": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "timezone": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 100
+                          },
+                          "windowDays": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 90
+                          }
+                        },
+                        "required": [
+                          "cron",
+                          "timezone"
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "preconditions": {
+                    "description": "Conditions a matched trace must also meet, as POST /api/v1/monitors takes them.",
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "topics.topics",
+                                "topics.subtopics",
+                                "metadata.user_id",
+                                "metadata.thread_id",
+                                "metadata.customer_id",
+                                "metadata.labels",
+                                "metadata.key",
+                                "metadata.value",
+                                "metadata.prompt_ids",
+                                "traces.origin",
+                                "traces.error",
+                                "traces.name",
+                                "spans.type",
+                                "spans.model",
+                                "evaluations.evaluator_id",
+                                "evaluations.evaluator_id.guardrails_only",
+                                "evaluations.evaluator_id.has_passed",
+                                "evaluations.evaluator_id.has_score",
+                                "evaluations.evaluator_id.has_label",
+                                "evaluations.passed",
+                                "evaluations.score",
+                                "evaluations.state",
+                                "evaluations.label",
+                                "events.event_type",
+                                "events.metrics.key",
+                                "events.metrics.value",
+                                "events.event_details.key",
+                                "annotations.hasAnnotation"
+                              ]
+                            },
+                            {
+                              "type": "string",
+                              "const": "input"
+                            },
+                            {
+                              "type": "string",
+                              "const": "output"
+                            }
+                          ]
+                        },
+                        "rule": {
+                          "type": "string",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches_regex",
+                            "is"
+                          ]
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "subkey": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "rule",
+                        "value"
+                      ]
+                    }
+                  },
+                  "evaluatorId": {
+                    "description": "A saved evaluator, in place of the online evaluation's own.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "evaluatorLabel": {
+                    "description": "The evaluator's deploy label to run. Default: its latest version.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "evaluatorVersion": {
+                    "description": "The evaluator's version to run, in place of a label.",
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "evaluator": {
+                    "description": "An evaluator that is not saved, in place of evaluatorId.",
+                    "type": "object",
+                    "properties": {
+                      "evaluatorType": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A built-in evaluator, e.g. langevals/llm_boolean."
+                      },
+                      "settings": {
+                        "default": {},
+                        "description": "Its settings, such as model and prompt.",
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "evaluatorType"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "traceIds": {
+                    "description": "Judge these traces of the preview in place of the latest matches. One the query does not match is left out.",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "conversationIds": {
+                    "description": "At conversation level, the conversations of the traces in traceIds.",
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "limitUsd": {
+                    "description": "The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.",
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000
+                  },
+                  "limit": {
+                    "default": 20,
+                    "description": "How many past traces to judge, newest first, 1 to 50.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50
+                  },
+                  "window": {
+                    "description": "The last days, or from and to as ISO 8601 instants, 90 days at most. Default: the last 7 days.",
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "days": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 90
+                          }
+                        },
+                        "required": [
+                          "days"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "from": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "to": {
+                            "type": "string",
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          }
+                        },
+                        "required": [
+                          "from",
+                          "to"
+                        ],
+                        "additionalProperties": false
+                      }
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/monitors/backtest/dataset": {
+      "post": {
+        "operationId": "postApiMonitorsBacktestDataset",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "rowId": {
+                            "type": "string"
+                          },
+                          "variables": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "processed",
+                              "skipped",
+                              "error"
+                            ]
+                          },
+                          "passed": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "score": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "label": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "details": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "costUsd": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "expected": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "agrees": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "rowId",
+                          "variables",
+                          "status",
+                          "passed",
+                          "score",
+                          "label",
+                          "details",
+                          "costUsd",
+                          "expected",
+                          "agrees"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "rowCount": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "agreement": {
+                      "type": "object",
+                      "properties": {
+                        "matched": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "compared": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "matched",
+                        "compared"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "totalCostUsd": {
+                      "description": "What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them.",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "hasLateCosts": {
+                      "type": "boolean",
+                      "description": "Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes."
+                    },
+                    "limitUsd": {
+                      "description": "The spending limit that was sent; null for an evaluator that costs nothing.",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "judgeCalls": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many judge calls were started."
+                    },
+                    "unknownCostCalls": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Calls that may have cost money and answered no cost. They are not in totalCostUsd."
+                    },
+                    "stoppedAtLimit": {
+                      "type": "boolean",
+                      "description": "Whether rows were left unjudged, as skipped, because of limitUsd."
+                    },
+                    "contentHidden": {
+                      "description": "true when the project hides captured content from this key.",
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "rows",
+                    "rowCount",
+                    "agreement",
+                    "totalCostUsd",
+                    "hasLateCosts",
+                    "limitUsd",
+                    "judgeCalls",
+                    "unknownCostCalls",
+                    "stoppedAtLimit"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "description": "Run the judge on a dataset's first rows, up to 50, and compare each answer with the expected one. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's, are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
+        "summary": "Backtest an online evaluation on a dataset",
+        "tags": [
+          "Monitors"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:manage",
+            "datasets:view",
+            "cost:view"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "monitorId": {
+                    "description": "A saved online evaluation, as GET /api/v1/monitors lists it. The other fields change what is tested; nothing is saved.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "evaluatorId": {
+                    "description": "A saved evaluator, in place of the online evaluation's own.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "evaluatorLabel": {
+                    "description": "The evaluator's deploy label to run. Default: its latest version.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "evaluatorVersion": {
+                    "description": "The evaluator's version to run, in place of a label.",
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "evaluator": {
+                    "description": "An evaluator that is not saved, in place of evaluatorId.",
+                    "type": "object",
+                    "properties": {
+                      "evaluatorType": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A built-in evaluator, e.g. langevals/llm_boolean."
+                      },
+                      "settings": {
+                        "default": {},
+                        "description": "Its settings, such as model and prompt.",
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "evaluatorType"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "datasetId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The dataset's id or slug."
+                  },
+                  "columns": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": "The dataset column each of the evaluator's variables reads, by variable name."
+                  },
+                  "expectedColumn": {
+                    "default": null,
+                    "description": "The column with the expected answer. Left out, nothing is compared.",
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "limitUsd": {
+                    "description": "The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.",
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000
+                  },
+                  "limit": {
+                    "default": 20,
+                    "description": "How many rows to judge, from the first, 1 to 50.",
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50
+                  }
+                },
+                "required": [
+                  "datasetId",
+                  "columns"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/evaluators": {
@@ -63840,6 +65780,558 @@
             },
             "required": true,
             "description": "The evaluator id."
+          }
+        ]
+      }
+    },
+    "/api/v1/evaluators/{evaluatorId}/versions/{version}/restore": {
+      "post": {
+        "operationId": "postApiEvaluatorsVersionRestore",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "saved": {
+                      "type": "boolean",
+                      "description": "False when the evaluator already was that version, so no new version was saved."
+                    },
+                    "restoredVersion": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The version number whose content is now the latest."
+                    },
+                    "evaluator": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "projectId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "slug": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "type": "string"
+                        },
+                        "config": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "workflowId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "copiedFromEvaluatorId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "fields": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "identifier": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "optional": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "identifier",
+                              "type"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "outputFields": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "identifier": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "optional": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "identifier",
+                              "type"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "workflowName": {
+                          "type": "string"
+                        },
+                        "workflowIcon": {
+                          "type": "string"
+                        },
+                        "failOn": {
+                          "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "decisionAsks": {
+                          "description": "The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.",
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "questions": {
+                                  "maxItems": 4,
+                                  "type": "array",
+                                  "items": {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "boolean"
+                                          },
+                                          "instructions": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "kind",
+                                          "instructions"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "score"
+                                          },
+                                          "instructions": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          },
+                                          "range": {
+                                            "type": "object",
+                                            "properties": {
+                                              "min": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "max": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "min",
+                                              "max"
+                                            ],
+                                            "additionalProperties": false,
+                                            "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "kind",
+                                          "instructions",
+                                          "range"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "category"
+                                          },
+                                          "instructions": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          },
+                                          "options": {
+                                            "minItems": 2,
+                                            "maxItems": 20,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "name": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 64
+                                                },
+                                                "description": {
+                                                  "default": "",
+                                                  "type": "string",
+                                                  "maxLength": 500
+                                                }
+                                              },
+                                              "required": [
+                                                "name",
+                                                "description"
+                                              ],
+                                              "additionalProperties": false
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "kind",
+                                          "instructions",
+                                          "options"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    ]
+                                  }
+                                },
+                                "reasons": {
+                                  "type": "object",
+                                  "properties": {
+                                    "options": {
+                                      "minItems": 1,
+                                      "maxItems": 12,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "name": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 64
+                                          },
+                                          "description": {
+                                            "default": "",
+                                            "type": "string",
+                                            "maxLength": 500
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "description"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "askWhen": {
+                                      "default": "fail",
+                                      "type": "string",
+                                      "const": "fail"
+                                    }
+                                  },
+                                  "required": [
+                                    "options",
+                                    "askWhen"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "version": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version this response shows: the latest, unless a label or a version was asked for."
+                        },
+                        "labels": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "version"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The deploy labels the evaluator carries, such as production, and the version each points at."
+                        },
+                        "createdBy": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The user who created the evaluator. Null when an API key created it, or it predates creators being recorded."
+                        },
+                        "updatedBy": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The user who changed the evaluator last. Null when an API key changed it."
+                        },
+                        "platformUrl": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "projectId",
+                        "name",
+                        "slug",
+                        "type",
+                        "config",
+                        "workflowId",
+                        "copiedFromEvaluatorId",
+                        "createdAt",
+                        "updatedAt",
+                        "fields",
+                        "outputFields",
+                        "version",
+                        "labels",
+                        "createdBy",
+                        "updatedBy",
+                        "platformUrl"
+                      ],
+                      "additionalProperties": false,
+                      "description": "The evaluator as it now stands, at its latest version."
+                    }
+                  },
+                  "required": [
+                    "saved",
+                    "restoredVersion",
+                    "evaluator"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "description": "Save an older version whole as the latest one: name, settings, failing answers, extra questions and workflow. Nothing is merged, and nothing is saved when the evaluator already is that version (`saved: false`). Deploy labels do not move.",
+        "summary": "Restore an evaluator version",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "commitMessage": {
+                    "description": "A note kept on the version this saves. Left out, it says \"Restored version N\".",
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:update"
+          ]
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evaluatorId",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "description": "The evaluator id."
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "required": true,
+            "description": "The version number to restore."
           }
         ]
       }
@@ -113777,7 +116269,7 @@
                     },
                     "priceUsd": {
                       "type": "number",
-                      "description": "What the judging costs you, in United States dollars."
+                      "description": "What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here."
                     },
                     "error": {
                       "description": "The code of the failure that ended the run, when one did.",
@@ -114212,7 +116704,7 @@
                           },
                           "priceUsd": {
                             "type": "number",
-                            "description": "What the judging costs you, in United States dollars."
+                            "description": "What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here."
                           },
                           "error": {
                             "description": "The code of the failure that ended the run, when one did.",
@@ -114772,7 +117264,7 @@
                     },
                     "priceUsd": {
                       "type": "number",
-                      "description": "What the judging costs you, in United States dollars."
+                      "description": "What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here."
                     },
                     "error": {
                       "description": "The code of the failure that ended the run, when one did.",
@@ -115044,7 +117536,7 @@
                     },
                     "priceUsd": {
                       "type": "number",
-                      "description": "What the judging costs you, in United States dollars."
+                      "description": "What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here."
                     },
                     "error": {
                       "description": "The code of the failure that ended the run, when one did.",
@@ -123139,7 +125631,7 @@
             }
           }
         },
-        "description": "Create a new online evaluation monitor",
+        "description": "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused.",
         "tags": [
           "Monitors"
         ],
@@ -123167,6 +125659,10 @@
                   "name": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "enabled": {
+                    "description": "Send false to save it switched off, so nothing is judged until it is enabled.",
+                    "type": "boolean"
                   },
                   "checkType": {
                     "type": "string",

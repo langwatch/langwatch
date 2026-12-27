@@ -51,8 +51,9 @@ export class RedisGatewaySpendFoldCacheRepository implements GatewaySpendFoldCac
       this.redis,
       { keyPrefix: GATEWAY_SPEND_FOLD_CACHE_KEY_PREFIX, ttlSeconds: this.ttlSeconds },
     );
+    const context = { tenantId: createTenantId(tenantId), erasureId: "evicted" };
     for (const aggregateId of gatewayRequestIds) {
-      await entries.delete(aggregateId, { aggregateId, tenantId: createTenantId(tenantId) });
+      await entries.delete(aggregateId, { ...context, aggregateId });
     }
   }
 }

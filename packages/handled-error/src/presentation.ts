@@ -1452,6 +1452,16 @@ const presentations = {
     describe: () => "Online evaluation templates aren't turned on for this project yet.",
   },
   evaluator_not_found: { title: "Evaluator not found" },
+  evaluator_examples_full: {
+    title: "This judge has all the examples it can hold",
+    describe: (error) =>
+      `A judge holds up to ${num(error, "max", 8)} examples. Remove one in the Review tab, then add this one.`,
+  },
+  evaluator_examples_unavailable: {
+    title: "This evaluator can't use the example",
+    describe: () =>
+      "Only an LLM judge or a decision model learns from examples, and only from an answer it can give.",
+  },
   evaluator_id_taken: {
     title: "That evaluator id is already in use",
     describe: () => "Another evaluator already has this id. Create the evaluator without an id.",
@@ -3467,6 +3477,16 @@ const presentations = {
       "Your organization's plan doesn't include this. Talk to your account team about upgrading.",
   },
   evaluation_not_found: { title: "Evaluation not found" },
+  evaluation_not_correctable: {
+    title: "This result has no answer to correct",
+    describe: () =>
+      "Only a result that judged a trace can be corrected, not one that was skipped or failed.",
+  },
+  evaluation_example_text_unreadable: {
+    title: "The text of this result can't be read",
+    describe: () =>
+      "An example copies the text that was judged. You may not read it in full, or it is no longer stored. Your correction is saved.",
+  },
   evaluation_log_results_too_large: {
     title: "That batch of results is too large",
     describe: (error) => {
@@ -3701,6 +3721,29 @@ const presentations = {
     title: "Topics cannot be backtested on past traces",
     describe: () =>
       "Topic clustering finds topics over a whole window, not a verdict per trace. Use Your traces to group the latest window.",
+  },
+  online_evaluation_review_batch_closed: {
+    title: "This review batch is finished",
+    describe: () => "Start a new batch to review more results.",
+  },
+  online_evaluation_review_batch_not_found: {
+    title: "Review batch not found",
+    describe: () => "Reload the page to see the current batch.",
+  },
+  online_evaluation_review_correction_changed: {
+    title: "The corrections of this result changed",
+    describe: () =>
+      "Your review was not kept. Read the corrections shown now, then review the result again. If you corrected it more than once, delete one correction in its trace.",
+  },
+  online_evaluation_review_no_results: {
+    title: "No results to review yet",
+    describe: () =>
+      "The current version of this evaluation has not judged a trace in the last 30 days. Come back once it has.",
+  },
+  online_evaluation_review_unfinished: {
+    title: "Review a few more results first",
+    describe: (error) =>
+      `A batch finishes after ${num(error, "required", 20)} reviews. ${num(error, "remaining", 0)} left.`,
   },
   online_evaluation_test_budget_spent: {
     title: "The budget is spent",
@@ -5350,10 +5393,23 @@ const presentations = {
   },
   pii_checks_not_paid: {
     title: "PII checks are a paid feature",
-    describe: (error) =>
-      error.meta.reason === "not_chargeable"
+    describe: (error) => {
+      if (error.meta.reason === "monthly_maximum_reached")
+        return "This month's maximum for PII checks is reached. Checks run again next month (UTC). Contact support@langwatch.ai to raise the maximum. Nothing was charged.";
+      return error.meta.reason === "not_chargeable"
         ? "PII checks cannot be charged on this organization's plan yet. Contact support@langwatch.ai to turn them on. Nothing was charged."
-        : "PII checks are a paid feature on this plan. An organization admin can accept the price in Settings, Data privacy. Nothing was charged.",
+        : "PII checks are a paid feature on this plan. An organization admin can accept the price in Settings, Data privacy. Nothing was charged.";
+    },
+  },
+  pii_checks_price_admin_only: {
+    title: "An organization admin must accept this price",
+    describe: () =>
+      "Only an organization admin can accept the price for PII checks, signed in and not with an API key. Nothing was changed.",
+  },
+  pii_checks_price_already_accepted: {
+    title: "The price for PII checks is already accepted",
+    describe: () =>
+      "An organization admin accepted the price for PII checks, so they cannot be kept free. Nothing was changed.",
   },
   models_playground_not_enabled: {
     title: "The Playground isn't on for this organisation yet",
@@ -5382,8 +5438,12 @@ const presentations = {
   },
   pii_model_plan_required: {
     title: "PII detection needs a paid plan",
-    describe: () =>
-      "PII detection runs on the LangWatch PII model, which needs a paid plan, or an Enterprise licence on a self-hosted deployment. Upgrade the organization to use it.",
+    titleFor: (error) =>
+      error.meta.selfHosted === true ? "PII detection needs an Enterprise licence" : undefined,
+    describe: (error) =>
+      error.meta.selfHosted === true
+        ? "Add an Enterprise licence to this server to use it."
+        : "Upgrade your plan to use it.",
   },
   pii_text_too_long: {
     title: "That text is too long for PII detection",
