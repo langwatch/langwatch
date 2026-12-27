@@ -1427,6 +1427,9 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
           dispatched,
           groupAttempt: this.groupAttemptOf(dispatched),
           byteShare,
+        }).catch((error: unknown): ClaimedJob<Payload>[] => {
+          this.logLeftForRecovery({ groupId: dispatched.groupId, error });
+          return [];
         }),
       ),
     );
@@ -1436,6 +1439,14 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       return;
     }
     await this.runGroupJobs(jobs);
+  }
+
+  /** One group's failed step in a batch stops only that group: its claim lapses and comes back. */
+  private logLeftForRecovery({ groupId, error }: { groupId: string; error: unknown }): void {
+    this.logger.error(
+      { queueName: this.queueName, groupId, error },
+      "A group of a claimed batch could not be handled; its claim is left for recovery and the other groups go on",
+    );
   }
 
   /**
@@ -1703,14 +1714,17 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       succeed: async (set) => {
         await Promise.all(set.map((job) => this.completeClaimedJob(job)));
       },
-      fail: (job, err) =>
-        this.failClaimedJob({
-          job,
-          err,
-          span,
-          stopHeartbeat: stops.get(job) ?? (() => {}),
-          offender: bisections.get(job)?.offender,
-        }),
+      fail: async (job, err) => {
+        const stopHeartbeat = stops.get(job) ?? (() => {});
+        const offender = bisections.get(job)?.offender;
+        try {
+          await this.failClaimedJob({ job, err, span, stopHeartbeat, offender });
+        } catch (error) {
+          // The lease must lapse for the claim to come back, however long the other groups run.
+          stopHeartbeat();
+          this.logLeftForRecovery({ groupId: job.groupId, error });
+        }
+      },
       splitsOnFailure: (err) => splitsGroupBatch(this.failureDecision(err)),
       onSplit: ({ size, splitAt, error }) => {
         if (routingLabels) gqBatchBisectionsTotal.inc(routingLabels);
@@ -2280,11 +2294,19 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     // Re-stage them so they are re-dispatched (and re-coalesced) on the
     // dispatched job's retry, rather than lost until an event replay.
     if (drainedSiblings.length > 0) {
-      await this.restageDrainedSiblings({
-        groupId,
-        siblings: drainedSiblings,
-        claimToken: job.claimToken,
-      });
+      try {
+        await this.restageDrainedSiblings({
+          groupId,
+          siblings: drainedSiblings,
+          claimToken: job.claimToken,
+        });
+      } catch (refusal) {
+        this.logger.error(
+          { queueName: this.queueName, groupId, stagedJobId: job.stagedJobId, attempt, error },
+          "Job failed and its batch could not be put back; the claim is left for recovery",
+        );
+        throw refusal;
+      }
     }
 
     if (err instanceof HandBackGroupQueueError) {
@@ -2981,12 +3003,6 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     }
   }
 
-  /**
-   * Re-stages siblings drained for a batch that ultimately failed, so they are
-   * re-dispatched instead of lost. Best-effort: a re-stage failure is logged,
-   * not thrown, so it never masks the original processing error.
-   */
-
   private async readGroupAttempt(groupId: string): Promise<number> {
     try {
       const raw = await this.redisConnection.get(this.scripts.groupAttemptKey(groupId));
@@ -3237,6 +3253,16 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
     }
     const [firstRefusal] = refusals;
     if (firstRefusal === undefined) return;
+    this.logger.error(
+      {
+        queueName: this.queueName,
+        groupId,
+        refusedSiblings: refusals.length,
+        siblings: siblings.length,
+        error: firstRefusal.error,
+      },
+      "Redis refused to put drained siblings back on their group; the claim is left for recovery",
+    );
     throw new GroupQueueError({
       queueName: this.queueName,
       operation: "restageDrainedSiblings",

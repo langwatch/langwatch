@@ -26,9 +26,17 @@ Feature: A job failure from a full Redis is logged as an error and loses no job
     And its attempt, its overload retries and the start of its wait are carried on
     And no job is counted as dropped
 
-  @unit
+  @unit @integration
   Scenario: A refused re-stage of a batch sibling leaves the whole claim for recovery
     Given a claimed job with siblings drained into its batch
     When Redis refuses to put a sibling back
     Then the worker neither retries, blocks nor completes the claimed job
-    And the claimed record still holds every job of the claim
+    And the refusal and the handler's own error are logged as errors
+    And the claimed record still holds every job of the claim, so each runs once after its lease ends
+
+  @integration
+  Scenario: A refused re-stage in one group does not stop the groups claimed with it
+    Given several groups claimed together
+    When Redis refuses to put a sibling of one group back, before the call or after it failed
+    Then only that group is left for recovery
+    And every other group completes
