@@ -426,7 +426,8 @@ export function harness(setup: Setup = {}) {
     move: async (signal?: AbortSignal) => {
       const outcome = await pass(signal);
       const { report } = outcome;
-      const isWaiting = !!report && "reason" in report && report.reason === "history_waits";
+      const isObject = typeof report === "object" && report !== null;
+      const isWaiting = isObject && "reason" in report && report.reason === "history_waits";
       return isWaiting ? pass(signal) : outcome;
     },
   };
