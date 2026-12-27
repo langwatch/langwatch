@@ -18,7 +18,7 @@ import type {
 } from "../channels/instant-eval-classifier.channel.ts";
 import type { InstantEvalDecisionModelAnswer } from "../channels/instant-eval-decision-model.channel.ts";
 import type { InstantEvalHostedDecisionsChannel } from "../channels/instant-eval-hosted-decisions.channel.ts";
-import { untilAborted } from "../channels/instant-eval-late-answer.channel.ts";
+import { abortableSleep, untilAborted } from "../channels/instant-eval-late-answer.channel.ts";
 import {
   instantEvalDecisionAnswersOf,
   instantEvalJudgeDecisionTextOf,
@@ -118,6 +118,10 @@ export class InstantEvalJudgeDecisionLegService {
     const send = { backend, kind, model, text, questions, deadline };
     let judgement = await this.call(send);
     for (let retry = 0; retry < retries && judgement?.isRetryable; retry++) {
+      const { retryAfterMs = 0 } = judgement;
+      if (retryAfterMs >= deadline.leftMs) break;
+      if (retryAfterMs > 0)
+        await abortableSleep(retryAfterMs, deadline.signalWith(this.input.signal));
       judgement = await this.call(send);
     }
     if (!judgement) {
