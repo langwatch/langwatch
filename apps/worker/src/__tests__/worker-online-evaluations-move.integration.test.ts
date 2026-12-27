@@ -33,6 +33,7 @@ import {
   RETIRED_STEP,
   LICENCE_ANSWER_KEPT_MS,
   LICENCE_KEYS,
+  NORMAL_MODEL,
   enterpriseLicence,
   runStep,
   seedLanguageCheck,
@@ -139,14 +140,14 @@ describe.skipIf(!liveStoresConfigured)(
             // The evaluator step, or the worker's own pass, may have moved it before this one.
             engine: {
               outcome: expect.stringMatching(/^(moved|already_moved)$/),
-              after: { engineKind: "decision" },
+              after: { engineKind: "llm_judge" },
             },
             query: { outcome: "mapped" },
           });
           expect(await storedLanguageCheck({ application, projectId, check })).toEqual({
             checkType: "langevals/llm_boolean",
             evaluatorType: "langevals/llm_boolean",
-            model: expect.any(String),
+            model: NORMAL_MODEL,
             prompt: expect.stringContaining(`The right language is ${language}.`),
           });
         },
