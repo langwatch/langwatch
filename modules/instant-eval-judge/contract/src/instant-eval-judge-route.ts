@@ -273,7 +273,10 @@ const backendSchema = z
     reasoningEffort: z.enum(INSTANT_EVAL_JUDGE_REASONING_EFFORTS).optional(),
     /** An LLM backend's output cap, reasoning included; unset, the leg's default cap. */
     maxOutputTokens: z.number().int().positive().optional(),
-    /** Sends once more, inside `timeoutMs`, what the provider refused with a 429 or a 5xx. */
+    /**
+     * Sends once more, inside `timeoutMs`, what the provider refused with a 429 or a 5xx. A
+     * scenario judgement's shared verdict call is sent once: the next step answers it.
+     */
     retries: z.number().int().min(0).max(1).optional(),
     /** An LLM backend asks an evaluator's yes or no question with the search prompt. */
     yesNoAsSearch: z.boolean().optional(),
@@ -890,6 +893,8 @@ export const GUARDRAIL_JUDGE_LIMITS = {
   firstSendMs: 5_000,
   gateSendMs: 2_000,
   escalateByMs: 9_000,
+  // Half a second before the total. A gateway's own 12 s can start up to 2 s earlier, so a check of
+  // several questions sent through it can end there before a partial answer is returned.
   answerByMs: 11_500,
   middleStepByMs: 6_000,
   lastStepMinMs: 2_500,

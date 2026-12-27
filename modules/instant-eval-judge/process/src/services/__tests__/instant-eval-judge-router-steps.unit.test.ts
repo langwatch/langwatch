@@ -319,11 +319,22 @@ describe("a route of three steps", () => {
         },
         { outcome: "answered", verdict: true, inputTokens: 1_000, outputTokens: 100 },
       );
-      const { classify, llmJudge } = harness({ third: next, table: stepsTable({ retries: 1 }) });
+      const third: Judge = async () => {
+        const answer = next();
+        if (answer.outcome === "skipped") await new Promise((done) => setTimeout(done, 3_000));
+        return answer;
+      };
+      const { classify, llmJudge } = harness({ third, table: stepsTable({ retries: 1 }) });
 
-      expect(await classify()).toMatchObject({ verdicts: [{ probability: 1 }] });
-      expect(llmJudge.requests).toHaveLength(2);
-      expect(llmJudge.requests[1]!.timeoutMs).toBeLessThanOrEqual(8_000);
+      vi.useFakeTimers();
+      try {
+        const judging = classify();
+        await vi.advanceTimersByTimeAsync(3_000);
+        expect(await judging).toMatchObject({ verdicts: [{ probability: 1 }] });
+      } finally {
+        vi.useRealTimers();
+      }
+      expect(llmJudge.requests.map(({ timeoutMs }) => timeoutMs)).toEqual([8_000, 5_000]);
     });
 
     /** @scenario "A backend sends a refused call once more when its table entry says so" */

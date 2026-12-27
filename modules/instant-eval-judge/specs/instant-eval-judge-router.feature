@@ -753,7 +753,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a guardrail on a route of three steps
     When its steps answer unsure, fail or give no answer
     Then it asks the same steps as the same check run directly, and answers alike
-    And the first step has at most 5 seconds and the second ends by 6 seconds into the check, fallbacks included
+    And the first step has at most 5 seconds and a second with a third after it ends by 6 seconds into the check, fallbacks included
     And a fallback is asked only in what is left of its step's time, and never takes a later step's turn
 
   @unit
