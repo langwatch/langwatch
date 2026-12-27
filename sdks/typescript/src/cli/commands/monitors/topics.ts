@@ -56,7 +56,9 @@ export const monitorTopicsCommand = async (
       ? `langwatch monitor topics ${monitor.id} --days ${LONGER_DAYS}`
       : `langwatch monitor get ${monitor.id}`;
   const next = [
-    topics.length > 0 ? `langwatch monitor results ${monitor.id} --latest` : nextWithoutTopics,
+    topics.length > 0
+      ? `langwatch monitor results ${monitor.id} --latest${days === DEFAULT_DAYS ? "" : ` --days ${days}`}`
+      : nextWithoutTopics,
   ];
   return {
     data: { monitor: { id: monitor.id, name: monitor.name }, days, ...answer, next },
