@@ -68,6 +68,14 @@ Feature: A save of an evaluator keeps the gateway guardrails that run it
       Then the restore is refused and the evaluator keeps its latest version
 
     @unit
+    Scenario: A card is not shown for a change that would stop a guardrail
+      Given an evaluator whose first version is code, and a built-in check since
+      And a gateway guardrail that runs its latest version and could not run the code
+      When Langy asks what a save as code, or a restore of the first version, would cost
+      Then it is refused with "evaluator_guardrails_stopped", so no card is shown
+      And both are answered once the guardrail can run the code
+
+    @unit
     Scenario: A restore asks about the workflow version it brings back
       Given a workflow evaluator pinned to a version of its workflow, then unpinned
       When the pinned version is restored

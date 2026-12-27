@@ -131,16 +131,38 @@ describe("Feature: A save of an evaluator keeps the gateway guardrails that run 
   });
 
   describe("given an older version that is code", () => {
-    /** @scenario "A restore that stops a guardrail is refused" */
-    it("refuses to restore it and adds no version", async () => {
+    /** Text rules saved over code that the guardrail could not run. */
+    const savedOverCode = async () => {
       const { app, asked } = appWithGuardrailsOn([SOURCE]);
       await create(app, codeTaking("input", "output"));
       asked.mockResolvedValueOnce([]);
       await save(app, TEXT_RULES);
+      return { app, asked };
+    };
+
+    /** @scenario "A restore that stops a guardrail is refused" */
+    it("refuses to restore it and adds no version", async () => {
+      const { app } = await savedOverCode();
 
       await expect(
         app.restoreVersion({ projectId, evaluatorId: SOURCE, version: 1, caller: ada }),
       ).rejects.toMatchObject({ code: "evaluator_guardrails_stopped" });
+      expect(await stored(app)).toMatchObject({ ...TEXT_RULES, version: 2 });
+    });
+
+    /** @scenario "A card is not shown for a change that would stop a guardrail" */
+    it("refuses what a card would ask about, for a save and for a restore", async () => {
+      const { app, asked } = await savedOverCode();
+      const change = { id: SOURCE, projectId, data: codeTaking("input", "output") };
+      const older = { projectId, evaluatorId: SOURCE, version: 1 };
+      const stops = { code: "evaluator_guardrails_stopped" };
+
+      await expect(app.previewUpdate(change)).rejects.toMatchObject(stops);
+      await expect(app.previewRestore(older)).rejects.toMatchObject(stops);
+      asked.mockResolvedValue([]);
+      await expect(app.previewUpdate(change)).resolves.toBeDefined();
+      await expect(app.previewRestore(older)).resolves.toBeDefined();
+
       expect(await stored(app)).toMatchObject({ ...TEXT_RULES, version: 2 });
     });
   });
