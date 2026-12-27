@@ -30,6 +30,7 @@ import {
   type JudgeMessage,
   type JudgePromptMode,
   namesInUseOf,
+  type SavedEvaluator,
   withMessages,
   withPrompt,
   withPromptMode,
@@ -444,6 +445,7 @@ export function HowToJudgeSection({
   evaluatorId,
   judge,
   onChange,
+  onEvaluatorRead = () => undefined,
   variables,
   issues,
   savedNote,
@@ -470,6 +472,8 @@ export function HowToJudgeSection({
   defaultModel: DefaultJudgeModel;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
+  /** The picked evaluator as it was read again, where Specialised model is an engine here. */
+  onEvaluatorRead?: ((saved: SavedEvaluator) => void) | undefined;
   variables: readonly string[];
   /** What the judge reads while the query of a saved evaluation selects no variable. */
   ownInputs?: OwnInputs | undefined;
@@ -550,6 +554,7 @@ export function HowToJudgeSection({
             judge={judge}
             variables={variables}
             onChange={onChange}
+            onRead={onEvaluatorRead}
             error={issueOf(issues, "saved")}
             note={savedNote}
             uses={uses}

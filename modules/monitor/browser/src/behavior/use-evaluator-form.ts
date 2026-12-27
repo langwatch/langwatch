@@ -26,7 +26,6 @@ import {
   isQueryWrong,
   judgeAnswersOf,
   levelFieldsOf,
-  sentEndRuleOf,
   withoutFilledModel,
 } from "./use-online-evaluation-form.ts";
 import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
@@ -46,7 +45,7 @@ type Revision = EditOrigin["monitor"]["updatedAt"];
 export type SharedQuery = Readonly<{
   origin: EditOrigin;
   /** The fields a save writes, as the online evaluation's own editor sends them. */
-  fields: ReturnType<typeof levelFieldsOf> & { endRule: ReturnType<typeof sentEndRuleOf> };
+  fields: ReturnType<typeof levelFieldsOf>;
   /** The same fields as the page opened on them. */
   opened: string;
   /** When the online evaluation was last changed, as the page opened on it; a save holds to it. */
@@ -66,10 +65,7 @@ export function sharedQueryOf({
   what: WhatToEvaluate;
   opened?: Pick<SharedQuery, "opened" | "revision"> | undefined;
 }): SharedQuery {
-  const fields = {
-    ...levelFieldsOf({ what, sample: origin.monitor.sample }),
-    endRule: sentEndRuleOf(what),
-  };
+  const fields = levelFieldsOf({ what, sample: origin.monitor.sample });
   return {
     origin,
     fields,
@@ -461,7 +457,6 @@ export function useEvaluatorForm({
     projectId,
     judge: heldJudge,
     setJudge,
-    enabled: true,
   });
   const piiUnavailable = usePiiModelUnavailability({ projectId, enabled: judge.engine === "pii" });
   const trimmed = name.trim();

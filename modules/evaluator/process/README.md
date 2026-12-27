@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:157`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:152`; nothing else in this package is public.
 
 #### `executeCode`
 
@@ -602,14 +602,14 @@ Contract `../contract/src/evaluator.trpc.ts:43`, router `src/transport/evaluator
 
 ```typescript
 // evaluators.getAll
-// Input: evaluatorApiProjectInputSchema, ../contract/src/evaluator.schemas.ts:30
+// Input: evaluatorApiProjectInputSchema, ../contract/src/evaluator.schemas.ts:26
 interface Input {
   projectId: string;
 }
 // Output: evaluatorWithFieldsSchema.array() (inline, ../contract/src/evaluator.trpc.ts:47)
 
 // evaluators.getById
-// Input: evaluatorApiEvaluatorIdInputSchema, ../contract/src/evaluator.schemas.ts:57
+// Input: evaluatorApiEvaluatorIdInputSchema, ../contract/src/evaluator.schemas.ts:53
 interface Input {
   id: string;
   projectId: string;
@@ -617,7 +617,7 @@ interface Input {
 // Output: evaluatorWithFieldsSchema.nullable() (inline, ../contract/src/evaluator.trpc.ts:52)
 
 // evaluators.getBySlug
-// Input: evaluatorApiSlugInputSchema, ../contract/src/evaluator.schemas.ts:95
+// Input: evaluatorApiSlugInputSchema, ../contract/src/evaluator.schemas.ts:91
 interface Input {
   slug: string;
   projectId: string;
@@ -625,7 +625,7 @@ interface Input {
 // Output: evaluatorSchema.nullable() (inline, ../contract/src/evaluator.trpc.ts:56)
 
 // evaluators.listTemplates
-type Input = z.infer<typeof evaluatorApiProjectInputSchema>; // ../contract/src/evaluator.schemas.ts:30
+type Input = z.infer<typeof evaluatorApiProjectInputSchema>; // ../contract/src/evaluator.schemas.ts:26
 // Output: evaluatorTemplateSchema.array() (inline, ../contract/src/evaluator.trpc.ts:61)
 
 // evaluators.proposeTemplate
@@ -637,8 +637,8 @@ interface Input {
 type Output = z.infer<typeof evaluatorProposalSchema>; // ../contract/src/evaluator-proposal.ts:38
 
 // evaluators.getCreationAllowance
-type Input = z.infer<typeof evaluatorApiProjectInputSchema>; // ../contract/src/evaluator.schemas.ts:30
-// Output: evaluatorCreationAllowanceSchema, ../contract/src/evaluator.schemas.ts:45
+type Input = z.infer<typeof evaluatorApiProjectInputSchema>; // ../contract/src/evaluator.schemas.ts:26
+// Output: evaluatorCreationAllowanceSchema, ../contract/src/evaluator.schemas.ts:41
 type Output =
   | {
       capped: false;
@@ -650,15 +650,15 @@ type Output =
     };
 
 // evaluators.create
-type Input = z.infer<typeof evaluatorApiCreateInputSchema>; // ../contract/src/evaluator.schemas.ts:156
+type Input = z.infer<typeof evaluatorApiCreateInputSchema>; // ../contract/src/evaluator.schemas.ts:148
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.update
-type Input = z.infer<typeof evaluatorApiUpdateInputSchema>; // ../contract/src/evaluator.schemas.ts:117
+type Input = z.infer<typeof evaluatorApiUpdateInputSchema>; // ../contract/src/evaluator.schemas.ts:111
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.useWorkflowVersion
-// Input: evaluatorApiUseWorkflowVersionInputSchema, ../contract/src/evaluator.schemas.ts:69
+// Input: evaluatorApiUseWorkflowVersionInputSchema, ../contract/src/evaluator.schemas.ts:65
 interface Input {
   id: string;
   projectId: string;
@@ -667,12 +667,12 @@ interface Input {
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.followLatestWorkflowVersion
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:57
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:53
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.getRelatedEntities
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:57
-// Output: evaluatorRelatedEntitiesSchema, ../contract/src/evaluator.schemas.ts:248
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:53
+// Output: evaluatorRelatedEntitiesSchema, ../contract/src/evaluator.schemas.ts:240
 interface Output {
   workflow: {
     id: string;
@@ -681,7 +681,7 @@ interface Output {
 }
 
 // evaluators.listByWorkflow
-// Input: evaluatorApiWorkflowInputSchema, ../contract/src/evaluator.schemas.ts:300
+// Input: evaluatorApiWorkflowInputSchema, ../contract/src/evaluator.schemas.ts:292
 interface Input {
   workflowId: string;
   projectId: string;
@@ -693,19 +693,19 @@ type Output = {
 }[];
 
 // evaluators.cascadeArchive
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:57
-type Output = z.infer<typeof evaluatorCascadeArchiveSchema>; // ../contract/src/evaluator.schemas.ts:270
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:53
+type Output = z.infer<typeof evaluatorCascadeArchiveSchema>; // ../contract/src/evaluator.schemas.ts:262
 
 // evaluators.delete
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:57
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:53
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.getWorkflowFields
-type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:57
-type Output = z.infer<typeof evaluatorWorkflowFieldsSchema>; // ../contract/src/evaluator.schemas.ts:238
+type Input = z.infer<typeof evaluatorApiEvaluatorIdInputSchema>; // ../contract/src/evaluator.schemas.ts:53
+type Output = z.infer<typeof evaluatorWorkflowFieldsSchema>; // ../contract/src/evaluator.schemas.ts:230
 
 // evaluators.getCopies
-// Input: evaluatorApiEvaluatorInputSchema, ../contract/src/evaluator.schemas.ts:84
+// Input: evaluatorApiEvaluatorInputSchema, ../contract/src/evaluator.schemas.ts:80
 interface Input {
   projectId: string;
   evaluatorId: string;
@@ -719,7 +719,7 @@ type Output = {
 }[];
 
 // evaluators.copy
-// Input: evaluatorApiCopyInputSchema, ../contract/src/evaluator.schemas.ts:170
+// Input: evaluatorApiCopyInputSchema, ../contract/src/evaluator.schemas.ts:162
 interface Input {
   evaluatorId: string;
   projectId: string;
@@ -728,27 +728,27 @@ interface Input {
 type Output = z.infer<typeof evaluatorSchema>; // ../contract/src/evaluator.ts:78
 
 // evaluators.pushToCopies
-// Input: evaluatorApiPushToCopiesInputSchema, ../contract/src/evaluator.schemas.ts:128
+// Input: evaluatorApiPushToCopiesInputSchema, ../contract/src/evaluator.schemas.ts:122
 interface Input {
   projectId: string;
   evaluatorId: string;
   copyIds?: string[];
 }
-// Output: evaluatorPushToCopiesSchema, ../contract/src/evaluator.schemas.ts:281
+// Output: evaluatorPushToCopiesSchema, ../contract/src/evaluator.schemas.ts:273
 interface Output {
   pushedTo: number;
   selectedCopies: number;
 }
 
 // evaluators.syncFromSource
-type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:84
-// Output: evaluatorSyncFromSourceSchema, ../contract/src/evaluator.schemas.ts:289
+type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:80
+// Output: evaluatorSyncFromSourceSchema, ../contract/src/evaluator.schemas.ts:281
 interface Output {
   ok: true;
 }
 
 // evaluators.getHistory
-type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:84
+type Input = z.infer<typeof evaluatorApiEvaluatorInputSchema>; // ../contract/src/evaluator.schemas.ts:80
 // Output: inline, ../contract/src/evaluator.trpc.ts:134
 type Output = {
   id: string;
@@ -763,21 +763,21 @@ type Output = {
 }[];
 
 // evaluators.disableAsEvaluator
-type Input = z.infer<typeof evaluatorApiWorkflowInputSchema>; // ../contract/src/evaluator.schemas.ts:300
-// Output: evaluatorWorkflowSwitchedSchema, ../contract/src/evaluator.schemas.ts:320
+type Input = z.infer<typeof evaluatorApiWorkflowInputSchema>; // ../contract/src/evaluator.schemas.ts:292
+// Output: evaluatorWorkflowSwitchedSchema, ../contract/src/evaluator.schemas.ts:312
 interface Output {
   success: boolean;
 }
 
 // evaluators.toggleSaveAsEvaluator
-// Input: evaluatorApiWorkflowToggleInputSchema, ../contract/src/evaluator.schemas.ts:312
+// Input: evaluatorApiWorkflowToggleInputSchema, ../contract/src/evaluator.schemas.ts:304
 interface Input {
   workflowId: string;
   projectId: string;
   isEvaluator: boolean;
   isComponent: boolean;
 }
-type Output = z.infer<typeof evaluatorWorkflowSwitchedSchema>; // ../contract/src/evaluator.schemas.ts:320
+type Output = z.infer<typeof evaluatorWorkflowSwitchedSchema>; // ../contract/src/evaluator.schemas.ts:312
 
 // evaluators.listVersions
 // Input: evaluatorVersionsInputSchema, ../contract/src/evaluator-version.ts:160

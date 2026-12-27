@@ -13,6 +13,7 @@ import {
   describeBatchOverlap,
   judgeRunOf,
   sentenceReadingOf,
+  sentSampleOf,
   unreadVariablesOf,
 } from "@langwatch/monitor-contract/draft";
 import { History } from "lucide-react";
@@ -23,6 +24,7 @@ import {
   useFollowUpSave,
   useHasLentFollowUpActions,
 } from "../../behavior/lent-follow-up.tsx";
+import { useEvaluationDraft } from "../../behavior/open-drafts.store.ts";
 import { scrollToFirstIssue } from "../../behavior/scroll-to-first-issue.ts";
 import { useEvaluatorSharers } from "../../behavior/use-evaluator-sharers.ts";
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
@@ -59,6 +61,7 @@ import {
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
 import type { MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
+import { openedEvaluationOf } from "../../model/online-evaluation-opened-draft.ts";
 import { optionalInputsOf } from "../../model/online-evaluation-own-inputs.ts";
 import {
   checkedConditionsOf,
@@ -460,11 +463,6 @@ function VersionDialogs({
   );
 }
 
-/** A batch judges every item it matched, so its estimate is never sampled (ADR-261). */
-function judgedShareOf({ what, sample }: { what: WhatToEvaluate; sample: number }): number {
-  return what.isBatch ? 1 : sample;
-}
-
 /** At batch level, what one batch judges as a plural noun; undefined at the other levels. */
 function batchItemsOf(what: WhatToEvaluate): string | undefined {
   if (!what.isBatch) return undefined;
@@ -567,14 +565,12 @@ export function OnlineEvaluationEditor({
   const canViewCost = host.hasPermission("cost:view");
   const origin = edit?.origin;
   const listHref = `/${projectSlug}/online-evaluations`;
-  const what = useWhatToEvaluate({
+  const held = useEvaluationDraft({
     projectId,
-    initialStatement: origin?.monitor.query ?? start?.statement,
-    isSaved: origin !== undefined,
-    initialLevel: origin?.monitor.level ?? start?.level,
-    initialEndRule: origin?.monitor.endRule,
-    initialSchedule: origin?.monitor.schedule,
+    monitorId: origin?.monitor.id,
+    opens: () => openedEvaluationOf({ projectId, origin, start }),
   });
+  const what = useWhatToEvaluate({ projectId, held });
   const langy = useLangyEdit({ what, firstTab: "plain" });
   const evaluatorsLeft = useEvaluatorsLeft({ projectId, enabled: !origin });
   const followUps = useFollowUpSave();
@@ -587,6 +583,7 @@ export function OnlineEvaluationEditor({
   };
   const form = useOnlineEvaluationForm({
     projectId,
+    held,
     what,
     origin,
     assignedLabels: versions.labels.map((row) => row.label),
@@ -613,7 +610,7 @@ export function OnlineEvaluationEditor({
     statement: what.sentStatement,
     level: what.savedLevel,
     parses: what.isConfirmed,
-    sample: judgedShareOf({ what, sample: form.sample }),
+    sample: sentSampleOf({ isBatch: what.isBatch, sample: form.sample }),
     preconditions: checkedConditionsOf({ kept: form.conditions, isBatch: what.isBatch }),
   });
   // What the judge is once it runs: a picked evaluator this editor can read is that judge.
@@ -648,6 +645,7 @@ export function OnlineEvaluationEditor({
     written: form.written,
     persisted: form.persisted,
     hasMore: hasFollowUps && followUps.isChanged,
+    isDraftEdited: held.draft.revision > 0,
   });
 
   const save = () => {
@@ -722,6 +720,7 @@ export function OnlineEvaluationEditor({
                   evaluatorId={keptEvaluatorIdOf({ form, edit })}
                   judge={form.judge}
                   onChange={form.setJudge}
+                  onEvaluatorRead={form.readEvaluator}
                   defaultModel={form.defaultModel}
                   variables={form.variables}
                   ownInputs={form.ownInputs}

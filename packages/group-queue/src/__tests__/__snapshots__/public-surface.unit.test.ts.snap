@@ -70,8 +70,10 @@ exports[`group-queue public surface > given the package exports map > keeps the 
   "decodeJobEnvelope": "function",
   "dlqGroupKeys": "function",
   "dlqIndexKey": "function",
+  "dueOfLimitedScore": "function",
   "isEnvelope": "function",
   "isNoScriptResult": "function",
+  "limitedEntryOf": "function",
   "pendingDriftKey": "function",
   "pendingGroupsKey": "function",
   "readEnvelopeDescriptor": "function",
@@ -86,5 +88,6 @@ exports[`group-queue public surface > given the package exports map > keeps the 
   "redisBlobKey": "function",
   "redisBlobKeyPrefix": "function",
   "splitEnvelope": "function",
+  "tenantOfParkedEntry": "function",
 }
 `;

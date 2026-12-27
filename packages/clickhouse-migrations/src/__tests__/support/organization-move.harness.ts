@@ -3,7 +3,7 @@
  * databases on one native server play the two servers; the move's record is kept in memory.
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import { nowInstant } from "@langwatch/time";
+import { type Instant, nowInstant } from "@langwatch/time";
 
 import type { ServerMemoryGate } from "../../organization-copy.memory.ts";
 import { rowsOf } from "../../organization-copy.replicas.ts";
@@ -103,6 +103,8 @@ interface DriverOptions {
   readonly direction: MoveDirection;
   readonly afterStep?: ((step: MoveStep) => Promise<void>) | undefined;
   readonly timing?: Partial<MoveTiming>;
+  /** When a full copy began that did not end. */
+  readonly copyBeganAt?: Instant;
   /** Aborted once the upgrade lease is lost. */
   readonly signal?: AbortSignal;
   /** How the organization's own server is reached, where not as its administrator. */
@@ -110,6 +112,10 @@ interface DriverOptions {
   readonly memory?: Pick<ServerMemoryGate, "assertReadable" | "untilRoom">;
   /** Whether the server that is left sends its rows, instead of the other one reading them. */
   readonly push?: boolean;
+  /** Changes how the servers are compared. */
+  readonly onContents?: (contents: OrganizationMoveContents) => void;
+  /** Changes what the server that is left answers. */
+  readonly onSource?: (source: OrganizationMoveServer) => void;
   /** Changes the copy a step runs. */
   readonly copyOf?: (input: { request: MoveCopyRequest; copy: MoveCopy }) => MoveCopy;
 }
@@ -259,10 +265,11 @@ export class MoveHarness {
     });
   }
 
+  /** The traces as a read counts them: a copy may store a row twice until a merge joins the two. */
   async tracesOn(client: ClickHouseClient): Promise<string[]> {
     const rows = await rowsOf<{ trace: string }>({
       client,
-      query: "SELECT TraceId AS trace FROM trace_summaries ORDER BY trace",
+      query: "SELECT TraceId AS trace FROM trace_summaries FINAL ORDER BY trace",
       params: {},
     });
     return rows.map(({ trace }) => trace);
@@ -287,6 +294,11 @@ export class MoveHarness {
     return client;
   }
 
+  /** The server for a client that signs in as another user. */
+  ownAddress(): string {
+    return this.address;
+  }
+
   server(which: "shared" | "own", as = this[which]): Promise<OrganizationMoveServer> {
     return OrganizationMoveServer.open({
       client: as,
@@ -304,14 +316,25 @@ export class MoveHarness {
     direction,
     afterStep,
     timing,
+    copyBeganAt,
     signal,
     ownAs = this.own,
     memory,
     push = false,
+    onContents,
+    onSource,
     copyOf = ({ copy }) => copy,
   }: DriverOptions): Promise<OrganizationMove> {
     const [shared, own] = [await this.server("shared"), await this.server("own", ownAs)];
     const [source, target] = direction === "out" ? [shared, own] : [own, shared];
+    const contents = await OrganizationMoveContents.open({
+      source,
+      target,
+      settings: {},
+      tablesAtOnce: 8,
+    });
+    onContents?.(contents);
+    onSource?.(source);
     return OrganizationMove.create({
       ledger: this.ledger,
       direction,
@@ -320,12 +343,7 @@ export class MoveHarness {
       source,
       target,
       fences: { source: this.fenceOf(source), target: this.fenceOf(target) },
-      contents: await OrganizationMoveContents.open({
-        source,
-        target,
-        settings: {},
-        tablesAtOnce: 8,
-      }),
+      contents,
       copyOf: (request) =>
         copyOf({ request, copy: this.copyBetween({ source, target, request, memory, push }) }),
       ...(memory === undefined ? {} : { memory }),
@@ -334,6 +352,7 @@ export class MoveHarness {
         for (const heard of this.listeners) heard(line);
       },
       timing: { watchLateMs: 0, ...timing },
+      copyBeganAt,
       signal,
       ...(afterStep === undefined ? {} : { afterStep }),
     });
@@ -343,16 +362,18 @@ export class MoveHarness {
   async copyOut({
     request,
     keysAtOnce,
+    push = false,
   }: {
     request: Omit<MoveCopyRequest, "tenantIds">;
     keysAtOnce?: number;
+    push?: boolean;
   }): Promise<ClickHouseOrganizationCopy> {
     return this.copyBetween({
       source: await this.server("shared"),
       target: await this.server("own"),
       request: { ...request, tenantIds: this.tenants },
       memory: undefined,
-      push: false,
+      push,
       keysAtOnce,
     });
   }
@@ -387,7 +408,7 @@ export class MoveHarness {
   private copyBetween({
     source,
     target,
-    request: { kind, tenantIds, window, only, written, replaced, limit, signal },
+    request: { kind, tenantIds, window, only, written, later, replaced, again, limit, signal },
     memory,
     push,
     keysAtOnce,
@@ -410,6 +431,8 @@ export class MoveHarness {
       window,
       targetTakesWrites: kind === "last" || kind === "late",
       replaceExisting: kind === "full",
+      again,
+      say: (line) => void this.said.push(line),
       targetMigrated: true,
       isComparedLater: kind !== "full",
       tablesAtOnce: 8,
@@ -418,6 +441,7 @@ export class MoveHarness {
       ...(kind === "last" ? {} : { memory }),
       ...(only === undefined ? {} : { only }),
       ...(written === undefined ? {} : { written }),
+      ...(later === undefined ? {} : { later }),
       ...(replaced === undefined ? {} : { replaced }),
       ...(limit === undefined ? {} : { limit }),
     });
