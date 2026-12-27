@@ -103,9 +103,7 @@ export class InstantEvalJudgeGuardrailTriesService {
   *turnsOf(
     ask: InstantEvalJudgeAsk & { isNeeded: (backend: string) => boolean },
   ): Generator<{ candidate: string; limitMs: number | undefined }> {
-    const [candidates, later] = ask.isRetryHeld
-      ? [[ask.backend], []]
-      : [this.candidatesOf(ask), this.laterOf(ask)];
+    const [candidates, later] = this.modelsOf(ask);
     const isFree = (name: string) => this.isOn(name) && ask.isNeeded(name);
     let isFirst = ask.isFirstTry ?? false;
     for (const [at, candidate] of candidates.entries()) {
@@ -119,10 +117,16 @@ export class InstantEvalJudgeGuardrailTriesService {
         isFirst = false;
       }
       const limitMs = this.limitOf({ ask, isAnotherLeft, isFirstSend });
-      // Once an ask's time is spent, none is left for a fallback.
-      if (at > 0 && limitMs === 0) return;
+      const isFallback = at > 0 || candidate !== ask.backend;
+      if (isFallback && limitMs === 0) return;
       yield { candidate, limitMs: limitMs === 0 ? 1 : limitMs };
     }
+  }
+
+  /** An ask's own models and those of the steps after it; with its retry held, only its first. */
+  private modelsOf(ask: InstantEvalJudgeAsk): [readonly string[], readonly string[]] {
+    if (ask.isRetryHeld) return [[ask.backend], []];
+    return [this.candidatesOf(ask), this.laterOf(ask)];
   }
 
   /** Counts a model asked, false when no try is left; a first try beside another counts once. */
