@@ -212,6 +212,8 @@
     "ClickHouseClientUnavailableError",
     "ClickHouseConnectionClosedError",
     "ClickHouseError",
+    "ClickHouseMutationFailedError",
+    "ClickHouseMutationRunningError",
     "ClickHouseNotConfiguredError",
     "ClickHouseOverloadedError",
     "ClickHousePasswordFileError",

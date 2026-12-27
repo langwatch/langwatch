@@ -44,7 +44,17 @@ export type InstantEvalClickHouseMember = {
     rows: Record<string, unknown>[];
     settings?: Record<string, string | number>;
   }): Promise<unknown>;
-  /** A statement that returns no rows, such as the erasure's `ALTER TABLE ... DELETE`. */
+  /** The erasure's deletes: each is sent once and waited for, however long it runs. */
+  mutate(input: {
+    mutations: readonly {
+      tenantId: string;
+      table: string;
+      change: string;
+      where: string;
+      params: Record<string, string | readonly string[]>;
+    }[];
+  }): Promise<void>;
+  /** A statement that returns no rows, such as a fill's `ALTER TABLE`. */
   command(input: {
     tenantId: string;
     table: string;
