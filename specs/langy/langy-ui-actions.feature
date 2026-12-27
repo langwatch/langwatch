@@ -50,6 +50,31 @@ Feature: Langy drives the open page through typed UI actions
     When both react to the same dispatched action
     Then exactly one claim succeeds and the other tab drops silently
 
+  # A network change can drop the server's answer after the claim was made. Without a second ask the
+  # action would stay claimed with no page running it, and the agent would wait for nothing.
+  @unit
+  Scenario: A claim whose answer is lost is asked once more
+    Given a page claimed an action and the answer never reached it
+    When the page asks again as the same attempt
+    Then it learns that it won and carries the action out once
+
+  @unit
+  Scenario: A page whose claim is lost twice does nothing
+    Given neither answer to a page's claim reached it
+    Then the page asks no third time and does not carry the action out
+
+  @unit
+  Scenario: Asking again wins nothing from another tab
+    Given one tab won the claim
+    When another tab of the same user asks, once or again
+    Then it is refused
+
+  @unit
+  Scenario: Asking again after the backend took the action is refused
+    Given the dispatch handed the action to the backend
+    When the page asks again after its first ask was lost
+    Then it is refused, so the action does not run twice
+
   @unit
   Scenario: A page without a handler leaves the action unclaimed
     Given the user's open page does not handle the dispatched kind

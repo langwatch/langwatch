@@ -22,18 +22,21 @@ export class LangyUiActionPageService {
   /**
    * The page asking to execute `actionId`. Only the turn's own user may claim; among their tabs the
    * first caller wins (SET NX), and every other tab, every stream replay, and a tab racing the
-   * dispatch's own handover to the backend gets `isClaimed: false` and drops.
+   * dispatch's own handover to the backend gets `isClaimed: false` and drops. The winner asking again
+   * with the same `attemptId` is told it won, as its first answer can get lost on the way.
    */
   async claim({
     projectId,
     userId,
     conversationId,
     actionId,
+    attemptId,
   }: {
     projectId: string;
     userId: string;
     conversationId: string;
     actionId: string;
+    attemptId?: string | undefined;
   }): Promise<{ isClaimed: boolean }> {
     if (!(await this.isPinnedTo({ actionId, projectId, conversationId, userId }))) {
       return { isClaimed: false };
@@ -42,6 +45,7 @@ export class LangyUiActionPageService {
     return this.uiActions.claim({
       actionId,
       claimant: userId,
+      attemptId,
       ttlSeconds: UI_ACTION_CLAIM_TTL_SECONDS,
     });
   }

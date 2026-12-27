@@ -152,6 +152,45 @@ describe("executeUiAction", () => {
     });
   });
 
+  describe("when the answer to the claim is lost", () => {
+    const lost = new TypeError("Failed to fetch");
+    const callOf = (legs: ReturnType<typeof makeLegs>, run: () => unknown) => ({
+      entry: ENTRY,
+      turnId: "turn-1",
+      seen: new Set<string>(),
+      getHandlers: () => makeHandlers(run as never),
+      sleep: async () => undefined,
+      ...legs,
+    });
+
+    /** @scenario "A claim whose answer is lost is asked once more" */
+    it("asks again as the same attempt and runs the handler once", async () => {
+      const run = vi.fn(() => ({ targetId: "t2" }));
+      const legs = makeLegs();
+      legs.claim.mockRejectedValueOnce(lost);
+
+      expect(await executeUiAction(callOf(legs, run))).toBe("executed");
+      expect(legs.claim).toHaveBeenCalledTimes(2);
+      const [[first], [second]] = legs.claim.mock.calls as unknown[][];
+      expect(first).toEqual({ actionId: "a1", attemptId: expect.any(String) });
+      expect(second).toEqual(first);
+      expect(run).toHaveBeenCalledTimes(1);
+      expect(legs.complete).toHaveBeenCalledTimes(1);
+    });
+
+    /** @scenario "A page whose claim is lost twice does nothing" */
+    it("gives up after the second lost answer without running the handler", async () => {
+      const run = vi.fn();
+      const legs = makeLegs();
+      legs.claim.mockRejectedValue(lost);
+
+      await expect(executeUiAction(callOf(legs, run))).rejects.toBe(lost);
+      expect(legs.claim).toHaveBeenCalledTimes(2);
+      expect(run).not.toHaveBeenCalled();
+      expect(legs.complete).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when the payload fails the page's own schema", () => {
     it("completes with the payload-invalid code and never runs the handler", async () => {
       const run = vi.fn();

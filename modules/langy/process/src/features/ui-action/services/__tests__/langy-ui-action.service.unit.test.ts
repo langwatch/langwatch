@@ -512,6 +512,47 @@ describe("LangyUiActionService", () => {
       });
     });
 
+    describe("when a tab claims again because the answer was lost", () => {
+      /** @scenario "Asking again wins nothing from another tab" */
+      it("confirms the attempt that won, for its own user alone", async () => {
+        const { redis, store } = makeRedis();
+        const service = makeService({ redis });
+        seedPending(store);
+        const claim = (attemptId?: string) =>
+          service.claim({
+            projectId: "project-1",
+            conversationId: "conv-1",
+            userId: "user-1",
+            actionId: "a1",
+            attemptId,
+          });
+
+        expect(await claim("tab-1")).toEqual({ isClaimed: true });
+        expect(await claim("tab-1")).toEqual({ isClaimed: true });
+        expect(await claim("tab-2")).toEqual({ isClaimed: false });
+        expect(await claim()).toEqual({ isClaimed: false });
+        expect(store.kv.get(uiActionKeys.claim("a1"))).toBe("user-1");
+      });
+
+      /** @scenario "Asking again after the backend took the action is refused" */
+      it("refuses an attempt once the claim is the backend's", async () => {
+        const { redis, store } = makeRedis();
+        const service = makeService({ redis });
+        seedPending(store);
+        store.kv.set(uiActionKeys.claim("a1"), "langy:backend");
+
+        expect(
+          await service.claim({
+            projectId: "project-1",
+            conversationId: "conv-1",
+            userId: "user-1",
+            actionId: "a1",
+            attemptId: "tab-1",
+          }),
+        ).toEqual({ isClaimed: false });
+      });
+    });
+
     describe("when a claim names another project or conversation", () => {
       /** @scenario A claim naming another project or conversation is refused */
       it("refuses a claim whose pin does not match", async () => {

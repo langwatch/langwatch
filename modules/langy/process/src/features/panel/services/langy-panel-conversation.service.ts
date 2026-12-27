@@ -151,6 +151,7 @@ export class LangyPanelConversationService {
       userId: input.caller.userId,
       conversationId: input.conversationId,
       actionId: input.actionId,
+      attemptId: input.attemptId,
     });
   }
 

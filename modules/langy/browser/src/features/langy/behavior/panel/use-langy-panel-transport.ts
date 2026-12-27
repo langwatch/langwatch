@@ -113,8 +113,8 @@ function dispatchUiActionToPage({
     seen,
     getHandlers,
     isPageArriving: (kind) => isOnPageOwningAction({ kind, pathname: window.location.pathname }),
-    claim: ({ actionId }) =>
-      client.langy.claimUiAction.mutate({ projectId, conversationId, actionId }),
+    claim: ({ actionId, attemptId }) =>
+      client.langy.claimUiAction.mutate({ projectId, conversationId, actionId, attemptId }),
     complete: ({ actionId, ok, result, errorCode }) =>
       client.langy.completeUiAction.mutate({
         projectId,

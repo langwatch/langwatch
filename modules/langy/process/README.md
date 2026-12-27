@@ -1192,11 +1192,12 @@ interface Output {
 }
 
 // langy.claimUiAction
-// Input: langyClaimUiActionInputSchema, ../contract/src/langy-trpc.schemas.ts:169
+// Input: langyClaimUiActionInputSchema, ../contract/src/langy-trpc.schemas.ts:171
 interface Input {
   projectId: string;
   conversationId: string;
   actionId: string;
+  attemptId?: string;
 }
 // Output: langyUiActionClaimedSchema, ../contract/src/langy.dtos.ts:266
 interface Output {
@@ -1204,7 +1205,7 @@ interface Output {
 }
 
 // langy.completeUiAction
-// Input: langyCompleteUiActionInputSchema, ../contract/src/langy-trpc.schemas.ts:183
+// Input: langyCompleteUiActionInputSchema, ../contract/src/langy-trpc.schemas.ts:185
 interface Input {
   projectId: string;
   conversationId: string;
@@ -1219,20 +1220,20 @@ interface Output {
 }
 
 // langy.answerLocalPermission
-// Input: langyAnswerLocalPermissionInputSchema, ../contract/src/langy-trpc.schemas.ts:195
+// Input: langyAnswerLocalPermissionInputSchema, ../contract/src/langy-trpc.schemas.ts:197
 interface Input {
   projectId: string;
   conversationId: string;
   waitId: string;
   decision: "allow_once" | "allow_pattern" | "deny";
 }
-// Output: langyLocalAnsweredSchema, ../contract/src/langy-trpc.schemas.ts:293
+// Output: langyLocalAnsweredSchema, ../contract/src/langy-trpc.schemas.ts:295
 interface Output {
   answered: true;
 }
 
 // langy.answerQuestion
-// Input: langyAnswerQuestionInputSchema, ../contract/src/langy-trpc.schemas.ts:216
+// Input: langyAnswerQuestionInputSchema, ../contract/src/langy-trpc.schemas.ts:218
 interface Input {
   projectId: string;
   conversationId: string;
@@ -1243,29 +1244,29 @@ interface Input {
     other?: string;
   }[];
 }
-type Output = z.infer<typeof langyLocalAnsweredSchema>; // ../contract/src/langy-trpc.schemas.ts:293
+type Output = z.infer<typeof langyLocalAnsweredSchema>; // ../contract/src/langy-trpc.schemas.ts:295
 
 // langy.setLocalPolicy
-// Input: langySetLocalPolicyInputSchema, ../contract/src/langy-trpc.schemas.ts:227
+// Input: langySetLocalPolicyInputSchema, ../contract/src/langy-trpc.schemas.ts:229
 interface Input {
   projectId: string;
   conversationId: string;
   skipPermissions: boolean;
 }
-// Output: langyLocalPolicySchema, ../contract/src/langy-trpc.schemas.ts:296
+// Output: langyLocalPolicySchema, ../contract/src/langy-trpc.schemas.ts:298
 interface Output {
   skipPermissions: boolean;
 }
 
 // langy.disconnectLocalWorkspace
 type Input = z.infer<typeof langyPanelConversationInputSchema>; // ../contract/src/langy-trpc.schemas.ts:75
-// Output: langyLocalDisconnectedSchema, ../contract/src/langy-trpc.schemas.ts:302
+// Output: langyLocalDisconnectedSchema, ../contract/src/langy-trpc.schemas.ts:304
 interface Output {
   disconnected: boolean;
 }
 
 // langy.setCodeAccessPreference
-// Input: langySetCodeAccessPreferenceInputSchema, ../contract/src/langy-trpc.schemas.ts:237
+// Input: langySetCodeAccessPreferenceInputSchema, ../contract/src/langy-trpc.schemas.ts:239
 interface Input {
   projectId: string;
   preference: "github" | null;
@@ -1308,19 +1309,19 @@ interface Output {
 }
 
 // langy.renewLocalControlRequest
-// Input: langyRenewControlRequestInputSchema, ../contract/src/langy-trpc.schemas.ts:313
+// Input: langyRenewControlRequestInputSchema, ../contract/src/langy-trpc.schemas.ts:315
 interface Input {
   projectId: string;
   conversationId: string;
   replacing?: string;
 }
-// Output: langyControlRequestRenewedSchema, ../contract/src/langy-trpc.schemas.ts:320
+// Output: langyControlRequestRenewedSchema, ../contract/src/langy-trpc.schemas.ts:322
 interface Output {
   expiresAt: string | null;
 }
 
 // langy.warmWorker
-// Input: langyWarmWorkerInputSchema, ../contract/src/langy-trpc.schemas.ts:248
+// Input: langyWarmWorkerInputSchema, ../contract/src/langy-trpc.schemas.ts:250
 interface Input {
   projectId: string;
   conversationId?: string;
@@ -1354,7 +1355,7 @@ interface Output {
 }
 
 // langy.recordFeedback
-// Input: langyRecordFeedbackInputSchema, ../contract/src/langy-trpc.schemas.ts:265
+// Input: langyRecordFeedbackInputSchema, ../contract/src/langy-trpc.schemas.ts:267
 interface Input {
   projectId: string;
   conversationId?: string;
@@ -1367,7 +1368,7 @@ interface Input {
 }
 
 // langy.feedbackPromptShown
-// Input: langyFeedbackPromptShownInputSchema, ../contract/src/langy-trpc.schemas.ts:275
+// Input: langyFeedbackPromptShownInputSchema, ../contract/src/langy-trpc.schemas.ts:277
 interface Input {
   projectId: string;
   conversationId: string;
@@ -1382,7 +1383,7 @@ interface Output {
 }
 
 // langy.onTurnStream
-// Input: langyTurnStreamInputSchema, ../contract/src/langy-trpc.schemas.ts:286
+// Input: langyTurnStreamInputSchema, ../contract/src/langy-trpc.schemas.ts:288
 interface Input {
   projectId: string;
   conversationId: string;

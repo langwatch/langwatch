@@ -8,10 +8,11 @@ import {
   pendingUiActionSchema,
 } from "../langy-ui-action.repository.ts";
 
-/** The Redis keys of one action, unchanged from the channel's first release. */
+/** The Redis keys of one action. The claim holds the claimant alone, as older servers read it. */
 export const uiActionKeys = {
   pending: (actionId: string): string => `langy:ui:pending:${actionId}`,
   claim: (actionId: string): string => `langy:ui:claim:${actionId}`,
+  attempt: (actionId: string): string => `langy:ui:claim-attempt:${actionId}`,
   result: (actionId: string): string => `langy:ui:result:${actionId}`,
 };
 
@@ -68,6 +69,7 @@ export class RedisLangyUiActionRepository extends LangyUiActionRepository {
   async claim(input: {
     actionId: string;
     claimant: string;
+    attemptId?: string | undefined;
     ttlSeconds: number;
   }): Promise<{ isClaimed: boolean }> {
     const set = await this.redis.set(
@@ -77,7 +79,14 @@ export class RedisLangyUiActionRepository extends LangyUiActionRepository {
       input.ttlSeconds,
       "NX",
     );
-    return { isClaimed: set === "OK" };
+    const isFirst = set === "OK";
+    if (input.attemptId === undefined) return { isClaimed: isFirst };
+
+    const key = uiActionKeys.attempt(input.actionId);
+    const attempt = `${input.claimant}:${input.attemptId}`;
+    if (!isFirst) return { isClaimed: (await this.redis.get(key)) === attempt };
+    await this.redis.set(key, attempt, "EX", input.ttlSeconds);
+    return { isClaimed: true };
   }
 
   async isClaimedBy(input: { actionId: string; claimant: string }): Promise<boolean> {

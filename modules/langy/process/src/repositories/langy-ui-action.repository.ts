@@ -42,10 +42,14 @@ export abstract class LangyUiActionRepository {
 
   abstract dropPending(actionId: string): Promise<void>;
 
-  /** First caller wins; every later caller is refused until the claim lapses. */
+  /**
+   * First caller wins; every later caller is refused until the claim lapses. Only the winner itself,
+   * asking again as the same claimant with the same `attemptId`, is told once more that it won.
+   */
   abstract claim(input: {
     actionId: string;
     claimant: string;
+    attemptId?: string | undefined;
     ttlSeconds: number;
   }): Promise<{ isClaimed: boolean }>;
 

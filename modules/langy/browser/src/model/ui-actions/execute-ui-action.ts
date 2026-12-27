@@ -1,3 +1,5 @@
+import { generate } from "@langwatch/ksuid";
+
 import { reserveNavigate } from "../langy-navigate-dedup.ts";
 import type { LangyUiActionHandlers } from "./langy-ui-action-types.ts";
 
@@ -10,6 +12,8 @@ import type { LangyUiActionHandlers } from "./langy-ui-action-types.ts";
 /** How long a claimed action waits for its page to register the handler. */
 export const UI_ACTION_HANDLER_HOLD_MS = 4_000;
 const UI_ACTION_HANDLER_POLL_MS = 50;
+/** How long a claim with no answer waits before it is sent again: long enough to reconnect. */
+export const UI_ACTION_CLAIM_RETRY_MS = 300;
 
 /** What the page reports when it held an action and never finished mounting. */
 export const UI_ACTION_PAGE_NOT_READY = "langy_ui_page_not_ready";
@@ -76,6 +80,33 @@ async function reportOutcome({
   }
 }
 
+type ClaimUiAction = (args: {
+  actionId: string;
+  attemptId: string;
+}) => Promise<{ isClaimed: boolean }>;
+
+/**
+ * Claims the action, asking once more when the answer never came. The server gives the same attempt
+ * the same answer, and the handler runs only after this returns, so it never runs twice.
+ */
+async function claimOnce({
+  actionId,
+  claim,
+  sleep,
+}: {
+  actionId: string;
+  claim: ClaimUiAction;
+  sleep: (ms: number) => Promise<void>;
+}): Promise<{ isClaimed: boolean }> {
+  const attempt = { actionId, attemptId: generate("langyclaim").toString() };
+  try {
+    return await claim(attempt);
+  } catch {
+    await sleep(UI_ACTION_CLAIM_RETRY_MS);
+    return claim(attempt);
+  }
+}
+
 /** The handler for `kind` once the page registers it, or null at the deadline. */
 async function waitForHandler({
   kind,
@@ -119,7 +150,7 @@ export async function executeUiAction({
   isPageArriving?: (kind: string) => boolean;
   holdMs?: number;
   sleep?: (ms: number) => Promise<void>;
-  claim: (args: { actionId: string }) => Promise<{ isClaimed: boolean }>;
+  claim: ClaimUiAction;
   complete: CompleteUiAction;
   /**
    * Reports a handler that threw, with the failure itself.
@@ -132,7 +163,7 @@ export async function executeUiAction({
   const registered = getHandlers()[entry.kind];
   if (!registered && !isPageArriving(entry.kind)) return "no-handler";
 
-  const { isClaimed } = await claim({ actionId: entry.actionId });
+  const { isClaimed } = await claimOnce({ actionId: entry.actionId, claim, sleep });
   if (!isClaimed) return "not-claimed";
 
   const handler =
