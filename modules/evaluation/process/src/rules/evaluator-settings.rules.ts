@@ -1,5 +1,11 @@
-import { PII_DETECTION_EVALUATOR, piiEntitySwitchesOf } from "@langwatch/evaluator-contract";
+import {
+  isLlmJudgeEvaluator,
+  PII_DETECTION_EVALUATOR,
+  piiEntitySwitchesOf,
+} from "@langwatch/evaluator-contract";
 import type { z } from "zod";
+
+import { findLlmJudgeMessages } from "./evaluation-llm-judge.rules.ts";
 
 /** The generation parameters an evaluator's judge model may carry: main's whitelist. */
 const GENERATION_PARAM_KEYS = [
@@ -24,19 +30,55 @@ export function pickGenerationParams(
   );
 }
 
+/** An LLM judge's messages, each its role and text alone, as an online run reads them. */
+function pickJudgeMessages({
+  checkType,
+  settings,
+}: {
+  checkType: string;
+  settings: Record<string, unknown>;
+}): { messages?: ReturnType<typeof findLlmJudgeMessages> } {
+  if (!isLlmJudgeEvaluator(checkType)) return {};
+  const messages = findLlmJudgeMessages(settings.messages);
+  return messages.length > 0 ? { messages } : {};
+}
+
 /**
- * Settings parsed by the evaluator's own schema, with the generation parameters the parse
- * would drop put back. Throws the schema's error when the settings are invalid.
+ * Settings parsed by the evaluator's own schema, with the generation parameters and an LLM
+ * judge's messages the parse would drop put back. Throws the schema's error when invalid.
+ * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
  */
 export function parseDispatchSettings({
+  checkType,
   schema,
   settings,
 }: {
+  checkType: string;
   schema: z.ZodType<Record<string, unknown>> | undefined;
   settings: Record<string, unknown>;
 }): Record<string, unknown> | undefined {
   if (!schema) return undefined;
-  return { ...pickGenerationParams(settings), ...schema.parse(settings) };
+  return {
+    ...pickGenerationParams(settings),
+    ...pickJudgeMessages({ checkType, settings }),
+    ...schema.parse(settings),
+  };
+}
+
+/**
+ * The saved settings under a call's own: a call that sends a prompt and no messages is judged
+ * by that prompt, so the saved messages, which an LLM judge reads first, go with it.
+ */
+export function callSettingsOver({
+  saved,
+  call,
+}: {
+  saved: Record<string, unknown>;
+  call: Record<string, unknown> | undefined;
+}): Record<string, unknown> {
+  const { messages: _savedMessages, ...savedWithoutMessages } = saved;
+  const promptAlone = call?.prompt !== undefined && call.messages === undefined;
+  return { ...(promptAlone ? savedWithoutMessages : saved), ...call };
 }
 
 /**
