@@ -24,13 +24,14 @@ export interface InstantEvalDecisionModelRequest {
 }
 
 /**
- * A judgement plus, on the organization's own key, the tokens the provider billed it for. They
- * never price the judgement; they go to the spend ledger (ADR-193). `isUsageUnread`: LangWatch's
- * own call went out and no usage came back, so its charge is unknown.
+ * A judgement plus, on the organization's own key, the tokens the provider billed it for, which go
+ * to the spend ledger and never price it (ADR-193). `isUsageUnread`: LangWatch's own call went out
+ * and no usage came back. `isRetryable`: refused with a 429 or a 5xx, so it may be sent again.
  */
 export type InstantEvalDecisionModelAnswer = InstantEvalJudgement & {
   readonly providerUsage?: Readonly<{ inputTokens: number; outputTokens: number }>;
   readonly isUsageUnread?: true;
+  readonly isRetryable?: true;
 };
 
 export interface InstantEvalDecisionModelChannel {

@@ -516,7 +516,7 @@ export class MonitorModule implements MonitorApi {
   }
 
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]> {
-    return this.#usage.countByOwnModel(input);
+    return this.#monitors.countByOwnModel(input);
   }
 
   findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]> {

@@ -27,6 +27,7 @@ import {
   type MonitorMatchPlan,
   type MonitorModelRun,
   type MonitorModelRunQuery,
+  type MonitorModelCount,
   type MonitorPromptConditions,
   type MonitorPromptConditionsQuery,
   type MonitorNameAvailabilityInput,
@@ -148,6 +149,12 @@ export class MonitorService {
     return this.parameters.modelRunsOf({ rows, models: input.models });
   }
 
+  /** Monitors on one of the models by their own settings, counted per model and project. */
+  async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+    const rows = await this.options.repository.findNamingModels({ models });
+    return this.parameters.ownModelCountsOf({ rows, models });
+  }
+
   /** Reads on until `limit` monitors run their own prompt: one that does not never ends paging. */
   async findPromptConditions({
     afterMonitorId,
@@ -160,7 +167,7 @@ export class MonitorService {
         afterMonitorId: after,
         limit: Number.isFinite(limit) ? limit : undefined,
       });
-      found.push(...(await this.parameters.promptConditionsOf(rows)));
+      for (const row of await this.parameters.promptConditionsOf(rows)) found.push(row);
       after = rows.at(-1)?.monitorId;
       if (rows.length < limit) break;
     }
