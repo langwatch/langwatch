@@ -5,14 +5,13 @@
 import { JudgeEngineMark } from "@langwatch/design-system/judge-engine-mark";
 import { Box, Button, Grid } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
-import type { FocusEvent } from "react";
-
 import {
   ENGINE_CHOICES,
   engineHintOf,
   isEngineOffered,
   type JudgeEngineKind,
-} from "../../model/online-evaluation-judge.ts";
+} from "@langwatch/monitor-contract/draft";
+import type { FocusEvent } from "react";
 
 export type EngineKind = (typeof ENGINE_CHOICES)[number]["kind"];
 

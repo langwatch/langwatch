@@ -14,13 +14,10 @@ import {
 } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { QueryResultType } from "@langwatch/evaluator-contract";
+import { QUERY_RESULT_TYPE_CHOICES, type QueryJudge } from "@langwatch/monitor-contract/draft";
 import { Sigma } from "lucide-react";
 import { useId } from "react";
 
-import {
-  QUERY_RESULT_TYPE_CHOICES,
-  type QueryJudge,
-} from "../../model/online-evaluation-deterministic.ts";
 import { AnswerChip } from "../elements/answer-chip.tsx";
 import { EditorRow, RowField } from "../elements/editor-row.tsx";
 

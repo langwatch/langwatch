@@ -292,6 +292,10 @@ jobs:
         if: "!cancelled()"
         run: ./tests/langevals-egress.sh
 
+      - name: "assert every image can come from a private registry"
+        if: "!cancelled()"
+        run: ./tests/private-registry-images.sh
+
       - name: "assert the redis-valkey overlay swaps only the image"
         if: "!cancelled()"
         run: ./tests/redis-valkey.sh

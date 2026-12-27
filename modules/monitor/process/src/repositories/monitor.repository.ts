@@ -15,12 +15,16 @@ import type {
   MonitorWithEvaluator,
   MonitorsOfEvaluatorInput,
   MonitorModelCount,
+  MonitorModelRunQuery,
+  MonitorPromptConditionsQuery,
   MonitorUsageCount,
   MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
 
+import type { MonitorModelRunRow } from "../rules/monitor-model-count.rules.ts";
 import type { PiiSwitch } from "../rules/monitor-pii.rules.ts";
+import type { MonitorPromptRow } from "../rules/monitor-prompt-conditions.rules.ts";
 
 /** What a write holds the row to: the upgrade's move sets a query and keeps the revision. */
 export type MonitorRead = Readonly<{ query: string | null; revision: Instant }>;
@@ -161,4 +165,8 @@ export interface MonitorRepository {
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount>;
   /** Monitors that run one of the models from their own settings, not a saved evaluator's. */
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
+  /** Enabled evaluations and guardrails naming the models or the evaluators, oldest first. */
+  findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRunRow[]>;
+  /** Monitors with a `{%` in their own settings, enabled or not, by id. */
+  findWithPromptTags(input: MonitorPromptConditionsQuery): Promise<MonitorPromptRow[]>;
 }

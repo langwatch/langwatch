@@ -4,8 +4,8 @@
  */
 import type { OnlineEvaluationTestWindow } from "@langwatch/evaluation-contract";
 import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
+import type { BatchSchedule } from "@langwatch/monitor-contract/draft";
 
-import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
 import type { OwnInputs } from "../model/online-evaluation-own-inputs.ts";
 import type { CheckedCondition } from "../model/online-evaluation-preconditions.ts";
 import { monitorApi } from "./monitor-api.ts";

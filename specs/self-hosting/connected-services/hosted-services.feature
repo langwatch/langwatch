@@ -43,7 +43,8 @@ Feature: Hosted services on the gateway host
   @unit
   Scenario: A hosted judgement that was routed is metered whatever way it ends
     Given a hosted call that was routed
-    When it is stopped after some of its calls were paid, or its cost names no input tokens
+    When it is stopped after some of its calls were paid, or its cost names no input tokens,
+      or the judge gave up on one of its sends and that send's cost came later
     Then what it spent is still metered under the calling key
     And a call that cost nothing is not metered
 

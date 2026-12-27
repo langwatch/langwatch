@@ -140,6 +140,20 @@ check "storage_policy" \
     "SELECT DISTINCT policy_name FROM system.storage_policies WHERE policy_name='local_primary'" \
     "local_primary"
 
+# Recent data must land on the hot disk; the TTL is far away and the disk has room
+query "CREATE TABLE default.hot_test (
+    ts DateTime,
+    msg String
+) ENGINE = MergeTree()
+ORDER BY ts
+TTL ts + INTERVAL 49 DAY TO VOLUME 'cold'
+SETTINGS storage_policy = 'local_primary'"
+query "INSERT INTO default.hot_test VALUES (now(), 'new data')"
+
+check "new part on local disk" \
+    "SELECT disk_name FROM system.parts WHERE table='hot_test' AND active" \
+    "local"
+
 echo ""
 echo "=== Results: $pass passed, $fail failed ==="
 if [ "$fail" -gt 0 ]; then

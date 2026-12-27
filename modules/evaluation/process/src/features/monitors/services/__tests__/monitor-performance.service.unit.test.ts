@@ -28,6 +28,10 @@ class InMemoryMonitorPerformanceRepository extends MonitorPerformanceRepository 
     return this.buckets;
   }
 
+  async findLastRunRows(): Promise<never[]> {
+    return [];
+  }
+
   async findOutcomeRows(): Promise<EvaluatorOutcomeRow[]> {
     return [];
   }
