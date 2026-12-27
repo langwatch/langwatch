@@ -536,6 +536,13 @@ Feature: Billing spend events, one durable record per gateway request
       When the sweeper reads the open admissions
       Then it receives the cap's worth, oldest first, and the newest is left for the next sweep
 
+    @integration
+    Scenario: Admissions a moved organization left behind do not use up the sweep's cap
+      Given an organization that moved to another ClickHouse server left more open admissions behind than one sweep may settle
+      And another organization's later admission is open on the same server
+      When the sweeper reads that server's open admissions
+      Then it receives the later admission
+
   Rule: Replay re-delivers, the consumer's dedup decides
 
     @integration

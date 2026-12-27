@@ -122,6 +122,18 @@ function openAdmission(
   };
 }
 
+/** The rows ClickHouse keeps for the organizations a sweep's read names or leaves out. */
+function servedRows({ request, rows }: { request: QueryRequest; rows: OpenAdmission[] }) {
+  const { organizationIds = [], onlyListed = false } = (request.params ?? {}) as {
+    organizationIds?: string[];
+    onlyListed?: boolean;
+  };
+  return rows.filter(
+    ({ organizationId }) =>
+      organizationId === "" || organizationIds.includes(organizationId) === onlyListed,
+  );
+}
+
 /** Two organizations on one private server, answering per server as the router would. */
 function routedClickHouse(answer: (request: QueryRequest) => Promise<OpenAdmission[]>) {
   const reads: QueryRequest[] = [];
@@ -136,7 +148,7 @@ function routedClickHouse(answer: (request: QueryRequest) => Promise<OpenAdmissi
       // The id indexes' boot check finds no marker, so every read here takes today's path.
       if (isIdIndexReadinessStatement(request)) return { rows: [] };
       reads.push(request);
-      return { rows: await answer(request) };
+      return { rows: servedRows({ request, rows: await answer(request) }) };
     }),
   });
   return { clickhouse, reads };

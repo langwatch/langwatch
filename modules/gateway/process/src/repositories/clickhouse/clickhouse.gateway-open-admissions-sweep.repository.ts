@@ -1,5 +1,6 @@
 import { createLogger } from "@langwatch/observability";
 
+import type { ServedOrganizations } from "../../rules/gateway-served-organizations.rules.ts";
 import { MAX_OPEN_ADMISSIONS_PER_SWEEP } from "../../rules/gateway-spend-settlement.rules.ts";
 import {
   GatewayOpenAdmissionsRepository,
@@ -15,11 +16,7 @@ const logger = createLogger("langwatch:gateway-spend:settlement");
 export interface GatewayClickHouseInstance {
   target: string;
   client: GatewayClickHouseClient;
-  /**
-   * Whether this server is the one the organization's rows are read from now. An organization
-   * that moved leaves its older rows behind on the server it left, so both hold a copy of them.
-   */
-  serves: (input: { organizationId: string }) => boolean;
+  served: ServedOrganizations;
 }
 
 export type GatewayClickHouseInstanceResolver = () => Promise<GatewayClickHouseInstance[]>;
@@ -43,16 +40,15 @@ export class ClickHouseGatewayOpenAdmissionsSweepRepository extends GatewayOpenA
   async findOpenAdmissions(params: OpenAdmissionQuery): Promise<OpenAdmission[]> {
     const instances = await this.resolveInstances();
     const results = await Promise.allSettled(
-      instances.map(({ client }) =>
-        ClickHouseGatewayOpenAdmissionsRepository.create(client).findOpenAdmissions(params),
+      instances.map(({ client, served }) =>
+        ClickHouseGatewayOpenAdmissionsRepository.create(client, served).findOpenAdmissions(params),
       ),
     );
 
     const open: OpenAdmission[] = [];
     results.forEach((result, index) => {
       if (result.status === "fulfilled") {
-        const instance = instances[index];
-        open.push(...result.value.filter((row) => instance?.serves(row) ?? false));
+        open.push(...result.value);
         return;
       }
       logger.warn(

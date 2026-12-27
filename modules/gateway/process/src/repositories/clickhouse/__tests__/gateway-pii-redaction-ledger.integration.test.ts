@@ -19,6 +19,7 @@ import { GatewaySpendStore } from "../../../eventing/gateway-spend.pipeline.ts";
 import { GatewaySpendFoldProjection } from "../../../eventing/gateway-spend.projection.ts";
 import { GatewayPiiRedactionSpendService } from "../../../features/spend/services/gateway-pii-redaction-spend.service.ts";
 import { GatewaySpendEventsService } from "../../../features/spend/services/gateway-spend-events.service.ts";
+import { ALL_ORGANIZATIONS } from "../../../rules/gateway-served-organizations.rules.ts";
 import {
   GatewayInternalProtocolService,
   type GatewayInternalProtocolMembers,
@@ -237,8 +238,8 @@ describe.skipIf(!enabled)(
         },
       };
       const repository = ClickHouseGatewayPiiRedactionLedgerRepository.create(async () => [
-        { target: "shared", client: shared, serves: () => true },
-        { target: "private", client: unreachable, serves: () => true },
+        { target: "shared", client: shared, served: ALL_ORGANIZATIONS },
+        { target: "private", client: unreachable, served: ALL_ORGANIZATIONS },
       ]);
 
       const read = await repository.findDays({ fromMs: day, toMs: day + 24 * 60 * 60 * 1000 });
@@ -335,7 +336,7 @@ describe.skipIf(!enabled)(
       ]);
       const shared = await gatewayClickHouseOver(client)("");
       const repository = ClickHouseGatewayPiiRedactionLedgerRepository.create(async () => [
-        { target: "shared", client: shared, serves: () => true },
+        { target: "shared", client: shared, served: ALL_ORGANIZATIONS },
       ]);
 
       const read = await repository.findDays({ fromMs: day, toMs: day + 24 * 60 * 60 * 1000 });

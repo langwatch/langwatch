@@ -32,25 +32,27 @@ import { RedisGatewaySpendFoldCacheRepository } from "../redis/redis.gateway-spe
 function everyClickHouseServer(clickhouse: ClickHouseQueryClient): GatewayClickHouseInstance[] {
   // Copied: the client changes its routes in place while an organization moves.
   const routes = new Map(clickhouse.privateRoutes());
-  const organizationByServer = new Map<string, string>();
+  const organizationsByServer = new Map<string, [string, ...string[]]>();
   for (const [organizationId, url] of routes) {
-    if (!organizationByServer.has(url)) organizationByServer.set(url, organizationId);
+    const known = organizationsByServer.get(url);
+    if (known) known.push(organizationId);
+    else organizationsByServer.set(url, [organizationId]);
   }
-  // A row naming no organization cannot be routed, so it counts on the server that holds it.
-  const servedBy =
-    (url: string | undefined): GatewayClickHouseInstance["serves"] =>
-    ({ organizationId }) =>
-      organizationId === "" || routes.get(organizationId) === url;
   return [
     {
       target: "shared",
       client: ClickHouseGatewaySession.create({ clickhouse, tenantId: "" }),
-      serves: servedBy(undefined),
+      served: { kind: "all_except" as const, organizationIds: [...routes.keys()] },
     },
-    ...[...organizationByServer].map(([url, organizationId]) => ({
-      target: organizationId,
-      client: ClickHouseGatewaySession.create({ clickhouse, tenantId: "", organizationId }),
-      serves: servedBy(url),
+    ...[...organizationsByServer].map(([serverUrl, organizationIds]) => ({
+      target: organizationIds[0],
+      client: ClickHouseGatewaySession.create({
+        clickhouse,
+        tenantId: "",
+        organizationId: organizationIds[0],
+        serverUrl,
+      }),
+      served: { kind: "only" as const, organizationIds },
     })),
   ];
 }

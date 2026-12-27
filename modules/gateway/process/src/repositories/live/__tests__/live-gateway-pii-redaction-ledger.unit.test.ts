@@ -102,6 +102,23 @@ describe("the PII redaction ledger over every ClickHouse server", () => {
   });
 
   describe("given two organizations on one private server", () => {
+    /** @scenario "pii.usage_by_org reports a server as unread when its organization moves during the read" */
+    it("counts the server as unread when the organization it is reached by moves away meanwhile", async () => {
+      const routes = new Map([
+        ["org-a", "http://own.test"],
+        ["org-b", "http://own.test"],
+      ]);
+      const ledger = ledgerOver({
+        routes,
+        rowsOn: () => {
+          routes.delete("org-a");
+          return [ledgerRow({ organizationId: "org-b", batches: 22 })];
+        },
+      });
+
+      expect(await batchesByOrganization(ledger)).toEqual({ batches: {}, unreadServers: 1 });
+    });
+
     it("counts both from the one read of that server", async () => {
       const ledger = ledgerOver({
         routes: new Map([

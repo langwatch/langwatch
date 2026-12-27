@@ -4,6 +4,7 @@ import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
 import { summedPiiLedgerDays } from "../../rules/gateway-pii-redaction-ledger.rules.ts";
+import { ALL_ORGANIZATIONS, isServedHere } from "../../rules/gateway-served-organizations.rules.ts";
 import {
   type GatewayPiiRedactionLedgerRead,
   GatewayPiiRedactionLedgerRepository,
@@ -61,8 +62,10 @@ export class ClickHouseGatewayPiiRedactionLedgerRepository extends GatewayPiiRed
     let unreadServers = 0;
     results.forEach((result, index) => {
       if (result.status === "fulfilled") {
-        const instance = instances[index];
-        days.push(...result.value.filter((row) => instance?.serves(row) ?? false));
+        const served = instances[index]?.served ?? ALL_ORGANIZATIONS;
+        days.push(
+          ...result.value.filter(({ organizationId }) => isServedHere({ served, organizationId })),
+        );
         return;
       }
       unreadServers += 1;
