@@ -44,6 +44,7 @@ async function clockOver(input: { schedules: MonitorBatchSchedule[]; flagOn: Set
         settled.push({ monitorIds, nowMs });
       },
     },
+    dailyChecks: { findDue: async () => [], run: async () => undefined },
     stuckRuns: { sweep: async () => 0 },
     backfills: MemoryEvaluationBackfillRepository.create(),
     backfillRunner: { run: async () => undefined },

@@ -4,6 +4,7 @@ import type { EvaluationBackfillRepository } from "./evaluation-backfill.reposit
 import type { EvaluationBatchWindowRepository } from "./evaluation-batch-window.repository.ts";
 import type { EvaluationConversationMarkRepository } from "./evaluation-conversation-mark.repository.ts";
 import type { EvaluationCostRepository } from "./evaluation-cost.repository.ts";
+import type { EvaluationDailyCheckRepository } from "./evaluation-daily-check.repository.ts";
 import type { EvaluationInputRepository } from "./evaluation-input.repository.ts";
 import type { EvaluationMicrobatchQueueRepository } from "./evaluation-microbatch-queue.repository.ts";
 import type { EvaluationReviewBatchRepository } from "./evaluation-review-batch.repository.ts";
@@ -34,6 +35,8 @@ export interface EvaluationRepositories {
   readonly batchWindows: EvaluationBatchWindowRepository;
   /** The batches of results people reviewed, by online evaluation (ADR-283). */
   readonly reviewBatches: EvaluationReviewBatchRepository;
+  /** What each day's checks of a judge found, and the results judged again (ADR-283). */
+  readonly dailyChecks: EvaluationDailyCheckRepository;
   /** Each online evaluation's backfills over stored traces (ADR-277). */
   readonly backfills: EvaluationBackfillRepository;
   /** The judged mark of each conversation end, for 30 days (ADR-260). */

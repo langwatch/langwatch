@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:247`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:248`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`, `TraceErasureRepeatApi`, `FailedTraceErasureApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -551,6 +551,14 @@ A spread of the range's stored traces by the hash of their ids, for an estimate.
 
 ```typescript
 findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
+```
+
+#### `findThumbsDownTraceIds`
+
+The traces whose latest vote in the range is a thumbs down, the latest vote first.
+
+```typescript
+findThumbsDownTraceIds(input: ThumbsDownTracesInput): Promise<string[]>;
 ```
 
 #### `countLateTraces`
