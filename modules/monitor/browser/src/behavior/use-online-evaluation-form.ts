@@ -57,7 +57,6 @@ import {
   withSavedExamples,
   withStoredExamples,
 } from "../model/judge-examples.ts";
-import { useMonitorHost } from "../model/monitor-host.ts";
 import {
   asksPiiPriceOnSave,
   versionRunsPiiOf,
