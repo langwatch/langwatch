@@ -85,7 +85,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that leaves the shared s
         },
         copyOf: ({ request, copy }) => ({
           plan: () => copy.plan(),
-          copy: () => copy.copy(),
+          copy: (hooks) => copy.copy(hooks),
           addLacking: async (input) => {
             if (request.kind === "late") await harness.remove({ from: own, trace: "late 1" });
             await copy.addLacking(input);
@@ -139,7 +139,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that leaves the shared s
       },
       copyOf: ({ request, copy }) => ({
         plan: () => copy.plan(),
-        copy: () => copy.copy(),
+        copy: (hooks) => copy.copy(hooks),
         addLacking: async (input) => {
           if (request.kind === "late") lease.abort(new Error("another run took it"));
           return copy.addLacking(input);

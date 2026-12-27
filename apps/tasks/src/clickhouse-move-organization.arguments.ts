@@ -1,6 +1,7 @@
 import { parseArgs } from "node:util";
 
 import type { MoveDirection } from "@langwatch/clickhouse-migrations";
+import { type Instant, Temporal } from "@langwatch/time";
 
 import {
   limitOf,
@@ -10,7 +11,7 @@ import {
 
 const USAGE =
   "clickhouse-move-organization --org <organizationId> --label <label> [--to staged|shared] " +
-  "[--dry-run=false | --undo] [--gone-after-minutes <n>] [--max-threads <n>] " +
+  "[--dry-run=false | --undo] [--copy-began-at <time>] [--gone-after-minutes <n>] [--max-threads <n>] " +
   "[--max-read-mib-per-second <n>] [--max-memory-mib <n>] " +
   "[--max-server-memory-percent <n>] [--min-free-disk-percent <n>]";
 
@@ -28,6 +29,15 @@ function goneAfterMsOf(value: string | undefined): number | undefined {
   return minutes * 60_000;
 }
 
+function copyBeganAtOf(value: string | undefined): Instant | undefined {
+  if (value === undefined) return undefined;
+  try {
+    return Temporal.Instant.from(value);
+  } catch {
+    throw new Error("--copy-began-at takes a time with its zone, such as 2027-01-31T09:00:00Z");
+  }
+}
+
 export interface MoveOrganizationArguments extends ReadLimits {
   readonly organizationId: string;
   readonly label: string;
@@ -36,6 +46,8 @@ export interface MoveOrganizationArguments extends ReadLimits {
   readonly action: "plan" | "run" | "undo";
   /** How long a process must be silent to have died; undefined takes the driver's own. */
   readonly goneAfterMs: number | undefined;
+  /** When a first copy began that failed: what it brought over is kept where it is the same. */
+  readonly copyBeganAt: Instant | undefined;
 }
 
 /** The move task's flags. Spec: specs/private-dataplane/clickhouse-live-switch.feature */
@@ -48,6 +60,7 @@ export function parseMoveOrganizationArguments(args: readonly string[]): MoveOrg
       to: { type: "string", default: "staged" },
       "dry-run": { type: "string" },
       undo: { type: "boolean", default: false },
+      "copy-began-at": { type: "string" },
       "gone-after-minutes": { type: "string" },
       "max-threads": { type: "string" },
       "max-read-mib-per-second": { type: "string" },
@@ -75,6 +88,7 @@ export function parseMoveOrganizationArguments(args: readonly string[]): MoveOrg
     direction: to === "staged" ? "out" : "back",
     action: undo ? "undo" : run,
     goneAfterMs: goneAfterMsOf(values["gone-after-minutes"]),
+    copyBeganAt: copyBeganAtOf(values["copy-began-at"]),
     maxThreads: limitOf({
       value: values["max-threads"],
       flag: "--max-threads",
