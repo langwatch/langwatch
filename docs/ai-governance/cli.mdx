@@ -29,12 +29,16 @@ langwatch governance ingestion-templates --help
 
 ## Inspect ingestion templates
 
-All template commands require `aiTools:manage`. The admin list includes
-disabled templates and their OTTL rules. Set `TEMPLATE_ID` to an ID from the list to inspect
-a single entry.
+All template commands require `aiTools:manage`. List all templates, including
+disabled ones, with their IDs and OTTL rules.
 
 ```bash
-langwatch governance ingestion-templates admin-list
+langwatch governance ingestion-templates admin-list --json
+```
+
+Set `TEMPLATE_ID` to the `id` of a template in the array, then inspect it.
+
+```bash
 langwatch governance ingestion-templates get "$TEMPLATE_ID"
 ```
 
