@@ -24,6 +24,8 @@ export function useOnlineEvaluationReview({
         utils.evaluationReviews.getReviews.invalidate(evaluation),
         utils.evaluationReviews.getResult.invalidate(),
         utils.evaluationReviews.getCorrections.invalidate({ projectId }),
+        // Taking an example off the judge appends a version of its evaluator.
+        utils.evaluators.listVersions.invalidate({ projectId }),
       ]),
   });
   const reviews = monitorApi.evaluationReviews.getReviews.useQuery(evaluation);

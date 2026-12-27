@@ -15,6 +15,8 @@ import {
   examplesChangeOf,
   examplesChangeWordsOf,
   goneCorrectionsOf,
+  NO_EXAMPLE_EDITS,
+  rebasedExamplesOf,
   runsOnExamples,
   updatedExamplesOf,
   withSavedExamples,
@@ -148,6 +150,60 @@ describe("given the versions of a saved judge", () => {
     expect(runsOnExamples({ label: "production", versions, labels })).toBe(true);
     expect(runsOnExamples({ label: undefined, versions, labels })).toBe(false);
     expect(runsOnExamples({ label: undefined, versions: [], labels: [] })).toBe(false);
+  });
+});
+
+describe("given examples edited while one version and then another is shown", () => {
+  const taught = example("taught", { passed: false });
+  const mine = example("mine", { passed: false });
+  const idsOf = (examples: readonly JudgeExample[]) => examples.map((it) => it.annotationId);
+
+  /** @scenario "An example taken out stays out after looking at another version" */
+  it("keeps what was taken out and what was added on the way back", () => {
+    const past = rebasedExamplesOf({
+      held: [mine],
+      from: [taught],
+      to: [],
+      edits: NO_EXAMPLE_EDITS,
+    });
+    expect(idsOf(past.examples)).toEqual(["mine"]);
+
+    const back = rebasedExamplesOf({
+      held: past.examples,
+      from: [],
+      to: [taught],
+      edits: past.edits,
+    });
+    expect(idsOf(back.examples)).toEqual(["mine"]);
+  });
+
+  /** @scenario "An example taken out stays out after looking at another version" */
+  it("shows it again once the member adds it on the other version", () => {
+    const { edits } = rebasedExamplesOf({
+      held: [],
+      from: [taught],
+      to: [],
+      edits: NO_EXAMPLE_EDITS,
+    });
+    const back = rebasedExamplesOf({ held: [taught], from: [], to: [taught], edits });
+    expect(idsOf(back.examples)).toEqual(["taught"]);
+  });
+
+  /** @scenario "An example taken out stays out after looking at another version" */
+  it("keeps an example added that a version passed on the way holds too", () => {
+    const past = rebasedExamplesOf({
+      held: [mine],
+      from: [],
+      to: [mine],
+      edits: NO_EXAMPLE_EDITS,
+    });
+    const back = rebasedExamplesOf({
+      held: past.examples,
+      from: [mine],
+      to: [],
+      edits: past.edits,
+    });
+    expect(idsOf(back.examples)).toEqual(["mine"]);
   });
 });
 

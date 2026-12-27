@@ -49,6 +49,8 @@ import {
   examplesChangeOf,
   examplesChangeWordsOf,
   goneCorrectionsOf,
+  type ExampleEdits,
+  NO_EXAMPLE_EDITS,
   rebasedExamplesOf,
   sentExamplesOf,
   updatedExamplesOf,
@@ -477,8 +479,8 @@ function formEditsOf({
   showExamplesAt,
 }: {
   edit: HeldDraft<EditorDraft>["edit"];
-  /** Shows the examples of the version a label runs. */
-  showExamplesAt: (label: string | undefined) => void;
+  /** Shows the examples of the version a label runs, with the member's changes to those held. */
+  showExamplesAt: (at: { label: string | undefined; held: readonly JudgeExample[] }) => void;
   /** The judge as the page shows it, which the member edits. */
   judge: JudgeDraft;
   selection: QuerySelection;
@@ -504,14 +506,14 @@ function formEditsOf({
       );
       const isBack =
         !keepsEvaluatorOf({ judge, origin }) && keepsEvaluatorOf({ judge: next, origin });
-      if (isBack) showExamplesAt(savedLabelOf(origin));
+      if (isBack) showExamplesAt({ label: savedLabelOf(origin), held: next.examples });
     },
     readEvaluator: (saved) => edit((draft) => acceptEvaluator({ draft, saved })),
     setSample: (sample) => edit((draft) => setSample({ draft, sample })),
     setDailyCap: (dailyCap) => edit((draft) => setDailyCap({ draft, dailyCap })),
     setLabel: (label) => {
       edit((draft) => setLabel({ draft, label }));
-      if (keepsEvaluatorOf({ judge, origin })) showExamplesAt(label);
+      if (keepsEvaluatorOf({ judge, origin })) showExamplesAt({ label, held: judge.examples });
     },
     setConditions: (conditions) =>
       edit((draft) => setConditions({ draft, conditions: { kind: "list", conditions } })),
@@ -534,43 +536,57 @@ function useWrittenExamples({
   const [written, setWritten] = useState<{
     examples: readonly JudgeExample[];
     version: number | undefined;
+    /** What the member changed while another version was shown. */
+    edits: ExampleEdits;
   }>(() => ({
     examples: origin?.judge.examples ?? [],
     version: origin?.monitor.evaluator?.version ?? undefined,
+    edits: NO_EXAMPLE_EDITS,
   }));
   const { versions, labels, latest } = useEvaluatorVersions({
     projectId,
     evaluatorId: origin?.evaluatorId,
   });
   // Test it, the save and the evaluation then all read the same examples.
-  const showExamplesAt = (label: string | undefined) => {
+  const showExamplesAt = ({
+    label,
+    held,
+  }: {
+    label: string | undefined;
+    held: readonly JudgeExample[];
+  }) => {
     const version = labels.find((row) => row.label === label)?.version ?? latest;
     const row = versions.find((it) => it.version === version);
     if (!row) return;
     const to = judgeExamplesOf(row.engine);
-    edit((draft) => {
-      const { examples: held } = draft.form.judge.judge;
-      const examples = rebasedExamplesOf({ held, from: written.examples, to });
-      return replaceExamples({ draft, examples });
+    const { examples, edits } = rebasedExamplesOf({
+      held,
+      from: written.examples,
+      to,
+      edits: written.edits,
     });
-    setWritten({ examples: to, version: row.version });
+    edit((draft) => replaceExamples({ draft, examples }));
+    setWritten({ examples: to, version: row.version, edits });
   };
   const settleExamples = ({
     ok,
     judge,
     write: sent,
-    appends,
+    stores,
   }: {
     ok: boolean;
     judge: JudgeDraft;
     write: JudgeWrite;
-    /** The version the save wrote, as it was stored, if it wrote one. */
-    appends: readonly (AppendedVersion | undefined)[];
+    /** The judge as each part of the save stored it. */
+    stores: readonly (Readonly<{ write: JudgeWrite }> | undefined)[];
   }) => {
-    const stored = appends.find(Boolean)?.write;
+    const stored = stores.find(Boolean)?.write;
     if (!ok && !stored) return;
     const write = stored ?? sent;
-    if (ok) setWritten((held) => ({ ...held, examples: judgeExamplesOf(write.engine) }));
+    if (ok) {
+      const examples = judgeExamplesOf(write.engine);
+      setWritten((held) => ({ ...held, examples, edits: NO_EXAMPLE_EDITS }));
+    }
     edit((draft) => {
       const { examples } = withSavedExamples({
         judge: draft.form.judge.judge,
@@ -827,7 +843,11 @@ export function useOnlineEvaluationForm({
       setSaveState({ status: "failed" });
       return false;
     }
-    const appends: (AppendedVersion | undefined)[] = [];
+    const stores: (Readonly<{ write: JudgeWrite }> | undefined)[] = [];
+    const onEvaluatorSaved = (evaluator: WrittenEvaluator) => {
+      setSavedEvaluator(evaluator);
+      stores.push(evaluator);
+    };
     const ok = origin
       ? await saveEdit({
           writer: { ...writer, examplesChange, onWritten, confirms },
@@ -836,18 +856,18 @@ export function useOnlineEvaluationForm({
           appended,
           onAppended: (version) => {
             setAppended(version);
-            appends.push(version);
+            stores.push(version);
           },
           assignedLabels,
           savedEvaluator,
-          onEvaluatorSaved: setSavedEvaluator,
+          onEvaluatorSaved,
         })
       : await saveNew({
           writer: { ...writer, onWritten, confirms },
           savedEvaluator,
-          onEvaluatorSaved: setSavedEvaluator,
+          onEvaluatorSaved,
         });
-    settleExamples({ ok, judge, write, appends });
+    settleExamples({ ok, judge, write, stores });
     setSaveState(ok ? { status: "idle" } : { status: "failed" });
     return ok;
   };
@@ -1191,7 +1211,7 @@ async function createEvaluatorOnce({
   if (savedEvaluator) {
     if (isSameJudge(write, savedEvaluator.write)) return savedEvaluator;
     try {
-      await writer.api.updateEvaluator.mutateAsync({
+      const updated = await writer.api.updateEvaluator.mutateAsync({
         id: savedEvaluator.id,
         projectId: writer.projectId,
         name: writer.fields.name,
@@ -1200,7 +1220,7 @@ async function createEvaluatorOnce({
         ...judgeAnswersOf(write),
         ...sentExamplesOf(examplesChangeOf({ from: savedEvaluator.write, to: write })),
       });
-      return { id: savedEvaluator.id, write };
+      return { id: savedEvaluator.id, write: withStoredExamples({ write, stored: updated }) };
     } catch (error) {
       writer.onFailed(error, "Couldn't save the evaluator");
       return undefined;
@@ -1218,7 +1238,7 @@ async function createEvaluatorOnce({
       ...(writer.template ? { template: writer.template } : {}),
     });
     refreshEvaluatorsLeft({ allowance: writer.api.utils.evaluators.getCreationAllowance });
-    return { id: created.id, write };
+    return { id: created.id, write: withStoredExamples({ write, stored: created }) };
   } catch (error) {
     writer.onFailed(error, "Couldn't save the evaluator");
     return undefined;

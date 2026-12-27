@@ -533,6 +533,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And saving writes both
 
   @integration
+  Scenario: An example taken out stays out after looking at another version
+    Given an evaluation on a label whose judge holds an example
+    When the member takes the example out, picks another version in History and comes back
+    Then the example is still out, and Test it judges without it
+    And an example the member added is still there
+
+  @integration
   Scenario: Test it names the saved judge only when it holds examples
     Given a saved evaluation whose judge holds no example at the version that runs
     When the member runs Test it
@@ -1074,6 +1081,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the examples written are the ones the editor shows
 
   @integration
+  Scenario: The save dialog names an example taught in Review before the editor opened
+    Given an evaluation that follows production, and an example taught in Review on a newer version
+    When the member opens the editor, which still holds the versions from before, and saves
+    Then the versions read again are compared, and the dialog says 1 example removed
+
+  @integration
   Scenario: An example added while the save dialog is open stays
     Given an evaluation that follows production at a version older than the latest
     And the member removed an example and opened the save dialog
@@ -1139,6 +1152,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given an online evaluation whose evaluator was deleted, its judge holding an example
     When the member saves it with a new evaluator
     Then the new evaluator is written with the example Test it used
+
+  @integration
+  Scenario: A new evaluator keeps its examples as they were stored
+    Given a judge saved on a new evaluator, whose example's correction has a newer note by then
+    When the evaluator is created and the online evaluation fails to save
+    Then the editor shows the example with the note that was stored
+    And saving again writes the online evaluation alone
 
   @integration
   Scenario: Changing How to judge saves a new version with a message

@@ -136,6 +136,8 @@ const store = vi.hoisted(() => ({
   evaluatorIds: 0,
   monitorCreateFailures: 0,
   assignLabelFailures: 0,
+  /** The judge a created evaluator is answered with; absent as it was sent. */
+  createdEngine: undefined as unknown,
   /** Procedures whose next call fails, once each. */
   failNext: [] as string[],
   /** What such a call fails with, in place of a plain error. */
@@ -544,7 +546,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           {
             create: mutation("evaluators.create", () => {
               store.evaluatorIds += 1;
-              return { id: `evaluator_${store.evaluatorIds}` };
+              return { id: `evaluator_${store.evaluatorIds}`, engine: store.createdEngine };
             }),
             update: mutation("evaluators.update", () => ({ id: "evaluator_saved", version: 3 })),
             assignLabel: mutation("evaluators.assignLabel", () => {
@@ -774,6 +776,7 @@ beforeEach(() => {
   store.evaluatorIds = 0;
   store.monitorCreateFailures = 0;
   store.assignLabelFailures = 0;
+  store.createdEngine = undefined;
   store.failNext = [];
   store.failure = undefined;
   store.corrections = [];
@@ -3313,6 +3316,26 @@ ORDER BY StartTime DESC`;
     expect(wrote("evaluators.update")[0]).not.toHaveProperty("examples");
   });
 
+  /** @scenario "A new evaluator keeps its examples as they were stored" */
+  it("shows the stored note after a save stopped half way, and writes it once", async () => {
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    const evaluator = { ...SAVED_JUDGE, engine, archivedAt: "2026-12-01T09:00:00.000Z" };
+    store.saved = { kind: "found", monitor: savedMonitor({ evaluator }) };
+    store.createdEngine = { ...engine, examples: [{ ...CORRECTED, note: "Curt to a customer." }] };
+    store.failNext = ["monitors.update"];
+    const { host } = renderEdit();
+    await screen.findByTestId("review-example");
+    await save();
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(wrote("evaluators.create")).toHaveLength(1);
+    expect(screen.getByTestId("review-example")).toHaveTextContent("Curt to a customer.");
+
+    await save();
+    await waitFor(() => expect(host.successes).toHaveLength(1));
+    expect(wrote("evaluators.create")).toHaveLength(1);
+    expect(wrote("evaluators.update")).toEqual([]);
+  });
+
   describe("when a label holds the evaluation on an older version", () => {
     const taught = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
     const bare = SAVED_JUDGE.engine;
@@ -3398,6 +3421,53 @@ ORDER BY StartTime DESC`;
       await user().click(screen.getByTestId("save-version"));
       await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
       expect(wrote("evaluators.update")[0]).toMatchObject({ examples });
+    });
+
+    /** Picks what the evaluation runs in History, "latest" being no label. */
+    async function runVersion(name: RegExp) {
+      if (!screen.queryByTestId("pin-version")) {
+        await user().click(await screen.findByTestId("pin-version-open"));
+      }
+      await user().click(within(screen.getByTestId("pin-version")).getByRole("combobox"));
+      await user().click(await screen.findByRole("option", { name }));
+    }
+
+    /** @scenario "An example taken out stays out after looking at another version" */
+    it("leaves it out when the member comes back to the label, and saves without it", async () => {
+      openOnLabel({ v1: taught, v2: bare });
+      await removeExample();
+      await user().click(screen.getByTestId("open-history"));
+      await runVersion(/latest/);
+      await runVersion(/production/);
+      expect(screen.queryByTestId("review-example")).not.toBeInTheDocument();
+
+      await user().click(screen.getByTestId("run-test"));
+      await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+      const [sent] = wrote("evaluations.testOnlineEvaluation");
+      expect(sent).not.toHaveProperty("draft.engine.examples", [CORRECTED]);
+    });
+
+    /** @scenario "The save dialog names an example taught in Review before the editor opened" */
+    it("compares with the versions as read again, not the ones kept from before", async () => {
+      store.isReadingVersions = true;
+      openOnLabel({ v1: bare, v2: bare });
+      await screen.findByTestId("judge-prompt");
+      store.versions = {
+        ...store.versions,
+        versions: [{ ...row, id: "v3", version: 3, engine: taught }, ...store.versions.versions],
+      };
+      store.isReadingVersions = false;
+      reread();
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      expect(await screen.findByTestId("examples-change")).toHaveTextContent(
+        "1 example removed, compared with v3",
+      );
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+      expect(wrote("evaluators.update")[0]).toMatchObject({
+        examples: { add: [], remove: ["annotation_1"] },
+      });
     });
 
     /** @scenario "A save on a label compares with the version that is latest by then" */

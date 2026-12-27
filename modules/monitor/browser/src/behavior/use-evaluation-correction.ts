@@ -37,6 +37,7 @@ export function useEvaluationCorrection({
     void utils.evaluationReviews.getResult.invalidate();
     void utils.evaluationReviews.getReviews.invalidate();
     void utils.evaluationReviews.getCorrections.invalidate({ projectId });
+    void utils.evaluators.listVersions.invalidate({ projectId });
   };
   const changeExample = async (annotationId: string, example: CorrectionToSave["example"]) => {
     if (example === "add") {

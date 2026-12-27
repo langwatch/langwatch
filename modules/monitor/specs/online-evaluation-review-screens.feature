@@ -127,6 +127,12 @@ Feature: Reviewing an online evaluation's results on its page
     Then the other one is left
 
   @integration
+  Scenario: Teaching the judge reads its versions again
+    Given an evaluator whose versions were already read
+    When a person adds an example with a correction, or removes one in Review
+    Then the evaluator's versions are read again, so the editor compares with the new one
+
+  @integration
   Scenario: Examples that a deploy label keeps out of use say so
     Given an online evaluation that runs the judge's "production" label, on an older version
     When a person opens Review and removes an example

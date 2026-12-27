@@ -29,7 +29,8 @@ export function useLatestPastLabel({
     enabled: evaluatorId !== undefined,
   });
   const [known, setKnown] = useState<ReadonlySet<string> | undefined>(undefined);
-  if (data && !known) {
+  // A cached answer can be older than what was taught in Review since.
+  if (data && !isFetching && !known) {
     const ids = judgeExamplesOf(newestOf(data.versions)?.engine).map((it) => it.annotationId);
     setKnown(new Set(ids));
   }

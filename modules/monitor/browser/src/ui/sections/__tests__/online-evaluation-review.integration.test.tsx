@@ -37,6 +37,7 @@ const { held, calls } = vi.hoisted(() => ({
     finishBatch: vi.fn(),
     readAgain: vi.fn(),
     correctionsReread: vi.fn(),
+    versionsReread: vi.fn(),
   },
 }));
 
@@ -143,6 +144,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             getResult: readAgain,
             getCorrections: { invalidate: calls.correctionsReread },
           },
+          evaluators: { listVersions: { invalidate: calls.versionsReread } },
           monitors: { getAllForProject: { setData: () => {} }, getById: { setData: () => {} } },
         }),
         monitors: {
@@ -665,6 +667,16 @@ describe("given a judge holding two examples", () => {
     );
     expect(screen.getAllByTestId("review-example")).toHaveLength(1);
     expect(screen.getByTestId("review-examples")).toHaveTextContent("Refund my order");
+  });
+
+  /** @scenario "Teaching the judge reads its versions again" */
+  it("reads the evaluator's versions again once an example is removed", async () => {
+    held.reviews = reviews({ examples });
+    calls.removeExample.mockReturnValue({ count: 1, max: 8, version: 5, heldOnLabel: null });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    const [remove] = screen.getAllByRole("button", { name: /^Remove example/ });
+    await userEvent.click(remove!);
+    expect(calls.versionsReread).toHaveBeenCalledWith({ projectId: "proj-1" });
   });
 
   /** @scenario Examples that a deploy label keeps out of use say so */

@@ -120,27 +120,37 @@ export function withStoredExamples({
   return { ...write, engine: { ...engine, examples } };
 }
 
+/** The examples a member added or took out, kept while they look at one version and another. */
+export type ExampleEdits = Readonly<{ added: ReadonlySet<string>; removed: ReadonlySet<string> }>;
+
+export const NO_EXAMPLE_EDITS: ExampleEdits = { added: new Set(), removed: new Set() };
+
 /** The examples edited, moved onto those of another version with what was added and removed. */
 export function rebasedExamplesOf({
   held,
   from,
   to,
+  edits,
 }: {
   held: readonly JudgeExample[];
   /** The examples the edit started from, and those it goes on from. */
   from: readonly JudgeExample[];
   to: readonly JudgeExample[];
-}): JudgeExample[] {
+  /** What was changed before the version left now. */
+  edits: ExampleEdits;
+}): Readonly<{ examples: JudgeExample[]; edits: ExampleEdits }> {
   const started = byId(from);
   const has = idsOf(held);
-  const removed = new Set([...started.keys()].filter((id) => !has.has(id)));
+  const gone = [...edits.removed, ...started.keys()].filter((id) => !has.has(id));
+  const removed = new Set(gone);
   const edited = held.filter((example) => {
     const before = started.get(example.annotationId);
-    return !before || answerOf(before) !== answerOf(example);
+    const isChanged = !before || answerOf(before) !== answerOf(example);
+    return isChanged || edits.added.has(example.annotationId);
   });
-  const own = idsOf(edited);
-  const left = to.filter(({ annotationId: id }) => !own.has(id) && !removed.has(id));
-  return [...left, ...edited];
+  const added = idsOf(edited);
+  const left = to.filter(({ annotationId: id }) => !added.has(id) && !removed.has(id));
+  return { examples: [...left, ...edited], edits: { added, removed } };
 }
 
 /** What is edited after a save: without the examples it dropped, and answered as it stored them. */
