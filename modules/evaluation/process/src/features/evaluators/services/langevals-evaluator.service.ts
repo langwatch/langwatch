@@ -130,7 +130,6 @@ export class LangevalsEvaluatorService {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.config.timeoutMs);
 
-    this.requests?.sent({ kind: "evaluation", evaluatorType });
     let response: Response;
     try {
       response = await this.langevals.post({
@@ -140,6 +139,7 @@ export class LangevalsEvaluatorService {
         headers: { ...headers, ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },
         signal: withCallerSignal({ own: controller.signal, caller: signal }),
         body: evaluationBody({ evaluatorType, data, settings, env }),
+        onSend: () => this.requests?.sent({ kind: "evaluation", evaluatorType }),
       });
     } catch (error) {
       throwFetchFailure({

@@ -12,16 +12,21 @@ const KINDS: readonly LangevalsCallKind[] = [
   "topic_clustering_incremental",
 ];
 const NO_EVALUATOR = "none";
+const UNKNOWN_EVALUATOR = "other";
+
+const wordOf = (catalogueId: string) => catalogueId.replaceAll("/", "_");
 
 /** A catalogue id as one word, `ragas/faithfulness` as `ragas_faithfulness`; else `other`. */
 function evaluatorWordOf(evaluatorType: string | undefined): string {
   if (evaluatorType === undefined) return NO_EVALUATOR;
-  return evaluatorType in AVAILABLE_EVALUATORS ? evaluatorType.replaceAll("/", "_") : "other";
+  return Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType)
+    ? wordOf(evaluatorType)
+    : UNKNOWN_EVALUATOR;
 }
 
 /**
- * Counts every request this process sends to langevals, retries included. Each kind reports 0
- * from boot, so a kind that stays at 0 was not called, and one that is missing was not counted.
+ * Counts every request this process sends to langevals, retries included. Each kind, and each
+ * evaluator of an evaluation, reports 0 from boot: a series first seen at 1 shows no rate.
  */
 export class LangevalsRequestCountService {
   static create(): LangevalsRequestCountService {
@@ -29,7 +34,12 @@ export class LangevalsRequestCountService {
       counter({
         name: LANGEVALS_REQUESTS_METRIC_NAME,
         description: "Requests sent to the langevals service, by kind and evaluator",
-        zeroSeries: KINDS.map((kind) => ({ kind, evaluator: NO_EVALUATOR })),
+        zeroSeries: [
+          ...KINDS.map((kind) => ({ kind, evaluator: NO_EVALUATOR })),
+          ...[...Object.keys(AVAILABLE_EVALUATORS).map(wordOf), UNKNOWN_EVALUATOR].map(
+            (evaluator) => ({ kind: "evaluation", evaluator }),
+          ),
+        ],
       }),
     );
   }

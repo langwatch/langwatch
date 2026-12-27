@@ -147,10 +147,8 @@ describe("platform.metric_rate", () => {
   /** @scenario "platform.metric_rate answers that nothing calls langevals" */
   it("answers each kind of langevals request at 0 when none is sent", async () => {
     const kinds = ["evaluation", "topic_clustering_batch", "topic_clustering_incremental"];
-    const values: [number, string][] = [
-      [NOW_SECONDS - 300, "0"],
-      [NOW_SECONDS, "0"],
-    ];
+    const times = Array.from({ length: 13 }, (_, step) => NOW_SECONDS - 3600 + step * 300);
+    const values = times.map((time): [number, string] => [time, "0"]);
     const series = kinds.map((kind) => ({ metric: { kind, evaluator: "none" }, values }));
     prometheus.answerWith(json(matrixOf(series)));
     const call = await caller(liveChannels(), ["platform.metric_rate"]);
@@ -164,7 +162,7 @@ describe("platform.metric_rate", () => {
       label: "kind/evaluator",
       withheldSeries: 0,
       series: {
-        items: kinds.map((kind) => ({ labelValue: `${kind}/none`, perSecond: [0, 0] })),
+        items: kinds.map((kind) => ({ labelValue: `${kind}/none`, perSecond: times.map(() => 0) })),
         total: 3,
       },
     });

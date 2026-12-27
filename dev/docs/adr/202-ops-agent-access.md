@@ -543,14 +543,18 @@ LangWatch, so it can't show that. It also leaves out experiments, guardrails and
 
 - **`langevals_requests_total` joins the allowlist**, by `kind` (`evaluation`,
   `topic_clustering_batch`, `topic_clustering_incremental`) and `evaluator`, the evaluator's id
-  with `_` for `/`. The evaluation module counts each request before it is sent, retries included.
-- **Each kind reports 0 from boot**, with the evaluator `none`. A kind at 0 was counted and not
-  called; a missing kind was not counted, so it proves no absence.
+  with `_` for `/`. The evaluation module counts each request as it leaves, retries included; one
+  refused as too large is not counted.
+- **Each kind and each evaluator reports 0 from boot.** An evaluation counts under its own
+  evaluator, never under `none`, so the kind is unused only when all its evaluators are at 0. A
+  missing series was not counted, so it proves no absence.
 - **`pii_presidio_calls_total` joins it too**, by `level`: Presidio runs inside langevals.
 
 ### Consequences
 
-- langevals is unused over a window when all three kinds answer 0 at every step of it, no series
-  names an evaluator above 0, and `pii_presidio_calls_total` answers 0 or no series.
+- langevals is unused over a window when every series of all three kinds answers 0 at every step,
+  and `pii_presidio_calls_total` answers 0 or no series.
+- Ask for a window that is a whole number of steps: a rest at its end is not read. The rates sum
+  over the pods Prometheus scraped, so check that every app and worker pod was scraped meanwhile.
 - The counters cover LangWatch's own processes. Someone calling a self-hosted langevals directly is
   not counted.

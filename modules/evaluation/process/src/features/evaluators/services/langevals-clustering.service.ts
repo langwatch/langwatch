@@ -89,7 +89,6 @@ export class LangevalsClusteringService {
 
     const route = CLUSTERING_ROUTES[input.mode];
     const startedAt = performance.now();
-    this.requests?.sent({ kind: route.kind });
     const response = await this.langevals.post({
       url: `${this.endpoint}${route.path}`,
       body: input.params,
@@ -97,6 +96,7 @@ export class LangevalsClusteringService {
       kind: route.kind,
       staging: this.staging,
       signal: input.signal,
+      onSend: () => this.requests?.sent({ kind: route.kind }),
       ...(input.headers ? { headers: { ...input.headers } } : {}),
     });
 
