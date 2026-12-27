@@ -9,7 +9,7 @@ export type NamedExpression = Readonly<{ name: string; expression: string }>;
  * The rename between two variable lists: the same names in the same places but one, which changed
  * and still reads what it read. Undefined for an added, removed, reordered or replaced variable.
  */
-export function variableRenameOf({
+export function detectVariableRename({
   before,
   after,
 }: {
@@ -30,7 +30,13 @@ function escaped(name: string): string {
 }
 
 /** The prompt with every `{{ from }}`, filters included, reading `to` instead. */
-export function promptWithRename({ prompt, rename }: { prompt: string; rename: VariableRename }) {
+export function promptWithRename({
+  prompt,
+  rename,
+}: {
+  prompt: string;
+  rename: VariableRename;
+}): string {
   const reference = new RegExp(
     `(\\{\\{-?\\s*)${escaped(rename.from)}(?=\\s*(?:\\||-?\\}\\}))`,
     "g",

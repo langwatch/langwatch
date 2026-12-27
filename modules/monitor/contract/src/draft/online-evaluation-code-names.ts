@@ -94,7 +94,7 @@ type Rewrite = (expression: string) => string | undefined;
  * An f-string's text with the expression of each field rewritten, fields nested in a format
  * included; its text and escaped braces stay. Undefined when a field cannot be followed.
  */
-function withFields({ text, rewrite }: { text: string; rewrite: Rewrite }): string | undefined {
+function mapFields({ text, rewrite }: { text: string; rewrite: Rewrite }): string | undefined {
   let written = "";
   let at = 0;
   while (at < text.length) {
@@ -113,7 +113,7 @@ function withFields({ text, rewrite }: { text: string; rewrite: Rewrite }): stri
     const field = text.slice(at, end);
     const formatAt = formatStartOf(field);
     const expression = rewrite(field.slice(1, formatAt));
-    const format = withFields({ text: field.slice(formatAt, -1), rewrite });
+    const format = mapFields({ text: field.slice(formatAt, -1), rewrite });
     if (expression === undefined || format === undefined) return undefined;
     written += `{${expression}${format}}`;
     at = end;
@@ -139,7 +139,7 @@ function namesIn(code: string): Set<string> {
   for (const [index, token] of tokens.entries()) {
     if (token.kind === "name" && !isKeywordArgument({ tokens, index })) names.add(token.text);
     if (!isFString(token)) continue;
-    withFields({
+    mapFields({
       text: token.text,
       rewrite: (expression) => {
         for (const name of namesIn(expression)) names.add(name);
@@ -194,7 +194,7 @@ function lineOf({ code, at }: { code: string; at: number }) {
 }
 
 /** The `__call__` of the first class that has one, which is the one the runner calls. */
-function entryOf(code: string): Entry | undefined {
+function parseEntry(code: string): Entry | undefined {
   const tokens = tokensOf(code).filter((token) => token.kind !== "comment");
   const index = tokens.findIndex(
     (token, at) => token.text === "__call__" && tokens[at - 1]?.text === "def",
@@ -250,7 +250,7 @@ function isFollowed({ code, name }: { code: string; name: string }): boolean {
 }
 
 /** The body's own uses of the variable renamed; undefined when one cannot be renamed safely. */
-function bodyWithRename({
+function buildRenamedBody({
   code,
   rename,
 }: {
@@ -263,14 +263,14 @@ function bodyWithRename({
     // `{name=}` prints the name itself, so renaming it would change the text.
     const isPrinted = expression.trimEnd().endsWith("=");
     if (isPrinted && namesIn(expression).has(rename.from)) return undefined;
-    return bodyWithRename({ code: expression, rename });
+    return buildRenamedBody({ code: expression, rename });
   };
   let written = "";
   let at = 0;
   for (const [index, token] of tokens.entries()) {
     const isUse = token.kind === "name" && token.text === rename.from;
     const own = isUse && !isKeywordArgument({ tokens, index }) ? rename.to : token.text;
-    const text = isFString(token) ? withFields({ text: token.text, rewrite }) : own;
+    const text = isFString(token) ? mapFields({ text: token.text, rewrite }) : own;
     if (text === undefined) return undefined;
     written += code.slice(at, token.at) + text;
     at = token.at + token.text.length;
@@ -283,13 +283,13 @@ function bodyWithRename({
  * that already uses the new name, or that this cannot follow, comes back as it is.
  */
 export function codeWithRename({ code, rename }: { code: string; rename: CodeRename }): string {
-  const entry = entryOf(code);
+  const entry = parseEntry(code);
   const parameter = entry?.parameters.find(({ name }) => name === rename.from);
   if (entry === undefined || parameter === undefined) return code;
   const own = code.slice(entry.parameters[0]?.at, entry.bodyEnd);
   const isTaken = isTakenInside({ tokens: tokensOf(own), name: rename.to });
   if (isTaken || namesIn(own).has(rename.to)) return code;
-  const body = bodyWithRename({ code: code.slice(entry.bodyAt, entry.bodyEnd), rename });
+  const body = buildRenamedBody({ code: code.slice(entry.bodyAt, entry.bodyEnd), rename });
   if (body === undefined) return code;
   const taken = parameter.at + rename.from.length;
   return [
@@ -325,7 +325,7 @@ export function namesInUseOf({
   code: string;
   variables: readonly string[];
 }): string[] {
-  const entry = entryOf(code);
+  const entry = parseEntry(code);
   if (entry === undefined || entry.parameters.some((one) => one.isKeywordRest)) return [];
   const taken = new Set(entry.parameters.map(({ name }) => name));
   const used = namesIn(code.slice(entry.bodyAt, entry.bodyEnd));
@@ -336,7 +336,7 @@ export function namesInUseOf({
 
 /** The variables the code's `__call__` takes, in order; empty for code this cannot follow. */
 export function codeParametersOf(code: string): string[] {
-  const parameters = entryOf(code)?.parameters ?? [];
+  const parameters = parseEntry(code)?.parameters ?? [];
   return parameters
     .filter(({ name, isKeywordRest }) => name !== "self" && !isKeywordRest)
     .map(({ name }) => name);
@@ -344,12 +344,12 @@ export function codeParametersOf(code: string): string[] {
 
 /** Whether the code's `__call__` and what it takes can be read. */
 export function isCallFollowed(code: string): boolean {
-  return entryOf(code) !== undefined;
+  return parseEntry(code) !== undefined;
 }
 
 /** Whether the code's `__call__` takes any variable by name, through `**kwargs`. */
 export function takesAnyVariable(code: string): boolean {
-  return entryOf(code)?.parameters.some(({ isKeywordRest }) => isKeywordRest) === true;
+  return parseEntry(code)?.parameters.some(({ isKeywordRest }) => isKeywordRest) === true;
 }
 
 const PYTHON_RESERVED: ReadonlySet<string> = new Set(
