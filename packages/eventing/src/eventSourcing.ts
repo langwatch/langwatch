@@ -38,6 +38,7 @@ import type {
   ListedWork,
 } from "./queues/index.ts";
 import { EventSourcedQueueProcessorMemory } from "./queues/memory.ts";
+import type { LimitedGroup } from "./queues/queue.types.ts";
 import type { ReplayService } from "./replay/replayService.ts";
 import type { ExecutionTarget, RetentionPolicyResolver } from "./runtime.types.ts";
 import { EventSourcingPipeline } from "./runtimePipeline.ts";
@@ -1122,7 +1123,7 @@ export class EventSourcing {
         this.lookupEntry(payload)
           ? (readJobRouting(payload)?.onExhausted ?? "block")
           : "dead-letter",
-      limitedGroupPrefixes: () => this.limitedGroupPrefixes(),
+      limitedGroups: () => this.limitedGroups(),
       processBatch: async (payloads: Record<string, unknown>[], delivery?: JobDelivery) =>
         this.processGlobalQueueBatch(payloads, delivery, queueName),
     };
@@ -1134,12 +1135,15 @@ export class EventSourcing {
   }
 
   /** The groups of every registered lane that declared `limitedSlots`. */
-  private limitedGroupPrefixes(): string[] {
-    const prefixes = new Set<string>();
-    for (const { limitedGroupPrefix } of this._globalJobRegistry.values()) {
-      if (limitedGroupPrefix !== undefined) prefixes.add(limitedGroupPrefix);
+  private limitedGroups(): LimitedGroup[] {
+    const byPrefix = new Map<string, LimitedGroup>();
+    for (const { limitedGroup } of this._globalJobRegistry.values()) {
+      // A group shared with slow work waits as slow work does.
+      if (limitedGroup && byPrefix.get(limitedGroup.prefix)?.goesFirst !== false) {
+        byPrefix.set(limitedGroup.prefix, limitedGroup);
+      }
     }
-    return [...prefixes];
+    return [...byPrefix.values()];
   }
 
   private globalQueueGroupKey(payload: Record<string, unknown>): string {

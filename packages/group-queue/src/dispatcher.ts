@@ -4,6 +4,7 @@ import type { Logger } from "@langwatch/observability";
 import { nowEpochMs } from "@langwatch/time";
 import type fastq from "fastq";
 
+import type { LimitedGroup } from "./contracts.ts";
 import { gqJobsDispatchedTotal } from "./metrics.ts";
 import type {
   DispatchBatchClaim,
@@ -117,7 +118,7 @@ export class GroupQueueDispatcher {
       /** This worker: the claim passes over a group whose job it handed back. */
       workerId?: string;
       /** The groups held to a share of their tenant's cap, read before each claim. */
-      limitedGroupPrefixes?: () => readonly string[];
+      limitedGroups?: () => readonly LimitedGroup[];
       /** Monotonic milliseconds for the gap between claims; performance.now by default. */
       clockMs?: () => number;
     },
@@ -490,17 +491,14 @@ export class GroupQueueDispatcher {
   }
 
   /** Who claims and what it limits: the poison-guard marker's worker is read before each claim. */
-  private claimer(): Pick<
-    DispatchBatchClaim,
-    "claimGuardWorkerId" | "workerId" | "limitedGroupPrefixes"
-  > {
+  private claimer(): Pick<DispatchBatchClaim, "claimGuardWorkerId" | "workerId" | "limitedGroups"> {
     const claimGuardWorkerId = this.params.claimGuardWorkerId?.();
     const { workerId } = this.params;
-    const limitedGroupPrefixes = this.params.limitedGroupPrefixes?.() ?? [];
+    const limitedGroups = this.params.limitedGroups?.() ?? [];
     return {
       ...(claimGuardWorkerId ? { claimGuardWorkerId } : {}),
       ...(workerId ? { workerId } : {}),
-      ...(limitedGroupPrefixes.length > 0 ? { limitedGroupPrefixes } : {}),
+      ...(limitedGroups.length > 0 ? { limitedGroups } : {}),
     };
   }
 

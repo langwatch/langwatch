@@ -7,7 +7,11 @@ import { type DispatchResult, GroupStagingScripts, RECONCILE_INTERVAL_MS } from 
 import { reapStrandedGroups } from "../tasks/reap-stranded-groups.task.ts";
 
 const PROJECT = "project_a";
-const LIMITED = ["command/evaluation:"];
+const LIMITED = [
+  { prefix: "command/evaluation:", goesFirst: false },
+  { prefix: "fold/evaluationRun/", goesFirst: true },
+  { prefix: "command/recordEvaluationOutcome/", goesFirst: true },
+];
 const ACTIVE_TTL_SEC = 60;
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -20,6 +24,11 @@ type Policy = ConstructorParameters<typeof GroupStagingScripts>[2];
 const workerWith = (policy: Policy) => new GroupStagingScripts(redis, queueName, policy);
 const evaluation = (index: number, project = PROJECT) => `${project}/command/evaluation:e${index}`;
 const trace = (index: number, project = PROJECT) => `${project}/fold/trace:t${index}`;
+/** A job an evaluation leaves behind: its result is folded and recorded on its trace. */
+const followUp = (index: number | string) => `${PROJECT}/fold/evaluationRun/evaluation:e${index}`;
+const outcome = (index: number | string) =>
+  `${PROJECT}/command/recordEvaluationOutcome/trace:t${index}`;
+const isFollowUp = (groupId: string) => /evaluationRun|recordEvaluationOutcome/.test(groupId);
 const isEvaluation = (groupId: string) => groupId.includes("/command/evaluation:");
 const upTo = (count: number) => Array.from({ length: count }, (_, index) => index);
 
@@ -56,7 +65,7 @@ function dispatch(params: {
     nowMs: params.nowMs,
     activeTtlSec: ACTIVE_TTL_SEC,
     maxJobs: params.slots ?? 500,
-    limitedGroupPrefixes: LIMITED,
+    limitedGroups: LIMITED,
   });
 }
 
@@ -115,7 +124,7 @@ describe("given a running consumer whose project has a cap of 10", () => {
           name: queueName,
           groupKey: ({ groupId }) => groupId,
           identify: ({ groupId }) => `${groupId}#job`,
-          limitedGroupPrefixes: () => LIMITED,
+          limitedGroups: () => LIMITED,
           process: async ({ groupId }) => {
             started.push(groupId);
             if (isEvaluation(groupId)) await release.promise;
@@ -256,6 +265,118 @@ describe("given a fair-dispatch level above the cap", () => {
   });
 });
 
+describe("given evaluations that leave follow-up jobs behind", () => {
+  describe("when traces keep arriving while a backlog of 300 drains", () => {
+    /** @scenario "New traces find slots while evaluations and their follow-up jobs wait" */
+    it("claims each trace at once and starts evaluations only as fast as their jobs end", async () => {
+      const worker = workerWith({ tenantConcurrencyCap: 50 });
+      const startMs = Date.now();
+      const evaluations = upTo(300).map((index) => evaluation(index));
+      await stage({ worker, groupIds: evaluations, atMs: startMs });
+
+      const runningClaims: { claim: DispatchResult; endsAt: number }[] = [];
+      const ran: string[] = [];
+      const lateTraces: string[] = [];
+      let mostLimited = 0;
+      let mostWaiting = 0;
+      let tick = 0;
+      for (; ran.length < 1_500 && tick < 400; tick++) {
+        const nowMs = startMs + 1_000 + tick * 10;
+        for (const { claim } of runningClaims.filter(({ endsAt }) => endsAt === tick)) {
+          if (isEvaluation(claim.groupId)) {
+            const id = claim.groupId.split(":").at(-1)!;
+            const left = ["a", "b"].flatMap((part) => [
+              followUp(`${id}-${part}`),
+              outcome(`${id}-${part}`),
+            ]);
+            await stage({ worker, groupIds: left, atMs: nowMs - 9 });
+          }
+          await worker.complete(claim);
+          if (!claim.groupId.includes("/fold/trace:")) ran.push(claim.groupId);
+        }
+        const arrived = [trace(2 * tick), trace(2 * tick + 1)];
+        await stage({ worker, groupIds: arrived, atMs: nowMs - 2 });
+
+        const claims = await dispatch({ worker, nowMs });
+
+        lateTraces.push(...arrived.filter((groupId) => !groupsOf(claims).includes(groupId)));
+        for (const claim of claims) {
+          runningClaims.push({ claim, endsAt: tick + (isEvaluation(claim.groupId) ? 5 : 1) });
+        }
+        const active = await running();
+        mostLimited = Math.max(
+          mostLimited,
+          active.filter((groupId) => isEvaluation(groupId) || isFollowUp(groupId)).length,
+        );
+        const waiting = await waitingEvaluations();
+        mostWaiting = Math.max(mostWaiting, waiting.filter(isFollowUp).length);
+      }
+
+      expect(lateTraces).toEqual([]);
+      expect(mostLimited).toBe(40);
+      // What the 40 running leave, and what the 40 that took the slots they freed leave.
+      expect(mostWaiting).toBeLessThanOrEqual(2 * 40 * 4);
+      expect(new Set(ran).size).toBe(1_500);
+      expect(ran).toHaveLength(1_500);
+    }, 60_000);
+  });
+
+  /** 4 evaluations running, 4 more and then a follow-up job waiting. */
+  async function shareIsFull() {
+    const worker = workerWith({ tenantConcurrencyCap: 5 });
+    const nowMs = Date.now();
+    await stage({ worker, groupIds: upTo(8).map((index) => evaluation(index)), atMs: nowMs });
+    const claims = await dispatch({ worker, nowMs: nowMs + 50 });
+    expect(claims).toHaveLength(4);
+    await stage({ worker, groupIds: [followUp(0)], atMs: nowMs + 60 });
+    expect(await dispatch({ worker, nowMs: nowMs + 61 })).toEqual([]);
+    return { worker, nowMs: nowMs + 61, claims, dueMs: nowMs + 60 };
+  }
+
+  describe("when an evaluation completes with an older evaluation and a follow-up job waiting", () => {
+    /** @scenario "A freed slot goes to a follow-up job before an older evaluation" */
+    it("dispatches the follow-up job, then the evaluation", async () => {
+      const { worker, nowMs, claims, dueMs } = await shareIsFull();
+
+      await worker.complete(claims[0]!);
+      expect(Number(await redis.zscore(`${prefix}ready`, followUp(0)))).toBe(dueMs);
+      expect(groupsOf(await dispatch({ worker, nowMs: nowMs + 1 }))).toEqual([followUp(0)]);
+
+      await worker.complete(claims[1]!);
+      expect(groupsOf(await dispatch({ worker, nowMs: nowMs + 2 }))).toEqual([evaluation(4)]);
+    });
+  });
+
+  describe("when the share has room but a follow-up job still waits", () => {
+    /** @scenario "No new evaluation starts while a follow-up job has no slot" */
+    it("parks a new evaluation and dispatches the follow-up job first", async () => {
+      const { worker, nowMs, claims } = await shareIsFull();
+      // A dead worker's slot lapses without a completion, so nothing takes a group out of the set.
+      for (const entry of [PROJECT, `${PROJECT}~limited`]) {
+        await redis.zadd(`${prefix}tenant_active_z:${entry}`, 1, claims[0]!.groupId);
+      }
+      await stage({ worker, groupIds: [evaluation(20)], atMs: nowMs - 30 });
+
+      expect(await dispatch({ worker, nowMs: nowMs + 1 })).toEqual([]);
+      expect(await waitingEvaluations()).toContain(evaluation(20));
+      const next = await dispatch({ worker, nowMs: nowMs + RECONCILE_INTERVAL_MS });
+      expect(groupsOf(next)).toEqual([followUp(0)]);
+    });
+  });
+
+  describe("when a second job is staged into the waiting follow-up group", () => {
+    /** @scenario "A second job keeps a waiting follow-up group ahead of the evaluations" */
+    it("still dispatches that group next", async () => {
+      const { worker, nowMs, claims } = await shareIsFull();
+      await stage({ worker, groupIds: [followUp(0)], atMs: nowMs, job: "second" });
+      expect((await waitingEvaluations())[0]).toBe(followUp(0));
+
+      await worker.complete(claims[0]!);
+      expect(groupsOf(await dispatch({ worker, nowMs: nowMs + 1 }))).toEqual([followUp(0)]);
+    });
+  });
+});
+
 describe("given a cap the share does not change", () => {
   describe("when the cap is 0", () => {
     /** @scenario "A cap of zero applies no share" */
@@ -333,6 +454,10 @@ describe("given a project whose evaluations are at their share with more waiting
       ];
 
       expect(groupsOf(claims)).toEqual([evaluation(8)]);
+      // The total caps the limited count, so a leftover entry only shows in the set itself.
+      const counted = await redis.zrange(`${prefix}tenant_active_z:${PROJECT}~limited`, 0, -1);
+      expect(counted).toHaveLength(8);
+      expect(counted).not.toContain(first[0]!.groupId);
     });
   });
 
@@ -464,6 +589,36 @@ describe("given evaluations waiting over the share", () => {
 
       expect(report.deletedGroups).toBe(0);
       expect(await redis.zcard(`${prefix}group:${groupIds.at(-1)!}:jobs`)).toBe(1);
+    });
+  });
+
+  describe("when a worker of the previous release stages a second job into a waiting one", () => {
+    /** @scenario "An evaluation the previous release put back in line keeps its other jobs" */
+    it("parks it again after its first job, with no expiry on its keys", async () => {
+      const { worker, nowMs, groupIds, claims } = await parkedBacklog({ waiting: 3 });
+      const last = groupIds.at(-1)!;
+      await stage({ worker, groupIds: [last], atMs: nowMs, job: "second" });
+      // That release looks for the group in the tenant's own parked set only, so it also puts it
+      // in ready, ahead of the others here.
+      await redis.zadd(`${prefix}ready`, 1, last);
+      await redis.zrem(`${prefix}tenant_active_z:${PROJECT}`, claims[0]!.groupId);
+      await redis.zrem(`${prefix}tenant_active_z:${PROJECT}~limited`, claims[0]!.groupId);
+
+      const [claim] = await dispatch({ worker, nowMs: nowMs + 1 });
+      expect(claim?.groupId).toBe(last);
+      expect(await waitingEvaluations()).not.toContain(last);
+      expect(await redis.hexists(`${prefix}lane-parked-groups`, last)).toBe(0);
+
+      await stage({ worker, groupIds: [evaluation(50)], atMs: nowMs - 100 });
+      await worker.complete(claim!);
+      await dispatch({ worker, nowMs: nowMs + 2 });
+      await dispatch({ worker, nowMs: nowMs + 3 });
+      await stage({ worker, groupIds: [last], atMs: nowMs + 4, job: "third" });
+
+      expect(await waitingEvaluations()).toContain(last);
+      expect(await redis.hget(`${prefix}lane-parked-groups`, last)).toBe("1");
+      expect(await redis.pttl(`${prefix}group:${last}:jobs`)).toBe(-1);
+      expect(await redis.pttl(`${prefix}group:${last}:data`)).toBe(-1);
     });
   });
 

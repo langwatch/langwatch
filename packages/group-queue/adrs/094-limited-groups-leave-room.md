@@ -4,7 +4,8 @@
 
 > A command that calls slow services declares `limitedSlots`. Its groups together hold at most 80%
 > of a tenant's in-flight cap. The other 20% stays free for the tenant's other work, such as
-> processing its traces. Evaluation runs are the first to declare it.
+> processing its traces. Evaluation runs are the first to declare it. The jobs they leave behind
+> count in the same 80% and take a free slot of it before a new evaluation starts.
 
 ## Context
 
@@ -31,9 +32,36 @@ traces looked lost until the evaluations ended.
 5. **Two parked sets.** Limited groups over their share wait in `parked:<tenant>~limited`. In one
    set, a freed slot could only be given to a trace by walking past every waiting evaluation.
    With two, the oldest group that has room is at the head of one of them.
-6. **Idle slots.** With a global budget, idle slots still go to groups over the cap. Limited ones
+6. **What slow work leaves behind counts too.** An evaluation's result is folded, recorded on its
+   trace and read by automations: about ten short jobs. In a load test with the evaluations limited
+   and these jobs not, new traces of a project with a backlog still waited 146 s at the median. The
+   jobs filled the free part. They now declare `limitedSlots: "first"` and count in the same 80%.
+7. **They go before new evaluations.** Otherwise results come late, and the jobs left behind grow
+   with the backlog. They wait in the limited parked set with `1e13` taken off their score, which
+   puts them ahead of every evaluation; they get their due time back when they leave the set. While
+   one of them waits, no evaluation of that project starts. A completed job restores one limited
+   group, not as many as there is room for: a restored group is not counted until it is claimed, so
+   a burst of completions would let evaluations past the jobs it left.
+8. **Idle slots.** With a global budget, idle slots still go to groups over the cap. Limited ones
    take them up to 80% of the budget, and only after the tenant's other groups. Limited groups past
    their share never count against the part kept for the rest.
+
+## Why this cannot lock up
+
+- An evaluation never waits for its own follow-up jobs while it holds a slot. The command returns
+  its events, eventing stores them and queues the jobs, and the slot is free again.
+- A follow-up job that waits for another one, as recording an outcome waits for the evaluation's
+  stored run, is retried later. A retry gives its slot back for that time.
+- Each evaluation leaves a fixed number of follow-up jobs, and they start no evaluation of their own
+  except the ones a member set to run after another. So the waiting jobs always run out, and new
+  evaluations start again.
+
+## Why not keep slots for traces instead
+
+Marking trace intake and keeping 20% for it was considered. The queue would still need the second
+count and the second parked set, now for the marked kind, and every lane that is neither (Langy,
+experiments, simulations) would be limited to 80%. Follow-up jobs would still wait behind older
+evaluations, so the order inside the share would have to be built as well.
 
 ## Old and new workers together
 
@@ -44,6 +72,10 @@ The key names are chosen for the previous release, which knows neither set.
   the second parked set empties this way and nothing has to be run by hand.
 - Each limited parked group also carries a `lane-parked-groups` mark. The previous release reads
   that mark before it lets a group's keys expire or its stranded-group task deletes them.
+- It does not know that a group waits in the second set, so a job it stages also puts the group back
+  in ready. A current worker that claims such a group takes it out of the set with its mark. If jobs
+  are left, the group is parked again and marked again, so its keys never expire while it waits.
+- A follow-up job it restores has a score far in the past, so it runs at once.
 - It never releases the mark. A current worker clears it when it claims the group. After a rollback
   a few bytes per group that waited at that moment stay in the hash, and they delete nothing.
 - While both releases run, the previous one counts evaluations in the total only. The share is
@@ -55,4 +87,11 @@ The key names are chosen for the previous release, which knows neither set.
   become about eleven. A backlog limited by the evaluators' own CPU takes as long as before.
 - Every reader of the parked set reads both: the backlog bound, the fair-dispatch level, pauses, the
   stranded-group task, the parked gauge, and the ops queue pages.
-- Scheduled evaluations run through a command of their own and are not limited.
+- A scheduled evaluation reads its period through a command of its own, one job for each evaluation,
+  which is not limited. The evaluations it sends are limited like all others.
+- Limited by group, not by event: the folds of a trace run the outcome event of an evaluation in the
+  same groups as its spans, so that part still uses the slots of trace intake. The usage meter
+  counts spans and evaluations in the same groups and is not limited either.
+- The free 20% needs a free worker slot. Enough projects with a backlog can fill a worker together;
+  more replicas or the fair-dispatch budget solve that, not this share.
+- An evaluation that is reported by an SDK leaves the same jobs and is held to the same share.

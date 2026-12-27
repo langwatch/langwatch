@@ -409,10 +409,11 @@ describe("QueueManager.initializeCommandQueues append coalescing", () => {
   describe("given a command that declares limitedSlots", () => {
     describe("when the command queue is initialized", () => {
       it.each([
-        { serializeByAggregate: true, limitedSlots: true, starts: true },
-        { serializeByAggregate: false, limitedSlots: true, starts: true },
-        { serializeByAggregate: true, limitedSlots: false, starts: false },
-      ])("names the groups it routes to: %o", ({ starts, ...options }) => {
+        { serializeByAggregate: true, limitedSlots: true, goesFirst: false },
+        { serializeByAggregate: false, limitedSlots: true, goesFirst: false },
+        { serializeByAggregate: false, limitedSlots: "first" as const, goesFirst: true },
+        { serializeByAggregate: true, limitedSlots: false, goesFirst: undefined },
+      ])("names the groups it routes to: %o", ({ goesFirst, ...options }) => {
         const { manager, globalJobRegistry } = buildManager();
         manager.initializeCommandQueues(
           [
@@ -433,10 +434,9 @@ describe("QueueManager.initializeCommandQueues append coalescing", () => {
           occurredAt: 1,
         });
 
-        const prefix = entry?.limitedGroupPrefix;
-        expect(prefix !== undefined && routed?.groupKey.startsWith(`tenant-1/${prefix}`)).toBe(
-          starts,
-        );
+        const limited = entry?.limitedGroup;
+        expect(limited?.goesFirst).toBe(goesFirst);
+        expect(!limited || routed?.groupKey.startsWith(`tenant-1/${limited.prefix}`)).toBe(true);
       });
     });
   });

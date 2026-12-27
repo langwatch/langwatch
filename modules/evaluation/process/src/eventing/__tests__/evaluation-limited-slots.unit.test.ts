@@ -24,7 +24,7 @@ import { createEvaluationProcessingPipeline } from "../evaluation-processing-def
 describe("given the evaluation pipeline is registered", () => {
   describe("when the queue asks which groups are limited", () => {
     /** @scenario "The evaluation pipeline limits the groups that run evaluations" */
-    it("names an evaluation's group and no trace group", async () => {
+    it("names an evaluation's group, puts its readers first, and names no trace group", async () => {
       const queues: EventSourcedQueueDefinition<Record<string, unknown>>[] = [];
       const eventing = new EventSourcing({
         eventStore: EventStoreMemory.createForTesting(),
@@ -51,15 +51,24 @@ describe("given the evaluation pipeline is registered", () => {
             createApiFixture<Pick<EvaluationExecutionIntentService, "execute">>({}),
           ),
           erasedTraces: EvaluationErasedTraceService.create({ traces: new ErasedTraces().api }),
+          dependents: { dispatch: async () => undefined },
         }),
       );
 
-      const prefixes = queues.flatMap((queue) => queue.limitedGroupPrefixes?.() ?? []);
-      const isLimited = (group: string) => prefixes.some((prefix) => group.startsWith(prefix));
+      const limited = queues.flatMap((queue) => queue.limitedGroups?.() ?? []);
+      const kindOf = (group: string) => {
+        const kind = limited.find(({ prefix }) => group.startsWith(prefix));
+        if (!kind) return "not limited";
+        return kind.goesFirst ? "first" : "limited";
+      };
 
-      expect(isLimited("command/evaluation:evaluation-1")).toBe(true);
-      expect(isLimited("command/trace:trace-1")).toBe(false);
-      expect(isLimited("fold/evaluation:evaluation-1")).toBe(false);
+      expect(kindOf("command/evaluation:evaluation-1")).toBe("limited");
+      expect(kindOf("fold/evaluationRun/evaluation:evaluation-1")).toBe("first");
+      expect(kindOf("fold/evaluationAnalytics/evaluation:evaluation-1")).toBe("first");
+      expect(kindOf("map/evaluationAnalyticsRollup/evalRollup:60000")).toBe("first");
+      expect(kindOf("subscriber/dependentEvaluations/evaluation:evaluation-1")).toBe("first");
+      expect(kindOf("command/trace:trace-1")).toBe("not limited");
+      expect(kindOf("fold/traceSummary/trace:trace-1")).toBe("not limited");
       await eventing.close();
     });
   });

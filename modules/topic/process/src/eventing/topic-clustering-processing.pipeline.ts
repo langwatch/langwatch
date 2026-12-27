@@ -160,6 +160,7 @@ const buildTopicClusteringProcessingPipeline = (deps: TopicClusteringProcessingP
         label: true,
         origin: true,
       }),
+      options: { limitedSlots: "first" },
       handle: (result, context) =>
         deps.evaluationTopics.assign({
           projectId: context.tenantId,

@@ -64,6 +64,7 @@ export {
 } from "./drainAudit.ts";
 export { RedisJobBlobStore } from "./redisJobBlobStore.ts";
 export {
+  dueOfLimitedScore,
   GROUP_QUEUE_REGISTRY_KEY,
   GroupStagingScripts,
   limitedEntryOf,

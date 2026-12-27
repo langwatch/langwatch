@@ -7,6 +7,7 @@ import {
   DLQ_TTL_SECONDS,
   dlqGroupKeys,
   dlqIndexKey,
+  dueOfLimitedScore,
   GROUP_QUEUE_REGISTRY_KEY,
   isEnvelope,
   isNoScriptResult,
@@ -1109,20 +1110,40 @@ export class QueueRedisRepository extends QueueRepository {
     const total = depths.reduce((sum, depth) => sum + depth, 0);
     if (total === 0) return { groups: [], total: 0 };
 
-    // The page's groups are among the first `end` of each set, whichever set they wait in.
-    const start = (params.page - 1) * params.pageSize;
-    const end = start + params.pageSize;
-    const heads = await Promise.all(
-      parkedKeys.map((key) => this.redis.zrange(key, 0, end - 1, "WITHSCORES")),
-    );
-    const waiting = heads.flatMap(scoredMembersOf).toSorted((a, b) => a.score - b.score);
-    const scores = new Map(waiting.slice(start, end).map(({ id, score }) => [id, score]));
+    const scores = await this.readParkedPage({
+      parkedKeys: parkedKeys.filter((_, index) => depths[index]! > 0),
+      start: (params.page - 1) * params.pageSize,
+      size: params.pageSize,
+    });
     if (scores.size === 0) return { groups: [], total };
 
     return {
       groups: await this.hydrateParkedGroups({ prefix, scores }),
       total,
     };
+  }
+
+  /** One page of the sets' groups, in the order they leave, each with its due time. */
+  private async readParkedPage({
+    parkedKeys,
+    start,
+    size,
+  }: {
+    parkedKeys: string[];
+    start: number;
+    size: number;
+  }): Promise<Map<string, number>> {
+    // Two sets are merged from their heads, as the page's groups are among the first of each.
+    const from = parkedKeys.length > 1 ? 0 : start;
+    const heads = await Promise.all(
+      parkedKeys.map((key) => this.redis.zrange(key, from, start + size - 1, "WITHSCORES")),
+    );
+    const waiting = heads.flatMap(scoredMembersOf).toSorted((a, b) => a.score - b.score);
+    return new Map(
+      waiting
+        .slice(start - from, start - from + size)
+        .map(({ id, score }) => [id, dueOfLimitedScore(score)]),
+    );
   }
 
   /** Fill in job counts, oldest wait and pipeline name for one page of groups. */

@@ -6,7 +6,9 @@ Feature: Slow jobs hold only part of a tenant's slots
   A tenant's in-flight cap (specs/tenant-soft-cap.feature) counts every group alike, so slow jobs
   could hold all of it. A command that declares `limitedSlots` puts its groups under a share:
   together they hold at most 80% of the cap. They still count in the tenant's total. Groups over
-  the share wait in a parked set of their own. ADR-094 has the reasons.
+  the share wait in a parked set of their own. The jobs an evaluation leaves behind declare
+  `limitedSlots: "first"`: they count in the same share and go before new evaluations. ADR-094 has
+  the reasons.
 
   Background:
     Given a queue whose evaluation groups are limited
@@ -55,6 +57,37 @@ Feature: Slow jobs hold only part of a tenant's slots
       When a project's evaluations are at their share
       Then the idle slots run more of its evaluations
       And a trace of that project still finds its part of the level free
+
+  Rule: What an evaluation leaves behind counts in the share and goes first
+
+    @integration
+    Scenario: New traces find slots while evaluations and their follow-up jobs wait
+      Given a project with a cap of 50 and 300 evaluations waiting
+      And every evaluation that ends leaves four follow-up jobs
+      When traces of the project keep arriving until the backlog is done
+      Then each trace is claimed by the next dispatch
+      And evaluations and follow-up jobs never hold more than 40 slots together
+      And no more follow-up jobs wait than two rounds of 40 evaluations leave
+
+    @integration
+    Scenario: A freed slot goes to a follow-up job before an older evaluation
+      Given a project whose evaluations hold their share with older evaluations waiting
+      And a follow-up job waiting
+      When one of the evaluations completes
+      Then the follow-up job is dispatched, at the time it was due
+      And the oldest waiting evaluation takes the next slot
+
+    @integration
+    Scenario: No new evaluation starts while a follow-up job has no slot
+      Given a follow-up job waiting over the share
+      When the share has room again and a new evaluation is staged
+      Then the evaluation waits until the follow-up job has its slot
+
+    @integration
+    Scenario: A second job keeps a waiting follow-up group ahead of the evaluations
+      Given a follow-up group and evaluations waiting over the share
+      When a second job is staged into the follow-up group
+      Then the group is still the next to be dispatched
 
   Rule: Existing cap settings keep their meaning
 
@@ -138,6 +171,13 @@ Feature: Slow jobs hold only part of a tenant's slots
       When only workers of the previous release dispatch
       Then every evaluation runs exactly once
 
+    @integration
+    Scenario: An evaluation the previous release put back in line keeps its other jobs
+      Given a waiting evaluation that a worker of the previous release staged a second job into
+      When a current worker claims and completes its first job
+      Then the group waits over the share again
+      And its keys have no expiry and carry the parked mark
+
     @unit
     Scenario: The parked gauge and log name the project once
       Given a project with waiting traces and waiting evaluations
@@ -152,7 +192,8 @@ Feature: Slow jobs hold only part of a tenant's slots
       Given a project with waiting traces and waiting evaluations
       When an operator opens the parked projects, the project's groups and its counts
       Then the project is listed once with both kinds
-      And its groups are paged oldest first across both
+      And its groups are paged in the order they leave, oldest first within each kind
+      And a follow-up job shows the time it was due
 
   Rule: A pipeline says which commands are limited
 
@@ -161,4 +202,18 @@ Feature: Slow jobs hold only part of a tenant's slots
       Given the evaluation pipeline is registered
       When the queue asks which groups are limited
       Then the group of an evaluation run is one of them
+      And the groups of its folds and its other readers are limited too, and go first
       And the groups of trace processing are not
+
+    @unit
+    Scenario: The trace pipeline limits what it records of an evaluation
+      Given the trace pipeline is registered
+      When the queue asks which groups are limited
+      Then the groups that record an evaluation's outcome are limited, and go first
+      And the groups that record spans are not
+
+    @integration
+    Scenario: The groups a pipeline limits are limited on the queue
+      Given a queue built from an eventing definition that names limited groups
+      When more of them are sent than their share of the cap
+      Then only the share runs at once

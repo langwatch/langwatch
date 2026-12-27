@@ -12,7 +12,7 @@ import type {
   SealedMapProjection,
   SealedStateProjection,
 } from "../projections/sealedProjection.ts";
-import type { DeduplicationStrategy } from "../queues/queue.types.ts";
+import type { DeduplicationStrategy, LimitedSlots } from "../queues/queue.types.ts";
 import type { RetentionPolicyResolver } from "../runtime.types.ts";
 import type { EventAdmission } from "../stores/eventAdmission.types.ts";
 import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
@@ -49,11 +49,11 @@ export interface CommandSerializationOptions<Payload> {
    */
   onExhausted?: ExhaustedOutcome;
   /**
-   * For a command that calls slow services: its groups hold at most 80% of a tenant's in-flight
-   * cap together, so the tenant's other work always finds a slot. With `serializeByAggregate`
-   * the group is shared, so every such command of the aggregate is held to it.
+   * `true` for a command that calls slow services, so the tenant's other work always finds a
+   * slot; see {@link LimitedSlots}. With `serializeByAggregate` the group is shared, so every
+   * such command of the aggregate is held to it.
    */
-  limitedSlots?: boolean;
+  limitedSlots?: LimitedSlots;
 }
 
 /**
