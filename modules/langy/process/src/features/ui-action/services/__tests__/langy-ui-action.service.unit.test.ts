@@ -127,6 +127,7 @@ function makeService({
     kind: string;
     payload: unknown;
     experimentSlug?: string;
+    canReadDatasets: boolean;
   }) => Promise<unknown>;
 }) {
   const dispatcher = LangyUiActionService.create({
@@ -145,8 +146,8 @@ function makeService({
     actions: new FakeUiActionCatalog(),
     ...(backendRunner
       ? {
-          backendRunner: ({ kind, payload, experimentSlug }) =>
-            backendRunner({ kind, payload, experimentSlug }),
+          backendRunner: ({ kind, payload, experimentSlug, canReadDatasets }) =>
+            backendRunner({ kind, payload, experimentSlug, canReadDatasets }),
         }
       : {}),
   });
@@ -164,6 +165,7 @@ const DISPATCH = {
   projectId: "project-1",
   userId: "user-1",
   conversationId: "conv-1",
+  canReadDatasets: false,
 };
 
 describe("LangyUiActionService", () => {
@@ -762,6 +764,28 @@ describe("LangyUiActionService", () => {
   });
 
   describe("when the published action goes unclaimed", () => {
+    it.each([true, false])(
+      "tells the backend whether the key may see dataset rows: %s",
+      async (canReadDatasets) => {
+        const { redis } = makeRedis(["wait-empty"]);
+        const allowed: boolean[] = [];
+        const service = makeService({
+          redis,
+          backendRunner: async (args) => void allowed.push(args.canReadDatasets),
+        });
+
+        await service.dispatch({
+          ...DISPATCH,
+          canReadDatasets,
+          kind: "workbench.duplicateTarget",
+          payload: { targetId: "t1" },
+          experimentSlug: "my-exp",
+        });
+
+        expect(allowed).toEqual([canReadDatasets]);
+      },
+    );
+
     /** @scenario An action no page picks up is still carried out, once */
     it("deletes the pending record first, then executes on the backend", async () => {
       const { redis, store } = makeRedis(["wait-empty"]);
