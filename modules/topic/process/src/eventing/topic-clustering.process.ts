@@ -44,8 +44,8 @@ const ended = (state: TopicClusteringProcessState) => ({
 
 /**
  * Ends the daily schedules an earlier release stored: a due wake or a late request runs nothing
- * and asks for no other wake, and a queued page is accepted unrun. The rest of the state stays, so after a rollback the
- * project's next trace schedules it again. ADR-266, decision 11.
+ * and asks for no other wake, and a queued page is accepted unrun. The rest of the state stays, so
+ * after a rollback the project's next trace schedules it again. ADR-266, decision 11.
  */
 export function topicClusteringProcessManager(): ProcessManagerApplier<TopicClusteringProcessingEvent> {
   return (pm) =>

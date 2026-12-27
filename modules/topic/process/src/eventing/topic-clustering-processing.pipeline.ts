@@ -116,7 +116,7 @@ const buildTopicClusteringProcessingPipeline = (deps: TopicClusteringProcessingP
       pm
         .state(topicClusteringSeedStateSchema, TOPIC_CLUSTERING_SEED_INITIAL_STATE)
         .intent("seedTopicModels", topicClusteringSeedSchema, runTopicModelSeed(deps.seeds))
-        // Only an earlier release's last wake asks for this pass; accepting it keeps it off retries.
+        // Only an earlier release's last wake asks for this pass; accepted, it is not retried.
         .intent("seedSchedules", topicClusteringSeedSchema, () => Promise.resolve())
         .schedule({ everyMs: TOPIC_CLUSTERING_SEED_INTERVAL_MS })
         .onWake(topicClusteringSeedWake),
