@@ -25,6 +25,13 @@ Feature: A command brings in old aggregates whole
     Then only the new event is added to the log, and it is folded onto the stored state
 
   @unit
+  Scenario: A retry of a mixed batch hands the known aggregate over once
+    Given an aggregate with an event another command recorded
+    When a history command brings in a new event for it and a new aggregate
+    And one store refuses the first write
+    Then its job runs again and every event counts once
+
+  @unit
   Scenario: A history command does not coalesce its appends
     Given a command registered with `history` and a coalescing bound
     When its pipeline is registered

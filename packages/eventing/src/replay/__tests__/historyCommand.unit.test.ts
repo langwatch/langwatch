@@ -220,6 +220,23 @@ describe("given a command that brings in history", () => {
     });
   });
 
+  describe("when a store refuses a batch with one known aggregate and one new", () => {
+    /** @scenario "A retry of a mixed batch hands the known aggregate over once" */
+    it.each(["total", "rows", "sums"])("counts nothing twice for %s", async (refused) => {
+      const { recordScores, importScores, queue, stored, held, refuseOnce } = worker();
+      await recordScores.send(batchOf(score("chess", 1)));
+      await queue.drain({ rounds: 3 });
+      refuseOnce(refused);
+
+      await importScores.send({ ...TWO_GAMES, occurredAt: TWO_GAMES.occurredAt + 1 });
+      await queue.drain({ rounds: 5 });
+
+      expect(queue.failures).toHaveLength(1);
+      expect([await stored("chess"), await stored("go")]).toEqual([2, 2]);
+      expect(held()).toEqual(TWO_GAMES_HELD);
+    });
+  });
+
   describe("when it also asks to coalesce its appends", () => {
     /** @scenario "A history command does not coalesce its appends" */
     it("refuses the registration", () => {

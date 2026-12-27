@@ -406,8 +406,7 @@ export class EventSourcingService<
           context,
           store: async (admitted) => {
             const { whole, known } = await this.splitByStored({ events: admitted, context });
-            if (known.length > 0) await this.storeEventsWithinSpan(known, context, span);
-            if (whole.length > 0) await this.foldWithinSpan({ events: whole, context, span });
+            await this.storeSplitWithinSpan({ whole, known, context, span });
           },
         }),
     );
@@ -429,26 +428,37 @@ export class EventSourcingService<
     return splitHistory({ events, stored });
   }
 
-  private async foldWithinSpan({
-    events,
+  /**
+   * The aggregates others wrote to take the lanes last, once nothing is left to fail: a retry of
+   * the folds would otherwise hand their events over a second time.
+   */
+  private async storeSplitWithinSpan({
+    whole,
+    known,
     context,
     span,
   }: {
-    events: readonly EventType[];
+    whole: readonly EventType[];
+    known: readonly EventType[];
     context: EventStoreReadContext<EventType>;
     span: Span;
   }): Promise<void> {
     const { folds, maps } = this.router.historyProjections();
     const storeStart = performance.now();
+    const events = [...whole, ...known];
+    if (events.length === 0) return;
     const leanedEvents = await this.appendEvents({ events, context, span });
-    span.addEvent("history.fold.start");
-    await foldHistory({
-      events: leanedEvents,
-      folds,
-      maps,
-      retentionResolver: this.retentionPolicyResolver,
-    });
-    span.addEvent("history.fold.complete");
+    if (whole.length > 0) {
+      span.addEvent("history.fold.start");
+      await foldHistory({
+        events: leanedEvents.slice(0, whole.length),
+        folds,
+        maps,
+        retentionResolver: this.retentionPolicyResolver,
+      });
+      span.addEvent("history.fold.complete");
+    }
+    await this.handOver({ leanedEvents: leanedEvents.slice(whole.length), context, span });
     this.countStored({ events, storeStart });
   }
 
@@ -486,13 +496,25 @@ export class EventSourcingService<
   ): Promise<void> {
     const storeStart = performance.now();
     const leanedEvents = await this.appendEvents({ events, context, span });
+    await this.handOver({ leanedEvents, context, span });
+    this.countStored({ events, storeStart });
+  }
 
+  /** Stages stored events onto every lane; a lane that fails is left to the hand-off outbox. */
+  private async handOver({
+    leanedEvents,
+    context,
+    span,
+  }: {
+    leanedEvents: EventType[];
+    context: EventStoreReadContext<EventType>;
+    span: Span;
+  }): Promise<void> {
     const failures = [
       ...(await this.dispatchToRouter({ leanedEvents, context, span })),
       ...(await this.dispatchToGlobalRegistry({ leanedEvents, context, span })),
     ];
     await this.recordFailedHandoffs({ failures, context });
-    this.countStored({ events, storeStart });
   }
 
   private countStored({
