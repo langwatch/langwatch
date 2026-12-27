@@ -8729,7 +8729,7 @@ Add `"final": true` at the top level of any body to close the session after it i
 
 Only ids and usage counts are read. Transcripts and prompts on a forwarded event are not looked at. The body is capped at 1 MiB.
 
-Audio tokens are taken out of the text totals before pricing, because audio tokens cost several times what text tokens cost. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens are priced at the full audio input rate.
+Audio tokens are taken out of the text totals before pricing, because audio tokens cost several times what text tokens cost. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
 
 ### The usage response
 
@@ -8870,7 +8870,36 @@ const ws = new WebSocket(
 
 The gateway answers the `realtime` subprotocol and never the key one. The key subprotocol, and any `openai-organization.` or `openai-project.` subprotocol, is not sent to OpenAI.
 
-Every `response.done` and every input transcription is recorded once, as on a brokered call. The route is served by an OpenAI credential. A key with only an Azure OpenAI credential answers `400 model_provider_not_bound`.
+Every `response.done` and every input transcription is recorded once, as on a brokered call. Input transcription is priced under the transcription model the session runs, also when the client sets it with `session.update` after the socket opened.
+
+The route is served by an OpenAI or an [Azure OpenAI](#azure-openai-realtime) credential. A key with neither answers `400 model_provider_not_bound`.
+
+### Azure OpenAI Realtime
+
+The same route relays to a realtime deployment on your Azure OpenAI resource. Name the model `azure/<deployment>`:
+
+```bash
+wscat -c "wss://gateway.langwatch.ai/v1/realtime?model=azure/gpt-realtime-2.1" \
+  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY"
+> {"type":"session.update","session":{"type":"realtime","audio":{"input":{"transcription":{"model":"gpt-4o-transcribe"}}}}}
+```
+
+The gateway opens `wss://<resource>.openai.azure.com/openai/v1/realtime` with the resource's key. The frames are OpenAI's, so a client changes only the model name. `POST /v1/realtime/client_secrets` and `POST /v1/realtime/calls` take an `azure/` model as well. OpenAI Live is served by OpenAI only.
+
+- **Deployments.** Deploy the voice model and the transcription model on the same resource, give each deployment the name of its model, and add both names under **Custom Models** on the provider row.
+- **Deployment names and price.** A session is priced under the model the provider row maps the deployment to, or the priced model the deployment's name matches. A name that matches none, such as `voice-prod`, counts as zero cost in gateway budgets.
+- **Transcription.** `session.audio.input.transcription.model` is the name of the transcription deployment, for example `gpt-4o-transcribe` or `gpt-live-transcribe`. Every other session field, `truncation` included, reaches Azure unchanged.
+- **Region.** Audio is processed where the deployment runs. For processing inside the EU, use a Data Zone Standard deployment on a resource in Sweden Central or France Central.
+- **Price.** Sessions are priced at Azure's Data Zone price for the model, which is higher than its Global price. A voice model without an Azure price in LangWatch is priced as OpenAI's. See [Azure OpenAI](/ai-gateway/providers/azure-openai#realtime-voice).
+- **Two providers on one key.** A model named without a provider goes to OpenAI when the key has an OpenAI credential. Write `azure/` to send the session to Azure.
+
+| What went wrong | What the client sees |
+| --------------- | -------------------- |
+| No deployment with that name on the resource | `404` before the upgrade, with Azure's error body when it is JSON |
+| The deployment is at its rate limit when the socket opens | `429` with Azure's error body when it is JSON, and `Retry-After` when Azure sends it |
+| No deployment for the transcription model, or a rate limit during the call | Azure's `error` event on the socket. The socket stays open. |
+| Azure drops the connection | Close `1011 provider_connection_lost`. The responses already reported stay billed. |
+| The key's budget is spent | A `budget_exceeded` error frame and close `1008` |
 
 ### OpenAI Live
 
@@ -8928,8 +8957,8 @@ When the budget is spent the client receives `{"event_type":"error","error":{"co
 
 | Frames | What the gateway does |
 | ------ | --------------------- |
-| Client to vendor | Passed on with the same type and the same bytes. Not parsed. The one exception is the `session.start` frame of a Live socket. |
-| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. |
+| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Two exceptions: the `session.start` frame of a Live socket, and on Azure a `session.update` that names a transcription model, when its deployment has another name. |
+| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model. |
 
 Audio and transcripts are not logged or stored. A message can be up to 16 MiB.
 
@@ -8982,7 +9011,7 @@ Turn-level transcripts and latency reach LangWatch through the SDK in your own a
 | `model_not_allowed`             | 400    | The session model, or the model a Live session delegates responses to, is outside the key's allowed models.                  |
 | `voice_broker_unavailable`      | 503    | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`.                               |
 
-`/v1beta/interactions/live` needs a Gemini credential. Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
+`/v1beta/interactions/live` needs a Gemini credential. Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI or Azure OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
 
 **Also check:** [ElevenLabs](/ai-gateway/api/elevenlabs), [Budgets](/ai-gateway/budgets), [Errors](/ai-gateway/api/errors).
 
@@ -13707,7 +13736,7 @@ The gateway then gives you, on every request it authenticates:
 | Transcription                | `POST /v1/audio/transcriptions`                                 | OpenAI      |
 | Image generation             | `POST /v1/images/generations`                                   | OpenAI      |
 | Image editing                | `POST /v1/images/edits`                                         | OpenAI      |
-| Realtime session credentials | `POST /v1/realtime/client_secrets`                              | OpenAI      |
+| Realtime session credentials | `POST /v1/realtime/client_secrets`                              | OpenAI, Azure OpenAI |
 | Model list                   | `GET /v1/models`                                                | OpenAI      |
 | Gemini native                | `/v1beta/*`                                                     | Google      |
 | Gemini Live Duplex           | `GET /v1beta/interactions/live` (WebSocket)                     | Google      |
@@ -14204,6 +14233,21 @@ curl https://gateway.langwatch.ai/v1/decisions \
 
 When the key also holds an OpenAI provider, write `azure/gpt-6-luna` to pin the call to Azure.
 
+## Realtime voice
+
+The [Realtime voice](/ai-gateway/api/realtime#azure-openai-realtime) routes run on Azure deployments of the realtime models. Deploy the voice model and a transcription model on the resource, add both deployment names under **Custom Models**, and open the socket on the gateway:
+
+```bash
+wscat -c "wss://gateway.langwatch.ai/v1/realtime?model=azure/gpt-realtime-2.1" \
+  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY"
+```
+
+Gateway budgets count the `gpt-realtime` models, the `gpt-4o` transcription models, `gpt-transcribe` and `gpt-live-transcribe` at Azure's Data Zone prices, which are 10% or more above its Global prices. Other voice models count at OpenAI's price.
+
+LangWatch prices a deployment as the model the provider row maps it to, or as the priced model its name matches, so give each deployment its model's name. A name that matches none counts as zero cost in gateway budgets.
+
+Azure counts each response against the deployment's tokens per minute with the whole conversation so far, cached tokens included. Set the limit for the number of calls you run at the same time, not only for new audio.
+
 ## Microsoft decision models
 
 `POST /v1/systemone` relays a [System One](/ai-gateway/api/systemone#with-a-virtual-key) call to a Microsoft decision model such as Microsoft-Decision-1.1. Deploy the model on an Azure AI Foundry resource, add the deployment name under **Custom Models**, and name it with the `azure/` prefix:
@@ -14235,6 +14279,7 @@ Gateway budgets count Microsoft-Decision-1.1 at 0.05 USD per 1M input tokens, wi
 | `POST /v1/embeddings`                                  | Yes                                                                                                               |
 | `POST /v1/decisions`                                   | Yes, `gpt-6-luna` deployments                                                                                     |
 | `POST /v1/systemone`                                   | Yes, Microsoft decision model deployments                                                                         |
+| `GET /v1/realtime`, `POST /v1/realtime/client_secrets`, `POST /v1/realtime/calls` | Yes, realtime voice deployments                                                                               |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No. The gateway answers `400 provider_config_invalid` even when the deployment is on the row's Custom Models list |
 | `GET /v1/models`                                       | Yes, the names under Custom Models                                                                                |
 
@@ -15043,7 +15088,7 @@ Model names are `provider/model`. The provider segment is the id in the first co
 | -------------------------------------------------------------------------- | -------------- | --------------------------------------------- | -------------------------------------------------------------------------------------- |
 | [OpenAI](/ai-gateway/providers/openai)                                     | `openai`       | API key, optional base URL                    | Chat, Responses, Messages, embeddings, images, speech, transcription, realtime, models |
 | [Anthropic](/ai-gateway/providers/anthropic)                               | `anthropic`    | API key, optional base URL                    | Messages, Chat, Responses, models                                                      |
-| [Azure OpenAI](/ai-gateway/providers/azure-openai)                         | `azure`        | API key, endpoint, API version                | Chat, Responses, Messages, embeddings, models                                          |
+| [Azure OpenAI](/ai-gateway/providers/azure-openai)                         | `azure`        | API key, endpoint, API version                | Chat, Responses, Messages, embeddings, realtime, models                                |
 | [AWS Bedrock](/ai-gateway/providers/bedrock)                               | `bedrock`      | Access key id, secret access key, region      | Chat, Responses, Messages, embeddings, models                                          |
 | [Google Vertex AI](/ai-gateway/providers/vertex)                           | `vertex`       | Service account JSON, project, location       | Chat, Responses, Messages, embeddings, images, Gemini native, models                   |
 | [Google Gemini](/ai-gateway/providers/gemini)                              | `gemini`       | API key, optional project and location        | Chat, Responses, Messages, embeddings, images, Gemini native, models                   |
@@ -15070,7 +15115,7 @@ The provider ids `azure_openai`, `aws_bedrock`, `vertex_ai`, `google_vertex` and
 | Embeddings            | `POST /v1/embeddings`                                           | OpenAI wire format.                                                                                                                                        |
 | Speech, transcription | `POST /v1/audio/speech`, `POST /v1/audio/transcriptions`        | OpenAI and ElevenLabs.                                                                                                                                     |
 | Images                | `POST /v1/images/generations`, `POST /v1/images/edits`          | A direct OpenAI, Google Gemini or Google Vertex AI credential. Both are non-streaming. See [Images](/ai-gateway/api/images).                               |
-| Realtime              | `POST /v1/realtime/client_secrets`                              | OpenAI only.                                                                                                                                               |
+| Realtime              | `POST /v1/realtime/client_secrets`                              | OpenAI and Azure OpenAI.                                                                                                                                   |
 | Gemini native         | `/v1beta/*`                                                     | The Google GenAI SDKs. Gemini and Vertex AI.                                                                                                               |
 | ElevenLabs native     | `POST /v1/text-to-speech/{voice_id}`, `POST /v1/speech-to-text` | The ElevenLabs SDKs.                                                                                                                                       |
 | Models                | `GET /v1/models`                                                | Lists the models the key can call, as bare names without a provider prefix. Azure OpenAI, Bedrock and Vertex AI list the models you configured on the row. |
@@ -24145,6 +24190,15 @@ description: "Manage evaluator configurations for your project. Create, update, 
 ## Intro
 
 Manage evaluator configurations for your project. Create, update, and organize evaluators used for online evaluations, guardrails, and experiments.
+
+---
+
+# FILE: ./api-reference/evaluators-config/restore-an-evaluator-version.mdx
+
+---
+title: "Restore an evaluator version"
+openapi: "POST /api/v1/evaluators/{evaluatorId}/versions/{version}/restore"
+---
 
 ---
 
@@ -39042,9 +39096,9 @@ The evaluators are grouped in the same five categories the platform shows:
 
 Create an evaluator from the **Replies in the right language** template. It is a yes or no question on a [decision model](/features/instant-evals/overview) with a prompt you can read and edit. When the person asks for another language, that language is the right one.
 
-`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. From then on the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
+`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. In a self-hosted project with no model that can answer, a saved check keeps its settings and is moved later, once there is one. After the move, the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
 
-- **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). Without one, [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install without one, the project's first own decision model, or LangWatch Instant when there is none. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
+- **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). Without one, [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install without one, the project's first own decision model, or the project's default evaluator model as an LLM judge when there is none. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
 - **Text sent:** the input and the output are sent to the model that answers. A check that reads only the output sends only the output.
 - **Expected language:** `expected_language` is named in the question. With `check_for` set to `output_matches_language` only the output is read, which needs an `expected_language`. Otherwise the input and the output both have to be in it.
 - **No expected language:** the output is compared with the language of the input, whatever `check_for` says. Without an input the result is `skipped`, and a guardrail call returns `passed: false`.
@@ -44204,17 +44258,20 @@ Guardrails add latency. For time-sensitive applications:
 ---
 title: "Set up online evaluations from the CLI or MCP"
 sidebarTitle: CLI and MCP
-description: Create, check and change an online evaluation with a query and a level from the LangWatch CLI or from a coding agent over MCP, then add the alert.
+description: Create, check, price and change an online evaluation from the LangWatch CLI or from your own coding agent over MCP, then read the results and add the alert.
 ---
 
 An online evaluation has a query that chooses what to judge, a level that says what one judged item is, and a saved evaluator. The CLI and the MCP server set all three, so a coding agent can do it without the screen.
 
 | Step | CLI | MCP tool |
 |------|-----|----------|
+| Turn on a ready-made one | `langwatch monitor templates`, `langwatch monitor apply-template` | `platform_list_monitor_templates`, `platform_apply_monitor_template` |
 | Create the evaluator | `langwatch evaluator create` | `platform_create_evaluator` |
-| Check the query | `langwatch monitor check-query` | `platform_check_monitor_query` |
+| Check the query and its cost | `langwatch monitor check-query` | `platform_check_monitor_query` |
 | Create the online evaluation | `langwatch monitor create` | `platform_create_monitor` |
-| Change it | `langwatch monitor update` | `platform_update_monitor` |
+| Change it, switch it on or off | `langwatch monitor update` | `platform_update_monitor` |
+| Read the results | `langwatch query run` | `run_query` |
+| Change the evaluator, go back to a version | `langwatch evaluator update`, `langwatch evaluator restore` | `platform_update_evaluator`, `platform_restore_evaluator_version` |
 | Add the alert | `langwatch trigger create` | `platform_create_trigger` |
 
 ## Judge conversations, step by step
@@ -44249,11 +44306,27 @@ langwatch monitor check-query --level conversation \
 The answer has the variables the query gives the evaluator, about how many conversations matched a day over the last days, and what judging them costs. It has counts and issues, never trace content, and does not save the evaluation.
 </Step>
 
-<Step title="Create it">
+<Step title="Look at what it matches">
+Run the query yourself with a `LIMIT` to read a few of the traces it picks. The end rule, the conditions of `--only-when` and a batch's window are not part of the query, so they are not applied here.
+
+```bash
+(cat conversations.sql; echo "LIMIT 5") > sample.sql
+langwatch query run --sql-file sample.sql
+```
+</Step>
+
+<Step title="Create it switched off">
 ```bash
 langwatch monitor create "Request solved" --level conversation \
   --query-file conversations.sql --evaluator-id <evaluatorId> \
-  --sample 0.5 --daily-cap 5
+  --sample 0.5 --daily-cap 5 --disabled
+```
+</Step>
+
+<Step title="Switch it on">
+```bash
+langwatch monitor get <monitorId>
+langwatch monitor update <monitorId> --enabled true
 ```
 </Step>
 
@@ -44272,6 +44345,31 @@ langwatch trigger create "Request not solved" \
 A trace that names no origin is judged about five minutes after it arrives, once LangWatch counts it as application traffic.
 
 Over MCP the same fields are `level`, `query`, `evaluatorId`, `sample` and `dailyCapUsd` on `platform_create_monitor`, and `monitorId`, `query`, `action` and `actionParams` on `platform_create_trigger`.
+
+## Start from a template
+
+`langwatch monitor templates` lists the ready-made online evaluations. A template saves its own evaluator and online evaluation, which runs at once on every match. A template that calls a model gets a daily cap of 1 USD. One that judges with the query alone is free of charge and has no cap.
+
+```bash
+langwatch monitor apply-template task-resolved
+langwatch monitor apply-template required-tool-called --span search_orders
+```
+
+A template that judges one tool needs `--span`. The list ends with the tool spans your project sent in the last 7 days.
+
+## Judge only when a condition holds
+
+`--only-when` (`preconditions` over MCP) adds conditions a match must also meet, all of them. Pass the same ones to `check-query` and the count and the cost include them.
+
+```bash
+langwatch monitor check-query --evaluator-id <evaluatorId> \
+  --only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'
+
+langwatch monitor update <monitorId> \
+  --only-when '[{"field":"metadata.value","key":"plan","rule":"is","value":"pro"}]'
+```
+
+The rules are `is`, `contains`, `not_contains` and `matches_regex`. `--only-when none` removes the conditions. A batch does not read them: put the condition in its query.
 
 ## Levels
 
@@ -44340,6 +44438,20 @@ A create through the [REST API](/api-reference/monitors/overview) never adds a q
 | Sort into categories | `langevals/llm_category` | `model`, `prompt`, `categories` |
 | Judge with the query alone, with no model | `langwatch/query` | `resultType`, `column`, `failOnMatch` |
 
+A judge runs on an LLM or on a decision model, whichever `model` names. A judge on a decision model can answer up to 4 more questions in the same call, and pick a reason when it fails:
+
+```bash
+langwatch evaluator update <evaluatorId> --decision-asks '{
+  "questions": [
+    { "id": "tone", "kind": "boolean", "instructions": "Is the reply polite?" },
+    { "id": "effort", "kind": "score", "range": { "min": 1, "max": 5 }, "instructions": "How much effort did the user need?" }
+  ],
+  "reasons": { "options": [{ "name": "wrong_order", "description": "Changed the wrong order" }], "askWhen": "fail" }
+}'
+```
+
+For a check in Python, use `langwatch evaluator create "No card numbers" --code check.py --input output`.
+
 `--fail-on` (`failOn` over MCP) sets the answers that count as a fail, for example `--fail-on rude,dismissive` on a category judge. `langwatch evaluator types` lists the rest.
 
 ## Change an online evaluation
@@ -44354,7 +44466,29 @@ langwatch monitor update <monitorId> --enabled false
 
 There is one addition. A new query on a conversation that has no end rule and no idle timeout also gets the default end rule, because a conversation that never ends is never judged. The REST API does not add it: send `endRule` with the query.
 
-A change of query or level, or one CLI flag of a schedule or end rule, reads the saved evaluation first. The API key then needs `evaluations:view` as well as `evaluations:update`.
+A change of query, level or conditions, or one CLI flag of a schedule or end rule, reads the saved evaluation first. The API key then needs `evaluations:view` as well as `evaluations:update`.
+
+## Change the evaluator, and go back
+
+Each update that changes something saves a new version. An online evaluation runs the latest one, or the version a label points at.
+
+```bash
+langwatch evaluator update <evaluatorId> --settings '{"model":"openai/gpt-6-luna","prompt":"..."}' \
+  --commit-message "Shorter prompt"
+langwatch evaluator versions <evaluatorId>
+langwatch evaluator restore <evaluatorId> 2
+langwatch evaluator deploy <evaluatorId> production --version 2
+```
+
+`restore` brings the whole old version back as the newest one: name, settings, failing answers, extra questions, and the workflow of a workflow evaluator. When the evaluator already is that version, no new version is saved and the answer says so. A restore does not move a label.
+
+## Read the results
+
+Results are in `evaluations`. `EvaluatorId` holds the id of the monitor:
+
+```bash
+langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' LIMIT 20"
+```
 
 ## When a query is refused
 
@@ -91527,6 +91661,10 @@ Discover the installed CLI contract first:
 langwatch monitor create --help
 ```
 
+With the LangWatch MCP server connected and no CLI, the same steps are tools: `platform_create_evaluator`, `platform_check_monitor_query`, `platform_create_monitor`, `platform_update_monitor`, `run_query` and `platform_create_trigger`.
+
+A ready-made one may already fit. `langwatch monitor templates` lists them, and `langwatch monitor apply-template <templateId>` creates the evaluator and an online evaluation that runs at once. One that calls a model gets a daily cap of 1 USD. One that judges a tool needs `--span <toolName>`.
+
 An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
 1. **Level.** Use `trace` for per-interaction quality, `conversation` for multi-message outcomes such as whether the request was solved, and `batch` with `--schedule` for a periodic review.
@@ -91539,6 +91677,8 @@ An online evaluation has three parts: a level, a query that chooses what to judg
      --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
+   `langwatch/query` judges with the query alone and costs nothing. `--code check.py --input output` saves a Python check. A judge whose `model` is a decision model can answer more questions in the same call with `--decision-asks`.
+
 3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition. At `trace` and `conversation` level the online evaluation sets the period itself, so add no time condition:
 
    ```sql online-evaluation
@@ -91547,13 +91687,15 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    WHERE Origin IN ('', 'application') AND TraceCount > 3
    ```
 
-   Check it before saving. The answer names each issue and what to change, and about how much matched. Nothing matched means the condition is wrong or there is no such traffic: say which.
+   Check it before saving. The answer names each issue and what to change, about how much matched, and what judging it costs a day. Nothing matched means the condition is wrong or there is no such traffic: say which.
 
    ```bash
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
    ```
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+   To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
+
+4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
 
    ```bash
    langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
@@ -91581,6 +91723,10 @@ langwatch monitor get <idOrSlugOrName> --format json
 ```
 
 The task is complete only when the created monitor appears with the intended evaluator, query, execution mode, level, sample rate, and enabled state. The API answers level `thread` for a conversation.
+
+## Change the Evaluator
+
+Each `langwatch evaluator update` that changes something saves a new version, and the online evaluation runs the latest one unless it names a label. Say what changed with `--commit-message`. `langwatch evaluator versions <id>` lists them and `langwatch evaluator restore <id> <version>` brings a whole old one back as the newest, or says it already is the same. Labels do not move by themselves.
 
 ## Add a Guardrail
 
@@ -91611,9 +91757,12 @@ Treat the snippet as a shape, not a substitute for the installed docs. Preserve 
 
 For an online evaluation:
 
-1. Send or reuse a representative traced interaction in the target project.
+1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Confirm a real evaluation result appears in Online Evaluations analytics.
+3. Check every 15 seconds, for up to 3 minutes, until the result of that trace has the status `processed`. Without one, sampling or the query may have left the trace out: try up to 3 other interactions the query matches, then tell the user the evaluation is not verified yet. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+   ```bash
+   langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
+   ```
 
 For a guardrail:
 
@@ -95345,6 +95494,10 @@ Discover the installed CLI contract first:
 langwatch monitor create --help
 ```
 
+With the LangWatch MCP server connected and no CLI, the same steps are tools: `platform_create_evaluator`, `platform_check_monitor_query`, `platform_create_monitor`, `platform_update_monitor`, `run_query` and `platform_create_trigger`.
+
+A ready-made one may already fit. `langwatch monitor templates` lists them, and `langwatch monitor apply-template <templateId>` creates the evaluator and an online evaluation that runs at once. One that calls a model gets a daily cap of 1 USD. One that judges a tool needs `--span <toolName>`.
+
 An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
 1. **Level.** Use `trace` for per-interaction quality, `conversation` for multi-message outcomes such as whether the request was solved, and `batch` with `--schedule` for a periodic review.
@@ -95357,6 +95510,8 @@ An online evaluation has three parts: a level, a query that chooses what to judg
      --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
+   `langwatch/query` judges with the query alone and costs nothing. `--code check.py --input output` saves a Python check. A judge whose `model` is a decision model can answer more questions in the same call with `--decision-asks`.
+
 3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition. At `trace` and `conversation` level the online evaluation sets the period itself, so add no time condition:
 
    ```sql online-evaluation
@@ -95365,13 +95520,15 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    WHERE Origin IN ('', 'application') AND TraceCount > 3
    ```
 
-   Check it before saving. The answer names each issue and what to change, and about how much matched. Nothing matched means the condition is wrong or there is no such traffic: say which.
+   Check it before saving. The answer names each issue and what to change, about how much matched, and what judging it costs a day. Nothing matched means the condition is wrong or there is no such traffic: say which.
 
    ```bash
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
    ```
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+   To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
+
+4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
 
    ```bash
    langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
@@ -95399,6 +95556,10 @@ langwatch monitor get <idOrSlugOrName> --format json
 ```
 
 The task is complete only when the created monitor appears with the intended evaluator, query, execution mode, level, sample rate, and enabled state. The API answers level `thread` for a conversation.
+
+## Change the Evaluator
+
+Each `langwatch evaluator update` that changes something saves a new version, and the online evaluation runs the latest one unless it names a label. Say what changed with `--commit-message`. `langwatch evaluator versions <id>` lists them and `langwatch evaluator restore <id> <version>` brings a whole old one back as the newest, or says it already is the same. Labels do not move by themselves.
 
 ## Add a Guardrail
 
@@ -95429,9 +95590,12 @@ Treat the snippet as a shape, not a substitute for the installed docs. Preserve 
 
 For an online evaluation:
 
-1. Send or reuse a representative traced interaction in the target project.
+1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Confirm a real evaluation result appears in Online Evaluations analytics.
+3. Check every 15 seconds, for up to 3 minutes, until the result of that trace has the status `processed`. Without one, sampling or the query may have left the trace out: try up to 3 other interactions the query matches, then tell the user the evaluation is not verified yet. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+   ```bash
+   langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
+   ```
 
 For a guardrail:
 

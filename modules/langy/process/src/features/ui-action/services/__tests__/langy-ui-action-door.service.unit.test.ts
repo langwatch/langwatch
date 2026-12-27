@@ -28,6 +28,7 @@ const SCOPED_KEY: RestResolvedProjectCredential = {
   ingestionTemplateId: null,
   project: PROJECT,
 };
+const LEGACY_KEY: RestResolvedProjectCredential = { type: "legacyProjectKey", project: PROJECT };
 
 function door(options: { caller?: LangyRestCaller; allowed?: boolean }) {
   return LangyUiActionDoorService.create({
@@ -79,6 +80,61 @@ describe("given the CLI's UI-action door", () => {
           dispatch({ conversationId: "c", kind: "workbench.duplicateTarget", payload: {} }),
         ),
       ).rejects.toMatchObject({ code: "api_key_permission_denied" });
+    });
+  });
+
+  describe("when it dispatches a read of the workbench", () => {
+    /** @scenario "get-state leaves dataset rows out for a key that may not read datasets" */
+    it.each([
+      {
+        key: "a key for both",
+        credential: SCOPED_KEY,
+        granted: ["experiments:view", "datasets:view"],
+        canReadDatasets: true,
+      },
+      {
+        key: "a key for experiments alone",
+        credential: SCOPED_KEY,
+        granted: ["experiments:view"],
+        canReadDatasets: false,
+      },
+      {
+        key: "a legacy project key",
+        credential: LEGACY_KEY,
+        granted: [],
+        canReadDatasets: false,
+      },
+    ])("tells the fallback whether $key covers dataset rows", async (expected) => {
+      const granted: readonly string[] = expected.granted;
+      const dispatched: unknown[] = [];
+      const service = LangyUiActionDoorService.create({
+        callers: {
+          getCaller: async () => ({ dark: false, projectId: PROJECT.id, userId: "user-1" }),
+        },
+        catalog: LangyUiActionCatalogService.create(),
+        authz: createApiFixture<AuthzApi>({
+          hasApiKeyPermission: async ({ permission }) => granted.includes(permission),
+        }),
+        actions: createApiFixture<LangyUiActionService>({
+          dispatch: async (input) => {
+            dispatched.push(input);
+            return {
+              status: "done",
+              executedVia: "backend",
+              actionId: "action-1",
+              kind: input.kind,
+              result: null,
+            };
+          },
+        }),
+      });
+
+      await service.dispatch({
+        ...dispatch({ conversationId: "c", kind: "workbench.getState", payload: {} }),
+        credential: expected.credential,
+      });
+
+      expect(dispatched).toMatchObject([{ canReadDatasets: expected.canReadDatasets }]);
     });
   });
 

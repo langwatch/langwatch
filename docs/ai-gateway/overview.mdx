@@ -45,7 +45,7 @@ The gateway then gives you, on every request it authenticates:
 | Transcription                | `POST /v1/audio/transcriptions`                                 | OpenAI      |
 | Image generation             | `POST /v1/images/generations`                                   | OpenAI      |
 | Image editing                | `POST /v1/images/edits`                                         | OpenAI      |
-| Realtime session credentials | `POST /v1/realtime/client_secrets`                              | OpenAI      |
+| Realtime session credentials | `POST /v1/realtime/client_secrets`                              | OpenAI, Azure OpenAI |
 | Model list                   | `GET /v1/models`                                                | OpenAI      |
 | Gemini native                | `/v1beta/*`                                                     | Google      |
 | Gemini Live Duplex           | `GET /v1beta/interactions/live` (WebSocket)                     | Google      |

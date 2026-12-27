@@ -231,6 +231,12 @@ Feature: Fold projections read back their own state
     When a batch's cache read fails and its cache write is rejected
     Then the job fails if the older entry is still there, and completes if it is not
 
+  # Without an answer nothing says that an entry is there to run again from.
+  Scenario: a batch whose cache read, write and expiry are all rejected completes
+    Given a fold cached a state
+    When a batch's cache read fails, its cache write is rejected, and so is keeping the older entry
+    Then the job completes, and the durable row holds the batch
+
   Scenario: an older entry that cannot be kept long enough is waited out
     Given a fold cached a state that expires before the batch would run again
     When the batch's cache write is rejected, and so is keeping the older entry longer

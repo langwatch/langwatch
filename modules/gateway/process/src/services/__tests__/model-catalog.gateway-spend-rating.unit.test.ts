@@ -176,6 +176,61 @@ describe("rateSpendNanoUsd", () => {
     });
   });
 
+  describe("given a realtime call that read audio from the cache", () => {
+    /** @scenario "Cached audio tokens are billed at the cached audio rate" */
+    it("prices cached audio at the cached audio rate, apart from cached text", () => {
+      const { costNanoUsd } = spendRating.rateSpendNanoUsd({
+        model: "openai/gpt-realtime-mini",
+        usage: usage({ cache_read_input_tokens: 1000, cache_read_audio_tokens: 600 }),
+      });
+      // 400 * $0.06/M + 600 * $0.30/M. At the audio input rate the same audio costs $0.006.
+      expect(costNanoUsd).toBe(204_000);
+    });
+  });
+
+  describe("given a voice call on Azure OpenAI", () => {
+    const call = usage({
+      input_tokens: 200,
+      input_audio_tokens: 800,
+      cache_read_input_tokens: 1000,
+      cache_read_audio_tokens: 600,
+      output_tokens: 50,
+      output_audio_tokens: 250,
+    });
+    const costOf = (model: string, quantities: SpendUsage) =>
+      spendRating.rateSpendNanoUsd({ model, usage: quantities }).costNanoUsd;
+
+    /** @scenario "An Azure session is priced at Azure's Data Zone rates" */
+    it("takes Azure's price under the azure/ id and OpenAI's without it", () => {
+      expect(costOf("azure/gpt-realtime-2.1", call)).toBe(48_400_000);
+      expect(costOf("openai/gpt-realtime-2.1", call)).toBe(44_000_000);
+      expect(costOf("gpt-realtime-2.1", call)).toBe(44_000_000);
+    });
+
+    /** @scenario "An Azure session is priced at Azure's Data Zone rates" */
+    it("prices transcription by its own model", () => {
+      const heard = usage({ input_audio_tokens: 1000, output_tokens: 100 });
+      expect(costOf("azure/gpt-4o-transcribe", heard)).toBe(7_700_000);
+      expect(costOf("openai/gpt-4o-transcribe", heard)).toBe(7_000_000);
+      expect(costOf("azure/gpt-transcribe", usage({ audio_ms: 60_000 }))).toBe(4_950_000);
+      expect(costOf("azure/gpt-live-transcribe", usage({ audio_ms: 60_000 }))).toBe(18_700_000);
+      expect(costOf("azure/gpt-4o-mini-transcribe", heard)).toBe(3_850_000);
+    });
+
+    /** @scenario "An Azure session is priced at Azure's Data Zone rates" */
+    it("keeps each Azure voice model on its own price", () => {
+      const spoken = usage({ input_audio_tokens: 1_000_000 });
+      expect(costOf("azure/gpt-realtime-2", spoken)).toBe(38_400_000_000);
+      expect(costOf("azure/gpt-realtime-2.1", spoken)).toBe(35_200_000_000);
+      expect(costOf("azure/gpt-realtime-1.5", spoken)).toBe(35_200_000_000);
+      expect(costOf("azure/gpt-realtime", spoken)).toBe(35_200_000_000);
+      expect(costOf("azure/gpt-realtime-mini", spoken)).toBe(11_000_000_000);
+      const hour = usage({ audio_ms: 3_600_000 });
+      expect(costOf("azure/gpt-realtime-translate", hour)).toBe(2_448_000_000);
+      expect(costOf("azure/gpt-realtime-whisper", hour)).toBe(1_020_000_000);
+    });
+  });
+
   describe("given an image generation with an image token split", () => {
     describe("when the request is rated", () => {
       it("prices gpt-image-2 by its text prompt and its output image tokens", () => {

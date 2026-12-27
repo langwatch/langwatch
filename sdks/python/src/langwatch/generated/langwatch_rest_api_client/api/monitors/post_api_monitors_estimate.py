@@ -84,9 +84,10 @@ def sync_detailed(
 
      Count what a draft online evaluation matches a day and what judging it costs, before saving it.
     Counts the last 7 days, or the last day when the project sends over 100,000 traces a day;
-    `isAtLeast` marks a count that stopped at its limit. An invalid query answers 200 with `valid:
-    false` and its issues. No trace content is returned. Answers are cached for 5 minutes and count
-    against the project's LangWatchQL rate limit.
+    `isAtLeast` marks a count that stopped at its limit. `preconditions` counts only the matches that
+    also meet the monitor's own conditions, as a run checks them; a batch ignores them. An invalid query
+    answers 200 with `valid: false` and its issues. No trace content is returned. Answers are cached for
+    5 minutes and count against the project's LangWatchQL rate limit.
 
     Args:
         body (PostApiMonitorsEstimateBody):
@@ -119,9 +120,10 @@ def sync(
 
      Count what a draft online evaluation matches a day and what judging it costs, before saving it.
     Counts the last 7 days, or the last day when the project sends over 100,000 traces a day;
-    `isAtLeast` marks a count that stopped at its limit. An invalid query answers 200 with `valid:
-    false` and its issues. No trace content is returned. Answers are cached for 5 minutes and count
-    against the project's LangWatchQL rate limit.
+    `isAtLeast` marks a count that stopped at its limit. `preconditions` counts only the matches that
+    also meet the monitor's own conditions, as a run checks them; a batch ignores them. An invalid query
+    answers 200 with `valid: false` and its issues. No trace content is returned. Answers are cached for
+    5 minutes and count against the project's LangWatchQL rate limit.
 
     Args:
         body (PostApiMonitorsEstimateBody):
@@ -149,9 +151,10 @@ async def asyncio_detailed(
 
      Count what a draft online evaluation matches a day and what judging it costs, before saving it.
     Counts the last 7 days, or the last day when the project sends over 100,000 traces a day;
-    `isAtLeast` marks a count that stopped at its limit. An invalid query answers 200 with `valid:
-    false` and its issues. No trace content is returned. Answers are cached for 5 minutes and count
-    against the project's LangWatchQL rate limit.
+    `isAtLeast` marks a count that stopped at its limit. `preconditions` counts only the matches that
+    also meet the monitor's own conditions, as a run checks them; a batch ignores them. An invalid query
+    answers 200 with `valid: false` and its issues. No trace content is returned. Answers are cached for
+    5 minutes and count against the project's LangWatchQL rate limit.
 
     Args:
         body (PostApiMonitorsEstimateBody):
@@ -182,9 +185,10 @@ async def asyncio(
 
      Count what a draft online evaluation matches a day and what judging it costs, before saving it.
     Counts the last 7 days, or the last day when the project sends over 100,000 traces a day;
-    `isAtLeast` marks a count that stopped at its limit. An invalid query answers 200 with `valid:
-    false` and its issues. No trace content is returned. Answers are cached for 5 minutes and count
-    against the project's LangWatchQL rate limit.
+    `isAtLeast` marks a count that stopped at its limit. `preconditions` counts only the matches that
+    also meet the monitor's own conditions, as a run checks them; a batch ignores them. An invalid query
+    answers 200 with `valid: false` and its issues. No trace content is returned. Answers are cached for
+    5 minutes and count against the project's LangWatchQL rate limit.
 
     Args:
         body (PostApiMonitorsEstimateBody):

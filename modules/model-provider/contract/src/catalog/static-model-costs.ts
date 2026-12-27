@@ -1,4 +1,5 @@
 import type { ModelCostRate, ModelCostRateTier } from "../model-provider.ts";
+import { AZURE_VOICE_PRICES } from "./azure-voice-prices.ts";
 import { isCodexModel } from "./codex-restrictions.ts";
 import { DECISION_MODELS, GATEWAY_ONLY_DECISION_MODELS } from "./decision-models.ts";
 import { GEMINI_LIVE_PART_PRICES } from "./gemini-live-prices.ts";
@@ -95,6 +96,7 @@ export function catalogCostRatesOf(
           cacheCreation1hCostPerToken: deriveCacheWrite1hRate(modelId, model.pricing),
           inputAudioCostPerToken: model.pricing.audioCostPerToken,
           outputAudioCostPerToken: deriveAudioOutputRate(modelId, model.pricing),
+          cacheReadAudioCostPerToken: model.pricing.audioCacheReadPerToken,
           inputImageCostPerToken: model.pricing.imageCostPerToken,
           outputImageCostPerToken: model.pricing.imageOutputCostPerToken,
           inputCostPerCharacter: model.pricing.inputCostPerCharacter,
@@ -113,7 +115,7 @@ export function catalogCostRatesOf(
       );
     })
     .filter((rate) => !rate.model.includes("openrouter/"))
-    .concat(decisionModelGatewayRates(), geminiLivePartRates())
+    .concat(decisionModelGatewayRates(), geminiLivePartRates(), azureVoiceRates())
     .toSorted(compareSpecificity);
 }
 
@@ -140,6 +142,18 @@ function geminiLivePartRates(): ModelCostRate[] {
   return Object.entries(GEMINI_LIVE_PART_PRICES).map(([name, price]) => ({
     model: `gemini/${name}`,
     regex: modelPattern(`gemini/${name}`),
+    ...price,
+  }));
+}
+
+/**
+ * Voice models as Azure prices them. The pattern requires the `azure/` prefix, so the same model
+ * named without it, or as OpenAI's, never takes Azure's rate.
+ */
+function azureVoiceRates(): ModelCostRate[] {
+  return Object.entries(AZURE_VOICE_PRICES).map(([name, price]) => ({
+    model: `azure/${name}`,
+    regex: modelPattern(`azure/${name}`).replace("^(azure\\/)?", "^azure\\/"),
     ...price,
   }));
 }

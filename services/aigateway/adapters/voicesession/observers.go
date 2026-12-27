@@ -39,6 +39,9 @@ type Event struct {
 	// Closed is set when the vendor says the session is over.
 	Closed      bool
 	CloseReason string
+	// Transcriber is the transcription model a Realtime session now runs, by
+	// the vendor's own name. Empty when the event states none.
+	Transcriber string
 
 	// Totals is Google Live Interactions' running usage of the interaction.
 	Totals *InteractionTotals
@@ -49,8 +52,10 @@ type Event struct {
 	Reconnect bool
 }
 
+// empty reports an event the supervisor has nothing to do with.
 func (e Event) empty() bool {
-	return e.Usage == nil && e.Totals == nil && !e.HasSeconds && !e.Closed && !e.Started && !e.Failed && !e.Reconnect
+	return e.Usage == nil && e.Totals == nil && !e.HasSeconds && e.Transcriber == "" &&
+		!e.Closed && !e.Started && !e.Failed && !e.Reconnect
 }
 
 // OpenAI Live server events the supervisor reads. Everything else is dropped.
@@ -78,9 +83,20 @@ func IsReflectedAudio(eventType string) bool {
 	return eventType == liveEventInputAudio || eventType == liveEventOutputAudio
 }
 
-// ObserveRealtimeEvent reads one OpenAI Realtime server event: response.done
-// keyed by the response id, or an input transcription keyed by its item id.
+// The Realtime events that state the session's configuration as it stands.
+const (
+	realtimeEventCreated = "session.created"
+	realtimeEventUpdated = "session.updated"
+)
+
+// ObserveRealtimeEvent reads one Realtime server event: response.done keyed by
+// the response id, an input transcription keyed by its item id, or the
+// transcription model of a session that was created or updated.
 func ObserveRealtimeEvent(frame []byte) Event {
+	switch PeekEventType(frame) {
+	case realtimeEventCreated, realtimeEventUpdated:
+		return Event{Transcriber: gjson.GetBytes(frame, "session.audio.input.transcription.model").String()}
+	}
 	entry, ok := domain.ParseRealtimeSocketEvent(frame)
 	if !ok {
 		return Event{}

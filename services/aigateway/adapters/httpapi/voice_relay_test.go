@@ -7,6 +7,7 @@ package httpapi
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -23,6 +24,7 @@ import (
 	"github.com/langwatch/langwatch/pkg/health"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaymetrics"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/modelresolver"
+	"github.com/langwatch/langwatch/services/aigateway/adapters/providers"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/voicesession"
 	"github.com/langwatch/langwatch/services/aigateway/app"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
@@ -41,6 +43,8 @@ type socketVendor struct {
 	headers  []http.Header
 	frames   chan string
 	conns    chan *websocket.Conn
+	// refuse answers the handshake itself when set.
+	refuse func(w http.ResponseWriter)
 }
 
 func newSocketVendor(t *testing.T) *socketVendor {
@@ -53,6 +57,10 @@ func newSocketVendor(t *testing.T) *socketVendor {
 		v.urls = append(v.urls, r.URL.RequestURI())
 		v.headers = append(v.headers, r.Header.Clone())
 		v.mu.Unlock()
+		if v.refuse != nil {
+			v.refuse(w)
+			return
+		}
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"realtime"}})
 		if err != nil {
 			return
@@ -480,7 +488,7 @@ func TestSocketNeedsACredentialOfTheRoutesVendor(t *testing.T) {
 	g := newSocketGateway(t, &brokerWorld{}, nil, app.WithAuth(&mockAuth{
 		resolveFn: func(context.Context, string) (*domain.Bundle, error) {
 			bundle := testBundle()
-			bundle.Credentials = []domain.Credential{{ID: "cred-azure", ProviderID: domain.ProviderAzure, APIKey: "azure-key"}}
+			bundle.Credentials = []domain.Credential{{ID: "cred-gemini", ProviderID: domain.ProviderGemini, APIKey: "gemini-key"}}
 			return bundle, nil
 		},
 	}))
@@ -493,6 +501,92 @@ func TestSocketNeedsACredentialOfTheRoutesVendor(t *testing.T) {
 	}
 	assert.Zero(t, g.vendor.dialed())
 	assert.Empty(t, g.world.reserved)
+}
+
+// newAzureSocketGateway is a gateway whose key holds an OpenAI credential and
+// an Azure resource, both answered by the fake vendor.
+func newAzureSocketGateway(t *testing.T, world *brokerWorld) *socketGateway {
+	t.Helper()
+	var g *socketGateway
+	g = newSocketGateway(t, world, func(opts *voicesession.Options) {
+		opts.RelayEndpoint = providers.VoiceRelayEndpoint
+	}, app.WithAuth(&mockAuth{resolveFn: func(context.Context, string) (*domain.Bundle, error) {
+		bundle := testBundle()
+		bundle.Credentials = []domain.Credential{
+			{ID: "cred-openai", ProviderID: domain.ProviderOpenAI, APIKey: "sk-provider-openai", Extra: map[string]string{"base_url": g.vendor.server.URL}},
+			{
+				ID: "cred-azure", ProviderID: domain.ProviderAzure, APIKey: "azure-key",
+				Extra:         map[string]string{"endpoint": g.vendor.server.URL},
+				DeploymentMap: map[string]string{"gpt-realtime-2.1": "voice-prod", "gpt-4o-transcribe": "listen-prod"},
+			},
+		}
+		bundle.Config = domain.BundleConfig{Fallback: domain.FallbackConfig{MaxAttempts: 1}}
+		return bundle, nil
+	}}))
+	return g
+}
+
+// @scenario "An Azure Realtime socket is dialed on the customer's resource"
+func TestAzureSocketDialsTheResourceByDeployment(t *testing.T) {
+	t.Parallel()
+	g := newAzureSocketGateway(t, &brokerWorld{})
+
+	client, _, err := g.dial("/v1/realtime?model=azure/gpt-realtime-2.1", bearer(socketVirtualKey), "realtime")
+	require.NoError(t, err)
+	g.vendor.conn()
+	update := `{"type":"session.update","session":{"audio":{"input":{"transcription":{"model":"gpt-4o-transcribe"}}}}}`
+	require.NoError(t, client.Write(context.Background(), websocket.MessageText, []byte(update)))
+	assert.Equal(t, "listen-prod", gjson.Get(g.vendor.frame(), "session.audio.input.transcription.model").String())
+
+	g.vendor.mu.Lock()
+	defer g.vendor.mu.Unlock()
+	assert.Equal(t, "/openai/v1/realtime?model=voice-prod", g.vendor.urls[0])
+	assert.Equal(t, "azure-key", g.vendor.headers[0].Get("api-key"))
+	assert.Empty(t, g.vendor.headers[0].Get("Authorization"))
+	assert.NotContains(t, g.vendor.requests[0], socketVirtualKey)
+	booked := g.reservation()
+	assert.Equal(t, "azure/gpt-realtime-2.1", booked.Model)
+	assert.Equal(t, "cred-azure", booked.ModelProviderID)
+	assert.Equal(t, domain.RealtimeMeteringGateway, booked.Metering)
+}
+
+// @scenario "A model named without a provider stays on the OpenAI credential"
+func TestABareModelOnTheSocketStaysOnOpenAIByteForByte(t *testing.T) {
+	t.Parallel()
+	g := newAzureSocketGateway(t, &brokerWorld{})
+
+	client, _, err := g.dial("/v1/realtime?model=gpt-realtime-2.1", bearer(socketVirtualKey))
+	require.NoError(t, err)
+	update := `{ "type":"session.update", "session":{"audio":{"input":{"transcription":{"model":"gpt-4o-transcribe"}}}} }`
+	require.NoError(t, client.Write(context.Background(), websocket.MessageText, []byte(update)))
+	assert.Equal(t, update, g.vendor.frame())
+
+	g.vendor.mu.Lock()
+	defer g.vendor.mu.Unlock()
+	assert.Equal(t, "/v1/realtime?model=gpt-realtime-2.1", g.vendor.urls[0])
+	assert.Equal(t, "Bearer sk-provider-openai", g.vendor.headers[0].Get("Authorization"))
+	assert.Empty(t, g.vendor.headers[0].Get("api-key"))
+}
+
+// @scenario "An Azure limit answers 429 with Azure's retry time"
+func TestAzureSocketAnswersAzuresOwnLimit(t *testing.T) {
+	t.Parallel()
+	g := newAzureSocketGateway(t, &brokerWorld{})
+	g.vendor.refuse = func(w http.ResponseWriter) {
+		w.Header().Set("Retry-After", "12")
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"code":"429","message":"Rate limit reached."}}`))
+	}
+
+	_, resp, err := g.dial("/v1/realtime?model=azure/gpt-realtime-2.1", bearer(socketVirtualKey))
+	require.Error(t, err)
+	assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
+	assert.Equal(t, "12", resp.Header.Get("Retry-After"))
+	assert.Equal(t, "azure", resp.Header.Get("X-LangWatch-Provider"))
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"error":{"code":"429","message":"Rate limit reached."}}`, string(body))
+	assert.Len(t, g.world.released, 1)
 }
 
 func TestSocketRoutesRefuseARequestThatIsNoUpgrade(t *testing.T) {
