@@ -6,6 +6,7 @@ import {
 import type { z } from "zod";
 
 import { findLlmJudgeMessages } from "./evaluation-llm-judge.rules.ts";
+import { instantEvalJudgeOf } from "./instant-eval-judge-dispatch.rules.ts";
 
 /** The generation parameters an evaluator's judge model may carry: main's whitelist. */
 const GENERATION_PARAM_KEYS = [
@@ -30,7 +31,10 @@ export function pickGenerationParams(
   );
 }
 
-/** An LLM judge's messages, each its role and text alone, as an online run reads them. */
+/**
+ * An LLM judge's messages, each its role and text alone, as an online run reads them. A judge
+ * on a decision model reads its prompt alone, so none are kept for it.
+ */
 function pickJudgeMessages({
   checkType,
   settings,
@@ -39,6 +43,7 @@ function pickJudgeMessages({
   settings: Record<string, unknown>;
 }): { messages?: ReturnType<typeof findLlmJudgeMessages> } {
   if (!isLlmJudgeEvaluator(checkType)) return {};
+  if (instantEvalJudgeOf({ evaluatorType: checkType, settings }).kind === "instant_eval") return {};
   const messages = findLlmJudgeMessages(settings.messages);
   return messages.length > 0 ? { messages } : {};
 }

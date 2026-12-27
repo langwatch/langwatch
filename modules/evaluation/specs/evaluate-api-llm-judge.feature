@@ -175,3 +175,9 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     And an online evaluation whose LLM judge is written as messages
     When it is called over the evaluate API or as a guardrail
     Then langevals gets the saved prompt, the messages joined as one text, and no messages field
+
+  @unit
+  Scenario: A judge on a decision model keeps reading its prompt, not its messages
+    Given an LLM judge written as messages whose model is a decision model
+    When it is called over the evaluate API or as a guardrail
+    Then its settings keep the prompt and no messages, so the variables checked are the prompt's

@@ -113,6 +113,19 @@ describe("parseDispatchSettings, given settings with judge messages", () => {
     );
   });
 
+  describe("when the LLM judge runs on a decision model", () => {
+    /** @scenario "A judge on a decision model keeps reading its prompt, not its messages" */
+    it("drops the messages, as that judge reads its prompt alone", () => {
+      const settings = parseDispatchSettings({
+        checkType: "langevals/llm_boolean",
+        schema: judgeSchema,
+        settings: { model: "langwatch/instant-evals", prompt: "joined", messages },
+      });
+
+      expect(settings).toEqual({ model: "langwatch/instant-evals", prompt: "joined" });
+    });
+  });
+
   describe("when the evaluator is not an LLM judge", () => {
     it("drops the messages its schema does not know", () => {
       const settings = parseDispatchSettings({

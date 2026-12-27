@@ -762,6 +762,8 @@ describe("Feature: The evaluate API and guardrails send a judge written as messa
     await promptOnly.call(BOOLEAN.type, { data }, SLUG_DOORS[0]);
     await bare.call(BOOLEAN.type, { data, settings: { model: MODEL, prompt: JOINED } });
 
+    expect(promptOnly.judged).toHaveLength(1);
+    expect(bare.judged).toHaveLength(1);
     expect(promptOnly.judged[0]?.system).toBe(bare.judged[0]?.system);
     expect(promptOnly.judged[0]?.messages).toEqual(bare.judged[0]?.messages);
   });
