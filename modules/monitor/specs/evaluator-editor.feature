@@ -416,6 +416,12 @@ Feature: The evaluator editor
     And once it is added, Add from reviews is off until an example is removed
 
   @integration
+  Scenario: A ticked correction that is gone no longer counts
+    Given a judge with room for one more example, and one of two corrections ticked
+    When the list is read again without the ticked one
+    Then nothing is ticked, and the other one can be ticked and added
+
+  @integration
   Scenario: Examples are not shown where there are none to use
     Given a new evaluator, or a saved one without examples and without corrections
     Then the page shows no Examples
@@ -425,6 +431,12 @@ Feature: The evaluator editor
     Given a member who may not change evaluations, read traces or read annotations
     When the member opens a saved evaluator that holds an example
     Then the example is listed, the corrections are not read and none can be added
+
+  @integration
+  Scenario: Corrections leave the page with the permission to read them
+    Given a saved judge whose corrections are listed
+    When the member may no longer read traces
+    Then none can be added, and the examples the judge holds stay
 
   @integration
   Scenario: Adding a correction says who can read its text

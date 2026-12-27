@@ -40,6 +40,7 @@ import {
 } from "../../../testing.tsx";
 import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
+import { reread, useReread } from "./reread.fixture.ts";
 
 type PlanInput = Parameters<typeof deriveMonitorMatchPlan>[0];
 
@@ -139,6 +140,8 @@ const store = vi.hoisted(() => ({
   failNext: [] as string[],
   /** What such a call fails with, in place of a plain error. */
   failure: undefined as Error | undefined,
+  /** The corrections Add from reviews lists. */
+  corrections: [] as unknown[],
   test: { kind: "answer" } as
     | { kind: "answer"; result?: unknown }
     | { kind: "fail"; message: string },
@@ -500,6 +503,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             },
             getById: {
               useQuery: () => {
+                useReread();
                 if (store.saved.kind === "loading") return UNREAD;
                 if (store.saved.kind === "fail") {
                   return {
@@ -550,7 +554,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           "monitorApi.evaluators",
         ),
         evaluationReviews: createApiFixture(
-          { getCorrections: { useQuery: () => answered(undefined) } } as never,
+          {
+            getCorrections: {
+              useQuery: () => answered({ examples: store.corrections, hasMore: false }),
+            },
+          } as never,
           "monitorApi.evaluationReviews",
         ),
         evaluations: createApiFixture(
@@ -753,6 +761,7 @@ beforeEach(() => {
   store.assignLabelFailures = 0;
   store.failNext = [];
   store.failure = undefined;
+  store.corrections = [];
   store.test = { kind: "answer", result: TEST_RESULT };
   store.preview = undefined;
   store.previewFails = false;
@@ -797,6 +806,13 @@ const EDITOR_GRANTS = new Set([
   "cost:view",
   "evaluators:deploy",
 ]);
+/** What Add from reviews needs beside them. */
+const REVIEW_GRANTS = new Set([
+  ...EDITOR_GRANTS,
+  "evaluations:update",
+  "traces:view",
+  "annotations:view",
+]);
 
 function renderNew({
   grants = EDITOR_GRANTS,
@@ -813,6 +829,23 @@ function renderEdit({ grants = EDITOR_GRANTS }: { grants?: ReadonlySet<string> }
     <EditOnlineEvaluationScreen />,
     new FakeMonitorHost({ params: { monitorId: "monitor_1" }, grants }),
   );
+}
+
+async function addFromReviews() {
+  await user().click(await screen.findByTestId("add-from-reviews"));
+  await user().click(await screen.findByRole("checkbox", { name: /whatever/ }));
+  await user().click(screen.getByTestId("add-corrections"));
+}
+
+async function removeExample() {
+  await user().click(await screen.findByRole("button", { name: /Remove example.*whatever/ }));
+}
+
+/** Goes back to the page from a save that failed. */
+async function closeSaveDialog() {
+  await waitFor(() => expect(screen.getByTestId("save-version")).toBeEnabled());
+  await user().keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByTestId("save-version-dialog")).toBeNull());
 }
 
 async function pickEngine(kind: string) {
@@ -1951,6 +1984,58 @@ describe("given Test it", () => {
     expect(sent).toHaveProperty("draft.engine.examples", [kept]);
     expect(sent).not.toHaveProperty("draft.examplesOf");
     expect(wrote("evaluators.update")).toEqual([]);
+  });
+
+  /** @scenario "Test it reads the editor's own examples until the whole save is done" */
+  it("tests with an example put back after the save that removed it stopped half way", async () => {
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    store.corrections = [CORRECTED];
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({
+        evaluator: { ...SAVED_JUDGE, engine },
+        evaluatorLabel: "production",
+      }),
+    };
+    store.versions = { versions: [], labels: [], availableLabels: ["production"] };
+    store.assignLabelFailures = 1;
+    const { host } = renderEdit({ grants: REVIEW_GRANTS });
+    await removeExample();
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+
+    await closeSaveDialog();
+    await addFromReviews();
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    const [sent] = wrote("evaluations.testOnlineEvaluation");
+    expect(sent).toHaveProperty("draft.engine.examples", [CORRECTED]);
+    expect(sent).not.toHaveProperty("draft.examplesOf");
+  });
+
+  /** @scenario "Picking another version clears the verdicts its examples did not judge" */
+  it("clears the verdicts when the label picked in History changes", async () => {
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({ evaluator: { ...SAVED_JUDGE, engine } }),
+    };
+    store.versions = {
+      versions: [],
+      labels: [{ label: "staging", version: 1 }],
+      availableLabels: ["staging"],
+    };
+    renderEdit();
+    await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
+    await user().click(screen.getByTestId("run-test"));
+    expect(await screen.findAllByTestId("test-verdict")).not.toHaveLength(0);
+
+    await user().click(screen.getByTestId("open-history"));
+    await user().click(await screen.findByTestId("pin-version-open"));
+    await user().click(within(screen.getByTestId("pin-version")).getByRole("combobox"));
+    await user().click(await screen.findByRole("option", { name: /staging/ }));
+    await waitFor(() => expect(screen.queryAllByTestId("test-verdict")).toHaveLength(0));
   });
 
   /** @scenario "A judge call that errored is counted apart from the fails" */
@@ -3155,6 +3240,7 @@ ORDER BY StartTime DESC`;
     const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
     const monitor = savedMonitor({ evaluator: { ...SAVED_JUDGE, engine } });
     store.saved = { kind: "found", monitor };
+    reread();
     await setPrompt("Is {{output}} polite and short?");
     await save();
     await user().click(await screen.findByTestId("save-version"));
@@ -3175,7 +3261,15 @@ ORDER BY StartTime DESC`;
       labels: [],
     };
     /** Production on version 1, with version 2 the latest. */
-    function openOnLabel({ v1, v2 }: { v1: unknown; v2: unknown }) {
+    function openOnLabel({
+      v1,
+      v2,
+      grants,
+    }: {
+      v1: unknown;
+      v2: unknown;
+      grants?: ReadonlySet<string>;
+    }) {
       const evaluator = { ...SAVED_JUDGE, engine: v1, version: 1 };
       store.saved = {
         kind: "found",
@@ -3189,8 +3283,33 @@ ORDER BY StartTime DESC`;
         labels: [{ label: "production", version: 1 }],
         availableLabels: ["production"],
       };
-      return renderEdit();
+      return renderEdit({ grants });
     }
+
+    /** @scenario "An example taken out after a save stopped half way leaves the new version" */
+    it("removes it from the version that save wrote", async () => {
+      store.corrections = [CORRECTED];
+      const { host } = openOnLabel({ v1: bare, v2: bare, grants: REVIEW_GRANTS });
+      await addFromReviews();
+      store.failNext = ["monitors.update"];
+      await save();
+      await user().click(await screen.findByTestId("save-version"));
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(wrote("evaluators.update")[0]).toMatchObject({
+        examples: { add: [CORRECTED], remove: [] },
+      });
+
+      await closeSaveDialog();
+      await removeExample();
+      await save();
+      expect(await screen.findByTestId("examples-change")).toHaveTextContent("1 example removed");
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(host.successes).toHaveLength(1));
+      expect(wrote("evaluators.update")).toHaveLength(2);
+      expect(wrote("evaluators.update")[1]).toMatchObject({
+        examples: { add: [], remove: ["annotation_1"] },
+      });
+    });
 
     /** @scenario "A save on a label writes the examples the editor shows" */
     it.each([

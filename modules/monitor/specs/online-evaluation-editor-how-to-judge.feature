@@ -513,6 +513,18 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And nothing is saved
 
   @integration
+  Scenario: Test it reads the editor's own examples until the whole save is done
+    Given a save that wrote a version without an example and then could not move the label
+    When the member puts the example back and runs Test it
+    Then evaluations.testOnlineEvaluation is asked with that example, not the saved version's
+
+  @integration
+  Scenario: Picking another version clears the verdicts its examples did not judge
+    Given a tested evaluation whose judge holds an example
+    When the member picks a label in History
+    Then the earlier verdicts are cleared
+
+  @integration
   Scenario: Test it names the saved judge only when it holds examples
     Given a saved evaluation whose judge holds no example at the version that runs
     When the member runs Test it
@@ -1059,6 +1071,13 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When the member saves and the evaluator's versions cannot be read
     Then the editor says so and nothing is written
     And pressing Save again saves
+
+  @integration
+  Scenario: An example taken out after a save stopped half way leaves the new version
+    Given a save that wrote a version with an added example and then failed on the evaluation
+    When the member takes the example out and saves again
+    Then the save dialog says 1 example removed
+    And the evaluator is told to remove it
 
   @unit
   Scenario: The save dialog names the version the examples are compared with

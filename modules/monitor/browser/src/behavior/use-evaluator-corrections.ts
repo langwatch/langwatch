@@ -25,10 +25,13 @@ export function useEvaluatorCorrections({
 }): EvaluatorCorrections {
   const host = useMonitorHost();
   const canAdd = NEEDED.every((permission) => host.hasPermission(permission));
+  const isRead = canAdd && evaluatorId !== undefined;
   const read = monitorApi.evaluationReviews.getCorrections.useQuery(
     { projectId, evaluatorId: evaluatorId ?? "" },
-    { enabled: canAdd && evaluatorId !== undefined },
+    { enabled: isRead },
   );
+  // A permission lost since leaves the last answer in the cache.
+  if (!isRead) return { corrections: [], hasMore: false, retry: undefined };
   return {
     corrections: read.data?.examples ?? [],
     hasMore: read.data?.hasMore ?? false,

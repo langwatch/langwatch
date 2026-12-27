@@ -26,7 +26,9 @@ function CorrectionList({
   room: number;
   onAdd: (annotationIds: readonly string[]) => void;
 }) {
-  const [ticked, setTicked] = useState<readonly string[]>([]);
+  const [picked, setPicked] = useState<readonly string[]>([]);
+  // The list is read again while it is open, so one ticked can be gone from it.
+  const ticked = picked.filter((id) => corrections.some((it) => it.annotationId === id));
   return (
     <VStack align="stretch" gap={3}>
       <Text textStyle="2xs" color="fg.muted">
@@ -44,7 +46,7 @@ function CorrectionList({
               alignItems="start"
               width="full"
               onCheckedChange={({ checked }) =>
-                setTicked((held) =>
+                setPicked((held) =>
                   checked === true
                     ? [...held, annotationId]
                     : held.filter((one) => one !== annotationId),

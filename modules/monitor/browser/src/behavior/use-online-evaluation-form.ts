@@ -400,6 +400,7 @@ function judgeSaveOf({
   variables,
   savedEvaluatorId,
   writtenExamples,
+  appended,
 }: {
   judge: JudgeDraft;
   origin: EditOrigin | undefined;
@@ -409,6 +410,8 @@ function judgeSaveOf({
   writtenExamples: readonly JudgeExample[];
   /** The evaluator an earlier save of this form created. */
   savedEvaluatorId: string | undefined;
+  /** The version a save that stopped half way wrote, which the next one goes on from. */
+  appended: AppendedVersion | undefined;
 }) {
   const adopted = judge.engine === "specialised" ? (judge.saved ?? undefined) : undefined;
   const keepsEvaluator = keepsEvaluatorOf({ judge, origin });
@@ -427,7 +430,9 @@ function judgeSaveOf({
     base: origin.base,
     evaluatorId: origin.evaluatorId,
   });
-  const isJudgeChanged = keepsEvaluator && !adopted && !isSameJudge(write, savedWrite);
+  const heads = appended ? [savedWrite, appended.write] : [savedWrite];
+  const isJudgeChanged =
+    keepsEvaluator && !adopted && heads.some((head) => !isSameJudge(write, head));
   return { adopted, keepsEvaluator, write, savedWrite, isJudgeChanged };
 }
 
@@ -592,7 +597,8 @@ function useExamplesOfSave({
       updated: updatedExamplesOf({ from: appendsTo, to: write }),
       against: pastLatest?.version,
     }),
-    isChanged: sentExamplesOf(memberChange).examples !== undefined,
+    // Until the whole edit is saved, the version that runs may not hold what the editor shows.
+    isChanged: !!appended || sentExamplesOf(memberChange).examples !== undefined,
     refreshLatest: pastLabel.refresh,
   };
 }
@@ -650,7 +656,7 @@ export function useOnlineEvaluationForm({
   });
   const { draft, judge, defaultModel } = useFittedDraft({ projectId, held, given, selection });
   const { name, sample, dailyCap, label, conditions, filledModel } = draft.form;
-  const inputs = { origin, start, variables, savedEvaluatorId, writtenExamples };
+  const inputs = { origin, start, variables, savedEvaluatorId, writtenExamples, appended };
   const { adopted, keepsEvaluator, write, savedWrite, isJudgeChanged } = judgeSaveOf({
     ...inputs,
     judge,

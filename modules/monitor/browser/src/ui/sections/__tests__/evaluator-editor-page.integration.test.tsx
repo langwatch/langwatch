@@ -14,12 +14,15 @@ import { deriveMonitorMatchPlan, MonitorChangedError } from "@langwatch/monitor-
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
 import { useOpenDrafts } from "../../../behavior/open-drafts.store.ts";
+import { MonitorHostProvider } from "../../../model/monitor-host.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import { EvaluatorEditorPage } from "../evaluator-editor-page.tsx";
+import { reread, useReread } from "./reread.fixture.ts";
 import { releaseAnswers, useRewriteDouble } from "./rewrite-query.fixture.ts";
 
 type Input = Record<string, unknown>;
@@ -293,11 +296,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           {
             getCorrections: {
               useQuery: (input: unknown, options: { enabled: boolean }) => {
-                if (!options.enabled) return read(undefined);
+                useReread();
+                const cached = { examples: store.corrections, hasMore: store.hasMoreCorrections };
+                // A read switched off still answers what it cached.
+                if (!options.enabled) {
+                  return read(store.correctionsAsked.length > 0 ? cached : undefined);
+                }
                 store.correctionsAsked.push(input);
-                return store.correctionsFail
-                  ? failedRead("corrections")
-                  : read({ examples: store.corrections, hasMore: store.hasMoreCorrections });
+                return store.correctionsFail ? failedRead("corrections") : read(cached);
               },
             },
           } as never,
@@ -1712,6 +1718,48 @@ describe("given the examples a judge learns from", () => {
     await waitFor(() => expect(screen.getByTestId("add-from-reviews")).toBeDisabled());
     await user().click(screen.getByRole("button", { name: /Remove example.*held0/ }));
     expect(screen.getByTestId("add-from-reviews")).toBeEnabled();
+  });
+
+  /** @scenario "A ticked correction that is gone no longer counts" */
+  it("frees its place and adds only what is still listed", async () => {
+    store.corrections = [correctionOf("a"), correctionOf("b")];
+    const held = Array.from({ length: 7 }, (_, index) => correctionOf(`held${index}`));
+    store.evaluator = { ...SAVED, engine: { ...SAVED.engine, examples: held } };
+    renderSaved();
+    await user().click(await screen.findByTestId("add-from-reviews"));
+    await user().click(await screen.findByRole("checkbox", { name: /Reply a/ }));
+    expect(screen.getByTestId("add-corrections")).toHaveTextContent("Add 1");
+
+    store.corrections = [correctionOf("b")];
+    reread();
+    expect(screen.getByTestId("add-corrections")).toBeDisabled();
+    await user().click(screen.getByRole("checkbox", { name: /Reply b/ }));
+    await user().click(screen.getByTestId("add-corrections"));
+    expect(await examples()).toHaveTextContent("Reply b");
+    expect(await examples()).toHaveTextContent("8 of 8");
+  });
+
+  /** @scenario "Corrections leave the page with the permission to read them" */
+  it("lists none once the member may no longer read traces", async () => {
+    store.corrections = [correctionOf("a")];
+    store.evaluator = { ...SAVED, engine: { ...SAVED.engine, examples: [EXAMPLE] } };
+    let lose: ((grant: string) => void) | undefined;
+    function Page() {
+      const [grants, setGrants] = useState<readonly string[]>(GRANTS);
+      lose = (lost) => setGrants((held) => held.filter((grant) => grant !== lost));
+      const host = new FakeMonitorHost({ editorEnabled: true, grants: new Set(grants) });
+      return (
+        <MonitorHostProvider value={host}>
+          <EvaluatorEditorPage projectId="proj-1" projectSlug="web-app" evaluatorId="evaluator_1" />
+        </MonitorHostProvider>
+      );
+    }
+    renderWithMonitorHost(<Page />);
+    expect(await screen.findByTestId("add-from-reviews")).toBeEnabled();
+
+    act(() => lose?.("traces:view"));
+    expect(screen.queryByTestId("add-from-reviews")).not.toBeInTheDocument();
+    expect(await examples()).toHaveTextContent("Orders ship.");
   });
 
   /** @scenario "Examples are not shown where there are none to use" */

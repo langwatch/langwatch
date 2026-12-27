@@ -324,7 +324,7 @@ function useEditorTest({
   const noun = level === "conversation" ? "conversations" : "traces";
   return {
     run,
-    rows: test.rowsOf(draft),
+    rows: test.rowsOf(tested),
     preview: listed,
     hasNoConversationIds,
     hasUnreadImages,
