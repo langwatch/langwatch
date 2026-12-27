@@ -447,11 +447,12 @@ export interface WorkflowApi {
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<WorkflowUsageCount>;
   /**
    * Workflows whose latest, current or published version, or one of `pinnedVersionIds`, has a
-   * node on one of the models.
+   * node on one of the models. `publishedOnly` leaves out the latest and current versions.
    */
   countByModel(input: {
     models: readonly string[];
     pinnedVersionIds: readonly string[];
+    publishedOnly?: boolean;
   }): Promise<WorkflowModelCount[]>;
 
   // -- suspension (ADR-209) ---------------------------------------------------

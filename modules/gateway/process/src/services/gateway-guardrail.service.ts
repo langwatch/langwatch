@@ -6,6 +6,7 @@ import {
   GatewayGuardrailProjectNotFoundError,
   type ArchiveGatewayGuardrailInput,
   type CreateGatewayGuardrailInput,
+  type GatewayAttachedGuardrail,
   type GatewayConfigBundlePersistence,
   type GatewayConfigGuardrailAttachment,
   type GatewayGuardrailEvaluator,
@@ -16,7 +17,7 @@ import {
 } from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
-import { fromDate } from "@langwatch/time";
+import { fromDate, nowInstant } from "@langwatch/time";
 
 import type { GatewayAuditRepository } from "../repositories/gateway-audit.repository.ts";
 import type { GatewayChangeEventsRepository } from "../repositories/gateway-change-event.repository.ts";
@@ -75,6 +76,15 @@ export class GatewayGuardrailService {
     this.audit = input.audit;
     this.virtualKeys = input.virtualKeys;
     this.changes = input.changes;
+  }
+
+  async findAttached({
+    evaluatorIds,
+  }: {
+    evaluatorIds: readonly string[];
+  }): Promise<GatewayAttachedGuardrail[]> {
+    if (evaluatorIds.length === 0) return [];
+    return this.repository.findAttached({ evaluatorIds, now: nowInstant() });
   }
 
   list(projectId: string): Promise<GatewayGuardrailResource[]> {
