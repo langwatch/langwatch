@@ -17739,6 +17739,12 @@ data: {"type":"error","error":{"type":"provider_error","message":"upstream conne
 
 Read `error.type` to decide what to do next. A provider failure is worth a retry after a backoff. The error index for every gateway code is on [Troubleshooting](/ai-gateway/troubleshooting).
 
+### When the provider's stream ends too early
+
+A provider stream that closes before its final event (a chat chunk with a `finish_reason`, `response.completed`, or `message_stop`) is not a whole answer. The gateway ends the caller's stream with an `event: error` frame whose message is `the provider's stream ended before its final event`, and records the call as failed with the tokens the provider reported so far.
+
+A stream the provider closes before its first event is refused before anything is sent: the caller gets `502` with `the provider closed the stream before its first event`, and a fallback provider is tried when the virtual key has one. The `/v1beta` Gemini routes forward the provider's bytes unchanged and are not checked.
+
 ## When a guardrail stops a stream
 
 A stream chunk guardrail runs on every chunk before the gateway forwards it. On a fail verdict the gateway closes the upstream stream at that chunk and forwards no further frame. The caller keeps the chunks already sent and gets no `event: error` frame, because the guardrail stops the stream rather than raising an error on it.
