@@ -82,6 +82,11 @@ export class EvaluatorExactCheckService {
       traceId: this.options.generateId(TRACE_KSUID_KIND),
       workflowId: this.options.generateId(WORKFLOW_KSUID_KIND),
     });
-    return this.options.codeExecution.execute({ ...held, event, causalityDepth: 0 });
+    return this.options.codeExecution.execute({
+      ...held,
+      event,
+      causalityDepth: 0,
+      ...(input.isBackground ? { isBackground: true } : {}),
+    });
   }
 }

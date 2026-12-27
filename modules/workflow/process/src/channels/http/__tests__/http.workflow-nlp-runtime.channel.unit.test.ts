@@ -82,6 +82,26 @@ describe("a call that names no time of its own", () => {
     ]);
   });
 
+  /** @scenario "A queued online evaluation says that nobody waits for it" */
+  it("names a background run, and leaves the header out of any other", async () => {
+    const sent: Headers[] = [];
+    const runtime = HttpWorkflowNlpRuntimeAdapter.create({
+      serviceUrl: "http://nlpgo.test",
+      fetch: async (_url, init) => {
+        sent.push(new Headers(init?.headers));
+        return new Response("{}");
+      },
+    });
+
+    await runtime.dispatch({ ...call, isBackground: true });
+    await runtime.dispatch(call);
+
+    expect(sent.map((headers) => headers.get("X-LangWatch-Run-Priority"))).toEqual([
+      "background",
+      null,
+    ]);
+  });
+
   /** @scenario "A workflow run names how long its engine call can take" */
   it("names the 900 seconds a project's own function can take", async () => {
     const payloads: string[] = [];
