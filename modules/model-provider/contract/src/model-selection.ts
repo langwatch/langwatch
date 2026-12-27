@@ -16,6 +16,7 @@ import {
   modelShutdownOf,
   upcomingModelShutdownOf,
 } from "./catalog/model-shutdowns.ts";
+import { providerModelIdOf } from "./catalog/provider-catalogue-vendors.ts";
 import { allModelOptions, type ModelOption } from "./model-options.ts";
 import { buildCustomModelDisplayNames, modelDisplayLabel } from "./model-provider-display-names.ts";
 import {
@@ -467,8 +468,9 @@ function startsOf({ provider, models }: ModelOptionGroup): string[] {
   const offered = models.map((model) => model.value);
   // Azure answers under the names of the project's own deployments, never the catalogue's.
   if (provider === "azure" && models[0]?.isCustom) return offered;
-  const fast = pickChatModel(provider, "fast");
-  const main = pickChatModel(provider, "main");
+  const calledAs = (pick: string | null) => (pick === null ? null : providerModelIdOf(pick));
+  const fast = calledAs(pickChatModel(provider, "fast"));
+  const main = calledAs(pickChatModel(provider, "main"));
   return [
     ...offered.filter((model) => model === fast),
     ...offered.filter((model) => model === main),

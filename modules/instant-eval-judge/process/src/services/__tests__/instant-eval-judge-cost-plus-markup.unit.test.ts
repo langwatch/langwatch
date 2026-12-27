@@ -223,7 +223,9 @@ const PAID_PATHS: readonly PaidPath[] = [
     name: "a run's page, recorded by the run from its summed usage",
     sends: [unread("small"), answers("backup")],
     run: async ({ judge }) => {
-      const { inputTokens, costNanoUsd } = await judge.classifyOnce(call({ route: SEARCH_ROUTE }));
+      const { inputTokens, costNanoUsd } = await judge.classifyUnmetered(
+        call({ route: SEARCH_ROUTE }),
+      );
       await judge.recordSpend({
         organizationId: "organization-1",
         projectId: "project-1",

@@ -22,6 +22,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const logged = await vi.hoisted(async () => {
@@ -55,6 +56,15 @@ const timedOutResult = {
   traceback: [],
 } as SingleEvaluationResult;
 
+/** The body a call sends, as its SDK writes it. */
+function sent(output: string, extra: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    data: { output, expected_output: "hi" },
+    trace_id: "trace-1",
+    ...extra,
+  });
+}
+
 /** A door whose judge answers only when the test says so. */
 function slowJudgeDoor({
   refusedReports = 0,
@@ -67,6 +77,7 @@ function slowJudgeDoor({
   const costs: EvaluationCostRecord[] = [];
   const runs: RunEvaluatorInput[] = [];
   const pending: ((result: SingleEvaluationResult) => void)[] = [];
+  const lateCalls = lateEvaluateCallsOverMemory();
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
@@ -83,6 +94,7 @@ function slowJudgeDoor({
     ],
     app: () =>
       createApiFixture<EvaluationApi>({
+        ...lateCalls,
         guardrailCallsFailClosed: async () => false,
         findMonitorBySlug: async () => null,
         listCustomEvaluators: async () => [],
@@ -117,20 +129,26 @@ function slowJudgeDoor({
   const call = ({
     path = EVALUATE_PATH,
     accept,
+    output = "hi",
     extra = {},
-  }: { path?: string; accept?: string; extra?: Record<string, unknown> } = {}) =>
+    signal,
+  }: {
+    path?: string;
+    accept?: string;
+    output?: string;
+    extra?: Record<string, unknown>;
+    signal?: AbortSignal;
+  } = {}) =>
     app.fetch(
       new Request(`http://api.test${path}`, {
         method: "POST",
+        ...(signal ? { signal } : {}),
         headers: {
           "content-type": "application/json",
+          "content-length": String(Buffer.byteLength(sent(output, extra))),
           ...(accept ? { accept } : {}),
         },
-        body: JSON.stringify({
-          data: { output: "hi", expected_output: "hi" },
-          trace_id: "trace-1",
-          ...extra,
-        }),
+        body: sent(output, extra),
       }),
     );
   /** The judge call the door is waiting on answers. */
@@ -359,3 +377,190 @@ describe("given an evaluate call that sends Accept text/event-stream", () => {
     });
   });
 });
+
+describe("given a plain JSON evaluate call that answered 504 and is sent again", () => {
+  async function resentAfterTheWait() {
+    const door = slowJudgeDoor();
+    const first = door.call();
+    await vi.waitFor(() => expect(door.runs).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+    expect((await first).status).toBe(504);
+
+    return door;
+  }
+
+  describe("when the same call arrives while the first judge is still working", () => {
+    /** @scenario "A plain JSON call sent again after its 504 gets the first judge's answer" */
+    it("starts no second judge and answers the first judge's verdict", async () => {
+      const door = await resentAfterTheWait();
+
+      const again = door.call();
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(door.runs).toHaveLength(1);
+      door.judgeAnswers(verdict);
+      await vi.advanceTimersByTimeAsync(1_000);
+      const response = await again;
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({ status: "processed", passed: true });
+      expect(door.runs).toHaveLength(1);
+      expect(door.costs).toHaveLength(1);
+      expect(door.reported).toHaveLength(1);
+    });
+  });
+
+  describe("when the same call arrives after the first judge finished", () => {
+    /** @scenario "A plain JSON call sent again after its 504 gets the first judge's answer" */
+    it("answers the recorded verdict without judging again", async () => {
+      const door = await resentAfterTheWait();
+      door.judgeAnswers(verdict);
+      await vi.waitFor(() => expect(door.reported).toHaveLength(1));
+
+      const again = door.call();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(door.runs).toHaveLength(1);
+      const response = await again;
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({ status: "processed", passed: true });
+      expect(door.costs).toHaveLength(1);
+    });
+  });
+
+  describe("when the first judge is still working once the second wait is spent", () => {
+    /** @scenario "A plain JSON call sent again after its 504 gets the first judge's answer" */
+    it("answers the same 504 and still starts no second judge", async () => {
+      const door = await resentAfterTheWait();
+
+      const again = door.call();
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const response = await again;
+
+      expect(response.status).toBe(504);
+      await expect(response.json()).resolves.toMatchObject({
+        code: "evaluation_response_timeout",
+      });
+      expect(door.runs).toHaveLength(1);
+    });
+  });
+
+  describe("when the resend's caller leaves while it waits", () => {
+    /** @scenario "A plain JSON call sent again after its 504 gets the first judge's answer" */
+    it("answers a stopped request, not a timeout, and starts no judge", async () => {
+      const door = await resentAfterTheWait();
+      const leaving = new AbortController();
+
+      const again = door.call({ signal: leaving.signal });
+      await vi.advanceTimersByTimeAsync(2_000);
+      leaving.abort();
+      await vi.advanceTimersByTimeAsync(1_000);
+      const response = await again;
+
+      expect(response.status).toBe(499);
+      await expect(response.json()).resolves.toMatchObject({
+        kind: "evaluation_request_aborted",
+        retryable: true,
+      });
+      expect(door.runs).toHaveLength(1);
+    });
+  });
+
+  describe("when a different call arrives while the first judge is still working", () => {
+    /** @scenario "Different evaluate calls at the same time each get their own judge" */
+    it("starts its own judge", async () => {
+      const door = await resentAfterTheWait();
+
+      void door.call({ output: "something else" });
+      await vi.waitFor(() => expect(door.runs).toHaveLength(2));
+    });
+  });
+});
+
+describe("given a plain JSON evaluate call answered in time", () => {
+  describe("when the same call is sent again on purpose", () => {
+    /** @scenario "Different evaluate calls at the same time each get their own judge" */
+    it("judges it again", async () => {
+      const door = slowJudgeDoor();
+      const first = door.call();
+      await vi.waitFor(() => expect(door.runs).toHaveLength(1));
+      door.judgeAnswers(verdict);
+      expect((await first).status).toBe(200);
+
+      void door.call();
+      await vi.waitFor(() => expect(door.runs).toHaveLength(2));
+    });
+  });
+});
+
+describe("given a plain JSON guardrail call that answered 504 and is sent again", () => {
+  async function lateGuardrail() {
+    const door = slowJudgeDoor();
+    const answered = door.call({ path: GUARDRAIL_PATH });
+    await vi.waitFor(() => expect(door.runs).toHaveLength(1));
+    await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+    const first = await answered;
+    expect(first.status).toBe(504);
+    return { door, firstBody: (await first.json()) as Record<string, unknown> };
+  }
+
+  describe.each([GUARDRAIL_PATH, EVALUATE_PATH])(
+    "when the late judge on %s did not judge",
+    (path) => {
+      /** @scenario "A guardrail resend gets a stored answer only from a judge that judged" */
+      it("judges the resend again instead of handing over the unjudged answer", async () => {
+        const door = slowJudgeDoor();
+        const first = door.call({ path });
+        await vi.waitFor(() => expect(door.runs).toHaveLength(1));
+        await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+        expect((await first).status).toBe(504);
+        door.judgeAnswers(timedOutResult);
+        await vi.waitFor(() => expect(door.reported).toHaveLength(1));
+
+        void door.call({ path });
+
+        await vi.waitFor(() => expect(door.runs).toHaveLength(2));
+      });
+    },
+  );
+
+  describe("when the late judge judged", () => {
+    /** @scenario "A guardrail resend gets a stored answer only from a judge that judged" */
+    it("hands over its verdict without judging again", async () => {
+      const { door } = await lateGuardrail();
+      door.judgeAnswers(verdict);
+      await vi.waitFor(() => expect(door.reported).toHaveLength(1));
+
+      const again = door.call({ path: GUARDRAIL_PATH });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(door.runs).toHaveLength(1);
+      const response = await again;
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({ status: "processed", passed: true });
+    });
+  });
+
+  describe("when the late judge is still working once the resend's wait is spent", () => {
+    /** @scenario "A guardrail resend gets a stored answer only from a judge that judged" */
+    it("answers the same 504 body the first call got, passed false included", async () => {
+      const { door, firstBody } = await lateGuardrail();
+
+      const again = door.call({ path: GUARDRAIL_PATH });
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const response = await again;
+      const resentBody = (await response.json()) as Record<string, unknown>;
+
+      expect(response.status).toBe(504);
+      expect(resentBody).toMatchObject({ code: "evaluation_response_timeout", passed: false });
+      expect(withoutTraceIds(resentBody)).toEqual(withoutTraceIds(firstBody));
+      expect(door.runs).toHaveLength(1);
+    });
+  });
+});
+
+/** An error body without the ids of the request that wrote it. */
+function withoutTraceIds(body: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(body).filter(([key]) => !["trace_id", "span_id", "trace"].includes(key)),
+  );
+}

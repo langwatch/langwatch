@@ -990,6 +990,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
 
   async classify(input: {
     projectId: string;
+    organizationId?: string;
     text: string;
     questions: readonly InstantEvalQuestion[];
     signal?: AbortSignal;

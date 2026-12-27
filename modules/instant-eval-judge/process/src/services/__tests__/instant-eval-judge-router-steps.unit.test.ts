@@ -163,6 +163,7 @@ function harness({
   const classify = (
     route: InstantEvalJudgeRouteRequest = DIRECT,
     questions: InstantEvalQuestion[] = [Q],
+    signal?: AbortSignal,
   ) =>
     router.classify({
       projectId: "project-1",
@@ -170,6 +171,7 @@ function harness({
       questions,
       route,
       ...(costCeiling ? { costCeiling } : {}),
+      ...(signal ? { signal } : {}),
     });
   const asked = () => [
     ...hostedDecisions.requests.map(({ model }) => model),
@@ -485,6 +487,39 @@ describe("a route of three steps", () => {
 
       expect(asked()).toEqual(["model-one", "model-two"]);
       expect(await judging).toMatchObject({ verdicts: [{ probability: 0.9 }] });
+    });
+
+    /** @scenario "A retry waits as long as the refusal asks" */
+    it("asks a guardrail's next step at once when the wait outlasts its first step's limit", async () => {
+      const { classify, asked } = harness({
+        first: refusedFor(6_000),
+        second: says(0.9),
+        table: stepsTable({ ...slow, retries: 1 }),
+      });
+
+      const judging = classify(GUARDRAIL);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(asked()).toEqual(["model-one", "model-two"]);
+      expect(await judging).toMatchObject({ verdicts: [{ probability: 0.9 }] });
+    });
+
+    /** @scenario "A retry waits as long as the refusal asks" */
+    it("sends nothing more once the call is stopped during the wait", async () => {
+      const stop = new AbortController();
+      const { classify, asked } = harness({
+        first: refusedFor(600),
+        table: stepsTable({ retries: 1 }),
+      });
+
+      const judging = classify(DIRECT, [Q], stop.signal);
+      const settled = judging.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(300);
+      stop.abort(new Error("the caller stopped"));
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(await settled).toBeInstanceOf(Error);
+      expect(asked()).toEqual(["model-one"]);
     });
 
     /** @scenario "A retry waits as long as the refusal asks" */

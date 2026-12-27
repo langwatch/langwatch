@@ -66,6 +66,23 @@ export const JUDGE_REFUSALS: Record<InstantEvalJudgeRefusalCode, PublicRefusal> 
     code: "budget_exceeded",
     message: "this organization has used its free LangWatch models allowance",
   },
+  instant_eval_hosted_disabled: {
+    status: 403,
+    code: "hosted_models_disabled",
+    message:
+      "LangWatch's hosted models are switched off for this organization; contact LangWatch, or use a model of your own. Nothing was charged",
+  },
+  instant_eval_hosted_classifier_only: {
+    status: 403,
+    code: "hosted_model_restricted",
+    message:
+      "this organization is kept on langwatch/instant-preview, which cannot answer this call; contact LangWatch, or use a model of your own. Nothing was charged",
+  },
+  instant_eval_hosted_unreadable: {
+    ...NOT_ANSWERED,
+    message:
+      "LangWatch models could not read this organization's settings; nothing was charged, retry soon",
+  },
 };
 
 /** Nobody pays for the call (ADR-252 decision 3): refused before the judge, nothing charged. */
