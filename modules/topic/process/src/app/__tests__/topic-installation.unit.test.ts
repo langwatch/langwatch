@@ -26,7 +26,10 @@ function process(role: "api" | "worker") {
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>({}) }),
       testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>({}) }),
       testPeer({ token: EvaluatorApi, instance: createApiFixture<EvaluatorApi>({}) }),
-      testPeer({ token: MonitorApi, instance: createApiFixture<MonitorApi>({}) }),
+      testPeer({
+        token: MonitorApi,
+        instance: createApiFixture<MonitorApi>({ list: async () => [] }),
+      }),
       testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>({}) }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>({}) }),
     ],
