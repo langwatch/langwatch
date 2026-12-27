@@ -197,6 +197,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     this.#queryHoldPricing = instantEvalJudgeQueryHoldPricingOf({
       table: routeTable,
       pricing: routePricing,
+      hasHostedClassifier: classifier !== undefined,
     });
     const router = InstantEvalJudgeRouterService.create({
       table: routeTable,

@@ -5,6 +5,7 @@
  * @vitest-environment node
  */
 import {
+  INSTANT_EVAL_PRICING,
   instantEvalJudgeRoutePricingSchema,
   instantEvalJudgeRouteTableSchema,
   type InstantEvalJudgeRoutePricing,
@@ -211,14 +212,14 @@ describe("InstantEvalJudgeModule.create with a gated route table", () => {
     });
   });
 
-  /** @scenario "A judged query is held at the dearest rate a route can reach" */
-  it("holds a judged query at the dearest rate the gated routes reach", async () => {
+  /** @scenario "An unrouted judged query is held at the hosted classifier's rate where one answers it" */
+  it("holds an unrouted query at the classifier's rate, however dear the routes are", async () => {
     const dear = { usdPerMillionInputTokens: 7, usdPerMillionOutputTokens: 0 };
     const judge = await boot({
       table,
       pricing: { version: "test", backends: { ...GATED_PRICING.backends, "gate-a": dear } },
     });
-    expect((await judge.queryHoldPricing()).usdPerMillionInputTokens).toBe(7);
+    expect(await judge.queryHoldPricing()).toEqual(INSTANT_EVAL_PRICING);
   });
 });
 

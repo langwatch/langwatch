@@ -49,6 +49,13 @@ const GUARDRAIL: InstantEvalJudgeRouteRequest = { ...DIRECT, isGuardrail: true }
 const Q = yesNo("q", "is the user upset");
 const Q2 = yesNo("q2", "is the user confused");
 
+const HOW: InstantEvalQuestion = {
+  id: "how",
+  kind: "score",
+  instructions: "how upset",
+  range: { min: 1, max: 5 },
+};
+
 type Decide = (
   request: InstantEvalHostedDecisionsRequest,
   signal?: AbortSignal,
@@ -428,6 +435,89 @@ describe("a route of three steps", () => {
     });
   });
 
+  describe("when a refusal names how long to wait", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    const refusedFor =
+      (retryAfterMs: number): Decide =>
+      () => ({ ...instantEvalSkipped("classifier_rate_limited"), isRetryable: true, retryAfterMs });
+    const llmRefusedFor =
+      (retryAfterMs: number): Judge =>
+      () => ({
+        outcome: "skipped",
+        reason: "classifier_rate_limited",
+        isRetryable: true,
+        retryAfterMs,
+        inputTokens: 0,
+        outputTokens: 0,
+      });
+
+    /** @scenario "A retry waits as long as the refusal asks" */
+    it("sends a decision call again only once the wait is over", async () => {
+      let sends = 0;
+      const first: Decide = (request) => (sends++ === 0 ? refusedFor(600) : says(0.9))(request);
+      const { classify, asked } = harness({ first, table: stepsTable({ retries: 1 }) });
+
+      const judging = classify();
+      await vi.advanceTimersByTimeAsync(599);
+      expect(asked()).toEqual(["model-one"]);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(await judging).toMatchObject({ verdicts: [{ probability: 0.9 }] });
+      expect(asked()).toEqual(["model-one", "model-one"]);
+    });
+
+    /** @scenario "A retry waits as long as the refusal asks" */
+    it("asks the next step at once when the wait takes a decision call's whole time", async () => {
+      const { classify, asked } = harness({
+        first: refusedFor(1_000),
+        second: says(0.9),
+        table: stepsTable({ retries: 1, timeoutMs: 1_000 }),
+      });
+
+      const judging = classify();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(asked()).toEqual(["model-one", "model-two"]);
+      expect(await judging).toMatchObject({ verdicts: [{ probability: 0.9 }] });
+    });
+
+    /** @scenario "A retry waits as long as the refusal asks" */
+    it("sends an LLM call again after the wait, on what is left of its time", async () => {
+      let sends = 0;
+      const third: Judge = (request) =>
+        (sends++ === 0 ? llmRefusedFor(3_000) : llmSays(true))(request);
+      const { classify, llmJudge } = harness({ third, table: stepsTable({ retries: 1 }) });
+
+      const judging = classify();
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(llmJudge.requests).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(await judging).toMatchObject({ verdicts: [{ probability: 1 }] });
+      expect(llmJudge.requests.map(({ timeoutMs }) => timeoutMs)).toEqual([8_000, 5_000]);
+    });
+
+    /** @scenario "A retry waits as long as the refusal asks" */
+    it("sends an LLM call once when the wait takes its whole time", async () => {
+      const { classify, llmJudge } = harness({
+        third: llmRefusedFor(8_000),
+        table: stepsTable({ retries: 1 }),
+      });
+
+      const judging = classify();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(await judging).toMatchObject({ verdicts: [{ probability: 0.6 }] });
+      expect(llmJudge.requests).toHaveLength(1);
+    });
+  });
+
   describe("when a backend is told to read every yes or no question as a search", () => {
     /** @scenario "A backend can judge an evaluator's yes or no question with the search prompt" */
     it("sends the search prompt for an evaluator's question", async () => {
@@ -540,6 +630,40 @@ describe("a guardrail on a route of three steps", () => {
     await vi.advanceTimersByTimeAsync(1);
 
     await expect(judgement).resolves.toMatchObject({ verdicts: [{ probability: 0.9 }] });
+  });
+
+  /** @scenario "A guardrail takes every step of its route within its 12 seconds" */
+  it("gives a fallback asked what a shared first send left out the first step's time", async () => {
+    const table = tableWithFallback("one-a");
+    const { classify, asked } = harness({
+      // Answers the score alone, so the yes or no question goes to the fallback.
+      first: late(3_000, () => ({
+        verdicts: [{ questionId: "how", score: 1 }],
+        inputTokens: 1_000,
+        isTextTruncated: false,
+      })),
+      fallback: hangs,
+      second: says(0.9),
+      table: {
+        ...table,
+        kinds: {
+          score: { sureness: "spread", default: { instant: { primary: "one-a" } }, routes: {} },
+        },
+      },
+    });
+
+    const judgement = classify(GUARDRAIL, [Q, HOW]);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(asked()).toEqual(["model-one", "model-fallback"]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(asked()).toEqual(["model-one", "model-fallback", "model-two"]);
+
+    await expect(judgement).resolves.toMatchObject({
+      verdicts: [
+        { questionId: "q", probability: 0.9 },
+        { questionId: "how", score: 1 },
+      ],
+    });
   });
 
   /** @scenario "A guardrail takes every step of its route within its 12 seconds" */

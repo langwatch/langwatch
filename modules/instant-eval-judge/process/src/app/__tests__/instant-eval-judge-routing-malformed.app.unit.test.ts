@@ -101,7 +101,6 @@ describe("InstantEvalJudgeModule.create with routing read in full", () => {
       INSTANT_EVAL_JUDGE_PRICING: PRICING_JSON,
     });
     expect((await judge.routedSearchCall(SEARCH)).outcome).toBe("routed");
-    expect((await judge.queryHoldPricing()).usdPerMillionInputTokens).toBe(9);
     expect(logger.error).not.toHaveBeenCalled();
   });
 });

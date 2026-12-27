@@ -173,6 +173,23 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
     });
   });
 
+  /** @scenario "A retry waits as long as the refusal asks" */
+  it.each([
+    ["2", 2_000],
+    ["0.4", 400],
+    ["0", undefined],
+    ["soon", undefined],
+  ])("tells a refusal's Retry-After of %s as %s ms", async (header, retryAfterMs) => {
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/responses", method: "POST" })
+      .reply(429, {}, { headers: { "retry-after": header } });
+
+    const answer = await llm().judge(request("openai_responses"));
+
+    expect("retryAfterMs" in answer ? answer.retryAfterMs : undefined).toBe(retryAfterMs);
+  });
+
   it("skips an answer without an evaluation call as failed, keeping its billed tokens", async () => {
     agent
       .get(GATEWAY)
@@ -681,6 +698,26 @@ describe("HttpInstantEvalHostedDecisionsChannel", () => {
 
     expect(answer.verdicts).toEqual([]);
     expect(answer.isRetryable).toBe(isRetryable);
+  });
+
+  /** @scenario "A retry waits as long as the refusal asks" */
+  it("tells how long a refusal asked to wait", async () => {
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/decisions", method: "POST" })
+      .reply(429, {}, { headers: { "retry-after": "2" } });
+    const channel = HttpInstantEvalHostedDecisionsChannel.create({
+      apiKey: "lw-decisions",
+      dispatcher: agent,
+    });
+
+    const answer = await channel.classify({
+      text: "user: late",
+      questions: [QUESTION],
+      model: "decision-model-a",
+    });
+
+    expect(answer).toMatchObject({ isRetryable: true, retryAfterMs: 2_000 });
   });
 
   /** @scenario "A decision-model leg is billed for its output tokens too" */

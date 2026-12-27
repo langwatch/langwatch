@@ -244,6 +244,17 @@ describe("given LangWatch Cloud with the hosted classifier key", () => {
       expect(classifier).not.toHaveBeenCalled();
     });
 
+    /** @scenario "A judged query is held at the dearest rate a route can reach" */
+    it("holds a judged query at the dearest rate its routes reach", async () => {
+      const dear = { usdPerMillionInputTokens: 7, usdPerMillionOutputTokens: 0 };
+      const { app } = await boot({
+        table: tableWithoutClassifier(),
+        pricing: { ...PRICING, backends: { ...PRICING.backends, "llm-a": dear } },
+      });
+
+      expect((await app.queryHoldPricing()).usdPerMillionInputTokens).toBe(7);
+    });
+
     /** @scenario "A configured route table that names no hosted classifier never reaches it" */
     it("still reports itself configured, since the router answers", async () => {
       const { app } = await boot({ table: tableWithoutClassifier() });
