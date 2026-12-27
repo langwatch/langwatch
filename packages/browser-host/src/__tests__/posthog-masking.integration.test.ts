@@ -7,6 +7,7 @@ import { type CaptureResult, PostHog } from "posthog-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  codeOfName,
   maskAddress,
   maskedCapture,
   maskElementsChain,
@@ -77,7 +78,7 @@ describe("maskedCapture", () => {
       startPostHog();
       document.body.innerHTML = `
         <section title="${SECRET}" data-value="${SECRET}">
-          <button id="open-trace" data-testid="trace-row" type="button" class="row"
+          <button id="open-trace" data-attr="open-trace-control" data-testid="trace-row" type="button" class="row"
             aria-label="${SECRET}" title="${SECRET}" alt="${SECRET}" placeholder="${SECRET}">
             <span>${SECRET}</span>
           </button>
@@ -86,10 +87,30 @@ describe("maskedCapture", () => {
       click("#open-trace");
 
       const { properties } = eventNamed("$autocapture");
-      expect(properties.$elements_chain).toContain('attr__id="open-trace"');
-      expect(properties.$elements_chain).toContain('attr__data-testid="trace-row"');
+      expect(properties.$elements_chain).toContain(`attr__id="${codeOfName("open-trace")}"`);
+      expect(properties.$elements_chain).toContain(
+        `attr__data-testid="${codeOfName("trace-row")}"`,
+      );
+      expect(properties.$elements_chain).toContain('attr__data-attr="open-trace-control"');
       expect(properties.$elements_chain).toMatch(/^button\.row:/);
       expect(JSON.stringify(sent)).not.toContain(SECRET);
+    });
+
+    /** @scenario "A name in an id leaves the browser as a code" */
+    it("sends a code for an id that is built out of a name", () => {
+      startPostHog();
+      document.body.innerHTML = `
+        <button id="folder-merger" data-testid="dataset-card-merger" data-value="merger">x</button>`;
+
+      click("button");
+
+      const chain = eventNamed("$autocapture").properties.$elements_chain;
+      expect(chain).toContain(`attr__data-testid="${codeOfName("dataset-card-merger")}"`);
+      expect(JSON.stringify(sent)).not.toContain("merger");
+      const button = document.querySelector("button") ?? undefined;
+      for (const name of ["id", "data-testid", "data-value", "aria-controls", "name"]) {
+        expect(maskRecordedAttribute(name, "dataset-card-merger", button)).not.toContain("merger");
+      }
     });
 
     /** @scenario "A clicked link keeps its path and drops the search words" */
@@ -103,7 +124,9 @@ describe("maskedCapture", () => {
       click("#outside");
 
       const clickOn = (id: string) =>
-        sent.find(({ properties }) => properties.$elements_chain?.includes(`attr__id="${id}"`));
+        sent.find(({ properties }) =>
+          properties.$elements_chain?.includes(`attr__id="${codeOfName(id)}"`),
+        );
       const inside = clickOn("inside");
       const outside = clickOn("outside");
       expect(inside?.properties.$elements_chain).toContain('href="/demo/traces"');
@@ -163,6 +186,8 @@ describe("maskedCapture", () => {
       expect(maskRecordedAttribute("data-value", SECRET, paragraph)).toBe("[hidden]");
       expect(maskRecordedAttribute("href", "/demo/traces?q=ada", paragraph)).toBe("/demo/traces");
       expect(maskRecordedAttribute("class", "row open", paragraph)).toBe("row open");
+      expect(maskRecordedAttribute("data-state", "open", paragraph)).toBe("open");
+      expect(maskRecordedAttribute("data-selected", "true", paragraph)).toBe("true");
       const sheet = "/assets/app.css?v=2";
       expect(maskRecordedAttribute("href", sheet, document.createElement("link"))).toBe(sheet);
 
@@ -220,5 +245,12 @@ describe("maskEvent", () => {
 
     expect(event?.properties.$heatmap_data).toEqual({ "https://app.example.com/demo": [{ x: 1 }] });
     expect(JSON.stringify(event)).not.toContain("q=ada");
+  });
+});
+describe("codeOfName", () => {
+  it("gives one name one code, and another name another", () => {
+    expect(codeOfName("trace-row")).toBe(codeOfName("trace-row"));
+    expect(codeOfName("trace-row")).not.toBe(codeOfName("trace-rows"));
+    expect(codeOfName("trace-row")).toMatch(/^n[0-9a-f]{8}$/);
   });
 });

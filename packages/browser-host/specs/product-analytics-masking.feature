@@ -10,10 +10,17 @@ Feature: Product analytics never carry page content
 
   @integration
   Scenario: A click names its control without its words
-    Given a button with an id, a test id, a label and a title
+    Given a button with an id, a test id, a data-attr, a label and a title
     When it is clicked
-    Then the event carries the id, the test id and the element type
+    Then the event carries the data-attr and the element type, and a code for the id and the test id
     And neither its text, label, title, alt text nor placeholder
+
+  @integration
+  Scenario: A name in an id leaves the browser as a code
+    Given a control whose id and test id are built out of a name a member typed
+    When it is clicked or recorded
+    Then a short code stands for each, the same code every time
+    And the name is sent nowhere
 
   @integration
   Scenario: A clicked link keeps its path and drops the search words

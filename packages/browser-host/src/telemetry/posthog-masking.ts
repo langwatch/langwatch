@@ -15,17 +15,38 @@ const WEB_ADDRESS = /^https?:\/\//i;
 const CAMPAIGN_PARAMETER =
   /^(utm_[a-z]+|gclid|gbraid|wbraid|gad_source|dclid|fbclid|msclkid|li_fat_id|ttclid|twclid|rdt_cid)$/;
 
-/** Attributes that identify an element without quoting it. */
-const IDENTIFYING_ATTRIBUTES = new Set([
-  "id",
+/**
+ * Attributes that say what an element is, with values the page's own code fixes. A control that
+ * needs a readable name in PostHog gets a `data-attr`, which never holds a member's words.
+ */
+const FIXED_ATTRIBUTES = new Set([
+  "data-attr",
   "class",
   "type",
   "role",
-  "data-attr",
-  "data-testid",
   "data-state",
   "data-part",
   "data-scope",
+  "data-orientation",
+  "data-placement",
+  "data-side",
+  "data-theme",
+]);
+
+/** Attributes that name one element. Some are built out of a name a member typed. */
+const NAMING_ATTRIBUTES = new Set([
+  "id",
+  "name",
+  "for",
+  "list",
+  "form",
+  "data-testid",
+  "aria-controls",
+  "aria-owns",
+  "aria-labelledby",
+  "aria-describedby",
+  "aria-details",
+  "aria-activedescendant",
 ]);
 
 /** Attributes whose value is text for people, or a document of its own. */
@@ -46,10 +67,25 @@ const CONTENT_ATTRIBUTES = new Set([
   "aria-valuetext",
 ]);
 
+/** The values of a data attribute that styles read and that name nothing. */
+const PLAIN_STATE = /^(|true|false|-?\d+(\.\d+)?(px|%)?)$/;
+
 const ADDRESS_ATTRIBUTES = new Set(["href", "xlink:href", "action", "formaction", "cite"]);
 
 /** What a recording draws nothing of: media, embeds and anything rendered to pixels. */
 const BLOCKED_ELEMENTS = "img, picture, svg, video, canvas, iframe, object, embed, style";
+
+const FNV_OFFSET = 0x811c9dc5;
+const FNV_PRIME = 0x01000193;
+
+/** The same short code for the same name, so a control can be counted without its name. */
+export function codeOfName(name: string): string {
+  let hash = FNV_OFFSET;
+  for (const character of name) {
+    hash = Math.imul(hash ^ (character.codePointAt(0) ?? 0), FNV_PRIME);
+  }
+  return `n${(hash >>> 0).toString(16).padStart(8, "0")}`;
+}
 
 function maskSegment(segment: string): string {
   let text = segment;
@@ -92,8 +128,9 @@ function maskChainAttribute(match: string, key: string, value: string): string {
   if (key === "nth-child" || key === "nth-of-type") return match;
   if (key === "href" || key === "attr__href") return `${key}="${maskLink(value)}"`;
   const name = key.replace(/^attr_{1,2}/, "");
-  if (name === key || !IDENTIFYING_ATTRIBUTES.has(name)) return "";
-  return name === "class" || !/\s/.test(value) ? match : "";
+  if (name === key) return "";
+  if (NAMING_ATTRIBUTES.has(name)) return `${key}="${codeOfName(value)}"`;
+  return FIXED_ATTRIBUTES.has(name) ? match : "";
 }
 
 /**
@@ -185,10 +222,9 @@ export function maskRecordedAttribute(name: string, value: string, element?: Ele
   if (ADDRESS_ATTRIBUTES.has(attribute)) {
     return element?.tagName.toLowerCase() === "link" ? value : maskLink(value);
   }
-  if (attribute.startsWith("data-")) {
-    return /\s/.test(value) || value.length > LONGEST_ID_SEGMENT ? HIDDEN : value;
-  }
-  return value;
+  if (NAMING_ATTRIBUTES.has(attribute)) return codeOfName(value);
+  if (!attribute.startsWith("data-") || FIXED_ATTRIBUTES.has(attribute)) return value;
+  return PLAIN_STATE.test(value) ? value : HIDDEN;
 }
 
 /** Stated here rather than left to the PostHog project, where one switch would undo it. */
