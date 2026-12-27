@@ -46,7 +46,7 @@ export function historyBatches<Item>({
     const isFull =
       batch.length >= maxItems ||
       characters + size > maxCharacters ||
-      weeks.union(itemWeeks).size > HISTORY_WEEKS_PER_COMMAND;
+      new Set([...weeks, ...itemWeeks]).size > HISTORY_WEEKS_PER_COMMAND;
     if (batch.length > 0 && isFull) {
       batches.push(batch);
       batch = [];
@@ -55,7 +55,7 @@ export function historyBatches<Item>({
     }
     batch.push(item);
     characters += size;
-    weeks = weeks.union(itemWeeks);
+    for (const week of itemWeeks) weeks.add(week);
   }
   if (batch.length > 0) batches.push(batch);
   return batches;

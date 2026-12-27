@@ -70,7 +70,7 @@ func ParseOptions(args []string, with Surroundings) (Options, error) {
 	flags.BoolVar(&out.DryRun, "dry-run", false, "read and convert the traces, send nothing")
 	flags.BoolVar(&out.CheckOnly, "check", false, "only look for every trace of an earlier import in LangWatch")
 	flags.BoolVar(&out.JSON, "json", false, "print the summary as JSON")
-	flags.DurationVar(&out.SettleFor, "settle", 10*time.Minute, "how long the final check waits for a trace that does not show up")
+	flags.DurationVar(&out.SettleFor, "settle", 10*time.Minute, "how long to wait while no sent trace shows up in LangWatch, before the import stops or the final check calls it missing")
 	if err := flags.Parse(args); err != nil {
 		return out, err
 	}

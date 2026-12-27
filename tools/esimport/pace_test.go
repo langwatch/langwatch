@@ -2,6 +2,7 @@ package esimport
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -9,7 +10,7 @@ import (
 
 func TestImportWaitsForAWorkerThatIsBehind(t *testing.T) {
 	_, target, options := install(t, 30)
-	options.Ahead = 6
+	options.Ahead, options.SettleFor = 6, 5*time.Second
 	asked, sentWhileBehind := 0, 0
 	target.behind = func() bool {
 		asked++

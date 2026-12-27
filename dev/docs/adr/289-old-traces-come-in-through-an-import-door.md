@@ -33,7 +33,7 @@
 
 `cmd/esimport` reads Elasticsearch or OpenSearch, oldest trace first, and only searches. It turns the shapes versions 1 and 2 wrote into the door's one shape, so the door knows nothing about Elasticsearch. It writes a checkpoint before and after each page. A run that goes on from a checkpoint asks LangWatch which traces of the page on its way it holds in full, and sends the others. Decision 10 makes a second send harmless, so this only saves work.
 
-The door answers when traces are queued, not when they are stored. The command therefore looks for the traces it sent and waits when more than 5,000 may still be on their way, so a slow worker does not fill Redis. It stops when the worker stores nothing for ten minutes.
+The door answers when traces are queued, not when they are stored. The command therefore looks for the traces it sent and waits when more than 5,000 may still be on their way, so a slow worker does not fill Redis. It stops when the worker stores nothing for ten minutes. A trace that fails on every try is listed and passed. Only a page on which more than five fail and none is stored stops the import.
 
 People remove Elasticsearch after the import, so no trace may be left out unseen. An answer of Elasticsearch that lacks a shard or timed out is asked again. At the end the command reads the ids in Elasticsearch once more and looks for each in LangWatch, instead of comparing counts, which other traces of the project could fill up. The ids that are missing, and the traces that were refused, are written to files.
 

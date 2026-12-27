@@ -32,6 +32,9 @@ func Run(ctx context.Context, options Options, log io.Writer) (*Summary, error) 
 	if err != nil {
 		return nil, err
 	}
+	if err := importer.outside(ctx); err != nil {
+		return importer.summary, err
+	}
 	if options.CheckOnly {
 		return importer.summary, importer.check(ctx)
 	}
@@ -104,9 +107,6 @@ func (i *importer) preflight(ctx context.Context) error {
 		)
 	}
 	i.summary.SourceTraces, i.summary.Oldest = count, oldest
-	if err := i.outside(ctx); err != nil {
-		return err
-	}
 	_, _ = fmt.Fprintf(i.log, "%d traces to import, the oldest started on %s\n", count, oldest.Format(time.DateOnly))
 	if count == 0 {
 		return nil
@@ -226,7 +226,8 @@ func (i *importer) handle(ctx context.Context, read fetched) error {
 	if read.err != nil {
 		return read.err
 	}
-	items, documents := i.items(read.page), len(read.hits)+len(read.unreadable)
+	items, last := i.items(read.page)
+	documents := len(read.hits) + len(read.unreadable)
 	// After a stop, the traces that were on their way may have arrived.
 	doubtful := i.checkpoint.Sending
 	i.checkpoint.Sending = max(doubtful, documents)
@@ -236,7 +237,7 @@ func (i *importer) handle(ctx context.Context, read fetched) error {
 	if err := i.deliver(ctx, items, doubtful > 0 || i.options.SkipExisting); err != nil {
 		return err
 	}
-	i.checkpoint.After = read.after
+	i.checkpoint.After, i.checkpoint.LastTraceID = read.after, last
 	i.checkpoint.Sending = max(0, doubtful-documents)
 	if err := i.note(items, read.unreadable); err != nil {
 		return err
@@ -275,37 +276,60 @@ func (i *importer) deliver(ctx context.Context, items []*item, lookFirst bool) e
 		}
 		ready = withStatus(ready, "")
 	}
-	return i.sender.send(ctx, ready)
+	if err := i.sender.send(ctx, ready); err != nil {
+		return err
+	}
+	return anyStored(ready)
 }
 
-// items converts the documents of a page, leaving out a trace that is in two indexes. One that
-// cannot be converted has its outcome already.
-func (i *importer) items(read page) []*item {
-	out := make([]*item, 0, len(read.hits))
+// mostFailing is how many traces may fail with none stored beside them before the install is
+// taken to be down. Up to that many are listed as not imported, and the import goes on.
+const mostFailing = 5
+
+func anyStored(sent []*item) error {
+	failed := withStatus(sent, statusFailed)
+	if len(failed) <= mostFailing || len(withStatus(sent, statusImported)) > 0 {
+		return nil
+	}
+	return fmt.Errorf(
+		"none of %d traces was stored, %s to %s: %s. Run this again when LangWatch stores traces, it goes on with these",
+		len(failed), failed[0].traceID, failed[len(failed)-1].traceID, failed[0].outcome.Error,
+	)
+}
+
+// items converts the documents of a page, leaving out the second copy of a trace that is in two
+// indexes, and answers the last trace for the next page to compare with.
+func (i *importer) items(read page) (out []*item, last string) {
+	last = i.checkpoint.LastTraceID
 	for _, found := range read.hits {
-		decoded, err := decodeJSON(found.Source)
-		document := objectOf(decoded)
-		if err != nil || document == nil {
-			out = append(out, &item{
-				converted: converted{traceID: found.ID},
-				outcome:   result{Status: statusRejected, Error: "the document is not readable"},
-			})
+		entry := itemOf(found)
+		if entry.traceID != "" && entry.traceID == last {
 			continue
 		}
-		entry, err := prepare(document, false)
-		if entry.traceID == "" {
-			entry.traceID = found.trace().id
-		}
-		if entry.traceID != "" && entry.traceID == i.checkpoint.LastTraceID {
-			continue
-		}
-		i.checkpoint.LastTraceID = entry.traceID
-		if err != nil {
-			entry.outcome = result{Status: statusRejected, Error: err.Error()}
-		}
+		last = entry.traceID
 		out = append(out, entry)
 	}
-	return out
+	return out, last
+}
+
+// itemOf converts one document. One that cannot be converted has its outcome already.
+func itemOf(found hit) *item {
+	decoded, err := decodeJSON(found.Source)
+	document := objectOf(decoded)
+	if err != nil || document == nil {
+		return &item{
+			converted: converted{traceID: found.ID},
+			outcome:   result{Status: statusRejected, Error: "the document is not readable"},
+		}
+	}
+	entry, err := prepare(document, false)
+	if entry.traceID == "" {
+		entry.traceID = found.trace().id
+	}
+	if err != nil {
+		entry.outcome = result{Status: statusRejected, Error: err.Error()}
+	}
+	return entry
 }
 
 func (i *importer) tally(entry *item) error {

@@ -96,7 +96,7 @@ func (l langwatch) send(ctx context.Context, body []byte) ([]result, error) {
 type held struct {
 	TraceID        string `json:"trace_id"`
 	ProjectID      string `json:"project_id"`
-	StillIngesting bool   `json:"stillIngesting"`
+	StillIngesting bool   `json:"still_ingesting"`
 	Spans          []struct {
 		ID string `json:"span_id"`
 	} `json:"spans"`

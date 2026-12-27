@@ -39,8 +39,8 @@ type sender struct {
 	concurrency int
 }
 
-// send delivers every item and fills its outcome. It answers an error when the install takes
-// nothing at all, so that a run stops there instead of leaving traces behind.
+// send delivers every item and fills its outcome. It answers an error when the install refuses a
+// request as a whole.
 func (s sender) send(ctx context.Context, items []*item) error {
 	batches := s.batches(items)
 	return s.parallel(len(batches), func(index int) error { return s.deliver(ctx, batches[index]) })
@@ -107,8 +107,8 @@ func (s sender) deliver(ctx context.Context, batch []*item) error {
 			return err
 		}
 	}
-	if len(pending) == len(batch) {
-		return fmt.Errorf("langwatch did not store any trace of a request after %d tries: %s", attempts, pending[0].outcome.Error)
+	for _, entry := range pending {
+		entry.outcome.Error = fmt.Sprintf("LangWatch did not store the trace in %d tries: %s", attempts, entry.outcome.Error)
 	}
 	if err := s.sendPlain(ctx, withStatus(batch, statusRejected)); err != nil {
 		return err
@@ -158,7 +158,7 @@ func (s sender) post(ctx context.Context, items []*item) error {
 		return errors.Join(s.post(ctx, items[:half]), s.post(ctx, items[half:]))
 	}
 	if err != nil {
-		return doorError(err)
+		return fmt.Errorf("sending %d traces, %s to %s: %w", len(items), items[0].traceID, items[len(items)-1].traceID, doorError(err))
 	}
 	if len(results) != len(items) {
 		return fmt.Errorf("langwatch answered %d results for %d traces", len(results), len(items))

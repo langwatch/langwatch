@@ -204,6 +204,12 @@ type fakeLangWatch struct {
 	behind func() bool
 	// lost is a trace the door takes and the worker cannot store.
 	lost string
+	// most is how many traces a proxy before the install lets through in one request.
+	most int
+	// huge is a trace no request may hold.
+	huge string
+	// unfinished is a trace whose spans are stored and whose summary is not.
+	unfinished string
 	// status fails a whole request when it is not zero.
 	status func() int
 }
@@ -247,6 +253,7 @@ func (f *fakeLangWatch) get(w http.ResponseWriter, id string) {
 	}
 	_ = json.NewEncoder(w).Encode(object{
 		"trace_id": id, "project_id": project, "spans": spans, "evaluations": trace["evaluations"],
+		"still_ingesting": id == f.unfinished,
 	})
 }
 
@@ -267,6 +274,10 @@ func (f *fakeLangWatch) take(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	if f.tooLarge(body.Traces) {
+		http.Error(w, "request entity too large", http.StatusRequestEntityTooLarge)
+		return
+	}
 	results := []result{}
 	for _, trace := range body.Traces {
 		outcome := result{Status: statusImported}
@@ -280,6 +291,11 @@ func (f *fakeLangWatch) take(w http.ResponseWriter, r *http.Request) {
 		results = append(results, outcome)
 	}
 	_ = json.NewEncoder(w).Encode(object{"results": results})
+}
+
+func (f *fakeLangWatch) tooLarge(traces []object) bool {
+	return (f.most > 0 && len(traces) > f.most) ||
+		slices.ContainsFunc(traces, func(trace object) bool { return textOf(trace["trace_id"]) == f.huge })
 }
 
 func (f *fakeLangWatch) search(w http.ResponseWriter, r *http.Request) {
