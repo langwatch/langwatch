@@ -70,9 +70,9 @@ The rest of this section is about the sandbox. Measured on the built NLP service
 | 16               | 1.5 s, 2.0 s                      | 2.8 s, 3.7 s                                     |
 | 32, half waiting | 3.0 s, 5.0 s                      | 5.5 s, 9.0 s                                     |
 
-That is about 11 `langevals/basic` checks a second for each CPU, or 6 SQL checks. The shared service on Cloud has two replicas of one CPU each, so about 22 or 12 a second for all guarded projects together. A call guarded on its request and its response takes two. Each replica runs 16 at once, and the rest wait for a turn. Nothing limits what one project may use of it.
+That is about 11 `langevals/basic` checks a second for each CPU, or 6 SQL checks. The shared service on Cloud has two replicas of one CPU each, so about 22 or 12 a second for all guarded projects together. A call guarded on its request and its response takes two. Each replica runs 4 at once, and the rest wait for a turn. Nothing limits what one project may use of it.
 
-So a busy service adds seconds to a guarded call, and at 32 at once a slow check comes near the 10 s limit. The start of a project's function on Cloud is not in these numbers.
+So a busy service adds seconds to a guarded call, and at 32 at once a slow check comes near the 10 s limit. The start of a project's function on Cloud is not in these numbers. They were measured with 16 runs allowed at once.
 
 Long contexts take longer. A context check compares every retrieved context with every expected one. With 20 retrieved and 10 expected contexts of 20,000 characters each, none of them alike, the program alone takes about 2 s, and up to 3 s on a busy machine. Twenty pairs of 100,000 characters take about 4 s. Much larger inputs still reach the 10 s or 30 s limit, and then have no verdict.
 
@@ -88,7 +88,7 @@ Long contexts take longer. A context check compares every retrieved context with
 
 - Exact match and plain basic rules put no load on any service, and work on an install with no NLP service.
 - The two direct checks exist twice, in Python and in TypeScript. A change to one program has to be made in both; the test that compares them fails until it is.
-- The load of the other checks moves from langevals to the NLP service. Each one starts a Python process, about 14 MB each. The service runs 8 at once for each CPU it may use, counting at least 2 CPUs, or the number in `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS`; the rest wait (langwatch/langwatch#11245). With the chart's 1 CPU and 1 GiB that is 16 at once, about 0.2 GB. A check that gets no turn in half of its time, 15 s or 5 s for a guardrail, is tried again later; a guardrail's has no verdict instead. An install with many of these checks gives the service more replicas. On Cloud, a project with one of these checks gets its own Lambda.
+- The load of the other checks moves from langevals to the NLP service. Each one starts a Python process, about 14 MB each. The service runs 4 at once for each CPU of its limit, at least 2, or the number in `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS`; the rest wait (langwatch/langwatch#11245). With the chart's 1 CPU that is 4 at once. A guardrail starts before a check from the queue, which waits behind the runs somebody waits for. A check that gets no turn in half of its time, 15 s or 5 s for a guardrail, is tried again later; a guardrail's has no verdict instead. An install with many of these checks gives the service more replicas. On Cloud, a project with one of these checks gets its own Lambda.
 - The NLP image grows by the four libraries and their bytecode. The image compiles them once, because the runtime writes no bytecode.
 - An app newer than its NLP service finds no `sqlglot`, `markdown`, `jsonschema` or `rapidfuzz` in the sandbox, and langevals answers those checks until the service is updated.
 - On Cloud the first online evaluation after a project's function is created or updated waits until AWS has it ready, up to 30 s. A guardrail waits for that only when the shared service did not take its run, and follows its failure mode when time runs out.
