@@ -184,7 +184,7 @@ describe("given a check this process can judge itself", () => {
     expect([...events, ...programs]).toEqual([]);
     expect(result).toMatchObject({
       error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
-      details: expect.stringContaining("Check the whole response instead."),
+      details: expect.stringContaining("Turn streaming off"),
     });
   });
 });

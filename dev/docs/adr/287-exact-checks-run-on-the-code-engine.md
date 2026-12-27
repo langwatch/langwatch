@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-25
 
-**Status:** Proposed
+**Status:** Proposed. Amended by [ADR-292](./292-no-evaluator-falls-back-to-langevals.md): langevals answers none of these checks, and our process answers the competitor blocklist too.
 
 > One line: the seven evaluators that compare text by a fixed rule keep their type and settings, and each is a short Python program. Our own process answers exact match and plain basic rules with the program's verdict, and the NLP service's code sandbox runs the others, guardrails included. langevals still answers a guardrail on a streamed chunk that needs the sandbox, and any server whose sandbox cannot run the program.
 

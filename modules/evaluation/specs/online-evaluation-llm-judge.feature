@@ -37,6 +37,14 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then judgeStructured is never called
 
   @unit
+  Scenario: An LLM judge on a server with no NLP service says so
+    Given a server that names no NLP service, or one whose name does not resolve
+    When an LLM judge evaluates a trace
+    Then the evaluation is an error that says LLM judges need the NLP service
+    And it names no model provider, and langevals is not asked
+    And a queued run is tried again, and ends with the same text
+
+  @unit
   Scenario: The online run hands the execution the engine of the version it resolved
     Given a monitor whose label points at an LLM judge version
     When an evaluation runs for a trace

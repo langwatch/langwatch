@@ -257,10 +257,23 @@ describe("given the program of a competitor blocklist", () => {
       Array.from({ length: 100 }, (_, at) => `name ${at}`),
       "a".repeat(20_001),
     ],
+    ["one long name on a long text", ["a".repeat(9_999)], "a".repeat(249_000)],
   ])("leaves %s to the program", (_name, names, output) => {
     const config = blocklistOf(...names);
 
     expect(directAnswerOf({ config, data: { ...DATA, output } })).toEqual(LEFT);
+  });
+});
+
+describe("given a blocklist of usual length", () => {
+  /** @scenario "A competitor blocklist answered in our process has the program's own verdict" */
+  it("answers 100 names on a text of 10,000 characters", () => {
+    const config = blocklistOf(...Array.from({ length: 100 }, (_, at) => `name ${at}`));
+
+    expect(directAnswerOf({ config, data: { ...DATA, output: "a".repeat(10_000) } })).toEqual({
+      kind: "answered",
+      answer: { passed: true, score: 0 },
+    });
   });
 });
 
@@ -286,9 +299,23 @@ describe("given code that is not a fixed program this process knows", () => {
   });
 
   /** @scenario "The other exact checks run in the sandbox" */
-  it("leaves a format check to the sandbox", () => {
-    const config = configOf({ evaluatorType: "langevals/valid_format", settings: {} });
+  it.each([
+    { evaluatorType: "langevals/valid_format", data: DATA },
+    {
+      evaluatorType: "ragas/context_precision",
+      data: { contexts: ["Paris"], expected_contexts: ["Paris"] },
+    },
+    {
+      evaluatorType: "ragas/context_recall",
+      data: { contexts: ["Paris"], expected_contexts: ["Paris"] },
+    },
+    {
+      evaluatorType: "ragas/context_f1",
+      data: { contexts: ["Paris"], expected_contexts: ["Paris"] },
+    },
+  ] as const)("leaves $evaluatorType to the sandbox", ({ evaluatorType, data }) => {
+    const config = configOf({ evaluatorType, settings: {} });
 
-    expect(directAnswerOf({ config, data: DATA })).toEqual(LEFT);
+    expect(directAnswerOf({ config, data })).toEqual(LEFT);
   });
 });

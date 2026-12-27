@@ -72,6 +72,14 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     Then the response is an error with the kind and hint the caller reads today and no code
     And it says passed true, so the request is not blocked
 
+  @unit
+  Scenario: A judge guardrail on a server with no NLP service does not pass
+    Given a project with release_online_evaluations_editor on, or off
+    And a server that names no NLP service, or one whose name does not resolve
+    When a guardrail's judge is called
+    Then the response is an error whose hint says that LLM judges need the NLP service
+    And it says passed false, and langevals is not asked
+
   # --- What the judge is asked ---
 
   @unit

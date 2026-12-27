@@ -197,6 +197,17 @@ const rateLimited = async () => {
     retryable: true,
   });
 };
+/** The server has no NLP service, which every judge's call goes through. */
+const noNlpService = async () => {
+  throw new AiCallFailedError({
+    featureKey: "evaluator.create_default",
+    role: "DEFAULT",
+    featureDisplayName: "New evaluator model",
+    originalErrorMessage:
+      "Cannot connect to API: getaddrinfo ENOTFOUND nlp-engine-not-configured.invalid",
+    retryable: true,
+  });
+};
 const BOOLEAN = JUDGES[0];
 /** The guardrail route and the evaluate route. */
 const BOTH_DOORS = [
@@ -488,6 +499,29 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
         details: expect.any(String),
         passed: true,
       });
+    });
+
+    /** @scenario "A judge guardrail on a server with no NLP service does not pass" */
+    it.each([
+      [ON, BOTH_DOORS[0]],
+      [ON, BOTH_DOORS[1]],
+      [OFF, BOTH_DOORS[0]],
+      [OFF, BOTH_DOORS[1]],
+    ] as const)("blocks and names the NLP service", async (flag, door) => {
+      const { call, evaluate } = projectWith({ flag, verdict: noNlpService });
+      const request = { data, settings: BOOLEAN.settings, as_guardrail: true };
+
+      const { status, body } = await call(BOOLEAN.type, request, door);
+
+      expect(status).toBe(200);
+      expect(body).toMatchObject({
+        status: "error",
+        kind: "evaluator_error",
+        hint: evaluatorFailureHintOf("evaluator_cannot_run"),
+        passed: false,
+      });
+      expect(body.hint).toContain("NLP service");
+      expect(evaluate).not.toHaveBeenCalled();
     });
 
     /** @scenario "With the flag off a judge still reads the variables its prompt names" */

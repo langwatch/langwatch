@@ -99,6 +99,14 @@ Feature: The control plane evaluates guardrails for the gateway
       And the reason holds no part of the key or the provider's message
 
     @unit
+    Scenario: a guardrail whose check cannot run on the server names what is missing
+      Given the guardrail's failure mode is FAIL_CLOSED
+      And the server has no NLP service, no Python, or running code switched off
+      When the gateway posts a request-direction check
+      Then the decision is "block"
+      And the reason says what the server is missing
+
+    @unit
     Scenario: a fail-open guardrail whose judge key is rejected lets the request through
       Given the guardrail's failure mode is FAIL_OPEN
       And the bound evaluator returns an error saying its provider rejected the API key

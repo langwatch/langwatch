@@ -120,6 +120,11 @@ function buildService({
   stableBlocks?: MonitorErrorRateService;
 } = {}) {
   const { judgeStructured, calls } = judgeStructuredAnswering(answer);
+  const decide = vi.fn(async () => ({
+    outcome: "refused" as const,
+    code: "instant_eval_hosted_disabled" as const,
+    message: "refused for this test",
+  }));
   const evaluate = vi
     .fn<LangevalsEvaluatorService["evaluate"]>()
     .mockResolvedValue({ status: "processed", score: 1, passed: true, details: "langevals" });
@@ -152,9 +157,7 @@ function buildService({
       },
     },
     judges: {
-      judge: () => {
-        throw new Error("no judge here is on Instant Evals");
-      },
+      judge: decide,
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
     projectModels: { findModelToCall: async () => null },
@@ -182,7 +185,7 @@ function buildService({
       stableBlocks,
     }),
   });
-  return { service, evaluate, calls, augment };
+  return { service, evaluate, calls, augment, decide };
 }
 
 const monitorWith = (engine: EvaluatorEngine | null) => ({
@@ -275,6 +278,23 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         await service.execute({ ...judgeRun, monitor: monitorWith(null) });
 
         expect(calls).toMatchObject([{ model: judgeRun.settings.model }]);
+        expect(evaluate).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when a judge on a decision model runs", () => {
+      /** @scenario A judge on a decision model and a specialised check do not run as an LLM judge */
+      it("asks the decision model and never judgeStructured", async () => {
+        const { service, evaluate, calls, decide } = buildService();
+
+        await service.execute({
+          ...judgeRun,
+          settings: { ...judgeRun.settings, model: "langwatch/instant-preview" },
+          monitor: monitorWith({ kind: "decision", resultType: "pass_fail" }),
+        });
+
+        expect(calls).toHaveLength(0);
+        expect(decide).toHaveBeenCalledTimes(1);
         expect(evaluate).not.toHaveBeenCalled();
       });
     });
@@ -400,6 +420,41 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         expect(result.error).toMatch(
           /^OpenAI: The judge model call failed\. Run it again, or pick another model\. \(reference evaluation_\w+\)$/,
         );
+      });
+    });
+
+    describe("when the server has no NLP service", () => {
+      const answer = async () => {
+        throw new AiCallFailedError({
+          featureKey: "evaluator.create_default",
+          role: "DEFAULT",
+          featureDisplayName: "New evaluator model",
+          originalErrorMessage:
+            "Failed after 3 attempts. Last error: Cannot connect to API: getaddrinfo ENOTFOUND acme-langwatch-nlp",
+          retryable: true,
+        });
+      };
+
+      /** @scenario "An LLM judge on a server with no NLP service says so" */
+      it("records an error that names the service, not a model provider", async () => {
+        const { service, evaluate } = buildService({ answer });
+
+        const result = await service.execute(judgeRun);
+
+        expect(result.error).toMatch(/^LLM judges call their model through the NLP service, /);
+        expect(result.reason).toBe("evaluator_cannot_run");
+        expect(evaluate).not.toHaveBeenCalled();
+      });
+
+      /** @scenario "An LLM judge on a server with no NLP service says so" */
+      it("hands a queued run back with the same text", async () => {
+        const { service } = buildService({ answer });
+        const monitor = { ...monitorWith(PASS_FAIL), queued: true };
+
+        await expect(service.execute({ ...judgeRun, monitor })).rejects.toMatchObject({
+          retryable: true,
+          message: expect.stringContaining("LANGWATCH_NLP_SERVICE"),
+        });
       });
     });
 

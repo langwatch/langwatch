@@ -83637,13 +83637,13 @@ Workers can slow their background work down while PostgreSQL is busy. By default
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Traces wait while the workers' CPU is low           | ClickHouse         | Check `clickhouse.asyncInsertBusyTimeoutMs`; see [How long a write waits](#how-long-a-write-waits) |
 | Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
-| Code, regex rule, blocklist, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
+| Code, regex rule, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
 | Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
 
 ### Code runs at once
 
-Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and regex rule, blocklist, format and context evaluations, also as guardrails. Each replica starts a limited number of them at once, and the rest wait their turn.
+Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and regex rule, format and context evaluations, also as guardrails. Each replica starts a limited number of them at once, and the rest wait their turn.
 
 Exact match evaluations, basic rules without a regular expression and competitor blocklists run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, many rules or names on a long text, and names in other alphabets than Latin.
 
@@ -83661,7 +83661,9 @@ A guardrail cannot judge a streamed chunk with a check that needs Python (a rege
 
 ### Exact checks used as guardrails
 
-A guardrail that runs a regex rule, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, these checks answer with an error that says what is missing.
+A guardrail that runs a regex rule, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, these checks answer with an error that says what is missing, and the guardrail blocks, unless you set it to fail open in the gateway.
+
+LLM judges need the NLP service too: each model call goes through it. A server without one answers with an error that says so, and the guardrail blocks in the same way.
 
 The more code runs at once, the longer a check waits. On one CPU and 1 GiB:
 
@@ -86450,7 +86452,8 @@ runs the event sourcing pipeline (see below).
 Go service (`services/nlpgo`, shipped as the `langwatch_nlp` image) for:
 
 - Optimization Studio workflow execution, synchronous and streamed
-- The prompt playground's model calls, proxied to the configured provider
+- Model calls of the prompt playground, LLM judges and comparisons, proxied to the configured provider
+- Code evaluators, and regex rule, format and context checks (context precision, recall and F1)
 
 Topic clustering is not in this service: the Workers schedule it and send the clustering batches to LangEvals.
 
@@ -86458,11 +86461,12 @@ Topic clustering is not in this service: the Workers schedule it and send the cl
 
 Built-in evaluator library (Python):
 
-- LLM-as-a-Judge (boolean, categorical, scored)
 - Safety (content safety, jailbreak detection, prompt shield)
 - Quality (faithfulness, relevancy, correctness, summarization)
-- RAG (context precision, context recall, context relevancy)
-- Format (exact match, BLEU, ROUGE, semantic similarity)
+- RAG (context relevancy)
+- Text similarity (BLEU, ROUGE, semantic similarity)
+
+LLM judges, exact match, basic rules and the format check are not in this service: the App and the Workers run them, with the NLP service where a model or code is needed.
 
 Both NLP and LangEvals make outbound calls to external LLM providers for model-based operations.
 
@@ -86605,7 +86609,7 @@ The pipeline produces three types of output:
 2. The App enqueues a span ingestion job in Redis (BullMQ).
 3. A Worker picks up the job.
 4. The Worker runs the pipeline steps (enrichment, PII redaction) and writes events and projections to ClickHouse.
-5. When evaluators are configured, the Worker requests the evaluation from LangEvals and writes the scores to ClickHouse.
+5. When evaluators are configured, the Worker runs them, with the NLP service or LangEvals where the evaluator needs one, and writes the scores to ClickHouse.
 6. The Worker broadcasts the change. The App reads ClickHouse and pushes the update to connected browsers over SSE.
 7. After the hot-storage TTL, ClickHouse moves data to object storage.
 
@@ -89537,7 +89541,9 @@ See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-depl
 
 ### Can I run without LangEvals or NLP?
 
-Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes, if you do not need what they run. LLM judge and comparison evaluators call their model through the NLP service, never through LangEvals. Regex rules, format and context checks and code evaluators run in the NLP service too. Without one, each of these answers with an error that says what is missing, and a guardrail that uses it blocks.
+
+If you run the NLP service outside this chart, set `langwatch_nlp.enabled: false` and point `app.upstreams.nlp` at it. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:

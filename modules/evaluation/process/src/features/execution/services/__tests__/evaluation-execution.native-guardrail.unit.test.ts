@@ -136,7 +136,7 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
       const answer = {
         status: "error" as const,
         error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
-        details: "Check the whole response instead.",
+        details: "Turn streaming off.",
         traceback: [],
       };
       const langevalsEvaluate = vi.fn<LangevalsEvaluatorService["evaluate"]>();

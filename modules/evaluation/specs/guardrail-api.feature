@@ -2,7 +2,8 @@ Feature: Any evaluation answers as a guardrail
   `POST /api/guardrails/{evaluator}/evaluate` and an evaluate call with `as_guardrail` gate a live
   request on one boolean. While a project has release_online_evaluations_editor on, the guardrail
   answers within its deadline and passes only content its evaluator judged (ADR-282). With the flag
-  off every call answers as before: see evaluate-door-failure-modes.feature.
+  off every call answers as before: see evaluate-door-failure-modes.feature. A check or a judge the
+  server cannot run never passes, whatever the flag says (ADR-292).
 
   Background:
     Given a project with release_online_evaluations_editor on

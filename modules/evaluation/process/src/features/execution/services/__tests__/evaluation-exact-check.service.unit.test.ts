@@ -226,7 +226,7 @@ describe("given a guardrail on a streamed chunk", () => {
 
   /** @scenario "A streamed chunk is judged in our process, or gets no verdict" */
   it("is the error of a check that needs the sandbox", async () => {
-    const error = unavailable("Check the whole response instead.");
+    const error = unavailable("Turn streaming off.");
     const { run } = exactCheck({ ...chunk, answer: () => error });
 
     expect(await run()).toEqual(error);

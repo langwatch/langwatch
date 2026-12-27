@@ -47,7 +47,8 @@ Feature: Exact checks run on the code engine
 
     @unit
     Scenario: A competitor blocklist our process cannot judge as Python does runs in the sandbox
-      Given a name in another alphabet, an empty name or no names, or a very long search
+      Given a name in another alphabet, an empty name or no names
+      Or a search that could take over 20 ms, such as many names or one long name on a long text
       When our process is asked for the verdict
       Then it leaves the check to the sandbox
 
@@ -202,6 +203,14 @@ Feature: Exact checks run on the code engine
       When a guardrail call runs an exact check, and the code engine has no room for it
       Then the call answers 200 with passed false and a code
 
+    @integration
+    Scenario: A guardrail call whose check cannot run on this server does not pass
+      Given a project with release_online_evaluations_editor on, or off
+      And no NLP service, code blocks switched off, no Python, no library, or a refused setting
+      When a guardrail call over the evaluate API runs an exact check
+      Then the call answers 200 with passed false
+      And its hint says what is missing, and the evaluation is stored with that text
+
   Rule: a check that cannot run says why
 
     @unit
@@ -209,7 +218,7 @@ Feature: Exact checks run on the code engine
       Given a gateway guardrail that reads each chunk of a streamed answer, and has 50 ms for it
       When an exact check runs on a chunk
       Then our process answers an exact match, plain basic rules or a competitor blocklist
-      And any other is an error that says to check the whole response, and no code starts
+      And any other is an error that says to turn streaming off, and no code starts
       And the gateway lets the chunk through and names the guardrail as failed open
 
     @unit

@@ -5,6 +5,8 @@
 import type { EvaluationApi, GuardrailCheckInput } from "@langwatch/evaluation-contract";
 import {
   type EvaluatorEngine,
+  EXACT_CHECK_ENGINE_UNAVAILABLE,
+  EXACT_CHECK_UNAVAILABLE_TEXTS,
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
@@ -667,6 +669,29 @@ describe("GatewayGuardrailEvaluationService", () => {
         verdict: { decision: "allow", reason: expect.stringContaining("could not run") },
       });
     });
+  });
+
+  describe("when a guardrail's check cannot run on this server", () => {
+    /** @scenario "a guardrail whose check cannot run on the server names what is missing" */
+    it.each(Object.values(EXACT_CHECK_UNAVAILABLE_TEXTS))(
+      "blocks and says: %s",
+      async (details) => {
+        const missing: SingleEvaluationResult = {
+          status: "error",
+          error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
+          details,
+          traceback: [],
+        };
+        const { service } = serviceWith({ runs: { judge: async () => missing } });
+
+        const answer = await service.check(checkOf({ names: ["judge"], direction: "request" }));
+
+        expect(answer).toMatchObject({
+          status: "evaluated",
+          verdict: { decision: "block", reason: expect.stringContaining(details) },
+        });
+      },
+    );
   });
 
   describe("when every guardrail passes", () => {

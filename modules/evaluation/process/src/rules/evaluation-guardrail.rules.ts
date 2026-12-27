@@ -16,10 +16,15 @@ import {
 } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 
+const NEVER_PASSES: ReadonlySet<EvaluatorFailureCause> = new Set([
+  "evaluator_busy",
+  "evaluator_cannot_run",
+]);
+
 /**
  * Whether a guardrail whose evaluator errored answers `passed: true`. Most do, so a judge outage
- * does not block traffic. One that ran out of time, or whose code got no free slot (ADR-282),
- * does not, and neither do PII detection (ADR-213) and a retired id (ADR-286).
+ * does not block traffic. One that ran out of time, found no free slot (ADR-282) or cannot run on
+ * this server (ADR-292) does not, nor do PII detection (ADR-213) and a retired id (ADR-286).
  */
 export function guardrailPassesWhenUnrun({
   evaluatorType,
@@ -31,7 +36,7 @@ export function guardrailPassesWhenUnrun({
   kind: string;
   cause: EvaluatorFailureCause;
 }): boolean {
-  if (kind === "evaluator_timeout" || cause === "evaluator_busy") return false;
+  if (kind === "evaluator_timeout" || NEVER_PASSES.has(cause)) return false;
   return evaluatorType !== PII_DETECTION_EVALUATOR && !isRetiredEvaluatorType(evaluatorType);
 }
 

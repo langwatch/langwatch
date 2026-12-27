@@ -38,6 +38,8 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
       | 500 Internal Server Error                                                                            | evaluator_internal_error     |
       | Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals. | evaluator_free_evals_used_up |
       | LangWatch's hosted models are switched off for this organization. Contact LangWatch, or use a model of your own. | evaluator_hosted_models_off |
+      | Cannot connect to API: getaddrinfo ENOTFOUND acme-langwatch-nlp                                      | evaluator_cannot_run         |
+      | Cannot connect to API: connect ECONNREFUSED 127.0.0.1:5561                                           | evaluator_provider_unavailable |
 
   @unit
   Scenario: A stored plain message reads back as the same cause, and storing it again changes nothing
@@ -51,6 +53,13 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     When its error is stored or shown
     Then it is filed under evaluator_busy
     And the text says that too many code evaluators are running, and to try again in a moment
+
+  @unit
+  Scenario: A check the server cannot run keeps the text that says what is missing
+    Given an exact check on a server with no NLP service, no Python, or running code switched off
+    When its error is stored or shown
+    Then it is filed under evaluator_cannot_run
+    And the text and the hint say what is missing
 
   @unit
   Scenario: An unnamed failure keeps one plain line of its own message
