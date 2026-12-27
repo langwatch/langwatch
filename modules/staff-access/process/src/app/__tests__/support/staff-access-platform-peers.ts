@@ -213,6 +213,34 @@ function piiUsage(): PiiRedactionUsageCount[] {
       texts: 2,
       characters: 90,
     }),
+    ...presidioUsage(),
+  ];
+}
+
+/** Batches Presidio read: ACME's custom level on both days, a Strict timeout, and one gone. */
+function presidioUsage(): PiiRedactionUsageCount[] {
+  const acme = { organizationId: "org_acme", use: "presidio" };
+  const custom = { ...acme, outcome: "custom:level_not_strict" };
+  return [
+    usageRow({ ...custom, day: PII_DAY, batches: 10, texts: 20, characters: 3_000 }),
+    usageRow({ ...custom, day: PII_DAY + DAY_MS, batches: 5, texts: 5, characters: 500 }),
+    usageRow({
+      ...acme,
+      day: PII_DAY,
+      outcome: "strict:timeout",
+      batches: 1,
+      texts: 1,
+      characters: 4_000,
+    }),
+    usageRow({
+      day: PII_DAY,
+      organizationId: "org_presidio_gone",
+      use: "presidio",
+      outcome: "unresolved:level_unresolved",
+      batches: 2,
+      texts: 2,
+      characters: 60,
+    }),
   ];
 }
 

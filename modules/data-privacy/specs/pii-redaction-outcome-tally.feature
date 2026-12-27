@@ -10,8 +10,9 @@ Feature: PII redaction model outcomes are tallied per day and organization
   The same flush adds each batch's sizes to a usage table keyed by day, organization, use and
   outcome: texts, characters, planned model calls, texts and split calls held from earlier
   answers, and batches over 8,000 characters. Its uses are "trace_masking" (a Strict span),
-  "evaluator" (one PII evaluator check), "guardrail" (one guardrail check) and "gateway" (one
-  /v1/pii call). A refused check or call is counted under its reason. Only trace masking rows reach
+  "evaluator" (one PII evaluator check), "guardrail" (one guardrail check), "gateway" (one
+  /v1/pii call) and "presidio" (a redaction batch Presidio read, whose outcome is its PII level
+  and why the model did not clear it). A refused check or call is counted under its reason. Only trace masking rows reach
   the outcome table, which keeps its meaning for the staff fallback read. Sizes count from the release that
   added the usage table; days before it have no usage rows.
 
@@ -94,6 +95,33 @@ Feature: PII redaction model outcomes are tallied per day and organization
     When data-privacy reads the usage
     Then it holds one "evaluator" batch with the text's characters and one call
     And the Strict outcome rows hold nothing
+
+  @unit
+  Scenario Outline: A batch Presidio reads says why the model did not clear it
+    Given a redaction batch of a project whose PII level is <level>
+    And the model leaves it because <cause>
+    When Presidio reads the batch
+    Then it is tallied once with the level "<level>" and the reason "<reason>"
+
+    Examples:
+      | level      | cause                                 | reason           |
+      | custom     | the level is not Strict               | level_not_strict |
+      | unresolved | the policy could not be read          | level_unresolved |
+      | strict     | the batch is too long and is not split | too_long         |
+      | strict     | the model call failed                 | error            |
+
+  @unit
+  Scenario: A batch Presidio reads is tallied per organization, level and reason
+    Given Presidio read two batches of ACME's project for a custom PII level
+    When data-privacy reads the usage
+    Then it holds one "presidio" row with the outcome "custom:level_not_strict", both batches, their texts and characters
+    And the Strict outcome rows hold nothing
+
+  @unit
+  Scenario: A Presidio batch whose organization cannot be read is left out of the tally
+    Given a batch with no project, and one whose project cannot be read
+    When Presidio reads them
+    Then nothing is tallied and neither count throws
 
   @integration
   Scenario: The usage rows sum sizes per day, organization, use and outcome

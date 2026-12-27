@@ -338,9 +338,16 @@ export type PiiRedactionOutcomeCount = z.infer<typeof piiRedactionOutcomeCountSc
 
 /**
  * What a PII redaction model batch was for: a Strict span on ingest, one evaluator check, one
- * guardrail check, or one /v1/pii call.
+ * guardrail check, or one /v1/pii call. `presidio` is a redaction batch Presidio read instead,
+ * its outcome "<level>:<reason>".
  */
-export const PII_REDACTION_USES = ["trace_masking", "evaluator", "guardrail", "gateway"] as const;
+export const PII_REDACTION_USES = [
+  "trace_masking",
+  "evaluator",
+  "guardrail",
+  "gateway",
+  "presidio",
+] as const;
 export type PiiRedactionUse = (typeof PII_REDACTION_USES)[number];
 
 /**

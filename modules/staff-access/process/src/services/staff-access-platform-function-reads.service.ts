@@ -126,6 +126,7 @@ export class StaffAccessPlatformFunctionReadsService {
       "models.shutdown_projects": (call) => this.deps.modelShutdownProjects.shutdownProjects(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
       "pii.usage_by_org": (call) => piiUsageReads.usageByOrg(call),
+      "pii.presidio_by_org": (call) => piiUsageReads.presidioByOrg(call),
       "platform.bug_reports": (call) => this.bugReportReads.bugReports(call),
       "signup.banned_domains": (call) => this.bannedDomains(call),
       "signup.plus_address_domains": (call) => this.plusAddressDomains(call),

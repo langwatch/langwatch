@@ -499,6 +499,23 @@ Feature: Platform ops functions
     And a use the read does not know is left out
 
   @integration
+  Scenario: pii.presidio_by_org answers who still depends on Presidio and why
+    Given a redeemed "ops:read" session naming "pii.presidio_by_org"
+    And data-privacy tallied ACME's custom level and Strict timeout batches and one of an organization since deleted that Presidio read
+    When the agent calls "pii.presidio_by_org" over the last 7 days
+    Then the organizations come most batches first, each with its slug and plan, never its name
+    And each carries its PII levels and reasons with batches, strings, characters and the last day
+    And the batches the model answered are left out
+    And "pii.usage_by_org" does not list an organization only Presidio read
+
+  @integration
+  Scenario: pii.presidio_by_org refuses a range over 31 days
+    Given a redeemed "ops:read" session naming "pii.presidio_by_org"
+    When the agent calls it with a range of 40 days
+    Then it is refused 422 with "staff_function_bad_input"
+    And the tally is not read
+
+  @integration
   Scenario: evaluators.version_coverage answers the versioned share of runs per evaluator type
     Given a redeemed "ops:read" session naming "evaluators.version_coverage"
     And evaluation counted a mostly versioned LLM judge type, a never versioned type and two custom checks

@@ -10,6 +10,7 @@ import {
 } from "../rules/pii-analysis.rules.ts";
 import type { GoogleDlpRedactionService } from "./google-dlp-redaction.service.ts";
 import type { PiiAnalysisMetricsOtelService } from "./pii-analysis-metrics-otel.service.ts";
+import type { PiiPresidioTallyService } from "./pii-presidio-tally.service.ts";
 import type { PiiRedactionModelService } from "./pii-redaction-model.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
@@ -46,6 +47,7 @@ export class PiiAnalysisService {
     presidio: PresidioRedactionService;
     model: PiiRedactionModelService;
     metrics: Pick<PiiAnalysisMetricsOtelService, "presidioCalled">;
+    tally: Pick<PiiPresidioTallyService, "count">;
     log?: PresidioLogger;
     now?: () => number;
   }): PiiAnalysisService {
@@ -65,6 +67,7 @@ export class PiiAnalysisService {
       presidio: PresidioRedactionService;
       model: PiiRedactionModelService;
       metrics: Pick<PiiAnalysisMetricsOtelService, "presidioCalled">;
+      tally: Pick<PiiPresidioTallyService, "count">;
       log: PresidioLogger;
       now: () => number;
     },
@@ -98,13 +101,14 @@ export class PiiAnalysisService {
     recordKeys?: readonly string[] | undefined;
   }): Promise<(string | null)[]> {
     const cleared = await this.deps.model.findClearing(input);
-    if (cleared) return cleared;
+    if ("texts" in cleared) return cleared.texts;
 
     if (input.texts.length > 0) {
-      this.#presidioCalled({
-        level: input.effectivePiiLevel ?? "unresolved",
-        projectId: input.projectId,
-      });
+      const { projectId, texts } = input;
+      const level = input.effectivePiiLevel ?? "unresolved";
+      this.#presidioCalled({ level, projectId });
+      // On the side: the batch does not wait for the project's organization to be read.
+      void this.deps.tally.count({ projectId, level, reason: cleared.unanswered, texts });
     }
     return this.#clearInWindows(input);
   }

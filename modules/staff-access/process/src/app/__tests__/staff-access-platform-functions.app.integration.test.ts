@@ -1000,6 +1000,96 @@ describe("the platform ops functions", () => {
     });
   });
 
+  describe("given a redeemed ops:read session naming pii.presidio_by_org", () => {
+    const DAY_30 = "2026-10-30T00:00:00.000Z";
+    const DAY_31 = "2026-10-31T00:00:00.000Z";
+    const onePage = <Row>(items: Row[]) => ({
+      items,
+      total: items.length,
+      truncated: false,
+      nextCursor: null,
+    });
+
+    /** @scenario "pii.presidio_by_org answers who still depends on Presidio and why" */
+    it("answers each organization's levels and reasons, most batches first", async () => {
+      const w = world();
+      const call = await opsRead(w, ["pii.presidio_by_org"]);
+
+      const answered = await call("pii.presidio_by_org", { since: "2026-10-26T10:00:00Z" });
+
+      expect(answered.output).toEqual({
+        batches: 18,
+        strings: 28,
+        characters: 7_560,
+        days: onePage([
+          { day: DAY_30, organizations: 2, batches: 13, strings: 23, characters: 7_060 },
+          { day: DAY_31, organizations: 1, batches: 5, strings: 5, characters: 500 },
+        ]),
+        organizations: onePage([
+          {
+            organizationId: ACME.id,
+            slug: ACME.slug,
+            plan: "GROWTH_SEAT_EUR_MONTHLY",
+            paid: true,
+            batches: 16,
+            strings: 26,
+            characters: 7_500,
+            lastDay: DAY_31,
+            reasons: onePage([
+              {
+                level: "custom",
+                reason: "level_not_strict",
+                batches: 15,
+                strings: 25,
+                characters: 3_500,
+                lastDay: DAY_31,
+              },
+              {
+                level: "strict",
+                reason: "timeout",
+                batches: 1,
+                strings: 1,
+                characters: 4_000,
+                lastDay: DAY_30,
+              },
+            ]),
+          },
+          {
+            organizationId: "org_presidio_gone",
+            slug: null,
+            plan: null,
+            paid: null,
+            batches: 2,
+            strings: 2,
+            characters: 60,
+            lastDay: DAY_30,
+            reasons: onePage([
+              {
+                level: "unresolved",
+                reason: "level_unresolved",
+                batches: 2,
+                strings: 2,
+                characters: 60,
+                lastDay: DAY_30,
+              },
+            ]),
+          },
+        ]),
+      });
+    });
+
+    /** @scenario "pii.presidio_by_org refuses a range over 31 days" */
+    it("refuses a range of 40 days", async () => {
+      const w = world();
+      const call = await opsRead(w, ["pii.presidio_by_org"]);
+
+      await expect(
+        codeOf(call("pii.presidio_by_org", { since: "2026-09-23T10:00:00Z" })),
+      ).resolves.toBe("staff_function_bad_input");
+      expect(w.state.platform.piiUsageAsks).toEqual([]);
+    });
+  });
+
   describe("given a redeemed ops:read session naming platform.bug_reports", () => {
     /** @scenario "platform.bug_reports answers screening counts, busiest callers and repeated titles" */
     it("answers the counts with callers and title shapes most reports first", async () => {

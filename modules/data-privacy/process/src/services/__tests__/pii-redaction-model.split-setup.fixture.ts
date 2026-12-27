@@ -41,6 +41,7 @@ import type {
 } from "../pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService, type PresidioCallsLine } from "../pii-analysis.service.ts";
 import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
+import type { PiiPresidioTallyService } from "../pii-presidio-tally.service.ts";
 import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
 import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
@@ -105,6 +106,8 @@ function observations() {
     splitFlagReads: 0,
     /** The level of every batch Presidio analysed, and the error lines it logged. */
     presidioLevels: [] as string[],
+    /** Each of those batches as the per-day tally is given it. */
+    presidioTallied: [] as Parameters<PiiPresidioTallyService["count"]>[0][],
     presidioLines: [] as { fields: PresidioCallsLine; message: string }[],
     /** Pieces counted per reuse outcome (ADR-213 v3). */
     pieceAnswers: {} as Partial<Record<PiiPieceAnswerOutcome, number>>,
@@ -244,6 +247,11 @@ function analysisOver({
     }),
     model,
     metrics: { presidioCalled: (level) => seen.presidioLevels.push(level) },
+    tally: {
+      count: async (batch) => {
+        seen.presidioTallied.push(batch);
+      },
+    },
     log: { error: (fields, message) => seen.presidioLines.push({ fields, message }) },
     now: () => Date.now(),
     dlp: GoogleDlpRedactionService.create({
@@ -362,6 +370,7 @@ export function setup({
     freeCosts: seen.freeCosts,
     presidioLevels: seen.presidioLevels,
     presidioLines: seen.presidioLines,
+    presidioTallied: seen.presidioTallied,
     pieceAnswers: seen.pieceAnswers,
   };
 }

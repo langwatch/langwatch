@@ -82,6 +82,7 @@ import { PiiGatewayCallService } from "../services/pii-gateway-call.service.ts";
 import { PiiModelFinancingService } from "../services/pii-model-financing.service.ts";
 import { PiiPatternCacheService } from "../services/pii-pattern-cache.service.ts";
 import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts";
+import { PiiPresidioTallyService } from "../services/pii-presidio-tally.service.ts";
 import { PiiReadAroundCountService } from "../services/pii-read-around-count.service.ts";
 import { PiiReadAroundRedactionService } from "../services/pii-read-around-redaction.service.ts";
 import { PiiReadAroundService } from "../services/pii-read-around.service.ts";
@@ -395,6 +396,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       presidio,
       model: piiModel,
       metrics,
+      tally: PiiPresidioTallyService.create({ scopes: projectScopes, outcomes }),
       dlp: GoogleDlpRedactionService.create({
         dlp: channels.dlp,
         disabled: isGoogleDlpDisabled({ config }),

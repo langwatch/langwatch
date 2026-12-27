@@ -66,6 +66,14 @@ const piiUses = {
   api: piiTalliedFigures,
 };
 
+/** Redaction batches Presidio read, their strings and characters. */
+const piiPresidioFigures = {
+  batches: z.number().int(),
+  /** How many strings the batches carried; never the strings themselves. */
+  strings: z.number().int(),
+  characters: z.number().int(),
+};
+
 /** The forms of Liquid's {% %} tags a judge's prompt and messages can hold. */
 const promptTagCounts = z
   .object({
@@ -684,6 +692,52 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
                     day: isoTime,
                     ledger: piiLedgerFigures,
                     ...piiUses,
+                  })
+                  .strict(),
+              ),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  }),
+  "pii.presidio_by_org": entry({
+    title: "Redaction batches Presidio still reads per organization, PII level and reason",
+    scope: "platform",
+    answers:
+      "Who still depends on Presidio to redact traces, and why the PII redaction model did not " +
+      "answer: per organization its PII level (custom, strict, or unresolved when the policy " +
+      "could not be read) and the reason, with batches, strings, characters and the last UTC " +
+      "day. Evaluators that call Presidio by type are in evaluators.projects_by_type. Tallied " +
+      "from the release that added this function. Organizations page most batches first.",
+    input: z.object({ ...rangeInput, ...pageInput }).strict(),
+    output: z
+      .object({
+        ...piiPresidioFigures,
+        days: staffAccessPageSchema(
+          z
+            .object({ day: isoTime, organizations: z.number().int(), ...piiPresidioFigures })
+            .strict(),
+        ),
+        organizations: staffAccessPageSchema(
+          z
+            .object({
+              organizationId: z.string(),
+              /** Null when the organization no longer exists. */
+              slug: z.string().nullable(),
+              plan: z.string().nullable(),
+              paid: z.boolean().nullable(),
+              ...piiPresidioFigures,
+              /** The last UTC day in the range Presidio read a batch of theirs. */
+              lastDay: isoTime,
+              /** Most batches first. */
+              reasons: staffAccessPageSchema(
+                z
+                  .object({
+                    level: z.string(),
+                    reason: z.string(),
+                    ...piiPresidioFigures,
+                    lastDay: isoTime,
                   })
                   .strict(),
               ),

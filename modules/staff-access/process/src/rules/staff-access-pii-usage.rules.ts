@@ -127,21 +127,20 @@ function addLedger({ sums, row }: { sums: PiiSums; row: PiiLedgerDay }): void {
   ledger.costNanoUsd += row.costNanoUsd;
 }
 
-function isKnownUse(use: string): use is KnownUse {
-  return Object.hasOwn(FIGURES_OF_USE, use);
+function hasKnownUse(row: PiiUsageRow): row is PiiUsageRow & { use: KnownUse } {
+  return Object.hasOwn(FIGURES_OF_USE, row.use);
 }
 
-/** Adds a usage row to its use's sums; a use this read does not know is left out. */
+/** Adds a usage row to its use's sums. */
 function addUsage({
   sums,
   row,
   notPresidio,
 }: {
   sums: PiiSums;
-  row: PiiUsageRow;
+  row: PiiUsageRow & { use: KnownUse };
   notPresidio: readonly string[];
 }): void {
-  if (!isKnownUse(row.use)) return;
   const tallied = sums[FIGURES_OF_USE[row.use]];
   tallied.batches += row.batches;
   tallied.strings += row.texts;
@@ -201,7 +200,8 @@ export function foldPiiUsage({
   for (const row of ledgerDays) {
     for (const sums of touch(row)) addLedger({ sums, row });
   }
-  for (const row of usage) {
+  // A use this read does not know, such as Presidio's own batches, is left out.
+  for (const row of usage.filter(hasKnownUse)) {
     for (const sums of touch(row)) addUsage({ sums, row, notPresidio });
   }
   return {

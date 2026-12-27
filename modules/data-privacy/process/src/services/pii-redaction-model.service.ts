@@ -64,6 +64,12 @@ const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
 /** A batch that went to Presidio, as its count and usage line name it. */
 type Fallback = Parameters<PiiRedactionModelUsageService["fellBack"]>[0];
 
+/** Why the model did not clear a batch, for the tally of what Presidio reads instead. */
+type Unanswered = Readonly<{ unanswered: string }>;
+
+/** A batch as the model cleared it, or why it stays on Presidio. */
+export type ModelClearing = Readonly<{ texts: (string | null)[] }> | Unanswered;
+
 /** A batch kept off the model for a reason that is counted. */
 type Refusal = Parameters<PiiRedactionModelUsageService["countRefused"]>[0];
 
@@ -179,24 +185,24 @@ export class PiiRedactionModelService {
   }
 
   /**
-   * The model's clearing of one batch, or null when the batch stays on Presidio. Throws
+   * The model's clearing of one batch, or why the batch stays on Presidio. Throws
    * `PiiCheckStoppedError` past the cap of what LangWatch pays: then nothing analyses the batch.
    */
-  async findClearing(input: ModelClearInput): Promise<(string | null)[] | null> {
+  async findClearing(input: ModelClearInput): Promise<ModelClearing> {
     // A custom level, or a policy that could not be resolved, stays on Presidio exactly as
     // today: the request's own level says STRICT for both, so only the effective one counts.
     const projectId = input.projectId;
-    if (!projectId) return null;
+    if (!projectId) return { unanswered: "no_project" };
     if (input.effectivePiiLevel !== "strict") {
       // Counted on the side: the batch goes to Presidio without waiting for the count's reads.
       if (input.levelUnresolved)
         void this.usage.countUnresolvedLevel({ texts: input.texts, projectId });
-      return null;
+      return { unanswered: input.levelUnresolved ? "level_unresolved" : "level_not_strict" };
     }
     const characters = batchCharactersOf(input.texts);
     const texts = input.texts.length;
     const routing = await this.usage.routingOf({ projectId, use: "traces" });
-    if (routing.kind === "presidio") return null;
+    if (routing.kind === "presidio") return { unanswered: "not_routed" };
     if (routing.kind !== "model" && routing.kind !== "financing_capped") {
       return this.#refused({ routing, projectId, texts, characters });
     }
@@ -217,7 +223,7 @@ export class PiiRedactionModelService {
     // Only whitespace, which the model would trim away: nothing to find, send, hold or price.
     if (splitting && input.texts.every(isBlankText)) {
       this.usage.unsent({ line: { ...call, calls: 0 }, outcome: "ok" });
-      return input.texts.map(() => null);
+      return { texts: input.texts.map(() => null) };
     }
     return this.#clearByLines({ input, organizationId, projectId, priced, splitting, call });
   }
@@ -259,7 +265,7 @@ export class PiiRedactionModelService {
     priced: boolean;
     splitting: boolean;
     call: UsageCall;
-  }): Promise<(string | null)[] | null> {
+  }): Promise<ModelClearing> {
     const scope: PieceAnswerScope = {
       projectId,
       piiRedactionLevel: input.piiRedactionLevel,
@@ -301,7 +307,7 @@ export class PiiRedactionModelService {
       const line = { ...call, texts: 0, characters: 0, held: heldTexts || undefined };
       this.usage.unsent({ line, outcome: heldTexts > 0 ? "held" : "ok" });
       await record([]);
-      return cleared.texts;
+      return { texts: cleared.texts };
     }
     const sentCall = {
       ...call,
@@ -312,7 +318,7 @@ export class PiiRedactionModelService {
     const sent = splitting
       ? await this.#sendSplit({ input, pieces: plan.pieces, call: sentCall, priced })
       : await this.#sendSingle({ input, pieces: plan.pieces, projectId, call: sentCall });
-    if (!sent) return null;
+    if ("unanswered" in sent) return sent;
     const cleared = "unplaceable" in sent ? sent : clearOf(sent.answers);
     if ("unplaceable" in cleared) {
       const { callDurationsMs } = sent;
@@ -334,7 +340,7 @@ export class PiiRedactionModelService {
     this.metrics.modelRepeatsHeld(heldTexts);
     await record(sent.callDurationsMs);
     this.lineAnswers.remember({ scope, lines: cleared.lines });
-    return cleared.texts;
+    return { texts: cleared.texts };
   }
 
   /** One evaluator or guardrail text on the model (ADR-213); see `PiiEvaluationModelService`. */
@@ -358,7 +364,7 @@ export class PiiRedactionModelService {
     pieces: readonly SplitPiece[];
     projectId: string;
     call: UsageCall;
-  }): Promise<SentPieces | UnusedAnswer | null> {
+  }): Promise<SentPieces | UnusedAnswer | Unanswered> {
     const admission = this.breakers.admit("single");
     if (admission === "refused") return this.#fellBack({ call, outcome: "breaker_open" });
 
@@ -413,7 +419,7 @@ export class PiiRedactionModelService {
     pieces: readonly SplitPiece[];
     call: UsageCall;
     priced: boolean;
-  }): Promise<SentPieces | null> {
+  }): Promise<SentPieces | Unanswered> {
     const calls = packCalls(pieces);
     const spanCall = { ...call, calls: calls.length };
     const fallBack = (
@@ -460,15 +466,15 @@ export class PiiRedactionModelService {
     return { answers: result.answers, callDurationsMs: result.callDurationsMs, durationMs, line };
   }
 
-  #refused(refusal: Refusal): null {
+  #refused(refusal: Refusal): Unanswered {
     this.usage.countRefused(refusal);
-    return null;
+    return { unanswered: refusal.routing.kind };
   }
 
-  /** A fallback counted and logged in the one place, then the null that sends it to Presidio. */
-  #fellBack(fallback: Fallback): null {
+  /** A fallback counted and logged in the one place, then the reason that sends it to Presidio. */
+  #fellBack(fallback: Fallback): Unanswered {
     this.usage.fellBack(fallback);
-    return null;
+    return { unanswered: fallback.outcome };
   }
 }
 

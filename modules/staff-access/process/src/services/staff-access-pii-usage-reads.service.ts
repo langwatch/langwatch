@@ -1,6 +1,6 @@
 /**
- * pii.usage_by_org (ADR-202): per organization and UTC day, the PII model's billed batches with
- * price and our estimated cost (gateway's ledger), beside data-privacy's tallied usage per use.
+ * pii.usage_by_org: per organization and UTC day, the PII model's ledger with our estimated cost,
+ * beside data-privacy's tallied usage. pii.presidio_by_org: what Presidio read instead (ADR-202).
  * Spec: modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import {
@@ -26,6 +26,7 @@ import {
   PROJECT_READS_IN_FLIGHT,
   rangeOf,
 } from "../rules/staff-access-function.rules.ts";
+import { foldPresidioUsage } from "../rules/staff-access-pii-presidio.rules.ts";
 import { foldPiiUsage, type PiiFigures } from "../rules/staff-access-pii-usage.rules.ts";
 import { mostFirstKey } from "../rules/staff-access-platform-function.rules.ts";
 
@@ -124,6 +125,56 @@ export class StaffAccessPiiUsageReadsService {
             name: "pii.usage_by_org.organizations.days",
           }),
         })),
+      },
+    };
+  }
+
+  /** Organizations whose traces Presidio read, most batches first, with their levels and why. */
+  async presidioByOrg({
+    input,
+    at,
+  }: {
+    input: StaffAccessFunctionInput<"pii.presidio_by_org">;
+    at: Instant;
+  }): Promise<StaffAccessFunctionOutput<"pii.presidio_by_org">> {
+    const range = rangeOf({
+      since: input.since,
+      ...(input.until ? { until: input.until } : {}),
+      at,
+    });
+    const usage = await this.deps.dataPrivacy.findPiiRedactionUsage({
+      since: range.since.epochMilliseconds,
+      until: range.until.epochMilliseconds,
+    });
+    const { days, organizations: rows, ...totals } = foldPresidioUsage(usage);
+    const organizations = pageOf({
+      rows,
+      keyOf: (row) => mostFirstKey({ count: row.batches, id: row.organizationId }),
+      name: "pii.presidio_by_org.organizations",
+      ...pageInputOf(input),
+    });
+    const facts = await this.organizationFactsOf(
+      organizations.items.map((row) => row.organizationId),
+    );
+    return {
+      ...totals,
+      days: pageOf({
+        rows: days.map((row) => ({ ...row, day: isoOfMs(row.day) })),
+        keyOf: (row) => row.day,
+        name: "pii.presidio_by_org.days",
+      }),
+      organizations: {
+        ...organizations,
+        items: organizations.items.map((row) => {
+          const { slug, plan, paid } = facts.get(row.organizationId) ?? NO_FACTS;
+          const reasons = pageOf({
+            rows: row.reasons.map((reason) => ({ ...reason, lastDay: isoOfMs(reason.lastDay) })),
+            keyOf: ({ batches, level, reason }) =>
+              mostFirstKey({ count: batches, id: `${level}:${reason}` }),
+            name: "pii.presidio_by_org.organizations.reasons",
+          });
+          return { ...row, slug, plan, paid, lastDay: isoOfMs(row.lastDay), reasons };
+        }),
       },
     };
   }

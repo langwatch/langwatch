@@ -44,6 +44,7 @@ export const STAFF_ACCESS_METRICS = {
   pii_redaction_model_fallbacks_total: { kind: "counter", labels: ["reason"] },
   pii_redaction_model_pressure_total: { kind: "counter", labels: ["kind"] },
   pii_evaluation_model_failures_total: { kind: "counter", labels: ["reason"] },
+  pii_presidio_calls_total: { kind: "counter", labels: ["level"] },
   es_handoff_total: {
     kind: "counter",
     labels: ["pipeline_name", "lane_name", "reason", "outcome"],

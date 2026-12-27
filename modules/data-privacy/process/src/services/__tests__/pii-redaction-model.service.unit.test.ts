@@ -383,6 +383,7 @@ function setup({
       now: () => Date.now(),
     }),
     metrics: { presidioCalled: () => {} },
+    tally: { count: async () => {} },
     log: { error: () => {} },
     dlp: GoogleDlpRedactionService.create({ dlp, disabled: false, metrics }),
   });
