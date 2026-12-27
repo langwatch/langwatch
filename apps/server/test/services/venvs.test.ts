@@ -45,23 +45,17 @@ function extrasFrom(args: string[]): string[] {
 }
 
 describe("evaluator environment", () => {
-  const TOGGLE_KEYS = ["LANGWATCH_ENABLE_PRESIDIO"];
-
   beforeEach(() => {
     execCalls.length = 0;
     home = mkdtempSync(join(tmpdir(), "lw-venvs-"));
-    // process.env wins over the .env file in resolveVenvSpecs, so an ambient
-    // export on a dev shell or CI runner would silently flip these tests.
-    for (const key of TOGGLE_KEYS) delete process.env[key];
   });
 
   afterEach(() => {
     rmSync(home, { recursive: true, force: true });
-    for (const key of TOGGLE_KEYS) delete process.env[key];
   });
 
-  describe("when the PII evaluator was not asked for", () => {
-    it("installs the base set and skips PII detection", async () => {
+  describe("when it is prepared", () => {
+    it("installs every evaluator the product runs there", async () => {
       await syncVenvs(ctxWith("ENVIRONMENT=local\n"), bus);
 
       const extras = extrasFrom(execCalls[0]!.args);
@@ -74,18 +68,6 @@ describe("evaluator environment", () => {
     });
   });
 
-  describe("when the PII evaluator has been asked for", () => {
-    it("adds it to the base set", async () => {
-      await syncVenvs(ctxWith("LANGWATCH_ENABLE_PRESIDIO=true\n"), bus);
-      const extras = extrasFrom(execCalls[0]!.args);
-      // Exact set rather than a containment check: this pins the whole extras
-      // list, so an extra nobody asked for cannot slip in unnoticed.
-      expect([...extras].toSorted()).toEqual(
-        ["azure", "langevals", "openai", "presidio", "ragas", "topic_clustering"].toSorted(),
-      );
-    });
-  });
-
   describe("when nothing the environment depends on changed between runs", () => {
     /** @scenario "LangEvals' environment is reused while nothing it depends on changed" */
     it("does not sync again", async () => {
@@ -93,21 +75,6 @@ describe("evaluator environment", () => {
       await syncVenvs(ctxWith("ENVIRONMENT=local\n"), bus);
 
       expect(syncCalls()).toHaveLength(1);
-    });
-  });
-
-  describe("when the toggle changes between runs", () => {
-    /** @scenario "A changed evaluator toggle rebuilds LangEvals' environment" */
-    it("re-syncs rather than reusing the environment it already built", async () => {
-      await syncVenvs(ctxWith("ENVIRONMENT=local\n"), bus);
-      expect(syncCalls()).toHaveLength(1);
-
-      // Same lockfile, different answer: the recorded hash covers the extras
-      // list too, so asking for the PII model actually installs it instead of
-      // silently keeping the lean environment.
-      await syncVenvs(ctxWith("LANGWATCH_ENABLE_PRESIDIO=true\n"), bus);
-      expect(syncCalls()).toHaveLength(2);
-      expect(extrasFrom(syncCalls()[1]!.args)).toContain("presidio");
     });
   });
 });

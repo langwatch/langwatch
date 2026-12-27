@@ -215,15 +215,9 @@ Feature: Service orchestration after pre-deps are installed
 
   @unit
   Scenario: LangEvals' environment is reused while nothing it depends on changed
-    Given LangEvals' environment was built for the current lockfile and evaluator toggles
+    Given LangEvals' environment was built for the current lockfile
     When the CLI starts again
     Then "uv sync" is not run again
-
-  @unit
-  Scenario: A changed evaluator toggle rebuilds LangEvals' environment
-    Given LangEvals' environment was built without the PII detection evaluator
-    When the user turns that evaluator on and starts again
-    Then "uv sync" runs again with the PII detection extra
 
   # =========================================================================
   # Re-entrancy guard

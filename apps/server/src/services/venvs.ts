@@ -4,7 +4,6 @@ import { join } from "node:path";
 
 import { nowInstant } from "@langwatch/time";
 
-import { resolveEffectiveFeatures } from "../shared/features.ts";
 import type { RuntimeContext } from "../shared/runtime-contract.ts";
 import { execAndPipe } from "./_pipe-to-bus.ts";
 import { appRoot } from "./app-dir.ts";
@@ -29,7 +28,7 @@ export async function syncVenvs(ctx: RuntimeContext, bus: EventBus): Promise<voi
   if (!uvBin) throw new Error("uv predep not resolved — run install first");
 
   const sp = servicePaths(ctx.paths);
-  const specs = resolveVenvSpecs(ctx);
+  const specs = resolveVenvSpecs();
 
   await Promise.all(
     specs.map(async (spec) => {
@@ -100,17 +99,11 @@ async function syncVenv({
   });
 }
 
-// The extras every install gets (see services/langevals/pyproject.toml for the full
-// set). `--extra all` is the union of these plus the optional one below;
-// naming them individually is how we drop one without dropping the rest.
-const LANGEVALS_BASE_EXTRAS = ["azure", "langevals", "openai", "ragas", "topic_clustering"];
+// The langevals evaluators every install gets (see services/langevals/pyproject.toml).
+const LANGEVALS_EXTRAS = ["azure", "langevals", "openai", "ragas", "topic_clustering"];
 
-function resolveVenvSpecs(ctx: RuntimeContext): VenvSpec[] {
+function resolveVenvSpecs(): VenvSpec[] {
   const root = appRoot();
-  // PII detection (~620MB spacy) is opt-in for weight. Unrelated to LangWatch's
-  // own ingestion-pipeline PII redaction, which doesn't use presidio.
-  const features = resolveEffectiveFeatures(ctx.envFile);
-  const extras = [...LANGEVALS_BASE_EXTRAS, ...(features.isPresidioEnabled ? ["presidio"] : [])];
   // langevals is the only Python venv we build — nlpgo runs from the
   // aigateway monobinary and needs no uv environment.
   const specs: VenvSpec[] = [
@@ -118,8 +111,7 @@ function resolveVenvSpecs(ctx: RuntimeContext): VenvSpec[] {
       name: "langevals",
       projectDir: join(root, "services", "langevals"),
       lockFile: join(root, "services", "langevals", "uv.lock"),
-      // langevals subpackages are optional. Base set always installs.
-      extras,
+      extras: LANGEVALS_EXTRAS,
     },
   ];
 

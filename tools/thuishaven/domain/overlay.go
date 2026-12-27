@@ -180,13 +180,6 @@ func (s Stack) OverlayEnv() []string {
 	// (modules/auth/specs/legacy-project-key-scope.feature); local scripts and
 	// agents call prompts, datasets and evaluations with it.
 	env = append(env, "LEGACY_PROJECT_KEY_FULL_ACCESS=1")
-	// Google DLP off by default locally: no local workflow wants trace text leaving
-	// for Google, and the app skips loading @google-cloud/dlp (grpc + generated
-	// protos) entirely when this is set. False emits nothing, leaving .env to decide
-	// — which is how you opt back in to running the DLP check locally.
-	if s.DisableGoogleDLP {
-		env = append(env, "LANGWATCH_DISABLE_GOOGLE_DLP=true")
-	}
 	// The monolith's env parse knows no "memory" classifier and would refuse to
 	// boot on it, so only a modular checkout is given the stand-in judge.
 	if s.MockInstantEvalJudge && !s.Layout.IsMonolith() {
