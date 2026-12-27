@@ -92,7 +92,7 @@ type Options struct {
 	// DefaultTimeout caps execution when the request doesn't specify one.
 	DefaultTimeout time.Duration
 	// MaxConcurrentRuns caps how many runs may be in progress at once. A
-	// non-positive number means the default maxRunsFor works out.
+	// non-positive number means the default runLimitOf works out.
 	MaxConcurrentRuns int
 	// EnvAllowlist names the environment variables propagated into the
 	// user-code subprocess. Anything not named here is withheld — the
@@ -271,6 +271,11 @@ func disabledMessage(exposure string) string {
 // Options.RunnerPath when a dev run overrides them. Neither is ever written to
 // disk; both travel to the interpreter over argv and in the payload.
 func New(opts Options) (*Executor, error) {
+	return newExecutor(opts, os.DirFS("/"))
+}
+
+// newExecutor is New with the file tree the container's CPU limit is read from.
+func newExecutor(opts Options, root fs.FS) (*Executor, error) {
 	if opts.Python == "" {
 		opts.Python = "python3"
 	}
@@ -336,12 +341,6 @@ func New(opts Options) (*Executor, error) {
 		opts.logger().Warn("codeblock_network_unconfined",
 			zap.String("reason", "the platform refuses seccomp filters"))
 	}
-	// A Lambda function runs one invocation at a time, so its runs share the CPU
-	// only inside one workflow, and it keeps the wider default.
-	cpuLimit := 0.0
-	if runtimeAPI == "" {
-		cpuLimit = cpuLimitOf(os.DirFS("/"))
-	}
 	return &Executor{
 		mode:           resolveHideMode(exposure, teardown, opts.logger()),
 		exposure:       exposure,
@@ -353,7 +352,7 @@ func New(opts Options) (*Executor, error) {
 		scratchRoot:    scratchRoot,
 		payload:        channel,
 		egress:         egress,
-		slots:          newRunSlots(maxRunsFor(opts.MaxConcurrentRuns, cpuLimit)),
+		slots:          newRunSlots(runLimitOf(root, runtimeAPI != "", opts.MaxConcurrentRuns)),
 		confined:       confined,
 	}, nil
 }

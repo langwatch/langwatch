@@ -243,6 +243,22 @@ func TestMaxRunsFor_FollowsTheCPULimit(t *testing.T) {
 }
 
 // @scenario "The default limit follows the CPU limit of the container"
+func TestRunLimitOf_AnExecutorStartsWithTheLimitOfItsContainer(t *testing.T) {
+	before := runtime.GOMAXPROCS(2)
+	defer runtime.GOMAXPROCS(before)
+	oneCPU := fstest.MapFS{"sys/fs/cgroup/cpu.max": {Data: []byte("100000 100000\n")}}
+
+	assert.Equal(t, 4, runLimitOf(oneCPU, false, 0))
+	assert.Equal(t, 16, runLimitOf(oneCPU, true, 0), "AWS Lambda keeps the wider default")
+	assert.Equal(t, 16, runLimitOf(fstest.MapFS{}, false, 0), "no limit")
+	assert.Equal(t, 3, runLimitOf(oneCPU, false, 3), "the operator's number wins")
+
+	e, err := newExecutor(Options{Python: "false"}, oneCPU)
+	require.NoError(t, err)
+	assert.Equal(t, 4, e.MaxConcurrentRuns())
+}
+
+// @scenario "The default limit follows the CPU limit of the container"
 func TestCPULimitOf_ReadsTheControlGroup(t *testing.T) {
 	for name, tc := range map[string]struct {
 		files map[string]string

@@ -2,6 +2,7 @@ package codeblock
 
 import (
 	"context"
+	"io/fs"
 	"math"
 	"runtime"
 	"slices"
@@ -19,6 +20,16 @@ const (
 	// runsPerCPU is the default for each CPU where the container names no limit.
 	runsPerCPU = 8
 )
+
+// runLimitOf is how many runs may be in progress at once in a container whose
+// files are under root. A Lambda function runs one invocation at a time, so its
+// runs share the CPU only inside one workflow, and it keeps the wider default.
+func runLimitOf(root fs.FS, onLambda bool, configured int) int {
+	if onLambda {
+		return maxRunsFor(configured, 0)
+	}
+	return maxRunsFor(configured, cpuLimitOf(root))
+}
 
 // maxRunsFor is the limit an operator configured, or the default from the CPU
 // limit of the container. With none (0), it counts the CPUs the process may
