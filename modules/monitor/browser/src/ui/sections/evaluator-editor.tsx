@@ -6,7 +6,6 @@
 import { UnsavedChangesGuard } from "@langwatch/browser-host/unsaved-changes-guard";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Badge, Box, Grid, HStack, VStack } from "@langwatch/design-system/primitives";
-import type { PiiPriceAnswer } from "@langwatch/monitor-client";
 import {
   CONVERSATION_VARIABLE_SOURCES,
   defaultPartsFor,
@@ -29,7 +28,6 @@ import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
 import { useGatewayGuardrails } from "../../behavior/use-gateway-guardrails.ts";
 import { modelPriceOf, useJudgeEstimate } from "../../behavior/use-judge-estimate.ts";
 import { useJudgeTestWork } from "../../behavior/use-judge-test-work.ts";
-import { useKeptPriceConfirmations } from "../../behavior/use-kept-price-confirmations.ts";
 import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { useUnsavedChanges } from "../../behavior/use-unsaved-changes.ts";
 import {
@@ -157,7 +155,6 @@ function SaveVersion({
   uses,
   isAsked,
   onClose,
-  onPriceAnswer,
 }: {
   projectId: string;
   saved: SavedEvaluator;
@@ -168,8 +165,6 @@ function SaveVersion({
   uses: readonly EvaluatorUse[];
   isAsked: boolean;
   onClose: () => void;
-  /** The evaluations a written version got a yes for; none when it needed no yes. */
-  onPriceAnswer: (monitorIds: readonly string[]) => void;
 }) {
   const host = useMonitorHost();
   const piiPrice = usePiiPriceConfirm();
@@ -186,14 +181,12 @@ function SaveVersion({
       versions: versions.versions,
       labels: versions.labels,
     };
-    const starting = startsPiiIn({ ...version, monitors });
-    const save = async ({ confirmsPiiPrice }: PiiPriceAnswer) => {
-      if (!(await form.save(input))) return;
-      onClose();
-      onPriceAnswer(confirmsPiiPrice ? starting : []);
+    const save = async () => {
+      if (await form.save(input)) onClose();
     };
-    const asksPrice = starting.length > 0 || gateway.mayStartPii(version);
-    piiPrice.ask({ isPii: asksPrice, run: (answer) => void save(answer) });
+    const asksPrice =
+      startsPiiIn({ ...version, monitors }).length > 0 || gateway.mayStartPii(version);
+    piiPrice.ask({ isPii: asksPrice, run: () => void save() });
   };
 
   return (
@@ -309,10 +302,6 @@ export function EvaluatorEditor({
       host.navigate(`${listHref}/${evaluatorId}`);
     },
     onFailed: (failure) => host.failed(failure),
-  });
-  const keepPriceAnswer = useKeptPriceConfirmations({
-    projectId,
-    isSaved: !form.isSaving && form.pendingLabels.length === 0,
   });
   const price = useJudgePrice({ projectId, form });
   const unsaved = useUnsavedChanges({
@@ -463,7 +452,6 @@ export function EvaluatorEditor({
               uses={uses}
               isAsked={isVersionOpen}
               onClose={() => setIsVersionOpen(false)}
-              onPriceAnswer={keepPriceAnswer}
             />
             <VersionHistoryDialog
               open={isHistoryOpen}
