@@ -89,10 +89,13 @@ function projectWith({
   },
   modelCheck = async () => {},
   monitor = null,
+  savedSettings,
 }: {
   flag: () => Promise<boolean>;
   /** The online evaluation the slug names; none, and the slug is a bare check type. */
   monitor?: EvaluationMonitorSummary | null;
+  /** The settings of the saved evaluator an `evaluators/<id>` slug names. */
+  savedSettings?: Record<string, unknown> | undefined;
   verdict?: (input: JudgeCall) => Promise<unknown>;
   langevals?: SingleEvaluationResult;
   /** The one check of the project's models both paths ask before a call. */
@@ -164,6 +167,13 @@ function projectWith({
     guardrailCallsFailClosed: () => flag().catch(() => false),
     findModelForFeature: async () => null,
     findMonitorBySlug: async () => monitor,
+    resolveSavedEvaluator: async ({ idOrSlug }) => ({
+      checkType: BOOLEAN.type,
+      settings: savedSettings ?? {},
+      name: "Polite answers",
+      evaluatorId: idOrSlug,
+      evaluatorVersion: null,
+    }),
     listCustomEvaluators: async () => [],
     reportEvaluation: async () => undefined,
     recordEvaluationCost: async () => ({ id: "cost-1" }),
@@ -704,6 +714,20 @@ describe("Feature: The evaluate API and guardrails send a judge written as messa
     }
   });
 
+  /** @scenario "A judge written as messages sends its turns over the evaluate API and as a guardrail" */
+  it("sends the turns of a saved evaluator and of messages a call sends", async () => {
+    const saved = projectWith({ flag: ON, savedSettings: { model: MODEL, messages: TURNS } });
+    const sent = projectWith({ flag: ON });
+
+    await saved.call(BOOLEAN.type, { data }, "evaluations/evaluators/evaluator_1");
+    await sent.call(BOOLEAN.type, { data, settings: { model: MODEL, messages: TURNS } });
+
+    for (const { judged } of [saved, sent]) {
+      expect(judged[0]?.system).toContain("You grade support answers.");
+      expect(turnsOf(judged[0]).map(({ role }) => role)).toEqual(["user", "assistant", "user"]);
+    }
+  });
+
   /** @scenario "A judge written as messages keeps only the role and text of each message" */
   it("drops what a message carries beside its role and text, and a message with neither", async () => {
     const on = projectWith({
@@ -731,7 +755,7 @@ describe("Feature: The evaluate API and guardrails send a judge written as messa
   });
 
   /** @scenario "A judge with only a prompt is judged as before" */
-  it("sends a prompt-only judge the same request with or without the change", async () => {
+  it("asks a saved prompt-only judge exactly as a call that sends its prompt", async () => {
     const promptOnly = projectWith({ flag: ON, monitor: judgeMonitor({}) });
     const bare = projectWith({ flag: ON });
 
