@@ -44,12 +44,18 @@ export function settlementSpanAttributes({
     // trace surface. Falling back to the billing id keeps a session minted
     // before this was carried from losing its model entirely.
     attr(ATTR.GEN_AI_REQUEST_MODEL, session.requestedModel || session.model),
-    attr(ATTR.GEN_AI_PROVIDER_NAME, session.vendor),
+    // `vendor` is the session's protocol; Azure OpenAI speaks OpenAI's and bills under its own ids.
+    attr(ATTR.GEN_AI_PROVIDER_NAME, session.model.startsWith("azure/") ? "azure" : session.vendor),
     // Priority 2 in the cost cascade: a cost the emitter worked out itself
     // wins over the registry estimate. This is the figure the spend record
     // carries, so the two surfaces state one number.
     attr(ATTR.LANGWATCH_SPAN_COST, costNanoUsd / 1_000_000_000),
-    attr(ATTR.GEN_AI_USAGE_INPUT_TOKENS, usage.input_tokens ?? 0),
+    // By convention the input count holds the cached tokens; the trace takes them out again.
+    attr(
+      ATTR.GEN_AI_USAGE_INPUT_TOKENS,
+      (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0),
+    ),
+    attr(ATTR.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS, usage.cache_read_input_tokens ?? 0),
     attr(ATTR.GEN_AI_USAGE_OUTPUT_TOKENS, usage.output_tokens ?? 0),
     attr(ATTR.GEN_AI_USAGE_INPUT_AUDIO_TOKENS, usage.input_audio_tokens ?? 0),
     attr(ATTR.GEN_AI_USAGE_OUTPUT_AUDIO_TOKENS, usage.output_audio_tokens ?? 0),
