@@ -693,10 +693,12 @@ export class EvaluationModule implements EvaluationApiContract {
       lifecycle,
       editorFlag,
     });
+    const readers = OnlineEvaluationReaderService.create(dependencies);
     const batchResults = EvaluationBatchResultsService.create({
       windows: repositories.batchWindows,
       results: repositories.onlineResults,
       monitors: dependencies.monitors,
+      readers,
       editorFlag,
     });
     const confirmedOrganization = EvaluationConfirmedOrganizationService.create({
@@ -715,7 +717,6 @@ export class EvaluationModule implements EvaluationApiContract {
     const settingsRecovery = EvaluationSettingsRecoverySwitchService.create(
       dependencies.featureFlags,
     );
-    const readers = OnlineEvaluationReaderService.create(dependencies);
     const estimates = OnlineEvaluationEstimateService.create({
       analytics: dependencies.analytics,
       readers,
@@ -1265,9 +1266,12 @@ export class EvaluationModule implements EvaluationApiContract {
     input,
     by,
   ) => this.#onlineResults.listLatestResults(input, by);
-  listOnlineEvaluationBatches: EvaluationApiContract["listOnlineEvaluationBatches"] = (input) => {
+  listOnlineEvaluationBatches: EvaluationApiContract["listOnlineEvaluationBatches"] = (
+    input,
+    by,
+  ) => {
     if (!this.#batch) throw new Error("This evaluation app was composed without the batch level");
-    return this.#batch.results.listBatches(input);
+    return this.#batch.results.listBatches(input, by);
   };
   getOnlineEvaluationBackfill: EvaluationApiContract["getOnlineEvaluationBackfill"] = (input, by) =>
     this.backfills().getState(input, by);

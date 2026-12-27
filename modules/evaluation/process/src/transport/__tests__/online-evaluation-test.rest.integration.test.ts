@@ -22,6 +22,9 @@ import type {
   EvaluationCostRecord,
   EvaluationRunData,
   OnlineEvaluationEstimate,
+  OnlineEvaluationRestDatasetBacktestResult,
+  OnlineEvaluationRestPreview,
+  OnlineEvaluationRestTestResult,
 } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationBudgetCheck } from "@langwatch/gateway-contract";
@@ -57,6 +60,11 @@ const PROJECT = "project_1";
 const KEY = "key_1";
 const NOW_MS = nowInstant().epochMilliseconds;
 const HOUR_MS = 60 * 60 * 1000;
+/** The fields the tests read, over every answer of these routes. */
+type AnswerBody = Pick<OnlineEvaluationRestPreview, "hasMore"> &
+  Pick<OnlineEvaluationRestTestResult, "traces" | "totalCostUsd" | "contentHidden"> &
+  Pick<OnlineEvaluationRestDatasetBacktestResult, "rows" | "agreement">;
+
 const SAVED_QUERY = "SELECT TraceId, ComputedInput AS input FROM traces";
 const OTHER_QUERY = "SELECT TraceId, ComputedInput AS input FROM traces WHERE TraceCount > 1";
 const JUDGE = {
@@ -371,7 +379,7 @@ async function mount({
         ...(signal ? { signal } : {}),
       }),
     );
-    return { status: response.status, body: await response.json() };
+    return { status: response.status, body: (await response.json()) as AnswerBody };
   };
   const send = (path: string, body: unknown, signal?: AbortSignal) =>
     sendTo(`monitors${path}`, body, signal);
@@ -551,9 +559,9 @@ describe("POST /api/v1/monitors/test", () => {
     expect(judged).toHaveLength(3);
     expect(body.totalCostUsd).toBeCloseTo(0.3);
     expect(body).toMatchObject({ judgeCalls: 3, stoppedAtLimit: true });
-    const left = body.traces.filter((trace: { status: string }) => trace.status === "skipped");
+    const left = body.traces.filter((trace) => trace.status === "skipped");
     expect(left).toHaveLength(7);
-    expect(left[0].details).toContain("spending limit");
+    expect(left[0]?.details).toContain("spending limit");
   });
 
   /** @scenario "A limit below the price of one call is refused" */
@@ -685,7 +693,7 @@ describe("POST /api/v1/monitors/backtest", () => {
 
     expect(status).toBe(200);
     expect(body.agreement).toEqual({ matched: 1, compared: 2 });
-    expect(body.rows.map((row: { agrees: boolean }) => row.agrees)).toEqual([true, false]);
+    expect(body.rows.map((row) => row.agrees)).toEqual([true, false]);
     expect(body).toMatchObject({ limitUsd: 1, totalCostUsd: 0.04, judgeCalls: 2 });
   });
 

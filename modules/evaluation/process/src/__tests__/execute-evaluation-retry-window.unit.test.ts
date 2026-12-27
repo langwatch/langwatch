@@ -20,6 +20,15 @@ function notUpYet(): EvaluatorExecutionError {
   });
 }
 
+/** What a run throws while too many code runs are in progress in the sandbox. */
+function sandboxBusy(): EvaluatorExecutionError {
+  return new EvaluatorExecutionError(evaluatorFailureHintOf("evaluator_busy"), {
+    meta: { evaluatorType: "code/evaluator-1", retryAfterMs: 5_000, retryBacksOff: false },
+    httpStatus: 503,
+    retryable: true,
+  });
+}
+
 /** A first attempt, on a trace that ran two days ago. */
 function firstAttempt() {
   return buildExecuteCommand({ occurredAt: nowInstant().epochMilliseconds - 48 * 60 * 60_000 });
@@ -187,6 +196,53 @@ describe("an evaluation whose evaluator service is not up", () => {
         expect.objectContaining({ type: "lw.evaluation.reported" }),
       );
     });
+  });
+});
+
+describe("an evaluation whose code got no turn in the sandbox", () => {
+  /** @scenario "A queued online run whose code got no turn is tried again" */
+  it("is tried again after 5 seconds while its retry window is open", async () => {
+    const deps = buildExecutionDeps({ executionError: sandboxBusy() });
+
+    await EvaluationExecutionIntentService.create(deps).handle(firstAttempt());
+
+    expect(deps.retries.retryEvaluation).toHaveBeenCalledWith(
+      expect.objectContaining({ delayMs: 5_000 }),
+    );
+  });
+
+  /** @scenario "A run that stays busy is tried again every 5 seconds" */
+  it.each([2, 8])("is tried again after 5 seconds when attempt %i fails too", async (attempt) => {
+    const deps = buildExecutionDeps({ executionError: sandboxBusy() });
+
+    await EvaluationExecutionIntentService.create(deps).handle(firstTriedAgo(60_000, attempt));
+
+    expect(deps.retries.retryEvaluation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ attempt: attempt + 1 }),
+        delayMs: 5_000,
+      }),
+    );
+  });
+
+  /** @scenario "A queued online run that stays busy past the retry window records the error" */
+  it("records the busy error, and that it can be tried again, once the window has ended", async () => {
+    const deps = buildExecutionDeps({ executionError: sandboxBusy() });
+
+    const events = await EvaluationExecutionIntentService.create(deps).handle(
+      firstTriedAgo(DEFAULT_RETRY_WINDOW_MS + 1, 9),
+    );
+
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "lw.evaluation.reported",
+        data: expect.objectContaining({
+          status: "error",
+          error: evaluatorFailureHintOf("evaluator_busy"),
+        }),
+      }),
+    );
+    expect(deps.retries.retryEvaluation).not.toHaveBeenCalled();
   });
 });
 

@@ -2,12 +2,12 @@ import chalk from "chalk";
 
 import type { MonitorBatches } from "@/client-sdk/services/monitors";
 
-import { formatTable } from "../../utils/formatting";
+import { formatTable, sanitizeTerminalText } from "../../utils/formatting";
 import type { CommandResult } from "../../utils/output";
 import type { MonitorRow } from "./findMonitor";
 import { levelLabel } from "./monitorLines";
 import { readMonitor, readWholeNumber } from "./monitorRead";
-import { minuteOf, nextLines } from "./resultLines";
+import { hiddenContentLines, minuteOf, nextLines } from "./resultLines";
 
 const MAX_BATCHES = 200;
 const DEFAULT_BATCHES = 20;
@@ -28,16 +28,21 @@ export const monitorBatchesCommand = async (
   const { monitor, answer } = await readMonitor<MonitorRow & { level?: string }, MonitorBatches>({
     reference,
     what: "batches",
-    read: ({ service, monitor: { id } }) => service.getBatches(id, { limit }),
+    read: ({ service, monitor: { id } }) => service.getBatches({ id, limit }),
   });
-  const { batches } = answer;
+  const { batches, contentHidden } = answer;
   const next = [
     batches.length > 0
       ? `langwatch monitor results ${monitor.id} --latest`
       : `langwatch monitor get ${monitor.id}`,
   ];
   return {
-    data: { monitor: { id: monitor.id, name: monitor.name }, batches, next },
+    data: {
+      monitor: { id: monitor.id, name: monitor.name },
+      batches,
+      ...(contentHidden ? { contentHidden } : {}),
+      next,
+    },
     table: () => {
       console.log();
       if (batches.length === 0) console.log(chalk.gray(`  ${emptyLine(monitor.level)}`));
@@ -51,10 +56,11 @@ export const monitorBatchesCommand = async (
             Judged: batch.resultsGone ? "expired" : `${batch.judged} of ${batch.sent}`,
             Skipped: String(batch.skipped + batch.capped),
             Failed: String(batch.failed),
-            Error: batch.error ?? "",
+            Error: sanitizeTerminalText(batch.error ?? ""),
           })),
           headers: ["From", "To", "Status", "Matched", "Judged", "Skipped", "Failed", "Error"],
         });
+        for (const line of hiddenContentLines(answer)) console.log(line);
       }
       for (const line of nextLines(next)) console.log(line);
       console.log();

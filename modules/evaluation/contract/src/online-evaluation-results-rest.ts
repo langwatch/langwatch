@@ -10,6 +10,8 @@ import { ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS } from "./evaluation.performa
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_WINDOW_DAYS = 7;
+/** The last millisecond a ClickHouse DateTime64(3) holds: the end of the year 2299, in UTC. */
+const LATEST_READABLE_MS = 10_413_791_999_999;
 
 const onlineEvaluationRestParamsSchemaDefinition = z.object({
   monitorId: z
@@ -47,18 +49,14 @@ const windowQueryShape = {
     .describe(
       `The last days to read, 1 to ${ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS}. Default: ${DEFAULT_WINDOW_DAYS}. Leave out with start and end.`,
     ),
-  start: z.coerce
-    .number()
-    .int()
-    .nonnegative()
-    .optional()
-    .describe("The window's start, inclusive, in epoch milliseconds. Needs end."),
-  end: z.coerce
-    .number()
-    .int()
-    .nonnegative()
-    .optional()
-    .describe("The window's end, exclusive, in epoch milliseconds. Needs start."),
+  start: z.coerce.number().int().nonnegative().max(LATEST_READABLE_MS).optional().meta({
+    format: "int64",
+    description: "The window's start, inclusive, in epoch milliseconds. Needs end.",
+  }),
+  end: z.coerce.number().int().nonnegative().max(LATEST_READABLE_MS).optional().meta({
+    format: "int64",
+    description: "The window's end, exclusive, in epoch milliseconds. Needs start.",
+  }),
 };
 
 type WindowQuery = { days?: number; start?: number; end?: number };
@@ -149,7 +147,7 @@ const onlineEvaluationRestTopicsQuerySchemaDefinition = z
       .min(1)
       .optional()
       .describe(
-        "The evaluation whose pass counts as resolved. Default: the one that judged most of the same items.",
+        "The evaluation whose pass counts as resolved. Default: the one that judged most of the same items, also when the one sent judged none of them; `outcome` names the one read.",
       ),
   })
   .superRefine(refuseUnreadableWindow);

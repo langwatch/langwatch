@@ -98,6 +98,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** The longest window the Results tab reads at once. */
 export const ONLINE_EVALUATION_RESULTS_MAX_WINDOW_DAYS = 400;
 
+/** Epoch milliseconds, published as a 64-bit integer: a generated client's int may hold 32. */
+const epochMillisecondsSchema = z.number().int().meta({ format: "int64" });
+
 const timeZoneSchema = z.string().min(1).max(100);
 
 /** What an answer leaves out for this reader; each is absent when nothing is hidden. */
@@ -134,7 +137,7 @@ const resultTotalsSchema = z.object({
 const resultPointSchema = z.object({
   ...resultTotalsSchema.shape,
   /** The bucket's start, epoch milliseconds, in the window's time zone. */
-  start: z.number().int(),
+  start: epochMillisecondsSchema,
 });
 
 const onlineEvaluationSummarySchema = z.object({
@@ -153,9 +156,9 @@ const onlineEvaluationSummarySchema = z.object({
    */
   promptCacheShare: z.number().min(0).max(1).nullable(),
   /** When it runs again after a daily cap or budget stop; null while not stopped (ADR-275). */
-  cappedUntil: z.number().int().nullable(),
+  cappedUntil: epochMillisecondsSchema.nullable(),
   /** When it last judged a trace of the window, epoch ms; null if never. Older servers omit it. */
-  lastRunAt: z.number().int().nullable().optional(),
+  lastRunAt: epochMillisecondsSchema.nullable().optional(),
   /**
    * While it judged nothing: the project's traces that arrived too late to be judged. Left out
    * when it does not judge arriving traces, or by a previous release.
@@ -168,8 +171,8 @@ const onlineEvaluationSummarySchema = z.object({
 });
 
 const resultWindowSchema = z.object({
-  start: z.number().int(),
-  end: z.number().int(),
+  start: epochMillisecondsSchema,
+  end: epochMillisecondsSchema,
   timeZone: timeZoneSchema,
 });
 
@@ -251,8 +254,8 @@ const onlineEvaluationResultsSchemaDefinition = z.object({
   versions: z.array(
     z.object({
       version: z.number().int().positive().nullable(),
-      firstRunAt: z.number().int(),
-      lastRunAt: z.number().int(),
+      firstRunAt: epochMillisecondsSchema,
+      lastRunAt: epochMillisecondsSchema,
       totals: resultTotalsSchema,
       /** Only the buckets this version judged in. */
       series: z.array(resultPointSchema),
@@ -329,7 +332,7 @@ const onlineEvaluationLatestResultSchemaDefinition = z.object({
   durationMs: z.number().nullable(),
   conversationId: z.string().nullable(),
   /** When the run was scheduled, epoch milliseconds. */
-  occurredAt: z.number().int(),
+  occurredAt: epochMillisecondsSchema,
   status: z.enum(["processed", "error", "skipped"]),
   passed: z.boolean().nullable(),
   score: z.number().nullable(),
@@ -383,8 +386,8 @@ export type OnlineEvaluationBatchStatus = z.infer<typeof onlineEvaluationBatchSt
 
 /** One window of a batch: its items matched, sent, and how they were judged so far. */
 const onlineEvaluationBatchSchemaDefinition = z.object({
-  periodStart: z.number().int(),
-  periodEnd: z.number().int(),
+  periodStart: epochMillisecondsSchema,
+  periodEnd: epochMillisecondsSchema,
   status: onlineEvaluationBatchStatusSchema,
   matched: z.number().int().nonnegative(),
   sent: z.number().int().nonnegative(),
@@ -395,8 +398,8 @@ const onlineEvaluationBatchSchemaDefinition = z.object({
   /** Items whose run ended with an error. */
   failed: z.number().int().nonnegative(),
   error: z.string().nullable(),
-  startedAt: z.number().int(),
-  finishedAt: z.number().int().nullable(),
+  startedAt: epochMillisecondsSchema,
+  finishedAt: epochMillisecondsSchema.nullable(),
   /** Its items were sent, but no run of them is kept any more, so nothing can be counted. */
   resultsGone: z.boolean().optional(),
 });
@@ -411,6 +414,7 @@ const onlineEvaluationBatchesSchemaDefinition = z.object({
   monitorId: z.string(),
   /** Newest window first. */
   batches: z.array(onlineEvaluationBatchSchemaDefinition),
+  contentHidden: hiddenFieldsSchema.shape.contentHidden,
 });
 export interface OnlineEvaluationBatchesSchema extends Named<
   typeof onlineEvaluationBatchesSchemaDefinition

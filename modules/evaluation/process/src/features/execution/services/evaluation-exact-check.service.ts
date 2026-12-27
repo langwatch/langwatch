@@ -19,6 +19,7 @@ import {
   WorkflowExecutionTimedOutError,
 } from "@langwatch/workflow-contract";
 
+import { throwIfCodeEngineBusy } from "../../../rules/evaluation-code-engine-busy.rules.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 import type { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 
@@ -40,7 +41,7 @@ type ExactCheckRunParams = {
   signal: AbortSignal | undefined;
   droppedCategories: string[];
   onlineEvaluation: OnlineEvaluationSpendReference | undefined;
-  /** A live agent waits on a guardrail, and the sandbox's start time is not measured yet. */
+  /** A live agent waits on a guardrail, and a busy sandbox can answer later than it may. */
   isGuardrail: boolean;
 };
 
@@ -109,6 +110,7 @@ export class EvaluationExactCheckService {
         data: texts,
         exactCheck: { projectId, settings, timeoutMs: TIMEOUT_MS, signal },
       });
+      throwIfCodeEngineBusy({ result, evaluatorType });
       const isAnswer =
         result.status !== "error" || result.error_type !== EXACT_CHECK_ENGINE_UNAVAILABLE;
       if (isAnswer) record(result.status);

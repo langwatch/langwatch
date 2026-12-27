@@ -267,6 +267,7 @@ export interface EvaluationApi {
   /** A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261). */
   listOnlineEvaluationBatches(
     input: OnlineEvaluationBatchesInput,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationBatches>;
   /** The evaluation's newest backfill, its amounts only for a member who sees costs (ADR-277). */
   getOnlineEvaluationBackfill(

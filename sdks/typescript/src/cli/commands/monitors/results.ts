@@ -2,7 +2,7 @@ import chalk from "chalk";
 
 import type { MonitorLatestResults, MonitorResults } from "@/client-sdk/services/monitors";
 
-import { formatTable } from "../../utils/formatting";
+import { formatTable, sanitizeTerminalText } from "../../utils/formatting";
 import type { CommandResult } from "../../utils/output";
 import type { MonitorRow } from "./findMonitor";
 import { readMonitor, readWholeNumber } from "./monitorRead";
@@ -29,7 +29,7 @@ const printLatest = (answer: MonitorLatestResults): void => {
       Result: verdictLabel(result),
       Trace: result.traceId,
       Judged: minuteOf(result.occurredAt),
-      Details: result.details ?? result.traceName ?? "",
+      Details: sanitizeTerminalText(result.details ?? result.traceName ?? ""),
     })),
     headers: ["Result", "Trace", "Judged", "Details"],
     colorMap: { Trace: chalk.green },
@@ -69,7 +69,7 @@ const latestResults = async ({
     reference,
     what: "latest results",
     read: ({ service, monitor: { id } }) =>
-      service.getLatestResults(id, { days, limit, ...(failed ? { failed } : {}) }),
+      service.getLatestResults({ id, days, limit, ...(failed ? { failed } : {}) }),
   });
   const [first] = answer.results;
   const next = first
@@ -105,7 +105,7 @@ export const monitorResultsCommand = async (
   const { monitor, answer } = await readMonitor<MonitorRow, MonitorResults>({
     reference,
     what: "results",
-    read: ({ service, monitor: { id } }) => service.getResults(id, { days }),
+    read: ({ service, monitor: { id } }) => service.getResults({ id, days }),
   });
   const next = overviewNext({ id: monitor.id, days, results: answer });
   return {

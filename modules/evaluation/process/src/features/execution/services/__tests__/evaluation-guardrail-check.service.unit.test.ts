@@ -62,6 +62,19 @@ describe("EvaluationGuardrailCheckService", () => {
     });
   });
 
+  describe("when the check names its deadline", () => {
+    /** @scenario "A guardrail names its own time limit to the engine" */
+    it("tells the evaluator how long the caller waits", async () => {
+      const { service, runEvaluation } = serviceRunning(async () => failing);
+
+      await service.check({ ...checkInput, deadlineMs: 12_000 });
+
+      expect(runEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ answerWithinMs: 12_000 }),
+      );
+    });
+  });
+
   describe("when the caller has already aborted", () => {
     it("answers cancelled without running the evaluator", async () => {
       const caller = new AbortController();

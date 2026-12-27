@@ -339,6 +339,8 @@ export const CODE_ENGINE_ERROR_TYPES = {
   raised: "CodeRaised",
   resultInvalid: "CodeResultInvalid",
   engineFailed: "CodeEngineFailed",
+  /** The code never started: too many code runs were in progress, so the run can be sent again. */
+  busy: "CodeRunnerBusy",
 } as const;
 
 /** A code evaluator's failed run outside the code engine. */

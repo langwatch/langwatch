@@ -72,7 +72,7 @@ import { generate } from "@langwatch/ksuid";
 import { createLogger, withholdWhere } from "@langwatch/observability";
 import { getOtelSpanContext } from "@langwatch/observability/context";
 import { FeatureApiUnavailableError } from "@langwatch/process";
-import { nowInstant } from "@langwatch/time";
+import { nowEpochMs, nowInstant, wholeTimerMs } from "@langwatch/time";
 import { getWorkflowsRequiredFields } from "@langwatch/workflow-contract";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ZodError as ZodErrorClass } from "zod";
@@ -524,6 +524,8 @@ type EvaluationWait = Readonly<{
   callerWaiting: () => boolean;
   /** Aborts when a guardrail's evaluator has run out of time; absent on any other call. */
   judgeDeadline?: AbortSignal | undefined;
+  /** The milliseconds until `judgeDeadline` aborts. */
+  judgeTimeLeftMs?: (() => number) | undefined;
 }>;
 
 /**
@@ -707,7 +709,9 @@ async function withinGuardrailDeadline({
   run: (wait: EvaluationWait) => Promise<LegacyAnswer>;
 }): Promise<LegacyAnswer> {
   const judge = new AbortController();
-  const judgeTimer = setTimeout(() => judge.abort(), GUARDRAIL_JUDGE_DEADLINE_MS - spentMs);
+  const judgeMs = GUARDRAIL_JUDGE_DEADLINE_MS - spentMs;
+  const judgeEndsAt = nowEpochMs() + judgeMs;
+  const judgeTimer = setTimeout(() => judge.abort(), judgeMs);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const spent = new Promise<typeof STOPPED_WAITING>((resolve) => {
     timer = setTimeout(() => resolve(STOPPED_WAITING), GUARDRAIL_DEADLINE_MS - spentMs);
@@ -716,6 +720,7 @@ async function withinGuardrailDeadline({
     signal,
     callerWaiting: () => callerWaiting() && !judge.signal.aborted,
     judgeDeadline: judge.signal,
+    judgeTimeLeftMs: () => wholeTimerMs(judgeEndsAt - nowEpochMs()),
   }).then(failedClosedAnswer, (error: unknown) =>
     failedClosedOnError({ error, signal, projectId }),
   );
@@ -1265,7 +1270,7 @@ async function runAndReport({
   failsClosed: boolean;
   wait: EvaluationWait;
 }): Promise<LegacyAnswer> {
-  const { signal, judgeDeadline } = wait;
+  const { signal, judgeDeadline, judgeTimeLeftMs } = wait;
   const evaluationId = params.evaluation_id ?? generate(EVALUATION_KSUID_PREFIX).toString();
   // Only a guardrail files under the monitor's id; an evaluate call is the caller's run.
   const evaluatorId =
@@ -1291,6 +1296,7 @@ async function runAndReport({
         ? { onlineEvaluation: { id: monitor.id, name: monitor.name } }
         : {}),
       signal: runSignal,
+      answerWithinMs: judgeTimeLeftMs?.(),
     });
   const runEval = () => untilJudgeDeadline({ signal, judgeDeadline, run: runWith });
 
@@ -1657,7 +1663,8 @@ function publishedResult({
   checkType: string;
 }): EvaluationRESTResult {
   if (result.status === "error") {
-    const { kind, hint, message } = evaluatorResultFailureOf(result);
+    const { cause, kind, hint, message } = evaluatorResultFailureOf(result);
+    const passesUnrun = guardrailPassesWhenUnrun({ evaluatorType: checkType, kind, cause });
 
     return {
       status: "error",
@@ -1666,9 +1673,7 @@ function publishedResult({
       ...(failsClosed ? { code: kind } : {}),
       hint,
       details: message,
-      ...(isGuardrail
-        ? { passed: !failsClosed && guardrailPassesWhenUnrun({ evaluatorType: checkType, kind }) }
-        : {}),
+      ...(isGuardrail ? { passed: !failsClosed && passesUnrun } : {}),
     };
   }
 
