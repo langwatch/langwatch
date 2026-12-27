@@ -38991,13 +38991,21 @@ The evaluators are grouped in the same five categories the platform shows:
 
 ### Checks on RAGAS
 
-The RAGAS checks that ask a model run on the LangWatch judge, with the model you picked: \`ragas/faithfulness\`, \`ragas/factual_correctness\`, \`ragas/response_context_precision\`, \`ragas/response_context_recall\`, \`ragas/response_relevancy\`, \`ragas/rubrics_based_scoring\`, \`ragas/sql_query_equivalence\` and \`ragas/summarization_score\`. Their names, settings and score ranges are the same as before, and the details list each claim, context or question with its verdict and the reason.
+The RAGAS checks that ask a model run on the LangWatch judge, with the model you picked: `ragas/faithfulness`, `ragas/factual_correctness`, `ragas/response_context_precision`, `ragas/response_context_recall`, `ragas/response_relevancy`, `ragas/rubrics_based_scoring`, `ragas/sql_query_equivalence` and `ragas/summarization_score`. Their names, settings and score ranges are the same as before, and the details list each claim, context or question with its verdict and the reason.
 
-- **Faithfulness:** scores can be higher than before. Claims that repeat words of the question are no longer marked as unsupported.
-- **Response relevancy:** the judge scores from 0 to 1 how well the answer addresses the question. The \`embeddings_model\` setting is accepted and not used.
-- **SQL query equivalence:** the result also has a \`score\` of 1 or 0 and the answer in \`label\`.
+- **Faithfulness:** scores can be higher than before. RAGAS added the subject of the question to each claim and then marked the claim as unsupported. The judge does not.
+- **Summarization:** the scores are close to the old ones on average. Near a threshold the verdict can change: on `gpt-6-luna` it did in about one case in five.
+- **Rubrics:** the level can differ by one. On `gpt-6-luna` the verdict was the same in 93 of 100 cases.
+- **Response relevancy:** the judge scores from 0 to 1 how well the answer addresses the question. The `embeddings_model` setting is accepted and not used.
+- **SQL query equivalence:** the result also has a `score` of 1 or 0 and the answer in `label`.
+- **Max tokens:** the size of the content is estimated, at four bytes a token. Content near the limit can be skipped where it was not before, and more so in scripts such as Japanese or Arabic.
+- **Missing fields:** a run without a field the check requires is an error, and costs nothing.
 
-\`ragas/bleu_score\` and \`ragas/rouge_score\` are no longer evaluators. They counted shared words, which does not tell whether an answer is right. Saved ones become a yes or no question at the upgrade: does the output say the same as the expected output? A call that still names one runs the same question on a [decision model](/features/instant-evals/overview), and is skipped without an expected output. The \`score\` is 1 or 0. For new checks use \`langevals/llm_answer_match\`, or an LLM judge with your own question.
+`ragas/bleu_score` and `ragas/rouge_score` are no longer evaluators. They counted shared words, which does not tell whether an answer is right. Saved ones become a yes or no question at the upgrade: does the output say the same as the expected output? The `score` is 1 or 0. For new checks use `langevals/llm_answer_match`, or an LLM judge with your own question.
+
+A call that still names one of the two runs the same question on a [decision model](/features/instant-evals/overview), and is skipped without an expected output.
+
+Both were free and now cost money, because each run asks a model. On LangWatch Instant (preview), 10,000 checks of 500 tokens cost about 0.27 USD ([rates](/features/instant-evals/limits-and-cost#what-a-run-costs)). In a project with no model that can answer, the result is an error that says what to set up. A guardrail that names one of them returns `passed: false` when it cannot be judged.
 
 ### Checking the language of a reply
 

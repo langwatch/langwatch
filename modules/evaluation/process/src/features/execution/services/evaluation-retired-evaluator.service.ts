@@ -16,6 +16,7 @@ import {
 import { defaultJudgeModelOf, type ModelProviderApi } from "@langwatch/model-provider-contract";
 
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
+import type { DataForEvaluation } from "./evaluation-execution.service.ts";
 import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
 
 /** The feature whose model is the project's normal evaluator model. */
@@ -34,6 +35,16 @@ type EvaluationRetiredEvaluatorDeps = Readonly<{
 
 /** The judge of a run; without a model it names none, and its reading is the error saying so. */
 type RetiredRunJudge = RetiredEvaluatorJudge & Readonly<{ hasModel: boolean }>;
+
+/** What replaces a run's own evaluator, settings and data when its judge is asked. */
+export type RetiredEvaluatorAsk = Readonly<{
+  evaluatorType: string;
+  settings: Record<string, unknown>;
+  data: DataForEvaluation;
+  /** The question names all it reads, so the agent's own instructions are not sent beside it. */
+  systemInstructions: "";
+  variables: undefined;
+}>;
 
 const NO_EXPECTED_OUTPUT = "Skipped: there is no expected output to compare the output with.";
 const NO_LANGUAGE_TO_COMPARE_WITH =
@@ -57,21 +68,13 @@ export class EvaluationRetiredEvaluatorService {
 
   private constructor(private readonly deps: EvaluationRetiredEvaluatorDeps) {}
 
-  /** The judge a check that keeps its id asks of its own model: one, or none for any other id. */
-  modelJudgesOf(input: {
-    evaluatorType: string;
-    settings: Record<string, unknown> | null | undefined;
-  }): RagasJudge[] {
-    return ragasJudgesOf(input);
-  }
-
   /** The judge a run is answered by; none for an evaluator that still answers itself. */
   async judgesOf(input: {
     projectId: string;
     evaluatorType: string;
     settings: Record<string, unknown> | null | undefined;
   }): Promise<(RetiredRunJudge | RagasJudge)[]> {
-    const asked = this.modelJudgesOf(input);
+    const asked = ragasJudgesOf(input);
     return asked.length > 0 ? asked : this.retiredJudgesOf(input);
   }
 
@@ -83,7 +86,7 @@ export class EvaluationRetiredEvaluatorService {
   }: {
     projectId: string;
     evaluatorType: string;
-    settings: Record<string, unknown> | null | undefined;
+    settings?: Record<string, unknown> | null | undefined;
   }): Promise<RetiredRunJudge[]> {
     const read = readRetiredEvaluator({ evaluatorType, settings });
     if (read.kind === "current") return [];
@@ -102,11 +105,30 @@ export class EvaluationRetiredEvaluatorService {
     return [{ ...read.judgeOn({ model, kind: "llm_judge" }), hasModel: true }];
   }
 
+  /** The run answered by its judge, or why nothing was asked. */
+  async answer({
+    judge,
+    data,
+    ask,
+  }: {
+    judge: RetiredRunJudge;
+    data: DataForEvaluation;
+    ask: (asked: RetiredEvaluatorAsk) => Promise<SingleEvaluationResult>;
+  }): Promise<SingleEvaluationResult> {
+    const reading = this.readingOf({ judge, data: data.data });
+    if (reading.kind === "unasked") return reading.result;
+    const { evaluatorType, settings } = judge;
+    const read = { ...data, data: reading.data };
+    const context = { systemInstructions: "", variables: undefined } as const;
+    const result = await ask({ evaluatorType, settings, data: read, ...context });
+    return this.resultOf({ judge, result });
+  }
+
   /**
    * What the judge reads of a call: the fields its question names. Without an input or an expected
    * output to compare the output with, nothing is asked. With no model, the result says so.
    */
-  readingOf({
+  private readingOf({
     judge,
     data,
   }: {
@@ -131,7 +153,7 @@ export class EvaluationRetiredEvaluatorService {
   }
 
   /** The judge's result with its failing answers applied, saying what ran. */
-  resultOf({
+  private resultOf({
     judge,
     result,
   }: {

@@ -277,11 +277,6 @@ function pointedPrompt(prompt: string): string {
   return pointed === prompt ? prompt : `${FILLED_BELOW}\n\n${pointed}`;
 }
 
-/** Values that fill a system message, with the content fields the run does not carry as empty. */
-function systemValuesOf(values: Record<string, string>): Record<string, string> {
-  return { ...Object.fromEntries(CONTENT_KEYS.map((key) => [key, ""])), ...values };
-}
-
 function contextsTextOf(contexts: readonly string[]): string {
   return contexts.map((context, index) => `${index + 1}. ${context}`).join("\n");
 }
@@ -301,7 +296,18 @@ function contentValuesOf({
   };
 }
 
-/** The text of every mapped name, the content ones as fitted, so each is counted once. */
+/** The fields an evaluator reads, which a prompt may name on a run that has no value for them. */
+const NO_FIELD_VALUES: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(CONTENT_KEYS.map((key) => [key, ""])),
+  conversation: "",
+  expected_output: "",
+  expected_contexts: "",
+};
+
+/**
+ * The text of every mapped name, the content ones as fitted, so each is counted once. A field the
+ * run has no value for is empty; a name that is no field and not mapped stays as it was typed.
+ */
 function placeholderValuesOf({
   data,
   content,
@@ -309,7 +315,7 @@ function placeholderValuesOf({
   data: Record<string, unknown>;
   content: LlmJudgeContent;
 }): Record<string, string> {
-  const values: Record<string, string> = {};
+  const values: Record<string, string> = { ...NO_FIELD_VALUES };
   for (const [name, value] of Object.entries(data)) {
     if (value === undefined || value === null) values[name] = "";
     else values[name] = typeof value === "string" ? value : JSON.stringify(value);
@@ -527,8 +533,7 @@ function messagesSystemOf({
   settings: LlmJudgeSettings;
   values?: Record<string, string> | undefined;
 }): string {
-  const filled = values ? systemValuesOf(values) : undefined;
-  const instructions = taskOf({ resultType, settings, values: filled }).trim();
+  const instructions = taskOf({ resultType, settings, values }).trim();
   if (resultType === "pass_fail") return `${instructions}\n\n${RESULT_FRAMING}`.trim();
   if (resultType === "category") return `${instructions}${TOOL_CALL_SUFFIX}`;
   return instructions;
@@ -971,7 +976,7 @@ export function llmJudgeResultOf({
   if ("items" in verdict || "contexts" in verdict) {
     const { scoreFromList = "share", data = {} } = list;
     const result = llmJudgeListResultOf({ scoreFromList, verdict, data });
-    if (result.status !== "processed") return result;
+    // The call was paid for whatever its list came to, so a skip or an error keeps its cost too.
     return { ...result, ...cost, details: [result.details, note].filter(Boolean).join("\n\n") };
   }
   const details = note ? `${verdict.reasoning}\n\n${note}` : verdict.reasoning;

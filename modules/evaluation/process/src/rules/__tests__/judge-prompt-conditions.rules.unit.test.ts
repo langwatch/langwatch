@@ -73,7 +73,7 @@ describe("an LLM judge's call", () => {
   it("holds one side in the instructions and in the task", () => {
     const settings = { prompt: PROMPT };
     const without = JSON.stringify(requestOf({ settings, data: { output: "42" } }));
-    expect(without).toContain("Grade {{output}} alone.");
+    expect(without).toContain("Grade the output below alone.");
     expect(without).toContain("Grade 42 alone.");
     expect(without).not.toContain("{%");
     expect(without).not.toContain("expected_output");

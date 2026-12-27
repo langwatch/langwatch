@@ -88,10 +88,11 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     Then the judge reads the prompt with the policy filled in
 
   @unit
-  Scenario: A field the caller did not send stays unfilled in the judge's prompt
+  Scenario: A field the caller did not send is read as empty in the judge's prompt
     Given a judge whose prompt names {{conversation}}, {{expected_output}} and {{policy}}
     When it is called over the evaluate API with only an input and an output
-    Then the judge reads those three names as they are written, as langevals sends them
+    Then the conversation and the expected output are sent empty
+    And the policy, which is no field of the evaluator, stays as it is written
 
   @unit
   Scenario: A caller's variable over the token budget is cut and the output is judged

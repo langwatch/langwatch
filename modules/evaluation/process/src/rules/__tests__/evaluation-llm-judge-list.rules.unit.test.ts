@@ -91,6 +91,49 @@ describe("the result of a list verdict", () => {
     expect(result).toMatchObject({ status: "skipped" });
   });
 
+  /** @scenario A factual comparison with no claims is a zero */
+  it.each(["precision", "recall", "f1"] as const)("scores two empty lists 0 for %s", (formula) => {
+    const result = resultOf({ formula, verdict: { items: [], expected_items: [] } });
+
+    expect(result).toMatchObject({ status: "processed", score: 0 });
+  });
+
+  /** @scenario A list judge that ends in a skip or an error keeps what it cost */
+  it.each<{ formula: ListScoreFormula; verdict: LlmJudgeListVerdict; status: string }>([
+    { formula: "share", verdict: { items: [] }, status: "skipped" },
+    { formula: "average_precision", verdict: { contexts: [] }, status: "error" },
+  ])("keeps the cost and the note of a $status", ({ formula, verdict, status }) => {
+    const result = llmJudgeResultOf({
+      engine: { kind: "llm_judge", resultType: "score" },
+      verdict,
+      costUsd: 0.002,
+      note: "The output was cut.",
+      list: { scoreFromList: formula, data: { contexts: ["a"] } },
+    });
+
+    expect(result).toMatchObject({
+      status,
+      cost: { amount: 0.002, currency: "USD" },
+      details: expect.stringMatching(/\n\nThe output was cut\.$/),
+    });
+  });
+
+  /** @scenario A summary that is not text is measured as the text the judge read */
+  it("measures a list or an object by its JSON", () => {
+    const source = "a".repeat(100);
+    const scoreOf = (output: unknown) =>
+      resultOf({
+        formula: "coverage_and_brevity",
+        verdict: { items: [SUPPORTED] },
+        data: { output, contexts: [source] },
+      });
+
+    // ["aa","bb"] is 11 characters of the 100 in the source.
+    const expected = { status: "processed", score: expect.closeTo(0.5 + 0.89 / 2, 5) };
+    expect(scoreOf(["aa", "bb"])).toMatchObject(expected);
+    expect(scoreOf('["aa","bb"]')).toMatchObject(expected);
+  });
+
   /** @scenario An answer that does not know is skipped only when almost nothing in it passes */
   it("skips an I don't know that nothing supports, and scores one that is half supported", () => {
     const none = { items: [UNSUPPORTED], says_dont_know: true };

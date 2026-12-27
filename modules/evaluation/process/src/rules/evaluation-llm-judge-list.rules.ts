@@ -3,6 +3,7 @@
  * the score is computed here from the verdicts, so no model does the arithmetic.
  * @see modules/evaluator/specs/ragas-judges.feature
  */
+import { convertTo } from "@langwatch/dataset-contract";
 import {
   LIST_SCORE_FORMULAS,
   type ListScoreFormula,
@@ -133,8 +134,10 @@ function contextsResultOf({
   return scored({ score: averagePrecisionOf(verdictsOf(ranked)), details });
 }
 
+/** A field's text as the prompt was filled with it: a list or an object is its JSON. */
 function textOf(value: unknown): string {
-  return typeof value === "string" ? value : "";
+  const text = convertTo(value, "string");
+  return typeof text === "string" ? text : "";
 }
 
 /** The result of a list verdict, before its cost: the score, with each item in the details. */

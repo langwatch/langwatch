@@ -4,7 +4,6 @@ import type {
   EvaluatorApi,
   EvaluatorEngine,
   EvaluatorJudgeEngine,
-  RagasJudge,
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -260,36 +259,17 @@ export class EvaluationLlmJudgeService {
     return { kind: "judged", result: monitor ? result : callResultOf(result) };
   }
 
-  /**
-   * A check that keeps its id and runs as an LLM judge, whatever the project's editor flag says.
-   * The judge skips content on its own settings, so an empty call needs no check of its own.
-   */
-  async judgeAs({
-    judge: { engine, settings },
-    data,
-    monitor,
-    ...call
-  }: Pick<
-    LlmJudgeCall,
-    "projectId" | "evaluatorType" | "data" | "droppedCategories" | "signal" | "onlineEvaluation"
-  > &
-    Readonly<{
-      judge: RagasJudge;
-      monitor?: Readonly<{ id?: string; queued?: boolean | undefined }> | undefined;
-    }>): Promise<SingleEvaluationResult> {
-    const { model } = settings;
-    if (model) {
-      await this.deps.models.assertEvaluatorModelEnabled({ projectId: call.projectId, model });
-    }
-    const result = await this.judge({
-      ...call,
-      engine,
-      settings,
-      data: sentFieldsOf(data),
-      queued: monitor?.queued === true,
-      ...(monitor?.id === undefined ? {} : { monitorId: monitor.id }),
-    });
-    return monitor ? result : callResultOf(result);
+  /** Refuses a model the project did not enable, before it is asked; naming none is fine. */
+  async assertModelEnabled({
+    projectId,
+    settings,
+  }: {
+    projectId: string;
+    settings: Record<string, unknown> | undefined;
+  }): Promise<void> {
+    const model = settings?.model;
+    if (typeof model !== "string" || !model) return;
+    await this.deps.models.assertEvaluatorModelEnabled({ projectId, model });
   }
 
   /**
@@ -306,10 +286,7 @@ export class EvaluationLlmJudgeService {
     settings: Record<string, unknown> | undefined;
     data: LlmJudgeRunData;
   }): Promise<CausedEvaluationResult | undefined> {
-    const model = settings?.model;
-    if (typeof model === "string" && model) {
-      await this.deps.models.assertEvaluatorModelEnabled({ projectId, model });
-    }
+    await this.assertModelEnabled({ projectId, settings });
     if (data.judgesPlaceholders || hasJudgeContent(data.data)) return undefined;
     return {
       status: "skipped",

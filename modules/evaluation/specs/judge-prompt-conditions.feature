@@ -6,8 +6,9 @@ Feature: A judge's prompt can hold a section only when its variable has a value
   comparison or an elsif stays the plain text it always was, with what it encloses.
 
   Conditions are settled before the prompt is measured, filled or sent, by the LLM judge while the
-  project has release_online_evaluations_editor on and by a decision model. A judge that runs on
-  the langevals service is sent its prompt as it is saved, as its {{name}} are.
+  project has release_online_evaluations_editor on and by a decision model. The RAGAS checks that ask
+  a model settle theirs with that flag on or off. A judge that runs on the langevals service is sent
+  its prompt as it is saved, as its {{name}} are.
 
   # --- What a run is asked ---
 

@@ -85,6 +85,13 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     Then the refusal of the model is the answer, and no model is asked
 
   @unit
+  Scenario: A run without a required field is an error that costs nothing
+    Given an online evaluation of each RAGAS check that asks a model
+    And a query that does not select one of the fields the check requires
+    When a trace is evaluated
+    Then the run is an error that names the field, and no model is asked
+
+  @unit
   Scenario: Another evaluator has no RAGAS judge
     When the judge of "ragas/bleu_score", "ragas/context_recall" or "langevals/llm_score" is read
     Then there is none
@@ -100,6 +107,15 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     Given a judge that skips content over 2048 tokens
     When a run's fields hold 2000 tokens and the prompt takes the total over the limit
     Then the model is asked and nothing is cut
+
+  # RAGAS counted with a tokenizer. The estimate is close for English and higher for a script whose
+  # characters take several bytes, so content near the limit may be skipped where it was not, or the
+  # other way round.
+  @unit
+  Scenario: The size of the content is an estimate from its bytes
+    Given a judge that skips content over 300 tokens
+    When a run's output is 1200 bytes, then 1201, in English and in Japanese
+    Then the first is asked and the second is skipped, since four bytes count as one token
 
   @unit
   Scenario: Queries are not compared without a schema
@@ -204,9 +220,27 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
 
   @unit
   Scenario: An answer with no claims is skipped
-    Given a judge that listed no items
+    Given a faithfulness, response context recall or summarization judge that listed no items
     When the result is read
     Then the run is skipped, since there is nothing to score
+
+  @unit
+  Scenario: A factual comparison with no claims is a zero
+    Given a factual correctness judge that listed no claims on either side
+    When the result is read
+    Then the score is 0, as RAGAS gave
+
+  @unit
+  Scenario: A list judge that ends in a skip or an error keeps what it cost
+    Given a judge that listed no items, and one that left a context out
+    When each result is read
+    Then the skip and the error both have the cost of the call and the note on what was cut
+
+  @unit
+  Scenario: A summary that is not text is measured as the text the judge read
+    Given a summary that is a list, and one that is the same list as JSON text
+    When each is scored on how short it is
+    Then both have the same score
 
   @unit
   Scenario: An answer that does not know is skipped only when almost nothing in it passes

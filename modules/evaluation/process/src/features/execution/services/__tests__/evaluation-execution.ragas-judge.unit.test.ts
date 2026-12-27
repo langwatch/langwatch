@@ -23,6 +23,7 @@ import { describe, expect, it } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
+import { evaluatorDataOfVariables } from "../../../../rules/evaluation-dispatch.rules.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 
@@ -81,6 +82,7 @@ function setup({ enabled = true }: { enabled?: boolean } = {}) {
     workflowExecutor: createApiFixture(),
     judges: createApiFixture(),
     decisionModels: createApiFixture<ModelProviderApi>(),
+    projectModels: { findModelToCall: unreachable },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -134,7 +136,8 @@ describe("a run that names a RAGAS check", () => {
       { evaluatorType: RAGAS_FACTUAL_CORRECTNESS, score: 1 },
       { evaluatorType: RAGAS_RESPONSE_CONTEXT_RECALL, score: 1 },
       { evaluatorType: RAGAS_RESPONSE_CONTEXT_PRECISION, score: expect.closeTo(1) },
-      { evaluatorType: RAGAS_SUMMARIZATION_SCORE, score: expect.any(Number) },
+      // The one question passes, and the summary is as long as its source.
+      { evaluatorType: RAGAS_SUMMARIZATION_SCORE, score: expect.closeTo(0.5) },
       { evaluatorType: RAGAS_RUBRICS_BASED_SCORING, score: 1 },
       { evaluatorType: RAGAS_RESPONSE_RELEVANCY, score: 1 },
       { evaluatorType: RAGAS_SQL_QUERY_EQUIVALENCE, passed: true },
@@ -160,6 +163,51 @@ describe("a run that names a RAGAS check", () => {
 
       expect(result).toMatchObject({ status: "processed", score: 1 });
       expect(asked[0]?.promptCache?.key).toBe("project-1:monitor-1");
+    });
+  });
+
+  describe("given a query that does not select a field the check requires", () => {
+    const engineOf = (evaluatorType: string): EvaluatorEngine => ({
+      kind: "specialised",
+      evaluatorType,
+    });
+
+    /** @scenario "A run without a required field is an error that costs nothing" */
+    it.each([
+      { evaluatorType: RAGAS_FAITHFULNESS, field: "output" },
+      { evaluatorType: RAGAS_FAITHFULNESS, field: "contexts" },
+      { evaluatorType: RAGAS_FACTUAL_CORRECTNESS, field: "output" },
+      { evaluatorType: RAGAS_FACTUAL_CORRECTNESS, field: "expected_output" },
+      { evaluatorType: RAGAS_RESPONSE_CONTEXT_RECALL, field: "contexts" },
+      { evaluatorType: RAGAS_RESPONSE_CONTEXT_RECALL, field: "expected_output" },
+      { evaluatorType: RAGAS_RESPONSE_CONTEXT_PRECISION, field: "contexts" },
+      { evaluatorType: RAGAS_SUMMARIZATION_SCORE, field: "output" },
+      { evaluatorType: RAGAS_SUMMARIZATION_SCORE, field: "contexts" },
+      { evaluatorType: RAGAS_RUBRICS_BASED_SCORING, field: "input" },
+      { evaluatorType: RAGAS_RUBRICS_BASED_SCORING, field: "output" },
+      { evaluatorType: RAGAS_RESPONSE_RELEVANCY, field: "output" },
+      { evaluatorType: RAGAS_SQL_QUERY_EQUIVALENCE, field: "expected_contexts" },
+    ])("refuses $evaluatorType without $field and asks no model", async (missing) => {
+      const { evaluatorType, field } = missing;
+      const { run, asked } = setup();
+      const variables = Object.fromEntries(
+        Object.entries(FIELDS).filter(([name]) => name !== field),
+      );
+      const { data } = evaluatorDataOfVariables({ evaluatorType, variables });
+
+      await expect(
+        run({ evaluatorType, data, engine: engineOf(evaluatorType) }),
+      ).rejects.toMatchObject({ code: "evaluator_missing_field", meta: { field } });
+      expect(asked).toEqual([]);
+    });
+
+    it("measures a summary that arrives as a list by its JSON", async () => {
+      const { run } = setup();
+      const data = { output: ["aa", "bb"], contexts: ["a".repeat(100)] };
+
+      const result = await run({ evaluatorType: RAGAS_SUMMARIZATION_SCORE, data });
+
+      expect(result).toMatchObject({ score: expect.closeTo(0.5 + 0.89 / 2, 5) });
     });
   });
 

@@ -83,6 +83,22 @@ describe("the skips a judge's settings ask for", () => {
     expect(request).not.toHaveProperty("note");
   });
 
+  /** @scenario The size of the content is an estimate from its bytes */
+  it.each([
+    { script: "English", text: "The shop opens at nine. ", bytes: 24 },
+    { script: "Japanese", text: "店は九時に開きます", bytes: 27 },
+  ])("counts a token for every four bytes of $script", ({ text, bytes }) => {
+    const settings = { prompt: PROMPT, max_tokens: 300, over_max_tokens: "skip" };
+    const kindOf = (length: number) => {
+      const whole = text.repeat(Math.floor(length / bytes));
+      const output = whole + "a".repeat(length - Math.floor(length / bytes) * bytes);
+      return requestOf({ settings, data: { output } }).kind;
+    };
+
+    expect(kindOf(1200)).toBe("ask");
+    expect(kindOf(1201)).toBe("skip");
+  });
+
   /** @scenario Queries are not compared without a schema */
   it.each([
     QUERIES,
