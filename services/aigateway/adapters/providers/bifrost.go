@@ -6,6 +6,7 @@ package providers
 
 import (
 	"bytes"
+	"cmp"
 	"container/list"
 	"context"
 	"crypto/sha256"
@@ -29,6 +30,8 @@ import (
 
 	"github.com/bytedance/sonic"
 	bifrost "github.com/maximhq/bifrost/core"
+	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
+	bfproviderutils "github.com/maximhq/bifrost/core/providers/utils"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -428,6 +431,9 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	// "Unknown parameter: 'system'" back to the caller.
 	if req.Type == domain.RequestTypeMessages && !isAnthropicWireProvider(provider) {
 		return r.dispatchMessagesTranslated(ctx, req, provider, model, cred)
+	}
+	if req.Type == domain.RequestTypeMessages && forwardsEffort(req.Body, model) {
+		return r.dispatchMessagesForwarded(ctx, forwardedMessages{req: req, provider: provider, model: model, cred: cred})
 	}
 
 	// Managed-Bedrock with a per-request runtime endpoint (the customer's
@@ -1001,6 +1007,53 @@ func (r *BifrostRouter) dispatchMessagesStream(
 		rawFraming: true,
 		parseUsage: parseAnthropicPassthroughUsage,
 	})
+}
+
+// forwardedMessages is a /v1/messages request the gateway sends as it is.
+type forwardedMessages struct {
+	req      *domain.Request
+	provider bfschemas.ModelProvider
+	model    string
+	cred     domain.Credential
+}
+
+// dispatchMessagesForwarded sends a /v1/messages body to an Anthropic API as it
+// is, the way the streamed lane does, so the effort bifrost would take out
+// reaches the model. The answer is the provider's own, as on the raw lane.
+func (r *BifrostRouter) dispatchMessagesForwarded(ctx context.Context, call forwardedMessages) (*domain.Response, error) {
+	req, provider, model, cred := call.req, call.provider, call.model, call.cred
+	body, err := sjson.SetBytes(stripDropTuningParams(req.Body), "model", model)
+	if err == nil {
+		body, err = sjson.DeleteBytes(body, "stream")
+	}
+	if err == nil && !gjson.GetBytes(body, "max_tokens").Exists() {
+		body, err = sjson.SetBytes(body, "max_tokens", bfproviderutils.GetMaxOutputTokensOrDefault(model, bfanthropic.AnthropicDefaultMaxTokens))
+	}
+	if err != nil {
+		return nil, classifyRequestBuildError(ctx, err)
+	}
+	bfReq := &bfschemas.BifrostPassthroughRequest{
+		Model:       model,
+		Method:      http.MethodPost,
+		Path:        "/v1/messages",
+		Body:        body,
+		SafeHeaders: map[string]string{"content-type": "application/json", "accept": "application/json"},
+	}
+	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, cred), time.Time{})
+	resp, berr := r.bf.Passthrough(bfCtx, r.pinnedProvider(cred, provider), bfReq)
+	if berr != nil {
+		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+	}
+	out := &domain.Response{
+		Body:       resp.Body,
+		StatusCode: cmp.Or(resp.StatusCode, http.StatusOK),
+		Headers:    forwardableUpstreamHeaders(resp.Headers),
+	}
+	if out.StatusCode < http.StatusMultipleChoices {
+		out.Usage = anthropicStreamedUsage(gjson.GetBytes(resp.Body, "usage"))
+		out.Usage.TotalTokens = out.Usage.PromptTokens + out.Usage.CompletionTokens
+	}
+	return out, nil
 }
 
 // maxPassthroughErrorBodyBytes bounds how much of a rejected passthrough

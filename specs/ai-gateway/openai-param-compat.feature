@@ -249,6 +249,15 @@ Feature: AI Gateway — OpenAI client-param compatibility translation
       And a chat or Responses request with drop_tuning_params false is refused with 400 unsupported_parameter
 
     @unit
+    Scenario: A Messages request keeps its effort on the Anthropic API without streaming
+      Given Opus 5.5, Sonnet 5.5 or Haiku 5.5 on the Anthropic API
+      When a Messages request without streaming sets output_config.effort
+      Then Anthropic receives that effort, as it does when the request streams
+      And the caller gets Anthropic's own answer and its token counts
+      And nothing is named on X-LangWatch-Params-Dropped
+      And Opus 4.7, Sonnet 4.6 and Opus 4.5 get the same request as before
+
+    @unit
     Scenario: Thinking cannot be turned off on a Claude model that always thinks
       When a client sends reasoning_effort none toward Opus 5.5
       Then the gateway responds 400 unsupported_parameter and names "low" as the least thinking

@@ -356,3 +356,79 @@ func TestSchemaTool_OlderClaudeThinkingKeepsEveryRule(t *testing.T) {
 		assert.JSONEq(t, schema, sent.Get("toolConfig.tools.0.toolSpec.inputSchema.json").Raw, "%s: %s", req.Type, sent.Raw)
 	}
 }
+
+// @scenario "A Messages request keeps its effort on the Anthropic API without streaming"
+func TestClaude5Thinking_MessagesKeepTheirEffortOnAnthropic(t *testing.T) {
+	const answer = `{"id":"msg_1","type":"message","role":"assistant","model":"m","content":[{"type":"text","text":"ok"}],` +
+		`"stop_reason":"end_turn","usage":{"input_tokens":11,"cache_read_input_tokens":4,"output_tokens":7}}`
+	const asked = `"max_tokens":3000,"messages":[{"role":"user","content":"hi"}],"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}`
+	var sent []byte
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent, _ = io.ReadAll(r.Body)
+		if gjson.GetBytes(sent, "stream").Bool() {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, answer)
+	}))
+	defer provider.Close()
+	cred := domain.Credential{ID: "a", ProviderID: domain.ProviderAnthropic, APIKey: "k", Extra: map[string]string{"base_url": provider.URL}}
+	router := newLocalRouter(t)
+	for _, model := range []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-4-7", "claude-sonnet-4-6", "claude-opus-4-5"} {
+		req := &domain.Request{
+			Type: domain.RequestTypeMessages, Model: model, Body: []byte(`{"model":"` + model + `","stream":false,` + asked + `}`),
+			Resolved: &domain.ResolvedModel{ProviderID: domain.ProviderAnthropic, ModelID: model},
+		}
+		ctx := pipeline.NewMetaContext(context.Background())
+		resp, err := router.Dispatch(ctx, req, cred)
+		require.NoError(t, err, model)
+		assert.Equal(t, "high", gjson.GetBytes(sent, "output_config.effort").String(), "%s: %s", model, sent)
+		assert.Equal(t, "adaptive", gjson.GetBytes(sent, "thinking.type").String(), model)
+		assert.Equal(t, model, gjson.GetBytes(sent, "model").String())
+		assert.False(t, gjson.GetBytes(sent, "stream").Exists(), model)
+		assert.Equal(t, http.StatusOK, resp.StatusCode, model)
+		assert.Equal(t, "ok", gjson.GetBytes(resp.Body, "content.0.text").String(), "%s: %s", model, resp.Body)
+		assert.Equal(t, 15, resp.Usage.PromptTokens, model)
+		assert.Equal(t, 7, resp.Usage.CompletionTokens, model)
+		assert.Equal(t, 4, resp.Usage.CacheReadTokens, model)
+		assert.Empty(t, pipeline.MetaFromContext(ctx).Snapshot().ParamsDropped, model)
+
+		streamed := *req
+		streamed.Body = []byte(`{"model":"` + model + `","stream":true,` + asked + `}`)
+		it, err := router.DispatchStream(context.Background(), &streamed, cred)
+		require.NoError(t, err, model)
+		for it.Next(context.Background()) {
+			_ = it.Chunk()
+		}
+		assert.Equal(t, "high", gjson.GetBytes(sent, "output_config.effort").String(), "streamed %s: %s", model, sent)
+	}
+}
+
+// @scenario "A Messages request keeps its effort on the Anthropic API without streaming"
+func TestClaude5Thinking_MessagesForwardedKeepTheRefusalAndDefaults(t *testing.T) {
+	const refusal = `{"type":"error","error":{"type":"invalid_request_error","message":"bad"}}`
+	var sent []byte
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent, _ = io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Retry-After", "7")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, refusal)
+	}))
+	defer provider.Close()
+	const model = "claude-opus-5-5"
+	resp, err := newLocalRouter(t).Dispatch(context.Background(), &domain.Request{
+		Type: domain.RequestTypeMessages, Model: model,
+		Body:     []byte(`{"model":"m","messages":[{"role":"user","content":"hi"}],"output_config":{"effort":"low"}}`),
+		Resolved: &domain.ResolvedModel{ProviderID: domain.ProviderAnthropic, ModelID: model},
+	}, domain.Credential{ID: "a", ProviderID: domain.ProviderAnthropic, APIKey: "k", Extra: map[string]string{"base_url": provider.URL}})
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.JSONEq(t, refusal, string(resp.Body))
+	assert.Equal(t, "7", resp.Headers["Retry-After"])
+	assert.Zero(t, resp.Usage)
+	assert.Positive(t, gjson.GetBytes(sent, "max_tokens").Int(), "a body without max_tokens gets the default: %s", sent)
+	assert.Equal(t, "low", gjson.GetBytes(sent, "output_config.effort").String())
+}
