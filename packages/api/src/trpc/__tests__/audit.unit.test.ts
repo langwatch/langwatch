@@ -1266,6 +1266,29 @@ describe("given a save of a judge with examples in the audit trail", () => {
   });
 });
 
+describe("given a test of a judge with examples in the audit trail", () => {
+  it.each([
+    "evaluations.testOnlineEvaluation",
+    "evaluations.testEvaluator",
+    "evaluations.backtestOnlineEvaluation",
+    "evaluations.backtestOnlineEvaluationOnTraces",
+  ])("keeps the draft %s ran and not its examples, which quote traces", (action) => {
+    const engine = { kind: "llm_judge", resultType: "pass_fail" };
+    const draft = { evaluatorType: "langevals/llm_boolean", engine };
+    const examples = [{ variables: { input: "I'm Ada Lovelace" }, note: "Ada was rude" }];
+    const input = { projectId: "project-1", draft: { ...draft, engine: { ...engine, examples } } };
+
+    expect(redactAuditArgs({ input, action })).toEqual({
+      projectId: "project-1",
+      draft: { ...draft, engine: { ...engine, examples: "[redacted]" } },
+    });
+    expect(input.draft.engine.examples).toBe(examples);
+    for (const without of [{ projectId: "project-1", draft }, { projectId: "project-1" }]) {
+      expect(redactAuditArgs({ input: without, action })).toBe(without);
+    }
+  });
+});
+
 describe("given a Models Playground run in the audit trail", () => {
   /** @scenario "A run's text never reaches the audit trail" */
   it("keeps the project, model and mode but not the text, question or what to check", () => {
