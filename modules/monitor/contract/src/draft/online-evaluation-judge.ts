@@ -28,7 +28,7 @@ import {
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
 import { DEFAULT_LLM_JUDGE_MODEL } from "../index.ts";
-import { isReservedInPython } from "./online-evaluation-code-names.ts";
+import { isReservedInPython, requiredCodeParametersOf } from "./online-evaluation-code-names.ts";
 import {
   DEFAULT_QUERY_JUDGE,
   queryJudgeIssuesOf,
@@ -578,8 +578,29 @@ function codeIssuesOf(judge: JudgeDraft, variables: readonly string[]): JudgeIss
       { field: "code", message: `Rename the query variable ${reserved}; Python code reserves it.` },
     ];
   }
-  if (variables.length > 0) return [];
-  return [{ field: "code", message: "Select at least one variable in the query for the code." }];
+  if (variables.length === 0) {
+    return [{ field: "code", message: "Select at least one variable in the query for the code." }];
+  }
+  return judge.ownCode ? ownCodeMissingOf({ code: judge.code, variables }) : [];
+}
+
+/** What code edited from an exact check has to be given and the query does not select. */
+function ownCodeMissingOf({
+  code,
+  variables,
+}: {
+  code: string;
+  variables: readonly string[];
+}): JudgeIssue[] {
+  const missing = requiredCodeParametersOf(code).filter((name) => !variables.includes(name));
+  if (missing.length === 0) return [];
+  const them = missing.length > 1 ? "them" : "it";
+  return [
+    {
+      field: "code",
+      message: `The code takes ${missing.join(" and ")}, which the query does not select. Add ${them} in What to evaluate, or take ${them} out of the code.`,
+    },
+  ];
 }
 
 function promptIssuesOf(judge: JudgeDraft, variables: readonly string[]): JudgeIssue[] {

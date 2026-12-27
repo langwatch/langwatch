@@ -553,6 +553,27 @@ describe("GatewayGuardrailService", () => {
       );
     });
 
+    /** @scenario "A guardrail on a decision model is named when the judge no longer runs on it" */
+    it.each([
+      { name: "an LLM judge", after: llmJudge, isStopped: true },
+      {
+        name: "a prompt that reads more",
+        after: judgeAsking("Follows {{policy}}?"),
+        isStopped: true,
+      },
+      { name: "other words", after: judgeAsking("Is it kind?"), isStopped: false },
+    ])(
+      "answers a decision model turned into $name with $isStopped",
+      async ({ after, isStopped }) => {
+        const catalogue = catalogueWith({ seeds: { check: { versions: [decisionJudge] } } });
+        const { id } = await catalogue.create({ evaluatorId: "check" });
+
+        await expect(askAbout({ ...catalogue, after })).resolves.toEqual(
+          isStopped ? [{ id, name: "Guardrail" }] : [],
+        );
+      },
+    );
+
     /** @scenario "A guardrail the save does not touch is not named" */
     it("names only a guardrail that runs the latest version today", async () => {
       const labelled: SeededEvaluator = { versions: [textCheck], labels: { production: 1 } };

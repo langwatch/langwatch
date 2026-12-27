@@ -167,6 +167,22 @@ describe("given the code of a check", () => {
     expect(codeParametersOf(editedOver(onBoth, ["output"]).code)).toEqual(["input", "output"]);
   });
 
+  /** @scenario "The member's own code is not saved without what it takes" */
+  it("asks the query for what the code has to be given", () => {
+    const variables = ["output"];
+    const changed = editedOver(judgeWith("exact_match"), variables);
+    expect(messagesOf(changed, variables)).toEqual([
+      "code: The code takes expected_output, which the query does not select. Add it in What to evaluate, or take it out of the code.",
+    ]);
+    expect(messagesOf(changed, ["output", "expected_output"])).toEqual([]);
+
+    for (const taken of ["output: str", 'output: str, expected_output: str = ""']) {
+      const code = changed.code.replace("output: str, expected_output: str", taken);
+      expect(code).not.toBe(changed.code);
+      expect(messagesOf({ ...changed, code }, variables)).toEqual([]);
+    }
+  });
+
   /** @scenario "A query variable never hides a name the code uses" */
   it("leaves its variables as written when the query passes a name the code uses", () => {
     const changed = editedOver(judgeWith("exact_match"), ["output", "expected_output", "answer"]);

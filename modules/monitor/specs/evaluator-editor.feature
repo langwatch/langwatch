@@ -41,7 +41,7 @@ Feature: The evaluator editor
     And code with several classes gives those of the first, which is the one that runs
     And code that takes **kwargs keeps its saved inputs beside the parameters it names
     And a name in a parameter's type or default is not one
-    And PII detection and Text rules give input and output, Exact match the output and expected output
+    And PII detection gives input and output, Text rules what their rules read, Exact match the output and expected output
     And a prompt that names no variable gives input and output, as the judge is sent both
 
   @unit

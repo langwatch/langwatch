@@ -150,7 +150,13 @@ function namesIn(code: string): Set<string> {
   return names;
 }
 
-type Parameter = Readonly<{ name: string; at: number; isKeywordRest: boolean }>;
+type Parameter = Readonly<{
+  name: string;
+  at: number;
+  isKeywordRest: boolean;
+  /** Whether a call may leave it out: it has a default, or it is `*args` or `**kwargs`. */
+  isOptional: boolean;
+}>;
 
 type Entry = Readonly<{
   parameters: readonly Parameter[];
@@ -158,6 +164,17 @@ type Entry = Readonly<{
   bodyAt: number;
   bodyEnd: number;
 }>;
+
+/** Whether a call may leave out the parameter named at `index`: a star before it, or a default. */
+function isLeftOut({ tokens, index }: { tokens: readonly Token[]; index: number }): boolean {
+  if (tokens[index - 1]?.text === "*") return true;
+  const { open } = tokens[index] ?? { open: "" };
+  const isEnd = (token: Token) => token.open === open && /^[=,]$/.test(token.text);
+  const next = tokens
+    .slice(index + 1)
+    .find((token) => token.open.length < open.length || isEnd(token));
+  return next?.text === "=";
+}
 
 /**
  * The parameters between the parentheses opened at `openIndex`, and the token closing them. Only
@@ -177,7 +194,8 @@ function parametersFrom({ tokens, openIndex }: { tokens: readonly Token[]; openI
     else if (token.kind === "name" && isDeclaring) {
       const [first, second] = tokens.slice(openIndex + offset - 1, openIndex + offset + 1);
       const isKeywordRest = first?.text === "*" && second?.text === "*";
-      parameters.push({ name: token.text, at: token.at, isKeywordRest });
+      const isOptional = isLeftOut({ tokens, index: openIndex + offset + 1 });
+      parameters.push({ name: token.text, at: token.at, isKeywordRest, isOptional });
       isDeclaring = false;
     }
   }
@@ -339,6 +357,14 @@ export function codeParametersOf(code: string): string[] {
   const parameters = parseEntry(code)?.parameters ?? [];
   return parameters
     .filter(({ name, isKeywordRest }) => name !== "self" && !isKeywordRest)
+    .map(({ name }) => name);
+}
+
+/** The variables a call of the code has to pass: those `__call__` takes with no default. */
+export function requiredCodeParametersOf(code: string): string[] {
+  const parameters = parseEntry(code)?.parameters ?? [];
+  return parameters
+    .filter(({ name, isOptional }) => name !== "self" && !isOptional)
     .map(({ name }) => name);
 }
 

@@ -386,6 +386,7 @@
     "EvaluatorExamplesFullError",
     "EvaluatorExamplesUnavailableError",
     "EvaluatorExecutionError",
+    "EvaluatorGuardrailsStoppedError",
     "EvaluatorIdTakenError",
     "EvaluatorInputTooLargeError",
     "EvaluatorInvalidConfigError",

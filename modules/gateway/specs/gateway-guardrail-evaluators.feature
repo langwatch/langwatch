@@ -313,6 +313,18 @@ Feature: A gateway guardrail runs an evaluator at a label
         | code that requires the input alone   | empty         |
 
     @unit
+    Scenario Outline: A guardrail on a decision model is named when the judge no longer runs on it
+      Given a guardrail before the model call on the latest version of a decision model
+      When evaluator asks about the evaluator as "<after>"
+      Then the answer is <named>
+
+      Examples:
+        | after                                        | named         |
+        | an LLM judge                                 | the guardrail |
+        | the same model with another name to read     | the guardrail |
+        | the same model with other words and no names | empty         |
+
+    @unit
     Scenario: A guardrail the save does not touch is not named
       Given guardrails on a label the evaluator has, on a monitor, on another evaluator, and one
         that already could not run the latest version

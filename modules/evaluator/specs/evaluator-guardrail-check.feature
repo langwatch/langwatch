@@ -1,9 +1,10 @@
 Feature: A save of an evaluator keeps the gateway guardrails that run it
   A gateway guardrail runs an evaluator's latest version, or the version at a label, and gives it
   parts of the call (modules/gateway/specs/gateway-guardrail-evaluators.feature). A built-in check
-  takes what it is given; code requires every variable it declares. So each save that leaves an
-  evaluator as code, or as another check, asks the gateway first, and is refused when a guardrail
-  on the latest version could no longer run it. The gateway answers through a channel bound to its
+  takes what it is given; code requires every variable it declares, a decision model needs every
+  name in its prompt, and an LLM judge does not run on the gateway. So each save that changes an
+  evaluator's type, config or workflow asks the gateway first, and is refused when a guardrail on
+  the latest version could no longer run it. The gateway answers through a channel bound to its
   API, so it keeps depending on evaluator without a cycle.
 
   Background:
@@ -24,6 +25,15 @@ Feature: A save of an evaluator keeps the gateway guardrails that run it
         | presidio/pii_detection | code                  |
         | langevals/basic        | langevals/exact_match |
         | code                   | code                  |
+        | a decision model       | an LLM judge          |
+        | a decision model       | one with a new name in its prompt |
+
+    @unit
+    Scenario: The refusal names a guardrail however long its name is
+      Given a guardrail whose name has 128 characters, the longest the gateway saves
+      When a save is refused for it
+      Then the message holds the whole name
+      And a refusal that names no guardrail still says that one runs the evaluator
 
     @unit
     Scenario: A save the guardrails can run goes through
@@ -32,8 +42,8 @@ Feature: A save of an evaluator keeps the gateway guardrails that run it
       Then the evaluator is saved, with a new version
 
     @unit
-    Scenario: A save of the same check asks nothing of the gateway
-      When the settings of a built-in check change, or an evaluator is renamed
+    Scenario: A save that changes nothing a guardrail runs asks nothing of the gateway
+      When an evaluator is renamed, or saved with the type and config it has
       Then the gateway is not asked and the evaluator is saved
 
     @unit
@@ -49,6 +59,12 @@ Feature: A save of an evaluator keeps the gateway guardrails that run it
       And a gateway guardrail that runs its latest version and could not run the code
       When the first version is restored
       Then the restore is refused and the evaluator keeps its latest version
+
+    @unit
+    Scenario: A restore asks about the workflow version it brings back
+      Given a workflow evaluator pinned to a version of its workflow, then unpinned
+      When the pinned version is restored
+      Then the gateway is asked about the evaluator at the pinned workflow version
 
     @unit
     Scenario: A copy becomes code when its source did

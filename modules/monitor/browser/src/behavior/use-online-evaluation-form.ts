@@ -1163,22 +1163,29 @@ async function updateSavedMonitor({
   }
 }
 
+/** Whether the save turns a judge with a daily cap into a check that calls no model. */
+function hasCapToLift({ writer, saved }: Pick<SaveEditInput, "writer" | "saved">): boolean {
+  const isCapped = typeof saved.monitor.dailyCapUsd === "number";
+  return isCapped && writer.becomesFixedCheck && writer.fields.dailyCapUsd === null;
+}
+
 /**
  * The new judge goes live last, by its version or by moving the label, so a save that stops half
- * way never runs it over the old query. A check that calls no model is appended first: the server
- * may refuse it, and the old judge's cap is lifted only once it runs. Save can retry every call.
+ * way never runs it over the old query. The daily cap of a judge that becomes a check with no model
+ * is lifted by a write of its own, once that check runs. Save can retry every call.
  */
 async function writeKeptEvaluator(
   input: SaveEditInput & { evaluatorId: string },
 ): Promise<{ ok: boolean; version: number | null }> {
-  const { writer, saved, evaluatorId, version, assignedLabels } = input;
+  const { writer, saved, version, assignedLabels } = input;
   const savedLabel = saved.monitor.evaluatorLabel;
   // A label that points at no version runs the latest, so appending puts the judge live there too.
   const isHeldByLabel = !!savedLabel && assignedLabels.includes(savedLabel);
-  const appendsFirst = isHeldByLabel || writer.becomesFixedCheck;
   const stopped = { ok: false, version: null };
-  if (!appendsFirst && !(await updateSavedMonitor(input))) return stopped;
-  const failedTitle = appendsFirst
+  const liftsCap = hasCapToLift({ writer, saved });
+  const updateMonitor = () => updateSavedMonitor({ ...input, keepsSavedCap: liftsCap });
+  if (!isHeldByLabel && !(await updateMonitor())) return stopped;
+  const failedTitle = isHeldByLabel
     ? undefined
     : "The evaluation was saved, but the judge was not saved. Save again to finish.";
   const written = await appendVersion({ ...input, failedTitle });
@@ -1188,20 +1195,34 @@ async function writeKeptEvaluator(
   const movesLabel = !!label && moveTo !== null;
   // A judge whose label is still to be moved counts as unsaved, so leaving asks about it.
   if (!movesLabel) writer.onWritten("judge");
-  const liftsCap = writer.becomesFixedCheck && writer.fields.dailyCapUsd === null;
-  const keepsSavedCap = liftsCap && !!label && assignedLabels.includes(label);
-  if (appendsFirst && !(await updateSavedMonitor({ ...input, keepsSavedCap }))) return stopped;
-  if (!movesLabel) return written;
-  const moved = await moveLabel({
-    writer,
-    label,
-    evaluatorId,
-    version: moveTo,
-    // The evaluation was updated above, so it follows the label picked, not the saved one.
-    isJudgeLive: !assignedLabels.includes(label),
-  });
-  if (moved) writer.onWritten("judge");
-  return { ok: moved, version: written.version };
+  if (isHeldByLabel && !(await updateMonitor())) return stopped;
+  const ok = await putJudgeLive({ input, moveTo, liftsCap });
+  return { ok, version: written.version };
+}
+
+/** Moves the label to the new version when asked, then lifts the cap once the old judge is out. */
+async function putJudgeLive({
+  input,
+  moveTo,
+  liftsCap,
+}: {
+  input: SaveEditInput & { evaluatorId: string };
+  moveTo: number | null;
+  liftsCap: boolean;
+}): Promise<boolean> {
+  const { writer, evaluatorId, assignedLabels } = input;
+  const { label } = writer;
+  // The evaluation is written by now, so it follows the label picked, not the saved one.
+  const isPickHeld = !!label && assignedLabels.includes(label);
+  if (!!label && moveTo !== null) {
+    const isJudgeLive = !isPickHeld;
+    const moved = await moveLabel({ writer, label, evaluatorId, version: moveTo, isJudgeLive });
+    if (!moved) return false;
+    writer.onWritten("judge");
+  } else if (isPickHeld) {
+    return true;
+  }
+  return liftsCap ? updateSavedMonitor(input) : true;
 }
 
 /** Points the evaluation at another evaluator: one picked as it is, or one this save creates. */

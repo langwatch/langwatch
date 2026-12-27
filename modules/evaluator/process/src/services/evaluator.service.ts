@@ -21,10 +21,7 @@ import {
   type EvaluatorWithFields,
   type ResolvedEvaluatorExecution,
   EvaluatorNotFoundError,
-  EvaluatorCopySelectionError,
   EvaluatorInvalidTypeError,
-  EvaluatorIsNotCopyError,
-  EvaluatorSourceNotFoundError,
   EvaluatorWorkflowAlreadyAssignedError,
   type EvaluatorCopy,
   type SingleEvaluationResult,
@@ -39,7 +36,13 @@ import {
   builtInEvaluatorWithFields,
   codeEvaluatorWithFields,
 } from "../rules/evaluator-fields.rules.ts";
+import { readOf } from "../rules/evaluator-write-read.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
+import {
+  EvaluatorCopyService,
+  type EvaluatorCopyPush,
+  type EvaluatorCopyRef,
+} from "./evaluator-copy.service.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import { EvaluatorExecutionService } from "./evaluator-execution.service.ts";
 import { EvaluatorFreshWriteService } from "./evaluator-fresh-write.service.ts";
@@ -71,18 +74,8 @@ export type EvaluatorServiceCreateInput = EvaluatorCreateInput & {
   engineFrom?: Evaluator;
 };
 
-type CopyWrite = {
-  copy: Pick<Evaluator, "id" | "projectId">;
-  source: Evaluator;
-  commitMessage: string;
-};
-
-/** What a write that keeps part of the stored engine was made from, for the store to check. */
-function readOf({ config, engine }: Evaluator): Pick<Evaluator, "config" | "engine"> {
-  return { config, engine: engine ?? null };
-}
-
 export class EvaluatorService {
+  private readonly copies: EvaluatorCopyService;
   private readonly freshly = EvaluatorFreshWriteService.create();
   private readonly runs: EvaluatorRunService;
   private readonly execution: EvaluatorExecutionService;
@@ -96,6 +89,7 @@ export class EvaluatorService {
     this.runs = EvaluatorRunService.create(options);
     this.execution = EvaluatorExecutionService.create(options);
     this.workflowVersions = EvaluatorWorkflowVersionService.create(options);
+    this.copies = EvaluatorCopyService.create(options);
   }
 
   executeNative(input: NativeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
@@ -290,18 +284,18 @@ export class EvaluatorService {
             ...(decisionAsks === undefined ? {} : { decisionAsks }),
           })
         : undefined;
-    if (input.data.config !== undefined || input.data.type !== undefined) {
-      await this.options.guardrails.assertKeepsRunning({
-        before: existing,
-        after: {
-          ...existing,
-          type: input.data.type ?? existing.type,
-          config: input.data.config ?? existing.config,
-          workflowId: input.data.workflowId ?? existing.workflowId,
-          engine: engine?.engine ?? null,
-        },
-      });
-    }
+    const { type, config, workflowId } = input.data;
+    await this.options.guardrails.assertKeepsRunning({
+      before: existing,
+      after: {
+        ...existing,
+        type: type ?? existing.type,
+        config: config ?? existing.config,
+        workflowId: workflowId === undefined ? existing.workflowId : workflowId,
+        ...(pin.kind === "write" ? { workflowVersionId: pin.workflowVersionId } : {}),
+        engine: engine?.engine ?? null,
+      },
+    });
     return this.options.repository.update({
       id: input.id,
       projectId: input.projectId,
@@ -384,121 +378,20 @@ export class EvaluatorService {
     };
   }
 
-  async getCopies(input: { evaluatorId: string; projectId: string }): Promise<EvaluatorCopy[]> {
-    await this.getById({ id: input.evaluatorId, projectId: input.projectId });
-
-    return this.options.repository.findCopies({ evaluatorId: input.evaluatorId });
+  getCopies(input: EvaluatorCopyRef): Promise<EvaluatorCopy[]> {
+    return this.copies.getCopies(input);
   }
 
-  async pushToCopies(input: {
-    projectId: string;
-    evaluatorId: string;
-    copyIds?: string[];
-    allowedProjectIds?: string[];
-  }): Promise<{ pushedTo: number; selectedCopies: number }> {
-    const source = await this.getById({
-      id: input.evaluatorId,
-      projectId: input.projectId,
-    });
-    const copies = await this.options.repository.findCopies({
-      evaluatorId: input.evaluatorId,
-    });
-    const selected = input.copyIds
-      ? copies.filter((copy) => input.copyIds?.includes(copy.id))
-      : copies;
-    if (!selected.length) {
-      throw new EvaluatorCopySelectionError(input.evaluatorId);
-    }
-
-    const allowed = input.allowedProjectIds ? new Set(input.allowedProjectIds) : undefined;
-    const writable = allowed ? selected.filter((copy) => allowed.has(copy.projectId)) : selected;
-    // Asked of every copy before one is written, so a refusal leaves them all as they were.
-    await Promise.all(writable.map((copy) => this.#assertCopyKeepsGuardrails({ copy, source })));
-    await Promise.all(
-      writable.map((copy) =>
-        this.#writeFromSource({
-          copy,
-          source,
-          commitMessage: "Pushed from the source evaluator",
-        }),
-      ),
-    );
-
-    return { pushedTo: writable.length, selectedCopies: selected.length };
+  pushToCopies(input: EvaluatorCopyPush): Promise<{ pushedTo: number; selectedCopies: number }> {
+    return this.copies.pushToCopies(input);
   }
 
-  async syncFromSource(input: { projectId: string; evaluatorId: string }): Promise<{ ok: true }> {
-    const copy = await this.getById({
-      id: input.evaluatorId,
-      projectId: input.projectId,
-    });
-    const { source } = await this.getCopySource({
-      projectId: input.projectId,
-      evaluatorId: input.evaluatorId,
-    });
-    await this.#assertCopyKeepsGuardrails({ copy, source });
-    await this.#writeFromSource({
-      copy,
-      source,
-      commitMessage: "Synced from the source evaluator",
-    });
-
-    return { ok: true };
+  syncFromSource(input: EvaluatorCopyRef): Promise<{ ok: true }> {
+    return this.copies.syncFromSource(input);
   }
 
-  async #assertCopyKeepsGuardrails({
-    copy: { id, projectId },
-    source: { type, config },
-  }: Pick<CopyWrite, "copy" | "source">): Promise<void> {
-    const before = await this.getById({ id, projectId });
-    await this.options.guardrails.assertKeepsRunning({
-      before,
-      after: { ...before, type, config, engine: null },
-    });
-  }
-
-  /** Writes the source's name, type, config and engine onto one copy, as a push or a sync does. */
-  #writeFromSource(input: CopyWrite): Promise<void> {
-    return this.freshly.run(() => this.#writeFromSourceOnce(input));
-  }
-
-  async #writeFromSourceOnce({ copy, source, commitMessage }: CopyWrite): Promise<void> {
-    const config = evaluatorConfigSchema.safeParse(source.config);
-    const { id, projectId } = copy;
-    const read = await this.options.repository.findById({ id, projectId });
-    const stored = read?.engine;
-    const engine = await this.options.engines?.forCopy({ projectId, source, stored });
-    await this.options.repository.updateNameAndConfig({
-      id,
-      projectId,
-      name: source.name,
-      type: source.type,
-      config: config.success ? config.data : {},
-      commitMessage,
-      ...engine,
-      ...(read && engine ? { onRead: readOf(read) } : {}),
-    });
-  }
-
-  async getCopySource(input: {
-    projectId: string;
-    evaluatorId: string;
-  }): Promise<{ copy: Evaluator; source: Evaluator }> {
-    const copy = await this.getById({
-      id: input.evaluatorId,
-      projectId: input.projectId,
-    });
-    if (!copy.copiedFromEvaluatorId) {
-      throw new EvaluatorIsNotCopyError(copy.id);
-    }
-
-    const source = await this.options.repository.findByIdAcrossProjects(copy.copiedFromEvaluatorId);
-
-    if (!source) {
-      throw new EvaluatorSourceNotFoundError(copy.copiedFromEvaluatorId);
-    }
-
-    return { copy, source };
+  getCopySource(input: EvaluatorCopyRef): Promise<{ copy: Evaluator; source: Evaluator }> {
+    return this.copies.getCopySource(input);
   }
 
   getHistory(input: { evaluatorId: string; projectId: string }): Promise<EvaluatorHistoryEntry[]> {

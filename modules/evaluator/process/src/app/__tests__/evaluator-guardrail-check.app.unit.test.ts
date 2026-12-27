@@ -6,6 +6,7 @@ import type { Evaluator } from "@langwatch/evaluator-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { setup } from "./evaluator-workflow-version.fixture.ts";
 import { createEvaluatorTestApp } from "./evaluator.fixture.ts";
 
 const projectId = "project-1";
@@ -27,6 +28,9 @@ const codeTaking = (...inputs: string[]): Check => ({
     outputs: [{ identifier: "passed", type: "bool" }],
   },
 });
+const judgeOn = (model: string, prompt = "Is {{output}} polite?"): Check =>
+  builtIn("langevals/llm_boolean", { model, prompt });
+const DECISION_MODEL = "langwatch/instant-evals";
 const TEXT_RULES = builtIn("langevals/basic", {
   rules: [{ field: "output", rule: "contains", value: "refund" }],
 });
@@ -80,6 +84,16 @@ describe("Feature: A save of an evaluator keeps the gateway guardrails that run 
         before: codeTaking("input"),
         after: codeTaking("input", "output"),
       },
+      {
+        name: "a decision model as an LLM judge",
+        before: judgeOn(DECISION_MODEL),
+        after: judgeOn("openai/gpt-6-luna"),
+      },
+      {
+        name: "a decision model whose prompt reads more",
+        before: judgeOn(DECISION_MODEL),
+        after: judgeOn(DECISION_MODEL, "Does {{output}} follow {{policy}}?"),
+      },
     ])("refuses $name, naming the guardrail", async ({ before, after }) => {
       const { app, asked } = appWithGuardrailsOn([SOURCE]);
       await create(app, before);
@@ -112,6 +126,21 @@ describe("Feature: A save of an evaluator keeps the gateway guardrails that run 
     });
   });
 
+  describe("given a workflow evaluator that was pinned to a version", () => {
+    /** @scenario "A restore asks about the workflow version it brings back" */
+    it("asks the gateway about the pinned version", async () => {
+      const asked = vi.fn<GatewayApi["findGuardrailsStoppedBy"]>(async () => []);
+      const { app, createPinned } = setup({ guardrails: { findGuardrailsStoppedBy: asked } });
+      const { id, workflowVersionId, version } = await createPinned();
+      await app.followLatestWorkflowVersion({ id, projectId, caller: ada });
+
+      await app.restoreVersion({ projectId, evaluatorId: id, version: version!, caller: ada });
+
+      expect(workflowVersionId).toBe("workflow_1_v1");
+      expect(asked.mock.lastCall?.[0].evaluator).toMatchObject({ id, workflowVersionId });
+    });
+  });
+
   describe("given guardrails that can run what is saved", () => {
     /** @scenario "A save the guardrails can run goes through" */
     it("saves the evaluator as code, with a new version", async () => {
@@ -123,17 +152,17 @@ describe("Feature: A save of an evaluator keeps the gateway guardrails that run 
       expect(await stored(app)).toMatchObject({ type: "code", version: 2 });
     });
 
-    /** @scenario "A save of the same check asks nothing of the gateway" */
-    it("does not ask for new settings of the same check, or a new name", async () => {
+    /** @scenario "A save that changes nothing a guardrail runs asks nothing of the gateway" */
+    it("does not ask for a new name, or the type and config it has", async () => {
       const { app, asked } = appWithGuardrailsOn([SOURCE]);
       await create(app, TEXT_RULES);
-      await save(app, builtIn("langevals/basic", { rules: [] }));
+      await save(app, TEXT_RULES);
       await save(app, { name: "Renamed" });
 
       expect(asked).not.toHaveBeenCalled();
       await expect(app.getById({ id: SOURCE, projectId })).resolves.toMatchObject({
         name: "Renamed",
-        config: { settings: { rules: [] } },
+        config: TEXT_RULES.config,
       });
     });
   });

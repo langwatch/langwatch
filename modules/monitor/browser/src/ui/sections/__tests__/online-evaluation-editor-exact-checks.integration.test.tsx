@@ -55,6 +55,7 @@ function openSavedMatch() {
 async function openSaved(
   { checkType, evaluator }: { checkType: string; evaluator: ReturnType<typeof judgeOf> },
   overrides: Record<string, unknown> = {},
+  grants = GRANTS,
 ) {
   store.saved = saved(
     { checkType, level: "trace", evaluator: evaluator as never, mappings: null },
@@ -64,7 +65,7 @@ async function openSaved(
     <EditOnlineEvaluationScreen />,
     new FakeMonitorHost({
       params: { monitorId: "monitor_1" },
-      grants: GRANTS,
+      grants,
       editorEnabled: true,
     }),
   );
@@ -193,14 +194,21 @@ describe("given Exact checks on a new evaluation", () => {
 });
 
 describe("given a saved LLM judge with a daily cap", () => {
-  const openCapped = (overrides: Record<string, unknown> = {}) =>
+  const openCapped = (overrides: Record<string, unknown> = {}, grants = GRANTS) =>
     openSaved(
       {
         checkType: "langevals/llm_boolean",
         evaluator: judgeOf("langevals/llm_boolean", PROMPT),
       },
       { dailyCapUsd: 5, ...overrides },
+      grants,
     );
+  const onProduction = () => {
+    const labels = [{ label: "production", version: 1 }];
+    store.versions = { evaluator_saved: { versions: [], labels, availableLabels: ["production"] } };
+  };
+  const written = () =>
+    store.writes.map(({ procedure }) => procedure).filter((one) => /\.(update|assign)/.test(one));
   const saveAsMatch = async () => {
     await user().click(screen.getByTestId("engine-exact_checks"));
     await pause();
@@ -209,28 +217,47 @@ describe("given a saved LLM judge with a daily cap", () => {
     await pause();
   };
 
-  /** @scenario "A check that cannot be saved leaves the evaluation as it was" */
-  it("writes the evaluation only after the check, so a refusal keeps the cap", async () => {
+  /** @scenario "A check that cannot be saved leaves the daily cap as it was" */
+  it("keeps the cap when the check is refused, and lifts it once it is written", async () => {
     store.refuses = ["evaluators.update"];
     await openCapped();
     await saveAsMatch();
-    expect(store.writes.map(({ procedure }) => procedure)).not.toContain("monitors.update");
+    expect(wrote("monitors.update")).toMatchObject([{ dailyCapUsd: 5 }]);
 
     store.refuses = [];
+    store.writes = [];
     await user().click(screen.getByTestId("save-version"));
-    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
-    const written = store.writes.map(({ procedure }) => procedure);
-    expect(written.filter((procedure) => procedure.endsWith(".update"))).toEqual([
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(2));
+    expect(written()).toEqual(["monitors.update", "evaluators.update", "monitors.update"]);
+    expect(wrote("monitors.update")).toMatchObject([{ dailyCapUsd: 5 }, { dailyCapUsd: null }]);
+  });
+
+  /** @scenario "A check is never live over a query that lacks what it reads" */
+  it("writes no check when the evaluation could not be saved", async () => {
+    store.refuses = ["monitors.update"];
+    await openCapped();
+    await saveAsMatch();
+    expect(written()).toEqual([]);
+  });
+
+  /** @scenario "The daily cap is lifted once the label moves to the check" */
+  it("lifts the cap after the label moved", async () => {
+    onProduction();
+    await openCapped({ evaluatorLabel: "production" }, new Set([...GRANTS, "evaluators:deploy"]));
+    await saveAsMatch();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(2));
+    expect(written()).toEqual([
       "evaluators.update",
       "monitors.update",
+      "evaluators.assignLabel",
+      "monitors.update",
     ]);
-    expect(wrote("monitors.update")[0]).toMatchObject({ dailyCapUsd: null });
+    expect(wrote("monitors.update")).toMatchObject([{ dailyCapUsd: 5 }, { dailyCapUsd: null }]);
   });
 
   /** @scenario "The daily cap stays while a label still runs the judge" */
   it("keeps the cap while its label stays on the judge", async () => {
-    const labels = [{ label: "production", version: 1 }];
-    store.versions = { evaluator_saved: { versions: [], labels, availableLabels: ["production"] } };
+    onProduction();
     await openCapped({ evaluatorLabel: "production" });
     await saveAsMatch();
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));

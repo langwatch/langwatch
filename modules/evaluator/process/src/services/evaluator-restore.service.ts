@@ -58,7 +58,12 @@ export class EvaluatorRestoreService {
     };
     await this.#deps.guardrails.assertKeepsRunning({
       before: existing,
-      after: { ...existing, ...data, engine: old.engine },
+      after: {
+        ...existing,
+        ...data,
+        engine: old.engine,
+        workflowVersionId: old.workflowVersionId,
+      },
     });
 
     const written = await this.#deps.repository.update({

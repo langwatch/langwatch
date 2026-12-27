@@ -70,16 +70,30 @@ Feature: Exact checks in the online evaluation editor
     And a rule on the input says the query does not select it
 
   @integration
-  Scenario: A check that cannot be saved leaves the evaluation as it was
+  Scenario: A check that cannot be saved leaves the daily cap as it was
     Given a saved online evaluation with an LLM judge and a daily cap
     When the member picks Exact match and saves, and the server refuses the evaluator
-    Then the online evaluation is not written, so its daily cap stays
+    Then the online evaluation keeps its daily cap
+    And a second save writes the evaluator, and only then lifts the cap
 
   @integration
   Scenario: The daily cap stays while a label still runs the judge
     Given a saved online evaluation on the label production, with an LLM judge and a daily cap
     When the member picks Exact match and saves without moving the label
     Then the new version is written and the online evaluation keeps its daily cap
+
+  @integration
+  Scenario: The daily cap is lifted once the label moves to the check
+    Given a saved online evaluation on the label production, with an LLM judge and a daily cap
+    When the member picks Exact match and saves, moving the label to the new version
+    Then the online evaluation keeps its daily cap until the label has moved
+    And it is then saved with no daily cap
+
+  @integration
+  Scenario: A check is never live over a query that lacks what it reads
+    Given a saved online evaluation with an LLM judge, whose query selects only the output
+    When the member adds expected_output, picks Exact match and saves
+    Then the query is saved before the new version, and nothing more is written if that fails
 
   # Cost
 
@@ -151,6 +165,13 @@ Feature: Exact checks in the online evaluation editor
     When the member changes the code of Text rules, whose program takes input and output
     Then the changed code takes the output alone
     And a variable a rule reads stays when the query does not select it
+
+  @unit
+  Scenario: The member's own code is not saved without what it takes
+    Given a query that selects only the output
+    When the member changes the code of Exact match, which takes the expected output too
+    Then the code says the query does not select expected_output, and cannot be saved
+    And it can once the code gives expected_output a default, or no longer takes it
 
   @unit
   Scenario: A query variable never hides a name the code uses
