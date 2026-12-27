@@ -427,6 +427,7 @@ export function EvaluatorEditor({
           <Box overflowY="auto" minHeight={0} bg="bg.subtle" paddingX={5} paddingY={3}>
             <JudgeTestPanel
               projectId={projectId}
+              evaluatorId={saved?.id}
               judge={form.judge}
               write={form.write}
               variables={form.variables}

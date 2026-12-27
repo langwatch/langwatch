@@ -2261,6 +2261,9 @@ clickhouse:
       ## @param clickhouse.auth.secretKeys.clusterSecretKey [string, default: clusterSecret] Key name for cluster secret.
       clusterSecretKey: "clusterSecret"
 
+  ## @param clickhouse.asyncInsertBusyTimeoutMs [default: 200] Longest time in milliseconds ClickHouse holds a small write to store it with others. Jobs wait for it. Higher means fewer, larger parts and longer jobs. Overridden by clickhouse.env.ASYNC_INSERT_BUSY_TIMEOUT_MS.
+  asyncInsertBusyTimeoutMs: 200
+
   ## @param clickhouse.env [object] Advanced: override any computed ClickHouse env var (applied last).
   env: {}
 

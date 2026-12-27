@@ -14,6 +14,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
+import { useOpenDrafts } from "../../../behavior/open-drafts.store.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import { EvaluatorEditorPage } from "../evaluator-editor-page.tsx";
 import { releaseAnswers, useRewriteDouble } from "./rewrite-query.fixture.ts";
@@ -592,6 +593,16 @@ describe("given a new evaluator", () => {
     expect(screen.getByTestId("plain-words-sentence")).toBeInTheDocument();
     await writeStatement(FILTERED);
     await waitFor(() => expect(store.previewed.at(-1)?.query).toBe(FILTERED));
+  });
+
+  /** @scenario "A field the judge reads joins the query and is no change of the member's" */
+  it("selects the field the prompt names and marks no change of the query", async () => {
+    renderNew();
+    await row("trace_1");
+    await setPrompt("Is {{output}} right for {{trace_name}}?");
+    await waitFor(() => expect(store.previewed.at(-1)?.query).toContain("AS trace_name"));
+    const [held] = Object.values(useOpenDrafts.getState().queries);
+    expect(held?.draft.changedAt).toEqual({});
   });
 
   /** @scenario "A field is picked for a variable the query does not select" */

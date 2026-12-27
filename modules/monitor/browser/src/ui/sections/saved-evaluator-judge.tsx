@@ -230,6 +230,7 @@ export function SavedEvaluatorJudge({
   judge,
   variables,
   onChange,
+  onRead,
   error,
   note,
   uses,
@@ -240,6 +241,8 @@ export function SavedEvaluatorJudge({
   /** What the query gives the judge. */
   variables: readonly string[];
   onChange: (judge: JudgeDraft) => void;
+  /** The picked evaluator as it is now, once it was edited elsewhere. */
+  onRead: (saved: SavedEvaluator) => void;
   error: string | undefined;
   note: string | undefined;
   uses: UsesVersion;
@@ -263,7 +266,7 @@ export function SavedEvaluatorJudge({
   const latest = listed && savedEvaluatorOf(listed);
   const isStale = latest !== undefined && JSON.stringify(latest) !== JSON.stringify(saved);
   useEffect(() => {
-    if (isStale) pick(latest);
+    if (isStale) onRead(latest);
   });
 
   return (

@@ -14,24 +14,13 @@ import {
 } from "@langwatch/analytics-contract";
 import { availableFilters, type FilterField } from "@langwatch/analytics-filters";
 import { QUERY_ONLY_PRECONDITION } from "@langwatch/monitor-contract";
+import {
+  NO_CONDITIONS,
+  type KeptCondition,
+  type KeptConditions,
+} from "@langwatch/monitor-contract/draft";
 
 import type { EditOrigin } from "./online-evaluation-edit.ts";
-
-/** One kept condition as the block edits it; key and subkey only when the field reads them. */
-export type KeptCondition = Readonly<{
-  field: string;
-  rule: string;
-  value: string;
-  key?: string;
-  subkey?: string;
-}>;
-
-/** What the block holds: a list, or the stored `{}` of older rows, kept as is until removed. */
-export type KeptConditions =
-  | Readonly<{ kind: "list"; conditions: readonly KeptCondition[] }>
-  | Readonly<{ kind: "stored"; value: Record<string, unknown> }>;
-
-const NO_CONDITIONS: KeptConditions = { kind: "list", conditions: [] };
 
 /** The conditions an edit starts with; a new evaluation starts, and saves, with none. */
 export function keptConditionsOf(origin: EditOrigin | undefined): KeptConditions {
@@ -39,11 +28,6 @@ export function keptConditionsOf(origin: EditOrigin | undefined): KeptConditions
   if (stored === undefined) return NO_CONDITIONS;
   if (Array.isArray(stored)) return { kind: "list", conditions: stored };
   return { kind: "stored", value: stored };
-}
-
-/** What a save writes back: the list as edited, or the stored value untouched. */
-export function sentConditionsOf(kept: KeptConditions): KeptCondition[] | Record<string, unknown> {
-  return kept.kind === "list" ? [...kept.conditions] : kept.value;
 }
 
 /**

@@ -4,12 +4,20 @@
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  CODE_ENGINE_ERROR_TYPES,
+  type EvaluatorApi,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
+import {
+  WorkflowExecutionFailedError,
+  WorkflowExecutionTimedOutError,
+} from "@langwatch/workflow-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
@@ -20,6 +28,13 @@ import {
   type EvaluationExecutionDeps,
 } from "../evaluation-execution.service.ts";
 import { EvaluationGuardrailCheckService } from "../evaluation-guardrail-check.service.ts";
+
+const logged = vi.hoisted(() => [] as unknown[][]);
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const keep = (...args: unknown[]) => void logged.push(args);
+  const logger = { debug: keep, info: keep, warn: keep, error: keep };
+  return { ...(await importOriginal<object>()), createLogger: () => logger };
+});
 
 const passing: SingleEvaluationResult = { status: "processed", passed: true };
 
@@ -46,11 +61,13 @@ function hangsUntilAborted(input: { signal?: AbortSignal | undefined }): Promise
 }
 
 function guardrailsOver({
-  executeCode,
-  runWorkflow,
+  executeCode = unused("evaluators.executeCode"),
+  executeNative = unused("evaluators.executeNative"),
+  runWorkflow = unused("workflowExecutor.run"),
 }: {
-  executeCode: EvaluatorApi["executeCode"];
-  runWorkflow: EvaluationExecutionDeps["workflowExecutor"]["run"];
+  executeCode?: EvaluatorApi["executeCode"];
+  executeNative?: EvaluatorApi["executeNative"];
+  runWorkflow?: EvaluationExecutionDeps["workflowExecutor"]["run"];
 }) {
   const deps: EvaluationExecutionDeps = {
     isSaas: true,
@@ -65,6 +82,8 @@ function guardrailsOver({
     langevalsClient: { evaluate: unused("langevalsClient.evaluate") },
     evaluators: createApiFixture<EvaluatorApi>({
       executeCode,
+      executeNative,
+      augmentResult: ({ result }) => result,
       resolveWorkflowVersion: async () => ({ kind: "published" }),
     }),
     workflowExecutor: { run: runWorkflow },
@@ -136,6 +155,83 @@ describe("EvaluationGuardrailCheckService over the real runner", () => {
       );
     });
   });
+  describe("when the guardrail runs an exact check", () => {
+    /** @scenario "A guardrail runs on the code engine within its own time" */
+    it("runs its program, stopped after 10 seconds", async () => {
+      const executeNative = vi.fn<EvaluatorApi["executeNative"]>(async () => passing);
+      const { guardrails } = guardrailsOver({ executeNative });
+
+      const outcome = await guardrails.check({ ...check, evaluatorType: "langevals/basic" });
+
+      expect(outcome).toEqual({ status: "evaluated", result: passing });
+      expect(executeNative).toHaveBeenCalledWith(
+        expect.objectContaining({ exactCheck: expect.objectContaining({ timeoutMs: 10_000 }) }),
+      );
+    });
+
+    const throwing = (error: Error) => async (): Promise<never> => {
+      throw error;
+    };
+    const failing = (errorType: string) => async (): Promise<SingleEvaluationResult> => ({
+      status: "error",
+      error_type: errorType,
+      details: "stopped",
+      traceback: [],
+    });
+
+    /** @scenario "A guardrail whose check got no answer follows its failure mode" */
+    it.each([
+      [
+        "the engine has no room",
+        throwing(new WorkflowExecutionFailedError({ meta: { upstreamStatus: 503 } })),
+      ],
+      ["every run slot is taken", failing(CODE_ENGINE_ERROR_TYPES.busy)],
+      ["the sandbox stopped it", failing(CODE_ENGINE_ERROR_TYPES.timeout)],
+      ["the engine did not answer", throwing(new WorkflowExecutionTimedOutError({ timeoutMs: 1 }))],
+    ])("has no verdict when %s, and does not ask langevals", async (_case, executeNative) => {
+      const { guardrails } = guardrailsOver({ executeNative });
+
+      await expect(
+        guardrails.check({ ...check, evaluatorType: "langevals/basic" }),
+      ).resolves.toEqual({ status: "stopped", by: "deadline" });
+    });
+
+    /** @scenario "A guardrail whose check got no answer follows its failure mode" */
+    it("logs why there was no answer, and not the error's text", async () => {
+      logged.length = 0;
+      const error = new WorkflowExecutionFailedError({
+        reasons: [new Error("could not read: your refund")],
+        meta: { upstreamStatus: 503 },
+      });
+      const { guardrails } = guardrailsOver({ executeNative: throwing(error) });
+
+      await guardrails.check({ ...check, evaluatorType: "langevals/basic" });
+
+      expect(logged).toContainEqual([
+        expect.objectContaining({
+          projectId: check.projectId,
+          guardrailId: check.guardrail.id,
+          evaluatorType: "langevals/basic",
+          engine: "code",
+          code: expect.any(String),
+        }),
+        "guardrail check got no answer from the code engine",
+      ]);
+      expect(JSON.stringify(logged)).not.toContain("your refund");
+    });
+
+    /** @scenario "A guardrail whose check got no answer follows its failure mode" */
+    it("keeps a failure of the program as its result", async () => {
+      const { guardrails } = guardrailsOver({
+        executeNative: failing(CODE_ENGINE_ERROR_TYPES.raised),
+      });
+
+      await expect(
+        guardrails.check({ ...check, evaluatorType: "langevals/basic" }),
+      ).resolves.toMatchObject({ status: "evaluated", result: { status: "error" } });
+    });
+  });
+
   describe("when the caller cancels a code evaluator guardrail", () => {
     /** @scenario "the caller's cancellation reaches the evaluator" */
     it("aborts the signal the code evaluator runs under", async () => {
