@@ -32,6 +32,13 @@ const LICENSE: UsageReportCollectInput["license"] = {
   licenseVerified: true,
 };
 
+/** The refusal the ClickHouse client gives when the server does not answer. */
+class ClickHouseUnavailable extends HandledError {
+  constructor() {
+    super("clickhouse_unavailable", "Database temporarily unavailable", { httpStatus: 503 });
+  }
+}
+
 let state: UsageReportWorld;
 
 function collector(peers = state.peers(), opsHealth?: { read: () => Promise<never> }) {
@@ -839,10 +846,7 @@ describe("given an install whose lifetime gateway count takes too long", () => {
 });
 
 describe("given a ClickHouse that does not answer", () => {
-  const unavailable = new HandledError(
-    "clickhouse_unavailable",
-    "Database temporarily unavailable",
-  );
+  const unavailable = new ClickHouseUnavailable();
   const overTimeLimit = Object.assign(
     new Error("Timeout exceeded: elapsed 25000 ms, maximum: 25000 ms."),
     { name: "ClickHouseError", code: "159", type: "TIMEOUT_EXCEEDED" },
