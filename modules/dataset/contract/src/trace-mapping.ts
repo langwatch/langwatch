@@ -875,7 +875,12 @@ export const TRACE_EXPANSIONS = {
  * Extract selected fields from traces based on trace mapping configuration
  * Single Responsibility: Transform traces array into field values based on selectedFields
  */
-const DEFAULT_TRACE_FIELDS: (keyof typeof TRACE_MAPPINGS)[] = ["trace_id", "input", "output"];
+/** The fields each trace of a thread sends when none is picked. */
+export const DEFAULT_TRACE_FIELDS: (keyof typeof TRACE_MAPPINGS)[] = [
+  "trace_id",
+  "input",
+  "output",
+];
 
 export const extractTracesFields = (
   traces: TraceWithAnnotations[],

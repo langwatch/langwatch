@@ -9,6 +9,7 @@ import {
   type AgreeWithResultInput,
   type CorrectedResult,
   type CorrectResultInput,
+  type EvaluationChecks,
   type EvaluationReviews,
   type EvaluationReviewsInput,
   evaluationReviewTrpc,
@@ -20,6 +21,7 @@ import {
   type ReviewExamplesHeld,
   type ReviewResult,
   type ReviewResultInput,
+  type SetRejudgeInput,
   type StartedReviewBatch,
 } from "@langwatch/evaluation-contract";
 import { moduleApi } from "@langwatch/module";
@@ -42,6 +44,10 @@ export interface EvaluationReviewBrowserApi {
     startBatch(input: EvaluationReviewsInput, by: By): Promise<StartedReviewBatch>;
     agree(input: AgreeWithResultInput, by: By): Promise<ReviewCounts>;
     finishBatch(input: ReviewBatchInput): Promise<ReviewCounts>;
+  };
+  dailyChecks(): {
+    getChecks(input: EvaluationReviewsInput, by: By): Promise<EvaluationChecks>;
+    setRejudge(input: SetRejudgeInput, by: By): Promise<EvaluationChecks>;
   };
 }
 
@@ -89,4 +95,12 @@ export const evaluationReviewTrpcTransport: TrpcRouterDeclaration<
   .procedure("finishBatch")
   .withPermission("evaluations:update")
   .handle(({ app, input }) => app.reviewBatches().finishBatch(input))
+
+  .procedure("getChecks")
+  .withPermission("evaluations:view")
+  .handle(({ app, input, actor }) => app.dailyChecks().getChecks(input, { id: actor.id }))
+
+  .procedure("setRejudge")
+  .withPermission("evaluations:update")
+  .handle(({ app, input, actor }) => app.dailyChecks().setRejudge(input, { id: actor.id }))
   .build();

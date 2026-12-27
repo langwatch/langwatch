@@ -203,6 +203,33 @@ describe("given a batch-level online evaluation", () => {
     expect(rows[2]).toHaveTextContent("Limited, 9,800 of 12,000 judged");
   });
 
+  /** @scenario "The Batches section heads its counts with what the batch judges" */
+  it.each([
+    ["SELECT TraceId FROM traces", "Traces"],
+    ["SELECT ConversationId FROM conversations", "Conversations"],
+  ])("heads the counts of %s with %s", (query, header) => {
+    state.monitor = monitor({ query });
+    state.batches = [batch({})];
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    const section = screen.getByTestId("results-batches");
+    const headers = within(section).getAllByRole("columnheader");
+    expect(headers.map(({ textContent }) => textContent)).toEqual(["Window", "Status", header]);
+  });
+
+  /** @scenario "The Batches section heads its counts with what the batch judges" */
+  it("heads the counts with what each window ran on, not what the query reads now", () => {
+    state.monitor = monitor({ query: "SELECT ConversationId FROM conversations" });
+    state.batches = [batch({ item: "trace" })];
+    const { unmount } = renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.getByRole("columnheader", { name: "Traces" })).toBeInTheDocument();
+    unmount();
+
+    state.batches = [batch({}), batch({ periodEnd: LATEST_END - DAY, item: "trace" })];
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(screen.getByRole("columnheader", { name: "Traces or conversations" })).toBeVisible();
+  });
+
   /** @scenario "The Batches section says when the first batch runs before there is one" */
   it("says the first batch runs within a minute, over the last full day", () => {
     state.monitor = monitor({ schedule: { cron: "0 0 * * *", timezone: "UTC" } });

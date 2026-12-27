@@ -362,6 +362,7 @@ export const APP_ERROR_CODES = [
   "evaluator_examples_full",
   "evaluator_examples_unavailable",
   "evaluator_execution_error",
+  "evaluator_guardrails_stopped",
   "evaluator_id_taken",
   "evaluator_input_too_large",
   "evaluator_label_invalid",

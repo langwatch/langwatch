@@ -7,8 +7,10 @@ import { promptVariablesOf } from "@langwatch/evaluator-contract";
 import {
   codeInputsOf,
   codeParametersOf,
-  type ENGINE_CHOICES,
+  type EngineTile,
+  exactCheckReadsOf,
   isCallFollowed,
+  isExactCheck,
   type JudgeBase,
   type JudgeDraft,
   type JudgeIssue,
@@ -17,11 +19,12 @@ import {
   takesAnyVariable,
 } from "@langwatch/monitor-contract/draft";
 
-/** The engines that judge one row by itself: Deterministic reads a query, topics a whole window. */
-export const EVALUATOR_PAGE_ENGINES: readonly (typeof ENGINE_CHOICES)[number]["kind"][] = [
+/** The tiles that judge one row by itself; topics reads a whole window. */
+export const EVALUATOR_PAGE_ENGINES: readonly EngineTile[] = [
   "llm_judge",
   "decision",
   "code",
+  "exact_checks",
   "pii",
   "specialised",
 ];
@@ -44,6 +47,9 @@ export function variablesReadBy({
     const parameters = codeParametersOf(judge.code);
     const isClosed = isCallFollowed(judge.code) && !takesAnyVariable(judge.code);
     return isClosed ? parameters : [...new Set([...parameters, ...codeInputsOf(base)])];
+  }
+  if (isExactCheck(judge.engine)) {
+    return [...exactCheckReadsOf({ check: judge.engine, checks: judge.exact })];
   }
   if (judge.engine !== "llm_judge" && judge.engine !== "decision") return DEFAULT_VARIABLES;
   const named = [...new Set(promptVariablesOf(judgePromptText(judge)))];

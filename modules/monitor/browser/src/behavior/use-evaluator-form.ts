@@ -119,6 +119,7 @@ function useSaveApi() {
   return {
     utils: monitorApi.useUtils(),
     create: monitorApi.evaluators.create.useMutation(),
+    check: monitorApi.evaluators.checkUpdate.useMutation(),
     update: monitorApi.evaluators.update.useMutation(),
     assignLabel: monitorApi.evaluators.assignLabel.useMutation(),
     patchMonitor: monitorApi.monitors.patch.useMutation(),
@@ -162,30 +163,41 @@ async function saveQuery({
   }
 }
 
-/** Writes the queries changed under Test it, in turn; false when one failed. */
+/** The judge a save writes, and the one it was last written with. */
+type JudgeToCheck = Readonly<{
+  /** Absent for an evaluator not saved yet, which no guardrail runs. */
+  id: string | undefined;
+  write: JudgeWrite;
+  from: JudgeWrite | undefined;
+  isJudgeChanged: boolean;
+}>;
+
+/** Writes the queries changed under Test it; false when one failed or the judge is refused. */
 async function saveQueries({
   calls,
+  judge,
   queries,
   written,
   onWritten,
 }: {
   calls: SaveCalls;
+  judge: JudgeToCheck;
   queries: readonly SharedQuery[];
   written: Written["queries"];
   onWritten: (saved: Readonly<{ id: string; query: WrittenQuery }>) => void;
 }): Promise<boolean> {
+  if (queries.length === 0) return true;
+  if (!(await isJudgeAccepted({ calls, judge }))) return false;
   for (const query of queries) {
     const { id } = query.origin.monitor;
     const saved = await saveQuery({ calls, query, written: written[id] });
     if (!saved) return false;
     onWritten({ id, query: saved });
   }
-  if (queries.length > 0) {
-    await refreshOnlineEvaluationList({
-      list: calls.api.utils.monitors.getAllForProject,
-      projectId: calls.projectId,
-    });
-  }
+  await refreshOnlineEvaluationList({
+    list: calls.api.utils.monitors.getAllForProject,
+    projectId: calls.projectId,
+  });
   return true;
 }
 
@@ -221,6 +233,31 @@ async function createEvaluator({
   }
 }
 
+const judgeFieldsOf = (write: JudgeWrite) => ({
+  type: write.type,
+  config: write.config,
+  ...judgeAnswersOf(write),
+});
+
+/** Whether the server would take the new judge: asked before the queries it reads are saved. */
+async function isJudgeAccepted({
+  calls: { api, projectId, onFailed },
+  judge: { id, write, from, isJudgeChanged },
+}: {
+  calls: SaveCalls;
+  judge: JudgeToCheck;
+}): Promise<boolean> {
+  if (!isJudgeChanged || !id) return true;
+  try {
+    const examples = sentExamplesOf(examplesChangeOf({ from, to: write }));
+    await api.check.mutateAsync({ id, projectId, ...judgeFieldsOf(write), ...examples });
+    return true;
+  } catch (error) {
+    onFailed({ error, fallbackTitle: "Couldn't save the evaluator" });
+    return false;
+  }
+}
+
 /** Writes the name, and the judge if it changed; what it stored and its version, or "failed". */
 async function updateEvaluator({
   calls: { api, projectId, onFailed },
@@ -240,10 +277,8 @@ async function updateEvaluator({
   message: string;
 }): Promise<Readonly<{ version: number | null; stored: JudgeWrite | undefined }> | "failed"> {
   const judged = write && {
-    type: write.type,
-    config: write.config,
+    ...judgeFieldsOf(write),
     ...(message ? { commitMessage: message } : {}),
-    ...judgeAnswersOf(write),
     ...sentExamplesOf(examplesChangeOf({ from, to: write })),
   };
   try {
@@ -415,8 +450,12 @@ function useSaveEvaluator({
     return true;
   };
 
-  const saveChangedQueries = (queries: readonly SharedQuery[]) =>
+  const saveChangedQueries = ({
+    queries,
+    ...judge
+  }: Omit<JudgeToCheck, "from"> & { queries: readonly SharedQuery[] }) =>
     saveQueries({
+      judge: { ...judge, from: written.write },
       calls,
       queries,
       written: written.queries,
@@ -523,7 +562,8 @@ export function useEvaluatorForm({
     if (!canSave || isSaving) return false;
     setIsSaving(true);
     try {
-      if (!(await saver.saveChangedQueries(changedQueries))) return false;
+      const judged = { id: saved?.id, write, isJudgeChanged };
+      if (!(await saver.saveChangedQueries({ ...judged, queries: changedQueries }))) return false;
       const evaluator = { name: trimmed, write };
       return saved
         ? await saver.saveExisting({ ...evaluator, id: saved.id, judge, isJudgeChanged, input })

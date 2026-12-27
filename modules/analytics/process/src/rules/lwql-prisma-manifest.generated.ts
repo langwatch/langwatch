@@ -855,6 +855,40 @@ export interface LwqlPrismaRows {
     readonly closedAt: "DateTime?";
     readonly openMonitorId: "String?";
   };
+  readonly EvaluationReviewCheck: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly kind: "String";
+    readonly day: "String";
+    readonly evaluatorVersion: "Int?";
+    readonly compared: "Int";
+    readonly agreed: "Int";
+    readonly note: "String?";
+    readonly createdAt: "DateTime";
+  };
+  readonly EvaluationAuditResult: {
+    readonly id: "String";
+    readonly projectId: "String";
+    readonly monitorId: "String";
+    readonly evaluationId: "String";
+    readonly traceId: "String";
+    readonly evaluatorVersion: "Int?";
+    readonly model: "String";
+    readonly day: "String";
+    readonly agreement: "String";
+    readonly passed: "Boolean?";
+    readonly label: "String?";
+    readonly error: "String?";
+    readonly costUsd: "Float?";
+    readonly createdAt: "DateTime";
+  };
+  readonly EvaluationAuditSwitch: {
+    readonly monitorId: "String";
+    readonly projectId: "String";
+    readonly enabledById: "String";
+    readonly enabledAt: "DateTime";
+  };
   readonly OnlineEvaluationBackfill: {
     readonly id: "String";
     readonly projectId: "String";

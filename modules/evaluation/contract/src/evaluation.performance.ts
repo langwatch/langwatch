@@ -402,6 +402,8 @@ const onlineEvaluationBatchSchemaDefinition = z.object({
   finishedAt: epochMillisecondsSchema.nullable(),
   /** Its items were sent, but no run of them is kept any more, so nothing can be counted. */
   resultsGone: z.boolean().optional(),
+  /** What its counts are in, as it ran; left out for a window that ran before this was kept. */
+  item: z.enum(["trace", "conversation"]).optional(),
 });
 export interface OnlineEvaluationBatchSchema extends Named<
   typeof onlineEvaluationBatchSchemaDefinition

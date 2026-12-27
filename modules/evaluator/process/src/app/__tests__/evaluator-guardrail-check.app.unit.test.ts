@@ -1,0 +1,267 @@
+/**
+ * @vitest-environment node
+ * @see modules/evaluator/specs/evaluator-guardrail-check.feature
+ */
+import type { Evaluator } from "@langwatch/evaluator-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
+import { describe, expect, it, vi } from "vitest";
+
+import { setup } from "./evaluator-workflow-version.fixture.ts";
+import { createEvaluatorTestApp } from "./evaluator.fixture.ts";
+
+const projectId = "project-1";
+const copyProjectId = "project-2";
+const ada = { type: "user", id: "user_ada" } as const;
+const SOURCE = "evaluator_source";
+
+type Check = Readonly<{ type: "evaluator" | "code"; config: Record<string, unknown> }>;
+
+const builtIn = (evaluatorType: string, settings: Record<string, unknown> = {}): Check => ({
+  type: "evaluator",
+  config: { evaluatorType, settings },
+});
+const codeTaking = (...inputs: string[]): Check => ({
+  type: "code",
+  config: {
+    code: `class Code:\n    def __call__(self, ${inputs.join(", ")}):\n        return {"passed": True}\n`,
+    inputs: inputs.map((identifier) => ({ identifier, type: "str" })),
+    outputs: [{ identifier: "passed", type: "bool" }],
+  },
+});
+const judgeOn = (model: string, prompt = "Is {{output}} polite?"): Check =>
+  builtIn("langevals/llm_boolean", { model, prompt });
+const DECISION_MODEL = "langwatch/instant-evals";
+const TEXT_RULES = builtIn("langevals/basic", {
+  rules: [{ field: "output", rule: "contains", value: "refund" }],
+});
+
+type App = ReturnType<typeof createEvaluatorTestApp>["app"];
+
+/** The app beside a gateway that names a guardrail for each evaluator listed, and counts asks. */
+function appWithGuardrailsOn(stopped: readonly string[] = []) {
+  const asked = vi.fn<GatewayApi["findGuardrailsStoppedBy"]>(
+    async ({ evaluator }: { evaluator: Evaluator }) =>
+      stopped.includes(evaluator.id) ? [{ id: "guardrail_1", name: "Block refunds" }] : [],
+  );
+  const { app } = createEvaluatorTestApp({ guardrails: { findGuardrailsStoppedBy: asked } });
+  return { app, asked };
+}
+
+const create = (app: App, check: Check) =>
+  app.create({ id: SOURCE, projectId, name: "Check", ...check, caller: ada });
+const save = (app: App, check: Partial<Check> & { name?: string }) =>
+  app.update({ id: SOURCE, projectId, data: check, caller: ada });
+const copyAs = (app: App, newEvaluatorId: string) =>
+  app.copy({
+    evaluatorId: SOURCE,
+    sourceProjectId: projectId,
+    projectId: copyProjectId,
+    newEvaluatorId,
+    actorId: ada.id,
+  });
+const stored = async (app: App, id = SOURCE, inProject = projectId) => {
+  const { type, config, version } = await app.getById({ id, projectId: inProject });
+  return { type, config, version };
+};
+
+describe("Feature: A save of an evaluator keeps the gateway guardrails that run it", () => {
+  describe("given a guardrail the save would stop", () => {
+    /** @scenario "A save that stops a guardrail is refused" */
+    it.each([
+      { name: "text rules as code", before: TEXT_RULES, after: codeTaking("input", "output") },
+      {
+        name: "PII detection as code",
+        before: builtIn("presidio/pii_detection"),
+        after: codeTaking("input", "output"),
+      },
+      {
+        name: "text rules as an exact match",
+        before: TEXT_RULES,
+        after: builtIn("langevals/exact_match"),
+      },
+      {
+        name: "code as code that takes more",
+        before: codeTaking("input"),
+        after: codeTaking("input", "output"),
+      },
+      {
+        name: "a decision model as an LLM judge",
+        before: judgeOn(DECISION_MODEL),
+        after: judgeOn("openai/gpt-6-luna"),
+      },
+      {
+        name: "a decision model whose prompt reads more",
+        before: judgeOn(DECISION_MODEL),
+        after: judgeOn(DECISION_MODEL, "Does {{output}} follow {{policy}}?"),
+      },
+    ])("refuses $name, naming the guardrail", async ({ before, after }) => {
+      const { app, asked } = appWithGuardrailsOn([SOURCE]);
+      await create(app, before);
+      const saved = await stored(app);
+
+      await expect(save(app, after)).rejects.toMatchObject({
+        code: "evaluator_guardrails_stopped",
+        meta: { evaluatorId: SOURCE, guardrails: ["Block refunds"] },
+      });
+
+      expect(asked.mock.calls[0]?.[0].evaluator).toMatchObject({ id: SOURCE, projectId, ...after });
+      expect(await stored(app)).toEqual(saved);
+      const { versions } = await app.listVersions({ projectId, evaluatorId: SOURCE });
+      expect(versions).toHaveLength(1);
+    });
+  });
+
+  describe("given a save that is only checked", () => {
+    /** @scenario "A save can be asked about before anything is written" */
+    it("refuses it as the save would be, and writes nothing either way", async () => {
+      const { app, asked } = appWithGuardrailsOn([SOURCE]);
+      await create(app, TEXT_RULES);
+      const saved = await stored(app);
+      const checked = { id: SOURCE, projectId, data: codeTaking("input", "output"), caller: ada };
+
+      await expect(app.checkUpdate(checked)).rejects.toMatchObject({
+        code: "evaluator_guardrails_stopped",
+        meta: { evaluatorId: SOURCE, guardrails: ["Block refunds"] },
+      });
+      asked.mockResolvedValue([]);
+      await expect(app.checkUpdate(checked)).resolves.toBeUndefined();
+
+      expect(await stored(app)).toEqual(saved);
+    });
+  });
+
+  describe("given an older version that is code", () => {
+    /** Text rules saved over code that the guardrail could not run. */
+    const savedOverCode = async () => {
+      const { app, asked } = appWithGuardrailsOn([SOURCE]);
+      await create(app, codeTaking("input", "output"));
+      asked.mockResolvedValueOnce([]);
+      await save(app, TEXT_RULES);
+      return { app, asked };
+    };
+
+    /** @scenario "A restore that stops a guardrail is refused" */
+    it("refuses to restore it and adds no version", async () => {
+      const { app } = await savedOverCode();
+
+      await expect(
+        app.restoreVersion({ projectId, evaluatorId: SOURCE, version: 1, caller: ada }),
+      ).rejects.toMatchObject({ code: "evaluator_guardrails_stopped" });
+      expect(await stored(app)).toMatchObject({ ...TEXT_RULES, version: 2 });
+    });
+
+    /** @scenario "A card is not shown for a change that would stop a guardrail" */
+    it("refuses what a card would ask about, for a save and for a restore", async () => {
+      const { app, asked } = await savedOverCode();
+      const change = { id: SOURCE, projectId, data: codeTaking("input", "output") };
+      const older = { projectId, evaluatorId: SOURCE, version: 1 };
+      const stops = { code: "evaluator_guardrails_stopped" };
+
+      await expect(app.previewUpdate(change)).rejects.toMatchObject(stops);
+      await expect(app.previewRestore(older)).rejects.toMatchObject(stops);
+      asked.mockResolvedValue([]);
+      await expect(app.previewUpdate(change)).resolves.toBeDefined();
+      await expect(app.previewRestore(older)).resolves.toBeDefined();
+
+      expect(await stored(app)).toMatchObject({ ...TEXT_RULES, version: 2 });
+    });
+  });
+
+  describe("given a workflow evaluator that was pinned to a version", () => {
+    /** @scenario "A restore asks about the workflow version it brings back" */
+    it("asks the gateway about the pinned version", async () => {
+      const asked = vi.fn<GatewayApi["findGuardrailsStoppedBy"]>(async () => []);
+      const { app, createPinned } = setup({ guardrails: { findGuardrailsStoppedBy: asked } });
+      const { id, workflowVersionId, version } = await createPinned();
+      await app.followLatestWorkflowVersion({ id, projectId, caller: ada });
+
+      await app.restoreVersion({ projectId, evaluatorId: id, version: version!, caller: ada });
+
+      expect(workflowVersionId).toBe("workflow_1_v1");
+      expect(asked.mock.lastCall?.[0].evaluator).toMatchObject({ id, workflowVersionId });
+    });
+  });
+
+  describe("given guardrails that can run what is saved", () => {
+    /** @scenario "A save the guardrails can run goes through" */
+    it("saves the evaluator as code, with a new version", async () => {
+      const { app, asked } = appWithGuardrailsOn();
+      await create(app, TEXT_RULES);
+      await save(app, codeTaking("output"));
+
+      expect(asked).toHaveBeenCalledOnce();
+      expect(await stored(app)).toMatchObject({ type: "code", version: 2 });
+    });
+
+    /** @scenario "A save that changes nothing a guardrail runs asks nothing of the gateway" */
+    it("does not ask for a new name, or the type and config it has", async () => {
+      const { app, asked } = appWithGuardrailsOn([SOURCE]);
+      await create(app, TEXT_RULES);
+      await save(app, TEXT_RULES);
+      await save(app, { name: "Renamed" });
+
+      expect(asked).not.toHaveBeenCalled();
+      await expect(app.getById({ id: SOURCE, projectId })).resolves.toMatchObject({
+        name: "Renamed",
+        config: TEXT_RULES.config,
+      });
+    });
+  });
+
+  describe("given an evaluator changed into code and its copies", () => {
+    /** @scenario "A push to copies that stops one guardrail writes none of them" */
+    it("writes no copy when the push or the sync would stop a guardrail", async () => {
+      const { app } = appWithGuardrailsOn(["copy_2"]);
+      await create(app, TEXT_RULES);
+      await copyAs(app, "copy_1");
+      await copyAs(app, "copy_2");
+      await save(app, codeTaking("input", "output"));
+      const refused = { code: "evaluator_guardrails_stopped" };
+
+      await expect(
+        app.pushToCopies({ projectId, evaluatorId: SOURCE, actorId: ada.id }),
+      ).rejects.toMatchObject(refused);
+      await expect(
+        app.syncFromSource({ projectId: copyProjectId, evaluatorId: "copy_2", actorId: ada.id }),
+      ).rejects.toMatchObject(refused);
+
+      for (const id of ["copy_1", "copy_2"]) {
+        expect(await stored(app, id, copyProjectId)).toMatchObject({ ...TEXT_RULES, version: 1 });
+      }
+    });
+
+    /** @scenario "A copy becomes code when its source did" */
+    it("pushes the type with the program", async () => {
+      const { app } = appWithGuardrailsOn();
+      await create(app, TEXT_RULES);
+      await copyAs(app, "copy_1");
+      const code = codeTaking("output");
+      await save(app, code);
+      await app.pushToCopies({ projectId, evaluatorId: SOURCE, actorId: ada.id });
+
+      expect(await stored(app, "copy_1", copyProjectId)).toMatchObject({ ...code, version: 2 });
+    });
+
+    /** @scenario "A copy with no workflow does not become a workflow evaluator" */
+    it("writes no copy when the source now runs a workflow the copy does not have", async () => {
+      const { app } = setup();
+      await create(app, TEXT_RULES);
+      await copyAs(app, "copy_1");
+      const data = { type: "workflow", workflowId: "workflow_1", config: {} } as const;
+      await app.update({ id: SOURCE, projectId, data, caller: ada });
+      const refused = { code: "validation_error" };
+
+      await expect(
+        app.pushToCopies({ projectId, evaluatorId: SOURCE, actorId: ada.id }),
+      ).rejects.toMatchObject(refused);
+      await expect(
+        app.syncFromSource({ projectId: copyProjectId, evaluatorId: "copy_1", actorId: ada.id }),
+      ).rejects.toMatchObject(refused);
+
+      expect(await stored(app, "copy_1", copyProjectId)).toMatchObject({
+        ...TEXT_RULES,
+        version: 1,
+      });
+    });
+  });
+});

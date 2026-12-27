@@ -130,6 +130,7 @@ function buildService() {
       users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
     }),
     codeExecution,
+    guardrails: { assertKeepsRunning: async () => undefined },
     generateId: () => "generated-id",
   });
 }

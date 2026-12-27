@@ -179,6 +179,14 @@ export interface EvaluationApi {
     input: OnlineEvaluationEstimateInput,
     by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationEstimate>;
+  /**
+   * What {@link estimateOnlineEvaluationCost} answered this person or key for exactly this draft
+   * in the last 5 minutes, empty when it did not (ADR-243). Reads the cache and counts nothing.
+   */
+  findCachedOnlineEvaluationCosts(
+    input: OnlineEvaluationEstimateInput,
+    by: Readonly<{ askerId: string }>,
+  ): Promise<{ costPerDayUsd: number; isAtLeast: boolean }[]>;
   /** Runs, result and cost a day of every online evaluation over the last seven days (ADR-245). */
   listOnlineEvaluationSummaries(
     input: OnlineEvaluationSummariesInput,
