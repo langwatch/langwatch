@@ -178,6 +178,13 @@ export type EvaluatorPromptConditions = Readonly<{
   olderVersions: EvaluatorPromptTagCounts;
 }>;
 
+/** A workflow version about to be published, asked about before it is. */
+export type EvaluatorWorkflowPublish = Readonly<{
+  projectId: string;
+  workflowId: string;
+  workflowVersionId: string;
+}>;
+
 export interface EvaluatorApi {
   /** Runs a code evaluator's program in the process's own code sandbox. */
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
@@ -291,6 +298,11 @@ export interface EvaluatorApi {
   followLatestWorkflowVersion(
     input: EvaluatorScope & { caller?: EvaluatorCaller },
   ): Promise<Evaluator>;
+  /**
+   * Asked by workflow before it publishes a version, which every evaluator with no pin then runs.
+   * @throws EvaluatorGuardrailsStoppedError when a gateway guardrail on one could not run it.
+   */
+  assertWorkflowPublishable(input: EvaluatorWorkflowPublish): Promise<void>;
   /**
    * The workflow version a run of `workflowId` as an evaluator uses: the one `evaluatorId` (else
    * the evaluator found by its workflow) recorded at `version` (the latest when absent), read only

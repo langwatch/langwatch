@@ -4,8 +4,8 @@ Feature: A write of an evaluator keeps the gateway guardrails that run it
   takes what it is given; code requires every variable it declares, a decision model needs every
   name in its prompt, and an LLM judge does not run on the gateway. So each save that changes an
   evaluator's type, config or workflow asks the gateway first, and is refused when a guardrail on
-  the latest version could no longer run it. A label that is moved or removed asks the same about
-  the guardrails on that label. The gateway answers through a channel bound to its API, so it keeps
+  the latest version could no longer run it. A label that is moved or removed, and a workflow version
+  that is published, ask the same about the guardrails that run what they change. The gateway answers through a channel bound to its API, so it keeps
   depending on evaluator without a cycle.
 
   Background:
@@ -109,6 +109,33 @@ Feature: A write of an evaluator keeps the gateway guardrails that run it
       When it is pushed to the copy, or the copy is synced
       Then the write is refused for its missing workflow and the copy is as it was
 
+  Rule: A workflow version is published only when the guardrails on its evaluators keep running
+
+    @unit
+    Scenario: Publishing a workflow version that stops a guardrail is refused
+      Given a workflow evaluator that follows its workflow, and a gateway guardrail that runs it
+      And a new workflow version that requires an input the guardrail does not map
+      When workflow asks whether that version can be published
+      Then it is refused with "evaluator_guardrails_stopped", the workflow and the guardrail's name
+      And a version the guardrail can run is not refused
+
+    @unit
+    Scenario: A publish asks about each label whose version follows the workflow
+      Given an evaluator pinned to a workflow version, and "production" on a version that follows
+      When workflow asks about a version a guardrail at "production" could not run
+      Then the gateway is asked about "production" alone and the publish is refused
+
+    @unit
+    Scenario: A publish that changes no evaluator asks nothing of the gateway
+      Given an evaluator pinned to a workflow version, or one on another workflow
+      When workflow asks whether a new version can be published
+      Then the gateway is not asked and the publish goes on
+
+    @unit
+    Scenario: The refusal of a publish says how to keep the guardrail running
+      When publishing a workflow version is refused for a guardrail
+      Then the message names the guardrail and says to keep the evaluator on the version it runs
+
   Rule: A label is moved or removed only when the guardrails on it keep running
 
     @unit
@@ -149,3 +176,9 @@ Feature: A write of an evaluator keeps the gateway guardrails that run it
     Scenario: The refusal says which label the guardrail runs at
       When moving "production" is refused for a guardrail
       Then the message names the guardrail and "production", and says to choose another label for it
+
+    @integration
+    Scenario: The deploy dialog says which guardrail a label move would stop
+      Given a check with "production" on its first version
+      When a member moves "production" to a version a guardrail could not run
+      Then the dialog stays open and names the guardrail and the label

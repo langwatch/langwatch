@@ -8,10 +8,13 @@ import { explainHandledError } from "../presentation.ts";
 
 const LONG = "g".repeat(128);
 
-const describeRefusal = (guardrails: unknown, label?: string) =>
+const describeRefusal = (
+  guardrails: unknown,
+  change: { label?: string; workflowId?: string } = {},
+) =>
   explainHandledError({
     code: "evaluator_guardrails_stopped",
-    meta: { guardrails, label },
+    meta: { guardrails, ...change },
     httpStatus: 409,
     fault: "customer",
     retryable: false,
@@ -34,9 +37,17 @@ describe("given an evaluator_guardrails_stopped refusal", () => {
 
   /** @scenario "The refusal says which label the guardrail runs at" */
   it("names the label it runs at and says to choose another", () => {
-    const text = describeRefusal(["Tone"], "production");
+    const text = describeRefusal(["Tone"], { label: "production" });
     expect(text).toContain('The guardrail Tone runs this evaluator at the label "production"');
     expect(text).toContain("choose another label");
     expect(text).not.toContain("latest version");
+  });
+
+  /** @scenario "The refusal of a publish says how to keep the guardrail running" */
+  it("says to keep the evaluator on its workflow version, given a workflow", () => {
+    const text = describeRefusal(["Tone"], { workflowId: "workflow_1" });
+    expect(text).toContain("The guardrail Tone runs an evaluator that follows this workflow");
+    expect(text).toContain("stay on the version it runs now");
+    expect(text).toContain("publish again");
   });
 });

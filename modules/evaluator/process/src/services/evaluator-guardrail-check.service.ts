@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 
 import { type Evaluator, EvaluatorGuardrailsStoppedError } from "@langwatch/evaluator-contract";
+import type { GatewayStoppedGuardrail } from "@langwatch/gateway-contract";
 
 import type { EvaluatorChannels } from "../channels/evaluator.channels.ts";
 
@@ -8,6 +9,13 @@ import type { EvaluatorChannels } from "../channels/evaluator.channels.ts";
 type WrittenEvaluator = Omit<Evaluator, "config"> & {
   config: Evaluator["config"] | Record<string, unknown>;
 };
+
+type GuardrailWrite = Readonly<{
+  before: Evaluator;
+  after: WrittenEvaluator;
+  /** The label whose version changes; none when the latest version changes. */
+  label?: string;
+}>;
 
 /** What a guardrail runs of an evaluator: its type, its config, its workflow and the pin on it. */
 function runOf({ type, config, workflowId, workflowVersionId }: WrittenEvaluator): unknown[] {
@@ -28,26 +36,22 @@ export class EvaluatorGuardrailCheckService {
   private constructor(private readonly deps: EvaluatorChannels) {}
 
   /** @throws EvaluatorGuardrailsStoppedError naming the guardrails the write would stop. */
-  async assertKeepsRunning({
-    before,
-    after,
-    label,
-  }: {
-    before: Evaluator;
-    after: WrittenEvaluator;
-    /** The label that is moved or removed; none when the latest version changes. */
-    label?: string;
-  }): Promise<void> {
-    const ran = runOf(before);
-    const runs = runOf(after);
-    if (isDeepStrictEqual(ran, runs)) return;
-    const evaluator = { ...after, config: after.config as Evaluator["config"] };
-    const stopped = await this.deps.guardrails.findGuardrailsStoppedBy({ evaluator, label });
+  async assertKeepsRunning({ before, after, label }: GuardrailWrite): Promise<void> {
+    const stopped = await this.findStopped({ before, after, label });
     if (stopped.length === 0) return;
     throw new EvaluatorGuardrailsStoppedError({
       evaluatorId: after.id,
       guardrails: stopped.map(({ name }) => name),
       label,
     });
+  }
+
+  /** The guardrails the write would stop. */
+  async findStopped({ before, after, label }: GuardrailWrite): Promise<GatewayStoppedGuardrail[]> {
+    const ran = runOf(before);
+    const runs = runOf(after);
+    if (isDeepStrictEqual(ran, runs)) return [];
+    const evaluator = { ...after, config: after.config as Evaluator["config"] };
+    return this.deps.guardrails.findGuardrailsStoppedBy({ evaluator, label });
   }
 }

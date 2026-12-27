@@ -220,6 +220,71 @@ describe("Feature: A write of an evaluator keeps the gateway guardrails that run
     });
   });
 
+  describe("given a new workflow version that requires one more input", () => {
+    /** The gateway stops a guardrail once the evaluator it is asked about reads "answer". */
+    async function versionToPublish() {
+      const asked = vi.fn<GatewayApi["findGuardrailsStoppedBy"]>();
+      const { app, store, createEvaluator } = setup({
+        guardrails: {
+          findGuardrailsStoppedBy: asked,
+          listGuardrails: async () => [{ evaluatorId: "evaluator_workflow_1" }] as never,
+        },
+      });
+      asked.mockImplementation(async ({ evaluator }) => {
+        const { fields } = await app.describeFields({ evaluator });
+        return fields.some(({ identifier }) => identifier === "answer")
+          ? [{ id: "guardrail_1", name: "Block refunds" }]
+          : [];
+      });
+      const { id } = await createEvaluator();
+      const commit = (inputs: string[]) =>
+        store.commit({ workflowId: "workflow_1", inputs, publish: false });
+      const publish = (workflowVersionId: string, workflowId = "workflow_1") =>
+        app.assertWorkflowPublishable({ projectId, workflowId, workflowVersionId });
+      return { app, asked, id, commit, publish };
+    }
+    const refused = {
+      code: "evaluator_guardrails_stopped",
+      meta: { workflowId: "workflow_1", guardrails: ["Block refunds"] },
+    };
+
+    /** @scenario "Publishing a workflow version that stops a guardrail is refused" */
+    it("refuses it for an evaluator that follows the workflow, and not one it can run", async () => {
+      const { asked, id, commit, publish } = await versionToPublish();
+
+      await expect(publish(commit(["question", "answer"]))).rejects.toMatchObject(refused);
+      expect(asked.mock.lastCall?.[0]).toMatchObject({ evaluator: { id }, label: undefined });
+      await expect(publish(commit(["question"]))).resolves.toBeUndefined();
+    });
+
+    /** @scenario "A publish asks about each label whose version follows the workflow" */
+    it("refuses it for a label that follows, once the latest version is pinned", async () => {
+      const { app, asked, id, commit, publish } = await versionToPublish();
+      const label = "production";
+      await app.assignLabel({ projectId, evaluatorId: id, label, version: 1, caller: ada });
+      await app.useWorkflowVersion({ id, projectId, caller: ada });
+      asked.mockClear();
+
+      await expect(publish(commit(["question", "answer"]))).rejects.toMatchObject(refused);
+
+      expect(asked.mock.calls.map(([input]) => input.label)).toEqual([label]);
+    });
+
+    /** @scenario "A publish that changes no evaluator asks nothing of the gateway" */
+    it("asks nothing for a pinned evaluator or another workflow", async () => {
+      const { app, asked, id, commit, publish } = await versionToPublish();
+      const next = commit(["question", "answer"]);
+
+      await publish("workflow_2_v1", "workflow_2");
+      expect(asked).not.toHaveBeenCalled();
+      await app.useWorkflowVersion({ id, projectId, caller: ada });
+      asked.mockClear();
+      await publish(next);
+
+      expect(asked).not.toHaveBeenCalled();
+    });
+  });
+
   describe("given guardrails that can run what is saved", () => {
     /** @scenario "A save the guardrails can run goes through" */
     it("saves the evaluator as code, with a new version", async () => {

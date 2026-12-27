@@ -231,6 +231,24 @@ describe("the evaluator history drawer", () => {
   };
   const PII = { evaluatorType: "presidio/pii_detection" };
 
+  /** @scenario "The deploy dialog says which guardrail a label move would stop" */
+  it("names the guardrail and the label when the move is refused", async () => {
+    calls.assignLabel.mockRejectedValueOnce({
+      code: "evaluator_guardrails_stopped",
+      httpStatus: 409,
+      meta: { evaluatorId: "eval_1", guardrails: ["Block refunds"], label: "production" },
+    });
+    await moveProduction();
+
+    const dialog = await screen.findByRole("dialog");
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(
+      'The guardrail Block refunds runs this evaluator at the label "production"',
+    );
+    expect(alert).toHaveTextContent("choose another label for it");
+    expect(screen.getByTestId("evaluator-deploy-save")).toBeInTheDocument();
+  });
+
   /** @scenario "Moving a deploy label to PII detection asks for the price" */
   it("asks the price before a label moves to PII detection, and moves it on the yes", async () => {
     versions.versions[0]!.config = PII;

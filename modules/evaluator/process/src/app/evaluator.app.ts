@@ -44,6 +44,7 @@ import {
   type EvaluatorType,
   type EvaluatorUpdateInput,
   type EvaluatorWithFields,
+  type EvaluatorWorkflowPublish,
   type EvaluatorWorkflowRun,
   type EvaluatorWorkflowFields,
   type NativeEvaluatorExecutionInput,
@@ -112,6 +113,7 @@ import { EvaluatorVersionService } from "../services/evaluator-version.service.t
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
 import { EvaluatorWorkflowPinService } from "../services/evaluator-workflow-pin.service.ts";
 import { EvaluatorWorkflowPublicationService } from "../services/evaluator-workflow-publication.service.ts";
+import { EvaluatorWorkflowPublishCheckService } from "../services/evaluator-workflow-publish-check.service.ts";
 import { EvaluatorWorkflowVersionService } from "../services/evaluator-workflow-version.service.ts";
 import {
   EvaluatorService as EvaluatorRuntimeService,
@@ -169,6 +171,7 @@ type EvaluatorAppParts = Readonly<{
   templates: EvaluatorTemplateService;
   workflowVersions: EvaluatorWorkflowVersionService;
   workflowPins: EvaluatorWorkflowPinService;
+  workflowPublishes: EvaluatorWorkflowPublishCheckService;
   restores: EvaluatorRestoreService;
   /** The upgrade's move of langevals-run evaluators onto LangWatch engines. */
   engineMoves: EvaluatorEngineMoveService;
@@ -288,6 +291,12 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       workflowPins: EvaluatorWorkflowPinService.create({
         repository: repositories.evaluators,
         workflows: dependencies.workflows,
+        guardrails,
+      }),
+      workflowPublishes: EvaluatorWorkflowPublishCheckService.create({
+        repository: repositories.evaluators,
+        versions,
+        attached: channels.guardrails,
         guardrails,
       }),
       restores: EvaluatorRestoreService.create({
@@ -839,6 +848,11 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     caller?: EvaluatorCaller;
   }): Promise<Evaluator> {
     return this.#dependencies.workflowPins.followLatestWorkflowVersion(input);
+  }
+
+  /** Refuses a publish that would stop a guardrail on an evaluator following the workflow. */
+  assertWorkflowPublishable(input: EvaluatorWorkflowPublish): Promise<void> {
+    return this.#dependencies.workflowPublishes.assertPublishable(input);
   }
 
   /** The workflow version a run of the workflow as an evaluator uses. */

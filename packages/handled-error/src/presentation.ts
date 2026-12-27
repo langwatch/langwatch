@@ -1492,6 +1492,9 @@ const presentations = {
       let which = `These guardrails run: ${names.join(", ")}. Each runs`;
       if (names.length === 0) which = "A guardrail runs";
       if (names.length === 1) which = `The guardrail ${names[0]} runs`;
+      if (str(error, "workflowId", "") !== "") {
+        return `${which} an evaluator that follows this workflow and could not run it at this version. In the evaluator, choose to stay on the version it runs now, or remove the guardrail in the gateway, then publish again.`;
+      }
       const label = str(error, "label", "");
       if (label !== "") {
         return `${which} this evaluator at the label "${label}" and could not run it after this change. In the gateway, choose another label for it, or remove it, then save again.`;
