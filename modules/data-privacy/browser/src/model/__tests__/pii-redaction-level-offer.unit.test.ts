@@ -492,8 +492,8 @@ describe("given the fallback note", () => {
     expect(note).toContain(
       `over ${PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-US")} characters in total`,
     );
-    expect(note).toContain("rule-based detector (Presidio)");
-    expect(note).toContain("Google Cloud DLP");
+    expect(note).toContain("rule-based detector");
+    expect(note).not.toMatch(/Presidio|Google/);
     expect(note).not.toContain("several parts");
   });
 

@@ -53,15 +53,15 @@ export function nameEvidenceIn(text: string): WordEvidence[] {
   const reading = { text, tokens, small, runs: runsOf(tokens), phrases: phrasesOf(tokens) };
   const keyAt = jsonKeysOf(text);
   const words: WordEvidence[] = [];
-  let smallCue: CueKind | undefined;
+  let smallCue: SmallWordCue = "no name";
   tokens.forEach((token, at) => {
     const { isKey, key } = keyAt(token.start);
     const cues = cuesBefore({ tokens, at });
     if (token.shape === "small") smallCue = smallNameCue({ reading, at, cues, before: smallCue });
-    else smallCue = undefined;
-    const canBeName = token.shape === "small" ? smallCue !== undefined : isWrittenAsName(token);
+    else smallCue = "no name";
+    const canBeName = token.shape === "small" ? smallCue !== "no name" : isWrittenAsName(token);
     if (isKey || !canBeName || isInCode({ text, tokens, at })) return;
-    const runCue = token.shape === "small" ? (smallCue ?? "") : runCueOf({ reading, at });
+    const runCue = smallCue === "no name" ? runCueOf({ reading, at }) : smallCue;
     if (isKnownOtherwise({ reading, at, runCue })) return;
     words.push({ token, evidence: evidenceOf({ reading, at, key, cues, runCue }) });
   });
@@ -186,9 +186,11 @@ function saysWhoBefore({ tokens, at }: { tokens: readonly NameToken[]; at: numbe
   return BE.test(before) && SELF.test(tokens[at - 2]?.lower ?? "");
 }
 
+type SmallWordCue = CueKind | "no name";
+
 /**
  * The cue under which a word in small letters may be a name: the word is a listed name and nothing
- * else, a cue says a name follows, or it goes on from such a word. None when it may not.
+ * else, a cue says a name follows, or it goes on from such a word.
  */
 function smallNameCue({
   reading: { tokens },
@@ -199,18 +201,21 @@ function smallNameCue({
   reading: Reading;
   at: number;
   cues: Cues;
-  before: CueKind | undefined;
-}): CueKind | undefined {
+  /** What the word before this one, also in small letters, was found under. */
+  before: SmallWordCue;
+}): SmallWordCue {
   const token = tokens[at];
-  if (!token || token.lower.length < 3) return undefined;
+  if (!token || token.lower.length < 3) return "no name";
   const { given, surname, ordinary, capital } = token.facts;
   const isPlainWord = token.cue !== "" || ordinary >= 2;
   const isAfterCue = [cues.nearest, cues.second].includes("named") || saysWhoBefore({ tokens, at });
   if (isAfterCue && CUE_GAP.test(token.gap) && !isPlainWord && capital < 2) {
-    return before ?? "named";
+    return before === "no name" ? "named" : before;
   }
-  if ((given >= 2 || surname >= 2) && ordinary === 0) return before ?? cues.nearest;
-  return before !== undefined && token.gap === " " && !isPlainWord ? before : undefined;
+  if ((given >= 2 || surname >= 2) && ordinary === 0) {
+    return before === "no name" ? cues.nearest : before;
+  }
+  return token.gap === " " && !isPlainWord ? before : "no name";
 }
 
 /** The cue before the row of capitalised words this one is in. */
@@ -292,20 +297,50 @@ function evidenceOf({
     `then ${afterKindOf(after)}${script}`,
     `inflected ${isInflected} ${kind}`,
   ];
+  return [...evidence, ...rareEvidenceOf({ text, token, previous, next, kind })];
+}
+
+/** What only some words have: a cue of their own, a number or a street beside them, an ending. */
+function rareEvidenceOf({
+  text,
+  token,
+  previous,
+  next,
+  kind,
+}: {
+  text: string;
+  token: NameToken;
+  previous: NameToken | undefined;
+  next: NameToken | undefined;
+  kind: string;
+}): string[] {
+  const { shape, lower, gap, facts } = token;
+  const evidence: string[] = [];
   if (token.cue !== "") evidence.push(`own cue ${token.cue} ${shape}`);
   if (next?.shape === "number" && /^,? ?$/.test(next.gap)) evidence.push(`number next ${kind}`);
   if (previous?.shape === "number" && /^,? ?$/.test(gap)) evidence.push(`number before ${kind}`);
   if (next?.cue === "street" && next.gap === " ") evidence.push(`street next ${kind}`);
   if (next?.cue === "company" && /^[ -]$/.test(next.gap)) evidence.push(`company next ${kind}`);
   if (/^\s*:/.test(text.slice(token.end, token.end + 3))) evidence.push(`colon next ${kind}`);
-  if (shape === "capitals" && REGION_CODES.has(token.word)) {
-    const isAfterComma = /^, ?$/.test(gap);
-    evidence.push(`region ${isAfterComma} ${previous?.kind === "P"} ${next?.shape === "number"}`);
-  }
   if (shape === "capitalised" && lower.length >= 5) {
-    evidence.push(`ending ${isInflected ? "?" : token.kind} ${lower.slice(-3)}`);
+    evidence.push(`ending ${facts.isInflected ? "?" : token.kind} ${lower.slice(-3)}`);
   }
-  return evidence;
+  return [...evidence, ...regionEvidenceOf({ token, previous, next })];
+}
+
+/** "TX" after a city and before a post code. */
+function regionEvidenceOf({
+  token: { shape, word, gap },
+  previous,
+  next,
+}: {
+  token: NameToken;
+  previous: NameToken | undefined;
+  next: NameToken | undefined;
+}): string[] {
+  if (shape !== "capitals" || !REGION_CODES.has(word)) return [];
+  const isAfterComma = /^, ?$/.test(gap);
+  return [`region ${isAfterComma} ${previous?.kind === "P"} ${next?.shape === "number"}`];
 }
 
 function keyKindOf(key: string): string {

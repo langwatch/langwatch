@@ -1,5 +1,5 @@
 /**
- * What each piece of evidence adds to a word being a person, and being a place. Trained on public
+ * What each piece of evidence adds to a word being a person, and being a place. Worked out from public
  * texts: modules/data-privacy/process/WORD-LISTS-NOTICE.md
  */
 export const NAME_WEIGHTS: ReadonlyMap<string, readonly [person: number, place: number]> = new Map([

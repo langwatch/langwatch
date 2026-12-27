@@ -137,7 +137,7 @@ With a license that names hosted services, the install also runs the daily licen
 | Property | Details |
 | --- | --- |
 | Component | App, Workers |
-| When | Strict PII redaction, only when the in-cluster Presidio call fails and Google credentials are set (`app.evaluators.google.enabled`) |
+| When | Strict PII redaction, only when an operator turned on the `ops_pii_presidio_fallback_enabled` flag, the in-cluster Presidio call fails and Google credentials are set (`app.evaluators.google.enabled`) |
 | What it carries | Content: span text to redact |
 | How to stop it | `LANGWATCH_DISABLE_GOOGLE_DLP=true` |
 
@@ -178,7 +178,7 @@ With a license that names hosted services, the install also runs the daily licen
 | How to stop it | Do not configure them |
 
 
-Presidio runs inside LangEvals, in the cluster. Strict PII redaction stays in the cluster unless the Google DLP fallback above is set up.
+Strict PII redaction runs inside the app and the workers, or on the PII redaction model in the cluster. It stays in the cluster unless the Google DLP fallback above is set up.
 
 ### Third-party calls that are off by default
 

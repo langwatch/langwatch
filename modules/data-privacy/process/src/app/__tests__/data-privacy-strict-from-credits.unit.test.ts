@@ -202,7 +202,8 @@ describe("given release_strict_credits on for an organization that accepted Stri
 
       const redacted = await customer.send(spanWith({ spanId: "span-1" }));
 
-      expect(redacted).toBe("<redacted by Presidio>");
+      expect(redacted).toBe("[PERSON] from [LOCATION] asked about her order on Tuesday.");
+      expect(customer.presidio.batches()).toEqual([]);
       expect(customer.model.batches()).toEqual([]);
       expect(await customer.priced()).toEqual([]);
     },
@@ -315,7 +316,8 @@ describe("given a free organization with no credits", () => {
       expect(customer.acceptances).toEqual([
         { organizationId: ORGANIZATION_ID, userId: "admin-1" },
       ]);
-      expect(redacted).toBe("<redacted by Presidio>");
+      expect(redacted).toBe("[PERSON] from [LOCATION] asked about her order on Tuesday.");
+      expect(customer.presidio.batches()).toEqual([]);
       expect(await customer.priced()).toEqual([]);
     });
   });

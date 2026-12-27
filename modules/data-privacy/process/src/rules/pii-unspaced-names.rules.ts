@@ -23,15 +23,20 @@ const LONGEST_GIVEN_NAME = 2;
 const INTRODUCED =
   /(?:我叫|名字是|名字叫|名叫|姓名[:：]\s?|联系人[:：]\s?)(\p{Script=Han}{2,3})(?!\p{Script=Han})/gu;
 
-const words = new Intl.Segmenter("zh", { granularity: "word" });
-
-export function chineseNamesIn(text: string): TextRange[] {
+export function chineseNamesIn({
+  text,
+  segmenter,
+}: {
+  text: string;
+  /** Splits Chinese into words. */
+  segmenter: Intl.Segmenter;
+}): TextRange[] {
   const introduced = Array.from(text.matchAll(INTRODUCED), ({ 0: whole, 1: name = "", index }) => ({
     start: index + whole.length - name.length,
     end: index + whole.length,
   }));
   const listed = Array.from(text.matchAll(HAN_RUN)).flatMap((run) =>
-    namesInRun(run[0]).map(({ start, end }) => ({
+    namesInRun({ run: run[0], segmenter }).map(({ start, end }) => ({
       start: run.index + start,
       end: run.index + end,
     })),
@@ -40,8 +45,8 @@ export function chineseNamesIn(text: string): TextRange[] {
 }
 
 /** The word splitter knows no names, so it cuts one into its characters. */
-function namesInRun(run: string): TextRange[] {
-  const parts = Array.from(words.segment(run), ({ segment }) => segment);
+function namesInRun({ run, segmenter }: { run: string; segmenter: Intl.Segmenter }): TextRange[] {
+  const parts = Array.from(segmenter.segment(run), ({ segment }) => segment);
   const names: TextRange[] = [];
   let start = 0;
   let next = 0;

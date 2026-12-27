@@ -299,10 +299,10 @@ Feature: A PII redaction model call is priced per character, written to the spen
       Then one priced fact is recorded with its 7,900 characters, a price of zero and our cost above zero
 
     @unit
-    Scenario: A span over the model's length cap is redacted by Presidio and priced for nobody
+    Scenario: A span over the model's length cap is checked in the process and priced for nobody
       Given an organization with a Strict project, on the free list or not, and splitting off
       When it sends a span of 12,000 characters
-      Then Presidio redacts the span and the model is not called
+      Then the process checks the span and neither the model nor Presidio is called
       And no priced fact is recorded
 
     @unit

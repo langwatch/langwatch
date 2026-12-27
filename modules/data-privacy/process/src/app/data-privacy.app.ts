@@ -31,6 +31,8 @@ import {
   type PiiEvaluationOnModel,
   type PiiEvaluationAccess,
   type PiiEvaluationOnModelInput,
+  type PiiLocalEvaluation,
+  type PiiLocalEvaluationInput,
   type PrivacyPolicyRequestMemo,
   type ResolvedDataPrivacy,
   type SpanContentDropResult,
@@ -79,6 +81,7 @@ import { PiiCheckPayerService } from "../services/pii-check-payer.service.ts";
 import { PiiCheckTermsService } from "../services/pii-check-terms.service.ts";
 import { PiiDailySpendService } from "../services/pii-daily-spend.service.ts";
 import { PiiGatewayCallService } from "../services/pii-gateway-call.service.ts";
+import { PiiLocalCheckService } from "../services/pii-local-check.service.ts";
 import { PiiModelFinancingService } from "../services/pii-model-financing.service.ts";
 import { PiiPatternCacheService } from "../services/pii-pattern-cache.service.ts";
 import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts";
@@ -208,6 +211,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #checkTerms: PiiCheckTermsService;
   #gatewayCalls: PiiGatewayCallService;
   #piiModel: PiiRedactionModelService;
+  readonly #piiLocalCheck = PiiLocalCheckService.create();
   #googleCredentials: GoogleCredentialsUse;
   readonly #spend: PiiRedactionSpendService;
   readonly #spendBinding: SpendBinding;
@@ -428,6 +432,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         dataPrivacy: privacy,
         featureFlags: dependencies.featureFlags,
         readAround,
+        hasPresidio: () => presidio.isConfigured(),
       }),
       snapshots: DataPrivacySnapshotService.create({
         policies: privacy,
@@ -719,6 +724,10 @@ export class DataPrivacyModule implements DataPrivacyApi {
 
   evaluatePiiOnModel(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     return this.#piiModel.evaluate(input);
+  }
+
+  evaluatePiiLocally(input: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation> {
+    return this.#piiLocalCheck.evaluate(input);
   }
 
   getPiiEvaluationAccess(input: { projectId: string }): Promise<PiiEvaluationAccess> {

@@ -1,10 +1,10 @@
-import { nameEvidenceIn, type WordEvidence } from "./pii-name-evidence.rules.ts";
-import type { TextRange } from "./pii-name-rule.rules.ts";
 /**
  * The names and places of a whole text, found in this process with word lists and a table of
  * weights, no model and no service.
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
+import { nameEvidenceIn, type WordEvidence } from "./pii-name-evidence.rules.ts";
+import type { TextRange } from "./pii-name-rule.rules.ts";
 import { NAME_WEIGHTS } from "./pii-name-weights.generated.ts";
 import { uncasedNamesIn } from "./pii-uncased-names.rules.ts";
 import { chineseNamesIn } from "./pii-unspaced-names.rules.ts";
@@ -36,7 +36,14 @@ const STREET_ENDING =
   /(?:straat|weg|laan|plein|dijk|kade|straße|strasse|allee|platz|gatan|vägen|vej|gade|ulica|улица)$/iu;
 const HOUSE_NUMBER_AFTER = /^ \d{1,4}[A-Za-z]?(?![\p{L}\d])/u;
 
-export function localNamesIn(text: string): LocalName[] {
+export function localNamesIn({
+  text,
+  segmenter,
+}: {
+  text: string;
+  /** Splits Chinese into words, which has no spaces. */
+  segmenter: Intl.Segmenter;
+}): LocalName[] {
   const words = nameEvidenceIn(text);
   const scores = words.map(({ token, evidence }) => {
     const score = scoreOf(evidence);
@@ -47,7 +54,10 @@ export function localNamesIn(text: string): LocalName[] {
   const names = joinedNames({ text, words, found }).map((name) =>
     name.entity === "LOCATION" ? withHouseNumber({ text, name }) : name,
   );
-  const chinese = chineseNamesIn(text).map((range) => ({ ...range, entity: "PERSON" as const }));
+  const chinese = chineseNamesIn({ text, segmenter }).map((range) => ({
+    ...range,
+    entity: "PERSON" as const,
+  }));
   return [...names, ...uncasedNamesIn(text), ...chinese].toSorted((a, b) => a.start - b.start);
 }
 
@@ -75,27 +85,46 @@ function foundWords({
   words: readonly WordEvidence[];
   scores: readonly Score[];
 }): (LocalName["entity"] | undefined)[] {
+  const alone = foundAlone({ words, scores });
+  return alone.map((entity, at) => {
+    if (entity) return entity;
+    const [left, right] = [alone[at - 1], alone[at + 1]];
+    const [before, after] = [gapAfter({ text, words, at: at - 1 }), gapAfter({ text, words, at })];
+    if (left && (before === "-" || isGivenNameAfterComma({ words, at, gap: before }))) return left;
+    if ((scores[at]?.value ?? 0) <= BESIDE_A_NAME) return undefined;
+    return (BESIDE.test(before) && left) || (BESIDE.test(after) && right) || undefined;
+  });
+}
+
+/** The entity of each word that its own score hides, or that is surely a name elsewhere. */
+function foundAlone({
+  words,
+  scores,
+}: {
+  words: readonly WordEvidence[];
+  scores: readonly Score[];
+}): (LocalName["entity"] | undefined)[] {
   const sure = new Set(
     words.filter((_, at) => (scores[at]?.value ?? 0) > SURE).map(({ token }) => token.word),
   );
-  const alone = scores.map(({ entity, value }, at) => {
+  return scores.map(({ entity, value }, at) => {
     const isNameElsewhere = value > BESIDE_A_NAME && sure.has(words[at]?.token.word ?? "");
     return value > 0 || isNameElsewhere ? entity : undefined;
   });
-  const gapAfter = (left: number): string => {
-    const [first, second] = [words[left]?.token, words[left + 1]?.token];
-    return first && second ? text.slice(first.end, second.start) : "\n";
-  };
-  return alone.map((entity, at) => {
-    if (entity) return entity;
-    const [before, after] = [gapAfter(at - 1), gapAfter(at)];
-    if (before === "-" && alone[at - 1]) return alone[at - 1];
-    if (isGivenNameAfterComma({ words, at, gap: before }) && alone[at - 1]) return alone[at - 1];
-    if ((scores[at]?.value ?? 0) <= BESIDE_A_NAME) return undefined;
-    return (
-      (BESIDE.test(before) && alone[at - 1]) || (BESIDE.test(after) && alone[at + 1]) || undefined
-    );
-  });
+}
+
+/** What stands between a word and the next; a line break where there is no next one. */
+function gapAfter({
+  text,
+  words,
+  at,
+}: {
+  text: string;
+  words: readonly WordEvidence[];
+  at: number;
+}): string {
+  const [first, second] = [words[at]?.token, words[at + 1]?.token];
+  return first && second ? text.slice(first.end, second.start) : "\n";
 }
 
 /** "SMITH, JOHN": a listed name in capitals after a found surname in capitals. */

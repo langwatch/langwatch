@@ -295,7 +295,10 @@ export class OtlpSpanPiiRedactionService {
       readAround: lambda?.readAround,
       levelUnresolved,
     });
-    if (redaction.kind === "skip_redaction") return;
+    if (redaction.kind === "skip_redaction") {
+      if (redaction.leavesNames) markUnfinishedIncomplete({ spans, finished });
+      return;
+    }
     const { options } = redaction;
 
     const collected = spans.map(({ span, resource }) => {
@@ -349,11 +352,12 @@ export class OtlpSpanPiiRedactionService {
     cleared: Map<BudgetedText, string | null>;
   }): Promise<void> {
     const recordKeys = new Set(call.map(({ item }) => item.recordKey));
-    const texts = await this.policy.clearBatch(
+    const { texts, mayHoldNames } = await this.policy.clearBatch(
       call.map(({ item }) => item),
       recordKeys.size === 1 ? { ...options, recordKey: [...recordKeys][0] } : options,
     );
     call.forEach(({ budgeted }, i) => cleared.set(budgeted, texts[i] ?? null));
+    if (mayHoldNames) for (const { span } of call) markPiiAnalysisIncomplete(span);
   }
 
   /**
