@@ -22,7 +22,7 @@ Evaluators: their definitions, and executing them as code or native checks with 
 | Postgres table  | `Evaluator`                                     | `process/src/repositories/prisma/prisma.evaluator.repository.ts:225` |
 | Postgres table  | `EvaluatorVersion`                              | `process/src/repositories/prisma/prisma.evaluator.repository.ts:225` |
 | Postgres table  | `EvaluatorVersionLabel`                         | `process/src/repositories/prisma/prisma.evaluator.repository.ts:225` |
-| Stores required |                                                 | `process/src/channels/evaluator.channels.ts:15`                      |
+| Stores required |                                                 | `process/src/channels/evaluator.channels.ts:20`                      |
 | Config          | `publicBaseUrl` (BASE_HOST), `isSaas` (IS_SAAS) | `contract/src/evaluator.config.ts:7`                                 |
 
 Anything else evaluator needs belongs to another module and is reached through its `*Api`.

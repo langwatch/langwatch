@@ -580,10 +580,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     return this.#checkTerms.set(input);
   }
 
-  acceptPiiChecksPrice(input: {
-    projectId: string;
-    userId: string | null;
-  }): Promise<PiiCheckTerms> {
+  acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<void> {
     return this.#checkTerms.accept(input);
   }
 

@@ -79,7 +79,6 @@ const guardrailSelect = {
   parameters: true,
   evaluatorLabel: true,
   mappings: true,
-  piiPriceConfirmedAt: true,
   evaluator: { select: { type: true, workflowId: true } },
 } as const;
 
@@ -120,9 +119,10 @@ function normalizeRow(row: unknown): unknown {
     return row;
   }
   const mappings = row.mappings === null ? null : monitorMappingsInputSchema.parse(row.mappings);
-  const stored = row as Record<string, unknown>;
+  // Nothing reads this column any more; the previous release still does.
+  const { piiPriceConfirmedAt: _unread, ...stored } = row as Record<string, unknown>;
   return {
-    ...row,
+    ...stored,
     mappings,
     ...("endRule" in stored ? { endRule: readEndRule(stored.endRule) } : {}),
     ...("schedule" in stored ? { schedule: readSchedule(stored.schedule) } : {}),
@@ -470,7 +470,6 @@ export class PrismaMonitorRepository
       matchPlan?: MonitorMatchPlan | null;
       preconditionsAfterQuery?: true;
       piiEnabledAt?: Instant;
-      piiPriceConfirmedAt?: Instant;
     },
   ): Promise<Monitor> {
     const row = await this.prisma.monitor.create({
@@ -583,7 +582,7 @@ export class PrismaMonitorRepository
       data: {
         checkType: input.checkType,
         updatedAt: input.switchOff ? toDate(switchOffRevisionOf(input.revision)) : revision,
-        ...(input.switchOff ? { enabled: false, piiPriceConfirmedAt: null } : {}),
+        ...(input.switchOff ? { enabled: false } : {}),
         ...(queryOnlyPreconditions
           ? { preconditions: queryOnlyPreconditions as Prisma.InputJsonValue }
           : {}),
@@ -625,7 +624,6 @@ export class PrismaMonitorRepository
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
       piiEnabledAt?: Instant;
-      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -688,7 +686,6 @@ export class PrismaMonitorRepository
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
       piiEnabledAt?: Instant;
-      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {

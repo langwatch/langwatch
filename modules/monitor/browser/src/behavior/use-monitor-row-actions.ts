@@ -28,13 +28,13 @@ export function useMonitorRowActions({
     return monitor ? { id: monitor.id, name: monitor.name } : null;
   };
 
-  const switchTo = (monitorId: string, enabledFrom: (wasOn: boolean) => boolean) => {
+  const toggle = (monitorId: string) => {
     const monitor = monitorById.get(monitorId);
     if (!monitor) return;
     const isPii = engineBadgeOf(monitor)?.kind === "pii";
-    pricedSwitchOf({ monitor, isPii, ask: askPrice, setEnabled })({
+    pricedSwitchOf({ isPii, ask: askPrice, setEnabled })({
       id: monitor.id,
-      enabled: enabledFrom(monitor.enabled),
+      enabled: !monitor.enabled,
     });
   };
 
@@ -45,8 +45,6 @@ export function useMonitorRowActions({
     closeDelete: () => setMonitorToDelete(null),
     replicate: (monitorId: string) => setCopyMonitor(refOf(monitorId)),
     confirmDelete: (monitorId: string) => setMonitorToDelete(refOf(monitorId)),
-    toggle: (monitorId: string) => switchTo(monitorId, (wasOn) => !wasOn),
-    /** Leaves one that is on as it is, and saves the yes to its price. */
-    confirmPrice: (monitorId: string) => switchTo(monitorId, () => true),
+    toggle,
   };
 }

@@ -817,6 +817,7 @@ export const APP_ERROR_CODES = [
   "personal_workspace_boundary",
   "personal_workspace_not_managed_here",
   "personal_workspace_pending",
+  "pii_check_terms_unread",
   "pii_checks_not_paid",
   "pii_checks_price_admin_only",
   "pii_checks_price_already_accepted",

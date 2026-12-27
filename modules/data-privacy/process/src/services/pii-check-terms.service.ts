@@ -6,11 +6,13 @@
 import {
   type PiiCheckTerms,
   type PiiCheckTermsWrite,
+  PiiCheckTermsUnreadError,
   PiiChecksPriceAdminOnlyError,
   PiiChecksPriceAlreadyAcceptedError,
   PiiModelPlanRequiredError,
 } from "@langwatch/data-privacy-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { createLogger } from "@langwatch/observability";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { nowInstant } from "@langwatch/time";
@@ -98,10 +100,16 @@ export class PiiCheckTermsService {
     return this.#states.get(key, () => this.#readState({ organizationId }));
   }
 
+  /** @throws PiiCheckTermsUnreadError when what is stored cannot be read. */
   async describe({ projectId }: { projectId: string }): Promise<PiiCheckTerms> {
     if (this.deps.selfHosted) return LICENSED;
-    const { organizationId } = await this.deps.scopes.getScopeFacts({ projectId });
-    return this.#describe({ organizationId });
+    try {
+      const { organizationId } = await this.deps.scopes.getScopeFacts({ projectId });
+      return await this.#describe({ organizationId });
+    } catch (error) {
+      if (HandledError.isHandled(error)) throw error;
+      throw new PiiCheckTermsUnreadError({ cause: error });
+    }
   }
 
   /** Read without the cache: a wrong yes or no would leave the caller's change in place. */
@@ -112,15 +120,9 @@ export class PiiCheckTermsService {
     return terms.kind !== "not_accepted";
   }
 
-  /** An admin's acceptance for checks alone; refused before anything is saved. */
-  async accept({
-    projectId,
-    userId,
-  }: {
-    projectId: string;
-    userId: string | null;
-  }): Promise<PiiCheckTerms> {
-    if (this.deps.selfHosted) return LICENSED;
+  /** An admin's acceptance for checks alone: saved once this returns, and not when it throws. */
+  async accept({ projectId, userId }: { projectId: string; userId: string | null }): Promise<void> {
+    if (this.deps.selfHosted) return;
     const { organizationId } = await this.deps.scopes.getScopeFacts({ projectId });
     if (
       userId === null ||
@@ -129,13 +131,12 @@ export class PiiCheckTermsService {
       throw new PiiChecksPriceAdminOnlyError();
     }
     const { checksPriceAccepted } = await this.#termsOf({ organizationId });
-    if (checksPriceAccepted) return this.#describe({ organizationId });
+    if (checksPriceAccepted) return;
     const plan = await this.deps.entitlements.getActivePlan({ organizationId });
     if (plan.free) throw new PiiModelPlanRequiredError({ selfHosted: false });
     await this.#charge.assertChargeable({ organizationId });
     await this.deps.organizations.recordPiiChecksPriceAcceptance({ organizationId, userId });
     this.forgetStates();
-    return this.#describe({ organizationId });
   }
 
   /** After a price or a maximum changed: the next check reads it, not up to a minute later. */
