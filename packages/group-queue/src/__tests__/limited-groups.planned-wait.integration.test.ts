@@ -21,7 +21,7 @@ const REBUILT = `${PROJECT}/fold/evaluationRun/evaluation:rebuilt`;
 const OTHER_FOLD = `${PROJECT}/fold/evaluationRun/evaluation:other`;
 const THIRD_FOLD = `${PROJECT}/fold/evaluationRun/evaluation:third`;
 const WAIT_MS = 1_500;
-/** Long enough for a slow machine to start a worker and run a job before the wait is over. */
+/** Long enough for a slow machine to run one job before the wait is over. */
 const LONG_WAIT_MS = 8_000;
 
 let redis: Redis;
@@ -103,8 +103,13 @@ async function claimRebuild(activeTtlSec: number): Promise<DispatchResult> {
   return claims[0]!;
 }
 
-async function waitAsDyingWorker(waitMs: number): Promise<number> {
-  const claim = await claimRebuild(60);
+async function waitAsDyingWorker({
+  claim,
+  waitMs,
+}: {
+  claim: DispatchResult;
+  waitMs: number;
+}): Promise<number> {
   const dueMs = nowEpochMs() + waitMs;
   const restaged = await new GroupStagingScripts(redis, queueName, POLICY).retryRestage({
     ...claim,
@@ -139,8 +144,8 @@ afterAll(async () => {
   await redis.quit();
 });
 
-/** Runs a worker until every job is done, and returns the runs with who held the slot in each. */
-async function finishWithAnotherWorker() {
+/** Starts a worker; `finish` waits for every job and lists the runs with the slot's holder. */
+async function startAnotherWorker() {
   const runs: { id: string; atMs: number; limited: string[] }[] = [];
   const survivor = startQueue({
     process: async ({ id }) => {
@@ -148,10 +153,13 @@ async function finishWithAnotherWorker() {
     },
   });
   await survivor.waitUntilReady();
-  await vi.waitFor(async () => expect(await leftovers()).toEqual(NOTHING_LEFT), {
-    timeout: 20_000,
-  });
-  return runs;
+  const finish = async () => {
+    await vi.waitFor(async () => expect(await leftovers()).toEqual(NOTHING_LEFT), {
+      timeout: 20_000,
+    });
+    return runs;
+  };
+  return { finish };
 }
 
 describe("given one slot for limited groups, held by a job that keeps its place", () => {
@@ -235,10 +243,16 @@ describe("given one slot for limited groups, held by a job that keeps its place"
 
     /** @scenario "A follow-up job that waits in its place outlives its worker" */
     it("has another worker lend the slot out and run it after the wait", async () => {
-      const dueMs = await waitAsDyingWorker(LONG_WAIT_MS);
-      expect(await running()).toEqual({ total: [], limited: [] });
+      const claim = await claimRebuild(60);
+      const survivor = await startAnotherWorker();
       await producer.send({ id: "other", groupId: OTHER_FOLD });
-      const runs = await finishWithAnotherWorker();
+      await vi.waitFor(async () => expect(await waitingLimited()).toEqual([OTHER_FOLD]), {
+        timeout: 10_000,
+      });
+      expect(await running()).toEqual({ total: [REBUILT], limited: [REBUILT] });
+
+      const dueMs = await waitAsDyingWorker({ claim, waitMs: LONG_WAIT_MS });
+      const runs = await survivor.finish();
 
       expect(runs.map(({ id }) => id)).toEqual(["other", "rebuild", "behind"]);
       expect(runs.map(({ limited }) => limited)).toEqual([[OTHER_FOLD], [REBUILT], [REBUILT]]);
@@ -248,7 +262,8 @@ describe("given one slot for limited groups, held by a job that keeps its place"
 
     /** @scenario "A follow-up job that waited in its place outlives the worker that runs it again" */
     it("has another worker run it first in its group once the dead claim ran out", async () => {
-      const dueMs = await waitAsDyingWorker(WAIT_MS);
+      const dueMs = await waitAsDyingWorker({ claim: await claimRebuild(60), waitMs: WAIT_MS });
+      expect(await running()).toEqual({ total: [], limited: [] });
       await vi.waitFor(
         async () => {
           expect(nowEpochMs()).toBeGreaterThan(dueMs);
@@ -259,7 +274,7 @@ describe("given one slot for limited groups, held by a job that keeps its place"
       await claimRebuild(2);
       expect(await running()).toEqual({ total: [REBUILT], limited: [REBUILT] });
       await producer.send({ id: "other", groupId: OTHER_FOLD });
-      const runs = await finishWithAnotherWorker();
+      const runs = await (await startAnotherWorker()).finish();
 
       const ids = runs.map(({ id }) => id);
       expect(ids.toSorted()).toEqual(["behind", "other", "rebuild"]);
