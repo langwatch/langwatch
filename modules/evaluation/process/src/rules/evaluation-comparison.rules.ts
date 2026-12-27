@@ -203,7 +203,7 @@ export function comparisonRequestOf({
 
 type ComparisonAnswer = { reasoning: string; winner: string };
 
-/** One answered call: the winner, or none for a tie, and a reasoning that names candidates by id. */
+/** One answered call: the winner, or none for a tie, and why, naming candidates by id. */
 export type ComparisonVerdict = { winner: ComparisonCandidate | undefined; reasoning: string };
 
 const labelOf = ({ winner }: ComparisonVerdict): string => winner?.id ?? TIE;
