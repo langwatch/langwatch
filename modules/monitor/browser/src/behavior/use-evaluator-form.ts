@@ -1,3 +1,11 @@
+import {
+  DEFAULT_JUDGE,
+  isSameJudge,
+  type JudgeBase,
+  type JudgeDraft,
+  type JudgeWrite,
+  judgeWriteOf,
+} from "@langwatch/monitor-contract/draft";
 /**
  * The evaluator page's form. A save writes the queries changed under Test it, the evaluator, then
  * the labels to move; what it wrote is held, so Save after a failure finishes and repeats nothing.
@@ -7,14 +15,6 @@ import { useState } from "react";
 
 import { evaluatorIssuesOf, variablesReadBy } from "../model/evaluator-variables.ts";
 import type { EditOrigin } from "../model/online-evaluation-edit.ts";
-import {
-  DEFAULT_JUDGE,
-  isSameJudge,
-  judgeWriteOf,
-  type JudgeBase,
-  type JudgeDraft,
-  type JudgeWrite,
-} from "../model/online-evaluation-judge.ts";
 import type { TemplateStart } from "../model/online-evaluation-templates.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts";

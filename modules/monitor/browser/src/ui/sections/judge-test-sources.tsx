@@ -5,6 +5,13 @@ import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
  * @see modules/monitor/specs/evaluator-editor.feature
  */
 import type { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
+import {
+  type JudgeDraft,
+  printSpanOutput,
+  sentenceReadingOf,
+  unreadVariablesOf,
+  variableSourcesFor,
+} from "@langwatch/monitor-contract/draft";
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 
 import { useDatasetRows, type DatasetPicks } from "../../behavior/use-dataset-rows.ts";
@@ -25,17 +32,11 @@ import type { JudgeTestWork } from "../../model/judge-test-work.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { EditOrigin } from "../../model/online-evaluation-edit.ts";
 import {
-  type JudgeDraft,
-  sentenceReadingOf,
-  unreadVariablesOf,
-} from "../../model/online-evaluation-judge.ts";
-import {
   areConditionsUnreadable,
   conditionsApplyOf,
   hasKeptConditions,
   keptConditionsOf,
 } from "../../model/online-evaluation-preconditions.ts";
-import { printSpanOutput, variableSourcesFor } from "../../model/online-evaluation-query-words.ts";
 import { formatCount } from "../../model/online-evaluation-results-words.ts";
 import type { TemplateStart } from "../../model/online-evaluation-templates.ts";
 import type { TestCount } from "../../model/online-evaluation-test-range.ts";
