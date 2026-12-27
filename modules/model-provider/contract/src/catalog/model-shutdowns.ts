@@ -1,6 +1,6 @@
 import { nowEpochMs, Temporal } from "@langwatch/time";
 
-import { vendorCatalogueIdsOf } from "./provider-catalogue-vendors.ts";
+import { providerModelIdOf, vendorCatalogueIdsOf } from "./provider-catalogue-vendors.ts";
 
 /**
  * The day each provider shuts a catalogue model down, from its own deprecations page, UTC. One
@@ -122,7 +122,7 @@ export function upcomingModelShutdownOf({
 
 export type ModelShutdownDay = { modelId: string; date: string; isShutDown: boolean };
 
-/** Every catalogue model shut down already or within the next days, `:batch` ids included. */
+/** Every model shut down already or within the next days, by the id a call saves, `:batch` too. */
 export function modelsShutDownWithin({
   days,
   today = todayUtc(),
@@ -133,6 +133,7 @@ export function modelsShutDownWithin({
   const until = dayAfter({ today, days });
   return Object.entries(MODEL_SHUTDOWN_DATES)
     .filter(([, date]) => date <= until)
+    .map(([catalogueId, date]) => [providerModelIdOf(catalogueId), date] as const)
     .flatMap(([modelId, date]) =>
       [modelId, `${modelId}:batch`].map((id) => ({
         modelId: id,

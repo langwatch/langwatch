@@ -19,7 +19,11 @@ import {
   pickServedModelMetadata,
   servedModelIdOf,
 } from "../model-catalog.ts";
-import { modelShutdownOf, upcomingModelShutdownOf } from "../model-shutdowns.ts";
+import {
+  modelShutdownOf,
+  modelsShutDownWithin,
+  upcomingModelShutdownOf,
+} from "../model-shutdowns.ts";
 import { buildProviderOnboardingDefaultPlan } from "../onboarding-defaults.ts";
 
 const offered = ({
@@ -214,6 +218,18 @@ describe("provider catalogue vendors", () => {
       expect(
         modelShutdownOf({ modelId: "mistral/mistral-5-flash", today: REVIEWED_ON }).isShutDown,
       ).toBe(false);
+    });
+
+    /** @scenario A Mistral model past its shutdown day is not offered, and one close to it says when */
+    it("lists a Mistral model shutting down by the id a project saves", () => {
+      const within = modelsShutDownWithin({ days: 30, today: REVIEWED_ON });
+
+      expect(within).toContainEqual({
+        modelId: "mistral/codestral-2508",
+        date: "2026-12-31",
+        isShutDown: false,
+      });
+      expect(within.some(({ modelId }) => modelId.startsWith("mistralai/"))).toBe(false);
     });
   });
 
