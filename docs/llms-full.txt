@@ -8904,7 +8904,7 @@ wscat -c "wss://gateway.langwatch.ai/v1beta/interactions/live" \
 
 The Google GenAI SDK opens this path when its base URL is `https://gateway.langwatch.ai` and its API key is the virtual key. The virtual key can also be sent as a bearer token, or as the `openai-insecure-api-key.` subprotocol from a browser.
 
-The gateway reads that one frame, resolves `model`, writes the resolved model back and sends the frame to Google. A frame that opens nothing, names no model, or names a model the key does not allow gets an `error` event and close `1008`. So does a Google live model other than the duplex ones. The client has 15 seconds to send it.
+The gateway reads that one frame, resolves `model`, writes the resolved model back and sends the frame to Google. A frame of another type, or one that names no model or a model the key does not allow, gets an `error` event and close `1008`. So does a Google live model other than the duplex ones. The client has 15 seconds to send it.
 
 - **Provider key.** The route needs a Gemini row with a Google AI Studio key. A row with `GEMINI_PROJECT` and `GEMINI_LOCATION` answers `model_provider_not_bound`, because Google Cloud does not serve this model.
 - **Region.** Google serves this model from the global Gemini API only. There is no EU endpoint. Google uses the content of unpaid Gemini API keys to improve its products, so use a key on a paid project.

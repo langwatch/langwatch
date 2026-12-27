@@ -215,10 +215,10 @@ func (m *interactionMeter) pending(now time.Time, minInterval time.Duration, for
 	delta := subtractTotals(m.latest, m.reported)
 	var due []Observation
 	if delta.VideoSeconds > 0 {
-		due = append(due, m.seconds("v", domain.GeminiLiveVideoRate, m.latest.VideoSeconds, delta.VideoSeconds))
+		due = append(due, m.seconds(domain.GeminiLiveVideoRate, m.latest.VideoSeconds, delta.VideoSeconds))
 	}
 	if delta.StandbySeconds > 0 {
-		due = append(due, m.seconds("s", domain.GeminiLiveStandbyRate, m.latest.StandbySeconds, delta.StandbySeconds))
+		due = append(due, m.seconds(domain.GeminiLiveStandbyRate, m.latest.StandbySeconds, delta.StandbySeconds))
 	}
 	if delta.Thinking.TotalTokens > 0 {
 		due = append(due, Observation{
@@ -233,9 +233,9 @@ func (m *interactionMeter) pending(now time.Time, minInterval time.Duration, for
 	return due
 }
 
-func (m *interactionMeter) seconds(key, rate string, cumulative, delta float64) Observation {
+func (m *interactionMeter) seconds(rate string, cumulative, delta float64) Observation {
 	return Observation{
-		ReportKey: fmt.Sprintf("%s-%d", key, int64(cumulative)),
+		ReportKey: fmt.Sprintf("%s-%d", rate, int64(cumulative)),
 		Model:     domain.GeminiLiveRateID(m.model, rate),
 		Usage:     domain.Usage{AudioSeconds: delta},
 	}
