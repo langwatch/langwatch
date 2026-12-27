@@ -70,6 +70,9 @@ const EvaluatorListFile = "modules/evaluator/contract/src/evaluators.catalogue.t
 // RetiredEvaluatorListFile holds the types no longer listed that a saved evaluator can still name; each needs a case too.
 const RetiredEvaluatorListFile = "modules/evaluator/contract/src/evaluators.ts"
 
+// RetiredEvaluatorListFiles are the other files that list such types.
+const RetiredEvaluatorListFiles = "modules/evaluator/contract/src/retired-evaluators.*.ts"
+
 // StepDeclarationGlobs are the repo paths that declare migration steps, the ones coverage.json
 // must cover. ciguard's upgradelab-trigger guard holds go-ci's filters to this same list.
 var StepDeclarationGlobs = []string{

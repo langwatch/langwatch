@@ -25,6 +25,8 @@
 7. **Never a silent pass.** The evaluate API answers a guardrail call by the old id that was not judged, for an error or a skip, with `passed: false`.
 8. **It is paid like any other question.** The free allowance first, then the customer's paid usage. An online evaluation with this check counts toward its daily cap and the budgets, asked for the model that will answer.
 9. **The detector is removed**: the vendored lingua-go, the nlpgo route, the langevals package, its Lambda image and `LANGWATCH_ENABLE_LINGUA`.
+10. **BLEU and ROUGE follow the same way.** `ragas/bleu_score` and `ragas/rouge_score` count shared words, which does not tell whether an answer is right. Both now ask whether the output says the same as the expected output, pass on true, and are skipped with no expected output. Their rows are in `retired-evaluators.ragas.ts`. The ROUGE settings are accepted and ignored. The score is 1 or 0, where it was a share of words.
+11. **The RAGAS checks that ask a model are not retired.** They keep their id, name, form and settings, and every run is answered by the LangWatch judge of [`ragas-judges.feature`](../../../modules/evaluator/specs/ragas-judges.feature) on the model the check names. Nothing saved is rewritten.
 
 ## Consequences
 

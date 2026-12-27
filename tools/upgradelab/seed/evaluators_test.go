@@ -79,10 +79,22 @@ func productEvaluators(t *testing.T) map[string]*productEvaluator {
 	return listed
 }
 
-// retiredEvaluators reads RetiredEvaluatorListFile, the types a saved evaluator can still name.
+// retiredEvaluators reads RetiredEvaluatorListFile and RetiredEvaluatorListFiles, the types a saved evaluator can still name.
 func retiredEvaluators(t *testing.T) map[string]*productEvaluator {
 	t.Helper()
 	lines := sourceLines(t, RetiredEvaluatorListFile)
+	root := filepath.Join("..", "..", "..")
+	files, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(RetiredEvaluatorListFiles)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		path, err := filepath.Rel(root, file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, sourceLines(t, filepath.ToSlash(path))...)
+	}
 	types := map[string]string{}
 	for _, line := range lines {
 		if match := retiredTypeID.FindStringSubmatch(line); match != nil {
