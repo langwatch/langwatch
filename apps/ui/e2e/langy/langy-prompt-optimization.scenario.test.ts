@@ -4,11 +4,10 @@
  * the loop survives the user stepping away (see README to run this file).
  */
 
-import { openai } from "@ai-sdk/openai";
 import * as scenario from "@langwatch/scenario";
 import { describe, expect, it } from "vitest";
 
-import { type LangyAdapter, makeLangyAdapter } from "./langy-agent";
+import { makeLangyAdapter } from "./langy-agent";
 import {
   LANGY_BASELINE_UNTOUCHED_CRITERION,
   LANGY_CORE_RULE_CRITERIA,
@@ -16,8 +15,7 @@ import {
   LANGY_PROMPT_CHANGED_CRITERION,
   LANGY_SCOPED_FIRST_CRITERION,
 } from "./langy-rules";
-import { replyUnlessClicked, type ScriptStep, watchAsWebshopFounder } from "./optimization-user";
-import { runScenarioAndLog } from "./scenario-logger";
+import { runOptimizeScenario } from "./optimization-scenario";
 import { getWorkbenchState, seedOptimizationWorkbench } from "./seed-optimization-workbench";
 import {
   expectInterleavedTranscript,
@@ -29,8 +27,6 @@ import { api, ensurePromptId, request } from "./workbench-rest";
 
 /** The refund question whose golden answer the wrong-golden scenario corrupts. */
 const WRONG_GOLDEN_ROW = 5;
-
-const model = openai(process.env.LANGY_SCENARIO_MODEL ?? "gpt-6-luna");
 
 describe("Langy prompt optimization: the improvement loop", () => {
   describe("when everything is present and the user asks for better answers", () => {
@@ -345,41 +341,3 @@ describe("Langy prompt optimization: the improvement loop", () => {
     });
   });
 });
-
-/** Shared shape: a simulator, a judge, and a user who clicks the question cards. */
-async function runOptimizeScenario({
-  langy,
-  name,
-  description,
-  slug,
-  script,
-  criteria,
-}: {
-  langy: LangyAdapter;
-  name: string;
-  description: string;
-  slug: string | undefined;
-  /** A `reply` is typed only when Langy's question was not already answered on its card. */
-  script: (ScriptStep | { reply: string })[];
-  criteria: string[];
-}) {
-  const watcher = watchAsWebshopFounder(langy);
-  try {
-    return await runScenarioAndLog({
-      config: {
-        name,
-        description: slug ? `${description} The experiment's slug is "${slug}".` : description,
-        agents: [
-          langy,
-          scenario.userSimulatorAgent({ model }),
-          scenario.judgeAgent({ model, criteria }),
-        ],
-        script: script.map((step) =>
-          "reply" in step ? replyUnlessClicked({ langy, watcher, text: step.reply }) : step,
-        ),
-      },
-    });
-  } finally {
-    watcher.stop();
-  }
-}

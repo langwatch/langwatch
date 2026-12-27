@@ -27,6 +27,8 @@ const (
 	liveCreationSeconds = 15
 	// eventHeadBytes is how much of a frame is read to learn its type.
 	eventHeadBytes = 512
+	// hangupAttempts is how often the hangup route is called before giving up.
+	hangupAttempts = 3
 )
 
 // session is one supervised call. Its goroutine owns every field below the
@@ -42,6 +44,9 @@ type session struct {
 	// queue holds keyed reports not yet recorded, oldest first.
 	queue []domain.RealtimeUsageReport
 	seen  map[string]struct{}
+	// transcriber is the catalog id of the transcription model the vendor last
+	// said this session runs. A client can set it after the session opened.
+	transcriber string
 
 	attached     bool
 	lastReported time.Time
@@ -193,7 +198,7 @@ func (s *session) read(ctx context.Context, l *link) {
 			l.lost <- err
 			return
 		}
-		if event.Usage == nil && !event.HasSeconds && !event.Closed {
+		if event.empty() {
 			continue
 		}
 		select {
@@ -240,7 +245,7 @@ func (s *session) skips(head []byte) bool {
 		return false
 	}
 	if s.Kind != domain.RealtimeKindLive {
-		_, wanted := realtimeUsageEvents[eventType]
+		_, wanted := realtimeWantedEvents[eventType]
 		return !wanted
 	}
 	switch eventType {
@@ -254,8 +259,11 @@ func (s *session) skips(head []byte) bool {
 	}
 }
 
-var realtimeUsageEvents = map[string]struct{}{
-	"response.done": {},
+// realtimeWantedEvents are the Realtime events read whole.
+var realtimeWantedEvents = map[string]struct{}{
+	realtimeEventCreated: {},
+	realtimeEventUpdated: {},
+	"response.done":      {},
 	"conversation.item.input_audio_transcription.completed": {},
 }
 
@@ -329,6 +337,9 @@ func (s *session) record(event Event) bool {
 	if event.HasSeconds {
 		s.meter.Observe(event.Seconds)
 	}
+	if event.Transcriber != "" {
+		s.transcriber = domain.RealtimeCatalogModel(s.Credential, event.Transcriber)
+	}
 	if event.Usage != nil {
 		s.enqueue(*event.Usage)
 	}
@@ -354,6 +365,9 @@ func (s *session) enqueue(observation Observation) {
 
 func (s *session) report(observation Observation) domain.RealtimeUsageReport {
 	usage := observation.Usage
+	if observation.Model == "" && observation.PricedAs == domain.RealtimePricedAsTranscription {
+		observation.Model = s.transcriber
+	}
 	report := domain.RealtimeUsageReport{
 		SessionID: s.SessionID,
 		ReportKey: observation.ReportKey,
@@ -535,12 +549,22 @@ func (s *session) awaitClose(l *link, wait time.Duration) bool {
 	}
 }
 
+// hangup ends the call at the vendor. It tries again when that fails: media
+// runs client to vendor, so nothing else in the gateway can stop it.
 func (s *session) hangup() {
-	ctx, cancel := context.WithTimeout(context.Background(), s.manager.timing.CallTimeout)
-	defer cancel()
-	if err := s.manager.vendor.Hangup(ctx, s.BrokeredVoiceSession); err != nil {
+	for attempt := 1; ; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), s.manager.timing.CallTimeout)
+		err := s.manager.vendor.Hangup(ctx, s.BrokeredVoiceSession)
+		cancel()
+		if err == nil {
+			return
+		}
 		s.manager.logger.Warn("voice_session_hangup_failed",
-			zap.String("session_id", s.SessionID), zap.Error(err))
+			zap.String("session_id", s.SessionID), zap.Int("attempt", attempt), zap.Error(err))
+		if attempt == hangupAttempts {
+			return
+		}
+		time.Sleep(s.manager.timing.FinalBackoff)
 	}
 }
 
