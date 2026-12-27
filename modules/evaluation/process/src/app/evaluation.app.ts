@@ -777,6 +777,7 @@ export class EvaluationModule implements EvaluationApiContract {
       judges: dependencies.judges,
       privacy: dependencies.privacy,
       decisionModels: dependencies.modelProviders,
+      projectModels: models,
       isSaas: config.isSaas,
       judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
       monitorJudgments: EvaluationMonitorJudgmentsService.create({
@@ -844,6 +845,7 @@ export class EvaluationModule implements EvaluationApiContract {
       confirmedOrganization,
       retiredJudges: EvaluationRetiredEvaluatorService.create({
         decisionModels: dependencies.modelProviders,
+        projectModels: models,
         isSaas: config.isSaas,
       }),
       queryMatch: EvaluationQueryMatchService.create({
