@@ -23,8 +23,8 @@ import type { CollectorEvaluationReceivedEventData } from "@langwatch/trace-cont
 import { nanoid } from "nanoid";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import type { TraceTokenCounter } from "../../channels/token-counter.channel.ts";
 import { ownProofAuthorizer } from "../../__tests__/support/authorization-proofs.fixture.ts";
+import type { TraceTokenCounter } from "../../channels/token-counter.channel.ts";
 import { TraceCanonicalisationService } from "../../features/derivation/services/trace-canonicalisation.service.ts";
 import { TraceHistoryHandOffService } from "../../features/ingestion/services/trace-history-hand-off.service.ts";
 import { TraceImportService } from "../../features/ingestion/services/trace-import.service.ts";
@@ -148,7 +148,7 @@ function importer({ client, tenant }: { client: ClickHouseClient; tenant: string
   const definition = TraceProcessingRuntimeAdapter.create({
     role: "worker",
     authorizeFoldRead: ownProofAuthorizer,
-    tokenizer: createApiFixture<TraceTokenCounter>({ countTokens: async () => 7 }),
+    tokenizer: createApiFixture<TraceTokenCounter>({ computeTokenCount: async () => 7 }),
     peers: {
       apiKeys: createApiFixture(),
       dataPrivacy: createApiFixture<DataPrivacyApi>({
@@ -161,7 +161,11 @@ function importer({ client, tenant }: { client: ClickHouseClient; tenant: string
             }
           }
         },
-        dropSpanContent: async () => ({ droppedCount: 0, droppedCategories: [] }),
+        dropSpanContent: async () => ({
+          droppedCount: 0,
+          droppedCategories: [],
+          droppedAttributeKeys: [],
+        }),
       }),
       dataRetention: createApiFixture<DataRetentionApi>({
         getResolvedForProject: async () => retention,
@@ -288,7 +292,10 @@ function traceOf({ id, index }: { id: string; index: number }): Job {
         model: "openai/gpt-5-mini",
         input: { type: "chat_messages", value: [{ role: "user", content: "Where is it?" }] },
         output: { type: "chat_messages", value: [{ role: "assistant", content: "Coming." }] },
-        metrics: { prompt_tokens: 100 + index, completion_tokens: 20 },
+        // One in five names no tokens, so the worker counts them.
+        ...(index % 5 === 1
+          ? {}
+          : { metrics: { prompt_tokens: 100 + index, completion_tokens: 20 } }),
         ...(index % 4 === 0
           ? { error: { has_error: true, message: "timed out", stacktrace: [] } }
           : {}),
