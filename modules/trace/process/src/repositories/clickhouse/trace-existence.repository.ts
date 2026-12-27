@@ -4,6 +4,7 @@
 import {
   ClickHouseColumns,
   type ClickHouseQueryClient,
+  COUNT_SETTINGS,
   removedTraceKeys,
   withoutRemovedTraces,
 } from "@langwatch/clickhouse-client";
@@ -330,6 +331,8 @@ export class ClickHouseTraceExistenceRepository extends TraceExistenceRepository
             query_params:
               since === undefined ? { tenantId: projectId } : { tenantId: projectId, since },
             format: "JSONEachRow",
+            clickhouse_settings: COUNT_SETTINGS,
+            retryOnTimeout: false,
           });
           const [row] = totalRowsSchema.parse(await result.json());
           return Number.parseInt(row?.Total ?? "0", 10);
