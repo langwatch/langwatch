@@ -18,7 +18,11 @@ import {
   type EvaluatorJudgeResultType,
   type EvaluatorTemplateJudge,
   judgeAnswersOf,
+  type JudgeExample,
+  judgeExamplesBytesOf,
+  judgeExamplesOf,
   judgeFailOnCheckOf,
+  keptJudgeExamplesOf,
   PII_DETECTION_EVALUATOR,
   promptVariablesOf,
   QUERY_EVALUATOR_TYPE,
@@ -210,6 +214,8 @@ export type JudgeDraft = Readonly<{
   scoreMax: number;
   questions: readonly DecisionQuestion[];
   reasons: readonly string[];
+  /** The corrected results an LLM judge or a decision model learns from (ADR-283). */
+  examples: readonly JudgeExample[];
   code: string;
   /** Set once the code is an edited check, until the member goes back to the check. */
   ownCode?: OwnCodeOrigin;
@@ -310,6 +316,7 @@ export const DEFAULT_JUDGE: JudgeDraft = {
   scoreMax: 5,
   questions: [],
   reasons: [],
+  examples: [],
   code: DEFAULT_CODE,
   exact: DEFAULT_EXACT_CHECKS,
   query: DEFAULT_QUERY_JUDGE,
@@ -867,6 +874,7 @@ export function judgeOfEvaluator(evaluator: {
       scoreMax,
       questions: asks.questions ?? [],
       reasons: (asks.reasons?.options ?? []).map((option) => option.name),
+      examples: judgeExamplesOf(engine),
     },
     base: { type: "evaluator", config },
   };
@@ -1011,6 +1019,18 @@ function codeWriteOf({
 
 type DecisionAsksWrite = { questions?: DecisionQuestion[]; reasons?: DecisionReasons };
 
+/** The examples whose answer a draft can give; the others are not used, and a save drops them. */
+export function answerableExamplesOf({
+  judge: { resultType, categories, scoreMin: min, scoreMax: max },
+  examples,
+}: {
+  judge: JudgeDraft;
+  examples: readonly JudgeExample[];
+}): JudgeExample[] {
+  const settings = { categories, min, max };
+  return keptJudgeExamplesOf({ examples, resultType, settings }).examples ?? [];
+}
+
 /** The engine an LLM judge or a decision model judge is handed, as the evaluator stores it. */
 function judgeEngineOf({
   kind,
@@ -1023,7 +1043,13 @@ function judgeEngineOf({
   failOn: string[] | null;
   decisionAsks: DecisionAsksWrite | null;
 }): EvaluatorEngine {
-  const base = { resultType: judge.resultType, ...(failOn ? { failOn } : {}) };
+  const { resultType } = judge;
+  const examples = answerableExamplesOf({ judge, examples: judge.examples });
+  const base = {
+    resultType,
+    ...(failOn ? { failOn } : {}),
+    ...(examples.length > 0 ? { examples } : {}),
+  };
   if (kind === "llm_judge") return { kind, ...base };
   return { kind, ...base, ...decisionAsks };
 }
@@ -1195,8 +1221,8 @@ function topicsWriteOf(baseConfig: Record<string, unknown>): JudgeWrite {
 /** Whether two drafts would save the same evaluator, so an unchanged judge writes no version. */
 export function isSameJudge(a: JudgeWrite, b: JudgeWrite): boolean {
   return (
-    JSON.stringify([a.type, a.config, a.failOn, a.decisionAsks]) ===
-    JSON.stringify([b.type, b.config, b.failOn, b.decisionAsks])
+    JSON.stringify([a.type, a.config, a.failOn, a.decisionAsks, judgeExamplesOf(a.engine)]) ===
+    JSON.stringify([b.type, b.config, b.failOn, b.decisionAsks, judgeExamplesOf(b.engine)])
   );
 }
 
@@ -1213,8 +1239,8 @@ export type EstimatedEngine = Readonly<
 >;
 
 /**
- * What the cost strip prices: the picked engine with its model, its prompt and the questions a save
- * keeps. A saved evaluator this editor cannot read has no price here.
+ * What the cost strip prices: the picked engine with its model, its prompt, the questions a save
+ * keeps and the size of its examples. A saved evaluator this editor cannot read has no price here.
  */
 export function deriveEstimateEngine(draft: JudgeDraft): EstimatedEngine | undefined {
   const judge = judgeRunOf(draft);
@@ -1224,6 +1250,8 @@ export function deriveEstimateEngine(draft: JudgeDraft): EstimatedEngine | undef
   if (judge.engine === "code" || judge.engine === "query" || judge.engine === "pii") {
     return { kind: judge.engine };
   }
+  const examples = judgeExamplesBytesOf(answerableExamplesOf({ judge, examples: judge.examples }));
+  const examplesBytes = examples > 0 ? { examplesBytes: examples } : {};
   return judge.engine === "decision"
     ? {
         kind: "decision",
@@ -1233,11 +1261,13 @@ export function deriveEstimateEngine(draft: JudgeDraft): EstimatedEngine | undef
           engine: { resultType: judge.resultType, ...writtenAsksOf(judge) },
           settings: { min: judge.scoreMin, max: judge.scoreMax, categories: judge.categories },
         }),
+        ...examplesBytes,
       }
     : {
         kind: "llm_judge",
         ...(judge.llmModel ? { model: judge.llmModel } : {}),
         prompt: judgePromptText(judge),
+        ...examplesBytes,
       };
 }
 

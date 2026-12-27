@@ -42,8 +42,8 @@ function updateOf({
   input: EvaluatorApiUpdateInput;
   caller: EvaluatorCaller;
 }): EvaluatorUpdateInput {
-  const { id, projectId, commitMessage, failOn, decisionAsks, name, type, config, workflowId } =
-    input;
+  const { id, projectId, commitMessage, failOn, decisionAsks, examples } = input;
+  const { name, type, config, workflowId } = input;
   return {
     id,
     projectId,
@@ -51,6 +51,7 @@ function updateOf({
     ...(commitMessage !== void 0 && { commitMessage }),
     ...(failOn !== void 0 && { failOn }),
     ...(decisionAsks !== void 0 && { decisionAsks }),
+    ...(examples !== void 0 && { examples }),
     data: {
       ...(name !== void 0 && { name }),
       ...(type !== void 0 && { type }),
@@ -102,7 +103,8 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   .procedure("create")
   .spends()
   .runsCode()
-  .withPermission("evaluations:create")
+  .withPermission("evaluations:create", { via: "projectId" })
+  .withPermissionWhenPresent({ permission: "annotations:view", field: "examples.add" })
   .handle(async ({ app, input, actor }) =>
     app.evaluators().create({
       caller: evaluatorCallerOf({ actor }),
@@ -114,6 +116,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
       ...(input.failOn !== void 0 && { failOn: input.failOn }),
       ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
+      ...(input.examples !== void 0 && { examples: input.examples }),
       ...(input.template !== void 0 && { template: input.template }),
     }),
   )
@@ -121,13 +124,16 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   .procedure("update")
   .spends()
   .runsCode()
-  .withPermission("evaluations:update")
+  .withPermission("evaluations:update", { via: "projectId" })
+  // A save reads each added correction again and answers with it.
+  .withPermissionWhenPresent({ permission: "annotations:view", field: "examples.add" })
   .handle(async ({ app, input, actor }) =>
     app.evaluators().update(updateOf({ input, caller: evaluatorCallerOf({ actor }) })),
   )
 
   .procedure("checkUpdate")
-  .withPermission("evaluations:update")
+  .withPermission("evaluations:update", { via: "projectId" })
+  .withPermissionWhenPresent({ permission: "annotations:view", field: "examples.add" })
   .handle(async ({ app, input, actor }) =>
     app.evaluators().checkUpdate(updateOf({ input, caller: evaluatorCallerOf({ actor }) })),
   )

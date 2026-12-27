@@ -2,6 +2,7 @@
  * Evaluator application with memory persistence and stub collaborators;
  * repository is real but in-memory.
  */
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
@@ -87,6 +88,8 @@ export function createEvaluatorTestApp(
     privacy?: Partial<DataPrivacyApi>;
     /** What the gateway answers about its guardrails; a save stops none unless the case says so. */
     guardrails?: Partial<GatewayApi>;
+    /** The corrections a save's examples are made from. */
+    corrections?: Partial<AnnotationApi>;
   }> = {},
 ): Readonly<{
   app: EvaluatorModule;
@@ -146,6 +149,7 @@ export function createEvaluatorTestApp(
           findGuardrailsStoppedBy: async () => [],
           ...input.guardrails,
         }),
+        corrections: createApiFixture<AnnotationApi>(input.corrections ?? {}),
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas: false },
       resources: new ResourceScope(),

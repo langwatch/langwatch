@@ -61,6 +61,7 @@ import { QueryJudgeBody } from "../blocks/query-judge-body.tsx";
 import { ScoreRange } from "../blocks/score-range.tsx";
 import { RowField } from "../elements/editor-row.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
+import { JudgeExamplesField } from "./judge-examples-field.tsx";
 import { SavedEvaluatorJudge } from "./saved-evaluator-judge.tsx";
 import type { UsesVersion } from "./version-history-dialog.tsx";
 
@@ -222,6 +223,7 @@ function LlmModelField({
 
 function JudgeBody({
   projectId,
+  evaluatorId,
   judge,
   onChange,
   variables,
@@ -230,6 +232,7 @@ function JudgeBody({
   defaultModel,
 }: {
   projectId: string;
+  evaluatorId: string | undefined;
   defaultModel: DefaultJudgeModel;
   judge: JudgeDraft;
   onChange: (judge: JudgeDraft) => void;
@@ -299,6 +302,7 @@ function JudgeBody({
         {promptError && <Field.ErrorText id={promptErrorId}>{promptError}</Field.ErrorText>}
       </RowField>
 
+      <JudgeExamplesField {...{ projectId, evaluatorId, judge, onChange }} />
       <JudgeAnswers judge={judge} onChange={onChange} error={issueOf(issues, "answers")} />
       <ScoreRange judge={judge} onChange={onChange} error={issueOf(issues, "score")} />
     </VStack>
@@ -418,6 +422,7 @@ function ExactChecks({
 
 export function HowToJudgeSection({
   projectId,
+  evaluatorId,
   judge,
   onChange,
   onEvaluatorRead = () => undefined,
@@ -441,6 +446,8 @@ export function HowToJudgeSection({
       }>
     | undefined;
   projectId: string;
+  /** The saved evaluator a save writes to, whose corrected results become examples. */
+  evaluatorId?: string | undefined;
   /** Where the model a new LLM judge starts on stands. */
   defaultModel: DefaultJudgeModel;
   judge: JudgeDraft;
@@ -498,6 +505,7 @@ export function HowToJudgeSection({
         {(judge.engine === "llm_judge" || judge.engine === "decision") && (
           <JudgeBody
             projectId={projectId}
+            evaluatorId={evaluatorId}
             judge={judge}
             onChange={onChange}
             variables={[...new Set([...variables, ...(standalone?.offered ?? [])])]}

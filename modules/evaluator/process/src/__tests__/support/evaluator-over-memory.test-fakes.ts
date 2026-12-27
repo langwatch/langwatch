@@ -117,6 +117,7 @@ export function evaluatorOverMemory({
       },
       channels: {
         guardrails: createApiFixture<GatewayApi>({ findGuardrailsStoppedBy: async () => [] }),
+        corrections: { getById: unreachable("a correction") },
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas },
       resources: new ResourceScope(),

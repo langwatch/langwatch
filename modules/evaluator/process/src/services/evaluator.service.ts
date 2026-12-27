@@ -205,15 +205,17 @@ export class EvaluatorService {
       }
     }
 
-    const { failOn, decisionAsks, engineFrom, ...created } = input;
+    const { failOn, decisionAsks, examples, engineFrom, ...created } = input;
     const engine = engineFrom
       ? await this.options.engines?.forCopy({ projectId: input.projectId, source: engineFrom })
       : await this.options.engines?.forSave({
+          evaluatorId: input.id,
           projectId: input.projectId,
           type: parsed.data,
           config,
-          ...(failOn === undefined ? {} : { failOn }),
-          ...(decisionAsks === undefined ? {} : { decisionAsks }),
+          failOn,
+          decisionAsks,
+          examples,
         });
     return this.options.repository.create({
       ...created,
@@ -280,22 +282,23 @@ export class EvaluatorService {
     }
     const pin = this.workflowVersions.pinOnUpdate({ existing, data: input.data });
 
-    const { failOn, decisionAsks } = input;
-    const engine =
-      input.data.config !== undefined ||
-      input.data.type !== undefined ||
-      failOn !== undefined ||
-      decisionAsks !== undefined
-        ? await this.options.engines?.forSave({
-            projectId: input.projectId,
-            type: input.data.type ?? existing.type,
-            config: input.data.config ?? existing.config,
-            stored: existing.engine ?? null,
-            ...(failOn === undefined ? {} : { failOn }),
-            ...(decisionAsks === undefined ? {} : { decisionAsks }),
-          })
-        : undefined;
+    const { failOn, decisionAsks, examples } = input;
     const { type, config, workflowId } = input.data;
+    const isJudged = [type, config, failOn, decisionAsks, examples].some(
+      (field) => field !== undefined,
+    );
+    const engine = isJudged
+      ? await this.options.engines?.forSave({
+          evaluatorId: input.id,
+          projectId: input.projectId,
+          type: type ?? existing.type,
+          config: config ?? existing.config,
+          stored: existing.engine ?? null,
+          failOn,
+          decisionAsks,
+          examples,
+        })
+      : undefined;
     await this.options.guardrails.assertKeepsRunning({
       before: existing,
       after: {

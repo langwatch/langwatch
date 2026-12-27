@@ -237,3 +237,32 @@ describe("given two versions of a PII judge that differ only in a kept setting",
     expect(changes.map((change) => change.key)).toEqual(["piiConfidence", "piiKept"]);
   });
 });
+
+describe("given two versions of a judge that learn from other examples", () => {
+  /** @scenario "Compare shows the examples a version added and removed" */
+  it("shows the one added and the one removed, each with its answer and note", () => {
+    const holding = (annotationId: string, output: string, note: string) => {
+      const version = judge({ model: "openai/gpt-5", prompt: "Same" });
+      const example = { annotationId, variables: { output }, expected: { passed: false }, note };
+      return { ...version, engine: { ...version.engine, examples: [example] } };
+    };
+
+    const changes = evaluatorVersionChanges({
+      before: holding("annotation_1", "Sure, whatever.", ""),
+      after: holding("annotation_2", "x".repeat(400), "Says nothing."),
+    });
+
+    expect(changes).toEqual([
+      expect.objectContaining({
+        label: "Example",
+        status: "added",
+        after: `${"x".repeat(300)}...\nShould be Fail. Says nothing.`,
+      }),
+      expect.objectContaining({
+        label: "Example",
+        status: "removed",
+        before: "Sure, whatever.\nShould be Fail",
+      }),
+    ]);
+  });
+});

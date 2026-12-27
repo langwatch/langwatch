@@ -85,6 +85,7 @@ import { assertNotRetired } from "../rules/evaluator-fields.rules.ts";
 import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
 import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-data.rules.ts";
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
+import { EvaluatorCorrectionService } from "../services/evaluator-correction.service.ts";
 import { EvaluatorCreationCapService } from "../services/evaluator-creation-cap.service.ts";
 import {
   EvaluatorEngineMoveService,
@@ -205,6 +206,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     const engines = EvaluatorEngineService.create({
       flags: dependencies.flags,
       projects: dependencies.projects,
+      corrections: EvaluatorCorrectionService.create({ corrections: channels.corrections }),
     });
     const versions = EvaluatorVersionService.create({
       repository: repositories.evaluators,

@@ -11,9 +11,17 @@ import {
  * the labels to move; what it wrote is held, so Save after a failure finishes and repeats nothing.
  * @see modules/monitor/specs/evaluator-editor.feature
  */
-import { useState } from "react";
+import { type Dispatch, type SetStateAction, useState } from "react";
 
 import { evaluatorIssuesOf, variablesReadBy } from "../model/evaluator-variables.ts";
+import {
+  examplesChangeOf,
+  goneCorrectionsOf,
+  sentExamplesOf,
+  updatedExamplesOf,
+  withSavedExamples,
+  withStoredExamples,
+} from "../model/judge-examples.ts";
 import type { EditOrigin } from "../model/online-evaluation-edit.ts";
 import type { TemplateStart } from "../model/online-evaluation-templates.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -202,6 +210,7 @@ async function createEvaluator({
       config: write.config,
       ...(write.failOn && !isDefaultFailOn(write) ? { failOn: write.failOn } : {}),
       ...(write.decisionAsks ? { decisionAsks: write.decisionAsks } : {}),
+      ...sentExamplesOf(examplesChangeOf({ from: undefined, to: write })),
       ...(template ? { template } : {}),
     });
     refreshEvaluatorsLeft({ allowance: api.utils.evaluators.getCreationAllowance });
@@ -224,13 +233,21 @@ async function isJudgeAccepted({
   calls: { api, projectId, onFailed },
   id,
   write,
+  from,
+  isAsked,
 }: {
   calls: SaveCalls;
-  id: string;
+  /** Absent for an evaluator not saved yet, which no guardrail runs. */
+  id: string | undefined;
   write: JudgeWrite;
+  /** The judge as last written. */
+  from: JudgeWrite | undefined;
+  isAsked: boolean;
 }): Promise<boolean> {
+  if (!isAsked || !id) return true;
   try {
-    await api.check.mutateAsync({ id, projectId, ...judgeFieldsOf(write) });
+    const examples = sentExamplesOf(examplesChangeOf({ from, to: write }));
+    await api.check.mutateAsync({ id, projectId, ...judgeFieldsOf(write), ...examples });
     return true;
   } catch (error) {
     onFailed({ error, fallbackTitle: "Couldn't save the evaluator" });
@@ -238,12 +255,13 @@ async function isJudgeAccepted({
   }
 }
 
-/** Writes the name, and the judge if it changed; the version it wrote, or "failed". */
+/** Writes the name, and the judge if it changed; what it stored and its version, or "failed". */
 async function updateEvaluator({
   calls: { api, projectId, onFailed },
   id,
   name,
   write,
+  from,
   message,
 }: {
   calls: SaveCalls;
@@ -251,15 +269,21 @@ async function updateEvaluator({
   name: string;
   /** Absent when only the name changed. */
   write: JudgeWrite | undefined;
+  /** The judge as last written. */
+  from: JudgeWrite | undefined;
   message: string;
-}): Promise<number | null | "failed"> {
+}): Promise<Readonly<{ version: number | null; stored: JudgeWrite | undefined }> | "failed"> {
   const judged = write && {
     ...judgeFieldsOf(write),
     ...(message ? { commitMessage: message } : {}),
+    ...sentExamplesOf(examplesChangeOf({ from, to: write })),
   };
   try {
     const updated = await api.update.mutateAsync({ id, projectId, name, ...judged });
-    return updated.version ?? null;
+    return {
+      version: updated.version ?? null,
+      stored: write && withStoredExamples({ write, stored: updated }),
+    };
   } catch (error) {
     onFailed({ error, fallbackTitle: "Couldn't save the evaluator" });
     return "failed";
@@ -355,11 +379,13 @@ function useSaveEvaluator({
   calls,
   saved,
   template,
+  setJudge,
   onSaved,
 }: {
   calls: SaveCalls;
   saved: SavedEvaluator | undefined;
   template: TemplateStart["ref"];
+  setJudge: (next: (held: JudgeDraft) => JudgeDraft) => void;
   onSaved: (saved: SavedEvaluatorResult) => void;
 }) {
   const [written, setWritten] = useState<Written>(() => ({
@@ -379,12 +405,14 @@ function useSaveEvaluator({
   const saveExisting = async ({
     id,
     name,
+    judge,
     write,
     isJudgeChanged,
     input,
   }: {
     id: string;
     name: string;
+    judge: JudgeDraft;
     write: JudgeWrite;
     isJudgeChanged: boolean;
     input: SaveEvaluatorInput;
@@ -392,16 +420,26 @@ function useSaveEvaluator({
     const isSame = !isJudgeChanged && name === written.name;
     const judged = isJudgeChanged ? write : undefined;
     const message = input.message.trim();
-    const version = isSame
-      ? null
-      : await updateEvaluator({ calls, id, name, write: judged, message });
-    if (version === "failed") return false;
+    const updated = isSame
+      ? undefined
+      : await updateEvaluator({
+          calls,
+          id,
+          name,
+          write: judged,
+          from: written.write,
+          message,
+        });
+    if (updated === "failed") return false;
+    const version = updated?.version ?? null;
+    const stored = updated?.stored ?? write;
+    setJudge((held) => withSavedExamples({ judge: held, saved: judge, write: stored }));
     const moves = labelMovesOf({
       version,
       picked: isJudgeChanged ? input.labels : undefined,
       pending: written.pending,
     });
-    setWritten((current) => ({ ...current, name, write, pending: moves }));
+    setWritten((current) => ({ ...current, name, write: stored, pending: moves }));
     const pending = moves && (await moveLabels({ calls, evaluatorId: id, moves }));
     setWritten((current) => ({ ...current, pending }));
     void calls.api.utils.evaluators.invalidate();
@@ -409,14 +447,27 @@ function useSaveEvaluator({
     return true;
   };
 
-  const saveChangedQueries = (queries: readonly SharedQuery[]) =>
-    saveQueries({
+  const saveChangedQueries = async ({
+    id,
+    write,
+    isJudgeChanged,
+    queries,
+  }: {
+    id: string | undefined;
+    write: JudgeWrite;
+    isJudgeChanged: boolean;
+    queries: readonly SharedQuery[];
+  }) => {
+    const isAsked = isJudgeChanged && queries.length > 0;
+    if (!(await isJudgeAccepted({ calls, id, write, from: written.write, isAsked }))) return false;
+    return saveQueries({
       calls,
       queries,
       written: written.queries,
       onWritten: ({ id, query }) =>
         setWritten((current) => ({ ...current, queries: { ...current.queries, [id]: query } })),
     });
+  };
   return { written, saveNew, saveExisting, saveChangedQueries };
 }
 
@@ -431,6 +482,27 @@ function writeOf({
   const base = saved?.base;
   const variables = variablesReadBy({ judge, base });
   return judgeWriteOf({ judge, variables, base, evaluatorId: saved?.id });
+}
+
+/** Takes the examples whose correction is gone out of the draft, so the next save finishes. */
+function dropGoneCorrections({
+  error,
+  projectId,
+  api,
+  setJudge,
+}: {
+  error: unknown;
+  projectId: string;
+  api: SaveCalls["api"];
+  setJudge: Dispatch<SetStateAction<JudgeDraft>>;
+}): void {
+  const gone = goneCorrectionsOf(error);
+  if (gone.length === 0) return;
+  setJudge((held) => ({
+    ...held,
+    examples: held.examples.filter(({ annotationId }) => !gone.includes(annotationId)),
+  }));
+  void api.utils.evaluationReviews.getCorrections.invalidate({ projectId });
 }
 
 export function useEvaluatorForm({
@@ -455,8 +527,16 @@ export function useEvaluatorForm({
   const [heldJudge, setJudge] = useState(() => startOf({ saved, start }).judge);
   const [hasAttempted, setHasAttempted] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const calls: SaveCalls = { api: useSaveApi(), projectId, onFailed };
-  const saver = useSaveEvaluator({ calls, saved, template: start?.ref, onSaved });
+  const api = useSaveApi();
+  const calls: SaveCalls = {
+    api,
+    projectId,
+    onFailed: (failure) => {
+      dropGoneCorrections({ error: failure.error, projectId, api, setJudge });
+      onFailed(failure);
+    },
+  };
+  const saver = useSaveEvaluator({ calls, saved, template: start?.ref, setJudge, onSaved });
   const { written } = saver;
 
   const { judge, defaultModel, filledModel } = useJudgeWithModel({
@@ -488,12 +568,11 @@ export function useEvaluatorForm({
     if (!canSave || isSaving) return false;
     setIsSaving(true);
     try {
-      const asksFirst = saved && isJudgeChanged && changedQueries.length > 0;
-      if (asksFirst && !(await isJudgeAccepted({ calls, id: saved.id, write }))) return false;
-      if (!(await saver.saveChangedQueries(changedQueries))) return false;
+      const judged = { id: saved?.id, write, isJudgeChanged };
+      if (!(await saver.saveChangedQueries({ ...judged, queries: changedQueries }))) return false;
       const evaluator = { name: trimmed, write };
       return saved
-        ? await saver.saveExisting({ ...evaluator, id: saved.id, isJudgeChanged, input })
+        ? await saver.saveExisting({ ...evaluator, id: saved.id, judge, isJudgeChanged, input })
         : await saver.saveNew(evaluator);
     } finally {
       setIsSaving(false);
@@ -528,6 +607,10 @@ export function useEvaluatorForm({
     /** Whether a new evaluator is being written; its page then opens without later edits. */
     isCreating: isSaving && saved === undefined,
     isJudgeChanged,
+    /** What a save changes of the judge's examples. */
+    examplesChange: examplesChangeOf({ from: written.write, to: write }),
+    /** How many of them the save writes again under a newer correction. */
+    examplesUpdated: updatedExamplesOf({ from: written.write, to: write }),
     changedQueries,
     /** The queries this page saved, and when, by online evaluation. */
     savedQueries: written.queries,
