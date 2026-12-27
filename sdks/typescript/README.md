@@ -40,6 +40,8 @@ LangWatch helps you monitor, debug, and optimize your LLM/GenAI applications. Th
 npm install langwatch
 ```
 
+The SDK runs on Node.js 22.15.0 or newer. We recommend a release with the [October 2026 security fixes](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases): 22.23.4, 24.22.1, 26.12.1 or later in the same release line.
+
 `@opentelemetry/api` is a peer dependency (npm installs it for you) and must be `>=1.10.0 <1.11.0`; an app still on OpenTelemetry JS 2.x stays on langwatch 2.x. On an older `@opentelemetry/api`, a CommonJS app gets an error naming that range, but an ESM app fails at import with `SyntaxError: The requested module '@opentelemetry/api' does not provide an export named 'SeverityNumber'` (or `'createNoopLogger'`): Node links every module before any LangWatch code runs. Both mean the same fix: install `@opentelemetry/api@~1.10.0`. A custom `metricReader` or `instrumentations` needs `@opentelemetry/sdk-metrics` or `@opentelemetry/instrumentation` installed in your app.
 
 ---
