@@ -338,7 +338,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
-	if cred.ProviderID == domain.ProviderMistral {
+	if cred.ProviderID == domain.ProviderMistral || bfReq.Provider == bfschemas.Cerebras {
 		return r.dispatchMistralMessagesStream(ctx, messagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
 	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)

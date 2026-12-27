@@ -102,6 +102,15 @@ func (r *BifrostRouter) dispatchResponsesAsChatStream(ctx context.Context, c cha
 	if err := (mistralChat{bfCtx: c.bfCtx, bfReq: chat, cred: c.call.cred, asked: c.call.req.Body}).settleStream(ctx); err != nil {
 		return nil, err
 	}
+	if usesFinishReasonStreamLane(c.bfCtx, c.call.cred, chat) {
+		ch, cancel, err := r.startFinishReasonStream(ctx, finishReasonCall{bfCtx: c.bfCtx, cred: c.call.cred, bfReq: chat})
+		if err != nil {
+			return nil, err
+		}
+		it := newTranslatedResponsesIterator(ch, c.call.model)
+		it.cancel = cancel
+		return it, nil
+	}
 	ch, berr := r.bf.ChatCompletionStreamRequest(c.bfCtx, chat)
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(c.bfCtx))
