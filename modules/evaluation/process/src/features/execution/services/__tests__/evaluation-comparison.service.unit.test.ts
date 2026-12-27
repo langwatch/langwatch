@@ -4,6 +4,7 @@ import {
   AVAILABLE_EVALUATORS,
   type EvaluatorApi,
   type EvaluatorTypes,
+  getEvaluatorDefaultSettings,
   JUDGE_PROMPT_GOLDEN_INPUT,
   JUDGE_PROMPT_NO_GOLDEN_INPUT,
   JUDGE_PROMPT_NO_GOLDEN_NO_INPUT,
@@ -20,7 +21,9 @@ import { z } from "zod";
 import { EvaluationComparisonService } from "../evaluation-comparison.service.ts";
 
 const MODEL = "openai/gpt-5-mini";
-const { prompt: pairwisePrompt } = AVAILABLE_EVALUATORS["langevals/pairwise_compare"].settings;
+const { prompt: pairwisePrompt } = getEvaluatorDefaultSettings(
+  AVAILABLE_EVALUATORS["langevals/pairwise_compare"],
+);
 const CALL_USD = 0.002;
 const CANDIDATES = [
   { id: "variant_1", output: "Paris" },
@@ -333,7 +336,7 @@ describe("given a pairwise evaluator saved before Comparison", () => {
   /** @scenario "A prompt written for a pairwise evaluator still judges" */
   it.each([
     { prompt: "Prefer facts.", shows: /^Prefer facts\.\n\n- Candidate_1: / },
-    { prompt: pairwisePrompt.default, shows: /^Pick the best of N candidate replies/ },
+    { prompt: pairwisePrompt, shows: /^Pick the best of N candidate replies/ },
     { prompt: " ", shows: /^Pick the best of N candidate replies/ },
   ])("shows both candidates where the prompt is $prompt", async ({ prompt, shows }) => {
     const { run, textOf } = setup(pickingFirst);

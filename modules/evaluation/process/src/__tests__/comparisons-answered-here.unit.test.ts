@@ -16,6 +16,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization, restTestProjectDoor } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
+import type { z } from "zod";
 
 import { EvaluationComparisonService } from "../features/execution/services/evaluation-comparison.service.ts";
 import { EvaluationExecutionService } from "../features/execution/services/evaluation-execution.service.ts";
@@ -63,7 +64,7 @@ const unused = (): never => {
 function composed() {
   const shown: string[] = [];
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
-  const judgeStructured = async (ask: ModelProviderJudgeStructuredInput) => {
+  const judgeStructured = async (ask: ModelProviderJudgeStructuredInput<z.ZodType>) => {
     const text = JSON.stringify(ask.messages);
     shown.push(text);
     const winner = /(Candidate_\d): Paris/.exec(text)?.[1];

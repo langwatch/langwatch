@@ -3,7 +3,7 @@ import {
   getEvaluatorDataForParams,
   type EvaluationDispatchData,
 } from "@langwatch/evaluation-contract";
-import { AVAILABLE_EVALUATORS } from "@langwatch/evaluator-contract";
+import { AVAILABLE_EVALUATORS, getEvaluatorDefaultSettings } from "@langwatch/evaluator-contract";
 
 /** A stored mapping in its current shape; a legacy `{ field: "trace.input" }` one is migrated. */
 export function canonicalMappingsOf(mappings: object): MappingState {
@@ -112,8 +112,9 @@ export const translateLegacyPairwiseSettings = ({
     : {}),
 });
 
-const DEFAULT_PAIRWISE_PROMPT =
-  AVAILABLE_EVALUATORS["langevals/pairwise_compare"].settings.prompt.default;
+const DEFAULT_PAIRWISE_PROMPT = String(
+  getEvaluatorDefaultSettings(AVAILABLE_EVALUATORS["langevals/pairwise_compare"])["prompt"],
+);
 
 const isPairwisePromptWritten = (prompt: string): boolean =>
   prompt.trim() !== "" && prompt.trim() !== DEFAULT_PAIRWISE_PROMPT.trim();
