@@ -345,6 +345,7 @@ Feature: Online Evaluation Monitor CLI Commands
     When I run "langwatch monitor test <id> --query <sql> --limit-usd 0.5"
     Then I see each trace with its verdict and cost, and the total beside the limit
     And nothing is saved
+    And the next command backtests the same over the same period
 
   @unit
   Scenario: A test without a spending limit is left to the platform to refuse

@@ -21,7 +21,7 @@ export interface MonitorTestSubject extends MonitorTestJudge {
 export type MonitorTestWindow = { days: number } | { from: string; to: string };
 
 export interface PreviewMonitorBody extends MonitorTestSubject {
-  /** 1 to 50; 5 when left out. */
+  /** 1 to 50. Left out, a preview and a test read 5 and a backtest 20. */
   limit?: number;
   window?: MonitorTestWindow;
 }

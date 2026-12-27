@@ -189,6 +189,7 @@ describe("testMonitorCommand()", () => {
       query: QUERY,
       limitUsd: "0.5",
       limit: "2",
+      days: "30",
       traceIds: "trace_1, trace_2",
     });
     const text = printed(result);
@@ -201,6 +202,7 @@ describe("testMonitorCommand()", () => {
           query: QUERY,
           limitUsd: 0.5,
           limit: 2,
+          window: { days: 30 },
           traceIds: ["trace_1", "trace_2"],
         },
       },
@@ -210,6 +212,7 @@ describe("testMonitorCommand()", () => {
     expect((result as Result).data).toMatchObject({
       monitor: { id: "monitor_1", name: "Angry customers" },
       totalCostUsd: 0.0008,
+      next: [`langwatch monitor backtest monitor_1 --query '${QUERY}' --days 30 --limit-usd <usd>`],
     });
   });
 

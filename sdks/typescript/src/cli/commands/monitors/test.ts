@@ -59,10 +59,11 @@ export const testMonitorCommand = async (
     run: ({ service, saved }) => service.test({ ...saved, ...body }),
   });
   const subject = `${monitor ? ` ${monitor.id}` : ""}${subjectFlagsText(flags)}`;
+  const period = flags.days === undefined ? "" : ` --days ${flags.days}`;
   const next =
     answer.traces.length === 0
       ? [nextWithoutMatches({ monitorId: monitor?.id, flags })]
-      : [`langwatch monitor backtest${subject} --limit-usd <usd>`];
+      : [`langwatch monitor backtest${subject}${period} --limit-usd <usd>`];
   return {
     data: {
       ...(monitor ? { monitor: { id: monitor.id, name: monitor.name } } : {}),
