@@ -4,14 +4,22 @@ import { useState } from "react";
 
 import { monitorApi } from "./monitor-api.ts";
 
-export function useResultToReview(input: { projectId: string; evaluationId: string }) {
+export function useResultToReview({
+  enabled = true,
+  ...input
+}: {
+  projectId: string;
+  evaluationId: string;
+  enabled?: boolean;
+}) {
   const [openedAt] = useState(() => nowInstant().epochMilliseconds);
   const query = monitorApi.evaluationReviews.getResult.useQuery(input, {
+    enabled,
     refetchOnMount: "always",
   });
   return {
     query,
     /** The result as read since it was opened: an answer kept from before can lack a newer note. */
-    result: query.dataUpdatedAt > openedAt ? query.data : undefined,
+    result: enabled && query.dataUpdatedAt > openedAt ? query.data : undefined,
   };
 }

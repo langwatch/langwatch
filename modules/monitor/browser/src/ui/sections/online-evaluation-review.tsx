@@ -173,8 +173,8 @@ function OpenedResult({
   const [isCorrecting, setIsCorrecting] = useState(false);
   const { evaluationId, traceId } = item;
   const reviewed = useReviewedResult({ projectId, evaluationId });
-  const { result } = reviewed;
-  const canReview = host.hasPermission("annotations:create");
+  const { result, canReadReview } = reviewed;
+  const canReview = canReadReview && host.hasPermission("annotations:create");
   const isCorrectedByOther = Boolean(result?.otherCorrection);
   const canAgree = canReview && canAgreeWith(item) && !isCorrectedByOther;
   // With their own correction beside it, saving that again is their review.
