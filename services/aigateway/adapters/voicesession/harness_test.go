@@ -33,6 +33,7 @@ type fakeVendor struct {
 	attachPaths []string
 	hangups     []string
 	hangupAuth  []string
+	apiKeys     []string
 	received    []string
 	// refuseAttach answers every attach with this status when set.
 	refuseAttach int
@@ -59,6 +60,7 @@ func (v *fakeVendor) serve(w http.ResponseWriter, r *http.Request) {
 		v.mu.Lock()
 		v.hangups = append(v.hangups, r.URL.Path)
 		v.hangupAuth = append(v.hangupAuth, r.Header.Get("Authorization"))
+		v.apiKeys = append(v.apiKeys, r.Header.Get("api-key"))
 		v.mu.Unlock()
 		v.gotHangup <- r.URL.Path
 		w.WriteHeader(http.StatusOK)
@@ -67,6 +69,7 @@ func (v *fakeVendor) serve(w http.ResponseWriter, r *http.Request) {
 	v.mu.Lock()
 	refuse := v.refuseAttach
 	v.attachAuth = append(v.attachAuth, r.Header.Get("Authorization"))
+	v.apiKeys = append(v.apiKeys, r.Header.Get("api-key"))
 	v.attachPaths = append(v.attachPaths, r.URL.RequestURI())
 	v.mu.Unlock()
 	if refuse != 0 {

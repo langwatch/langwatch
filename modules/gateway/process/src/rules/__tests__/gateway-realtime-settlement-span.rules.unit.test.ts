@@ -16,6 +16,24 @@ describe("settlementSpanId", () => {
 });
 
 describe("settlementSpanAttributes", () => {
+  it("names Azure as the provider of a session booked under an Azure model", () => {
+    const attributes = settlementSpanAttributes({
+      session: {
+        id: "session-1",
+        vendor: "openai",
+        model: "azure/gpt-realtime-2.1",
+        requestedModel: "azure/gpt-realtime-2.1",
+        virtualKeyId: "vk-1",
+      } as GatewayRealtimeSessionRecord,
+      usage: EMPTY_SPEND_USAGE,
+      costNanoUsd: 0,
+    });
+    expect(attributes).toContainEqual({
+      key: "gen_ai.provider.name",
+      value: { stringValue: "azure" },
+    });
+  });
+
   it("names the model, vendor, cost and usage under the canonical keys", () => {
     const session = {
       id: "session-1",

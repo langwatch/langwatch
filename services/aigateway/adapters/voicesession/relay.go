@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/pkg/herr"
@@ -62,9 +63,36 @@ type RelayCall struct {
 	Opening []byte
 	// FirstFrame rewrites the first client text frame. Nil leaves it alone.
 	FirstFrame func(frame []byte) []byte
+	// Rewrite changes one type of client event on its way out. Nil leaves
+	// every client frame as it came.
+	Rewrite *EventRewrite
 	// Count reads what one client text frame adds to the session's meter, on
 	// sockets whose vendor reports no usage. Nil counts nothing.
 	Count func(frame []byte) int64
+}
+
+// EventRewrite changes the client events of one type, for a vendor that knows
+// something in them by another name.
+type EventRewrite struct {
+	EventType string
+	Apply     func(frame []byte) []byte
+}
+
+// wants reports whether a client frame has to be read whole. A head that does
+// not show the type yet is.
+func (e *EventRewrite) wants(head []byte) bool {
+	if e == nil {
+		return false
+	}
+	eventType := PeekEventType(head[:min(len(head), eventHeadBytes)])
+	return eventType == "" || eventType == e.EventType
+}
+
+func (e *EventRewrite) apply(frame []byte) []byte {
+	if !e.wants(frame) || PeekEventType(frame) != e.EventType {
+		return frame
+	}
+	return e.Apply(frame)
 }
 
 // Available refuses with ErrVoiceBrokerUnavailable when a relayed socket
@@ -150,6 +178,9 @@ func (m *Manager) dialRelay(ctx context.Context, call RelayCall) (*websocket.Con
 		}
 		m.logger.Warn("voice_relay_dial_failed",
 			zap.String("session_id", call.Ticket.Session.SessionID), zap.Error(err))
+		if refusal := azureRefusal(call.Ticket, resp); refusal != nil {
+			return nil, refusal
+		}
 		return nil, herr.New(ctx, domain.ErrProviderError, meta)
 	}
 	vendor.SetReadLimit(relayReadLimit)
@@ -162,6 +193,37 @@ func (m *Manager) dialRelay(ctx context.Context, call RelayCall) (*websocket.Con
 		}
 	}
 	return vendor, nil
+}
+
+// azureRefusal is Azure's own answer to a socket it would not open, for the
+// refusals a caller can act on: an unknown deployment or a limit that is hit.
+// A refused provider key is not one of them, and answers as a provider error.
+func azureRefusal(ticket *domain.VoiceRelayTicket, resp *http.Response) error {
+	if resp == nil || ticket.Session.Credential.ProviderID != domain.ProviderAzure {
+		return nil
+	}
+	switch resp.StatusCode {
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusTooManyRequests:
+	default:
+		return nil
+	}
+	refusal := &domain.UpstreamError{
+		StatusCode: resp.StatusCode,
+		Message:    "Azure OpenAI refused the realtime session",
+		Provider:   string(domain.ProviderAzure),
+		Model:      ticket.Model,
+	}
+	if resp.Body != nil {
+		// coder/websocket keeps the first kilobyte of the answer, so a longer
+		// one is cut short and is left out.
+		if body, err := io.ReadAll(resp.Body); err == nil && gjson.ValidBytes(body) {
+			refusal.Body = body
+		}
+	}
+	if after := resp.Header.Get("Retry-After"); after != "" {
+		refusal.Headers = map[string]string{"Retry-After": after}
+	}
+	return refusal
 }
 
 type relaySide int
@@ -474,8 +536,8 @@ func (r *relay) forward(message relayMessage, reader io.Reader, buf *bytes.Buffe
 	return from, nil
 }
 
-// outgoing is the frame as it leaves: a client text frame counted and, when
-// it is the first, rewritten; every other frame as it came in.
+// outgoing is the frame as it leaves: a client text frame counted and
+// rewritten where the route asks for it; every other frame as it came in.
 func (r *relay) outgoing(message relayMessage, frame []byte) []byte {
 	if message.from != sideClient || !message.text() {
 		return frame
@@ -489,7 +551,7 @@ func (r *relay) reads(message relayMessage, head []byte) bool {
 		return false
 	}
 	if message.from == sideClient {
-		return r.call.Count != nil || (message.first && r.call.FirstFrame != nil)
+		return r.call.Count != nil || (message.first && r.call.FirstFrame != nil) || r.call.Rewrite.wants(head)
 	}
 	return r.observes() && !r.s.skips(head[:min(len(head), eventHeadBytes)])
 }
@@ -499,16 +561,16 @@ func (r *relay) observes() bool {
 	return r.s.Kind == domain.RealtimeKindLive || r.s.Kind == domain.RealtimeKindRealtime
 }
 
-// clientFrame counts a client text frame and applies the first-frame rewrite.
+// clientFrame counts a client text frame and applies the route's rewrites.
 // Every other client frame goes out as it came in.
 func (r *relay) clientFrame(frame []byte, first bool) []byte {
 	if r.call.Count != nil {
 		r.units.Add(r.call.Count(frame))
 	}
 	if first && r.call.FirstFrame != nil {
-		return r.call.FirstFrame(frame)
+		frame = r.call.FirstFrame(frame)
 	}
-	return frame
+	return r.call.Rewrite.apply(frame)
 }
 
 // observe peeks at a vendor event already sent on to the client. Only ids
@@ -518,7 +580,7 @@ func (r *relay) observe(frame []byte) {
 		return
 	}
 	event := r.s.observeFrame(frame)
-	if event.Usage == nil && !event.HasSeconds && !event.Closed {
+	if event.empty() {
 		return
 	}
 	select {

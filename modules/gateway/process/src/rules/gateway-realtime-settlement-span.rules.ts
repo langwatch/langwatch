@@ -44,7 +44,8 @@ export function settlementSpanAttributes({
     // trace surface. Falling back to the billing id keeps a session minted
     // before this was carried from losing its model entirely.
     attr(ATTR.GEN_AI_REQUEST_MODEL, session.requestedModel || session.model),
-    attr(ATTR.GEN_AI_PROVIDER_NAME, session.vendor),
+    // `vendor` is the session's protocol; Azure OpenAI speaks OpenAI's and bills under its own ids.
+    attr(ATTR.GEN_AI_PROVIDER_NAME, session.model.startsWith("azure/") ? "azure" : session.vendor),
     // Priority 2 in the cost cascade: a cost the emitter worked out itself
     // wins over the registry estimate. This is the figure the spend record
     // carries, so the two surfaces state one number.

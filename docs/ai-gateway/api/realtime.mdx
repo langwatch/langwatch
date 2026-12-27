@@ -143,7 +143,7 @@ Add `"final": true` at the top level of any body to close the session after it i
 
 Only ids and usage counts are read. Transcripts and prompts on a forwarded event are not looked at. The body is capped at 1 MiB.
 
-Audio tokens are taken out of the text totals before pricing, because audio tokens cost several times what text tokens cost. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens are priced at the full audio input rate.
+Audio tokens are taken out of the text totals before pricing, because audio tokens cost several times what text tokens cost. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
 
 ### The usage response
 
@@ -284,7 +284,34 @@ const ws = new WebSocket(
 
 The gateway answers the `realtime` subprotocol and never the key one. The key subprotocol, and any `openai-organization.` or `openai-project.` subprotocol, is not sent to OpenAI.
 
-Every `response.done` and every input transcription is recorded once, as on a brokered call. The route is served by an OpenAI credential. A key with only an Azure OpenAI credential answers `400 model_provider_not_bound`.
+Every `response.done` and every input transcription is recorded once, as on a brokered call. Input transcription is priced under the transcription model the session runs, also when the client sets it with `session.update` after the socket opened.
+
+The route is served by an OpenAI or an [Azure OpenAI](#azure-openai-realtime) credential. A key with neither answers `400 model_provider_not_bound`.
+
+### Azure OpenAI Realtime
+
+The same route relays to a realtime deployment on your Azure OpenAI resource. Name the model `azure/<deployment>`:
+
+```bash
+wscat -c "wss://gateway.langwatch.ai/v1/realtime?model=azure/gpt-realtime-2.1" \
+  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY"
+> {"type":"session.update","session":{"type":"realtime","audio":{"input":{"transcription":{"model":"gpt-4o-transcribe"}}}}}
+```
+
+The gateway opens `wss://<resource>.openai.azure.com/openai/v1/realtime` with the resource's key. The frames are OpenAI's, so a client changes only the model name. `POST /v1/realtime/client_secrets` and `POST /v1/realtime/calls` take an `azure/` model as well. OpenAI Live is served by OpenAI only.
+
+- **Deployments.** Deploy the voice model and the transcription model on the same resource, and add both deployment names under **Custom Models** on the provider row. `session.audio.input.transcription.model` is the name of the transcription deployment.
+- **Region.** Audio is processed where the deployment runs. For processing inside the EU, use a Data Zone Standard deployment on a resource in Sweden Central or France Central.
+- **Price.** Sessions are priced at Azure's Data Zone price for the model, which is higher than its Global price. A voice model without an Azure price in LangWatch is priced as OpenAI's. See [Azure OpenAI](/ai-gateway/providers/azure-openai#realtime-voice).
+- **Two providers on one key.** A model named without a provider goes to OpenAI when the key has an OpenAI credential. Write `azure/` to send the session to Azure.
+
+| What went wrong | What the client sees |
+| --------------- | -------------------- |
+| No deployment with that name on the resource | `404` with Azure's error body, before the upgrade |
+| The deployment is at its rate limit when the socket opens | `429` with Azure's error body and `Retry-After` |
+| No deployment for the transcription model, or a rate limit during the call | Azure's `error` event on the socket. The socket stays open. |
+| Azure drops the connection | Close `1011 provider_connection_lost`. The responses already reported stay billed. |
+| The key's budget is spent | A `budget_exceeded` error frame and close `1008` |
 
 ### OpenAI Live
 
@@ -310,8 +337,8 @@ Duration is reported from OpenAI's cumulative seconds and delegated responses un
 
 | Frames | What the gateway does |
 | ------ | --------------------- |
-| Client to vendor | Passed on with the same type and the same bytes. Not parsed. The one exception is the `session.start` frame of a Live socket. |
-| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. |
+| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Two exceptions: the `session.start` frame of a Live socket, and on Azure a `session.update` that names a transcription model, when its deployment has another name. |
+| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model. |
 
 Audio and transcripts are not logged or stored. A message can be up to 16 MiB.
 
@@ -364,6 +391,6 @@ Turn-level transcripts and latency reach LangWatch through the SDK in your own a
 | `model_not_allowed`             | 400    | The session model, or the model a Live session delegates responses to, is outside the key's allowed models.                  |
 | `voice_broker_unavailable`      | 503    | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`.                               |
 
-Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
+Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI or Azure OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
 
 **Also check:** [ElevenLabs](/ai-gateway/api/elevenlabs), [Budgets](/ai-gateway/budgets), [Errors](/ai-gateway/api/errors).

@@ -35,18 +35,22 @@ func (r *BifrostRouter) VoiceHTTPClient() *http.Client {
 }
 
 // OpenAIVoiceEndpoint resolves an OpenAI voice path against the credential's
-// own host, so the server-side socket reaches the region the call is in.
+// own host, so the server-side socket reaches the region the call is in. An
+// Azure resource serves the same paths under /openai.
 func OpenAIVoiceEndpoint(cred domain.Credential, urlPath string) string {
+	if cred.ProviderID == domain.ProviderAzure {
+		return azureResourceEndpoint(credExtra(cred, "endpoint", "api_base")) + "/openai" + urlPath
+	}
 	return realtimeEndpoint(cred, openAIRealtimeDefaultBaseURL, urlPath)
 }
 
 // VoiceRelayEndpoint resolves a relayed socket's path against the host of
-// the credential's own vendor, OpenAI or ElevenLabs.
+// the credential's own vendor: OpenAI, Azure OpenAI or ElevenLabs.
 func VoiceRelayEndpoint(cred domain.Credential, urlPath string) string {
 	if cred.ProviderID == domain.ProviderElevenLabs {
 		return realtimeEndpoint(cred, elevenLabsRealtimeDefaultBaseURL, urlPath)
 	}
-	return realtimeEndpoint(cred, openAIRealtimeDefaultBaseURL, urlPath)
+	return OpenAIVoiceEndpoint(cred, urlPath)
 }
 
 func (r *BifrostRouter) dispatchVoiceBroker(
@@ -58,6 +62,9 @@ func (r *BifrostRouter) dispatchVoiceBroker(
 	case domain.RealtimeBrokerLive:
 		return r.brokerOpenAILive(ctx, req, cred)
 	case domain.RealtimeBrokerCall:
+		if cred.ProviderID == domain.ProviderAzure {
+			return r.brokerAzureRealtimeCall(ctx, req, cred)
+		}
 		return r.brokerOpenAIRealtimeCall(ctx, req, cred)
 	default:
 		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{
@@ -114,7 +121,12 @@ func (r *BifrostRouter) brokerOpenAIRealtimeCall(
 	}
 	httpReq.Header.Set("Content-Type", contentType)
 	httpReq.Header.Set("Authorization", "Bearer "+cred.APIKey)
+	return r.createRealtimeCall(ctx, httpReq)
+}
 
+// createRealtimeCall sends the SDP offer and returns the SDP answer with the
+// call id read off its Location header.
+func (r *BifrostRouter) createRealtimeCall(ctx context.Context, httpReq *http.Request) (*domain.Response, error) {
 	resp, header, err := r.doRealtimeCall(ctx, httpReq)
 	if err != nil || resp.StatusCode >= 400 {
 		return resp, err

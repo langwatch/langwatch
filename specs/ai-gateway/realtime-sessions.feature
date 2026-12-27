@@ -71,7 +71,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And no provider is called
 
     @unit
-    Scenario: The client-secret route is served only by an OpenAI credential
+    Scenario: The client-secret route is served only by an OpenAI or Azure OpenAI credential
       Given a virtual key whose only credential is ElevenLabs
       When the client POSTs /v1/realtime/client_secrets
       Then the response is 400 model_provider_not_bound naming the openai slot
@@ -647,12 +647,11 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And the control plane is not called
 
     @unit
-    Scenario: Cached audio tokens stay billed as audio
+    Scenario: Cached audio tokens are billed at the cached audio rate
       When a response.done usage carries input_token_details.cached_tokens_details
-      Then only the cached text tokens are reported as cache-read
-      And the cached audio tokens stay inside the input audio count
-      # The spend vocabulary has no cached-audio quantity, so cached audio
-      # bills at the full audio rate (langwatch/langwatch#7048).
+      Then the cached text and the cached audio tokens are both reported as cache-read
+      And the cached audio is also named on its own, because some models read it at its own rate
+      And neither is counted again in the input text or input audio tokens
 
   # ============================================================
   Rule: A brokered call is set up by the gateway, with the provider key
@@ -968,11 +967,9 @@ Feature: Brokered realtime voice sessions on the AI Gateway
 
     @unit
     Scenario: A key with no credential for the socket's vendor is refused
-      Given a key whose only credential is Azure OpenAI
+      Given a key whose only credential is Google Gemini
       When the client upgrades on a Realtime or ElevenLabs socket route
       Then the request answers HTTP 400 and the provider is not dialed
-      # The Realtime socket is served by an OpenAI credential only: no Azure
-      # realtime deployment URL exists in the gateway to dial.
 
     @unit
     Scenario: A budget that is already spent refuses the upgrade
@@ -1039,6 +1036,104 @@ Feature: Brokered realtime voice sessions on the AI Gateway
     Scenario: A draining gateway closes relayed sockets with 1012
       Given a relayed socket is still open when the drain budget ends
       Then it keeps relaying until then, closes with code 1012 and its final report is sent
+
+  # ============================================================
+  Rule: An Azure OpenAI resource serves the Realtime routes too
+
+    # Azure speaks OpenAI's Realtime protocol on the customer's own resource
+    # and picks the model by deployment name. The client keeps the same route
+    # and the same virtual key and names the model azure/<deployment>. OpenAI
+    # Live stays on OpenAI: Azure does not serve it.
+
+    @unit
+    Scenario: An Azure Realtime socket is dialed on the customer's resource
+      Given a key with an Azure OpenAI credential
+      When the client upgrades on GET /v1/realtime with model azure/gpt-realtime-2.1
+      Then the gateway dials wss://<resource>/openai/v1/realtime with the deployment name as the model
+      And the handshake carries the key as api-key and no Authorization header
+
+    @unit
+    Scenario: A model named without a provider stays on the OpenAI credential
+      Given a key with an OpenAI and an Azure OpenAI credential
+      When the client names gpt-realtime-2.1 with no provider
+      Then the session runs on the OpenAI credential
+
+    @unit
+    Scenario: An Azure credential that cannot be dialed is refused before booking
+      Given an Azure OpenAI credential with no key or no endpoint
+      When the client opens a Realtime session on it
+      Then the request answers HTTP 400 and nothing is booked
+
+    @unit
+    Scenario: The transcription model reaches Azure by its deployment name
+      Given the credential maps gpt-4o-transcribe to a deployment with another name
+      When the client declares that model for input transcription at the mint or in session.update
+      Then the deployment name is what Azure receives
+      And every other field and every other frame is passed on as the client wrote it
+
+    @unit
+    Scenario: An unknown Azure deployment answers Azure's own 404
+      When the model names no deployment on the resource
+      Then the client receives Azure's 404 and its error body, and the booking is released
+
+    @unit
+    Scenario: An Azure limit answers 429 with Azure's retry time
+      When Azure refuses the socket because the deployment is at its limit
+      Then the client receives 429 with Azure's error body and Retry-After
+      And the booking is released
+
+    @unit
+    Scenario: An Azure error during the call reaches the client and the call goes on
+      Given a session whose transcription deployment does not exist, or whose limit is hit mid call
+      When Azure sends an error event
+      Then the client receives it unchanged and the socket stays open
+
+    @unit
+    Scenario: An Azure client secret is minted on the customer's resource
+      When the client POSTs /v1/realtime/client_secrets with an azure/ model
+      Then the secret is minted at the resource's /openai/v1/realtime/client_secrets with the api-key
+
+    @unit
+    Scenario: An Azure WebRTC call is created with an ephemeral secret
+      When the client POSTs a WebRTC offer to /v1/realtime/calls with an azure/ model
+      Then the gateway mints a client secret and posts the offer to the resource with it
+      And the client receives the SDP answer and never the secret
+
+    @unit
+    Scenario: An Azure socket that drops bills what was reported
+      Given two responses were reported
+      When the Azure socket drops without a close frame
+      Then the client is closed with 1011 and the two responses stay billed
+
+    @unit
+    Scenario: An Azure session over budget is ended
+      When a receipt says the key's budget is exceeded
+      Then the client gets an error frame of type budget_exceeded and close 1008
+
+    @unit
+    Scenario: Azure sessions are booked under Azure's own model ids
+      When a session on azure/gpt-realtime-2.1 is booked
+      Then the billed model is azure/gpt-realtime-2.1 and its transcriber azure/gpt-4o-transcribe
+      And a deployment with a name of its own is booked under the model it deploys
+
+    @unit
+    Scenario: Transcription is priced under the model the session runs
+      Given the client chose or changed the transcription model after the socket opened
+      When the vendor states the session's transcription model
+      Then transcription usage is reported under that model, not under the voice model
+
+    @unit
+    Scenario: An Azure session is priced at Azure's Data Zone rates
+      When usage under an azure/ voice model is rated
+      Then text, audio, cached and transcription tokens take Azure's Data Zone price
+      And the same model without the azure/ prefix keeps OpenAI's price
+
+    @integration
+    Scenario: An Azure session's reports count against the key's budget
+      Given a key with a blocking budget and an open Azure session
+      When its reports reach the limit at Azure's price
+      Then the usage response says the budget is exceeded
+      And the key's next request is blocked
 
   # ============================================================
   Rule: What the broker deliberately does not do
