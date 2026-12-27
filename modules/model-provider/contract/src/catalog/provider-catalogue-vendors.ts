@@ -1,12 +1,20 @@
 /**
- * The catalogue files a model under its vendor's id, which for some providers is not the
- * provider's own id. Every lookup from a provider to its catalogue models reads this one map.
+ * The catalogue files a model under its vendor's id, not always the provider's. Listing,
+ * metadata, shutdown and pickability lookups read this map; tier grammars and `latest` do not.
  * Spec: specs/model-providers/provider-catalogue-vendors.feature
  */
 const CATALOGUE_VENDORS_BY_PROVIDER: Readonly<Record<string, readonly string[]>> = {
   mistral: ["mistralai"],
   voyage: ["voyageai", "voyage"],
 };
+
+/** Providers whose API also serves names the catalogue lacks: Mistral's `-latest` aliases. */
+const SERVES_IDS_OUTSIDE_THE_CATALOGUE: ReadonlySet<string> = new Set(["mistral"]);
+
+/** Whether a call may name a model this provider's catalogue list does not carry. */
+export function servesIdsOutsideCatalogue(provider: string): boolean {
+  return SERVES_IDS_OUTSIDE_THE_CATALOGUE.has(provider);
+}
 
 /** The catalogue vendor ids a provider's models sit under: the provider id unless mapped. */
 export function catalogueVendorsOf(provider: string): readonly string[] {

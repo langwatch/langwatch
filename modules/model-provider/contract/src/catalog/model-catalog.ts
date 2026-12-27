@@ -280,6 +280,8 @@ const SERVED_UNDER_ANOTHER_ID: Readonly<Record<string, string>> = {
   "mistralai/mistral-small-3.1-24b-instruct": "mistral-small-2503",
   "mistralai/mistral-small-3.2-24b-instruct": "mistral-small-2506",
   "mistralai/mixtral-8x22b-instruct": "open-mixtral-8x22b",
+  "mistralai/pixtral-large-2502": "pixtral-large-2411, itself retired on 2026-05-31",
+  "mistralai/voxtral-small-24b-2507": "voxtral-small-2507",
   "voyageai/voyage-multimodal-3.5": "voyage-multimodal-3.5 on /v1/multimodalembeddings",
 };
 
@@ -289,7 +291,9 @@ export function isPickableCatalogModel(modelId: string): boolean {
     !hasVariantSuffix(modelId) &&
     !isBatchTier(modelId) &&
     !isUnservedOpenAITierPro(modelId) &&
-    !Object.hasOwn(SERVED_UNDER_ANOTHER_ID, modelId) &&
+    ![modelId, ...vendorCatalogueIdsOf(modelId)].some((id) =>
+      Object.hasOwn(SERVED_UNDER_ANOTHER_ID, id),
+    ) &&
     !isShutDownModel(modelId)
   );
 }

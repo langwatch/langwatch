@@ -1,5 +1,7 @@
 import { nowEpochMs, Temporal } from "@langwatch/time";
 
+import { vendorCatalogueIdsOf } from "./provider-catalogue-vendors.ts";
+
 /**
  * The day each provider shuts a catalogue model down, from its own deprecations page, UTC. One
  * line hides a model from that provider's pickers from that day on; its price stays for old
@@ -70,6 +72,12 @@ const MODEL_SHUTDOWN_DATES: Readonly<Record<string, string>> = {
   "gemini/gemini-3.1-flash-lite-preview": "2026-05-25",
   "gemini/gemini-3.1-flash-image-preview": "2026-06-25",
   "gemini/gemini-3-pro-image-preview": "2026-06-25",
+  // https://docs.mistral.ai/getting-started/models/ (deprecated and retired models)
+  "mistralai/mistral-large-2407": "2025-03-30",
+  "mistralai/devstral-2512": "2026-07-31",
+  "mistralai/codestral-2508": "2026-12-31",
+  "mistralai/mistral-large-2512": "2027-04-30",
+  "mistralai/mistral-medium-3-5": "2027-04-30",
   // https://docs.doubleword.ai/inference-api/models#model-deprecations
   "doubleword/deepseek-ai/DeepSeek-V4-Pro-0813": "2026-12-21",
   "doubleword/deepseek-ai/DeepSeek-V4.1-Flash": "2026-12-21",
@@ -142,7 +150,10 @@ export function modelShutdownOf({
   today?: string;
 }): ModelShutdown {
   const id = modelId.replace(/:batch$/, "");
-  const date = Object.hasOwn(MODEL_SHUTDOWN_DATES, id) ? MODEL_SHUTDOWN_DATES[id] : undefined;
+  const key = [id, ...vendorCatalogueIdsOf(id)].find((candidate) =>
+    Object.hasOwn(MODEL_SHUTDOWN_DATES, candidate),
+  );
+  const date = key === undefined ? undefined : MODEL_SHUTDOWN_DATES[key];
   return date !== undefined && date <= today ? { isShutDown: true, date } : { isShutDown: false };
 }
 

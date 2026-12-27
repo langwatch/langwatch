@@ -114,3 +114,33 @@ Feature: A provider lists the catalogue models filed under its vendor's id
     Given an enabled Mistral provider's list of available models
     When "mistral-5" is searched
     Then Mistral 5 Nano and Mistral 5 Flash are listed, and the heading counts 2
+
+  # Mistral's docs (models overview and each model's card, read 2026-12-27) settle the
+  # names below; Mistral also serves -latest aliases and short names the catalogue lacks.
+
+  @unit
+  Scenario: A Mistral model past its shutdown day is not offered, and one close to it says when
+    Given Mistral's docs retire "devstral-2512" on 31 July 2026 and "codestral-2508" on 31 December 2026
+    When the shutdown day of "mistral/devstral-2512" and "mistral/codestral-2508" is looked up on 27 December 2026
+    Then "mistral/devstral-2512" is shut down and no picker offers it
+    And "mistral/codestral-2508" still answers and is due to shut down on 31 December 2026
+
+  @unit
+  Scenario: An evaluation keeps a saved Mistral id the catalogue does not list
+    Given an enabled Mistral provider whose list carries "mistral-5-nano" and "codestral-embed-2505"
+    When an evaluation runs with the judge "mistral/mistral-large-latest" or the embeddings model "mistral/codestral-embed"
+    Then the evaluation is not refused, as before Mistral's list was filled
+    And an OpenAI model outside OpenAI's list is still refused
+
+  @unit
+  Scenario: A project with only Mistral starts on a current Mistral model
+    Given a project whose only provider is an enabled Mistral provider
+    When a default chat model or a virtual key's code snippet needs a Mistral model
+    Then it is a current Mistral 5 model, not the first name the list holds
+
+  @integration
+  Scenario: A key's model limits offer only names the provider serves, keeping ticked ones
+    Given a Mistral provider listing "mistral-5-nano", the renamed "mistral-nemo" and the retired "devstral-2512"
+    When a virtual key's model limits are opened
+    Then only "mistral/mistral-5-nano" can be ticked
+    And a key already limited to "mistral/mistral-nemo" shows it ticked, so it can be taken off

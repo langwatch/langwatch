@@ -3,12 +3,12 @@
  * that list reads its catalogue entry.
  * Spec: specs/model-providers/provider-catalogue-vendors.feature
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { allModelOptions } from "../../model-options.ts";
 import { modelProviders, type ModelProviderEditorValue } from "../../model-provider-registry.ts";
 import { getModelMetadataForFrontend } from "../../model-provider.compatibility.ts";
-import { modelSelectionFrom } from "../../model-selection.ts";
+import { defaultChatModelOf, modelSelectionFrom } from "../../model-selection.ts";
 import {
   findModelById,
   getAllModels,
@@ -19,6 +19,7 @@ import {
   pickServedModelMetadata,
   servedModelIdOf,
 } from "../model-catalog.ts";
+import { modelShutdownOf, upcomingModelShutdownOf } from "../model-shutdowns.ts";
 import { buildProviderOnboardingDefaultPlan } from "../onboarding-defaults.ts";
 
 const offered = ({
@@ -31,27 +32,22 @@ const offered = ({
   modelSelectionFrom({ providers, options: allModelOptions, mode, featureKey: undefined })
     .selectOptions;
 
-/** Checked against the providers' own model lists; a catalogue sync changing them fails here. */
+/** Checked against the providers' docs on 2026-12-27; a catalogue sync changing them fails here. */
 const REVIEWED_MISTRAL_CHAT = [
   "codestral-2508",
-  "devstral-2512",
   "ministral-14b-2512",
   "ministral-3b-2512",
   "ministral-8b-2512",
   "mistral-5-flash",
   "mistral-5-nano",
   "mistral-large",
-  "mistral-large-2407",
   "mistral-large-2512",
   "mistral-large-4-0",
   "mistral-medium-3-5",
   "mistral-small-2603",
-  "pixtral-large-2502",
-  "voxtral-small-24b-2507",
 ];
 const REVIEWED_EMBEDDINGS = [
   "codestral-embed-2505",
-  "mistral-embed",
   "mistral-embed-2312",
   "voyage-3.5",
   "voyage-3.5-lite",
@@ -60,6 +56,8 @@ const REVIEWED_EMBEDDINGS = [
   "voyage-4-lite",
   "voyage-code-4",
 ];
+
+const REVIEWED_ON = "2026-12-27";
 
 const valuesOf = (options: { value: string }[]): string[] => options.map(({ value }) => value);
 
@@ -113,6 +111,8 @@ describe("provider catalogue vendors", () => {
 
       expect(ids).not.toContain("mistral/mistral-nemo");
       expect(ids).not.toContain("mistral/mixtral-8x22b-instruct");
+      expect(ids).not.toContain("mistral/pixtral-large-2502");
+      expect(ids).not.toContain("mistral/voxtral-small-24b-2507");
       expect(ids).toContain("mistral/mistral-large-2512");
     });
 
@@ -179,6 +179,12 @@ describe("provider catalogue vendors", () => {
   });
 
   describe("when the catalogue is synced again", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date(`${REVIEWED_ON}T12:00:00Z`));
+    });
+    afterEach(() => vi.useRealTimers());
+
     /** @scenario The models Mistral and Voyage pickers offer are a reviewed set */
     it("offers exactly the reviewed Mistral and Voyage ids", () => {
       const chat = valuesOf(getPickableProviderModelOptions("mistral", "chat"));
@@ -189,6 +195,37 @@ describe("provider catalogue vendors", () => {
 
       expect(chat.toSorted()).toEqual(REVIEWED_MISTRAL_CHAT);
       expect(embeddings.toSorted()).toEqual(REVIEWED_EMBEDDINGS);
+    });
+  });
+
+  describe("when a Mistral model's shutdown day is looked up by the id a picker offers", () => {
+    /** @scenario A Mistral model past its shutdown day is not offered, and one close to it says when */
+    it("finds the day Mistral's docs give for the mistral/ id", () => {
+      expect(modelShutdownOf({ modelId: "mistral/devstral-2512", today: REVIEWED_ON })).toEqual({
+        isShutDown: true,
+        date: "2026-07-31",
+      });
+      expect(
+        modelShutdownOf({ modelId: "mistral/mistral-large-2407", today: REVIEWED_ON }),
+      ).toEqual({ isShutDown: true, date: "2025-03-30" });
+      expect(
+        upcomingModelShutdownOf({ modelId: "mistral/codestral-2508", today: REVIEWED_ON }),
+      ).toEqual({ isUpcoming: true, date: "2026-12-31" });
+      expect(
+        modelShutdownOf({ modelId: "mistral/mistral-5-flash", today: REVIEWED_ON }).isShutDown,
+      ).toBe(false);
+    });
+  });
+
+  describe("when a project whose only provider is Mistral needs a default chat model", () => {
+    /** @scenario A project with only Mistral starts on a current Mistral model */
+    it("starts on Mistral 5 Nano, the fast tier", () => {
+      expect(
+        defaultChatModelOf({
+          resolved: undefined,
+          providers: [{ provider: "mistral", enabled: true }],
+        }),
+      ).toEqual({ status: "found", model: "mistral/mistral-5-nano" });
     });
   });
 
