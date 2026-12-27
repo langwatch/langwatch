@@ -3,6 +3,7 @@
  * it never says a setting is in when the form left it out. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-filled-in-by-langy.feature
  */
+import { exactCheckWriteOf, isExactCheck } from "./online-evaluation-exact-checks.ts";
 import type { JudgeDraft } from "./online-evaluation-judge.ts";
 import { PII_ENTITY_CHOICES } from "./online-evaluation-pii.ts";
 
@@ -49,6 +50,10 @@ const isPrompted = ({ engine }: JudgeDraft) => engine === "llm_judge" || engine 
 function heldSettingsOf(judge: JudgeDraft): readonly string[] {
   if (judge.engine === "query") return Object.keys(judge.query);
   if (judge.engine === "pii") return ["entities", "min_threshold"];
+  if (isExactCheck(judge.engine)) {
+    const { settings } = exactCheckWriteOf({ check: judge.engine, checks: judge.exact });
+    return Object.keys(settings);
+  }
   if (!isPrompted(judge)) return [];
   return [
     "model",

@@ -61,6 +61,19 @@ Feature: Langy fills in the online evaluation editor
     Then the prompt is written
     And a part the form does not show is refused only when its value differs
 
+  @unit
+  Scenario: Langy changes one setting of an exact check
+    Given the judge is Exact match, which ignores case, outer spaces and punctuation
+    When Langy writes that case counts
+    Then Exact match still ignores outer spaces and punctuation
+    And a setting Exact match does not have is refused by name
+
+  @unit
+  Scenario: Langy writes text rules in place of the judge
+    Given the judge is an LLM judge
+    When Langy writes text rules
+    Then the judge is Text rules with the rules it wrote
+
   @integration
   Scenario: A query the server refuses is not written
     When Langy writes a query that names a column that does not exist

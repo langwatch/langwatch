@@ -8,6 +8,7 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { judgeOfFields } from "./online-evaluation-draft-fields.ts";
+import { isExactCheck } from "./online-evaluation-exact-checks.ts";
 import { findUnheldNames } from "./online-evaluation-judge-held.ts";
 import {
   judgeWriteOf,
@@ -134,6 +135,11 @@ function judgeWithUpdate({
   if (engine === "query") return { ...judge, engine, query: read.query };
   if (engine === "pii") return { ...judge, engine, pii: read.pii };
   if (engine === "topics") return { ...judge, engine };
+  if (isExactCheck(engine)) {
+    const { match, rules } = read.exact;
+    const sent = engine === "exact_match" ? { match } : { rules };
+    return { ...judge, engine, exact: { ...judge.exact, ...sent } };
+  }
   return promptJudgeAfter({ judge, read, update });
 }
 

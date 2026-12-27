@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { acceptQuery, editJudge, setName } from "../online-evaluation-draft-edits.ts";
 import { monitorDraftOf, openedDraftOf, shownJudgeOf } from "../online-evaluation-draft-fields.ts";
 import type { EditorDraft } from "../online-evaluation-draft.ts";
+import { DEFAULT_EXACT_CHECKS } from "../online-evaluation-exact-checks.ts";
 import { DEFAULT_JUDGE, withPrompt, type JudgeDraft } from "../online-evaluation-judge.ts";
 import { editAsLangy, langyChangesOf } from "../online-evaluation-langy-changes.ts";
 import {
@@ -209,6 +210,36 @@ describe("writing an update", () => {
     },
   };
 
+  const RULE = { field: "output", rule: "contains", value: "sorry" } as const;
+
+  /** @scenario "Langy changes one setting of an exact check" */
+  it("writes that case counts and leaves the rest of the check", () => {
+    const start = opened({ engine: "exact_match" });
+    const judgeWith = (settings: object) => ({ judge: { config: { settings } } });
+
+    expect(
+      judgeOf(writtenOf({ draft: start, update: judgeWith({ case_sensitive: true }) })),
+    ).toEqual({
+      ...judgeOf(start),
+      exact: {
+        ...DEFAULT_EXACT_CHECKS,
+        match: { ...DEFAULT_EXACT_CHECKS.match, ignoresCase: false },
+      },
+    });
+    expect(write({ draft: start, update: judgeWith({ trim: true }) })).toMatchObject({
+      issues: [{ message: expect.stringContaining("no judge.config.settings.trim for") }],
+    });
+  });
+
+  /** @scenario "Langy writes text rules in place of the judge" */
+  it("switches an LLM judge to text rules", () => {
+    const judge = { config: { evaluatorType: "langevals/basic", settings: { rules: [RULE] } } };
+    expect(judgeOf(writtenOf({ draft: opened(LLM), update: { judge } }))).toMatchObject({
+      engine: "text_rules",
+      exact: { rules: [RULE] },
+    });
+  });
+
   /** @scenario "A judge sent back as Langy read it is taken" */
   it.each<JudgeRow>([
     ["a score", { ...LLM, resultType: "score", failOn: [] }],
@@ -216,6 +247,8 @@ describe("writing an update", () => {
     ["a saved judge, with a limit the form does not show", LLM, SAVED],
     ["a decision", { engine: "decision", decisionModel: "langwatch/instant-evals" }],
     ["personal data", { engine: "pii" }],
+    ["exact match", { engine: "exact_match" }],
+    ["text rules", { engine: "text_rules", exact: { ...DEFAULT_EXACT_CHECKS, rules: [RULE] } }],
   ])("takes back %s as the state answers it", (_, judge, base) => {
     const start = opened(judge);
     const read = readJudgeOf(start, base);
