@@ -11,6 +11,8 @@ import { WorkflowEngineNotConfiguredError } from "@langwatch/workflow-contract";
 
 export type ExactCheckUnavailability =
   | "settings_not_accepted"
+  /** A streamed chunk waits less than a Python process takes to start. */
+  | "no_time_for_the_sandbox"
   | "engine_not_configured"
   | "code_blocks_disabled"
   | "code_runner_missing"
@@ -22,7 +24,8 @@ const CODE_BLOCKS_DISABLED = /^code blocks are disabled:/;
 /** How Go reports that there is no interpreter; an overloaded server fails to start one too. */
 const INTERPRETER_MISSING =
   /^(?:fork\/exec |exec: ).*(?:executable file not found|no such file or directory|permission denied)/;
-const LIBRARY_MISSING = /^ModuleNotFoundError: No module named '(sqlglot|markdown|jsonschema)'/;
+const LIBRARY_MISSING =
+  /^ModuleNotFoundError: No module named '(sqlglot|markdown|jsonschema|rapidfuzz)'/;
 
 /** Why the failed run could not have worked on this server, or "ran" for any other failure. */
 export function exactCheckFailureKindOf(

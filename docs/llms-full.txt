@@ -115,7 +115,7 @@ Things the sandbox enforces, in the order people trip on them:
 - **Entry point**: `class Code` with `__call__` (no constructor arguments).
 - **`secrets` is injected** into the module globals. It is _not_ the Python stdlib `secrets` module. Do **not** `import secrets`; that would shadow the injected namespace. `os.environ` is _not_ populated in the sandbox.
 - **Return every declared output key**, or the run fails with `missing_output`.
-- **Available packages**: `requests`, `httpx`, `pydantic`, `sqlglot`, `markdown`, `jsonschema`, `langwatch`.
+- **Available packages**: `requests`, `httpx`, `pydantic`, `sqlglot`, `markdown`, `jsonschema`, `rapidfuzz`, `langwatch`.
 - **Budget**: the token fetch _plus_ your API call must finish inside the runner's wall-clock limit (60s by default). Keep explicit timeouts on both requests.
 - **Failure behavior**: `raise_for_status()` puts the URL and status code in the error, never the request body, so a rejected credential fails with a clear error and does not expose the secret.
 
@@ -12863,7 +12863,7 @@ A request is checked with all its messages and tool definitions, so a long conve
 
 An evaluation that cannot complete (a timeout, an evaluator error, an evaluator that is no longer marked as a guardrail) is not a pass.
 
-- **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch to run the check, the check does not answer within the timeout, or LangWatch cannot read the guardrail's evaluator, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
+- **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
 
 The `503` carries `"retryable": true`: the same request can pass when you send it again. After a check on the response, a retry calls the model again and is billed again.
@@ -40036,7 +40036,7 @@ LangWatch provides a library of ready-to-use evaluators:
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
-The evaluator picker in the platform has two more entries. **Custom (Code)** runs a Python function you write in a sandbox with `requests`, `httpx`, `pydantic`, `sqlglot`, `markdown`, `jsonschema` and the LangWatch SDK available, with a 10 minute limit per call by default. **Custom (from Workflow)** runs one of your workflows as the evaluator.
+The evaluator picker in the platform has two more entries. **Custom (Code)** runs a Python function you write in a sandbox with `requests`, `httpx`, `pydantic`, `sqlglot`, `markdown`, `jsonschema`, `rapidfuzz` and the LangWatch SDK available, with a 10 minute limit per call by default. **Custom (from Workflow)** runs one of your workflows as the evaluator.
 
 ## Quick Examples
 
@@ -83295,6 +83295,10 @@ Each project gets a fair share of the workers, so one busy project can't slow do
 
 To give a single project more, raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers.extraEnvs`: the number of traces one project can have in progress at once (default `50`). At the default, one project on its own processes about 60 spans per second. Setting it to `0` turns the limit off and lets one project take every worker.
 
+Evaluations running for a project, with the jobs that store their results, use at most 80% of this number (40 of 50), so its new traces are still processed while evaluations wait. A limit of `1` is not split.
+
+The other 20% also needs free slots on the workers: one worker starts with 100, shared by all projects. Before you raise the limit, or when several projects run many evaluations at once, add up 80% of the limit for each busy project and keep the total below 100 for each worker replica.
+
 ### Background work and a busy PostgreSQL
 
 Workers and the app share one PostgreSQL. Each worker times a small test query to see when the database is busy. By default it only measures, and holds no background work back.
@@ -83338,22 +83342,39 @@ To stop any single statement from a worker running too long, add `statement_time
 | Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](#background-work-and-a-busy-postgresql) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
-| Code, exact match, basic rule, blocklist or format evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once). Exact match, basic rule, blocklist and format guardrails run on LangEvals: for those, increase `langevals.replicaCount` |
+| Code, regex rule, blocklist, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
 | Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
 
 ### Code runs at once
 
-Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and exact match, basic rule, blocklist and format evaluations. Each replica starts a limited number of them at once, and the rest wait their turn.
+Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and regex rule, blocklist, format and context evaluations, also as guardrails. Each replica starts a limited number of them at once, and the rest wait their turn.
 
-Exact match, basic rule, blocklist and format guardrails run on LangEvals and do not count here.
+Exact match evaluations and basic rules without a regular expression run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, and many rules on a long text. Guardrails with a regex rule, blocklist, format or context check on streamed chunks run on LangEvals and do not count here.
 
 - The limit is 8 for each CPU the replica may use, counting at least 2 CPUs. A replica with the chart's 1 CPU limit runs 16 at once.
 - To change it, set `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS` in `langwatch_nlp.extraEnvs`. Each process takes about 14 MB before the memory your code uses, so raise the memory limit with it.
 - One short run takes about 0.25 CPU seconds, nearly all of it to start Python. A replica completes about 2 runs a second with a 500m CPU limit, 3 with 1 CPU and 6 with 2 CPUs. Plan for half of that: a replica that receives runs as fast as it can complete them does not catch up after a burst. Your own code adds to it.
 - A run waits for at most half of its time limit, or half of the time its caller waits if that is shorter.
-- A queued online evaluation with a code evaluator, a workflow evaluator or an exact check that gets no turn is tried again after 5 seconds, until its retry window ends. Every other run ends with an error that asks to try again.
+- A queued online evaluation with a code evaluator, a workflow evaluator or an exact check that gets no turn is tried again after 5 seconds, until its retry window ends. A gateway guardrail that gets no turn answers a `503` the caller can send again, or lets the request through if you set it to fail open. Every other run ends with an error that asks to try again.
 - The limit is soft. Code with an open connection to the host and port of the configured `LANGWATCH_ENDPOINT` does not count towards it, so that code which calls a workflow does not hold back that workflow's own code. When the connection closes the code counts again, and a replica can run more processes than the limit until enough of them end.
+
+### Exact checks used as guardrails
+
+A guardrail that runs a regex rule, blocklist, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, LangEvals runs these checks: the numbers and the limit below do not apply, and `langevals.replicaCount` is the setting to raise.
+
+The more code runs at once, the longer a check waits. On one CPU and 1 GiB:
+
+| Checks at once | Regex rule, typical and slowest 5% | SQL format, typical and slowest 5% |
+| -------------- | --------------------------------- | --------------------------------- |
+| 1              | 0.06 s, 0.07 s                    | 0.12 s, 0.14 s                    |
+| 8              | 0.7 s, 0.8 s                      | 1.3 s, 1.5 s                      |
+| 16             | 1.5 s, 2 s                        | 2.8 s, 3.7 s                      |
+| 32, half waiting | 3 s, 5 s                          | 5.5 s, 9 s                        |
+
+That is about 11 regex rules or 6 SQL checks a second for each CPU. A check waits up to 5 seconds for its turn and is stopped after 10 seconds of running. In both cases the gateway answers a `503` the caller can send again, or lets the request through if you set the guardrail to fail open.
+
+If your guarded traffic runs 8 or more checks at once, raise `langwatch_nlp.replicaCount` or give the service more CPU. Guardrails on streamed chunks do not use the NLP service.
 
 ### Horizontal Pod Autoscaler (HPA)
 
@@ -90454,7 +90475,7 @@ keywords: usage report, telemetry, self-hosted, dictionary, fields, opt out, pri
 {/* Generated by `bash docs/scripts/generate-usage-report-dictionary.sh` from */}
 {/* modules/ops/contract/src/usage-report.ts. Do not edit by hand. */}
 
-This page is schema version 6 of the report, and the report carries that number in `report_schema_version`. The dictionary in the code renders this page, so a field on this page is a field the report can carry and a field the report carries is on this page.
+This page is schema version 7 of the report, and the report carries that number in `report_schema_version`. The dictionary in the code renders this page, so a field on this page is a field the report can carry and a field the report carries is on this page.
 
 Each field has a category, and the category decides what switches it off. The report is one JSON document a day; see [Data and telemetry](/self-hosting/data-and-telemetry) for where it goes and how to read your own copy of it.
 
@@ -90583,6 +90604,10 @@ Switched off as a whole from **Settings, Checkup**. `hostname` has a switch of i
 | `instant_eval_judged_results` | lifetime | How many results Instant Evals judged, one per question per judged text (recalls add no row). | eval_results rows with Status judged, counted per organization and added up |
 | `instant_eval_judged_results_7d` | last 7 days | How many results Instant Evals judged, one per question per judged text (recalls add no row). Over the last seven days. | eval_results rows with Status judged, counted per organization and added up |
 | `instant_eval_judged_results_28d` | last 28 days | How many results Instant Evals judged, one per question per judged text (recalls add no row). Over the last twenty-eight days. | eval_results rows with Status judged, counted per organization and added up |
+| `online_evaluation_runs_7d` | last 7 days | How many online evaluations the install's evaluators answered or failed. Skipped runs are counted apart. | evaluation_runs of each project's own online evaluations, counted per project |
+| `online_evaluation_errors_7d` | last 7 days | How many of those runs failed, so an install whose judges stopped answering can be helped before somebody notices missing results. | evaluation_runs with Status error, counted per project |
+| `online_evaluations_skipped_7d` | last 7 days | How many online evaluations were skipped rather than run, because a judge with no model to call can show as skipped and not as failed. | evaluation_runs with Status skipped, counted per project |
+| `online_evaluations_by_engine_7d` | last 7 days | The same three counts per kind of evaluator (LLM judge, decision model, code and so on), which says whether one kind is failing or all of them. Under our own names for the kinds, never the name of an evaluation or a model. | evaluation_runs.Engine, or the kind the evaluator type runs on where none is recorded |
 | `langy_turns` | lifetime | How many questions Langy has answered, which says whether the assistant is used or only present. | LangyConversationTurnProjection |
 | `langy_turns_7d` | last 7 days | How many questions Langy has answered, which says whether the assistant is used or only present. Over the last seven days. | LangyConversationTurnProjection |
 | `langy_turns_28d` | last 28 days | How many questions Langy has answered, which says whether the assistant is used or only present. Over the last twenty-eight days. | LangyConversationTurnProjection |
