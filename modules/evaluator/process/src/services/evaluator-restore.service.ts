@@ -1,7 +1,6 @@
 import {
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
-  EvaluatorWorkflowAlreadyAssignedError,
   evaluatorConfigSchema,
   evaluatorWriteAuthorOf,
   type Evaluator,
@@ -36,7 +35,8 @@ export class EvaluatorRestoreService {
 
   /**
    * Replaces the name, type, config, engine and workflow (its pinned version included) with the
-   * older version's, never merged. Writes nothing when the evaluator already holds all of it.
+   * older version's, never merged. Writes nothing when the evaluator already holds all of it, and
+   * refuses a workflow another evaluator took since.
    */
   async restoreVersion(
     input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
@@ -61,6 +61,7 @@ export class EvaluatorRestoreService {
       workflowVersionId: old.workflowVersionId,
       commitMessage: input.commitMessage ?? `Restored version ${version}`,
       author: evaluatorWriteAuthorOf(input.caller),
+      isRestore: true,
     });
     if (typeof written.version === "number") return { saved: true, version: written.version };
 
@@ -71,7 +72,7 @@ export class EvaluatorRestoreService {
     return { saved: false, version: latest.get(evaluatorId) ?? version };
   }
 
-  /** Refuses a check that no longer runs, and a workflow gone or taken by another evaluator. */
+  /** Refuses a check that no longer runs, and a workflow that is archived or gone. */
   async #assertRestorable(input: {
     existing: Evaluator;
     old: EvaluatorVersionRecord;
@@ -82,16 +83,8 @@ export class EvaluatorRestoreService {
     if (old.type === "evaluator" && config.evaluatorType !== current?.evaluatorType) {
       assertNotRetired(config);
     }
-    if (!old.workflowId || old.workflowId === existing.workflowId) return;
-
+    if (!old.workflowId) return;
     const { projectId } = existing;
     await this.#deps.workflows.assertInProject({ workflowId: old.workflowId, projectId });
-    const owner = await this.#deps.repository.findByWorkflow({
-      workflowId: old.workflowId,
-      projectId,
-    });
-    if (owner && owner.id !== existing.id) {
-      throw new EvaluatorWorkflowAlreadyAssignedError(old.workflowId);
-    }
   }
 }

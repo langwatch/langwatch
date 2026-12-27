@@ -820,7 +820,7 @@ For an online evaluation:
 
 1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Wait until the result of that trace has the status `processed`. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+3. Check every 15 seconds, for up to 3 minutes, until the result of that trace has the status `processed`. Without one, sampling or the query may have left the trace out: try up to 3 other interactions the query matches, then tell the user the evaluation is not verified yet. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
    ```bash
    langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
    ```
@@ -4653,7 +4653,7 @@ For an online evaluation:
 
 1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Wait until the result of that trace has the status `processed`. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+3. Check every 15 seconds, for up to 3 minutes, until the result of that trace has the status `processed`. Without one, sampling or the query may have left the trace out: try up to 3 other interactions the query matches, then tell the user the evaluation is not verified yet. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
    ```bash
    langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
    ```

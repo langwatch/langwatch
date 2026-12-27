@@ -23,6 +23,7 @@ vi.mock("ora", () => ({
   default: () => ({ start: vi.fn().mockReturnThis(), succeed: vi.fn(), fail: vi.fn() }),
 }));
 
+import { setOutputFormat } from "../../../utils/outputScope";
 import { createEvaluatorCommand } from "../create";
 import { getEvaluatorCommand } from "../get";
 import { evaluatorRestoreCommand } from "../restore";
@@ -67,6 +68,19 @@ const printed = () =>
     .mocked(console.log)
     .mock.calls.map((call) => String(call[0]))
     .join("\n");
+
+/** The error a command refused with `-o json` printed, and what it wrote for people. */
+const refusedAsJson = async (command: () => Promise<unknown>) => {
+  vi.mocked(console.log).mockClear();
+  vi.mocked(console.error).mockClear();
+  setOutputFormat("json");
+  try {
+    await expect(command()).rejects.toThrow(ProcessExitError);
+  } finally {
+    setOutputFormat("text");
+  }
+  return { ...JSON.parse(printed()), text: refused() };
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -128,17 +142,19 @@ describe("evaluatorRestoreCommand()", () => {
       evaluator: LATEST,
     });
 
-    await expect(evaluatorRestoreCommand("tone", "1")).rejects.toThrow(ProcessExitError);
+    const { error, text } = await refusedAsJson(() => evaluatorRestoreCommand("tone", "1"));
 
-    expect(refused()).toMatch(/Asked for v1, but LangWatch restored v3/);
+    expect(error).toMatchObject({ code: "validation_error", meta: { fields: ["version"] } });
+    expect(text).toMatch(/Asked for v1, but LangWatch restored v3/);
   });
 
   /** @scenario "A client stops when the server restored another version" */
   it("names an older LangWatch without the restore, and keeps the platform's own refusals", async () => {
     const missing = new EvaluatorsApiError("Not found", "restore", undefined, 404);
     service.restoreVersion.mockRejectedValueOnce(missing);
-    await expect(evaluatorRestoreCommand("tone", "1")).rejects.toThrow(ProcessExitError);
-    expect(refused()).toContain("cannot restore evaluator versions yet, so nothing was saved");
+    const { error, text } = await refusedAsJson(() => evaluatorRestoreCommand("tone", "1"));
+    expect(error).toMatchObject({ code: "validation_error", meta: { fields: ["version"] } });
+    expect(text).toContain("cannot restore evaluator versions yet, so nothing was saved");
 
     const unknown = Object.assign(new Error("No version 9"), {
       isLangWatchHandledError: true,
@@ -155,7 +171,10 @@ describe("the evaluator a create and a get print", () => {
   it("prints the id with the next command, and the extra questions", async () => {
     const created = await createEvaluatorCommand("Tone", { type: "langevals/llm_boolean" });
     created?.table();
-    expect(printed()).toContain('langwatch monitor create "Tone" --evaluator-id evaluator_1');
+    expect(printed()).toContain("langwatch monitor create Tone --evaluator-id evaluator_1");
+    const quoted = await createEvaluatorCommand('Judge "tone"', { type: "langevals/llm_boolean" });
+    quoted?.table();
+    expect(printed()).toContain(`monitor create 'Judge "tone"' --evaluator-id evaluator_1`);
 
     const row = { ...LATEST, decisionAsks: ASKS, fields: [], outputFields: [] };
     service.get.mockResolvedValueOnce(row as never);
@@ -207,10 +226,14 @@ describe("a code evaluator's update", () => {
   ])("refuses a flag that a %s evaluator does not read", async (type, flags, named) => {
     service.get.mockResolvedValue({ ...LATEST, type });
 
-    await expect(updateEvaluatorCommand("tone", flags)).rejects.toThrow(ProcessExitError);
+    const { error, text } = await refusedAsJson(() => updateEvaluatorCommand("tone", flags));
 
     expect(service.update).not.toHaveBeenCalled();
-    expect(refused()).toContain(named);
+    expect(error).toMatchObject({
+      code: "validation_error",
+      meta: { fields: expect.arrayContaining(Object.keys(flags)) },
+    });
+    expect(text).toContain(named);
   });
 });
 

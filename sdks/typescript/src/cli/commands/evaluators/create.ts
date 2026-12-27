@@ -8,6 +8,7 @@ import { commandValidationError, reportCommandError } from "../../utils/errorOut
 import type { CommandResult } from "../../utils/output";
 import { createSpinner } from "../../utils/spinner";
 import { failSpinner } from "../../utils/spinnerError";
+import { shellQuote } from "../../utils/timeWindow";
 import { closestEvaluatorTypes, isValidEvaluatorType } from "./catalog";
 import {
   readCodeFile,
@@ -137,7 +138,7 @@ export const createEvaluatorCommand = async (
   return {
     data: evaluator,
     table: () => {
-      const next = `langwatch monitor create "${evaluator.name}" --evaluator-id ${evaluator.id}`;
+      const next = `langwatch monitor create ${shellQuote(evaluator.name)} --evaluator-id ${evaluator.id}`;
       console.log(`  ${chalk.gray("ID:")}            ${chalk.green(evaluator.id)}`);
       console.log(`  ${chalk.gray("Judge traffic:")} ${chalk.cyan(next)}`);
       if (evaluator.platformUrl) {

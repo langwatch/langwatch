@@ -176,6 +176,7 @@ Feature: Evaluator versions and deploy labels
     Given an evaluator that already is version 1
     When version 1 is restored
     Then no version is added
+    And its last editor and the time of its last edit stay as they were
     And the response says "saved": false
 
   @integration
@@ -189,6 +190,7 @@ Feature: Evaluator versions and deploy labels
     When version 1 is restored
     Then it is refused with code "evaluator_workflow_already_assigned"
     And no version is added
+    And of two evaluators restored to one workflow at the same moment, one is refused
 
   @unit
   Scenario: A restore of a version whose workflow is archived is refused
@@ -197,6 +199,7 @@ Feature: Evaluator versions and deploy labels
     When version 1 is restored
     Then it is refused with code "workflow_not_found"
     And no version is added and the evaluator keeps running the second workflow
+    And an older version on the workflow the evaluator still runs is refused too
 
   @unit
   Scenario: A restore of a check that no longer runs is refused

@@ -204,6 +204,6 @@ describe("POST /api/v1/evaluators/:evaluatorId/versions/:version/restore", () =>
     const { status, body } = await post(`/${id}/versions/9/restore`);
 
     expect(status).toBe(404);
-    expect(JSON.stringify(body)).toContain("evaluator_version_not_found");
+    expect(body).toMatchObject({ code: "evaluator_version_not_found" });
   });
 });

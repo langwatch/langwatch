@@ -46,6 +46,19 @@ describe("restoring an evaluator version", () => {
         workflowId: "workflow_2",
       });
     });
+
+    /** @scenario "A restore of a version whose workflow is archived is refused" */
+    it("refuses an older name of an evaluator that still runs the workflow", async () => {
+      const { app, store, createEvaluator } = setup();
+      const { id } = await createEvaluator();
+      await app.update({ id, projectId, data: { name: "Renamed" }, caller: ada });
+      store.archive("workflow_1");
+
+      await expect(
+        app.restoreVersion({ projectId, evaluatorId: id, version: 1, caller: ada }),
+      ).rejects.toMatchObject({ code: "workflow_not_found" });
+      expect((await app.listVersions({ projectId, evaluatorId: id })).versions).toHaveLength(2);
+    });
   });
 
   describe("when the old version ran a retired check", () => {
