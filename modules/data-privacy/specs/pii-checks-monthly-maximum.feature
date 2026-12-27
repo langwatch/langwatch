@@ -190,11 +190,11 @@ Feature: PII checks have a price of their own and a monthly maximum
       And its terms stay as they were
 
     @integration
-    Scenario: A charge whose maximum cannot be saved is not kept
-      Given an organization whose checks staff keep free
-      When staff charge its checks with a maximum, and the maximum cannot be saved
-      Then the call fails and its checks stay free
-      And a charge set again starts from its own moment
+    Scenario: A change of who pays that stops halfway leaves whole terms
+      Given an organization whose checks staff keep free, or charge with a maximum
+      When staff change one into the other, and any one of the writes fails
+      Then the call fails, and the terms and the amount are the ones before or the ones asked for
+      And the same call again completes the change
 
     @integration
     Scenario: Staff take their charge away

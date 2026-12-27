@@ -154,48 +154,47 @@ export class PiiCheckTermsService {
     this.#states.clear();
   }
 
-  /**
-   * What staff set, in place of what they set before. The charge and the marks are two modules'
-   * rows, so a write that fails in between never leaves a charge staff did not get to set.
-   */
+  /** What staff set, in place of what they set before. */
   async set(write: PiiCheckTermsWrite): Promise<PiiCheckTerms> {
     if (this.deps.selfHosted) return LICENSED;
-    const { organizationId, kind } = write;
-    const { organizations, repository } = this.deps;
-    const marks = checkMarksOf(write);
+    const { organizationId } = write;
     const { terms, acceptedByAdmin } = await this.#termsOf({ organizationId });
-    if (kind === "kept_free" && acceptedByAdmin) throw new PiiChecksPriceAlreadyAcceptedError();
-    if (kind === "charged" && terms.kind !== "charged") {
-      await this.#assertPayable({ organizationId });
-      await organizations.recordPiiChecksStaffCharge({ organizationId });
-      try {
-        await repository.setCheckMarks({ organizationId, marks });
-      } catch (error) {
-        await this.#undoCharge({ organizationId });
-        throw error;
-      }
-    } else {
-      if (kind === "none") await organizations.withdrawPiiChecksStaffCharge({ organizationId });
-      await repository.setCheckMarks({ organizationId, marks });
-      // After the marks, so checks kept free have terms at every moment.
-      if (kind === "kept_free") {
-        await organizations.withdrawPiiChecksStaffCharge({ organizationId });
-      }
+    if (write.kind === "kept_free" && acceptedByAdmin) {
+      throw new PiiChecksPriceAlreadyAcceptedError();
     }
-    this.forgetStates();
+    const starts = write.kind === "charged" && terms.kind !== "charged";
+    if (starts) await this.#assertPayable({ organizationId });
+    try {
+      await this.#save({ write, starts });
+    } finally {
+      this.forgetStates();
+    }
     return this.#describe({ organizationId });
   }
 
-  /** Staff read the error of the write that failed, whether or not the charge could be undone. */
-  async #undoCharge({ organizationId }: { organizationId: string }): Promise<void> {
-    try {
-      await this.deps.organizations.withdrawPiiChecksStaffCharge({ organizationId });
-    } catch (error) {
-      logger.error(
-        { organizationId, error },
-        "a charge for PII checks stayed without the maximum staff asked for; set its terms again",
-      );
+  /**
+   * The charge and the marks are two modules' rows. Both marks stand while the charge changes, and
+   * it decides which one counts, so stopped at any write nobody is charged up to an amount staff
+   * did not set. The same call again completes it.
+   */
+  async #save({ write, starts }: { write: PiiCheckTermsWrite; starts: boolean }): Promise<void> {
+    const { organizationId, kind } = write;
+    const { organizations, repository } = this.deps;
+    const marks = checkMarksOf(write);
+    const before = await repository.getCheckMarks({ organizationId });
+    if (starts) {
+      const { freeMonthlyNanoUsd } = before;
+      await repository.setCheckMarks({ organizationId, marks: { ...marks, freeMonthlyNanoUsd } });
+      await organizations.recordPiiChecksStaffCharge({ organizationId });
     }
+    if (kind === "kept_free") {
+      const { maximumNanoUsd } = before;
+      await repository.setCheckMarks({ organizationId, marks: { ...marks, maximumNanoUsd } });
+    }
+    if (kind === "kept_free" || kind === "none") {
+      await organizations.withdrawPiiChecksStaffCharge({ organizationId });
+    }
+    await repository.setCheckMarks({ organizationId, marks });
   }
 
   /** A price nobody could bill is refused before anything is saved. */

@@ -111,31 +111,42 @@ describe("given an organization on a paid plan whose admins accepted no price", 
   });
 });
 
-describe("given an organization whose terms cannot be saved", () => {
-  /** @scenario "A charge whose maximum cannot be saved is not kept" */
-  it("fails, charges nobody, and starts a retried charge from the retry", async () => {
-    let isDown = false;
-    const org = await dataPrivacyOverMemory({
-      checkMarksWrite: async () => {
-        if (isDown) throw new Error("the store is down");
-      },
-    });
-    await org.app.setPiiCheckTerms(KEEP_FREE);
-    isDown = true;
-    const charge = { ...CHARGE, monthlyMaximumUsd: 25 };
+describe("given a store that fails while staff change who pays", () => {
+  const CHARGE_25 = { ...CHARGE, monthlyMaximumUsd: 25 };
+  const FREE = { terms: { kind: "kept_free" }, monthlyMaximumNanoUsd: 2.35 * USD };
+  const CHARGED = { terms: { kind: "charged", by: "staff" }, monthlyMaximumNanoUsd: 25 * USD };
 
-    await expect(org.app.setPiiCheckTerms(charge)).rejects.toThrow("the store is down");
-    await expect(org.app.getPiiCheckTerms(PROJECT)).resolves.toMatchObject({
-      terms: { kind: "kept_free" },
-    });
+  /** @scenario "A change of who pays that stops halfway leaves whole terms" */
+  it.each([
+    { from: KEEP_FREE, to: CHARGE_25, write: 1, left: FREE },
+    { from: KEEP_FREE, to: CHARGE_25, write: 2, left: FREE },
+    { from: KEEP_FREE, to: CHARGE_25, write: 3, left: CHARGED },
+    { from: CHARGE_25, to: KEEP_FREE, write: 1, left: CHARGED },
+    { from: CHARGE_25, to: KEEP_FREE, write: 2, left: CHARGED },
+    { from: CHARGE_25, to: KEEP_FREE, write: 3, left: FREE },
+  ])(
+    "from $from.kind to $to.kind, stopped at write $write, leaves $left.terms.kind",
+    async ({ from, to, write, left }) => {
+      let writesLeft = Infinity;
+      const org = await dataPrivacyOverMemory({
+        checkTermsWrite: async () => {
+          writesLeft -= 1;
+          if (writesLeft < 0) throw new Error("the store is down");
+        },
+      });
+      await org.app.setPiiCheckTerms(from);
 
-    isDown = false;
-    vi.setSystemTime(LATER);
-    await expect(org.app.setPiiCheckTerms(charge)).resolves.toMatchObject({
-      terms: { by: "staff", since: LATER },
-      monthlyMaximumNanoUsd: 25 * USD,
-    });
-  });
+      writesLeft = write - 1;
+      await expect(org.app.setPiiCheckTerms(to)).rejects.toThrow("the store is down");
+      writesLeft = Infinity;
+
+      await expect(org.app.getPiiCheckTerms(PROJECT)).resolves.toMatchObject(left);
+      await expect(org.app.setPiiCheckTerms(to)).resolves.toMatchObject({
+        terms: { kind: to.kind },
+        monthlyMaximumNanoUsd: to.monthlyMaximumUsd * USD,
+      });
+    },
+  );
 });
 
 describe("given an organization whose checks staff charge", () => {
