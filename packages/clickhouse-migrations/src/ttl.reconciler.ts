@@ -531,6 +531,17 @@ function isReconcilerOwnedElement({
   );
 }
 
+/** A GROUP BY rule holds commas the element split cannot read, so its table is never rewritten. */
+function groupByPlan({ table }: { table: string }): TableTTLPlan {
+  return {
+    kind: "skip",
+    ttl: "",
+    level: "warn",
+    message: "Table TTL has a GROUP BY rule, leaving its TTL for an operator",
+    context: { table },
+  };
+}
+
 /** The TTL elements to write: stored ones minus moves, with owned clauses rebuilt when missing. */
 function retentionOnlyElements({
   elements,
@@ -574,15 +585,7 @@ function planRetentionOnlyTTL({
       context: { table, policy: tableInfo.storage_policy },
     };
   }
-  if (elements.some(isGroupByTTLElement)) {
-    return {
-      kind: "skip",
-      ttl: "",
-      level: "warn",
-      message: "Table TTL has a GROUP BY rule, leaving its TTL for an operator",
-      context: { table },
-    };
-  }
+  if (elements.some(isGroupByTTLElement)) return groupByPlan({ table });
 
   const ttl = retentionOnlyElements({ elements, tableConfig, deletes });
   return {
@@ -597,8 +600,8 @@ function planRetentionOnlyTTL({
 }
 
 /**
- * MODIFY TTL replaces the whole expression atomically, so a table that carries DELETE clauses
- * always re-emits them, or a hot-days bump would silently drop them.
+ * MODIFY TTL replaces the whole expression atomically, so every stored DELETE clause is written
+ * again, an operator's own included, or a hot-days bump would silently drop it.
  */
 function planTieredTTL({
   tableConfig,
@@ -613,6 +616,7 @@ function planTieredTTL({
   const desiredDays = resolveHotDays(tableConfig, hotDayOverrides);
   const currentDays = parseTTLDaysFromEngineMetadata(engineFull);
   const deletes = deleteClauses({ tableConfig, engineFull });
+  const elements = parseTTLElements(engineFull);
 
   if (!shouldRewriteTTL({ currentDays, desiredDays, engineFull }) && !deletes.missing) {
     return {
@@ -623,11 +627,15 @@ function planTieredTTL({
       context: { table, days: currentDays },
     };
   }
+  if (elements.some(isGroupByTTLElement)) return groupByPlan({ table });
 
   const coldTTLExpr = buildDesiredTTLExpression({ config: tableConfig, days: desiredDays });
+  const custom = elements.filter(
+    (element) => !isMoveTTLElement(element) && !isReconcilerOwnedElement({ element, tableConfig }),
+  );
   return {
     kind: "alter",
-    ttl: [coldTTLExpr, ...deletes.clauses].join(",\n  "),
+    ttl: [coldTTLExpr, ...custom, ...deletes.clauses].join(",\n  "),
     level: "info",
     message: "Updating TTL",
     context: { table, from: currentDays, to: desiredDays, deleteClauses: deletes.clauses.length },

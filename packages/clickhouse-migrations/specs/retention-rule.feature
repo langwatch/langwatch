@@ -32,6 +32,12 @@ Feature: Every ClickHouse database has the retention rule
     Then the rewritten TTL still carries the retention DELETE clause
 
   @unit
+  Scenario: The reconciler keeps an operator's own DELETE clause on a tiered table
+    Given a tiered table without the retention rule and with a DELETE clause of the operator
+    When TTL reconciliation runs
+    Then the table has the retention DELETE clause and the operator's clause
+
+  @unit
   Scenario: Every table with a retention has the rule, and no other table
     Given the tables that the data-retention module names
     When they are compared with the tables that the reconciler writes the rule on

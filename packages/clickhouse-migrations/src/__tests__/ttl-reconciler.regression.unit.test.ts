@@ -114,6 +114,36 @@ describe("reconcileTTL()", () => {
     });
   });
 
+  describe("when a tiered table lacks the retention rule but has a DELETE clause of the operator", () => {
+    /** @scenario "The reconciler keeps an operator's own DELETE clause on a tiered table" */
+    it("writes the retention rule beside that clause", async () => {
+      clickhouseMocks.client.query.mockResolvedValueOnce({
+        json: async () => [
+          {
+            name: "stored_spans",
+            storage_policy: TIERED_STORAGE_POLICY,
+            engine_full:
+              "MergeTree ORDER BY (TenantId) TTL " +
+              "toDateTime(EndTime) + toIntervalDay(49) TO VOLUME 'cold', " +
+              "toDateTime(EndTime) + toIntervalDay(1) WHERE SpanName = 'debug'",
+          },
+        ],
+      });
+
+      await reconcileTTL({
+        connectionUrl: "http://localhost:8123/default",
+        coldStorageEnabled,
+      });
+
+      const [modify] = clickhouseMocks.client.command.mock.calls.map(
+        (call) => (call[0] as { query: string }).query,
+      );
+      expect(modify).toContain("toDateTime(EndTime) + toIntervalDay(1) WHERE SpanName = 'debug'");
+      expect(modify).toContain("_retention_days");
+      expect(modify?.match(/TO VOLUME 'cold'/g)).toHaveLength(1);
+    });
+  });
+
   describe("when a managed tiered table already has both cold-storage AND retention TTL", () => {
     /**
      * Reconciler had a bug: it only emitted retention TTL when missing, so a
