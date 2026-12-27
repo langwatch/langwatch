@@ -2,7 +2,6 @@
  * A judge's examples in its editor: which are used, what can be added and what a save changes.
  * @see modules/monitor/specs/evaluator-editor.feature
  */
-import type { EvaluationReviews } from "@langwatch/evaluation-contract";
 import {
   JUDGE_EXAMPLES_MAX,
   type JudgeExample,
@@ -54,7 +53,7 @@ export function addableCorrectionsOf({
   corrections,
 }: {
   judge: JudgeDraft;
-  corrections: EvaluationReviews["examples"];
+  corrections: readonly JudgeExample[];
 }): JudgeExample[] {
   const held = idsOf(judge.examples);
   return answerableExamplesOf({ judge, examples: corrections }).filter(
