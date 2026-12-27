@@ -27,6 +27,7 @@ import {
 } from "../transport/evaluations-legacy.rest.ts";
 import { notKeptMonitorJudgments } from "./support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "./support/judge-files.fixtures.ts";
+import { lateEvaluateCallsOverMemory } from "./support/late-evaluate-calls.fixtures.ts";
 
 const PROJECT_ID = "project-1";
 const MODEL = "openai/gpt-5-mini";
@@ -118,6 +119,7 @@ function composed() {
 /** The evaluate route over the same run. */
 function evaluateRouteOver(runner: EvaluationVerdictRunService) {
   const app = createApiFixture<EvaluationApi>({
+    ...lateEvaluateCallsOverMemory(),
     guardrailCallsFailClosed: async () => false,
     findModelForFeature: async () => null,
     findMonitorBySlug: async () => null,
