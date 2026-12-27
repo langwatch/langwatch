@@ -369,8 +369,13 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
       model would unfold, and every text of a split call.
     - **No name crosses over.** The model's name rule repeats a found name in the whole model text
       ("Grace period" beside "Grace Hopper"). Its answer names the rule behind each finding
-      (`recognition_metadata.source`): a `name_rule` finding stays in a text only when another rule
-      found that name there too. A finding across two texts masks both.
+      (`recognition_metadata.source`): a `name_rule` finding is left
+      out of a text only when another rule found that name in another text and not in this one.
+      "Last, First" always stays: the rule answers it in place of the first name it found. A
+      finding across two texts masks both.
+    - **Kept as other lines are.** A line of 40 characters or more in a packed text is kept for a
+      day (decision 16) as cut to its own text, so without names of its neighbours. What the model
+      misses beside them has decision 16's trade-off: a kept line is not read again in a new text.
     - **Placed or refused.** As in decision 18, the packed answer must rebuild the model's own
       masked text, or the batch goes to Presidio. Billing is unchanged: a span is priced on its own
       texts, never on the dashes.

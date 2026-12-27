@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 
+import { readEscapedLineBreaks } from "./escaped-line-breaks.rules.ts";
 import {
   codeUnitToCodepointConverter,
   type PresidioFinding,
@@ -194,10 +195,11 @@ function unpackedAnswersOf({
   if (rebuilt.kind !== "rebuilt") return { unplaceable: "offsets" };
   if (rebuilt.masked !== answer.anonymized) return { unplaceable: "rebuild" };
   const copied = loose ? copiedNamesOf(answer.findings) : [];
+  const found = namesByPart({ text, parts, findings: rebuilt.findings, copied });
   const pieces: PieceAnswer[] = [];
-  for (const part of parts) {
-    const findings = withoutOthersNames({ text, part, findings: rebuilt.findings, copied });
-    const unpacked = partAnswerOf({ part, findings });
+  for (const [at, part] of parts.entries()) {
+    const findings = found[at]?.filter((name) => !isOnlyOthersName({ name, at, found })) ?? [];
+    const unpacked = partAnswerOf({ part, findings: findings.map(({ finding }) => finding) });
     if ("unplaceable" in unpacked) return unpacked;
     pieces.push(unpacked);
   }
@@ -212,32 +214,58 @@ function copiedNamesOf(findings: unknown): boolean[] {
 }
 
 /**
- * A pack's findings for one of its values, less the names `copied` into it from another value
- * only ("Grace period" beside "Grace Hopper"): sent alone, the value would not have them.
+ * A finding in one packed value, the names searched for it there, and whether it is a repeat of
+ * one found elsewhere. "Moreau, Lucie" is none: the rule puts it in place of the found "Lucie".
  */
-function withoutOthersNames({
+type FoundInPart = Readonly<{ finding: PresidioFinding; names: string[]; isRepeat: boolean }>;
+
+/** Per value of a pack, the findings that touch it. */
+function namesByPart({
   text,
-  part,
+  parts,
   findings,
   copied,
 }: {
   text: string;
-  part: PackedPart;
+  parts: readonly PackedPart[];
   findings: readonly PresidioFinding[];
   copied: readonly boolean[];
-}): PresidioFinding[] {
-  const end = part.offset + part.content.length;
-  const namesIn = (finding: PresidioFinding) =>
-    searchedNamesOf(text.slice(Math.max(finding.start, part.offset), Math.min(finding.end, end)));
-  const inPart = findings
-    .map((finding, at) => ({ finding, isCopied: copied[at] === true }))
-    .filter(({ finding }) => finding.start < end && finding.end > part.offset);
-  const own = new Set(
-    inPart.filter(({ isCopied }) => !isCopied).flatMap(({ finding }) => namesIn(finding)),
+}): FoundInPart[][] {
+  // The names as the model reads them: an escaped line break before one is no part of it.
+  const view = readEscapedLineBreaks(text);
+  return parts.map(({ offset, content }) => {
+    const end = offset + content.length;
+    return findings
+      .map((finding, at) => {
+        const found = view.slice(Math.max(finding.start, offset), Math.min(finding.end, end));
+        const isRepeat = copied[at] === true && !found.includes(",");
+        return { finding, names: searchedNamesOf(found), isRepeat };
+      })
+      .filter(({ finding }) => finding.start < end && finding.end > offset);
+  });
+}
+
+/**
+ * Whether a repeated name came into the value from another one ("Grace period" beside "Grace
+ * Hopper"): each of its words was found there, none here. Sent alone, the value would not have it.
+ */
+function isOnlyOthersName({
+  name: { names, isRepeat },
+  at,
+  found,
+}: {
+  name: FoundInPart;
+  at: number;
+  found: readonly FoundInPart[][];
+}): boolean {
+  if (!isRepeat || names.length === 0) return false;
+  const isFoundIn = (part: readonly FoundInPart[], word: string) =>
+    part.some((other) => !other.isRepeat && other.names.includes(word));
+  return names.every(
+    (word) =>
+      !isFoundIn(found[at] ?? [], word) &&
+      found.some((part, index) => index !== at && isFoundIn(part, word)),
   );
-  return inPart
-    .filter(({ finding, isCopied }) => !isCopied || namesIn(finding).some((name) => own.has(name)))
-    .map(({ finding }) => finding);
 }
 
 /** One value's answer from its packed text's findings, in that text's UTF-16 offsets. */

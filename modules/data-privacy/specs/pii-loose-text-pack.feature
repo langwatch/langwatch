@@ -37,6 +37,12 @@ Feature: Short texts with no field rule share one PII model text
     Then both are masked in that text
 
   @unit
+  Scenario: A surname before a comma keeps its mask in a packed text
+    Given a packed text "Moreau, Lucie" beside another that names "Lucie Moreau"
+    When the model's name rule answers "Moreau, Lucie" in place of the "Lucie" it found
+    Then both texts are masked
+
+  @unit
   Scenario: A finding of the model across two packed texts masks both
     Given two texts packed one after the other
     When a finding that is not a repeated name starts in the first and ends in the second

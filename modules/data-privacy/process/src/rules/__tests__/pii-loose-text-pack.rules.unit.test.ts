@@ -168,6 +168,48 @@ describe("pieceAnswersOf", () => {
     });
   });
 
+  describe("when the name rule puts a surname and its comma in front of a found name", () => {
+    /** @scenario "A surname before a comma keeps its mask in a packed text" */
+    it("keeps the mask, also when the same name is found in another text", () => {
+      expect(
+        maskedFrom({
+          texts: ["Lucie Moreau called", "Moreau, Lucie"],
+          found: [
+            { value: "Lucie Moreau", source: "model" },
+            { value: "Moreau, Lucie", source: "name_rule" },
+          ],
+        }),
+      ).toEqual(["<PERSON> called", "<PERSON>"]);
+    });
+  });
+
+  describe("when a name stands after an escaped line break", () => {
+    it("masks its repeats in the same text", () => {
+      const text = String.raw`from:\nGrace asked, then Grace left`;
+
+      expect(
+        maskedFrom({
+          texts: [text, "thanks"],
+          found: [
+            { value: String.raw`\nGrace`, source: "model" },
+            { value: "Grace", at: 12, source: "name_rule" },
+          ],
+        })[0],
+      ).toBe("from:<PERSON> asked, then <PERSON> left");
+    });
+  });
+
+  describe("when a repeated name was found in no text by another rule", () => {
+    it("keeps its mask", () => {
+      expect(
+        maskedFrom({
+          texts: ["Grace waits", "thanks"],
+          found: [{ value: "Grace", source: "name_rule" }],
+        })[0],
+      ).toBe("<PERSON> waits");
+    });
+  });
+
   describe("when a finding of the model runs from one text into the next", () => {
     /** @scenario "A finding of the model across two packed texts masks both" */
     it("masks each over its own part", () => {
