@@ -25,4 +25,18 @@ describe("listedForLangy", () => {
     expect(new TextEncoder().encode(JSON.stringify(traces)).length).toBeLessThan(48_000);
     expect(traces[0]?.variables.input).toContain(letter);
   });
+
+  it("lists fewer traces when their names alone fill the answer", () => {
+    const names = Array.from({ length: 100 }, (_, index) => [`variable_${index}`, "x"]);
+    const listed = Array.from({ length: 50 }, (_, index) => ({
+      traceId: `trace_${index}`,
+      variables: Object.fromEntries(names),
+    }));
+    const traces = listedForLangy(listed);
+
+    expect(new TextEncoder().encode(JSON.stringify(traces)).length).toBeLessThan(64 * 1024);
+    expect(traces.length).toBeGreaterThan(0);
+    expect(traces.length).toBeLessThan(50);
+    expect(traces[0]?.variables.variable_99).toBe("x");
+  });
 });

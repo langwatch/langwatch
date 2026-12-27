@@ -45,8 +45,10 @@ export type QueryStanding = Readonly<{ check: StatementCheckLike; isConfirmed: b
 /** The longest text of a verdict, and of a variable, Langy is given. */
 const DETAILS_LENGTH = 300;
 const VARIABLE_LENGTH = 500;
-/** All the variables together, in bytes, so the answer stays within what a page may send. */
-const VARIABLES_BYTES = 40_000;
+/** The listed traces in bytes, names and ids included, within what a page may send. */
+const LISTED_BYTES = 48_000;
+/** The most of it that names and ids take, so each value has room; past it fewer are listed. */
+const NAMES_BYTES = 32_000;
 
 const EMPTY_VERDICT = { passed: null, score: null, label: null, details: null } as const;
 
@@ -54,8 +56,8 @@ function cutTo({ text, length }: { text: string; length: number }): string {
   return text.length > length ? `${text.slice(0, length)}…` : text;
 }
 
-function bytesOf(text: string): number {
-  return new TextEncoder().encode(JSON.stringify(text)).length;
+function bytesOf(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).length;
 }
 
 /** The text cut to a number of bytes as sent, which another script takes more of per letter. */
@@ -203,20 +205,41 @@ function textOf(value: unknown): string {
   return typeof value === "string" ? value : (JSON.stringify(value) ?? "");
 }
 
-/** The listed traces with each variable as text, all of them short enough for one answer. */
-export function listedForLangy(
-  traces: readonly ListedTrace[],
-): Extract<MonitorPreviewResult, { status: "listed" }>["traces"] {
-  const cells = traces.reduce((sum, trace) => sum + Object.keys(trace.variables).length, 0);
-  const bytes = Math.floor(VARIABLES_BYTES / Math.max(1, cells));
-  return traces.map(({ traceId, conversationId, variables }) => ({
+type TraceForLangy = Extract<MonitorPreviewResult, { status: "listed" }>["traces"][number];
+
+/** A listed trace with the text `toText` makes of each variable. */
+function withTexts({
+  trace: { traceId, conversationId, variables },
+  toText,
+}: {
+  trace: ListedTrace;
+  toText: (value: unknown) => string;
+}): TraceForLangy {
+  const texts = Object.entries(variables).map(([name, value]) => [name, toText(value)]);
+  return {
     traceId,
     ...(conversationId === undefined ? {} : { conversationId }),
-    variables: Object.fromEntries(
-      Object.entries(variables).map(([name, value]) => [
-        name,
-        cutToBytes({ text: textOf(value), bytes }),
-      ]),
-    ),
-  }));
+    variables: Object.fromEntries(texts),
+  };
+}
+
+/** The first of the listed traces whose names and ids leave room for their values. */
+function firstThatFit(traces: readonly ListedTrace[]) {
+  const listed: ListedTrace[] = [];
+  let names = 0;
+  for (const trace of traces) {
+    names += bytesOf(withTexts({ trace, toText: () => "" })) + 1;
+    if (names > NAMES_BYTES) break;
+    listed.push(trace);
+  }
+  return { listed, names: Math.min(names, NAMES_BYTES) };
+}
+
+/** The listed traces with each variable as text, as many and as long as one answer may hold. */
+export function listedForLangy(traces: readonly ListedTrace[]): TraceForLangy[] {
+  const { listed, names } = firstThatFit(traces);
+  const cells = listed.reduce((sum, trace) => sum + Object.keys(trace.variables).length, 0);
+  const bytes = Math.floor((LISTED_BYTES - names) / Math.max(1, cells));
+  const toText = (value: unknown) => cutToBytes({ text: textOf(value), bytes });
+  return listed.map((trace) => withTexts({ trace, toText }));
 }

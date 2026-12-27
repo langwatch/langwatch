@@ -47,12 +47,15 @@ async function getState(read: ReadEditor): Promise<MonitorEditorState> {
 async function update({
   read,
   sent,
+  arrivedAt,
 }: {
   read: ReadEditor;
   sent: MonitorUpdate;
+  /** When Langy's call reached the page, which its time to write is counted from. */
+  arrivedAt: number | undefined;
 }): Promise<MonitorUpdateResult> {
   const settleBy = deadlineOf();
-  const outcome = await writeLangyUpdate({ read, update: sent });
+  const outcome = await writeLangyUpdate({ read, update: sent, arrivedAt });
   const until = afterWritingOf(settleBy);
   const revision = outcome.kind === "written" ? outcome.revision : undefined;
   const state = stateOf(await settledEditor({ read, until, revision }));
@@ -69,7 +72,9 @@ async function preview(read: ReadEditor): Promise<MonitorPreviewResult> {
   const revision = revisionOf(editor);
   const reason = unlistedReasonOf(listed);
   if (listed.status === "ready") {
-    return { status: "listed", revision, hasMore, traces: listedForLangy(listed.traces) };
+    const traces = listedForLangy(listed.traces);
+    const isCut = traces.length < listed.traces.length;
+    return { status: "listed", revision, hasMore: hasMore || isCut, traces };
   }
   const issues = stateOf(editor).issues.filter(({ field }) => field === "query");
   const said = issues.length > 0 ? issues : [{ field: "query", message: reason ?? "" }];
@@ -122,7 +127,7 @@ function handlersOver(read: ReadEditor): Handlers {
     },
     "monitor.update": {
       payloadSchema: payloadOf("monitor.update"),
-      run: (sent: MonitorUpdate) => update({ read, sent }),
+      run: (sent: MonitorUpdate, call) => update({ read, sent, arrivedAt: call?.arrivedAt }),
     },
     "monitor.preview": {
       payloadSchema: payloadOf("monitor.preview"),

@@ -78,6 +78,9 @@ async function describeUpdated({
   }
 }
 
+/** What the server read, with the query it read it from. */
+type ReadQuery = Readonly<{ query: string; level: string; given: GivenToJudge }>;
+
 /** What the judge is given once the update is in, or why its query cannot be. */
 async function givenAfter({
   editor,
@@ -85,7 +88,7 @@ async function givenAfter({
 }: {
   editor: OpenEditor;
   update: MonitorUpdate;
-}): Promise<Read<GivenToJudge | undefined>> {
+}): Promise<Read<ReadQuery | undefined>> {
   const whatSent = sentFieldsOf(update).filter((field) => WHAT_FIELDS.includes(field));
   if (whatSent.length === 0) return { kind: "read", value: undefined };
   const { held, what, origin } = editor;
@@ -109,7 +112,8 @@ async function givenAfter({
     isBatch: draft.what.isBatch,
   };
   const { judge } = draft.form.judge;
-  return { kind: "read", value: givenToJudgeOf({ reading, origin, judge }) };
+  const given = givenToJudgeOf({ reading, origin, judge });
+  return { kind: "read", value: { query, level, given } };
 }
 
 /** The evaluator the update names, or why an online evaluation cannot run it. */
@@ -157,18 +161,35 @@ function withItsLabel({
   return setLabel({ draft: after, label });
 }
 
+/** Whether the member changed the query while the server read it for another field. */
+function isOutOfDate({
+  read,
+  draft,
+  update,
+  shown,
+}: {
+  read: ReadQuery | undefined;
+  draft: EditorDraft;
+  update: MonitorUpdate;
+  shown: OpenEditor["what"];
+}): boolean {
+  if (!read) return false;
+  const { query, level } = sentWhatOf(writeWhatUpdate({ draft, update, shown }).what);
+  return query !== read.query || level !== read.level;
+}
+
 /** Every field in one step on the draft as it is at that moment, or none. */
 function writeAtOnce({
   editor,
   update,
   revision,
-  given,
+  read,
   picked,
 }: {
   editor: OpenEditor;
   update: MonitorUpdate;
   revision: number;
-  given: GivenToJudge | undefined;
+  read: ReadQuery | undefined;
   picked: SavedEvaluator | undefined;
 }): UpdateOutcome {
   const { held, what, form } = editor;
@@ -180,12 +201,16 @@ function writeAtOnce({
       outcome = { kind: "draft_changed", changed };
       return draft;
     }
+    if (isOutOfDate({ read, draft, update, shown: what })) {
+      outcome = { kind: "draft_changed", changed: ["query"] };
+      return draft;
+    }
     const written = writeMonitorUpdate({
       draft,
       update,
       shown: what,
-      given: given?.given ?? form.given,
-      selection: given?.selection ?? form.selection,
+      given: read?.given.given ?? form.given,
+      selection: read?.given.selection ?? form.selection,
       picked,
     });
     if (written.kind === "refused") {
@@ -203,14 +228,17 @@ function writeAtOnce({
 export async function writeLangyUpdate({
   read,
   update,
+  arrivedAt,
 }: {
   read: ReadEditor;
   update: MonitorUpdate;
+  /** When the update reached the page; now, when the caller does not say. */
+  arrivedAt?: number | undefined;
 }): Promise<UpdateOutcome> {
-  const isTooLate = writeWindowOf();
+  const isTooLate = writeWindowOf({ arrivedAt });
   const editor = read();
   const { opening, draft } = editor.held;
-  const readFrom = readRevisionText({ text: update.revision, opening });
+  const readFrom = readRevisionText({ text: update.revision, opening, latest: draft.revision });
   if (readFrom.kind === "other_opening") {
     return { kind: "draft_changed", changed: sentFieldsOf(update) };
   }
@@ -228,7 +256,7 @@ export async function writeLangyUpdate({
     editor: read(),
     update,
     revision,
-    given: given.value,
+    read: given.value,
     picked: picked.value,
   });
 }

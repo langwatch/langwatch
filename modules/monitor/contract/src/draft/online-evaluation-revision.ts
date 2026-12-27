@@ -20,16 +20,23 @@ export type RevisionReading =
   | Readonly<{ kind: "this_opening"; revision: number }>
   | Readonly<{ kind: "other_opening" }>;
 
-/** The edit this text names, if it was read from this opening of the page. */
+/**
+ * The edit this text names, if it was read from this opening of the page. One the draft has not
+ * reached was made up, and counts for nothing either.
+ */
 export function readRevisionText({
   text,
   opening,
+  latest,
 }: {
   text: string;
   opening: string;
+  /** The draft's revision now. */
+  latest: number;
 }): RevisionReading {
   const start = `${opening}.`;
   const count = text.startsWith(start) ? text.slice(start.length) : "";
-  if (!/^\d+$/.test(count)) return { kind: "other_opening" };
-  return { kind: "this_opening", revision: Number(count) };
+  const revision = Number(count);
+  if (!/^\d+$/.test(count) || revision > latest) return { kind: "other_opening" };
+  return { kind: "this_opening", revision };
 }

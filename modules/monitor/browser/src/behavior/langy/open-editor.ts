@@ -57,7 +57,7 @@ export type ReadEditor = () => OpenEditor;
 
 /** How long an action waits for the server to read the draft, within its 14 seconds. */
 const SETTLE_MS = 8_000;
-/** How long an update may take to write: past it Langy may already be told it failed. */
+/** How long after reaching the page an update may write: past it Langy may be told it failed. */
 const WRITE_MS = 11_000;
 /** What the page is given to draw an update, however long the server took to read it. */
 const DRAW_MS = 2_000;
@@ -78,12 +78,20 @@ export function stateOf(editor: OpenEditor): MonitorEditorState {
     query: what,
     issues: form.issues,
     matched,
-    tested: test.tested,
+    tested: testedOf(test),
   });
 }
 
+/** The last test without the verdicts of an earlier one on traces that are listed no more. */
+function testedOf({ tested, listed }: EditorTest): TestedDraft {
+  if (listed.status !== "ready") return tested;
+  const ids = new Set(listed.traces.map(({ traceId }) => traceId));
+  const rows = Object.entries(tested.rows).filter(([traceId]) => ids.has(traceId));
+  return { run: tested.run, rows: Object.fromEntries(rows) };
+}
+
 export function isTestRunning({ test }: OpenEditor): boolean {
-  return testOf(test.tested).status === "running";
+  return testOf(testedOf(test)).status === "running";
 }
 
 /** Whether the server has read the query as it is and counted its matches. */
@@ -96,9 +104,9 @@ export function deadlineOf(): number {
   return nowEpochMs() + SETTLE_MS;
 }
 
-/** Whether an update that starts now can no longer write. */
-export function writeWindowOf(): () => boolean {
-  const end = nowEpochMs() + WRITE_MS;
+/** Whether an update that reached the page then can no longer write. */
+export function writeWindowOf({ arrivedAt = nowEpochMs() }: { arrivedAt?: number | undefined }) {
+  const end = arrivedAt + WRITE_MS;
   return () => nowEpochMs() >= end;
 }
 

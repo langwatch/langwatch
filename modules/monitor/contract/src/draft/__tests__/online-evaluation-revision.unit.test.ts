@@ -9,7 +9,7 @@ import { readRevisionText, revisionTextOf } from "../online-evaluation-revision.
 describe("readRevisionText", () => {
   it("reads the edit back in the opening it was named in", () => {
     const text = revisionTextOf({ opening: "mjnv0p", revision: 12 });
-    expect(readRevisionText({ text, opening: "mjnv0p" })).toEqual({
+    expect(readRevisionText({ text, opening: "mjnv0p", latest: 14 })).toEqual({
       kind: "this_opening",
       revision: 12,
     });
@@ -19,7 +19,16 @@ describe("readRevisionText", () => {
   it("names no edit of a later opening, nor for a text Langy made up", () => {
     const text = revisionTextOf({ opening: "mjnv0p", revision: 12 });
     for (const sent of [text, "12", "", "mjnv9z.", "mjnv9z.1.2"]) {
-      expect(readRevisionText({ text: sent, opening: "mjnv9z" })).toEqual({
+      expect(readRevisionText({ text: sent, opening: "mjnv9z", latest: 14 })).toEqual({
+        kind: "other_opening",
+      });
+    }
+  });
+
+  it("names no edit the draft has not reached", () => {
+    for (const revision of [13, 999, Number.MAX_SAFE_INTEGER + 1]) {
+      const text = revisionTextOf({ opening: "mjnv0p", revision });
+      expect(readRevisionText({ text, opening: "mjnv0p", latest: 12 })).toEqual({
         kind: "other_opening",
       });
     }

@@ -39,7 +39,9 @@ type SeenChange = Readonly<{
   at: number;
   /** The tab open before the first of Langy's changes nobody kept, which Undo goes back to. */
   tabBefore: string;
-  /** Whether the Query tab may open for it: once, and not once the member picked a tab. */
+  /** The last write that changed the query. */
+  queryAt: number | undefined;
+  /** Whether the Query tab may open for that write: once, and not once the member picked a tab. */
   mayOpenQuery: boolean;
   /** The last save there was then, which cannot have written it. */
   savedRevision: string | undefined;
@@ -127,13 +129,26 @@ function statementBeforeOf(change: LangyChange | undefined): StatementBefore | u
   return { statement: change.from.what.query, ...change.words };
 }
 
+/** Whether the Query tab may open for the last write: anew when that one changed the query. */
+function mayOpenQueryFor({
+  seen,
+  queryAt,
+}: {
+  seen: SeenChange | undefined;
+  queryAt: number | undefined;
+}): boolean {
+  if (!seen || seen.queryAt !== queryAt) return true;
+  return seen.mayOpenQuery;
+}
+
 /** What Langy changed and Undo can take back, and the last of its writes. */
 function changeOf(draft: HeldQuery["draft"]) {
   const changes = langyQueryChangesOf(draft);
   const fields: readonly LangyWhatField[] = ["query", "level", "endRule", "schedule"];
   const changed = fields.filter((field) => changes[field] !== undefined);
   const at = Math.max(0, ...changed.map((field) => changes[field]?.at ?? 0));
-  return { changed: changed[0], at, before: statementBeforeOf(changes.query) };
+  const { query } = changes;
+  return { changed: changed[0], at, queryAt: query?.at, before: statementBeforeOf(query) };
 }
 
 /** What is lit in the sentence and the Query tab, and what went when the sentence lights none. */
@@ -216,13 +231,14 @@ export function useLangyEdit({
   const [undone, setUndone] = useState<StatementBefore>();
   const { askFocus, askFocusFromShown, focusShown, takeFocus } = useFocusOnNext();
 
-  const { at, before, changed } = changeOf(held.draft);
+  const { at, queryAt, before, changed } = changeOf(held.draft);
   if (changed === undefined && seen) setSeen(undefined);
   if (changed !== undefined && seen?.at !== at) {
     setSeen({
       at,
       tabBefore: seen?.tabBefore ?? pickedTab,
-      mayOpenQuery: true,
+      queryAt,
+      mayOpenQuery: mayOpenQueryFor({ seen, queryAt }),
       savedRevision: saved?.revision,
     });
   }

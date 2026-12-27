@@ -22,6 +22,8 @@ export const store = {
   refusals: {} as Record<string, string>,
   /** Settles before a query Langy sends is read, for a check the test holds back. */
   queryRead: Promise.resolve() as Promise<void>,
+  /** The traces Test it lists. */
+  listed: [LISTED] as readonly Readonly<Record<string, unknown>>[],
   /** The cost strip's figures; undefined while they are counted. */
   estimate: undefined as unknown,
   /** What Edit with Langy answers, at once unless `held` is a list. */
@@ -47,6 +49,7 @@ export function resetStore(): void {
   store.evaluatorRead = Promise.resolve();
   store.refusals = {};
   store.queryRead = Promise.resolve();
+  store.listed = [LISTED];
   store.estimate = undefined;
   store.answer = undefined;
   store.held = undefined;
@@ -114,7 +117,7 @@ export function monitorApiModule() {
             previewOnlineEvaluationTest: {
               fetch: (input: Record<string, unknown>) => {
                 store.writes.push({ procedure: "backtestList", input });
-                return Promise.resolve({ traces: [LISTED], hasMore: false, cutToDays: null });
+                return Promise.resolve({ traces: store.listed, hasMore: false, cutToDays: null });
               },
             },
           },
@@ -190,7 +193,7 @@ export function monitorApiModule() {
                 if (options.enabled) store.writes.push({ procedure: "preview", input });
                 return answered(
                   options.enabled
-                    ? { window: WINDOW, traces: [LISTED], hasMore: false }
+                    ? { window: WINDOW, traces: store.listed, hasMore: false }
                     : undefined,
                 );
               },

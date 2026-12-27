@@ -223,6 +223,21 @@ describe("what the member changed since", () => {
     expect(changedSinceOf({ draft, revision: start.revision, update })).toEqual([]);
   });
 
+  /** @scenario "A field the member changed since Langy read it is not overwritten" */
+  it("counts what the member typed before Langy wrote over it", () => {
+    const start = opened(LLM);
+    const mine = setName({ draft: start, name: "Mine" });
+    const draft = editAsLangy({
+      draft: mine,
+      words: undefined,
+      to: (now) => setName({ draft: now, name: "Langy's" }),
+    });
+    const update = parsed({ name: "From an older read" });
+
+    expect(changedSinceOf({ draft, revision: start.revision, update })).toEqual(["name"]);
+    expect(changedSinceOf({ draft, revision: mine.revision, update })).toEqual([]);
+  });
+
   it("holds back a label for an evaluator picked since, and an evaluator for a label", () => {
     const start = opened(LLM);
     const changedSince = (field: "judge.saved" | "evaluatorLabel", update: object) =>

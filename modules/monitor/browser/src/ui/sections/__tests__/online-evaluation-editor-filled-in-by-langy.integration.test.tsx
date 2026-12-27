@@ -20,7 +20,7 @@ import { resetStore, store, wrote } from "./online-evaluation-editor-api.fixture
 
 type Handler = Readonly<{
   payloadSchema: Readonly<{ parse: (payload: unknown) => unknown }>;
-  run: (payload: unknown) => unknown;
+  run: (payload: unknown, call?: Readonly<{ arrivedAt: number }>) => unknown;
 }>;
 
 const page = vi.hoisted(() => ({ handlers: {} as Record<string, unknown> }));
@@ -202,6 +202,28 @@ describe("given a new online evaluation is open", () => {
     expect(box).toHaveValue(OTHER_QUERY);
   });
 
+  it("writes no end rule read with a query the member replaced meanwhile", async () => {
+    await open();
+    const box = await queryText();
+    await update({ level: "conversation" });
+    const { revision } = await read();
+    let release = () => {};
+    store.queryRead = new Promise((resolve) => {
+      release = resolve;
+    });
+    const { payloadSchema, run } = page.handlers["monitor.update"] as Handler;
+    const endRule = { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 10 };
+    const answer = run(payloadSchema.parse({ revision, endRule }));
+    fireEvent.change(box, { target: { value: OTHER_QUERY } });
+    release();
+
+    expect(await answerOf(answer)).toMatchObject({
+      status: "draft_changed",
+      changed: ["query"],
+      state: { draft: { query: OTHER_QUERY } },
+    });
+  });
+
   it("writes nothing once the check took longer than Langy waits", async () => {
     await open();
     const { revision } = await read();
@@ -221,7 +243,35 @@ describe("given a new online evaluation is open", () => {
   });
 });
 
+describe("given an update that waited for the panel", () => {
+  it("writes nothing once Langy was told it failed", async () => {
+    await open();
+    const { revision } = await read();
+    const { payloadSchema, run } = page.handlers["monitor.update"] as Handler;
+    const answer = run(payloadSchema.parse({ revision, name: "Apologies" }), {
+      arrivedAt: Date.now() - 12_000,
+    });
+
+    expect(await answerOf(answer)).toMatchObject({ status: "refused", state: { langyWrote: [] } });
+    expect((await read()).draft.name).toBe("");
+  });
+});
+
 describe("given Langy wrote into the form", () => {
+  it("leaves the tab the member picked when it then writes only the timing", async () => {
+    await open();
+    await update({ level: "conversation" });
+    const { draft } = await read();
+    await update({ query: `${draft.query}\n  AND length(UserId) > 3` });
+    await waitFor(() => expect(screen.getByTestId("query-statement")).toBeVisible());
+    await user().click(screen.getByText("Simple", { selector: "span" }));
+
+    const endRule = { onEndedAttribute: true, alsoEndsWhen: null, quietMinutes: 10 };
+    expect(await update({ endRule })).toMatchObject({ status: "written" });
+    await pause();
+    expect(screen.queryByTestId("query-statement")).toBeNull();
+  });
+
   /** @scenario "What Langy wrote is lit with Keep and Undo" */
   it("lights each part until the member keeps it, undoes it or types over it", async () => {
     await open();
@@ -322,5 +372,16 @@ describe("given a judge that can be tested", () => {
       test: { status: "done", rows: [{ status: "processed", passed: true, score: null }] },
     });
     expect(wrote("test")).toHaveLength(1);
+  });
+
+  it("reads no verdict of a trace that is listed no more", async () => {
+    await openJudged();
+    const quote = await call<MonitorTestQuote>("monitor.quoteTest");
+    await call("monitor.startTest", { quoteKey: quote.status === "ready" ? quote.key : "" });
+    expect((await read()).test.rows).toHaveLength(1);
+
+    store.listed = [{ traceId: "trace_later", variables: { input: "Is breakfast in?" } }];
+    await update({ name: "Later" });
+    expect((await read()).test.rows).toEqual([]);
   });
 });

@@ -140,7 +140,7 @@ const WRITTEN_WITH: Partial<Record<MonitorUpdateField, readonly string[]>> = {
 
 /**
  * The fields sent that the member changed after the revision, by the names they are sent under.
- * What Langy itself wrote since and nobody touched is no reason to refuse.
+ * What Langy itself wrote since is no reason to refuse; what the member wrote before it still is.
  */
 export function changedSinceOf({
   draft,
@@ -155,7 +155,10 @@ export function changedSinceOf({
   const langys = langyChangesOf(draft);
   const changed = Object.entries(draft.changedAt) as [DraftField, number][];
   const members = changed
-    .filter(([field, at]) => at > revision && langys[field] === undefined)
+    .filter(([field, at]) => {
+      const langy = langys[field];
+      return (langy ? (langy.from.changedAt[field] ?? 0) : at) > revision;
+    })
     .map(([field]) => apiFieldOf(field) as string);
   return sentFieldsOf(update).filter((field) =>
     (WRITTEN_WITH[field] ?? [field]).some((name) => members.includes(name)),
