@@ -29,6 +29,7 @@ async function check({
   answer = () => PASSED,
   evaluatorType = "langevals/basic",
   settings = RULES,
+  isBackground,
   data = { input: "where is it", output: "your refund" },
   isGuardrail = false,
   isDirectOnly = false,
@@ -36,12 +37,14 @@ async function check({
   answer?: () => WorkflowRunAnswer;
   evaluatorType?: ExactCheckType;
   settings?: Record<string, unknown>;
+  isBackground?: boolean;
   data?: Record<string, unknown>;
   isGuardrail?: boolean;
   isDirectOnly?: boolean;
 }) {
   const events: StudioClientEvent[] = [];
   const programs: FixedProgram[] = [];
+  const background: (boolean | undefined)[] = [];
   const service = EvaluatorExactCheckService.create({
     workflows: {
       executeFixedProgramSync: async ({ program }) => {
@@ -50,8 +53,9 @@ async function check({
       },
     },
     codeExecution: {
-      execute: async ({ event }) => {
+      execute: async ({ event, isBackground: asked }) => {
         events.push(event);
+        background.push(asked);
         return answer();
       },
     },
@@ -62,11 +66,12 @@ async function check({
     evaluatorType,
     settings,
     timeoutMs: 30_000,
+    isBackground,
     isGuardrail,
     isDirectOnly,
     data,
   });
-  return { result, events, programs };
+  return { result, events, programs, background };
 }
 
 describe("given an exact check with its stored settings", () => {
@@ -87,6 +92,14 @@ describe("given an exact check with its stored settings", () => {
       });
       expect(event.payload.inputs).toEqual([{ input: "where is it", output: "your refund" }]);
     });
+
+    /** @scenario "A queued online evaluation says that nobody waits for it" */
+    it.each([true, undefined])(
+      "starts a check with isBackground %s as it was asked",
+      async (asked) => {
+        expect((await check({ isBackground: asked })).background).toEqual([asked]);
+      },
+    );
 
     /** @scenario "Contexts reach the program as the list of texts langevals reads" */
     it("hands a context check its lists as they are", async () => {
@@ -155,6 +168,7 @@ describe("given a check this process can judge itself", () => {
       result: { status: "processed", passed: true, score: 1 },
       events: [],
       programs: [],
+      background: [],
     });
     expect(match).toMatchObject({
       result: { status: "processed", passed: false },

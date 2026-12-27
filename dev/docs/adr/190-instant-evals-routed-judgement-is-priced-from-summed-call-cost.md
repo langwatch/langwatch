@@ -112,6 +112,7 @@
     - **Never shown.** It is the model's own claim, not a calibrated probability. Verdicts keep a probability of one or zero, a score or a label.
     - **Scenario judging** asks one number per criterion key in the shared verdict call. A verdict tool that does not list its criteria is sent as it came, so its criteria escalate. So is one with a `probability` field of its own, which is not read as the number asked. A criterion that needs no number reads the call that already asked for it.
     - **A model is not asked again what it answered.** A fallback that stood in for the primary and is also the escalation keeps its answer. When it is a fallback of the escalation, it is left out there for the questions it answered.
+    - **An escalation passes on what a backend leaves out.** The questions one backend of an escalation leaves out go to its next fallback, a decision model as an LLM. The same holds for every step after a route's first, for the escalation asked because the primary failed, and for the other backend a gated branch falls back on.
     - **Pairs stay for decision models.** A model's own claim and a decision model's probability are not one scale, so a pair could not compare them.
     - The field name and every word about it are in `INSTANT_EVAL_LLM_SURENESS`. A threshold belongs to that wording and that model: change either and measure the threshold again.
 
