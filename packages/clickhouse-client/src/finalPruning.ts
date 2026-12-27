@@ -4,12 +4,13 @@
  * Spec: specs/clickhouse/id-index-reads.feature
  */
 
-/** The server's own value for the caller; no row where the server does not know the setting. */
-export const FINAL_PRUNING_QUERY =
-  "SELECT value FROM system.settings WHERE name = 'defer_partition_pruning_after_final'";
+export const FINAL_PRUNING_SETTING = "defer_partition_pruning_after_final";
+
+/** The server's own value for the caller; no row where it may not or cannot be changed. */
+export const FINAL_PRUNING_QUERY = `SELECT value FROM system.settings WHERE name = '${FINAL_PRUNING_SETTING}' AND readonly = 0`;
 
 /** Skips the partitions outside a FINAL read's time bound, as every server before 26.3 does. */
-export const FINAL_PRUNING_SETTINGS = { defer_partition_pruning_after_final: 0 } as const;
+export const FINAL_PRUNING_SETTINGS = { [FINAL_PRUNING_SETTING]: 0 } as const;
 
 export function readsFinal(sql: string): boolean {
   return /\bFINAL\b/i.test(sql);

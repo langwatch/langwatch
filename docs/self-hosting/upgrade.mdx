@@ -28,7 +28,13 @@ The bundled ClickHouse now holds a small write for at most 200 ms before it star
 
 ### Fewer rewrites of large parts on the ClickHouse image
 
-The ClickHouse image now sets `merge_selector_enable_heuristic_to_remove_small_parts_at_right` to `0`, so small new parts are merged together before a large part is rewritten with them. This saves CPU on tables with many small inserts. To go back to ClickHouse's own default, set `clickhouse.env.MERGE_SELECTOR_ENABLE_HEURISTIC_TO_REMOVE_SMALL_PARTS_AT_RIGHT` to `"1"`. If you run your own ClickHouse, nothing changes.
+The ClickHouse image now sets `merge_selector_enable_heuristic_to_remove_small_parts_at_right` to `0`, so small new parts are merged together before a large part is rewritten with them. This saves CPU on tables with many small inserts. To go back to ClickHouse's own default, set `clickhouse.env.MERGE_SELECTOR_ENABLE_HEURISTIC_TO_REMOVE_SMALL_PARTS_AT_RIGHT` to `"1"`. It takes effect with the first ClickHouse image after 0.6.0; upgrading LangWatch alone does not change it. If you run your own ClickHouse, this merge setting does not change there.
+
+### Reads with FINAL on your own ClickHouse 26.3 or later
+
+From ClickHouse 26.3, a read with `FINAL` that is limited to a period opens every partition of the table by default. LangWatch now asks the server for its default and turns this off for its own reads, with `defer_partition_pruning_after_final = 0`. You don't have to do anything for these reads, and the ClickHouse image already had the setting.
+
+The LangWatchQL reader takes the setting from its settings profile. With `LWQL_ACCESS_MODEL_MODE=sql`, LangWatch adds it within a few minutes once every server of the cluster runs 26.3 or later. In rendered mode the profile comes from your own config files: on 26.3 or later, add `defer_partition_pruning_after_final: 0` to the server's `default` profile.
 
 ### Database privileges
 

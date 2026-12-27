@@ -191,11 +191,13 @@ describe("MapProjectionExecutor dedupeByIdempotencyKey", () => {
 
     it("fails the batch when the log cannot be read, so the queue retries it", async () => {
       const { mapDef, keyHolderLoader } = keyedProjection([]);
-      keyHolderLoader.mockRejectedValue(new Error("event_log unavailable"));
+      keyHolderLoader.mockRejectedValue(
+        Object.assign(new Error("event_log unavailable"), { code: "store_down" }),
+      );
 
       await expect(
         executor.executeBatch(mapDef, [makeEvent("e-1", "key-1")], [context]),
-      ).rejects.toThrow("event_log unavailable");
+      ).rejects.toMatchObject({ code: "store_down" });
     });
   });
 

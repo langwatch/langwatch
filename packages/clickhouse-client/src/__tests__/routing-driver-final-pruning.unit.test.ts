@@ -25,13 +25,13 @@ function routed({
   refuse = () => undefined,
 }: {
   rowsForSetting: () => unknown[];
-  refuse?: () => Error | undefined;
+  refuse?: (params: Sent) => Error | undefined;
 }) {
   const sent: Sent[] = [];
   const answer = async (params: Sent) => {
     sent.push(params);
     const rows = params.query === FINAL_PRUNING_QUERY ? rowsForSetting() : [];
-    const refusal = params.query === FINAL_PRUNING_QUERY ? undefined : refuse();
+    const refusal = params.query === FINAL_PRUNING_QUERY ? undefined : refuse(params);
     if (refusal) throw refusal;
     return { json: async () => rows, stream: async function* () {} };
   };
@@ -66,6 +66,11 @@ const namedOn = (sent: readonly Sent[]) =>
   sent
     .filter(({ query }) => query !== FINAL_PRUNING_QUERY)
     .map(({ clickhouse_settings: settings }) => settings?.[SETTING]);
+
+const unknownSetting = () => Object.assign(new Error("Unknown setting"), { code: "115" });
+/** A server that does not know the setting, whatever another one at its address answered. */
+const refuseSetting = ({ clickhouse_settings: settings }: Sent) =>
+  settings !== undefined && SETTING in settings ? unknownSetting() : undefined;
 
 describe("routingDriver FINAL reads", () => {
   describe("given a server that opens every partition for a FINAL read", () => {
@@ -105,6 +110,39 @@ describe("routingDriver FINAL reads", () => {
     });
   });
 
+  describe("given servers of two versions behind one address", () => {
+    /** @scenario "a server that refuses the added setting is sent the read once more without it" */
+    it("sends a refused read once more as written, and a streamed one too", async () => {
+      const { driver, sent } = routed({
+        rowsForSetting: () => [{ value: "1" }],
+        refuse: refuseSetting,
+      });
+
+      await driver.execute(read(FINAL_READ, { max_threads: 1 }));
+      for await (const _ of driver.stream(read(FINAL_READ))) void _;
+
+      expect(namedOn(sent)).toEqual([0, undefined, 0, undefined]);
+      expect(sent[2]?.clickhouse_settings).toMatchObject({ max_threads: 1 });
+      expect(asked(sent)).toBe(2);
+    });
+
+    /** @scenario "a server that refuses the added setting is sent the read once more without it" */
+    it("sends a read once when the caller named the setting, or another error ended it", async () => {
+      const named = routed({ rowsForSetting: () => [{ value: "1" }], refuse: refuseSetting });
+      await expect(named.driver.execute(read(FINAL_READ, { [SETTING]: 0 }))).rejects.toMatchObject({
+        code: "115",
+      });
+      expect(namedOn(named.sent)).toEqual([0]);
+
+      const failing = routed({
+        rowsForSetting: () => [{ value: "1" }],
+        refuse: () => Object.assign(new Error("Timeout exceeded"), { code: "159" }),
+      });
+      await expect(failing.driver.execute(read(FINAL_READ))).rejects.toMatchObject({ code: "159" });
+      expect(namedOn(failing.sent)).toEqual([0]);
+    });
+  });
+
   describe("given a server that could not answer, or refuses the setting later", () => {
     /** @scenario "a server that does not know the partition setting is never sent it" */
     it("asks again on the next FINAL read", async () => {
@@ -115,18 +153,15 @@ describe("routingDriver FINAL reads", () => {
         () => [{ value: "1" }],
         () => [],
       ];
-      let refusal: Error | undefined;
       const { driver, sent } = routed({
         rowsForSetting: () => answers.shift()?.() ?? [],
-        refuse: () => refusal,
+        refuse: refuseSetting,
       });
       await driver.execute(read(FINAL_READ));
-      refusal = Object.assign(new Error("Unknown setting"), { code: "115" });
-      await expect(driver.execute(read(FINAL_READ))).rejects.toThrow("Unknown setting");
-      refusal = undefined;
+      await driver.execute(read(FINAL_READ));
       await driver.execute(read(FINAL_READ));
 
-      expect(namedOn(sent)).toEqual([undefined, 0, undefined]);
+      expect(namedOn(sent)).toEqual([undefined, 0, undefined, undefined]);
       expect(asked(sent)).toBe(3);
     });
   });

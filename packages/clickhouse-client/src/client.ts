@@ -509,16 +509,13 @@ export class ClickHouseQueryClient {
 
   /** Whether an id index's source holds a row of the id inside the window, by key alone. */
   private async sourceHoldsRow({
-    tenantId,
-    tenantIds,
+    request,
     ...lookup
-  }: IdIndexSourceLookup & {
-    tenantId: string;
-    tenantIds?: readonly string[] | undefined;
-  }): Promise<boolean> {
+  }: IdIndexSourceLookup & { request: SentRequest }): Promise<boolean> {
     const rows = await this.pointRead({
-      tenantId,
-      tenantIds,
+      tenantId: request.tenantId,
+      tenantIds: request.tenantIds,
+      controls: request,
       table: lookup.source,
       statementOf: (tenantPredicate) => idIndexSourceStatement({ ...lookup, tenantPredicate }),
     });
@@ -529,11 +526,14 @@ export class ClickHouseQueryClient {
   private async pointRead({
     tenantId,
     tenantIds,
+    controls = {},
     table,
     statementOf,
   }: {
     tenantId: string;
     tenantIds: readonly string[] | undefined;
+    /** The limits and the cancellation of the read this lookup stands in for. */
+    controls?: Pick<SentRequest, "settings" | "signal" | "retryOnTimeout">;
     table: string;
     statementOf: (tenantPredicate: string) => { sql: string; params: Record<string, unknown> };
   }): Promise<unknown[]> {
@@ -552,7 +552,9 @@ export class ClickHouseQueryClient {
         ...(tenantIds === undefined ? { tenantId } : { [tenantsParam]: [...tenantIds] }),
       },
       table,
-      settings: { max_threads: 1 },
+      settings: { ...controls.settings, max_threads: 1 },
+      signal: controls.signal,
+      retryOnTimeout: controls.retryOnTimeout,
     });
     return result.rows;
   }
@@ -740,8 +742,7 @@ export class ClickHouseQueryClient {
       targetOf: () => this.targetOf({ tenantId }),
       indexBounds: (lookup) =>
         this.indexBounds({ tenantId, tenantIds: request.tenantIds, ...lookup }),
-      holdsRow: (lookup) =>
-        this.sourceHoldsRow({ tenantId, tenantIds: request.tenantIds, ...lookup }),
+      holdsRow: (lookup) => this.sourceHoldsRow({ request, ...lookup }),
       options: request.idBound,
       run: async ({ sql, params }) =>
         (await this.statement<Row>({ ...request, sql, params }, origin)).rows,

@@ -43,6 +43,7 @@ import {
   type LwqlCollectionProbe,
 } from "../features/provisioning/services/langwatch-ql-collection-binding.service.ts";
 import { LangWatchQLFilledJoinsService } from "../features/provisioning/services/langwatch-ql-filled-joins.service.ts";
+import { LangWatchQLFinalReadProfileService } from "../features/provisioning/services/langwatch-ql-final-read-profile.service.ts";
 import {
   LangWatchQLPostgresGapsService,
   type LwqlPostgresGap,
@@ -114,6 +115,7 @@ const managedGuard = LangWatchQLManagedServerGuardService.create();
 const selfProvisioning = LangWatchQLSelfProvisioningService.create();
 const removalsGrant = LangWatchQLRemovalsGrantService.create();
 const filledJoins = LangWatchQLFilledJoinsService.create();
+const finalReadProfile = LangWatchQLFinalReadProfileService.create();
 const collectionBinding = LangWatchQLCollectionBindingService.create();
 const postgresGaps = LangWatchQLPostgresGapsService.create();
 
@@ -613,6 +615,8 @@ async function convergeClickHouse({
     gate = await gateByProbe();
     skipped = await run(render(gate));
   }
+  // In rendered mode the server's config files hold the profile.
+  if (mode === "sql") await finalReadProfile.keep({ repository, names });
   if (skipped.length > 0) {
     logger.warn(
       { skippedCount: skipped.length },
@@ -1871,6 +1875,9 @@ export async function convergeLwqlPrivateRepository({
   if (plan.serverKind === "managed") {
     const statements = managedStatementsOf(repository);
     await managedReader.dropFormerPolicies({ statements, names, sourceDatabase });
+  } else if (mode === "sql") {
+    // A managed server's profile holds it from the start (readerTermsOn).
+    await finalReadProfile.keep({ repository, names });
   }
 }
 

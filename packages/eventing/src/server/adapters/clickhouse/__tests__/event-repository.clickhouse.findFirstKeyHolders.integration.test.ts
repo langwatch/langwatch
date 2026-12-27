@@ -56,7 +56,7 @@ function rowOf({
   };
 }
 
-/** Each row in a part of its own, so the copies of one key are not merged before the read. */
+/** Each row in a part of its own; merges are stopped, so the copies of one key are all read. */
 async function store(rows: readonly ReturnType<typeof rowOf>[]): Promise<void> {
   for (const row of rows) {
     await clickhouse.insert({ tenantId: row.TenantId, table: "event_log", rows: [row] });
@@ -88,6 +88,7 @@ beforeAll(async () => {
       "PARTITION BY toYearWeek(toDateTime64(EventOccurredAt / 1000, 3)) " +
       "ORDER BY (TenantId, AggregateType, AggregateId, IdempotencyKey)",
   });
+  await driver.command({ tenantId, sql: "SYSTEM STOP MERGES event_log" });
   repository = EventingClickHouseEventRepository.create({
     resolveClient: async (tenant) => ({
       query: async ({ query, query_params }) => {
@@ -121,6 +122,12 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
+  await clickhouse?.command({
+    tenantId,
+    sql: "SYSTEM START MERGES event_log",
+    // Names a table and no tenant's rows.
+    SKIP_TENANT_CHECK: true,
+  });
   for (const tenant of [tenantId, otherTenantId]) {
     await clickhouse?.command({
       tenantId: tenant,
@@ -160,6 +167,19 @@ describe("the ClickHouse event log's first key holders", () => {
     });
     expect(statements).toHaveLength(1);
     expect(statements[0]?.sql).not.toContain("EventPayload");
+  });
+
+  it("answers only the pairs asked for, not a key asked of another aggregate", async () => {
+    const holders = await repository.findFirstKeyHolders({
+      tenantId,
+      aggregateType: "evaluation",
+      keys: [
+        { aggregateId: "eval-1", idempotencyKey: "same-ms" },
+        { aggregateId: "eval-2", idempotencyKey: "key-1" },
+      ],
+    });
+
+    expect(holders.map(({ eventId }) => eventId).sort()).toEqual(["a", "second"]);
   });
 
   it("leaves out events before the lower bound, and keeps those with no occurred time", async () => {

@@ -320,3 +320,12 @@ Feature: A lookup by id reads only the partitions its id index names
     When the app sends a FINAL read
     Then it is sent as written, because that server refuses a setting it does not know
     And a server that could not answer is asked again on the next FINAL read
+
+  # A cluster upgraded one server at a time has two versions behind one address.
+  @unit
+  Scenario: a server that refuses the added setting is sent the read once more without it
+    Given a server that answered that its FINAL reads open every partition
+    And an older server at the same address that does not know the setting
+    When a FINAL read reaches the older server
+    Then the same read is sent once more without the setting and answers
+    And a read whose caller named the setting itself is not sent again

@@ -933,7 +933,12 @@ export class EventingClickHouseEventRepository implements EventRepository {
       const rows = await result.json<
         EventKey & { eventId: string; eventTimestamp: string | number }
       >();
-      return rows.map((row) => ({ ...row, eventTimestamp: Number(row.eventTimestamp) }));
+      // The two lists are filtered apart, so a key asked for one aggregate can match another's.
+      const pairOf = (key: EventKey) => JSON.stringify([key.aggregateId, key.idempotencyKey]);
+      const asked = new Set(keys.map(pairOf));
+      return rows
+        .filter((row) => asked.has(pairOf(row)))
+        .map((row) => ({ ...row, eventTimestamp: Number(row.eventTimestamp) }));
     } catch (error) {
       this.logger.warn(
         { tenantId, aggregateType, keyCount: keys.length, error },

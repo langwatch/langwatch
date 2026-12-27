@@ -198,6 +198,7 @@ describe("a read carrying {{idBound}}", () => {
 
     /** @scenario "a read of ids that are mostly new checks a miss by key before it reads" */
     it("asks the recent window by key alone and sends no full read for a new id", async () => {
+      const { signal } = new AbortController();
       const server = serverWith({ ready: true, sourceHoldsId: false, rows: [{ SpanId: "s1" }] });
       await server.client
         .idIndexes()
@@ -208,6 +209,9 @@ describe("a read carrying {{idBound}}", () => {
         sql: READ,
         params: { tenantId: "p1", traceId: "t1" },
         idBound: { checkMissByKey: true },
+        settings: { max_execution_time: 5, max_threads: 4 },
+        signal,
+        retryOnTimeout: false,
       });
 
       expect(rows).toEqual([]);
@@ -224,7 +228,9 @@ describe("a read carrying {{idBound}}", () => {
         idIndexFromMs: NOW - RESOLVER_RECENT_WINDOW_MS,
         idIndexToMs: NOW + 2 * DAY,
       });
-      expect(check?.settings).toMatchObject({ max_threads: 1 });
+      // On one thread, and otherwise under the limits and the cancellation of the read.
+      expect(check?.settings).toMatchObject({ max_execution_time: 5, max_threads: 1 });
+      expect(check).toMatchObject({ signal, retryOnTimeout: false });
       expect(server.reads().filter(({ sql }) => sql.startsWith("SELECT SpanId"))).toEqual([]);
       expect(outcomes).toEqual([{ table: "stored_spans", outcome: "index_miss" }]);
     });

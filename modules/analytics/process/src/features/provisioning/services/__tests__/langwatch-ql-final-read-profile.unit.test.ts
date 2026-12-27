@@ -1,0 +1,121 @@
+/** @see specs/lwql/access-model.feature */
+import { createTestLogger } from "@langwatch/test-harness";
+import { describe, expect, it } from "vitest";
+
+import { LangWatchQLFinalReadProfileService } from "../langwatch-ql-final-read-profile.service.ts";
+
+const SETTING = "defer_partition_pruning_after_final";
+const ADDED = `ALTER SETTINGS PROFILE acme_profile ADD SETTINGS ${SETTING} = 0 CONST`;
+
+/** A server whose profile starts without the setting, and what `keep` did on it. */
+function serverOf({
+  hosts = 1,
+  answer,
+  refuse = false,
+}: {
+  hosts?: number;
+  answer: () => Record<string, unknown>[];
+  refuse?: boolean;
+}) {
+  const ran: string[] = [];
+  const asked: string[] = [];
+  const profile = new Set<string>();
+  const { logger, lines } = createTestLogger();
+  const service = LangWatchQLFinalReadProfileService.create({ logger });
+  const keep = () =>
+    service.keep({
+      names: { settingsProfile: "acme_profile" },
+      repository: {
+        queryRows: async (sql) => {
+          asked.push(sql);
+          if (sql.includes("settings_profile_elements")) {
+            return [...profile].map((name) => ({ setting_name: name }));
+          }
+          if (sql.includes("system.clusters")) {
+            return [{ cluster_name: "acme", host_count: String(hosts) }];
+          }
+          return answer();
+        },
+        runStatements: async ({ statements }) => {
+          if (refuse) throw Object.assign(new Error("Not enough privileges"), { code: "497" });
+          ran.push(...statements);
+          profile.add(SETTING);
+          return { skipped: [] };
+        },
+      },
+    });
+  return { keep, ran, asked, profile, lines };
+}
+
+describe("LangWatchQLFinalReadProfileService", () => {
+  describe("given a server whose FINAL reads open every partition", () => {
+    /** @scenario "The reader's profile keeps FINAL reads inside their time bound" */
+    it("adds the setting once and leaves a profile that holds it alone", async () => {
+      const server = serverOf({ answer: () => [{ value: "1" }] });
+
+      await server.keep();
+      await server.keep();
+
+      expect(server.ran).toEqual([ADDED]);
+    });
+
+    /** @scenario "The reader's profile gets the setting back after another version wrote it" */
+    it("adds the setting again once the profile was written without it", async () => {
+      const server = serverOf({ answer: () => [{ value: "1" }] });
+      await server.keep();
+      server.profile.clear();
+
+      await server.keep();
+
+      expect(server.ran).toEqual([ADDED, ADDED]);
+    });
+
+    /** @scenario "A refused profile setting stops nothing" */
+    it("warns once and resolves when the server refuses the write", async () => {
+      const server = serverOf({ answer: () => [{ value: "1" }], refuse: true });
+
+      await expect(server.keep()).resolves.toBeUndefined();
+      await expect(server.keep()).resolves.toBeUndefined();
+
+      expect(server.ran).toEqual([]);
+      expect(server.lines.filter(({ level }) => level === 40)).toHaveLength(1);
+    });
+  });
+
+  /** @scenario "The reader's profile names no setting its servers do not know" */
+  it("adds nothing where the server skips partitions, is older, or does not answer", async () => {
+    const answers = [
+      () => [{ value: "0" }],
+      () => [],
+      () => {
+        throw new Error("connection reset");
+      },
+    ];
+    for (const answer of answers) {
+      const server = serverOf({ answer });
+      await server.keep();
+      expect(server.ran).toEqual([]);
+    }
+  });
+
+  describe("given a cluster of three servers", () => {
+    /** @scenario "The reader's profile keeps FINAL reads inside their time bound" */
+    it("adds the setting once each of them knows it", async () => {
+      const server = serverOf({ hosts: 3, answer: () => [{ value: "1", hosts: "3" }] });
+
+      await server.keep();
+
+      expect(server.ran).toEqual([ADDED]);
+      expect(server.asked.at(-1)).toContain("clusterAllReplicas('acme', system.settings)");
+    });
+
+    /** @scenario "The reader's profile names no setting its servers do not know" */
+    it("adds nothing while one of them is still older", async () => {
+      const server = serverOf({ hosts: 3, answer: () => [{ value: "1", hosts: "2" }] });
+
+      await server.keep();
+
+      expect(server.ran).toEqual([]);
+    });
+  });
+});
