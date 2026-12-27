@@ -16,6 +16,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const loggerSpies = vi.hoisted(() => ({
@@ -59,6 +60,7 @@ function mountWith({
     ],
     app: () =>
       createApiFixture<EvaluationApi>({
+        ...lateEvaluateCallsOverMemory(),
         findMonitorBySlug: ({ slug }) =>
           Promise.resolve(slug === GUARDRAIL_SLUG ? GUARDRAIL_MONITOR : null),
         listCustomEvaluators: () => Promise.resolve([]),

@@ -6948,7 +6948,7 @@ const presentations = {
   mcp_authorization_required: {
     title: "Sign in to use the LangWatch MCP server",
     describe: () =>
-      "Connect your MCP client to LangWatch, or send a project API key as the bearer.",
+      "Connect your MCP client to LangWatch, or send an API key from Settings > API Keys as the bearer.",
   },
   mcp_invalid_token: {
     title: "Your MCP sign-in has expired",
@@ -6956,7 +6956,8 @@ const presentations = {
   },
   mcp_invalid_api_key: {
     title: "That API key isn't valid",
-    describe: () => "Check the project API key your MCP client sends, or create a new one.",
+    describe: () =>
+      "Check the API key your MCP client sends is current and copied in full, or create a new one in Settings > API Keys.",
   },
   mcp_grant_revoked: {
     title: "Your access to this project has ended",
@@ -6982,6 +6983,11 @@ const presentations = {
   mcp_method_not_allowed: {
     title: "That method isn't supported here",
     describe: () => "Check the MCP server URL and the request your client sends.",
+  },
+  mcp_session_project_mismatch: {
+    title: "This MCP session is for another project",
+    describe: () =>
+      "A session keeps the project it opened with. Open a new session with the X-Project-Id you want.",
   },
   mcp_session_limit_reached: {
     title: "Too many open MCP sessions",
@@ -8233,6 +8239,16 @@ const presentations = {
   evaluation_results_not_saved: {
     title: "The evaluation's results could not be saved",
     describe: () => "Run or stop the evaluation again in a moment.",
+  },
+  hosted_models_disabled: {
+    title: "LangWatch's hosted models are switched off for your organization",
+    describe: () =>
+      "LangWatch Instant, Evals and Judge do not run for this organization. Use a model of your own, or contact LangWatch to switch them on. Nothing was charged.",
+  },
+  hosted_model_restricted: {
+    title: "This model is not available for your organization",
+    describe: () =>
+      "Your organization is kept on LangWatch Instant (preview), which cannot answer this call. Use a model of your own, or contact LangWatch. Nothing was charged.",
   },
   hosted_service_unavailable: {
     title: "The hosted service did not answer",

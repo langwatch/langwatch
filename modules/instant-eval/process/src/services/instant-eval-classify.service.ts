@@ -30,19 +30,27 @@ export class InstantEvalClassifyService {
    */
   async classify({
     projectId,
+    organizationId,
     text,
     questions,
     signal,
     onLateSpend,
   }: {
     projectId: string;
+    organizationId?: string;
     text: string;
     questions: readonly InstantEvalQuestion[];
     signal?: AbortSignal;
     onLateSpend?: (spend: InstantEvalLateSpend) => void;
   }): Promise<InstantEvalJudgement> {
-    const late = onLateSpend ? { onLateSpend } : {};
-    return this.judge.classify({ projectId, text, questions, ...late }, signal);
+    const asked = {
+      projectId,
+      text,
+      questions,
+      ...(organizationId ? { organizationId } : {}),
+      ...(onLateSpend ? { onLateSpend } : {}),
+    };
+    return this.judge.classify(asked, signal);
   }
 
   /** Priced at this judge's own rate, or at its summed cost when the judgement was routed. */

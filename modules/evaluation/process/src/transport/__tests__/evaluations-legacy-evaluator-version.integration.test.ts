@@ -14,6 +14,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
+import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
@@ -36,6 +37,7 @@ function guardrailDoor({ evaluatorVersion }: { evaluatorVersion: number | null }
     ],
     app: () =>
       createApiFixture<EvaluationApi>({
+        ...lateEvaluateCallsOverMemory(),
         findMonitorBySlug: async () => ({
           id: "monitor-1",
           name: "Exact match",

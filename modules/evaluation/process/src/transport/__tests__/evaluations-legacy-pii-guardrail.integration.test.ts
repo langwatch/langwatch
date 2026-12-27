@@ -20,6 +20,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it, vi } from "vitest";
 
+import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import {
   piiEvaluationErrorOf,
   piiNotPaidResultOf,
@@ -55,6 +56,7 @@ function guardrailDoor({
     ],
     app: () =>
       createApiFixture<EvaluationApi>({
+        ...lateEvaluateCallsOverMemory(),
         findMonitorBySlug: async () => null,
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,

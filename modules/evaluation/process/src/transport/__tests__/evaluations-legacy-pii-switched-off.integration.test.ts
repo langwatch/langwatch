@@ -17,6 +17,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
+import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import { EvaluationSavedEvaluatorService } from "../../features/evaluators/services/evaluation-saved-evaluator.service.ts";
 import { EvaluationMonitorLookupService } from "../../features/monitors/services/evaluation-monitor-lookup.service.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
@@ -75,6 +76,7 @@ async function piiGuardrail({ evaluatorType = PII_TYPE }: { evaluatorType?: stri
     ],
     app: () =>
       createApiFixture<EvaluationApi>({
+        ...lateEvaluateCallsOverMemory(),
         findMonitorBySlug: (input) => lookup.findMonitorBySlug(input),
         isPiiGuardrailSwitchedOff: (input) => lookup.isPiiGuardrailSwitchedOff(input),
         resolveSavedEvaluator: (input) => savedEvaluators.resolveForExecution(input),

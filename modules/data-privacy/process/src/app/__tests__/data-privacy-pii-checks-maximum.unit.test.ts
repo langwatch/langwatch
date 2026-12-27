@@ -754,7 +754,7 @@ describe("given an organization told that its free checks paused", () => {
 
 describe("when it is asked whether a project's checks may stay on", () => {
   /** @scenario "Whether a project's PII checks may stay on" */
-  it("is yes for either price and for kept free, and no otherwise", async () => {
+  it("is yes for either price, for a staff charge and for kept free, and no otherwise", async () => {
     const neither = await dataPrivacyOverMemory({ freeListed: true });
     await expect(neither.app.isPiiCheckLeftOn(PROJECT)).resolves.toBe(false);
 
@@ -764,6 +764,10 @@ describe("when it is asked whether a project's checks may stay on", () => {
     const checksOnly = await dataPrivacyOverMemory();
     await checksOnly.app.acceptPiiChecksPrice(ACCEPT);
     await expect(checksOnly.app.isPiiCheckLeftOn(PROJECT)).resolves.toBe(true);
+
+    const staffCharged = await dataPrivacyOverMemory();
+    await staffCharged.app.setPiiCheckTerms({ ...ORGANIZATION, kind: "charged" });
+    await expect(staffCharged.app.isPiiCheckLeftOn(PROJECT)).resolves.toBe(true);
 
     const keptFree = await dataPrivacyOverMemory();
     await keptFree.app.setPiiCheckTerms({

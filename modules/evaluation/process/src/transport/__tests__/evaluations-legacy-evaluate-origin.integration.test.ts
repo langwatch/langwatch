@@ -21,6 +21,7 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
+import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
@@ -50,6 +51,7 @@ const HOUR_MS = 60 * 60 * 1000;
 function doorOverTwoEvaluations() {
   const reported: ReportEvaluationCommandData[] = [];
   const app = createApiFixture<EvaluationApi>({
+    ...lateEvaluateCallsOverMemory(),
     findModelForFeature: async () => null,
     listCustomEvaluators: async () => [],
     findMonitorBySlug: async ({ slug }) =>

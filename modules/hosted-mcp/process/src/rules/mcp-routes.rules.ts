@@ -206,6 +206,11 @@ export function extractBearerToken(authorization: string | undefined): string | 
   return authorization.slice(7) || undefined;
 }
 
+/** The project a key names in `X-Project-Id`, the header the REST door reads; "" names none. */
+export function requestedProjectIdOf(header: string | string[] | undefined): string {
+  return (Array.isArray(header) ? header[0] : header)?.trim() ?? "";
+}
+
 /**
  * RFC 6749 §2.3.1 client credentials in an `Authorization: Basic` header. Clients registered here
  * have no secret, so only the `client_id` half is read.
