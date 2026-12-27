@@ -15,7 +15,7 @@ import {
   codeUnitToCodepointConverter,
   mergeOverlapping,
   NAME_AND_PLACE_ENTITIES,
-  type PresidioFinding,
+  type PiiFinding,
 } from "./pii-analysis.rules.ts";
 import { namesInTurns } from "./pii-local-check.rules.ts";
 import { maskRanges } from "./pii-redaction-split.rules.ts";
@@ -70,9 +70,9 @@ async function namesOutside({
 }: {
   text: string;
   asked: ReadonlySet<string>;
-  patterns: readonly PresidioFinding[];
+  patterns: readonly PiiFinding[];
   segmenter: Intl.Segmenter;
-}): Promise<PresidioFinding[]> {
+}): Promise<PiiFinding[]> {
   if (![...NAME_AND_PLACE_ENTITIES].some((entity) => asked.has(entity))) return [];
   const patternsAt = overlappingIn(patterns);
   return (await namesInTurns({ text, segmenter })).filter(

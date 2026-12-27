@@ -7,14 +7,14 @@ import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evalua
 import { ConcurrencyLimiter } from "@langwatch/limiter";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
+import type { SplittingPiiRedactionModelChannel } from "../../channels/pii-redaction-model.channel.ts";
 import { PII_REDACTION_MODEL_SPAN_DEADLINE_MS } from "../../rules/pii-redaction-model.rules.ts";
 import { planEvaluationText } from "../../rules/pii-redaction-split.rules.ts";
 import type { PiiSlotWait } from "../pii-analysis-metrics-otel.service.ts";
 import { PiiEvaluationAttemptsService } from "../pii-evaluation-attempts.service.ts";
 import { PiiRedactionModelBreakersService } from "../pii-redaction-model-breakers.service.ts";
 import { PiiRedactionSplitCallsService } from "../pii-redaction-split-calls.service.ts";
-import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
 import {
   flush,
   metrics,
@@ -40,7 +40,7 @@ function takenSlots() {
 /** An evaluator check's calls over `slots`, its slot waits kept in `waits`. */
 function checkOver(slots: ConcurrencyLimiter) {
   const waits: PiiSlotWait[] = [];
-  const channel: SplittingPresidioChannel = {
+  const channel: SplittingPiiRedactionModelChannel = {
     splits: true,
     detect: async (request: PiiDetectionRequest): Promise<PiiDetectionOutcome> => ({
       kind: "detected",
@@ -51,7 +51,7 @@ function checkOver(slots: ConcurrencyLimiter) {
     }),
   };
   const breakers = PiiRedactionModelBreakersService.create({ now: () => Date.now() });
-  const model = PresidioRedactionService.create({ presidio: channel, metrics, timeoutMs: 60_000 });
+  const model = PiiRedactionModelCallsService.create({ presidio: channel, metrics, timeoutMs: 60_000 });
   const attempts = PiiEvaluationAttemptsService.create({
     model,
     splitCalls: PiiRedactionSplitCallsService.create({

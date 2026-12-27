@@ -5,7 +5,7 @@
 import { piiRedactionPriceNanoUsd } from "./pii-redaction-spend.rules.ts";
 
 export type ReadAroundCounts = Readonly<{
-  /** Characters of the whole texts, which the model or Presidio reads without the setting. */
+  /** Characters of the whole texts, which are read whole without the setting. */
   wholeCharacters: number;
   windows: number;
   /** Characters inside the windows as sent, repeats included: what the customer is billed. */

@@ -7,7 +7,7 @@ export class EvaluatorEnvironmentService {
     openAiApiKey,
     azureContentSafetyKey,
   }: {
-    config: Pick<EvaluationServerConfig, "azureContentSafetyEndpoint" | "enablePresidio">;
+    config: Pick<EvaluationServerConfig, "azureContentSafetyEndpoint">;
     openAiApiKey: string | undefined;
     azureContentSafetyKey: string | undefined;
   }): EvaluatorEnvironmentService {
@@ -15,7 +15,6 @@ export class EvaluatorEnvironmentService {
       OPENAI_API_KEY: openAiApiKey,
       AZURE_CONTENT_SAFETY_ENDPOINT: config.azureContentSafetyEndpoint,
       AZURE_CONTENT_SAFETY_KEY: azureContentSafetyKey,
-      LANGWATCH_ENABLE_PRESIDIO: config.enablePresidio,
     });
   }
 

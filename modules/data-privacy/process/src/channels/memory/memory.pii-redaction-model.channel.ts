@@ -1,11 +1,11 @@
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evaluation-contract";
 
-import type { PresidioChannel } from "../presidio.channel.ts";
+import type { PiiRedactionModelChannel } from "../pii-redaction-model.channel.ts";
 
 /** Records every batch and answers, or fails, from a scripted queue; an empty queue refuses. */
-export class MemoryPresidioChannel implements PresidioChannel {
-  static create(input: { endpoint?: string | undefined } = {}): MemoryPresidioChannel {
-    return new MemoryPresidioChannel(input.endpoint !== undefined);
+export class MemoryPiiRedactionModelChannel implements PiiRedactionModelChannel {
+  static create(input: { endpoint?: string | undefined } = {}): MemoryPiiRedactionModelChannel {
+    return new MemoryPiiRedactionModelChannel(input.endpoint !== undefined);
   }
 
   readonly batches: PiiDetectionRequest[] = [];
@@ -26,7 +26,7 @@ export class MemoryPresidioChannel implements PresidioChannel {
     if (!this.configured) return { kind: "not_configured" };
     if (input.texts.length === 0) return { kind: "detected", results: [] };
     const answer = this.#answers.shift();
-    if (!answer) throw new Error("no scripted Presidio answer");
+    if (!answer) throw new Error("no scripted model answer");
     if ("failure" in answer) throw answer.failure;
     return answer;
   }

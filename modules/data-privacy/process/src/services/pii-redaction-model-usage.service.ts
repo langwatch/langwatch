@@ -1,6 +1,6 @@
 /**
- * How a batch routed to the PII redaction model is accounted for, answered, held or sent to
- * Presidio: the tally or fallback counter and the usage line, from one place.
+ * How a batch routed to the PII redaction model is accounted for, answered, held or left
+ * to this process: the tally or fallback counter and the usage line, from one place.
  * Spec: specs/span-pii-redaction.feature
  */
 import {
@@ -126,7 +126,7 @@ export class PiiRedactionModelUsageService {
   }
 
   /**
-   * The one place a routed batch that went to Presidio is counted and logged: its reason, detail
+   * The one place a routed batch the model did not answer is counted and logged: its reason, detail
    * and size on the counter, the same on its usage line, and only a failure's class name.
    */
   fellBack({

@@ -2,7 +2,7 @@ import { ConcurrencyLimiter } from "@langwatch/limiter";
 import { formatPiiMarker } from "@langwatch/redaction";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
+import type { SplittingPiiRedactionModelChannel } from "../../channels/pii-redaction-model.channel.ts";
 import { MemoryPiiPieceAnswerRepository } from "../../repositories/memory/memory.pii-piece-answer.repository.ts";
 import { clearingOfAnswer } from "../../rules/pii-analysis.rules.ts";
 import {
@@ -14,7 +14,7 @@ import {
   piiRedactionSpendRequestId,
 } from "../../rules/pii-redaction-spend.rules.ts";
 import { PII_REDACTION_MODEL_PIECE_CHARACTERS } from "../../rules/pii-redaction-split.rules.ts";
-import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
 import {
   PROJECT_ID,
   ORGANIZATION_ID,
@@ -380,14 +380,14 @@ describe("PiiRedactionModelService, a long batch with splitting on (ADR-207)", (
 
   /** @scenario "A whole text in a split call keeps the model's own masked text" */
   it("keeps the model's own mask on a spared whole text when the answer lists no findings", async () => {
-    const channel: SplittingPresidioChannel = {
+    const channel: SplittingPiiRedactionModelChannel = {
       splits: true,
       detect: async () => ({
         kind: "detected",
         results: [{ status: "processed", raw_response: { anonymized: "<DATE_TIME>" } }],
       }),
     };
-    const split = PresidioRedactionService.create({
+    const split = PiiRedactionModelCallsService.create({
       presidio: channel,
       metrics,
       timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,

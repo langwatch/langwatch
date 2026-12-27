@@ -17,7 +17,7 @@ import {
   dataPrivacyTestGraph,
   dataPrivacyTestPlacement,
 } from "../../app/__tests__/data-privacy.fixture.ts";
-import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
+import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import {
   PII_REDACTION_MODEL_FLAG,
@@ -27,7 +27,7 @@ import {
 import { DataPrivacyProjectScopeService } from "../data-privacy-project-scope.service.ts";
 import { PiiRedactionModelRoutingService } from "../pii-redaction-model-routing.service.ts";
 import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
-import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
 import { everyCheckPriced, financingOverMemory } from "./pii-model-financing.fixture.ts";
 
 const { projectId: PROJECT_ID, organizationId: ORGANIZATION_ID } = dataPrivacyTestGraph;
@@ -87,8 +87,8 @@ function setup({
   });
   const now = () => clock.now;
   const routing = PiiRedactionModelRoutingService.create({
-    model: PresidioRedactionService.create({
-      presidio: MemoryPresidioChannel.create({ endpoint: "http://pii-redaction-model:8080" }),
+    model: PiiRedactionModelCallsService.create({
+      presidio: MemoryPiiRedactionModelChannel.create({ endpoint: "http://pii-redaction-model:8080" }),
       metrics,
       timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
       method: "pii_redaction_model",

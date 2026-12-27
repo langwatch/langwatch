@@ -57,20 +57,15 @@ import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts"
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
 import { PiiStretchModelService } from "./pii-stretch-model.service.ts";
-import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
+import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
 
-/** A batch that went to Presidio, as its count and usage line name it. */
+/** A batch the model did not answer, as its count and usage line name it. */
 type Fallback = Parameters<PiiRedactionModelUsageService["fellBack"]>[0];
 
 /** A batch kept off the model for a reason that is counted. */
 type Refusal = Parameters<PiiRedactionModelUsageService["countRefused"]>[0];
-
-/** Strict is stopped for the organization: its texts stay as they are, with no other analysis. */
-export class PiiCheckStoppedError extends Error {
-  override readonly name = "PiiCheckStoppedError";
-}
 
 /** A batch's pieces as the model answered them, and the usage line of their calls. */
 type SentPieces = Readonly<{
@@ -85,7 +80,7 @@ type UnusedAnswer = Omit<SentPieces, "answers"> & Readonly<{ unplaceable: Fallba
 
 /** What the model service is built from; `log` and `now` default in `create`. */
 type ModelServiceInput = {
-  model: PresidioRedactionService;
+  model: PiiRedactionModelCallsService;
   /** The process's split call slots; one per process, eight by default (ADR-207 decision 9). */
   splitSlots?: ConcurrencyLimiter | undefined;
   featureFlags: FeatureFlagApi;
@@ -108,8 +103,8 @@ type ModelServiceInput = {
 
 /**
  * The PII redaction model, for allowlisted organizations; on Cloud only for the free list or once
- * an admin accepted its price. Every other batch, and every failed one, is left to Presidio then
- * DLP: this never answers a failure with unredacted text or an empty result.
+ * an admin accepted its price. Every other batch, and every failed one, is left to the check in
+ * this process: this never answers a failure with unredacted text or an empty result.
  */
 export class PiiRedactionModelService {
   static create(
@@ -128,12 +123,12 @@ export class PiiRedactionModelService {
   private readonly breakers: PiiRedactionModelBreakersService;
   /** Evaluator and guardrail checks on the same model (ADR-213). */
   private readonly evaluation: PiiEvaluationModelService;
-  private readonly model: PresidioRedactionService;
+  private readonly model: PiiRedactionModelCallsService;
   /** A single call and its further tries, under its breaker (ADR-207 decision 15). */
   private readonly retry: PiiRedactionModelRetryService;
   /** The model's split calls over the process's split slots (ADR-207). */
   private readonly splitCalls: PiiRedactionSplitCallsService;
-  /** Where each project's batches go: the model, priced or not, or Presidio. */
+  /** Where each project's batches go: the model, priced or not, or the check here. */
   private readonly routing: PiiRedactionModelRoutingService;
   /** Line answers kept for a day (ADR-207 decision 16). */
   private readonly lineAnswers: PiiLineAnswersService;
@@ -179,16 +174,16 @@ export class PiiRedactionModelService {
   }
 
   /**
-   * The model's clearing of one batch, or null when the batch stays on Presidio. Throws
-   * `PiiCheckStoppedError` past the cap of what LangWatch pays: then nothing analyses the batch.
+   * The model's clearing of one batch, or null when the model did not answer it, which leaves
+   * the batch to the check in this process.
    */
   async findClearing(input: ModelClearInput): Promise<(string | null)[] | null> {
-    // A custom level, or a policy that could not be resolved, stays on Presidio exactly as
-    // today: the request's own level says STRICT for both, so only the effective one counts.
+    // A custom level, or a policy that could not be resolved, never reaches the model: the
+    // request's own level says STRICT for both, so only the effective one counts.
     const projectId = input.projectId;
     if (!projectId) return null;
     if (input.effectivePiiLevel !== "strict") {
-      // Counted on the side: the batch goes to Presidio without waiting for the count's reads.
+      // Counted on the side: the batch is checked here without waiting for the count's reads.
       if (input.levelUnresolved)
         void this.usage.countUnresolvedLevel({ texts: input.texts, projectId });
       return null;
@@ -196,7 +191,7 @@ export class PiiRedactionModelService {
     const characters = batchCharactersOf(input.texts);
     const texts = input.texts.length;
     const routing = await this.usage.routingOf({ projectId, use: "traces" });
-    if (routing.kind === "presidio") return null;
+    if (routing.kind === "local_check") return null;
     if (routing.kind !== "model" && routing.kind !== "financing_capped") {
       return this.#refused({ routing, projectId, texts, characters });
     }
@@ -207,7 +202,7 @@ export class PiiRedactionModelService {
       characters > PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS &&
       this.splitCalls.canSplit() &&
       (await this.routing.splitFlagOf({ organizationId, projectId }));
-    if (routing.kind === "financing_capped") return this.#stop({ routing, call, splitting });
+    if (routing.kind === "financing_capped") return this.#capped({ routing, call, splitting });
     // An unread flag is a routing failure, not a length the model refused.
     if (splitting === "unread") return this.#fellBack({ call, outcome: "routing_error" });
     if (isTooLongForModel({ characters, splitting })) {
@@ -222,8 +217,8 @@ export class PiiRedactionModelService {
     return this.#clearByLines({ input, organizationId, projectId, priced, splitting, call });
   }
 
-  /** Counts what the model would have read, for the estimate, then stops the batch. */
-  #stop({
+  /** Past the cap of what LangWatch pays: counts what the model would have read, for the estimate. */
+  #capped({
     routing,
     call,
     splitting,
@@ -231,14 +226,11 @@ export class PiiRedactionModelService {
     routing: Refusal["routing"];
     call: UsageCall;
     splitting: boolean | "unread";
-  }): never {
+  }): null {
     const { projectId, texts, characters } = call;
-    if (splitting !== "unread" && isTooLongForModel({ characters, splitting })) {
-      this.#fellBack({ call, outcome: "too_long" });
-    } else {
-      this.#refused({ routing, projectId, texts, characters });
-    }
-    throw new PiiCheckStoppedError("LangWatch stopped paying for this check this month");
+    return splitting !== "unread" && isTooLongForModel({ characters, splitting })
+      ? this.#fellBack({ call, outcome: "too_long" })
+      : this.#refused({ routing, projectId, texts, characters });
   }
 
   /**
@@ -401,7 +393,7 @@ export class PiiRedactionModelService {
 
   /**
    * A long batch through split calls to the model (ADR-207): its waits and calls within one 15
-   * minute deadline, a failed piece tried again on its own; else the whole span goes to Presidio.
+   * minute deadline, a failed piece tried again on its own; else the whole span is checked here.
    */
   async #sendSplit({
     input,
@@ -465,7 +457,7 @@ export class PiiRedactionModelService {
     return null;
   }
 
-  /** A fallback counted and logged in the one place, then the null that sends it to Presidio. */
+  /** A fallback counted and logged in the one place, then the null that leaves it to the check here. */
   #fellBack(fallback: Fallback): null {
     this.usage.fellBack(fallback);
     return null;

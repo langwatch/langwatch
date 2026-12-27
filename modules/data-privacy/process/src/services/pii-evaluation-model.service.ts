@@ -40,7 +40,7 @@ import type { PiiRedactionModelRoutingService } from "./pii-redaction-model-rout
 import type { PiiRedactionTallySizes } from "./pii-redaction-outcome-tally.service.ts";
 import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
 import type { PiiRedactionSplitCallsService } from "./pii-redaction-split-calls.service.ts";
-import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
+import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 
 /** The longest a check may wait for slots and run, whatever the caller's deadline. */
 const PII_EVALUATION_DEFAULT_DEADLINE_MS = 5 * 60 * 1000;
@@ -106,7 +106,7 @@ type EvaluationRouting = Awaited<
 >;
 
 type EvaluationDependencies = {
-  model: PresidioRedactionService;
+  model: PiiRedactionModelCallsService;
   splitCalls: PiiRedactionSplitCallsService;
   routing: PiiRedactionModelRoutingService;
   breakers: PiiRedactionModelBreakersService;
@@ -122,7 +122,7 @@ type EvaluationDependencies = {
 
 /**
  * An evaluator or guardrail text checked on the PII model (ADR-213), over the redaction model's
- * channel; a cut text has slots and a breaker of its own. Never Presidio: a failure is `failed`.
+ * channel; a cut text has slots and a breaker of its own. A failure is `failed`.
  */
 export class PiiEvaluationModelService {
   static create(input: EvaluationDependencies): PiiEvaluationModelService {
@@ -160,7 +160,7 @@ export class PiiEvaluationModelService {
   /**
    * One evaluator or guardrail text on the model (ADR-213): `not_paid` without a payer,
    * `PiiModelPlanRequiredError` without a plan or licence, `PiiTextTooLongError` over the limit.
-   * Pieces may wait until the deadline. Priced as routed; a failure is unpriced, never Presidio.
+   * Pieces may wait until the deadline. Priced as routed; a failure is unpriced.
    */
   async evaluate(input: PiiEvaluationOnModelInput): Promise<PiiEvaluationOnModel> {
     const { projectId, text } = input;
@@ -383,7 +383,7 @@ export class PiiEvaluationModelService {
     return { kind: "not_paid", reason };
   }
 
-  /** A check the model did not answer: counted and logged by reason, never sent to Presidio. */
+  /** A check the model did not answer: counted and logged by reason. */
   #evaluationFailed({
     input,
     call,

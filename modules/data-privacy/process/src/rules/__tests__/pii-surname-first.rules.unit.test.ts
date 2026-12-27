@@ -1,7 +1,7 @@
 /** Spec: modules/data-privacy/specs/span-pii-redaction.feature */
 import { describe, expect, it } from "vitest";
 
-import type { PresidioFinding } from "../pii-analysis.rules.ts";
+import type { PiiFinding } from "../pii-analysis.rules.ts";
 import { clearPlannedBatch } from "../pii-line-answers.rules.ts";
 import { layoutOf } from "../pii-line-layout.rules.ts";
 import { planBatch } from "../pii-line-plan.rules.ts";
@@ -13,13 +13,13 @@ import {
 import { withWholeSurnames } from "../pii-surname-first.rules.ts";
 
 /** A PERSON finding over the first place `needle` stands, as the model answers it. */
-function person({ text, needle }: { text: string; needle: string }): PresidioFinding {
+function person({ text, needle }: { text: string; needle: string }): PiiFinding {
   const start = text.indexOf(needle);
   if (start < 0) throw new Error(`"${needle}" is not in the text`);
   return { entity_type: "PERSON", start, end: start + needle.length, score: 0.9 };
 }
 
-function namesOf({ text, findings }: { text: string; findings: readonly PresidioFinding[] }) {
+function namesOf({ text, findings }: { text: string; findings: readonly PiiFinding[] }) {
   return findings.map(({ start, end }) => text.slice(start, end));
 }
 

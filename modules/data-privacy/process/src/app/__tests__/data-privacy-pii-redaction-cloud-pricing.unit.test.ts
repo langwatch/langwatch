@@ -20,7 +20,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
-import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
+import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
 import {
   PII_REDACTION_MODEL_FLAG,
   PII_REDACTION_MODEL_FREE_FLAG,
@@ -61,7 +61,7 @@ function spanWith({ spanId, input }: { spanId: string; input: string }): OtlpSpa
 
 /** An analyser that answers each of `calls` one-text batches with `redacted`. */
 function analyserAnswering({ redacted, calls }: { redacted: string; calls: number }) {
-  const channel = MemoryPresidioChannel.create({ endpoint: "http://analyser:8080" });
+  const channel = MemoryPiiRedactionModelChannel.create({ endpoint: "http://analyser:8080" });
   for (let call = 0; call < calls; call++) {
     channel.answerWith({
       kind: "detected",

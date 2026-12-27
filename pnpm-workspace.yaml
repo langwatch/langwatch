@@ -417,9 +417,6 @@ overrides:
   zod@>=4.0.0 <4.6.6: '>=4.6.6 <5'
 
 packageExtensions:
-  '@google-cloud/dlp':
-    dependencies:
-      protobufjs: ^7.5.4
   # @nx/js's typescript-sync generator needs the TypeScript 6 compiler API (ts.sys,
   # readConfigFile), which TypeScript 7's root export lacks; the root `tsc` stays 7.
   '@nx/js':

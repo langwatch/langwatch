@@ -14,8 +14,8 @@ import {
   dataPrivacyTestPlacement,
 } from "../../app/__tests__/data-privacy.fixture.ts";
 import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
-import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
-import type { PresidioChannel, SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
+import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
+import type { PiiRedactionModelChannel, SplittingPiiRedactionModelChannel } from "../../channels/pii-redaction-model.channel.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import type { PiiPieceAnswerRepository } from "../../repositories/pii-piece-answer.repository.ts";
 import { layoutOf } from "../../rules/pii-line-layout.rules.ts";
@@ -52,7 +52,7 @@ import {
   type PiiRedactionSpendOutbox,
   PiiRedactionSpendService,
 } from "../pii-redaction-spend.service.ts";
-import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
 import { everyCheckPriced, financingOverMemory } from "./pii-model-financing.fixture.ts";
 import { type FakeTurn, fakePiiModel, type PlantedValue } from "./pii-redaction-split.fixture.ts";
 
@@ -129,8 +129,8 @@ function modelChannel({
   checkModel: ReturnType<typeof fakePiiModel>;
   split: boolean;
   seen: Observations;
-}): PresidioChannel {
-  const splitting: SplittingPresidioChannel = {
+}): PiiRedactionModelChannel {
+  const splitting: SplittingPiiRedactionModelChannel = {
     splits: true,
     detect: (input, options) => {
       const context = options?.context ?? "single";
@@ -152,8 +152,8 @@ function analysisOver({
   keyPepper,
   freeListed,
 }: {
-  presidio: MemoryPresidioChannel;
-  channel: PresidioChannel;
+  presidio: MemoryPiiRedactionModelChannel;
+  channel: PiiRedactionModelChannel;
   slots: ConcurrencyLimiter | undefined;
   splitFlag: boolean | "unreadable";
   seen: Observations;
@@ -185,7 +185,7 @@ function analysisOver({
         },
         log: { warn: (_fields, message) => seen.warnings.push(message) },
       }),
-    model: PresidioRedactionService.create({
+    model: PiiRedactionModelCallsService.create({
       presidio: channel,
       metrics,
       timeoutMs: PII_REDACTION_MODEL_TIMEOUT_MS,
@@ -241,7 +241,7 @@ function analysisOver({
     now: () => Date.now(),
   });
   const analysis = PiiAnalysisService.create({
-    presidio: PresidioRedactionService.create({
+    presidio: PiiRedactionModelCallsService.create({
       presidio,
       metrics,
       timeoutMs: DATA_PRIVACY_PRESIDIO_TIMEOUT_MS,
@@ -291,7 +291,7 @@ export function setup({
   splitTurnOf?: (texts: readonly string[]) => FakeTurn;
   checkTurnOf?: (texts: readonly string[]) => FakeTurn;
 } = {}) {
-  const presidio = MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" });
+  const presidio = MemoryPiiRedactionModelChannel.create({ endpoint: "http://langevals:5562" });
   const single = fakePiiModel({ planted, turnOf: singleTurnOf });
   const splitModel = fakePiiModel({ planted, turns, turnOf: splitTurnOf });
   const checkModel = fakePiiModel({ planted, turnOf: checkTurnOf });

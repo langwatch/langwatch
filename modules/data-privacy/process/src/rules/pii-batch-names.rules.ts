@@ -6,7 +6,7 @@
 import { redactionMarkerRanges } from "@langwatch/redaction";
 
 import { coveringIn } from "./covering-ranges.rules.ts";
-import type { PresidioFinding } from "./pii-analysis.rules.ts";
+import type { PiiFinding } from "./pii-analysis.rules.ts";
 import { readLettersAndSpaces } from "./pii-escaped-letters.rules.ts";
 import { lowerCaseWordsOf } from "./pii-likely-names.rules.ts";
 import { findNames, isUncasedName, searchedSpellingsOf } from "./pii-name-rule.rules.ts";
@@ -22,7 +22,7 @@ const INITIALS = /^(?:\p{Lu}\.)+$/u;
 /** A name in letters without a case matches inside other words, so a short one is left. */
 const MIN_UNCASED_LETTERS = 3;
 
-type TextFindings = Readonly<{ text: string; findings: readonly PresidioFinding[] }>;
+type TextFindings = Readonly<{ text: string; findings: readonly PiiFinding[] }>;
 
 /** Each text's findings and the batch's `names` in it; `names` are as the model found them. */
 export function withNamesAcrossTexts({
@@ -31,7 +31,7 @@ export function withNamesAcrossTexts({
 }: {
   texts: readonly TextFindings[];
   names: ReadonlySet<string>;
-}): PresidioFinding[][] {
+}): PiiFinding[][] {
   if (names.size === 0) return texts.map(({ findings }) => [...findings]);
   const views = texts.map(({ text }) => readLettersAndSpaces(readableViewOf(text)));
   const searched = searchedAcrossTexts({ names, views: views.map((view) => view.text) });
@@ -51,7 +51,7 @@ export function withNamesAcrossTexts({
   });
 }
 
-function isName(finding: PresidioFinding): boolean {
+function isName(finding: PiiFinding): boolean {
   return finding.entity_type === NAME_ENTITY;
 }
 

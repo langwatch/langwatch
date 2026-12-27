@@ -1,7 +1,7 @@
 import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evaluation-contract";
 import { formatPiiMarker } from "@langwatch/redaction";
 
-import type { PresidioChannel } from "../../channels/presidio.channel.ts";
+import type { PiiRedactionModelChannel } from "../../channels/pii-redaction-model.channel.ts";
 import { clearPlannedBatch } from "../../rules/pii-line-answers.rules.ts";
 import { layoutOf } from "../../rules/pii-line-layout.rules.ts";
 import type { PieceAnswer } from "../../rules/pii-redaction-split.rules.ts";
@@ -161,7 +161,7 @@ export function fakePiiModel({
     })),
   });
 
-  const channel: PresidioChannel = {
+  const channel: PiiRedactionModelChannel = {
     detect: (input: PiiDetectionRequest) => {
       if (input.texts.length === 0) return Promise.resolve({ kind: "detected", results: [] });
       calls.push([...input.texts]);

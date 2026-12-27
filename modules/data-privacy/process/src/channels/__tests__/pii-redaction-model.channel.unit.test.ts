@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { AwsPiiRedactionModelChannel } from "../aws.pii-redaction-model.channel.ts";
-import { HttpPresidioChannel } from "../http/http.presidio.channel.ts";
-import { canSplit } from "../presidio.channel.ts";
+import { HttpPiiRedactionModelChannel } from "../http/http.pii-redaction-model.channel.ts";
+import { canSplit } from "../pii-redaction-model.channel.ts";
 
 const ARN = "arn:aws:lambda:eu-central-1:123456789012:function:langwatch-pii-redaction-model:live";
 const batch = { texts: ["hi Ana"], entities: ["PERSON"], signal: new AbortController().signal };
@@ -14,7 +14,7 @@ describe("canSplit", () => {
       lambda: { send: async () => ({}) },
       functionArn: ARN,
     });
-    const http = HttpPresidioChannel.create({ endpoint: "http://pii-redaction-model:8080" });
+    const http = HttpPiiRedactionModelChannel.create({ endpoint: "http://pii-redaction-model:8080" });
 
     expect(canSplit(lambda)).toBe(true);
     expect(canSplit(http)).toBe(false);

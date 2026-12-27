@@ -4,7 +4,7 @@
  * Spec: modules/data-privacy/specs/span-pii-redaction.feature
  */
 import { readEscapedLineBreaks } from "./escaped-line-breaks.rules.ts";
-import type { PresidioFinding } from "./pii-analysis.rules.ts";
+import type { PiiFinding } from "./pii-analysis.rules.ts";
 
 const NAME_ENTITY = "PERSON";
 const SURNAME_RULE_SCORE = 1;
@@ -54,11 +54,11 @@ export function withWholeSurnames({
   findings,
 }: {
   text: string;
-  findings: readonly PresidioFinding[];
-}): PresidioFinding[] {
+  findings: readonly PiiFinding[];
+}): PiiFinding[] {
   const view = readEscapedLineBreaks(text);
   const known = new Set(findings.map(keyOf));
-  const added: PresidioFinding[] = [];
+  const added: PiiFinding[] = [];
   for (const finding of findings) {
     if (finding.entity_type !== NAME_ENTITY) continue;
     const comma = commaOf({ view, finding });
@@ -79,7 +79,7 @@ export function withWholeSurnames({
   return [...findings, ...added].toSorted((a, b) => a.start - b.start || a.end - b.end);
 }
 
-function keyOf({ entity_type, start, end }: PresidioFinding): string {
+function keyOf({ entity_type, start, end }: PiiFinding): string {
   return `${entity_type}:${start}:${end}`;
 }
 
@@ -92,7 +92,7 @@ function commaOf({
   finding,
 }: {
   view: string;
-  finding: PresidioFinding;
+  finding: PiiFinding;
 }): Readonly<{ kind: "comma"; at: number; coveredFrom: number }> | Readonly<{ kind: "none" }> {
   const inside = view.slice(finding.start, finding.end).indexOf(",");
   if (inside > 0) return { kind: "comma", at: finding.start + inside, coveredFrom: finding.start };

@@ -9,7 +9,7 @@ import { foldPiiUsage, type PiiUsageRow } from "../staff-access-pii-usage.rules.
 
 const DAY = Date.UTC(2026, 11, 8);
 const NEXT = DAY + 24 * 60 * 60 * 1000;
-const NOT_PRESIDIO = ["ok", "held", "financing_capped"];
+const ANSWERED = ["ok", "held"];
 
 const row = (
   fields: Partial<PiiUsageRow> & Pick<PiiUsageRow, "organizationId" | "use" | "outcome">,
@@ -27,7 +27,7 @@ const row = (
 
 describe("foldPiiUsage", () => {
   /** @scenario "pii.usage_by_org folds the ledger and the tally per organization and day" */
-  it("sums each use per organization and day, Strict fallbacks as Presidio, unknown uses left out", () => {
+  it("sums each use per organization and day, Strict fallbacks to the local check, unknown uses left out", () => {
     const fold = foldPiiUsage({
       ledgerDays: [
         {
@@ -91,7 +91,7 @@ describe("foldPiiUsage", () => {
           calls: 0,
         }),
       ],
-      notPresidio: NOT_PRESIDIO,
+      answered: ANSWERED,
     });
 
     expect(fold.ledger).toEqual({
@@ -102,7 +102,6 @@ describe("foldPiiUsage", () => {
       priceUsd: 0.0045,
       estimatedCostUsd: 0.00035,
     });
-    // Stopped at the cap: counted under its reason, never as gone to Presidio.
     expect(fold.traceMasking).toEqual({
       batches: 4,
       strings: 4,
@@ -112,14 +111,14 @@ describe("foldPiiUsage", () => {
       heldCalls: 0,
       oversizedBatches: 1,
       batchesByOutcome: { ok: 1, "unplaceable-rebuild": 1, financing_capped: 1, busy: 1 },
-      presidioBatches: 2,
-      presidioCharacters: 12_100,
+      localCheckBatches: 3,
+      localCheckCharacters: 12_800,
     });
     expect(fold.evaluator).toMatchObject({
       batches: 1,
       characters: 40,
       batchesByOutcome: { timeout: 1 },
-      presidioBatches: 0,
+      localCheckBatches: 0,
     });
     expect(fold.guardrail).toMatchObject({
       batches: 1,
@@ -130,7 +129,7 @@ describe("foldPiiUsage", () => {
       batches: 1,
       characters: 20,
       batchesByOutcome: { price_not_accepted: 1 },
-      presidioBatches: 0,
+      localCheckBatches: 0,
     });
     expect(fold.days.map((day) => [day.day, day.organizations])).toEqual([
       [DAY, 1],
@@ -142,7 +141,7 @@ describe("foldPiiUsage", () => {
   });
 
   it("answers zeros and no rows for an empty range", () => {
-    const fold = foldPiiUsage({ ledgerDays: [], usage: [], notPresidio: NOT_PRESIDIO });
+    const fold = foldPiiUsage({ ledgerDays: [], usage: [], answered: ANSWERED });
     expect(fold.days).toEqual([]);
     expect(fold.organizations).toEqual([]);
     expect(fold.ledger.batches).toBe(0);

@@ -5,7 +5,6 @@
  */
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { ManagedProviderApi } from "@langwatch/enterprise-managed-provider-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
@@ -147,7 +146,6 @@ export function createModelProviderTestApp(
       projects: ProjectApi;
       organizations: OrganizationApi;
       permissions: AuthzApi;
-      dataPrivacy: DataPrivacyApi;
       managed: ManagedProviderApi;
       secrets: SecretApi;
       featureFlags: FeatureFlagApi;
@@ -170,7 +168,6 @@ export function createModelProviderTestApp(
           passesOwnerOnlyRule: async () => true,
           getStanding: async () => ({ person: true, organization: true }),
         }),
-      dataPrivacy: input.dependencies?.dataPrivacy ?? createModelProviderTestDataPrivacy(),
       managed: input.dependencies?.managed ?? createModelProviderTestManagedProviders(),
       secrets: input.dependencies?.secrets ?? createModelProviderTestSecrets(),
       featureFlags:
@@ -201,13 +198,6 @@ export function createModelProviderTestManagedProviders({
     isManagedProvider: ({ organizationId, provider }) =>
       providers.includes(provider) && organizationIds.includes(organizationId),
     buildLitellmParameters: async ({ params }) => params,
-  });
-}
-
-/** A deployment holding no Google credential: data privacy lends `undefined`. */
-export function createModelProviderTestDataPrivacy(credential?: string): DataPrivacyApi {
-  return createApiFixture<DataPrivacyApi>({
-    intoGoogleApplicationCredentials: (build) => build(credential),
   });
 }
 

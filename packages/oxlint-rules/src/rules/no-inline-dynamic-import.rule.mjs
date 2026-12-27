@@ -1,7 +1,7 @@
 import { defineRule } from "../define-rule.mjs";
 
 // Dynamic import() hides dependencies. Allowed: the CLI and MCP startup paths, the
-// Google DLP channel, the dev runtime's backend entry, web package entry files, UI routes/drawers,
+// dev runtime's backend entry, web package entry files, UI routes/drawers,
 // `lazy(() => import(...))`, and tests, where an import after `vi.mock` is what
 // makes the mock apply.
 
@@ -10,10 +10,6 @@ const CLI_STARTUP = /^sdks\/typescript\/src\/cli\//;
 // Each MCP tool handler loads inside its callback to keep the boot graph small;
 // pinned by mcp/typescript/src/__tests__/create-mcp-server-boot.unit.test.ts.
 const MCP_SERVER_STARTUP = /^mcp\/typescript\/src\//;
-// The Google DLP SDK loads on first inspection, never at boot; pinned by
-// modules/data-privacy/process/src/channels/http/__tests__/http.google-dlp.channel.unit.test.ts.
-const GOOGLE_DLP_CHANNEL =
-  /^modules\/data-privacy\/process\/src\/channels\/http\/http\.google-dlp\.channel\.ts$/;
 // The ~600 kB Shiki engine loads on the first highlight, never with a page that could show
 // code; pinned by apps/ui/vite/__tests__/shiki-reach-guard.unit.test.ts (ADR-027).
 const SHIKI_ADAPTER = /^packages\/design-system\/src\/shiki-adapter\.ts$/;
@@ -36,7 +32,6 @@ function isExempt(workspacePath) {
   return (
     CLI_STARTUP.test(workspacePath) ||
     MCP_SERVER_STARTUP.test(workspacePath) ||
-    GOOGLE_DLP_CHANNEL.test(workspacePath) ||
     SHIKI_ADAPTER.test(workspacePath) ||
     CHUNK_REFETCH.test(workspacePath) ||
     CLI_TSUP_CONFIG.test(workspacePath) ||

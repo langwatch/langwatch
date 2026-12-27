@@ -4,7 +4,6 @@
  */
 import { ApiKeyApi } from "@langwatch/api-key-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
-import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { ManagedProviderApi } from "@langwatch/enterprise-managed-provider-contract";
 import { EventSourcing } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -181,12 +180,6 @@ export async function modelProviderOverNlpgo({
           hasProjectPermission: async () => true,
           getStanding: async () => ({ person: true, organization: true }),
           getDecision: async () => ({ permitted: true, organizationRole: null }),
-        }),
-      }),
-      testPeer({
-        token: DataPrivacyApi,
-        instance: createApiFixture<DataPrivacyApi>({
-          intoGoogleApplicationCredentials: (build) => build(undefined),
         }),
       }),
       testPeer({

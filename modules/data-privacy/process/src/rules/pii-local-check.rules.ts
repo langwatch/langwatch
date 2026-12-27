@@ -22,8 +22,8 @@ import { withWholeEscapes } from "./json-analysis-text.rules.ts";
 import {
   mergeOverlapping,
   NAME_AND_PLACE_ENTITIES,
-  type PresidioFinding,
-  presidioEntitiesFor,
+  type PiiFinding,
+  piiEntitiesFor,
 } from "./pii-analysis.rules.ts";
 import { readEscapedCharacters } from "./pii-escaped-letters.rules.ts";
 import { localNamesIn } from "./pii-local-names.rules.ts";
@@ -58,7 +58,7 @@ const FIXED_WORDS: ReadonlySet<string> = new Set(
 
 /** Whether the scope asks for names or places, which this check only finds by their shape. */
 export function asksForNames({ level, entities }: LocalCheckScope): boolean {
-  return presidioEntitiesFor(level, entities).some((entity) => NAME_AND_PLACE_ENTITIES.has(entity));
+  return piiEntitiesFor(level, entities).some((entity) => NAME_AND_PLACE_ENTITIES.has(entity));
 }
 
 /** The text with all this process can find masked; the same text where it found nothing. */
@@ -80,7 +80,7 @@ export async function locallyMaskedText({
   const cleared = maskedText({
     item: { ...item, text },
     findings: await likelyFindingsIn({ text, scope, segmenter }),
-    entities: presidioEntitiesFor(scope.level, scope.entities),
+    entities: piiEntitiesFor(scope.level, scope.entities),
     exceptions: scope.exceptions,
   });
   return withWholeEscapes({ sent: text, cleared });
@@ -94,9 +94,9 @@ async function likelyFindingsIn({
   text: string;
   scope: LocalCheckScope;
   segmenter: Intl.Segmenter;
-}): Promise<PresidioFinding[]> {
+}): Promise<PiiFinding[]> {
   if (!asksForNames(scope) || FIXED_WORDS.has(text)) return [];
-  const entities = presidioEntitiesFor(scope.level, scope.entities);
+  const entities = piiEntitiesFor(scope.level, scope.entities);
   return (await namesInTurns({ text, segmenter })).filter(({ entity_type }) =>
     entities.includes(entity_type),
   );
@@ -109,7 +109,7 @@ const NAME_SLICE = 50_000;
 export function namesInTurns(input: {
   text: string;
   segmenter: Intl.Segmenter;
-}): Promise<PresidioFinding[]> {
+}): Promise<PiiFinding[]> {
   return inTurns(namesBySlice(input));
 }
 
@@ -119,9 +119,9 @@ function* namesBySlice({
 }: {
   text: string;
   segmenter: Intl.Segmenter;
-}): ScanSteps<PresidioFinding[]> {
+}): ScanSteps<PiiFinding[]> {
   const read = readEscapedCharacters(readEscapedLineBreaks(text));
-  const found: PresidioFinding[] = [];
+  const found: PiiFinding[] = [];
   for (let from = 0; from < read.text.length;) {
     if (from > 0) yield;
     const until = sliceEndOf({ text: read.text, from });
@@ -155,7 +155,7 @@ export function maskedText({
   exceptions = [],
 }: {
   item: CheckedText;
-  findings: readonly PresidioFinding[];
+  findings: readonly PiiFinding[];
   /** The identifiers looked for by pattern; every one of them when absent. */
   entities?: readonly string[] | undefined;
   exceptions?: readonly RegExp[] | undefined;

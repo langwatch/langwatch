@@ -31,7 +31,7 @@ import {
   dataPrivacyTestPlacement,
 } from "../../../app/__tests__/data-privacy.fixture.ts";
 import { MemoryGoogleDlpChannel } from "../../../channels/memory/memory.google-dlp.channel.ts";
-import { MemoryPresidioChannel } from "../../../channels/memory/memory.presidio.channel.ts";
+import { MemoryPiiRedactionModelChannel } from "../../../channels/memory/memory.pii-redaction-model.channel.ts";
 import { MemoryDataPrivacyRepositories } from "../../../repositories/memory/memory.data-privacy.repositories.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../../../rules/pii-redaction-model.rules.ts";
 import { piiRedactionSpendEventing } from "../../pii-redaction-spend.pipeline.ts";
@@ -81,7 +81,7 @@ export class FailingQueue extends SteppedQueue {
 }
 
 async function paidApp({ organizationId, projectId }: { organizationId: string; projectId: string }) {
-  const model = MemoryPresidioChannel.create({ endpoint: MODEL_ENDPOINT });
+  const model = MemoryPiiRedactionModelChannel.create({ endpoint: MODEL_ENDPOINT });
   const app = await createDataPrivacyTestApp({
     dependencies: {
       featureFlags: createApiFixture<FeatureFlagApi>({
@@ -96,7 +96,7 @@ async function paidApp({ organizationId, projectId }: { organizationId: string; 
     placements: [dataPrivacyTestPlacement({ organizationId, projectId })],
     settings: { isSaas: true, piiRedactionModelEndpoint: MODEL_ENDPOINT },
     channels: async () => ({
-      presidio: MemoryPresidioChannel.create({ endpoint: "http://analyser:8080" }),
+      presidio: MemoryPiiRedactionModelChannel.create({ endpoint: "http://analyser:8080" }),
       piiRedactionModel: model,
       dlp: MemoryGoogleDlpChannel.create(),
     }),

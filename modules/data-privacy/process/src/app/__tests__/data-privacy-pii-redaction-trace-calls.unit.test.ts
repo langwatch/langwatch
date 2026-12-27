@@ -20,8 +20,8 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
-import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
-import type { PresidioChannel } from "../../channels/presidio.channel.ts";
+import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
+import type { PiiRedactionModelChannel } from "../../channels/pii-redaction-model.channel.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../../rules/pii-redaction-model.rules.ts";
 import { fakePiiModel } from "../../services/__tests__/pii-redaction-split.fixture.ts";
 import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.fixture.ts";
@@ -47,7 +47,7 @@ function spanWith({ spanId, input }: { spanId: string; input: string }): OtlpSpa
 }
 
 /** A model that masks "Maria" in every text it is sent, and records each call. */
-function maskingModel(): PresidioChannel & { calls: PiiDetectionRequest[] } {
+function maskingModel(): PiiRedactionModelChannel & { calls: PiiDetectionRequest[] } {
   const calls: PiiDetectionRequest[] = [];
   return {
     calls,
@@ -71,7 +71,7 @@ const permissions = createApiFixture<AuthzApi>({
 const entitlements = createApiFixture<EntitlementApi>();
 
 /** The planted-findings model, so a packed text's answer can be cut back to each value. */
-function findingModel(): PresidioChannel & { calls: { texts: string[] }[] } {
+function findingModel(): PiiRedactionModelChannel & { calls: { texts: string[] }[] } {
   const fake = fakePiiModel({ planted: [{ value: "Maria", entity: "PERSON", score: 0.9 }] });
   return {
     detect: (input) => fake.channel.detect(input),
@@ -101,7 +101,7 @@ async function strictOrganizationOnTheModel({ fields }: { fields?: string[] } = 
       modelDataResidency: "any" as const,
     },
     channels: async () => ({
-      presidio: MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" }),
+      presidio: MemoryPiiRedactionModelChannel.create({ endpoint: "http://langevals:5562" }),
       piiRedactionModel: model,
       dlp: MemoryGoogleDlpChannel.create(),
     }),

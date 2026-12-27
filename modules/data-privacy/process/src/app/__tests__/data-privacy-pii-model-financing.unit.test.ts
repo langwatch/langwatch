@@ -25,7 +25,7 @@ import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
-import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
+import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
 import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
 import { MemoryPiiRedactionOutcomeRepository } from "../../repositories/memory/memory.pii-redaction-outcome.repository.ts";
 import { utcMonthStartOf } from "../../rules/pii-model-financing.rules.ts";
@@ -63,7 +63,7 @@ const permissions = createApiFixture<AuthzApi>({
 });
 
 function channelAnswering(redacted: string) {
-  const channel = MemoryPresidioChannel.create({ endpoint: "http://analyser:8080" });
+  const channel = MemoryPiiRedactionModelChannel.create({ endpoint: "http://analyser:8080" });
   for (let call = 0; call < 4; call++) {
     channel.answerWith({
       kind: "detected",

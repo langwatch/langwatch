@@ -6,13 +6,13 @@ import {
 import { holdsForeignText } from "@langwatch/observability";
 import { describe, expect, it } from "vitest";
 
-import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
+import type { SplittingPiiRedactionModelChannel } from "../../channels/pii-redaction-model.channel.ts";
 import type { ModelCallContext } from "../../rules/pii-redaction-model.rules.ts";
 import type {
   PiiAnalysisMetricsOtelService,
   PiiAnalysisOutcome,
 } from "../pii-analysis-metrics-otel.service.ts";
-import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
 
 class RecordingMetrics implements Pick<
   PiiAnalysisMetricsOtelService,
@@ -41,21 +41,21 @@ function setup(answer: (input: PiiDetectionRequest) => Promise<PiiDetectionOutco
       return answer(input);
     },
   };
-  const service = PresidioRedactionService.create({ presidio, metrics, timeoutMs: 60_000 });
+  const service = PiiRedactionModelCallsService.create({ presidio, metrics, timeoutMs: 60_000 });
   return { requests, metrics, service };
 }
 
 /** The model's service over a channel that takes split calls, recording each call's context. */
 function splittingSetup(answer: (input: PiiDetectionRequest) => Promise<PiiDetectionOutcome>) {
   const contexts: (ModelCallContext | undefined)[] = [];
-  const presidio: SplittingPresidioChannel = {
+  const presidio: SplittingPiiRedactionModelChannel = {
     splits: true,
     detect: (input, options) => {
       contexts.push(options?.context);
       return answer(input);
     },
   };
-  const service = PresidioRedactionService.create({
+  const service = PiiRedactionModelCallsService.create({
     presidio,
     metrics: new RecordingMetrics(),
     timeoutMs: 60_000,
@@ -65,7 +65,7 @@ function splittingSetup(answer: (input: PiiDetectionRequest) => Promise<PiiDetec
 }
 
 /** Two pieces of a split span, asked as one split call. */
-function askPieces(service: PresidioRedactionService) {
+function askPieces(service: PiiRedactionModelCallsService) {
   return service.answers({
     pieces: ["Maria van der Berg", "in Utrecht"],
     textOf: (piece) => piece,
@@ -75,7 +75,7 @@ function askPieces(service: PresidioRedactionService) {
   });
 }
 
-describe("PresidioRedactionService", () => {
+describe("PiiRedactionModelCallsService", () => {
   describe("when the pieces of a split span are asked (ADR-207)", () => {
     /** @scenario "A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked" */
     it("pairs each piece with the model's findings and masked text, sent as a split call", async () => {

@@ -36,7 +36,7 @@ export type PiiEvaluationOnModelInput = Readonly<{
 }>;
 
 /**
- * One finding the model reported, as Presidio's analyzer reports it, in code points of the text.
+ * One finding the model reported, in code points of the text.
  * Where its position cannot be trusted it covers the whole piece of the text it was found in.
  */
 export type PiiModelFinding = Readonly<{

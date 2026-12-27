@@ -30,8 +30,8 @@ import {
 } from "../../app/__tests__/data-privacy.fixture.ts";
 import { AwsPiiRedactionModelChannel } from "../../channels/aws.pii-redaction-model.channel.ts";
 import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
-import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
-import type { PresidioChannel } from "../../channels/presidio.channel.ts";
+import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
+import type { PiiRedactionModelChannel } from "../../channels/pii-redaction-model.channel.ts";
 import type { DataPrivacyProjectScopeRepository } from "../../repositories/data-privacy-project-scope.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { MemoryPiiPieceAnswerRepository } from "../../repositories/memory/memory.pii-piece-answer.repository.ts";
@@ -60,7 +60,7 @@ import {
   type PiiRedactionSpendOutbox,
   PiiRedactionSpendService,
 } from "../pii-redaction-spend.service.ts";
-import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
 import { everyCheckPriced, financingOverMemory } from "./pii-model-financing.fixture.ts";
 
 const PROJECT_ID = dataPrivacyTestGraph.projectId;
@@ -95,7 +95,7 @@ const maskedNames = (texts: readonly string[]): PiiDetectionOutcome => ({
 });
 
 /** Answers the configured probe, then never answers a real batch until it is aborted. */
-const hangingModel: PresidioChannel = {
+const hangingModel: PiiRedactionModelChannel = {
   detect: (input: PiiDetectionRequest) =>
     input.texts.length === 0
       ? Promise.resolve({ kind: "detected", results: [] })
@@ -113,7 +113,7 @@ function answerAnaThenNothing({ dlp, windows }: { dlp: MemoryGoogleDlpChannel; w
 
 function hangingPresidio() {
   const signals: AbortSignal[] = [];
-  const channel: PresidioChannel = {
+  const channel: PiiRedactionModelChannel = {
     detect: (input: PiiDetectionRequest) => {
       if (input.texts.length === 0) return Promise.resolve({ kind: "detected", results: [] });
       signals.push(input.signal);
@@ -126,7 +126,7 @@ function hangingPresidio() {
 }
 
 /** The channel, with the empty batch that asks whether it is set up always answered. */
-function answeringEmptyBatches(channel: PresidioChannel): PresidioChannel {
+function answeringEmptyBatches(channel: PiiRedactionModelChannel): PiiRedactionModelChannel {
   return {
     detect: (request) =>
       request.texts.length === 0
@@ -176,7 +176,7 @@ type ModelTurn =
  */
 function scriptedModel(turns: ModelTurn[]) {
   const batches: string[][] = [];
-  const channel: PresidioChannel = {
+  const channel: PiiRedactionModelChannel = {
     detect: (input: PiiDetectionRequest) => {
       if (input.texts.length === 0) return Promise.resolve({ kind: "detected", results: [] });
       batches.push([...input.texts]);
@@ -237,9 +237,9 @@ function setup({
   /** An organization admin accepted the model's price. */
   accepted?: boolean;
   acceptanceFails?: boolean;
-  model?: PresidioChannel;
+  model?: PiiRedactionModelChannel;
   modelTimeoutMs?: number;
-  presidioChannel?: PresidioChannel;
+  presidioChannel?: PiiRedactionModelChannel;
   selfHosted?: boolean;
   planType?: string;
   planSource?: string;
@@ -251,8 +251,8 @@ function setup({
   /** Neither the queue nor the outbox ever answers a spend write. */
   spendStalls?: boolean;
 } = {}) {
-  const presidio = MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" });
-  const memoryModel = MemoryPresidioChannel.create(
+  const presidio = MemoryPiiRedactionModelChannel.create({ endpoint: "http://langevals:5562" });
+  const memoryModel = MemoryPiiRedactionModelChannel.create(
     modelConfigured ? { endpoint: "http://pii-redaction-model:8080" } : {},
   );
   const dlp = MemoryGoogleDlpChannel.create();
@@ -342,13 +342,13 @@ function setup({
   });
 
   const analysis = PiiAnalysisService.create({
-    presidio: PresidioRedactionService.create({
+    presidio: PiiRedactionModelCallsService.create({
       presidio: presidioChannel ?? presidio,
       metrics,
       timeoutMs: DATA_PRIVACY_PRESIDIO_TIMEOUT_MS,
     }),
     model: PiiRedactionModelService.create({
-      model: PresidioRedactionService.create({
+      model: PiiRedactionModelCallsService.create({
         presidio: model ?? memoryModel,
         metrics,
         timeoutMs: modelTimeoutMs,
@@ -400,7 +400,7 @@ function setup({
   });
 
   /** The batches each service was actually sent, leaving out the empty configured probe. */
-  const sent = (channel: MemoryPresidioChannel) =>
+  const sent = (channel: MemoryPiiRedactionModelChannel) =>
     channel.batches.filter((batch) => batch.texts.length > 0);
 
   return {
@@ -947,7 +947,7 @@ describe("PiiRedactionModelService", () => {
     /** @scenario "A free-list change during a model call never prices that call" */
     it("records the call at zero when the organization leaves the free list mid-call", async () => {
       let answer: (() => void) | undefined;
-      const slowModel: PresidioChannel = {
+      const slowModel: PiiRedactionModelChannel = {
         detect: (input: PiiDetectionRequest) =>
           input.texts.length === 0
             ? Promise.resolve({ kind: "detected", results: [] })
@@ -1479,7 +1479,7 @@ describe("PiiRedactionModelService", () => {
 
     /** @scenario "A batch the model did not answer is not priced" */
     it("records nothing when the model times out, nor while the model is skipped after", async () => {
-      const abortingModel: PresidioChannel = {
+      const abortingModel: PiiRedactionModelChannel = {
         detect: (input: PiiDetectionRequest) =>
           input.texts.length === 0
             ? Promise.resolve({ kind: "detected", results: [] })
@@ -1696,7 +1696,7 @@ describe("PiiRedactionModelService", () => {
       const clearTwoRequests = (answersAfterMs: readonly number[]) => {
         vi.useFakeTimers();
         const signals: AbortSignal[] = [];
-        const presidioChannel: PresidioChannel = {
+        const presidioChannel: PiiRedactionModelChannel = {
           detect: (request: PiiDetectionRequest) => {
             const answerMs = answersAfterMs[signals.length];
             signals.push(request.signal);

@@ -52,9 +52,9 @@ const piiTalliedFigures = z
     oversizedBatches: z.number().int(),
     /** Batches per outcome: ok, held, or the fallback or failure reason. */
     batchesByOutcome: countsByCode,
-    /** Strict batches that went to Presidio instead, never one stopped at the monthly cap. */
-    presidioBatches: z.number().int(),
-    presidioCharacters: z.number().int(),
+    /** Strict batches the check inside LangWatch read instead of the model. */
+    localCheckBatches: z.number().int(),
+    localCheckCharacters: z.number().int(),
   })
   .strict();
 
@@ -601,9 +601,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     scope: "platform",
     answers:
       "How often the PII redaction model did not answer a batch routed to it, why, on which " +
-      "days and for which organizations. Presidio reads these batches instead, except under " +
-      "financing_capped, daily_limit and daily_spend_unread. Days are UTC; organizations page " +
-      "with the input.",
+      "days and for which organizations. The check inside LangWatch reads these batches " +
+      "instead. Days are UTC; organizations page with the input.",
     input: z.object({ ...rangeInput, ...pageInput }).strict(),
     output: z
       .object({
@@ -637,14 +636,14 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
       .strict(),
   }),
   "pii.usage_by_org": entry({
-    title: "PII redaction model use and spend per organization and UTC day, beside Presidio",
+    title: "PII redaction model use and spend per organization and UTC day, beside the local check",
     scope: "platform",
     answers:
       "Which organizations sent what to the PII redaction model and what it cost, per UTC day: " +
       "the model's billed batches with their price and our estimated model cost (ledger, every " +
       "release), and the tallied batches of trace masking, evaluators, guardrails and /v1/pii " +
       "apart, with characters, model calls, held repeats, " +
-      "spans over 8,000 characters, outcomes and Strict fallbacks to Presidio (tallied from " +
+      "spans over 8,000 characters, outcomes and Strict fallbacks to the local check (tallied from " +
       "release 2026-12-09 on). Organizations page most estimated cost first, each with who " +
       "pays for its Strict checks: credits, the monthly bill, none, or unknown.",
     input: z.object({ ...rangeInput, ...pageInput }).strict(),

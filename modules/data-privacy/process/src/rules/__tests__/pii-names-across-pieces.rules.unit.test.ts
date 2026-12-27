@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mergeOverlapping, type PresidioFinding } from "../pii-analysis.rules.ts";
+import { mergeOverlapping, type PiiFinding } from "../pii-analysis.rules.ts";
 import { type PlacedPiece, withNamesAcrossPieces } from "../pii-names-across-pieces.rules.ts";
 
 type Found = readonly [value: string, entity?: string, score?: number];
@@ -19,7 +19,7 @@ function pieceOf({
 }): PlacedPiece {
   const start = text.indexOf(from);
   const end = text.indexOf(to, start) + to.length;
-  const findings = found.map(([value, entity = "PERSON", score = 0.9]): PresidioFinding => {
+  const findings = found.map(([value, entity = "PERSON", score = 0.9]): PiiFinding => {
     const at = text.indexOf(value, start);
     return { entity_type: entity, start: at, end: at + value.length, score };
   });
@@ -125,7 +125,7 @@ describe("withNamesAcrossPieces", () => {
       const text = "王小说了。我是王小明的朋友。王小红和王小明来了。";
       const cut = text.indexOf("明");
       const at = text.indexOf("王小明");
-      const part = (start: number): PresidioFinding => ({
+      const part = (start: number): PiiFinding => ({
         entity_type: "PERSON",
         start,
         end: start + 2,
@@ -146,13 +146,13 @@ describe("withNamesAcrossPieces", () => {
   describe("when a cut falls inside a word of a name with capitals", () => {
     const text = "Mar.x.Maria.y.Mar.z.Maria.";
     const at = text.indexOf("Maria");
-    const person = ({ start, end }: { start: number; end: number }): PresidioFinding => ({
+    const person = ({ start, end }: { start: number; end: number }): PiiFinding => ({
       entity_type: "PERSON",
       start,
       end,
       score: 0.9,
     });
-    const piecesWith = (found: readonly PresidioFinding[]): PlacedPiece[] => [
+    const piecesWith = (found: readonly PiiFinding[]): PlacedPiece[] => [
       { start: 0, end: at + 3, findings: [...found, person({ start: at, end: at + 3 })] },
       { start: at - 1, end: at + 7, findings: [person({ start: at, end: at + 5 })] },
       { start: at + 7, end: text.length, findings: [] },

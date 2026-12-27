@@ -153,7 +153,7 @@ function usageRow(
 
 /**
  * ACME's tallied usage on the first PII day: Strict spans answered in split calls, one held,
- * one timeout to Presidio, one evaluator check, guardrails and refused API calls.
+ * one timeout, one evaluator check, guardrails and refused API calls.
  */
 function piiUsage(): PiiRedactionUsageCount[] {
   const acme = { day: PII_DAY, organizationId: "org_acme" };

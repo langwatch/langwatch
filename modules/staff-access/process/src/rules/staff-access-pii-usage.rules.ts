@@ -52,8 +52,8 @@ type TalliedSums = {
   heldCalls: number;
   oversizedBatches: number;
   batchesByOutcome: Record<string, number>;
-  presidioBatches: number;
-  presidioCharacters: number;
+  localCheckBatches: number;
+  localCheckCharacters: number;
 };
 
 /** Which figures each tallied use adds to. */
@@ -95,8 +95,8 @@ function emptyTallied(): TalliedSums {
     heldCalls: 0,
     oversizedBatches: 0,
     batchesByOutcome: {},
-    presidioBatches: 0,
-    presidioCharacters: 0,
+    localCheckBatches: 0,
+    localCheckCharacters: 0,
   };
 }
 
@@ -135,11 +135,11 @@ function isKnownUse(use: string): use is KnownUse {
 function addUsage({
   sums,
   row,
-  notPresidio,
+  answered,
 }: {
   sums: PiiSums;
   row: PiiUsageRow;
-  notPresidio: readonly string[];
+  answered: readonly string[];
 }): void {
   if (!isKnownUse(row.use)) return;
   const tallied = sums[FIGURES_OF_USE[row.use]];
@@ -152,9 +152,9 @@ function addUsage({
   tallied.oversizedBatches += row.oversizedBatches;
   const outcome = plainWordOf(row.outcome);
   tallied.batchesByOutcome[outcome] = (tallied.batchesByOutcome[outcome] ?? 0) + row.batches;
-  if (row.use === "trace_masking" && !notPresidio.includes(row.outcome)) {
-    tallied.presidioBatches += row.batches;
-    tallied.presidioCharacters += row.characters;
+  if (row.use === "trace_masking" && !answered.includes(row.outcome)) {
+    tallied.localCheckBatches += row.batches;
+    tallied.localCheckCharacters += row.characters;
   }
 }
 
@@ -178,12 +178,12 @@ function figuresOf(sums: PiiSums): PiiFigures {
 export function foldPiiUsage({
   ledgerDays,
   usage,
-  notPresidio,
+  answered,
 }: {
   ledgerDays: readonly PiiLedgerDay[];
   usage: readonly PiiUsageRow[];
-  /** The outcomes of a Strict batch that never went to Presidio. */
-  notPresidio: readonly string[];
+  /** The outcomes of a batch the model answered; the local check read every other Strict batch. */
+  answered: readonly string[];
 }): PiiUsageFold {
   const total = emptySums();
   const days = new Map<number, { sums: PiiSums; organizations: Set<string> }>();
@@ -202,7 +202,7 @@ export function foldPiiUsage({
     for (const sums of touch(row)) addLedger({ sums, row });
   }
   for (const row of usage) {
-    for (const sums of touch(row)) addUsage({ sums, row, notPresidio });
+    for (const sums of touch(row)) addUsage({ sums, row, answered });
   }
   return {
     ...figuresOf(total),

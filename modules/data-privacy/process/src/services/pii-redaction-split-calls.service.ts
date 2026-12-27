@@ -34,7 +34,7 @@ import {
   type Turn,
   type TurnHolder,
 } from "./pii-redaction-split-turns.service.ts";
-import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
+import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 
 type SplitCallsMetrics = Pick<PiiAnalysisMetricsOtelService, "modelPressure" | "slotWaitStarted">;
 
@@ -124,7 +124,7 @@ type SplitRun = {
  */
 export class PiiRedactionSplitCallsService {
   static create(input: {
-    model: PresidioRedactionService;
+    model: PiiRedactionModelCallsService;
     breakers: PiiRedactionModelBreakersService;
     metrics: SplitCallsMetrics;
     /** Redaction spans' slots; the context table's count by default, as for checks. */
@@ -143,7 +143,7 @@ export class PiiRedactionSplitCallsService {
     });
   }
 
-  private readonly model: PresidioRedactionService;
+  private readonly model: PiiRedactionModelCallsService;
   private readonly breakers: PiiRedactionModelBreakersService;
   private readonly metrics: SplitCallsMetrics;
   private readonly pieceAnswers: PiiPieceAnswersService | undefined;
@@ -158,7 +158,7 @@ export class PiiRedactionSplitCallsService {
   });
 
   private constructor(input: {
-    model: PresidioRedactionService;
+    model: PiiRedactionModelCallsService;
     breakers: PiiRedactionModelBreakersService;
     metrics: SplitCallsMetrics;
     slots: Readonly<Record<PieceCallContext, ConcurrencyLimiter>>;

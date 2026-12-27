@@ -46,7 +46,6 @@ import {
 } from "../rules/pii-redaction-budget.rules.ts";
 import { analysisCallsOf, spanGroupsOf } from "../rules/pii-span-calls.rules.ts";
 import { OtlpRecordPiiRedactionService } from "./otlp-record-pii-redaction.service.ts";
-import { PiiCheckStoppedError } from "./pii-redaction-model.service.ts";
 import {
   DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
   type OtlpSpanPiiRedactionServiceDependencies,
@@ -236,12 +235,7 @@ export class OtlpSpanPiiRedactionService {
           keepGoing: !this.deps.isProduction,
         });
       } catch (error) {
-        // Stopped on purpose: stored with the native floor, and marked so it can be found.
-        if (error instanceof PiiCheckStoppedError) {
-          markUnfinishedIncomplete({ spans, finished });
-          return;
-        }
-        // Production enforces the service: rethrow so names are never stored. Elsewhere the
+        // Production rethrows, so names nothing looked for are never stored. Elsewhere the
         // native floor stands and unfinished spans are marked, so the gap is visible.
         if (this.deps.isProduction) {
           throw error;
@@ -249,7 +243,7 @@ export class OtlpSpanPiiRedactionService {
 
         this.logger.warn(
           { error },
-          "strict PII analysis service unavailable; native floor stands, marking span as incomplete",
+          "strict PII check failed; native floor stands, marking span as incomplete",
         );
         markUnfinishedIncomplete({ spans, finished });
       }

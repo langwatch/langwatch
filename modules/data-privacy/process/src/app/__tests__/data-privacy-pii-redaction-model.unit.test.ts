@@ -19,8 +19,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AwsPiiRedactionModelChannel } from "../../channels/aws.pii-redaction-model.channel.ts";
 import { HttpDataPrivacyChannels } from "../../channels/http/http.data-privacy.channels.ts";
 import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
-import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
-import type { PresidioChannel } from "../../channels/presidio.channel.ts";
+import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
+import type { PiiRedactionModelChannel } from "../../channels/pii-redaction-model.channel.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../../rules/pii-redaction-model.rules.ts";
 import { PRESIDIO_FALLBACK_FLAG } from "../../services/pii-analysis.service.ts";
 import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.fixture.ts";
@@ -66,8 +66,8 @@ const permissions = createApiFixture<AuthzApi>({
 const entitlements = createApiFixture<EntitlementApi>();
 
 /** Presidio answering one batch, as langevals would. */
-function presidioAnswering(): MemoryPresidioChannel {
-  const presidio = MemoryPresidioChannel.create({ endpoint: LANGEVALS });
+function presidioAnswering(): MemoryPiiRedactionModelChannel {
+  const presidio = MemoryPiiRedactionModelChannel.create({ endpoint: LANGEVALS });
   presidio.answerWith({
     kind: "detected",
     results: [{ status: "processed", raw_response: { anonymized: "call <PERSON>" } }],
@@ -75,7 +75,7 @@ function presidioAnswering(): MemoryPresidioChannel {
   return presidio;
 }
 
-const sentBatches = (channel: MemoryPresidioChannel) =>
+const sentBatches = (channel: MemoryPiiRedactionModelChannel) =>
   channel.batches.filter((batch) => batch.texts.length > 0);
 
 async function redactStrict(app: Awaited<ReturnType<typeof createDataPrivacyTestApp>>) {
@@ -160,7 +160,7 @@ describe("given the PII redaction model wired into the module", () => {
     /** @scenario "Each PII redaction model call leaves one usage log line" */
     it("counts and times the model call under its own labels and leaves Presidio's to Presidio", async () => {
       // Answers the configured probe, then refuses every batch as an HTTP 500 would.
-      const refusingModel: PresidioChannel = {
+      const refusingModel: PiiRedactionModelChannel = {
         detect: async (input) => {
           if (input.texts.length === 0) return { kind: "detected", results: [] };
           throw new LangevalsPiiDetectionError("PII redaction model answered 500");

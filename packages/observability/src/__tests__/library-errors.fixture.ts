@@ -244,10 +244,6 @@ function serviceErrors(text: string): [string, Error][] {
   const { StripeInvalidRequestError } = (
     loaderOf("enterprise/modules/billing/process")("stripe") as Loaded
   ).errors;
-  const { GoogleError } = under({
-    from: loaderOf("modules/data-privacy/process"),
-    path: ["@google-cloud/dlp", "google-gax"],
-  });
   const { AuthenticationError } = loaderOf("modules/stored-object/process")(
     "@azure/identity",
   ) as Loaded;
@@ -270,10 +266,6 @@ function serviceErrors(text: string): [string, Error][] {
         name: "PostHogFetchHttpError",
         response: new Response(text, { status: 400 }),
       }),
-    ],
-    [
-      "Google Cloud",
-      Object.assign(new GoogleError(`3 INVALID_ARGUMENT: ${text}`), { code: 3, details: text }),
     ],
     [
       "Azure",

@@ -3,7 +3,7 @@ Feature: Platform ops functions
   release each service runs, which upgrade steps fail and on which tenants, and which evaluators
   run across the platform and in which projects, whether their runs record the evaluator version,
   how old traces were when evaluation alerts fired, whether the TriggerSent prune keeps up, how
-  often Strict PII redaction fell back to Presidio, and how public bug reports were screened. The org function org.retention reads one
+  often Strict PII redaction fell back to the check inside LangWatch, and how public bug reports were screened. The org function org.retention reads one
   approved organization.
   Outputs carry ids, counts, states, codes and times only, and upgrade.steps a failure's wording
   from a closed list of words. ADR-202, amendments 2026-11-25 and 2026-12-23.
@@ -423,10 +423,10 @@ Feature: Platform ops functions
     Then it is refused 422 with "staff_function_bad_input"
 
   @integration
-  Scenario: pii.redaction_fallbacks answers Strict fallbacks to Presidio per day and reason
+  Scenario: pii.redaction_fallbacks answers Strict fallbacks to the local check per day and reason
     Given a redeemed "ops:read" session naming "pii.redaction_fallbacks"
     And on two days ACME's Strict batches went to the PII redaction model
-    And some of them fell back to Presidio with "timeout" and "breaker_open"
+    And some of them fell back to the local check with "timeout" and "breaker_open"
     When the agent calls "pii.redaction_fallbacks" over the last 7 days
     Then each day carries its model batches, its fallbacks by reason and how many organizations fell back
     And the totals carry every fallback, every model batch and the organizations affected
@@ -443,11 +443,11 @@ Feature: Platform ops functions
   Scenario: pii.usage_by_org answers the PII model's use and spend per organization and day
     Given a redeemed "ops:read" session naming "pii.usage_by_org"
     And gateway's ledger holds ACME's billed PII model batches on two days and Globex's free ones
-    And data-privacy tallied ACME's Strict spans, its held span, a timeout to Presidio, an evaluator check, guardrail checks and refused API calls
+    And data-privacy tallied ACME's Strict spans, its held span, a timeout, an evaluator check, guardrail checks and refused API calls
     When the agent calls "pii.usage_by_org" over the last 7 days
     Then each organization carries its slug and plan, never its name, its ledger figures with price and estimated cost, and its tallied figures for trace masking, evaluators, guardrails and the API apart
     And a refused call is counted under its reason
-    And a Strict batch stopped at the monthly cap is not counted as gone to Presidio
+    And a Strict batch stopped at the monthly cap is counted as read by the local check
     And the organizations come most estimated cost first, one since deleted with null slug and plan
     And each organization and each day carry the same figures per UTC day, an organization's days as one page
     And both sources are read over the whole UTC days the range touches
@@ -495,7 +495,7 @@ Feature: Platform ops functions
   Scenario: pii.usage_by_org folds the ledger and the tally per organization and day
     Given ledger days and tallied usage rows of two organizations on two days
     When they are folded
-    Then each use sums its sizes and outcomes, and only Strict fallbacks count as Presidio batches
+    Then each use sums its sizes and outcomes, and only Strict fallbacks count as local check batches
     And a use the read does not know is left out
 
   @integration

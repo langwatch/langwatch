@@ -3,10 +3,10 @@ import type { PiiDetectionOutcome, PiiDetectionRequest } from "@langwatch/evalua
 import type { ModelCallContext } from "../rules/pii-redaction-model.rules.ts";
 
 /**
- * langevals' Presidio analyzer, as this module reaches it: one batch per call. An empty batch
+ * The PII redaction model, as this module reaches it: one batch per call. An empty batch
  * sends nothing and answers whether the deployment names an endpoint at all.
  */
-export interface PresidioChannel {
+export interface PiiRedactionModelChannel {
   detect(input: PiiDetectionRequest): Promise<PiiDetectionOutcome>;
 }
 
@@ -14,7 +14,7 @@ export interface PresidioChannel {
  * A channel that takes split calls (ADR-207): each call runs on its own, so the pieces of a long
  * span never queue in front of short ones. Only the model's Lambda channel is one.
  */
-export interface SplittingPresidioChannel extends PresidioChannel {
+export interface SplittingPiiRedactionModelChannel extends PiiRedactionModelChannel {
   readonly splits: true;
   detect(
     input: PiiDetectionRequest,
@@ -22,6 +22,6 @@ export interface SplittingPresidioChannel extends PresidioChannel {
   ): Promise<PiiDetectionOutcome>;
 }
 
-export function canSplit(channel: PresidioChannel): channel is SplittingPresidioChannel {
+export function canSplit(channel: PiiRedactionModelChannel): channel is SplittingPiiRedactionModelChannel {
   return "splits" in channel && channel.splits === true;
 }

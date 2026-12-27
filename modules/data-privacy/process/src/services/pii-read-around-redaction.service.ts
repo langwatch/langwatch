@@ -1,6 +1,6 @@
 /**
  * Redacts a batch of a project whose rule reads around patterns: what the model or the local rule
- * finds is masked, and the stretches read are billed. It never asks Presidio or Google DLP.
+ * finds is masked, and the stretches read are billed.
  * Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
 import type { PiiReadAround } from "@langwatch/data-privacy-contract";

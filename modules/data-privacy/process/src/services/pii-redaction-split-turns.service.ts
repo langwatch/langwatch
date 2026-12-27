@@ -50,7 +50,7 @@ type Waiter = Readonly<{
 /**
  * The order redaction spans' calls take the split slots in (ADR-207 v14): the oldest span first,
  * whatever its organization, so under too much load only the last spans miss their deadline. A
- * span that cannot finish behind the spans before it goes to Presidio before it costs a call.
+ * span that cannot finish behind the spans before it is checked here before it costs a call.
  */
 export class PiiRedactionSplitTurnsService {
   static create({ slots }: { slots: number }): PiiRedactionSplitTurnsService {

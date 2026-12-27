@@ -32,7 +32,7 @@ import { nowInstant } from "@langwatch/time";
 
 import { DataPrivacyModule } from "../../app/data-privacy.app.ts";
 import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.channel.ts";
-import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
+import { MemoryPiiRedactionModelChannel } from "../../channels/memory/memory.pii-redaction-model.channel.ts";
 import { MemoryDataPrivacyDirectoryRepository } from "../../repositories/memory/memory.data-privacy-directory.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { MemoryDataPrivacyRepositories } from "../../repositories/memory/memory.data-privacy.repositories.ts";
@@ -327,7 +327,7 @@ function spendOverMemory(app: DataPrivacyModule) {
 export async function dataPrivacyOverMemory(organization: DataPrivacyOverMemoryOrganization = {}) {
   const model = modelOverMemory(organization);
   const peers = peersOf(organization);
-  const presidio = MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" });
+  const presidio = MemoryPiiRedactionModelChannel.create({ endpoint: "http://langevals:5562" });
   const outcomes = await outcomesOf(organization);
   const placement = {
     projectId: PROJECT_ID,

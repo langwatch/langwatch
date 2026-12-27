@@ -115,11 +115,11 @@ Feature: Model Provider service
     And on a model whose limit is unknown the value the user set is sent as is
 
   @unit
-  Scenario: The platform chain borrows the Google credential from data privacy
-    Given data privacy holds the deployment's Google application credential
+  Scenario: The platform chain offers Vertex AI under the deployment's Google credential
+    Given the deployment sets GOOGLE_APPLICATION_CREDENTIALS
     When the platform provider chain is read
     Then vertex_ai is in the chain under GOOGLE_APPLICATION_CREDENTIALS
-    And the credential is borrowed on the read, never while the module is constructing
+    And a deployment that sets none has no vertex_ai in its chain
 
   # Managed providers come from the managed-provider peer, as main's managed Bedrock config did.
   @unit

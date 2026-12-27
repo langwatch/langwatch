@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { SplittingPresidioChannel } from "../../channels/presidio.channel.ts";
+import type { SplittingPiiRedactionModelChannel } from "../../channels/pii-redaction-model.channel.ts";
 import { MemoryPiiDailySpendRepository } from "../../repositories/memory/memory.pii-daily-spend.repository.ts";
 import { PII_DAILY_LIMIT_NANO_USD, utcDayOf } from "../../rules/pii-daily-spend.rules.ts";
 import { matcherOf } from "../../rules/pii-read-around.rules.ts";
@@ -13,7 +13,7 @@ import { PiiReadAroundService } from "../pii-read-around.service.ts";
 import { PiiRedactionModelBreakersService } from "../pii-redaction-model-breakers.service.ts";
 import { PiiRedactionSplitCallsService } from "../pii-redaction-split-calls.service.ts";
 import { PiiStretchModelService } from "../pii-stretch-model.service.ts";
-import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { PiiRedactionModelCallsService } from "../pii-redaction-model-calls.service.ts";
 import { metrics } from "./pii-redaction-model.split-setup.fixture.ts";
 
 const NOW = Date.parse("2026-12-22T12:00:00Z");
@@ -28,8 +28,8 @@ describe("given a batch whose model calls the open breaker holds back", () => {
   it("leaves the day's spend at nothing once the deadline passes", async () => {
     const deadline = new AbortController();
     vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
-    const detect = vi.fn<SplittingPresidioChannel["detect"]>();
-    const presidio: SplittingPresidioChannel = { splits: true, detect };
+    const detect = vi.fn<SplittingPiiRedactionModelChannel["detect"]>();
+    const presidio: SplittingPiiRedactionModelChannel = { splits: true, detect };
     const breakers = PiiRedactionModelBreakersService.create({ now: () => NOW });
     breakers.open("split");
     const usage = {
@@ -45,7 +45,7 @@ describe("given a batch whose model calls the open breaker holds back", () => {
       reader: PiiStretchModelService.create({
         usage,
         splitCalls: PiiRedactionSplitCallsService.create({
-          model: PresidioRedactionService.create({
+          model: PiiRedactionModelCallsService.create({
             presidio,
             metrics,
             timeoutMs: 60_000,

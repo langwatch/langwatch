@@ -3,7 +3,7 @@
  * value on a line of its own after its key, and the one answer cut back to each value.
  * Spec: modules/data-privacy/specs/pii-model-field-scope.feature
  */
-import { codeUnitToCodepointConverter, presidioFindingsSchema } from "./pii-analysis.rules.ts";
+import { codeUnitToCodepointConverter, piiFindingsSchema } from "./pii-analysis.rules.ts";
 import { trimmedRange } from "./pii-line-layout.rules.ts";
 import {
   type PieceAnswer,
@@ -116,7 +116,7 @@ export function pieceAnswersOf({
       pieces.push({ ...answer, piece: modelText.piece });
       continue;
     }
-    const parsed = presidioFindingsSchema.safeParse(answer.findings);
+    const parsed = piiFindingsSchema.safeParse(answer.findings);
     if (!parsed.success) return { unplaceable: "schema" };
     const rebuilt = rebuiltModelMask({ text: modelText.text, findings: parsed.data });
     if (rebuilt.kind !== "rebuilt") return { unplaceable: "offsets" };

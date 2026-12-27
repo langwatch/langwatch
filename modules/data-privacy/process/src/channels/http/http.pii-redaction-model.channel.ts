@@ -8,15 +8,15 @@ import { markForeignText } from "@langwatch/observability";
 import { httpStatusDetailOf, withErrorDetail } from "../../rules/pii-redaction-model.rules.ts";
 import {
   PII_DETECTION_PATH,
-  presidioDetectionBody,
-  readPresidioDetectionAnswer,
-} from "../../rules/presidio-exchange.rules.ts";
-import type { PresidioChannel } from "../presidio.channel.ts";
+  piiDetectionBody,
+  readPiiDetectionAnswer,
+} from "../../rules/pii-detection-exchange.rules.ts";
+import type { PiiRedactionModelChannel } from "../pii-redaction-model.channel.ts";
 
-/** Main's `clearPresidio` exchange: one inline JSON POST, never staged (main never staged it). */
-export class HttpPresidioChannel implements PresidioChannel {
-  static create(input: { endpoint: string | undefined }): HttpPresidioChannel {
-    return new HttpPresidioChannel(input.endpoint);
+/** The model over HTTP: one inline JSON POST per batch, never staged. */
+export class HttpPiiRedactionModelChannel implements PiiRedactionModelChannel {
+  static create(input: { endpoint: string | undefined }): HttpPiiRedactionModelChannel {
+    return new HttpPiiRedactionModelChannel(input.endpoint);
   }
 
   private constructor(private readonly endpoint: string | undefined) {}
@@ -28,7 +28,7 @@ export class HttpPresidioChannel implements PresidioChannel {
     const response = await fetch(`${this.endpoint}${PII_DETECTION_PATH}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: presidioDetectionBody(input),
+      body: piiDetectionBody(input),
       signal: input.signal,
     }).catch((error: unknown) => {
       // Marked only: an abort at the time cap is still told apart by its class name.
@@ -47,7 +47,7 @@ export class HttpPresidioChannel implements PresidioChannel {
     });
     return {
       kind: "detected",
-      results: readPresidioDetectionAnswer({ answer, expected: input.texts.length }),
+      results: readPiiDetectionAnswer({ answer, expected: input.texts.length }),
     };
   }
 }

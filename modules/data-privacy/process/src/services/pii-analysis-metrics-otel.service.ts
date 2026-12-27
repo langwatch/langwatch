@@ -17,7 +17,7 @@ import type {
   PiiRedactionTallySizes,
 } from "./pii-redaction-outcome-tally.service.ts";
 
-/** How a Presidio batch ended, as the counter labels it. */
+/** How a text of a batch ended, as the counter labels it. */
 export type PiiAnalysisOutcome = "processed" | "skipped" | "error";
 
 /**
@@ -27,7 +27,6 @@ export type PiiAnalysisOutcome = "processed" | "skipped" | "error";
 export const PII_CHECKS_METRIC_NAME = "pii_checks";
 export const PII_ANALYSIS_DURATION_METRIC_NAME = "evaluation_duration_milliseconds";
 export const PII_ANALYSIS_STATUS_METRIC_NAME = "evaluation_status_counter";
-export const PII_ANALYSIS_EVALUATOR_TYPE = "presidio/pii_detection";
 /** The PII redaction model's own label on the duration and status series. */
 export const PII_REDACTION_MODEL_EVALUATOR_TYPE = "pii_redaction_model";
 export const PII_REDACTION_MODEL_FALLBACKS_METRIC_NAME = "pii_redaction_model_fallbacks";
@@ -41,17 +40,6 @@ export const PII_REDACTION_MODEL_SLOT_WAIT_METRIC_NAME =
   "pii_redaction_model_slot_wait_milliseconds";
 /** Pieces answered from an earlier answer, sent to the model, kept or not (ADR-213 v3). */
 export const PII_MODEL_PIECE_ANSWERS_METRIC_NAME = "pii_model_piece_answers";
-/** Redaction batches Presidio analysed, by the level in force: alerted on (ADR-213). */
-export const PII_PRESIDIO_CALLS_METRIC_NAME = "pii_presidio_calls";
-
-/** Which analysis service answered a batch; each keeps its own label on the shared series. */
-export type PiiAnalysisMethod = "presidio" | "pii_redaction_model";
-
-const EVALUATOR_TYPE_BY_METHOD: Readonly<Record<PiiAnalysisMethod, string>> = {
-  presidio: PII_ANALYSIS_EVALUATOR_TYPE,
-  pii_redaction_model: PII_REDACTION_MODEL_EVALUATOR_TYPE,
-};
-
 /** A batch the model cleared, answered now ("ok") or wholly from earlier answers ("held"). */
 type ClearedBatch = Readonly<{
   organizationId: string;
@@ -91,7 +79,7 @@ export type PiiSlotWait = Readonly<{
  */
 export type PiiPieceAnswerOutcome = "hit" | "miss" | "kept" | "unkept" | "unavailable";
 
-/** Why a batch routed to the model went to Presidio, or around patterns to the local masks. */
+/** Why a batch routed to the model was checked in this process instead. */
 export type PiiRedactionModelFallbackReason =
   | "too_long"
   | "timeout"
@@ -162,10 +150,6 @@ export class PiiAnalysisMetricsOtelService {
         name: PII_EVALUATION_MODEL_FAILURES_METRIC_NAME,
         description: "PII evaluator and guardrail checks the PII model did not answer, by reason",
       }),
-      presidioCalls: counter({
-        name: PII_PRESIDIO_CALLS_METRIC_NAME,
-        description: "PII redaction batches analysed by Presidio, by the PII level in force",
-      }),
       modelPressure: counter({
         name: PII_REDACTION_MODEL_PRESSURE_METRIC_NAME,
         description:
@@ -191,7 +175,6 @@ export class PiiAnalysisMetricsOtelService {
       modelFallbacks: CounterHandle;
       modelRepeatsHeld: CounterHandle;
       evaluationFailures: CounterHandle;
-      presidioCalls: CounterHandle;
       modelPressure: CounterHandle;
       slotWait: HistogramHandle;
       pieceAnswers: CounterHandle;
@@ -199,16 +182,21 @@ export class PiiAnalysisMetricsOtelService {
     private readonly outcomes: Pick<PiiRedactionOutcomeTallyService, "record"> | undefined,
   ) {}
 
-  analysisCalled(method: string): void {
-    this.series.checks.inc({ method });
+  analysisCalled(): void {
+    this.series.checks.inc({ method: PII_REDACTION_MODEL_EVALUATOR_TYPE });
   }
 
-  analysisObserved(durationMs: number, method: PiiAnalysisMethod): void {
-    this.series.duration.observe(durationMs, { evaluator_type: EVALUATOR_TYPE_BY_METHOD[method] });
+  analysisObserved(durationMs: number): void {
+    this.series.duration.observe(durationMs, {
+      evaluator_type: PII_REDACTION_MODEL_EVALUATOR_TYPE,
+    });
   }
 
-  analysisFinished(outcome: PiiAnalysisOutcome, method: PiiAnalysisMethod): void {
-    this.series.status.inc({ evaluator_type: EVALUATOR_TYPE_BY_METHOD[method], status: outcome });
+  analysisFinished(outcome: PiiAnalysisOutcome): void {
+    this.series.status.inc({
+      evaluator_type: PII_REDACTION_MODEL_EVALUATOR_TYPE,
+      status: outcome,
+    });
   }
 
   /**
@@ -255,11 +243,6 @@ export class PiiAnalysisMetricsOtelService {
 
   evaluationFailed(reason: PiiEvaluationFailure): void {
     this.series.evaluationFailures.inc({ reason });
-  }
-
-  /** `level`: the effective PII level, or `unresolved` when none was resolved. */
-  presidioCalled(level: string): void {
-    this.series.presidioCalls.inc({ level });
   }
 
   /** A span that held none adds nothing, so every cleared span may report its count. */

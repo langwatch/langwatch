@@ -1,13 +1,9 @@
 import { ApiKeyApi } from "@langwatch/api-key-contract";
-import {
-  type DataPrivacyServerConfig,
-  presidioChannelSettingsOf,
-} from "@langwatch/data-privacy-contract";
+import type { DataPrivacyServerConfig } from "@langwatch/data-privacy-contract";
 import type { BoundApis } from "@langwatch/process";
 
 import type { DataPrivacyChannels } from "../data-privacy.channels.ts";
-import { MemoryGoogleDlpChannel } from "./memory.google-dlp.channel.ts";
-import { MemoryPresidioChannel } from "./memory.presidio.channel.ts";
+import { MemoryPiiRedactionModelChannel } from "./memory.pii-redaction-model.channel.ts";
 
 /** Detections are recorded and answered from scripted queues; nothing leaves the process. */
 export class MemoryDataPrivacyChannels {
@@ -22,11 +18,9 @@ export class MemoryDataPrivacyChannels {
     bound: BoundApis<typeof MemoryDataPrivacyChannels.binds>;
   }): DataPrivacyChannels {
     return {
-      presidio: MemoryPresidioChannel.create(presidioChannelSettingsOf({ config })),
-      piiRedactionModel: MemoryPresidioChannel.create({
+      piiRedactionModel: MemoryPiiRedactionModelChannel.create({
         endpoint: config.piiRedactionModelEndpoint,
       }),
-      dlp: MemoryGoogleDlpChannel.create(),
       apiKeys: bound.apiKeys,
     };
   }

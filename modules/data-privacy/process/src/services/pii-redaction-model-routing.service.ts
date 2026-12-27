@@ -1,6 +1,6 @@
 /**
- * Where a strict batch of a project goes: the PII redaction model, priced or not, or Presidio,
- * and why. Spec: modules/data-privacy/specs/span-pii-redaction.feature, strict-from-credits.feature
+ * Where a strict batch of a project goes: the PII redaction model, priced or not, or the
+ * check in this process, and why. Spec: modules/data-privacy/specs/span-pii-redaction.feature, strict-from-credits.feature
  */
 import type { PiiCheckRefusal } from "@langwatch/data-privacy-contract";
 import { type EntitlementApi, isEnterpriseTier } from "@langwatch/entitlement-contract";
@@ -19,7 +19,7 @@ import type { PiiCheckPayerService } from "./pii-check-payer.service.ts";
 import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
 import type { UsageLogger } from "./pii-redaction-model-usage.service.ts";
 import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
-import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
+import type { PiiRedactionModelCallsService } from "./pii-redaction-model-calls.service.ts";
 import { ProjectLookupCacheService } from "./project-lookup-cache.service.ts";
 
 const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
@@ -31,25 +31,25 @@ const logger = createLogger("langwatch:data-privacy:pii-redaction-model");
 const ORGANIZATION_TTL_MS = 60_000;
 
 /**
- * Where a batch goes: the model, priced or not, Presidio, or Presidio for a reason it counts:
- * self-hosted without the licence, Cloud at a price no organization admin accepted, Cloud with
- * credits released and nobody paying (ADR-250). `financing_capped`, past our cap, goes nowhere.
+ * Where a batch goes: the model, priced or not, this process's check, or that check for a reason
+ * it counts: self-hosted without the licence, Cloud at a price no organization admin accepted,
+ * Cloud with credits released and nobody paying (ADR-250), or past the cap of what we pay.
  */
 type Refused = Readonly<{ organizationId: string; firstInAMinute: boolean }>;
 export type PiiRedactionModelRouting =
   | Readonly<{ kind: "model"; organizationId: string; priced: boolean }>
-  | Readonly<{ kind: "presidio" }>
+  | Readonly<{ kind: "local_check" }>
   | (Refused & Readonly<{ kind: "not_licensed" }>)
   | (Refused & Readonly<{ kind: "not_accepted" }>)
   | (Refused & Readonly<{ kind: "no_credits" }>)
   | (Refused & Readonly<{ kind: "financing_capped" }>)
-  /** A read failed: Presidio, counted by the caller, tallied when the organization was read. */
+  /** A read failed: checked here, counted by the caller, tallied when the organization was read. */
   | Readonly<{ kind: "routing_error"; organizationId: string | undefined }>;
 
 /** A routing that keeps a batch off the model for a reason that is counted. */
 export type PiiRoutingRefusal = Exclude<
   PiiRedactionModelRouting,
-  { kind: "model" } | { kind: "presidio" }
+  { kind: "model" } | { kind: "local_check" }
 >;
 
 /** How a project's traces are read: whole, or only around its rule's patterns (ADR-278). */
@@ -65,7 +65,7 @@ export type EvaluationRouting =
   | Readonly<{ kind: "routing_error" }>;
 
 type RoutingDependencies = {
-  model: Pick<PresidioRedactionService, "isConfigured">;
+  model: Pick<PiiRedactionModelCallsService, "isConfigured">;
   featureFlags: FeatureFlagApi;
   /** Whether an organization admin accepted the model's price, which Cloud needs (ADR-201). */
   organizations: Pick<OrganizationApi, "isPiiRedactionModelAccepted">;
@@ -122,7 +122,7 @@ export class PiiRedactionModelRoutingService {
   }): Promise<PiiRedactionModelRouting> {
     let organizationId: string | undefined;
     try {
-      if (!(await this.deps.model.isConfigured())) return { kind: "presidio" };
+      if (!(await this.deps.model.isConfigured())) return { kind: "local_check" };
 
       organizationId = await this.#organizationOf({ projectId });
       const routed = await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FLAG, {
@@ -130,7 +130,7 @@ export class PiiRedactionModelRoutingService {
         projectId,
         organizationId,
       });
-      if (!routed) return { kind: "presidio" };
+      if (!routed) return { kind: "local_check" };
       if (!this.deps.selfHosted) return await this.#cloudRoutingOf({ organizationId, use });
 
       const { licensed, firstInAMinute } = await this.#licenceOf({ organizationId });
@@ -140,7 +140,7 @@ export class PiiRedactionModelRoutingService {
     } catch (error) {
       logger.warn(
         { projectId, reason: failureName(error) },
-        "PII redaction model routing could not be decided; using Presidio",
+        "PII redaction model routing could not be decided; checking in this process",
       );
       return { kind: "routing_error", organizationId };
     }
@@ -191,7 +191,7 @@ export class PiiRedactionModelRoutingService {
 
   /**
    * Cloud: a financed organization is unpriced until the month's cap, an accepted one priced when
-   * someone pays (ADR-250), any other on Presidio. Read once, here: a call is priced as it was
+   * someone pays (ADR-250), any other checked here. Read once, here: a call is priced as it was
    * routed, never by a read made after it answered (ADR-201). A failed payer read throws.
    */
   async #cloudRoutingOf({
