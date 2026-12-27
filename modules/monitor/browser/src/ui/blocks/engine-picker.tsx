@@ -37,7 +37,6 @@ export function EnginePicker({
   value,
   onChange,
   disabled,
-  isMicrobatchEnabled = false,
   isBatch = false,
   onOpenSpecialised,
   engines,
@@ -51,8 +50,6 @@ export function EnginePicker({
   /** Opens the ready-made evaluators where Specialised model is no engine of this form. */
   onOpenSpecialised?: (() => void) | undefined;
   disabled?: boolean;
-  /** Whether the project runs the micro-batch, which the deterministic engine runs on. */
-  isMicrobatchEnabled?: boolean;
 }) {
   const choices = ENGINE_CHOICES.filter(({ kind }) => !engines || engines.includes(kind));
   return (
@@ -71,10 +68,9 @@ export function EnginePicker({
         const isPicked = value === choice.kind;
         const isOffered = isEngineOffered({
           needs: choice.needs,
-          isMicrobatchEnabled,
           isBatch,
         });
-        const hint = engineHintOf({ kind: choice.kind, isMicrobatchEnabled, isBatch });
+        const hint = engineHintOf({ kind: choice.kind, isBatch });
         const tile = (
           <Button
             variant="outline"

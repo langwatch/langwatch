@@ -1,5 +1,5 @@
 Feature: A trace-level online evaluation's match plan decides which traces it judges
-  Behind release_online_evaluations_editor, a trace-level monitor that carries a query is judged
+  A trace-level monitor that carries a query is judged
   on a settled trace only when its stored match plan says so. Each plan condition is a filter in
   the trace filter language, checked in memory through TraceApi.matchesFilterQuery on the trace's
   summary and, when the plan needs them, its span names and types, bounded by tenant and trace id.
@@ -8,12 +8,12 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
   the arriving trace already has. Sampling stays a hash of the monitor and trace ids. After the
   plan matches, the stored preconditions are checked on the same trace with the same function the
   old path uses (a new evaluation from the editor writes none; an edit writes back the ones it
-  kept). Monitors with no query, monitors at conversation level
-  and projects without the flag run on their preconditions as before.
+  kept). Monitors with no query and monitors at conversation level run
+  on their preconditions as before.
   ADR-239 (dev/docs/adr/239-online-evaluation-trace-matching.md), ADR-274.
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
 
   @unit
   Scenario: A trace that meets every condition of the plan is judged
@@ -59,8 +59,8 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     Given a trace-level monitor with a query, saved with the query-only precondition "traces.error is query_only"
     And a settled trace that meets every condition of the plan
     When the evaluation is prepared
-    Then with release_online_evaluations_editor on it is judged, since a query match never reads that precondition
-    And with the flag off it is dropped because the preconditions were not met, as on any older release
+    Then it is judged, since a query match never reads that precondition
+    And an older release drops it because the preconditions were not met
 
   @unit
   Scenario: An older query row keeps a match deciding alone
@@ -70,23 +70,8 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     Then it is judged, as a match decided alone before (ADR-239)
 
   @unit
-  Scenario: Without the flag the preconditions decide
-    Given the project has release_online_evaluations_editor off
-    And a trace-level monitor with a query whose old preconditions would refuse the trace
-    When the evaluation is prepared
-    Then it is dropped because the preconditions were not met
-    And no trace summary is read for the plan
-
-  @unit
-  Scenario: A flag that cannot be read leaves the preconditions in charge
-    Given the editor flag cannot be read for the project
-    And a trace-level monitor with a query whose old preconditions would refuse the trace
-    When the evaluation is prepared
-    Then it is dropped because the preconditions were not met
-
-  @unit
   Scenario: A monitor without a query runs on its preconditions
-    Given a trace-level or a conversation-level monitor with no query, and the editor flag on
+    Given a trace-level or a conversation-level monitor with no query
     When the evaluation is prepared
     Then its preconditions decide as before
 
@@ -149,7 +134,7 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
   Scenario: A plan that judges every trace judges a trace whose summary is not readable yet
     Given a trace-level monitor whose plan has no condition and reads no spans
     And the trace's summary cannot be found yet
-    When the evaluation is prepared, with the editor flag on
+    When the evaluation is prepared
     Then it is judged with the monitor's own mappings, as empty preconditions judge it
     And no trace summary is read for the plan
 
@@ -201,7 +186,7 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
   Scenario: A trace-level monitor moved with its preconditions decides as before
     Given trace-level monitors with the preconditions the fleet stores: origin is a value on traces with and without an origin, metadata.value is a value under four key spellings and on list values, a gi regex on input and output, not_contains on a missing field, and spans.type
     And the same monitors with the move's every-trace query and plan
-    When each trace is prepared for both, with release_online_evaluations_editor on and off, at a sample of 1 and of one half
+    When each trace is prepared for both, at a sample of 1 and of one half
     Then both reach the same ready or drop decision, with the same recorded events, for every trace
 
   @unit
@@ -210,5 +195,4 @@ Feature: A trace-level online evaluation's match plan decides which traces it ju
     And the same monitors with the move's conversation statement and quiet-minutes end rule
     When the thread path's delayed command and the micro-batch's matched end are prepared for the same end trace
     Then both reach the same ready or drop decision, with the same mappings, at a sample of 1
-    And with release_online_evaluations_editor off the moved monitor takes the thread path, sampled by trace id
     And below a sample of 1 the moved monitor samples by conversation id, so it keeps other conversations

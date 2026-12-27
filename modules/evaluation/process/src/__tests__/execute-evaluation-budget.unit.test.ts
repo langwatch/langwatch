@@ -407,16 +407,6 @@ describe("an online evaluation under a blocking budget that is spent", () => {
 });
 
 describe("an online evaluation the budgets cannot stop", () => {
-  /** @scenario "Without the flag no limit is enforced" */
-  it("is judged without asking when the editor flag is off", async () => {
-    const run = harness({ answer: dailyCapSpent(), flag: false });
-
-    await run.evaluate();
-
-    expect(run.judge).toHaveBeenCalledTimes(1);
-    expect(run.channel.checked).toEqual([]);
-  });
-
   /** @scenario "A gateway that cannot answer lets the run through" */
   it("is judged when the gateway cannot be asked, and logs it", async () => {
     const { logger, lines } = createTestLogger();

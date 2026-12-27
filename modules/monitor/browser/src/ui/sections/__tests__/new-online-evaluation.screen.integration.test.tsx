@@ -239,8 +239,8 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
     },
     monitors: {
       getAllForProject: {
-        useQuery: (_input: unknown, options: { enabled: boolean }) => ({
-          data: options.enabled ? state.projectMonitors : undefined,
+        useQuery: () => ({
+          data: state.projectMonitors,
           isFetching: false,
           isError: false,
         }),
@@ -334,11 +334,8 @@ beforeEach(() => {
   state.fieldNames = undefined;
 });
 
-function renderEditor({ editorEnabled = false }: { editorEnabled?: boolean } = {}) {
-  return renderWithMonitorHost(
-    <NewOnlineEvaluationScreen />,
-    new FakeMonitorHost({ editorEnabled }),
-  );
+function renderEditor() {
+  return renderWithMonitorHost(<NewOnlineEvaluationScreen />, new FakeMonitorHost());
 }
 
 const UNFILTERED =
@@ -368,7 +365,7 @@ function typeStatement(text: string) {
   fireEvent.change(statementBox(), { target: { value: text } });
 }
 
-describe("given a project with the editor on", () => {
+describe("given a project", () => {
   describe("when the editor opens", () => {
     /** @scenario "A new evaluation starts from a statement that reads the input and the output" */
     /** @scenario "A new evaluation says it reads the live application" */
@@ -445,7 +442,8 @@ describe("given a project with the editor on", () => {
       expect(token).toHaveTextContent("Custom condition");
       expect(token).toHaveAttribute("title", "SpanCount * 2 > 9");
       await user.click(token);
-      expect(await screen.findByTestId("condition-sql")).toHaveTextContent("SpanCount * 2 > 9");
+      const form = await screen.findByTestId("condition-form");
+      expect(within(form).getByLabelText("SQL condition")).toHaveValue("SpanCount * 2 > 9");
     });
   });
 
@@ -551,7 +549,7 @@ describe("given a project with the editor on", () => {
         evaluationNames: [],
       };
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ editorEnabled: true });
+      renderEditor();
       await openTab("Variables");
 
       await user.click(screen.getByTestId("variables-add-variable"));
@@ -623,7 +621,7 @@ describe("given a project with the editor on", () => {
 
     beforeEach(async () => {
       user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ editorEnabled: true });
+      renderEditor();
       await openTab("Variables");
       await user.click(screen.getByTestId("variables-add-variable"));
       await user.click(await screen.findByTestId("variable-source-span_output"));
@@ -686,8 +684,8 @@ describe("given a project with the editor on", () => {
       expect(sentence()).toHaveTextContent("the tools called");
     });
 
-    /** @scenario "The variable menu offers Tools called wherever the editor is on" */
-    it("offers tools called wherever the editor is on", async () => {
+    /** @scenario "The variable menu offers Tools called" */
+    it("offers tools called", async () => {
       expect(await screen.findByTestId("field-option-trace")).toBeInTheDocument();
       expect(screen.getByTestId("field-option-tools")).toBeInTheDocument();
     });
@@ -908,8 +906,8 @@ describe("given a project with the editor on", () => {
   });
 
   describe("when a condition uses an operator its field's form does not offer", () => {
-    /** @scenario "A condition the field's form cannot write shows its SQL instead of a form" */
-    it("names the condition by its kind and opens its SQL, not a form with another operator", async () => {
+    /** @scenario "A condition the field's form cannot write opens as its SQL" */
+    it("names the condition by its kind and opens its SQL, not another operator", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       renderEditor();
       await openTab("Query");
@@ -920,8 +918,9 @@ describe("given a project with the editor on", () => {
       const token = await within(sentence()).findByTestId("plain-condition-0");
       expect(token).toHaveTextContent("Trace condition");
       await user.click(token);
-      expect(await screen.findByTestId("condition-sql")).toHaveTextContent("TotalCost = 0");
-      expect(screen.queryByTestId("condition-form")).toBeNull();
+      const form = await screen.findByTestId("condition-form");
+      expect(within(form).getByLabelText("SQL condition")).toHaveValue("TotalCost = 0");
+      expect(within(form).queryByLabelText("Operator")).toBeNull();
     });
   });
 
@@ -1020,13 +1019,13 @@ describe("given a project with the editor on", () => {
     });
   });
 
-  describe("given the micro-batch runs", () => {
+  describe("when a condition is written as SQL or on what the spans say", () => {
     const CUSTOM = "TotalCost > 0.01 OR TraceName = 'checkout'";
 
     /** @scenario "A member writes a custom condition" */
     it("writes a custom condition into the WHERE, wrapped, as one Custom condition token", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ editorEnabled: true });
+      renderEditor();
 
       await user.click(screen.getByTestId("plain-add-condition"));
       const form = await screen.findByTestId("condition-form");
@@ -1046,7 +1045,7 @@ describe("given a project with the editor on", () => {
     /** @scenario "A custom condition opens as editable SQL" */
     it("opens a custom condition's SQL in an editable box and writes the edit back", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ editorEnabled: true });
+      renderEditor();
       await openTab("Query");
       typeStatement(`SELECT TraceId, CapturedInput AS input FROM traces WHERE (${CUSTOM})`);
       await waitFor(() => expect(state.described.at(-1)).toContain(CUSTOM));
@@ -1066,7 +1065,7 @@ describe("given a project with the editor on", () => {
     /** @scenario "A custom condition with no SQL names the box" */
     it("asks for the SQL when Done is pressed on an empty custom condition", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderEditor({ editorEnabled: true });
+      renderEditor();
 
       await user.click(screen.getByTestId("plain-add-condition"));
       const form = await screen.findByTestId("condition-form");
@@ -1127,8 +1126,8 @@ describe("given a project with the editor on", () => {
       );
     });
 
-    /** @scenario "The form offers Tool called and Conversation ended wherever the editor is on" */
-    it("offers Tool called and Conversation ended wherever the editor is on", async () => {
+    /** @scenario "The form offers Tool called and Conversation ended" */
+    it("offers Tool called and Conversation ended", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       renderEditor();
 
@@ -1189,7 +1188,7 @@ describe("given a project with the editor on", () => {
   });
 });
 
-describe("given the project runs the micro-batch and has an evaluation Task resolved", () => {
+describe("given the project has an evaluation Task resolved", () => {
   beforeEach(() => {
     state.projectMonitors = [{ id: "monitor_task", name: "Task resolved", matchPlan: null }];
   });
@@ -1207,7 +1206,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
   /** @scenario "The editor offers another evaluation as a condition and prints it into the query" */
   it("prints the condition on Task resolved's label and names it in the sentence", async () => {
-    renderEditor({ editorEnabled: true });
+    renderEditor();
 
     await addAfterTaskResolved({ op: "=", value: "unresolved" });
 
@@ -1222,7 +1221,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
   /** @scenario "A pass or fail answer prints as the verdict" */
   it("prints a failed answer as Passed = 0", async () => {
-    renderEditor({ editorEnabled: true });
+    renderEditor();
 
     await addAfterTaskResolved({ op: "failed" });
 
@@ -1235,7 +1234,7 @@ describe("given the project runs the micro-batch and has an evaluation Task reso
 
   /** @scenario "A query that runs after another evaluation says when it runs and what the judge can read" */
   it("says it runs when Task resolved lands and names the upstream variables", async () => {
-    renderEditor({ editorEnabled: true });
+    renderEditor();
 
     await addAfterTaskResolved({ op: "=", value: "unresolved" });
 

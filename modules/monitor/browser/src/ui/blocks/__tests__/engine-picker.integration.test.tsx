@@ -24,13 +24,7 @@ const PURPOSES = {
 
 function renderPicker({ isBatch = true, disabled = false } = {}) {
   renderWithMonitorHost(
-    <EnginePicker
-      value={null}
-      onChange={vi.fn()}
-      isMicrobatchEnabled
-      isBatch={isBatch}
-      disabled={disabled}
-    />,
+    <EnginePicker value={null} onChange={vi.fn()} isBatch={isBatch} disabled={disabled} />,
   );
   return userEvent.setup({ pointerEventsCheck: 0 });
 }

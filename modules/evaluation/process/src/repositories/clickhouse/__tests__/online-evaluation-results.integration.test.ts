@@ -17,10 +17,8 @@ import type {
   OnlineEvaluationResultsInput,
   OnlineEvaluationSummariesInput,
 } from "@langwatch/evaluation-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
 import { MonitorNotFoundError, type MonitorApi } from "@langwatch/monitor-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -30,7 +28,6 @@ import {
   deleteSeededTenantRows,
   startMigratedClickHouse,
 } from "../../../__tests__/support/monitor-performance.fixtures.ts";
-import { EvaluationEditorFlagService } from "../../../features/execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationResultsService } from "../../../features/results/services/online-evaluation-results.service.ts";
 import { bucketStartOf, bucketStartsIn } from "../../../rules/online-evaluation-results.rules.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../memory/memory.evaluation-batch-window.repository.ts";
@@ -370,10 +367,6 @@ function serviceOver(
     }),
     traces: createApiFixture<TraceApi>({
       resolveViewerProtections: async () => ({ canSeeCosts: true }),
-    }),
-    editorFlag: EvaluationEditorFlagService.create({
-      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
-      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
     }),
   });
   const by = { id: "user-viewer" };

@@ -11,8 +11,6 @@ import type { MonitorService } from "./monitor.service.ts";
 type MonitorSpendingServiceOptions = Readonly<{
   monitors: Pick<MonitorService, "getById" | "assertSwitchableOn">;
   saves: Pick<MonitorSaveService, "assertCreatable" | "assertPatchable">;
-  /** Whether release_online_evaluations_editor is on for the project. */
-  isEnabled: (projectId: string) => Promise<boolean>;
 }>;
 
 /**
@@ -31,7 +29,7 @@ export class MonitorSpendingService {
     return {
       name: input.name,
       starts: input.enabled !== false,
-      dailyCapUsd: await this.enforcedCapOf(input),
+      dailyCapUsd: this.enforcedCapOf(input),
     };
   }
 
@@ -44,8 +42,7 @@ export class MonitorSpendingService {
     return {
       name: monitor.name,
       starts: true,
-      dailyCapUsd: await this.enforcedCapOf({
-        projectId,
+      dailyCapUsd: this.enforcedCapOf({
         executionMode: changes?.executionMode ?? monitor.executionMode,
         dailyCapUsd: changes?.dailyCapUsd === undefined ? monitor.dailyCapUsd : changes.dailyCapUsd,
       }),
@@ -54,18 +51,16 @@ export class MonitorSpendingService {
 
   /**
    * The cap as the runner applies it: only runs on live traffic are stopped, never a guardrail or
-   * a manual run, and only with the editor on. ADR-275.
+   * a manual run. ADR-275.
    */
-  private async enforcedCapOf({
-    projectId,
+  private enforcedCapOf({
     executionMode,
     dailyCapUsd,
   }: {
-    projectId: string;
     executionMode: MonitorExecutionMode;
     dailyCapUsd?: number | null | undefined;
-  }): Promise<number | null> {
+  }): number | null {
     if (!dailyCapUsd || executionMode !== "ON_MESSAGE") return null;
-    return (await this.options.isEnabled(projectId)) ? dailyCapUsd : null;
+    return dailyCapUsd;
   }
 }

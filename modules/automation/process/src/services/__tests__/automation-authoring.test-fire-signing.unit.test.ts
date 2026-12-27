@@ -24,6 +24,7 @@ import { triggerRow } from "../../transport/__tests__/automation-rest-redaction.
 import { AutomationAuthoringService } from "../automation-authoring.service.ts";
 import { AutomationRulesService } from "../automation-rules.service.ts";
 import type { AutomationService } from "../automation.service.ts";
+import type { TriggerQueryPlanner } from "../trigger-query.service.ts";
 
 const SAVED_URL = "https://receiver.acme.test/hook";
 
@@ -75,6 +76,7 @@ function authoringOverSavedWebhook({
     limits: { count: async () => limit },
     filterValidation: { assertWritable: async () => undefined },
     logger: new SilentLogger(),
+    queries: createApiFixture<TriggerQueryPlanner>({}),
   });
 
   return { authoring, testFire };

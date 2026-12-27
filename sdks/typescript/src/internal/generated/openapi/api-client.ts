@@ -4617,7 +4617,7 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
-                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. */
                     query?: string;
                     /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
                     monitorId?: string;
@@ -4738,7 +4738,7 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
-                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. */
                     query?: string;
                     /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
                     monitorId?: string;
@@ -4861,7 +4861,7 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
-                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. */
                     query?: string;
                     /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
                     monitorId?: string;
@@ -4978,7 +4978,7 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
-                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. */
                     query?: string;
                     /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
                     monitorId?: string;
@@ -5089,7 +5089,7 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
-                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. */
                     query?: string;
                     /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
                     monitorId?: string;
@@ -5199,7 +5199,7 @@ export interface operations {
                     };
                     /** @description The trace query this automation is about, in the syntax the traces view uses. When set it supersedes `filters`. */
                     filterQuery?: string | null;
-                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor. */
+                    /** @description One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. */
                     query?: string;
                     /** @description The online evaluation this automation follows up on. Its query reads FROM evaluations and names the same evaluation with `EvaluatorId`. */
                     monitorId?: string;

@@ -21,7 +21,7 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
   row. The route asks `evaluations:manage` and `datasets:view`. ADR-244.
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
 
   @unit
   Scenario: A backtest runs the draft on each row with its variables read from the mapped columns
@@ -117,13 +117,6 @@ Feature: Backtest an unsaved online evaluation on past traces or a dataset
   @unit
   Scenario: Backtesting needs managing evaluations and viewing datasets
     Then the backtest route asks both evaluations:manage and datasets:view before it runs
-
-  @unit
-  Scenario: A backtest is refused while the editor is off for the project
-    Given release_online_evaluations_editor is off
-    When the member backtests the draft
-    Then the backtest is refused with online_evaluation_test_unavailable
-    And the dataset is not read
 
   @unit
   Scenario: A backtest on past traces reads the query's matches over the picked window

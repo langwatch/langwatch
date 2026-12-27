@@ -71,7 +71,7 @@ describe("conversation conditions in words", () => {
 
 describe("offeredConditionFields", () => {
   const keys = (scope: "trace" | "conversation" | "conversation_end") =>
-    offeredConditionFields({ isMicrobatchOn: true, scope }).map((field) => field.key);
+    offeredConditionFields({ scope }).map((field) => field.key);
 
   /** @scenario "Each level offers only the conditions its view can answer" */
   it("offers each level's own fields, and an end condition no attribute or evaluation", () => {

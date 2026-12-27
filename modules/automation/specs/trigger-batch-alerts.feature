@@ -1,16 +1,14 @@
 Feature: An alert on the batch results of an online evaluation
-  Behind release_online_evaluations_editor, a batch-level online evaluation records a settled fact
-  for each window once its judged items are in (see the evaluation module's
-  online-evaluation-batch-level.feature). An alert that follows the evaluation at batch level
-  fires on that fact: when the window's pass rate or average score crosses a line, when fewer
-  items were judged than a line, or when the window stopped early (capped, limited or failed).
-  It is a value alert whose rule carries batch.metric; it fires once per window, through the same
-  delivery and incidents as a value alert, and only alerts: a batch never adds to a dataset or
-  labels. ADR-263 (dev/docs/adr/263-batch-results-alerts.md).
+  A batch-level online evaluation records a settled fact for each window once its judged items are
+  in (see the evaluation module's online-evaluation-batch-level.feature). An alert that follows
+  the evaluation at batch level fires on that fact: when the window's pass rate or average score
+  crosses a line, when fewer items were judged than a line, or when the window stopped early
+  (capped, limited or failed). It is a value alert whose rule carries batch.metric; it fires once
+  per window, through the same delivery and incidents as a value alert, and only alerts: a batch
+  never adds to a dataset or labels. ADR-263 (dev/docs/adr/263-batch-results-alerts.md).
 
   Background:
-    Given a project with release_online_evaluations_editor on
-    And a batch-level online evaluation with an email alert on its batch results
+    Given a batch-level online evaluation with an email alert on its batch results
 
   @unit
   Scenario: A batch alert fires once when a settled window's pass rate is under its line
@@ -62,8 +60,8 @@ Feature: An alert on the batch results of an online evaluation
     And the fact is handed back to be delivered again for the one that failed
 
   @unit
-  Scenario: A batch alert of a paused or deleted evaluation, or without the flag, fires nothing
-    Given the evaluation is paused, or deleted, or release_online_evaluations_editor is off
+  Scenario: A batch alert of a paused or deleted evaluation fires nothing
+    Given the evaluation is paused or deleted
     When a window settles under the line
     Then nothing is sent
 
@@ -81,14 +79,6 @@ Feature: An alert on the batch results of an online evaluation
     When a window settles under the line
     Then the fact is handed back to be delivered again, with the window's incident freed
     And the next delivery sends the email once
-
-  @unit
-  Scenario: A window settled while the flag cannot be read is delivered again
-    Given the project's online evaluation editor flag cannot be read for a moment
-    When a window settles under the line
-    Then nothing is sent and the fact is handed back to be delivered again
-    When the fact is delivered again and the flag reads on
-    Then the email is sent once
 
   @unit
   Scenario: A batch alert whose incident cannot be freed is sent on a later delivery

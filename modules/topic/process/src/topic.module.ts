@@ -37,8 +37,7 @@ export const topicProcessModule: PublishedProcessModule<"topic", TopicApi, Topic
         run: ({ checkpoint, dryRun, signal }) =>
           app.seedClusteringSchedulesStep({ ...resumeOf(checkpoint), dryRun, signal }),
       }),
-      // Moves a project while its editor flag is on, as it is by default; with the flag turned off
-      // the project keeps the daily clustering and its readers read it (ADR-266).
+      // Moves every project with topics off the daily clustering (ADR-266).
       defineMigrationStep({
         id: "topic:move-daily-to-evaluation",
         kind: "tenant",

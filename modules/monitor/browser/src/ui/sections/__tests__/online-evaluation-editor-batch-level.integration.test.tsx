@@ -286,7 +286,7 @@ const user = () => userEvent.setup({ pointerEventsCheck: 0 });
 function renderNew() {
   return renderWithMonitorHost(
     <NewOnlineEvaluationScreen />,
-    new FakeMonitorHost({ grants: GRANTS, editorEnabled: true }),
+    new FakeMonitorHost({ grants: GRANTS }),
   );
 }
 
@@ -296,7 +296,6 @@ function renderEdit() {
     new FakeMonitorHost({
       params: { monitorId: "monitor_1" },
       grants: GRANTS,
-      editorEnabled: true,
     }),
   );
 }

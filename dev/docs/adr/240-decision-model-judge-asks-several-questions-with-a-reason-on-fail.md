@@ -5,8 +5,7 @@
 **Status:** Accepted
 
 > One line: an evaluator on a decision model can hold up to four extra questions and up to twelve
-> reason codes on its `decision` engine. While a project has `release_online_evaluations_editor`
-> on, an online evaluation asks them in the same Instant Evals request as the verdict question;
+> reason codes on its `decision` engine. An online evaluation asks them in the same Instant Evals request as the verdict question;
 > the verdict question alone decides the verdict, the extra answers go to the details, and the
 > reason answer is stored in `Reason` only when the run fails.
 
@@ -29,8 +28,7 @@
      are reserved and ids are unique.
    - `reasons`: `{ options: [{ name, description }] (1 to 12), askWhen: "fail" }`. `other` is
      always offered on top and may not be listed. A score judge never fails, so it takes none.
-     They are refused as a validation error on `decisionAsks` on any other engine, and while the
-     project records no engine (`release_online_evaluations_editor` off), as `failOn` is.
+     They are refused as a validation error on `decisionAsks` on any other engine, as `failOn` is.
 2. **The verdict question** is the evaluator's own question, built from its prompt and result type
    as before. It alone decides `passed`, `score` and `label`, and `failOn` applies to it. There is
    no `verdictQuestionId`: the legacy alias (`langevals/llm_boolean` and the others) and every
@@ -58,11 +56,7 @@
    runs without them.
 7. **Copies.** Copying an evaluator to another project, pushing it to its copies and syncing a
    copy from its source write the source's engine as it reads, `failOn`, questions and reasons
-   included, and every write that changes the engine appends a version snapshotting it. A target
-   project that records no engine keeps an engine holding any of the three, so nothing is lost:
-   `failOn` applies there as on the source, and the questions are asked once the project has
-   `release_online_evaluations_editor` on. An engine holding none of them is written only where
-   the project records engines.
+   included, and every write that changes the engine appends a version snapshotting it.
 
 ## Rationale / Trade-offs
 
@@ -76,8 +70,7 @@ plan row 2.9 (results tab) can read them later from a stored structure if a char
 
 ## Consequences
 
-- The `Reason` column fills for failed runs of decision judges with reasons, on projects that
-  record result columns (`release_online_evaluations_editor`).
+- The `Reason` column fills for failed runs of decision judges with reasons.
 - A previous release that saves the evaluator during a rolling deploy writes a derived engine
   without the questions and reasons, as it does with `failOn`; the next save from this release
   has to send them again.

@@ -1,13 +1,10 @@
 Feature: Conversation level in the online evaluation editor
-  Behind release_online_evaluations_editor the editor's level settings offer Conversation next to
+  The editor's level settings offer Conversation next to
   Trace, and Batch (online-evaluation-editor-batch-level.feature). A conversation-level evaluation reads FROM conversations,
   outputs TraceId and ConversationId, and is judged once when the conversation ends: on the
   reserved langwatch.conversation.ended attribute, on an "Also ends when" condition over its
   traces, or after quiet minutes. The end rule lives in the level settings, never in the WHERE.
   ADR-260.
-
-  Background:
-    Given a project with release_online_evaluations_editor on
 
   @unit
   Scenario: A conversation-level statement reads the conversations view and outputs the conversation

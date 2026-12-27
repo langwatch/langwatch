@@ -5,7 +5,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
 
   The tenant step `evaluator:move-to-engines` walks one organization at a time. For each moved
   evaluator it appends one version authored by the system, with a history line, and records the
-  engine on the row and the version whatever the editor flag says (ADR-234 rule 7 exception).
+  engine on the row and the version.
   The previous release keeps running every moved row: the legacy fields still name the type.
 
   # --- What moves ---
@@ -60,7 +60,6 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     Then each language detection evaluator is moved, and its online evaluations name the judge
     And no other evaluator and no query is written
     And an online evaluation that was off stays off, its evaluator moved too
-    And on Cloud a project whose editor flag is off is held
     And a second pass writes nothing
 
   # --- What stays ---
@@ -124,24 +123,13 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     And it runs automatically for every organization, on self-hosted and on Cloud
 
   @unit
-  Scenario: Cloud holds a project until its editor flag is on
-    Given the hosted product
-    And a project whose release_online_evaluations_editor is off or cannot be read
-    When the step runs for its organization
-    Then nothing is written in that project
-    And with the flag off the organization is held waiting on a person, the report naming the project as "editor_flag_off"
-    And with the flag unreadable it is held as pending, retried on its own, the report naming it "editor_flag_unreadable"
-
-  @unit
-  Scenario: Self-hosted moves every project whatever the flag says
-    Given a self-hosted install with release_online_evaluations_editor off
+  Scenario: Self-hosted moves every project
+    Given a self-hosted install
     When the step runs for an organization
     Then every project's evaluators are moved and the organization is finalized
 
-  # Automatic waits settle the organization; only a Cloud flag left off waits on a person (ADR-274).
   @unit
   Scenario: An evaluator waiting on the install never holds the organization for a person
     Given an organization whose only evaluators left wait on a licence or a model
     When the step runs for it
     Then the organization ends migrated with no hold, each evaluator's reason in its report
-    And on Cloud, a project whose editor flag is off still holds it for a person

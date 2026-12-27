@@ -5,15 +5,12 @@
 import { writeFileSync, appendFileSync } from "node:fs";
 
 import type { EvaluatorApi, SingleEvaluationResult } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
 import { EvaluationLlmJudgeService } from "../../features/execution/services/evaluation-llm-judge.service.ts";
 import { judgeFiles } from "../support/judge-files.fixtures.ts";
 import {
-  MATRIX_ORGANIZATION_ID,
   modelProviderOverNlpgo,
   type MatrixProviderRow,
 } from "./provider-matrix.model-provider.ts";
@@ -100,7 +97,7 @@ function refusedKeyOf(key: string): string {
   return key.replace(/[a-z]/g, "x").replace(/[A-Z]/g, "X").replace(/[0-9]/g, "0");
 }
 
-/** The online path's judge over a real model-provider application, its flag on. */
+/** The online path's judge over a real model-provider application. */
 export async function matrixJudge({
   nlpServiceUrl,
   nlpInternalSecret,
@@ -118,10 +115,6 @@ export async function matrixJudge({
   const judge = EvaluationLlmJudgeService.create({
     media: judgeFiles(),
     models,
-    flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
-    projects: createApiFixture<ProjectApi>({
-      findOrganizationId: async () => MATRIX_ORGANIZATION_ID,
-    }),
     evaluators: createApiFixture<EvaluatorApi>({
       augmentResult: ({ result }) => result,
     }),

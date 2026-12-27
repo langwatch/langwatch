@@ -30,7 +30,6 @@ import {
   InMemoryProcessStore,
 } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import { createApp } from "@langwatch/process";
@@ -212,9 +211,6 @@ async function bootWorker(peers: Peers) {
     .withEventing(eventing)
     .provide({
       "data-retention": createApiFixture<DataRetentionApi>({}),
-      "feature-flag": createApiFixture<FeatureFlagApi>({
-        resolveEnabledState: async () => "on",
-      }),
       analytics: peers.analytics ?? createApiFixture<AnalyticsApi>(),
       monitor: createApiFixture<MonitorApi>({
         getAllByIds: async ({ monitorIds }) =>

@@ -7,6 +7,7 @@ import {
   parseValueAlertRule,
   VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES,
   VALUE_ALERT_DEFAULT_MIN_RESULTS,
+  type AlertType,
   type NotificationCadence,
   type TriggerMatchPlan,
   type TriggerTemplateDraft,
@@ -72,16 +73,12 @@ export function opensInStatementEditor(trigger: {
 
 /**
  * The drawer Edit opens: the statement editor for a statement it has controls for, read-only for
- * another statement, and the old editor for a trigger on filters or with the flag off.
+ * another statement, and the old editor for a trigger on filters or a graph.
  */
-export function editDrawerOf({
-  trigger,
-  isStatementEditorOn,
-}: {
-  trigger: Parameters<typeof opensInStatementEditor>[0];
-  isStatementEditorOn: boolean;
-}): "statement" | "view" | "edit" {
-  if (!isStatementEditorOn || !trigger.query) return "edit";
+export function editDrawerOf(
+  trigger: Parameters<typeof opensInStatementEditor>[0],
+): "statement" | "view" | "edit" {
+  if (!trigger.query) return "edit";
   return opensInStatementEditor(trigger) ? "statement" : "view";
 }
 
@@ -110,6 +107,7 @@ export function buildStatementUpsert({
   rule,
   cadence,
   templates,
+  alertType,
 }: {
   projectId: string;
   triggerId: string | undefined;
@@ -122,6 +120,8 @@ export function buildStatementUpsert({
   cadence: NotificationCadence;
   /** The stored trigger's message templates, kept on an edit; none for a new trigger. */
   templates?: TriggerTemplateDraft | undefined;
+  /** The stored severity, kept on an edit; none for a new trigger. */
+  alertType?: AlertType | null | undefined;
 }) {
   return {
     projectId,
@@ -133,6 +133,7 @@ export function buildStatementUpsert({
     monitorId: monitorId ?? null,
     actionParams: actionParamsOf(delivery),
     templates: templates ?? {},
+    ...(alertType ? { alertType } : {}),
     ...(isValue ? { valueAlert: rule } : { notificationCadence: cadence }),
   };
 }

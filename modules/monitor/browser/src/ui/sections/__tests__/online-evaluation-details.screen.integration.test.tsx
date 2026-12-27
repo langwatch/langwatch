@@ -293,7 +293,6 @@ const monitor = (overrides: Record<string, unknown> = {}) => ({
 
 const host = (options: ConstructorParameters<typeof FakeMonitorHost>[0] = {}) =>
   new FakeMonitorHost({
-    editorEnabled: true,
     params: { monitorId: "mon_judge" },
     grants: new Set(["evaluations:view", "evaluations:manage", "cost:view"]),
     ...options,
@@ -709,16 +708,6 @@ describe("given a viewer who may view evaluations but not cost", () => {
     expect(screen.getByTestId("results-cost")).toHaveTextContent("Hidden");
     expect(screen.getByTestId("results-version-cost-v7")).toHaveTextContent("Hidden");
     expect(screen.getByTestId("results-version-cost-v8")).toHaveTextContent("Hidden");
-  });
-});
-
-describe("given a project without the online evaluations editor", () => {
-  /** @scenario The details page says the results are off while the editor is off */
-  it("says the results are not on and reads nothing", () => {
-    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ editorEnabled: false }));
-
-    expect(screen.getByText("Results are not on for this project")).toBeInTheDocument();
-    expect(calls.resultsQuery).not.toHaveBeenCalled();
   });
 });
 

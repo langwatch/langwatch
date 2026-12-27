@@ -37,18 +37,15 @@ const PROJECT_ID = "project-1";
 
 function catalogueWith({
   seeds,
-  isEditorOn = true,
   monitored = [],
   piiAccess = { kind: "available" },
 }: {
   seeds: Record<string, SeededEvaluator>;
-  isEditorOn?: boolean;
   /** The evaluators that have an enabled guardrail monitor. */
   monitored?: string[];
   piiAccess?: PiiEvaluationAccess;
 }) {
   const evaluators = evaluatorsOf(seeds);
-  const flag = { isEditorOn };
   const plan = { access: piiAccess };
   const listEnabledGuardrailMonitors = vi.fn<MonitorApi["listEnabledGuardrailMonitors"]>(
     async ({ evaluatorIds }) =>
@@ -62,7 +59,7 @@ function catalogueWith({
       repository: repositories.guardrails,
       transactions: repositories.transactions,
       evaluators,
-      guardrailEvaluators: guardrailEvaluatorsWith({ evaluators, isEditorOn: flag.isEditorOn }),
+      guardrailEvaluators: guardrailEvaluatorsWith({ evaluators }),
       monitors: createApiFixture<MonitorApi>({ listEnabledGuardrailMonitors }),
       privacy: createApiFixture<DataPrivacyApi>({
         getPiiEvaluationAccess: async () => plan.access,
@@ -89,7 +86,6 @@ function catalogueWith({
     service,
     create,
     edit,
-    flag,
     plan,
     listEnabledGuardrailMonitors,
     repositories,
@@ -107,7 +103,7 @@ const TWO_VERSIONS: SeededEvaluator = {
 };
 
 describe("GatewayGuardrailService", () => {
-  describe("when the editor flag is on", () => {
+  describe("when a guardrail is saved on an evaluator", () => {
     /** @scenario "A guardrail is saved on an evaluator and a label with no monitor" */
     it("keeps the evaluator, the label and its variables without asking for a monitor", async () => {
       const { create, listEnabledGuardrailMonitors } = catalogueWith({
@@ -517,30 +513,23 @@ describe("GatewayGuardrailService", () => {
     });
   });
 
-  describe("when the editor flag is off", () => {
-    /** @scenario "With the editor flag off a guardrail still needs a guardrail monitor" */
-    it("refuses an evaluator with no guardrail monitor", async () => {
-      const { create } = catalogueWith({
-        seeds: { judge: { versions: [decisionJudge] } },
-        isEditorOn: false,
-      });
-
-      await expect(create({ evaluatorId: "judge" })).rejects.toMatchObject({
-        code: "gateway_guardrail_evaluator_invalid",
-      });
-    });
-  });
-
-  describe("when a guardrail made on a monitor is edited with the flag on", () => {
+  describe("when a guardrail made on a monitor is edited", () => {
     /** @scenario "Editing a guardrail made on a monitor keeps it on the monitor" */
     it("keeps running the monitor's evaluator", async () => {
-      const { create, service, flag } = catalogueWith({
+      const { service, repositories } = catalogueWith({
         seeds: { judge: { versions: [llmJudge] } },
-        isEditorOn: false,
         monitored: ["judge"],
       });
-      const { id } = await create({ evaluatorId: "judge" });
-      flag.isEditorOn = true;
+      const { id } = await repositories.guardrails.create({
+        projectId: PROJECT_ID,
+        actorUserId: "user-1",
+        name: "Guardrail",
+        direction: "PRE",
+        evaluatorId: "judge",
+        evaluatorLabel: null,
+        variables: null,
+        usesMonitor: true,
+      });
 
       await expect(
         service().update({

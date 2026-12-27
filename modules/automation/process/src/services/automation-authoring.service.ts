@@ -81,8 +81,8 @@ interface AutomationAuthoringCollaborators {
   logger: AutomationLogger;
   /** Which rows wait for their personal project's owner (ADR-272). */
   holds: Pick<AutomationHolds, "findHeld">;
-  /** Plans a drawer save that states a query; absent, such a save is refused. */
-  queries?: TriggerQueryPlanner;
+  /** Plans a drawer save that states a query. */
+  queries: TriggerQueryPlanner;
 }
 
 const jsonObjectSchema = z.record(z.string(), z.unknown());

@@ -64,10 +64,6 @@ import { EvaluationJudgeRouteService } from "../../../../services/evaluation-jud
 import { EvaluationJudgeRoutingService } from "../../../../services/evaluation-judge-routing.service.ts";
 import { EvaluationDraftPreconditionService } from "../../../execution/services/evaluation-draft-precondition.service.ts";
 import {
-  EvaluationEditorFlagService,
-  ONLINE_EVALUATIONS_EDITOR_FLAG,
-} from "../../../execution/services/evaluation-editor-flag.service.ts";
-import {
   LLM_JUDGE_ANSWER_TOKENS,
   LLM_JUDGE_FRAMING_TOKENS,
   priceEstimateCall,
@@ -209,7 +205,6 @@ function serviceOf({
   analytics = analyticsOf(),
   plan = planOf([condition("Attributes['team'] = 'support'")]),
   issues,
-  editorOn = true,
   cache = MemoryOnlineEvaluationEstimateCacheRepository.create(),
   price = () => 0,
   estimateCost,
@@ -229,7 +224,6 @@ function serviceOf({
   analytics?: ReturnType<typeof analyticsOf>;
   plan?: MonitorMatchPlan;
   issues?: { field: "query"; code: string; message: string }[];
-  editorOn?: boolean;
   cache?: MemoryOnlineEvaluationEstimateCacheRepository;
   price?: (input: { model: string; promptTokens: number; completionTokens: number }) => number;
   /** The whole price cascade, in place of `price`, which reads no project rule. */
@@ -306,12 +300,6 @@ function serviceOf({
       },
     }),
     projects,
-    editorFlag: EvaluationEditorFlagService.create({
-      flags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async (flagKey) => editorOn && flagKey === ONLINE_EVALUATIONS_EDITOR_FLAG,
-      }),
-      projects,
-    }),
     preconditions: EvaluationDraftPreconditionService.create({
       traces: createApiFixture<TraceApi>({
         findSummary: async ({ traceId }) =>
@@ -460,12 +448,7 @@ function bootMonitors(descriptions: Record<string, LangWatchQLStatementDescripti
     peers: [
       testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
       testPeer({ token: EvaluatorApi, instance: createApiFixture<EvaluatorApi>() }),
-      testPeer({
-        token: FeatureFlagApi,
-        instance: createApiFixture<FeatureFlagApi>({
-          isEnabled: async (flagKey) => flagKey === "release_online_evaluations_editor",
-        }),
-      }),
+      testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>() }),
       testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
       testPeer({
         token: ProjectApi,
@@ -1523,19 +1506,6 @@ describe("OnlineEvaluationEstimateService", () => {
       );
       expect(estimate.pricing.sizedFrom).toBe("default");
       expect(estimate.costPerCallUsd).toBe(0.002);
-    });
-
-    /** @scenario "The estimate is unavailable while the editor flag is off" */
-    it("answers an issue and describes nothing while the editor flag is off", async () => {
-      const analytics = analyticsOf();
-      const { service, described } = serviceOf({ analytics, editorOn: false });
-      const estimate = await service.estimate(inputOf(), BY);
-      expect(estimate).toEqual({
-        valid: false,
-        issues: [expect.objectContaining({ code: "online_evaluations_editor_unavailable" })],
-      });
-      expect(described).toEqual([]);
-      expect(analytics.passes).toEqual([]);
     });
   });
 

@@ -62,7 +62,6 @@ function evaluateDoor({ runEvaluator }: { runEvaluator: RunEvaluator }) {
     ],
     app: () =>
       createApiFixture<EvaluationApi>({
-        guardrailCallsFailClosed: async () => false,
         findMonitorBySlug: async () => null,
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,
@@ -114,7 +113,7 @@ beforeEach(() => {
 
 describe("given a guardrail whose judge provider refuses its key", () => {
   /** @scenario "A guardrail whose judge key was refused answers without any part of the key" */
-  it("answers passed with the credential kind and echoes nothing of the key", async () => {
+  it("answers not passed with the credential kind and echoes nothing of the key", async () => {
     const door = evaluateDoor({ runEvaluator: async () => errorResult(REFUSED_KEY) });
 
     const response = await door.call({ path: GUARDRAIL_PATH });
@@ -123,7 +122,7 @@ describe("given a guardrail whose judge provider refuses its key", () => {
     expect(response.status).toBe(200);
     expect(JSON.parse(text)).toMatchObject({
       status: "error",
-      passed: true,
+      passed: false,
       kind: "evaluator_credential_invalid",
     });
     expect(text).not.toMatch(/sk-proj|abcd|wxyz/);

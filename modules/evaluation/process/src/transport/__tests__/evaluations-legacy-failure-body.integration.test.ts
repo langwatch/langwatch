@@ -91,7 +91,6 @@ describe("given an evaluate door and a body that is JSON but not an evaluation",
       ],
       app: () =>
         createApiFixture<EvaluationApi>({
-          guardrailCallsFailClosed: async () => false,
           findMonitorBySlug: () => Promise.resolve(null),
           listCustomEvaluators: () => Promise.resolve([]),
         }),
@@ -155,7 +154,6 @@ describe("given an evaluate door reached with the evaluator in the path", () => 
       ],
       app: () =>
         createApiFixture<EvaluationApi>({
-          guardrailCallsFailClosed: async () => false,
           findMonitorBySlug,
           listCustomEvaluators: () => Promise.resolve([]),
         }),
@@ -197,7 +195,6 @@ describe("given an evaluate call whose evaluator ran", () => {
         ],
         app: () =>
           createApiFixture<EvaluationApi>({
-            guardrailCallsFailClosed: async () => false,
             findMonitorBySlug: () => Promise.resolve(null),
             listCustomEvaluators: () => Promise.resolve([]),
             findModelForFeature: () => Promise.resolve(null),

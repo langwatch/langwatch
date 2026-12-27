@@ -92,6 +92,8 @@ vi.mock("@langwatch/evaluator-client", () => ({
   },
 }));
 
+const viewOnlyHost = () => new FakeEvaluatorHost({ grants: new Set(["evaluations:view"]) });
+
 const evaluator = (overrides: Record<string, unknown> = {}) => ({
   id: "eval_1",
   name: "Answer relevancy",
@@ -146,10 +148,10 @@ describe("given a project with evaluators", () => {
     });
   });
 
-  describe("when a new evaluator is asked for", () => {
-    /** @scenario "Creating an evaluator asks the application for the category picker" */
+  describe("when a member who only views evaluations asks for a new evaluator", () => {
+    /** @scenario "A member who only views evaluations creates an evaluator from the category picker" */
     it("asks the application for the category picker", async () => {
-      const { host } = renderWithEvaluatorHost(<EvaluatorsScreen />);
+      const { host } = renderWithEvaluatorHost(<EvaluatorsScreen />, viewOnlyHost());
 
       await userEvent.click(screen.getByRole("button", { name: /New Evaluator/ }));
 
@@ -157,13 +159,13 @@ describe("given a project with evaluators", () => {
     });
   });
 
-  describe("when a code evaluator and a built-in one are edited", () => {
-    /** @scenario "Editing a code evaluator asks for the code editor and not the settings editor" */
+  describe("when a member who only views evaluations opens a code and a built-in evaluator", () => {
+    /** @scenario "A member who only views evaluations gets the code editor for a code evaluator" */
     it("asks for the editor each kind actually has", async () => {
       state.evaluators = [
         evaluator({ id: "eval_code", name: "Custom check", type: "code", config: {} }),
       ];
-      const { host } = renderWithEvaluatorHost(<EvaluatorsScreen />);
+      const { host } = renderWithEvaluatorHost(<EvaluatorsScreen />, viewOnlyHost());
       await userEvent.click(screen.getByRole("button", { name: "Custom check" }));
 
       expect(host.overlays).toEqual([
@@ -172,7 +174,7 @@ describe("given a project with evaluators", () => {
 
       cleanup();
       state.evaluators = [evaluator()];
-      const second = renderWithEvaluatorHost(<EvaluatorsScreen />);
+      const second = renderWithEvaluatorHost(<EvaluatorsScreen />, viewOnlyHost());
       await userEvent.click(screen.getByRole("button", { name: "Answer relevancy" }));
 
       expect(second.host.overlays).toEqual([
@@ -227,16 +229,10 @@ describe("given the evaluator editor's pages", () => {
     config: { evaluatorType: "langevals/llm_boolean" },
   });
 
-  async function open(
-    name: string | RegExp,
-    options: { editorEnabled: boolean; grants?: string[] },
-  ) {
+  async function open(name: string | RegExp, options: { grants?: string[] } = {}) {
     const { host } = renderWithEvaluatorHost(
       <EvaluatorsScreen />,
-      new FakeEvaluatorHost({
-        editorEnabled: options.editorEnabled,
-        ...(options.grants ? { grants: new Set(options.grants) } : {}),
-      }),
+      new FakeEvaluatorHost(options.grants ? { grants: new Set(options.grants) } : {}),
     );
     await userEvent.click(screen.getByRole("button", { name }));
     cleanup();
@@ -245,20 +241,22 @@ describe("given the evaluator editor's pages", () => {
 
   /** @scenario "New evaluator opens the page" */
   it("goes to the new evaluator's page", async () => {
-    const host = await open(/New Evaluator/, { editorEnabled: true });
+    const host = await open(/New Evaluator/);
     expect(host.navigations).toEqual(["/web-app/evaluators/new"]);
     expect(host.overlays).toEqual([]);
   });
 
-  /** @scenario "A judge, code or PII evaluator opens its page" */
+  /** @scenario "An evaluator the page can write opens its page" */
   it.each([
     { evaluatorType: "langevals/llm_boolean" },
     { evaluatorType: "langevals/llm_category" },
     { evaluatorType: "presidio/pii_detection" },
+    { evaluatorType: "langwatch/query" },
+    { evaluatorType: "langwatch/topic_clustering" },
     { type: "code" },
   ])("goes to the evaluator's page for $evaluatorType$type", async ({ type, ...config }) => {
     state.evaluators = [evaluator({ type: type ?? "evaluator", config })];
-    const host = await open("Answer relevancy", { editorEnabled: true });
+    const host = await open("Answer relevancy");
     expect(host.navigations).toEqual(["/web-app/evaluators/eval_1"]);
     expect(host.overlays).toEqual([]);
   });
@@ -269,27 +267,12 @@ describe("given the evaluator editor's pages", () => {
     { type: "workflow", config: {} },
   ])("opens the drawer for a ready-made $type", async (overrides) => {
     state.evaluators = [evaluator(overrides)];
-    const host = await open("Answer relevancy", { editorEnabled: true });
+    const host = await open("Answer relevancy");
     expect(host.navigations).toEqual([]);
     expect(host.overlays).toHaveLength(1);
   });
 
-  /** @scenario "Every evaluator opens in the drawer while the editor is off" */
-  it("opens the drawers while the editor is off", async () => {
-    state.evaluators = [JUDGE];
-    const created = await open(/New Evaluator/, { editorEnabled: false });
-    expect(created.overlays).toEqual([{ drawer: "evaluatorCategorySelector" }]);
-    const opened = await open("Polite", { editorEnabled: false });
-    expect(opened.overlays).toEqual([
-      {
-        drawer: "evaluatorEditor",
-        params: { evaluatorId: "eval_judge", evaluatorType: "langevals/llm_boolean" },
-      },
-    ]);
-    expect([...created.navigations, ...opened.navigations]).toEqual([]);
-  });
-
-  /** @scenario "The list draws the engine cards with the editor on" */
+  /** @scenario "The list draws the engine cards" */
   it("shows the engine, the version, what is judged and what uses it", async () => {
     const settings = { prompt: "Is the reply polite?\nReply: {{output}}" };
     state.evaluators = [
@@ -299,7 +282,7 @@ describe("given the evaluator editor's pages", () => {
       { id: "m1", name: "Chat", evaluatorId: "eval_judge", executionMode: "ON_MESSAGE" },
       { id: "m2", name: "Block", evaluatorId: "eval_judge", executionMode: "AS_GUARDRAIL" },
     ];
-    renderWithEvaluatorHost(<EvaluatorsScreen />, new FakeEvaluatorHost({ editorEnabled: true }));
+    renderWithEvaluatorHost(<EvaluatorsScreen />);
     const card = screen.getByTestId("evaluator-card-eval_judge");
     expect(card.querySelector("[data-engine=llm_judge]")).not.toBeNull();
     for (const text of ["v3", "Is the reply polite?", "Online evaluation", "Guardrail"]) {
@@ -309,18 +292,12 @@ describe("given the evaluator editor's pages", () => {
     for (const name of ["Edit", "Use via API", "Replicate to another project", "Delete"]) {
       expect(await screen.findByRole("menuitem", { name })).toBeInTheDocument();
     }
-    cleanup();
-
-    renderWithEvaluatorHost(<EvaluatorsScreen />, new FakeEvaluatorHost({ editorEnabled: false }));
-    const before = screen.getByTestId("evaluator-card-eval_judge");
-    expect(before.querySelector("[data-engine]")).toBeNull();
-    expect(screen.getByText(/reusable scoring functions/)).toBeInTheDocument();
   });
 
   /** @scenario "A member who only views evaluations gets the drawer" */
   it("opens the drawer for a member who cannot manage evaluations", async () => {
     state.evaluators = [JUDGE];
-    const host = await open("Polite", { editorEnabled: true, grants: ["evaluations:view"] });
+    const host = await open("Polite", { grants: ["evaluations:view"] });
     expect(host.navigations).toEqual([]);
     expect(host.overlays).toHaveLength(1);
   });

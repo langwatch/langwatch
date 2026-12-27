@@ -1,11 +1,9 @@
 /**
  * The online-evaluations screen a project runs over its live traces and threads, and the templates
- * and editor that write a new one (behind release_online_evaluations_editor). It lends evaluator's
- * screens the evaluator editor.
+ * and editor that write a new one. It lends evaluator's screens the evaluator editor.
  */
 
 import { defineBrowserModule } from "@langwatch/browser";
-import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import {
   EvaluationCorrectionFormToken,
   EvaluatorEditorPageToken,
@@ -42,7 +40,6 @@ export const monitorWeb = defineBrowserModule("monitor")
       within: "project",
       label: "New online evaluation",
       requires: "evaluations:manage",
-      flags: [FrontendFlags.release_online_evaluations_editor],
       load: () => import("./ui/sections/new-online-evaluation.screen.tsx"),
     },
     "pages/[project]/online-evaluations/templates": {
@@ -50,7 +47,6 @@ export const monitorWeb = defineBrowserModule("monitor")
       within: "project",
       label: "New online evaluation",
       requires: "evaluations:manage",
-      flags: [FrontendFlags.release_online_evaluations_editor],
       load: () => import("./ui/sections/online-evaluation-templates.screen.tsx"),
     },
     "pages/[project]/online-evaluations/[monitorId]/edit": {
@@ -58,7 +54,6 @@ export const monitorWeb = defineBrowserModule("monitor")
       within: "project",
       label: "Edit online evaluation",
       requires: "evaluations:manage",
-      flags: [FrontendFlags.release_online_evaluations_editor],
       load: () => import("./ui/sections/edit-online-evaluation.screen.tsx"),
     },
   })

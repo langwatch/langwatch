@@ -29,9 +29,7 @@
 
 1. **The evaluation module answers it.** `evaluations.estimateOnlineEvaluationCost` takes the
    draft's project, level, query, sample and engine (kind, model, prompt, question count). It
-   needs `evaluations:view` and `traces:view`, and answers only while
-   `release_online_evaluations_editor` is on for the project; off, it answers an issue and counts
-   nothing.
+   needs `evaluations:view` and `traces:view`.
 2. **The monitor module judges the draft.** The estimate asks `describeQuery` for the plan. A draft
    that does not parse or is not valid answers the same issues the editor already shows, and
    runs no count.

@@ -6,7 +6,6 @@ import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderResolution, ModelProviderApi } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -80,9 +79,6 @@ export function createEvaluatorTestApp(
     workflows?: Partial<WorkflowApi>;
     users?: UserApi;
     auditLog?: AuditLogApi;
-    /** Whether release_online_evaluations_editor is on; off unless the case says so. */
-    editorFlag?: boolean;
-    flags?: FeatureFlagApi;
     privacy?: Partial<DataPrivacyApi>;
   }> = {},
 ): Readonly<{
@@ -127,9 +123,6 @@ export function createEvaluatorTestApp(
           findOrganizationId: async () => "organization-1",
           listIdsByOrganization: async () => ["project-1", "project-2"],
         }),
-        flags:
-          input.flags ??
-          createApiFixture<FeatureFlagApi>({ isEnabled: async () => input.editorFlag ?? false }),
         plans: createApiFixture<EntitlementApi>({
           getActivePlan: async () => testPlan(input.plan),
         }),

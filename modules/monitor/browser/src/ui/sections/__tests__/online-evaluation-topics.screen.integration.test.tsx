@@ -167,7 +167,6 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
 
 const host = () =>
   new FakeMonitorHost({
-    editorEnabled: true,
     params: { monitorId: "mon_topics" },
     grants: new Set(["evaluations:view", "cost:view"]),
   });

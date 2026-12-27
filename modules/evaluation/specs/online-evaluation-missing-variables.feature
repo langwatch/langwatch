@@ -6,7 +6,7 @@ Feature: A judge that reads a variable its query does not select is an error
   An evaluation whose own mappings build the data is judged as before.
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
 
   @unit
   Scenario: A prompt variable the query does not select is an error naming it
@@ -58,6 +58,6 @@ Feature: A judge that reads a variable its query does not select is an error
 
   @unit
   Scenario: An evaluation judged from its own mappings is not checked
-    Given an evaluation with no query, one whose query selects no variables, or a project with the flag off
+    Given an evaluation with no query, or one whose query selects no variables
     When its judge's prompt reads a variable nothing maps
     Then it is judged as before

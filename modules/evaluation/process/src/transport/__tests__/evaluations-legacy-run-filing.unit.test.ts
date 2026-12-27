@@ -51,7 +51,6 @@ function appWithOnlineEvaluation() {
   const reported: Partial<ReportEvaluationCommandData>[] = [];
   const runs: RunEvaluatorInput[] = [];
   const app = createApiFixture<EvaluationApi>({
-    guardrailCallsFailClosed: async () => false,
     findModelForFeature: async () => null,
     listCustomEvaluators: async () => [],
     findMonitorBySlug: async () => ({

@@ -90,18 +90,10 @@ describe("EvaluatorModule templates", () => {
     });
   });
 
-  /** @scenario "Templates are listed only with the online evaluations editor on" */
-  it("lists none with the editor flag off", async () => {
-    const { app } = createEvaluatorTestApp({ repository: MemoryEvaluatorRepository.create() });
-
-    expect(await app.listTemplates({ projectId: "project-1" })).toEqual([]);
-  });
-
   /** @scenario "A template taken out of the gallery is still turned on by its id" */
   it("gets a template by id that no list or proposal shows", async () => {
     const { app } = createEvaluatorTestApp({
       repository: MemoryEvaluatorRepository.create(),
-      editorFlag: true,
     });
 
     const listed = await app.listTemplates({ projectId: "project-1" });
@@ -115,7 +107,6 @@ describe("EvaluatorModule templates", () => {
   it("lists every shipped template and gets one by id", async () => {
     const { app } = createEvaluatorTestApp({
       repository: MemoryEvaluatorRepository.create(),
-      editorFlag: true,
     });
 
     const templates = await app.listTemplates({ projectId: "project-1" });

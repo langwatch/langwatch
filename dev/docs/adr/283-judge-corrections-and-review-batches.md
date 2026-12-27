@@ -8,7 +8,7 @@
 [ADR-238](238-online-llm-judge-runs-in-typescript.md) (the LLM judge and its failing answers),
 [ADR-240](240-decision-model-judge-asks-several-questions-with-a-reason-on-fail.md) (the decision model judge).
 
-> One line: behind `release_online_evaluations_editor`, a person corrects an evaluation result with
+> One line: a person corrects an evaluation result with
 > an annotation anchored to it, a chosen correction is copied onto the judge's engine as an example
 > it reads before judging, and a review batch of up to 40 results gives the number "Agrees with
 > your reviews: N of M".

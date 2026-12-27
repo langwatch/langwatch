@@ -22,7 +22,6 @@ import {
   TOOLS_RESTRICTED_PROJECT,
 } from "../../../../__tests__/fixtures/tools-restricted-project.fixture.ts";
 import {
-  fixedQueryFlag,
   followUpMonitor,
   microbatchPlan,
   monitorGateOver,
@@ -33,7 +32,6 @@ import {
   TRIGGER_MICROBATCH_MAX_QUEUED,
   TRIGGER_MICROBATCH_TICK_MS,
 } from "../../../../rules/automation-microbatch.rules.ts";
-import { triggerMatchPathFor } from "../../../../rules/trigger-match-path.rules.ts";
 import type { AutomationTriggerMatchRecorder } from "../../../settlement/services/automation-trigger-match-dispatcher.service.ts";
 import { AutomationMicrobatchRunService } from "../automation-microbatch-run.service.ts";
 
@@ -106,9 +104,8 @@ describe("AutomationMicrobatchRunService", () => {
 
   function runner({
     triggers = [trigger()],
-    flagOn = true,
     monitors = [],
-  }: { triggers?: TriggerSummary[]; flagOn?: boolean; monitors?: Monitor[] } = {}) {
+  }: { triggers?: TriggerSummary[]; monitors?: Monitor[] } = {}) {
     const analytics = createApiFixture<AnalyticsApi>({
       resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
       ...TOOLS_RESTRICTED_PROJECT,
@@ -139,7 +136,6 @@ describe("AutomationMicrobatchRunService", () => {
       monitorGate: monitorGateOver(monitors),
       queue,
       triggers: { findActiveTraceTriggersForProject: async () => triggers },
-      queryFlag: fixedQueryFlag(flagOn),
       analytics,
       traces,
       triggerMatches: {
@@ -323,23 +319,6 @@ describe("AutomationMicrobatchRunService", () => {
         limit: 10,
       });
       expect(due.map(({ entry }) => entry?.ticks)).toEqual([0, 0]);
-    });
-  });
-
-  describe("given the flag is off for the project", () => {
-    /** @scenario "With the flag off nothing is queued and nothing runs" */
-    it("queues nothing, runs no statement and keeps the queue until it expires", async () => {
-      expect(triggerMatchPathFor({ trigger: trigger(), queryFlagOn: false }).kind).not.toBe(
-        "microbatch",
-      );
-      await queueTraces(["trace-a"]);
-      matching = new Set(["trace-a"]);
-
-      await runner({ flagOn: false }).runProject({ projectId: PROJECT, tickAt: clock });
-
-      expect(pageSizes).toEqual([]);
-      expect(sent).toEqual([]);
-      expect(await queuedIds()).toEqual(["trace-a"]);
     });
   });
 

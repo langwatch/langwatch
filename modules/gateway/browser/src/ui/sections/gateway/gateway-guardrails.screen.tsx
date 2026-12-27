@@ -15,7 +15,6 @@ import {
   Textarea,
   VStack,
 } from "@langwatch/design-system/primitives";
-import { Tooltip } from "@langwatch/design-system/tooltip";
 import type {
   GatewayGuardrailDirection,
   GatewayGuardrailFailureMode,
@@ -78,23 +77,16 @@ function GuardrailsPage() {
     { enabled: !!projectId, refetchOnWindowFocus: false },
   );
   const utils = api.useUtils();
-  const namesEvaluators = host.guardrailsNameEvaluators();
   const guardrailEvaluators = useGuardrailEvaluators({ projectId });
   const evaluatorsQuery = api.gatewayGuardrails.evaluators.useQuery(
     { projectId },
-    {
-      enabled:
-        !!projectId &&
-        (namesEvaluators || !!listQuery.data?.some((row) => row.usesMonitor === false)),
-      refetchOnWindowFocus: false,
-    },
+    { enabled: !!projectId, refetchOnWindowFocus: false },
   );
   // A guardrail made on a monitor is listed by its monitor's name, any other by its evaluator's.
   const evaluatorOf = (row: GuardrailRow): GuardrailEvaluator | undefined => {
     const choices = row.usesMonitor === false ? evaluatorsQuery.data : guardrailEvaluators;
     return choices?.find(({ id }) => id === row.evaluatorId);
   };
-  const canCreate = namesEvaluators || guardrailEvaluators.length > 0;
 
   const archiveMutation = api.gatewayGuardrails.archive.useMutation({
     onSuccess: async () => {
@@ -166,21 +158,13 @@ function GuardrailsPage() {
         <PageLayout.Heading>Guardrails</PageLayout.Heading>
         <Spacer />
         {canManage && (
-          <Tooltip
-            content="Add an evaluator that runs as a guardrail first, then you can create guardrails from it."
-            disabled={canCreate}
+          <PageLayout.HeaderButton
+            primary
+            data-testid="gateway-guardrail-new"
+            onClick={() => openGuardrail()}
           >
-            <span>
-              <PageLayout.HeaderButton
-                primary
-                data-testid="gateway-guardrail-new"
-                onClick={() => openGuardrail()}
-                disabled={!canCreate}
-              >
-                <Plus size={14} /> New guardrail
-              </PageLayout.HeaderButton>
-            </span>
-          </Tooltip>
+            <Plus size={14} /> New guardrail
+          </PageLayout.HeaderButton>
         )}
       </PageLayout.Header>
 
@@ -189,7 +173,6 @@ function GuardrailsPage() {
           {isLoadingGuardrails && <ListSkeleton />}
           {showGuardrailsEmpty && (
             <GuardrailsEmptyState
-              canCreate={canCreate}
               evaluatorsHref={project?.slug ? `/${project.slug}/evaluators` : undefined}
             />
           )}
@@ -221,21 +204,11 @@ function GuardrailsPage() {
   );
 }
 
-function GuardrailsEmptyState({
-  canCreate,
-  evaluatorsHref,
-}: {
-  canCreate: boolean;
-  evaluatorsHref: string | undefined;
-}) {
+function GuardrailsEmptyState({ evaluatorsHref }: { evaluatorsHref: string | undefined }) {
   return (
     <NoDataInfoBlock
       title="No guardrails yet"
-      description={
-        canCreate
-          ? "Choose New guardrail to run one of your evaluators on requests, responses or both."
-          : "None of your evaluators can run as a guardrail yet. Open an evaluator and set it to run as a guardrail, then come back to use it here."
-      }
+      description="Choose New guardrail to run one of your evaluators on requests, responses or both."
       icon={<Shield size={36} />}
       secondaryAction={
         evaluatorsHref ? <Link href={evaluatorsHref}>Go to evaluators</Link> : undefined
@@ -370,7 +343,6 @@ export function GuardrailDrawer({
   onClose?: () => void;
 }) {
   const onClose = useCloseGatewayDrawer(callerClose);
-  const host = useGatewayHost();
   const { project } = useOrganizationTeamProject();
   const projectId = keyProjectId ?? project?.id ?? "";
   const listQuery = api.gatewayGuardrails.list.useQuery(
@@ -379,11 +351,8 @@ export function GuardrailDrawer({
   );
   const existing = listQuery.data?.find((row) => row.id === guardrailId);
 
-  // What names the evaluator is fixed when a guardrail is made, whatever the flag says later.
-  const namesEvaluator = guardrailId
-    ? existing?.usesMonitor === false
-    : host.guardrailsNameEvaluators();
-  if (namesEvaluator) {
+  // A guardrail made on a guardrail monitor keeps naming that monitor.
+  if (!guardrailId || existing?.usesMonitor === false) {
     return (
       <EvaluatorGuardrailDrawer
         key={guardrailId ?? "new"}
@@ -399,13 +368,13 @@ export function GuardrailDrawer({
   );
 }
 
-/** The editor of a guardrail that runs what an evaluator's guardrail monitor says. */
+/** The editor of a saved guardrail that runs what an evaluator's guardrail monitor says. */
 function MonitorGuardrailDrawer({
   guardrailId,
   projectId,
   onClose,
 }: {
-  guardrailId: string | undefined;
+  guardrailId: string;
   projectId: string;
   onClose: () => void;
 }) {
@@ -413,12 +382,10 @@ function MonitorGuardrailDrawer({
   const utils = api.useUtils();
   const listQuery = api.gatewayGuardrails.list.useQuery(
     { projectId },
-    { enabled: !!projectId && !!guardrailId, refetchOnWindowFocus: false },
+    { enabled: !!projectId, refetchOnWindowFocus: false },
   );
   const existing = listQuery.data?.find((r) => r.id === guardrailId) ?? null;
-  const mode = guardrailId ? "edit" : "create";
   const guardrailEvaluators = useGuardrailEvaluators({ projectId });
-  const defaultEvaluatorId = guardrailEvaluators[0]?.id ?? "";
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [evaluatorId, setEvaluatorId] = useState("");
@@ -432,35 +399,17 @@ function MonitorGuardrailDrawer({
   const evaluatorRef = useRef<HTMLSelectElement>(null);
 
   useEffect(() => {
+    if (!existing) return;
     setAttempted(false);
-    if (mode === "edit" && existing) {
-      setName(existing.name);
-      setDescription(existing.description ?? "");
-      setEvaluatorId(existing.evaluatorId);
-      setDirection(existing.direction);
-      setFailureMode(existing.failureMode);
-      setSeenUpdatedAt(existing.updatedAt);
-    } else if (mode === "create") {
-      setName("");
-      setDescription("");
-      setEvaluatorId(defaultEvaluatorId);
-      setDirection("PRE");
-      setFailureMode("FAIL_CLOSED");
-    }
+    setName(existing.name);
+    setDescription(existing.description ?? "");
+    setEvaluatorId(existing.evaluatorId);
+    setDirection(existing.direction);
+    setFailureMode(existing.failureMode);
+    setSeenUpdatedAt(existing.updatedAt);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, existing?.id, defaultEvaluatorId]);
+  }, [existing?.id]);
 
-  const createMutation = api.gatewayGuardrails.create.useMutation({
-    onSuccess: async () => {
-      await utils.gatewayGuardrails.list.invalidate({ projectId });
-      onClose();
-    },
-    onError: (err) =>
-      showFailure({
-        error: err,
-        fallbackTitle: "Couldn't create the guardrail",
-      }),
-  });
   const updateMutation = api.gatewayGuardrails.update.useMutation({
     onSuccess: async () => {
       await utils.gatewayGuardrails.list.invalidate({ projectId });
@@ -473,14 +422,12 @@ function MonitorGuardrailDrawer({
       }),
   });
 
-  const isPending = createMutation.isPending || updateMutation.isPending;
   const nameMissing = !name.trim();
   const evaluatorMissing = !evaluatorId;
-  const editingUnavailable = mode === "edit" && !existing;
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isPending || editingUnavailable) return;
+    if (updateMutation.isPending || !existing) return;
     setAttempted(true);
     const invalid = firstInvalidField({
       nameMissing,
@@ -492,27 +439,16 @@ function MonitorGuardrailDrawer({
       invalid.focus();
       return;
     }
-    if (mode === "create") {
-      createMutation.mutate({
-        projectId,
-        name,
-        description: description || null,
-        evaluatorId,
-        direction,
-        failureMode,
-      });
-    } else if (existing) {
-      updateMutation.mutate({
-        projectId,
-        id: existing.id,
-        seenUpdatedAt,
-        name,
-        description: description || null,
-        evaluatorId,
-        direction,
-        failureMode,
-      });
-    }
+    updateMutation.mutate({
+      projectId,
+      id: existing.id,
+      seenUpdatedAt,
+      name,
+      description: description || null,
+      evaluatorId,
+      direction,
+      failureMode,
+    });
   };
 
   return (
@@ -520,20 +456,20 @@ function MonitorGuardrailDrawer({
       open
       onClose={onClose}
       size="md"
-      title={mode === "create" ? "New guardrail" : "Edit guardrail"}
-      loading={mode === "edit" && listQuery.isLoading}
-      error={editError({ mode, listQuery, existing })}
+      title="Edit guardrail"
+      loading={listQuery.isLoading}
+      error={editError({ listQuery, existing })}
       footer={{
         cancel: { onClick: onClose },
-        busy: isPending,
-        ...(editingUnavailable
+        busy: updateMutation.isPending,
+        ...(!existing
           ? {}
           : {
               primaryAction: {
-                label: mode === "create" ? "Create" : "Save changes",
+                label: "Save changes",
                 type: "submit" as const,
                 form: formId,
-                loading: isPending,
+                loading: updateMutation.isPending,
                 "data-testid": "gateway-guardrail-submit",
               },
             }),
@@ -581,8 +517,8 @@ function MonitorGuardrailDrawer({
               </NativeSelect.Field>
             </NativeSelect.Root>
             <Field.HelperText>
-              Only evaluators with executionMode AS_GUARDRAIL are listed. Flip an evaluator in
-              Evaluations to expose it here.
+              Only evaluators with executionMode AS_GUARDRAIL are listed. Set one up in Online
+              evaluations.
             </Field.HelperText>
             <Field.ErrorText>Choose an evaluator.</Field.ErrorText>
           </Field.Root>
@@ -645,15 +581,13 @@ function firstInvalidField({
 
 /** Why an edit has nothing to edit yet: the list failed, or the row is gone. */
 function editError({
-  mode,
   listQuery,
   existing,
 }: {
-  mode: "create" | "edit";
   listQuery: { isLoading: boolean; isError: boolean; refetch: () => unknown };
   existing: unknown;
 }) {
-  if (mode !== "edit" || listQuery.isLoading || existing) return undefined;
+  if (listQuery.isLoading || existing) return undefined;
   if (listQuery.isError) {
     return {
       title: "Couldn't load this guardrail",

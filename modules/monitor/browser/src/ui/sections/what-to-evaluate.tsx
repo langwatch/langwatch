@@ -132,13 +132,12 @@ export function WhatToEvaluateSection({
   langy: LangyEdit;
 }) {
   const host = useMonitorHost();
-  const isMicrobatchOn = host.isEditorEnabled() === true;
   const upstreamIds = what.runsAfter;
-  const isUpstream = isMicrobatchOn && upstreamIds.length > 0;
+  const isUpstream = upstreamIds.length > 0;
   const { nameOf } = useUpstreamEvaluations();
   const upstreamNames = isUpstream ? upstreamIds.map((id) => nameOf(id) ?? id) : [];
   const projectId = host.scope().projectId;
-  const canEditWithLangy = isMicrobatchOn && host.hasPermission("evaluations:manage");
+  const canEditWithLangy = host.hasPermission("evaluations:manage");
   const renderInput = lentQueryInput({
     projectId,
     isBatch: what.isBatch,

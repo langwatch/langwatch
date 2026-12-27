@@ -802,7 +802,6 @@ describe("a batch evaluation's late traces", () => {
       });
       await EvaluationBatchRunService.create({
         windows,
-        flag: { isOnStrictly: async () => true },
         monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
         projects: createApiFixture<ProjectApi>({
           findOrganizationId: async () => "organization-1",

@@ -43,7 +43,7 @@ function process(role: "api" | "worker") {
   return bootInstalledProcess({
     role,
     modules: [monitorProcessModule],
-    config: { monitor: { publicBaseUrl: PUBLIC_BASE_URL, isSaas: false } },
+    config: { monitor: { publicBaseUrl: PUBLIC_BASE_URL } },
     stores: memoryStores(),
     peers: [
       testPeer({

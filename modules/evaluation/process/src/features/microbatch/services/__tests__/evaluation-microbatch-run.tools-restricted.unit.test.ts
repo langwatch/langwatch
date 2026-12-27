@@ -57,7 +57,6 @@ describe("given an evaluation whose query selects tool calls the project restric
       const refused: string[] = [];
       const runner = EvaluationMicrobatchRunService.create({
         queue,
-        flag: { isOnStrictly: async () => true },
         monitors: createApiFixture<MonitorApi>({
           findById: async () =>
             buildMonitor({

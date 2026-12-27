@@ -190,7 +190,6 @@ const REVIEWER = ["evaluations:view", "evaluations:manage", "evaluations:update"
 
 const host = (grants: readonly string[] = [...REVIEWER, "annotations:create"]) =>
   new FakeMonitorHost({
-    editorEnabled: true,
     params: { monitorId: "mon_judge" },
     query: { tab: "review" },
     grants: new Set(grants),
@@ -284,7 +283,6 @@ describe("given a person opens an online evaluation", () => {
   /** @scenario The page has a Results and a Review tab */
   it("opens on Results, with Review one click away", async () => {
     const onResults = new FakeMonitorHost({
-      editorEnabled: true,
       params: { monitorId: "mon_judge" },
       grants: new Set(REVIEWER),
     });

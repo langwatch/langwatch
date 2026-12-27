@@ -1,11 +1,10 @@
 /**
  * The popover body that writes one condition: a field, an operator and a value, plus the key
- * for metadata. A condition the editor cannot put in words shows its SQL instead.
+ * for metadata. A condition the editor cannot put in words is edited as its SQL.
  */
 import {
   Alert,
   Button,
-  Code,
   HStack,
   Input,
   NativeSelect,
@@ -25,14 +24,12 @@ import {
   detectProblemInput,
   EVALUATION_FIELD_KEY,
   isApplicationField,
-  isMicrobatchField,
   offeredConditionFields,
   type QueryCondition,
 } from "@langwatch/monitor-contract/draft";
 import { useId, useState } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
-import { useMonitorHost } from "../../model/monitor-host.ts";
 
 const EMPTY_WORDS: ConditionWords = { field: "metadata", op: "=", value: "", key: "" };
 
@@ -40,30 +37,6 @@ function emptyWordsFor(scope: ConditionScope): ConditionWords {
   return scope === "conversation"
     ? { ...EMPTY_WORDS, field: "conversation_metadata" }
     : EMPTY_WORDS;
-}
-
-/** A condition the words cannot say: its SQL as written, and Remove. */
-function ConditionSql({
-  condition,
-  onRemove,
-}: {
-  condition: QueryCondition;
-  onRemove?: () => void;
-}) {
-  return (
-    <VStack align="stretch" gap={3} data-testid="condition-sql">
-      <Code whiteSpace="pre-wrap" wordBreak="break-word" fontSize="xs" padding={2}>
-        {condition.text}
-      </Code>
-      {onRemove && (
-        <HStack justify="flex-end">
-          <Button size="xs" variant="outline" onClick={onRemove}>
-            Remove
-          </Button>
-        </HStack>
-      )}
-    </VStack>
-  );
 }
 
 /** The draft moved to another field: an operator that field offers, and no key it does not take. */
@@ -203,18 +176,16 @@ function ConditionInputs({
   draft,
   onDraft,
   invalid,
-  allowsCustom,
   scope,
 }: {
   draft: ConditionWords;
   onDraft: (draft: ConditionWords) => void;
   /** The input a shown problem is about, and the id of the problem text. */
   invalid?: { input: "key" | "value"; errorId: string };
-  allowsCustom: boolean;
   scope: ConditionScope;
 }) {
   const field = conditionField(draft.field);
-  const offered = offeredConditionFields({ isMicrobatchOn: allowsCustom, scope });
+  const offered = offeredConditionFields({ scope });
   // A saved condition on a field this scope does not offer still shows what it is.
   const fields = offered.some((option) => option.key === field.key) ? offered : [field, ...offered];
   return (
@@ -275,17 +246,12 @@ export function ConditionForm({
   scope?: ConditionScope;
   title?: string;
 }) {
-  const allowsCustom = useMonitorHost().isEditorEnabled() === true;
   const [draft, setDraft] = useState<ConditionWords>(
     words ?? (condition ? customConditionWords(condition) : emptyWordsFor(scope)),
   );
   const [isTried, setIsTried] = useState(false);
   const errorId = useId();
 
-  const isOffered = !!words && (allowsCustom || !isMicrobatchField(words.field));
-  if (condition && !isOffered && !allowsCustom) {
-    return <ConditionSql condition={condition} onRemove={onRemove} />;
-  }
   const problem = describeConditionProblem(draft);
   const problemInput = isTried ? detectProblemInput(draft) : undefined;
 
@@ -308,7 +274,6 @@ export function ConditionForm({
         draft={draft}
         onDraft={setDraft}
         invalid={problemInput && { input: problemInput, errorId }}
-        allowsCustom={allowsCustom}
         scope={scope}
       />
       {isTried && problem && (

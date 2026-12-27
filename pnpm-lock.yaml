@@ -7218,9 +7218,6 @@ importers:
       '@langwatch/evaluator-contract':
         specifier: workspace:*
         version: link:../../evaluator/contract
-      '@langwatch/feature-flag-contract':
-        specifier: workspace:*
-        version: link:../../feature-flag/contract
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../packages/handled-error
@@ -7421,9 +7418,6 @@ importers:
       '@langwatch/eventing':
         specifier: workspace:*
         version: link:../../../packages/eventing
-      '@langwatch/feature-flag-contract':
-        specifier: workspace:*
-        version: link:../../feature-flag/contract
       '@langwatch/group-queue':
         specifier: workspace:*
         version: link:../../../packages/group-queue
@@ -9032,24 +9026,9 @@ importers:
 
   modules/evaluator/browser:
     dependencies:
-      '@hookform/resolvers':
-        specifier: 'catalog:'
-        version: 5.4.0(react-hook-form@7.80.0(react@19.2.8))
-      '@langwatch/analytics-client':
-        specifier: workspace:*
-        version: link:../../analytics/client
-      '@langwatch/analytics-contract':
-        specifier: workspace:*
-        version: link:../../analytics/contract
-      '@langwatch/analytics-filters':
-        specifier: workspace:*
-        version: link:../../analytics/filters
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
-      '@langwatch/api-key-client':
-        specifier: workspace:*
-        version: link:../../api-key/client
       '@langwatch/browser':
         specifier: workspace:*
         version: link:../../../packages/browser
@@ -9128,9 +9107,6 @@ importers:
       '@langwatch/trace-contract':
         specifier: workspace:*
         version: link:../../trace/contract
-      '@langwatch/workflow-client':
-        specifier: workspace:*
-        version: link:../../workflow/client
       '@langwatch/workflow-contract':
         specifier: workspace:*
         version: link:../../workflow/contract
@@ -9158,12 +9134,6 @@ importers:
       motion:
         specifier: 'catalog:'
         version: 12.42.2(@emotion/is-prop-valid@1.4.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      numeral:
-        specifier: 'catalog:'
-        version: 2.0.6
-      qs:
-        specifier: 'catalog:'
-        version: 6.17.0
       react-feather:
         specifier: 'catalog:'
         version: 2.0.10(react@19.2.8)
@@ -9176,9 +9146,6 @@ importers:
       safe-regex2:
         specifier: 'catalog:'
         version: 5.1.1
-      usehooks-ts:
-        specifier: 'catalog:'
-        version: 3.1.1(react@19.2.8)
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -9207,12 +9174,6 @@ importers:
       '@types/lodash-es':
         specifier: 'catalog:'
         version: 4.17.12
-      '@types/numeral':
-        specifier: 'catalog:'
-        version: 2.0.5
-      '@types/qs':
-        specifier: 'catalog:'
-        version: 6.15.1
       '@types/react':
         specifier: 'catalog:'
         version: 19.2.18

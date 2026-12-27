@@ -124,7 +124,7 @@ Feature: Copying an organization's setup into another organization
   @unit
   Scenario: A monitor whose query the target cannot hold is skipped
     Given ACME has a monitor with an online evaluation query
-    And Globex refuses the query, for example because it does not have the query fields
+    And Globex refuses the query, for example because it reads a view the project does not have
     When the copy runs
     Then the monitor is skipped with "monitor_query_not_copied", never copied without its query
 

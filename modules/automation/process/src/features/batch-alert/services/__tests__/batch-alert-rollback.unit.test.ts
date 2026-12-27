@@ -1,7 +1,7 @@
 /**
  * @see modules/automation/specs/trigger-batch-alerts.feature
  * A rollback to the release before batch alerts: its value alert sweep, frozen here as it shipped,
- * never checks a stored batch alert, so no flag has to be turned off first (ADR-263).
+ * never checks a stored batch alert, so nothing has to be turned off first (ADR-263).
  */
 import { batchAlertRuleSchema, parseValueAlertRule } from "@langwatch/automation-contract";
 import { describe, expect, it } from "vitest";

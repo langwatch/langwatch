@@ -1,5 +1,5 @@
 Feature: An online evaluation judges the traces that already exist, from a date on
-  Behind release_online_evaluations_editor, a member picks a start date on an evaluation's details
+  A member picks a start date on an evaluation's details
   page and sees how many stored traces match and what judging them costs. After they confirm, a
   background job walks the traces from the newest to the oldest, one page at a time, and sends the
   ones with no result from this evaluator version to the judge. The job keeps its place in
@@ -10,7 +10,7 @@ Feature: An online evaluation judges the traces that already exist, from a date 
   (dev/docs/adr/277-online-evaluation-backfill.md).
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And a trace-level online evaluation with a query and an LLM judge, saved today
 
   # --- Which evaluations and dates ---
@@ -39,13 +39,6 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     When a member previews a backfill
     Then it ends 10 minutes before now
     And at conversation level it ends before the time a conversation needs to be over
-
-  @unit
-  Scenario: Without the flag no backfill is previewed, started or run
-    Given release_online_evaluations_editor is off for the project
-    When a member previews or starts a backfill
-    Then it is refused
-    And a backfill that was running stops, and says it is turned off for the project
 
   # --- The preview ---
 

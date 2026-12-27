@@ -45,10 +45,10 @@ afterEach(() => {
 });
 
 describe("a trace whose online evaluation runs on the micro-batch", () => {
-  describe("when it settles with the editor flag on", () => {
+  describe("when it settles", () => {
     /** @scenario "A settled trace is queued for the micro-batch instead of judged on arrival" */
     it("queues the trace for the monitor and records nothing yet", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       const { deps, events } = await prepare({
         monitor: microbatchMonitor(),
@@ -82,7 +82,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
     /** @scenario "The captured input and output are not queued" */
     it("queues neither the captured input nor the captured output", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       await prepare({
         monitor: microbatchMonitor(),
@@ -103,7 +103,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
     /** @scenario "A trace excluded by sampling is not queued" */
     it("queues nothing for a trace outside the sample", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       await prepare({ monitor: microbatchMonitor({ sample: 0 }), harness, attempt: 1 });
 
@@ -114,7 +114,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
   describe("when the micro-batch sends the matched trace", () => {
     /** @scenario "A matched run skips the in-memory match and reads the carried variables" */
     it("judges it with the carried variables, reading no summary for the plan", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       const { deps } = await prepare({
         monitor: microbatchMonitor(),
@@ -133,7 +133,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
     /** @scenario "A matched run of a plan without variables keeps the monitor's mappings" */
     it("judges a plan without variables through the monitor's own mappings", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
       const monitor = queryMonitor({ plan: planOf([TEXT_SEARCH]) });
 
       const { deps } = await prepare({
@@ -151,7 +151,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
     /** @scenario "A matched run whose monitor no longer runs on the micro-batch is dropped" */
     it("drops a match whose monitor was saved with a streaming plan since", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       const { deps, events } = await prepare({
         monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]) }),
@@ -174,7 +174,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
     /** @scenario "Variables too large to carry end as a reported skip" */
     it("ends a match whose variables were too large as a reported skip", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       const { deps, events } = await prepare({
         monitor: microbatchMonitor(),
@@ -189,7 +189,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
     /** @scenario "A matched run counts toward the daily cap" */
     it("skips the run once today's spend has reached the monitor's cap", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
       const { budgets } = budgetHarness({ answer: dailyCapSpent() });
 
       const { deps, events } = await prepare({
@@ -241,7 +241,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
     it("judges with the version it matched at and records that version", async () => {
       const { deps, events } = await prepare({
         monitor: savedAt(2),
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 1,
         overrides: matchedAt({ id: EVALUATOR, version: 1 }),
         evaluatorVersions: [v1],
@@ -257,7 +257,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
     /** @scenario "A matched run whose evaluator version can no longer be read is dropped" */
     it("drops a match whose version is gone, and a retry ends as skipped saying so", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
       const first = await prepare({
         monitor: savedAt(2),
         harness,
@@ -280,7 +280,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
     it("drops a match whose online evaluation runs another evaluator since", async () => {
       const { deps, events } = await prepare({
         monitor: savedAt(1, { id: "evaluator-other" }),
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 2,
         overrides: matchedAt({ id: EVALUATOR, version: 1 }),
       });
@@ -293,7 +293,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
     it("drops a match whose online evaluation was turned off since", async () => {
       const { deps, events } = await prepare({
         monitor: savedAt(1, { enabled: false }),
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 2,
         overrides: matchedAt({ id: EVALUATOR, version: 1 }),
       });
@@ -306,7 +306,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
     it("drops a match made with no evaluator once the online evaluation runs one", async () => {
       const { deps, events } = await prepare({
         monitor: savedAt(1),
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 2,
         overrides: { microbatch: { variables: QUESTION_VARIABLES, evaluator: null } },
       });
@@ -319,7 +319,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
     it("drops a match naming an evaluator once the online evaluation runs none", async () => {
       const { deps, events } = await prepare({
         monitor: microbatchMonitor(),
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 2,
         overrides: matchedAt({ id: EVALUATOR, version: 1 }),
       });
@@ -332,7 +332,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
     it("judges a match whose evaluator had no version number with the current version", async () => {
       const { deps, events } = await prepare({
         monitor: savedAt(2),
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 1,
         overrides: matchedAt({ id: EVALUATOR, version: null }),
       });
@@ -359,7 +359,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
       const { deps, events } = await prepare({
         monitor: streaming,
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 2,
         overrides: matchedAt({ id: EVALUATOR, version: 1 }),
         evaluatorVersions: [deterministicV1],
@@ -383,7 +383,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
       const { deps } = await prepare({
         monitor: live,
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 1,
         overrides: {
           microbatch: {
@@ -415,7 +415,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
       const pinned = await prepare({
         monitor: live,
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 1,
         overrides: matchedAt({ id: EVALUATOR, version: 1 }),
         evaluatorVersions: [v1],
@@ -426,7 +426,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
       await prepare({
         monitor: live,
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 1,
         overrides: matchedAt({ id: EVALUATOR, version: 2 }),
         monitorErrorRates,
@@ -446,7 +446,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
       const { deps } = await prepare({
         monitor: live,
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 1,
         overrides: { microbatch: { variables: null, evaluator: { id: EVALUATOR, version: 1 } } },
         evaluatorVersions: [v1],
@@ -476,7 +476,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
 
       const { deps } = await prepare({
         monitor: live,
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 1,
         overrides: {
           microbatch: {
@@ -496,7 +496,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
     it("judges a match even when the sample saved since leaves its trace out", async () => {
       const { deps } = await prepare({
         monitor: { ...savedAt(2), sample: 0 },
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 1,
         overrides: matchedAt({ id: EVALUATOR, version: 2 }),
       });
@@ -515,7 +515,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
       await expect(
         prepare({
           monitor: savedAt(2),
-          harness: matchHarness({ withMicrobatch: true }),
+          harness: matchHarness(),
           attempt: 1,
           overrides: matchedAt({ id: EVALUATOR, version: 1 }),
           evaluators: outage,
@@ -527,7 +527,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
     it("judges a match that names no version with the monitor's current version", async () => {
       const { deps, events } = await prepare({
         monitor: savedAt(2),
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 1,
         overrides: matchedAt(undefined),
       });

@@ -9,8 +9,7 @@ Feature: The evaluator editor
   changes it there on save.
 
   Background:
-    Given a project with release_online_evaluations_editor on
-    And a member who manages evaluations opens an evaluator's page
+    Given a member who manages evaluations opens an evaluator's page
 
   # How to judge
 

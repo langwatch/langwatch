@@ -66,7 +66,6 @@ async function guardrailOverMonitors() {
     ],
     app: () =>
       createApiFixture<EvaluationApi>({
-        guardrailCallsFailClosed: async () => false,
         findMonitorBySlug: (input) => lookup.findMonitorBySlug(input),
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,

@@ -3,7 +3,7 @@ Feature: People review what an online evaluation answered
   I want to correct its results and review them in batches
   So that we know how often it agrees with us and it learns from where it does not
 
-  Behind release_online_evaluations_editor. A correction is an annotation on the result; an
+  A correction is an annotation on the result; an
   example is a copy of it on the judge; a review batch samples up to 40 results (ADR-283).
 
   # --- What the judge reads ---
@@ -50,13 +50,6 @@ Feature: People review what an online evaluation answered
     When it judges a trace
     Then its question carries the example's text, answer and note after the instructions
 
-  @unit
-  Scenario: Examples are read only while online evaluations are on
-    Given a decision model judge with an example
-    And release_online_evaluations_editor is off
-    When it judges a trace
-    Then its question carries no examples
-
   # --- Correcting a result ---
 
   @unit
@@ -88,12 +81,6 @@ Feature: People review what an online evaluation answered
     Given a result that failed to judge, was skipped, or belongs to no trace
     When a person corrects it
     Then it is refused, saying there is no answer to correct
-
-  @unit
-  Scenario: Nothing is corrected or reviewed while online evaluations are off
-    Given release_online_evaluations_editor is off
-    When a person corrects a result or starts a review batch
-    Then both are refused
 
   @unit
   Scenario: A category result is corrected to a label its own version could give

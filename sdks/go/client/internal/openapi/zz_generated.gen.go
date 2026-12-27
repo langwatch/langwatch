@@ -66492,7 +66492,7 @@ type PostApiMonitorsJSONBody struct {
 	Parameters    *map[string]*JsonValue `json:"parameters,omitempty"`
 	Preconditions *[]interface{}         `json:"preconditions,omitempty"`
 
-	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_editor on the project.
+	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds.
 	Query  *PostApiMonitorsJSONBody_Query `json:"query,omitempty"`
 	Sample *float32                       `json:"sample,omitempty"`
 
@@ -67181,7 +67181,7 @@ type PatchApiMonitorsByIdJSONBody struct {
 	Parameters    *map[string]*JsonValue `json:"parameters,omitempty"`
 	Preconditions *[]interface{}         `json:"preconditions,omitempty"`
 
-	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_editor on the project.
+	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds.
 	Query  *PatchApiMonitorsByIdJSONBody_Query `json:"query,omitempty"`
 	Sample *float32                            `json:"sample,omitempty"`
 
@@ -74845,7 +74845,7 @@ type PostApiTriggersJSONBody0 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody0NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -75023,7 +75023,7 @@ type PostApiTriggersJSONBody1 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody1NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -75219,7 +75219,7 @@ type PostApiTriggersJSONBody2 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody2NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -75415,7 +75415,7 @@ type PostApiTriggersJSONBody3 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody3NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -75602,7 +75602,7 @@ type PostApiTriggersJSONBody4 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody4NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -75783,7 +75783,7 @@ type PostApiTriggersJSONBody5 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody5NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -76233,7 +76233,7 @@ type PatchApiTriggersByIdJSONBody struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PatchApiTriggersByIdJSONBodyNotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What this report renders and when. Only for one that is a report.

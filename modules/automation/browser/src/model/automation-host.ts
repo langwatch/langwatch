@@ -1,5 +1,5 @@
 // Host port for the automations screen; defines browser capabilities the screen needs (React
-// context only, no UI/router/toast imports); supports tri-state feature flag for webhook channel.
+// context only, no UI/router/toast imports).
 
 import type { DatasetColumns } from "@langwatch/dataset-contract";
 import type { SlackConnectionSaved } from "@langwatch/slack-contract";
@@ -132,9 +132,6 @@ export abstract class AutomationHost {
 
   /** Whether a webhook URL may use http or a port, as the server's dev switch allows. */
   abstract allowsInsecureLocalUrls(): boolean;
-
-  /** release_online_evaluations_editor: triggers as one statement; undefined until answered. */
-  abstract isQueryEditorEnabled(): boolean | undefined;
 
   abstract succeeded(notice: AutomationSuccessNotice): void;
 

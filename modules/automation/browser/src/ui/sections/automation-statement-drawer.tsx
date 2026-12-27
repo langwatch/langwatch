@@ -1,6 +1,6 @@
 /**
- * The one-statement automation editor (release_online_evaluations_editor): Simple and Query
- * over one LangWatchQL statement, a When row, the estimate, the destination, Send a test and Save.
+ * The one-statement automation editor: Simple and Query over one LangWatchQL statement, a When
+ * row, the estimate, the destination, Send a test and Save.
  * Spec: modules/automation/specs/automations-page.feature
  */
 import {
@@ -272,6 +272,7 @@ function StatementEditorBody({
         rule,
         cadence,
         templates: trigger?.templates,
+        alertType: trigger?.alertType,
       }),
       {
         onSuccess: () => {
@@ -486,18 +487,6 @@ export function RegisteredAutomationStatementDrawer({
   onClose?: () => void;
 }) {
   const close = useCloseAddressedDrawer();
-  const isEnabled = useAutomationHost().isQueryEditorEnabled();
-  // A direct link with the flag off opens the editor every automation had before it.
-  if (isEnabled === false) {
-    return <AutomationDrawer automationId={automationId} onClose={onClose ?? close} />;
-  }
-  if (isEnabled === undefined) {
-    return (
-      <Drawer title="Automation" onClose={onClose ?? close} size="lg" loading>
-        {null}
-      </Drawer>
-    );
-  }
   return <AutomationStatementDrawer automationId={automationId} onClose={onClose ?? close} />;
 }
 
@@ -505,27 +494,18 @@ export function RegisteredAutomationStatementDrawer({
 export function RegisteredAutomationEditorDrawer({ onClose, ...props }: UiAutomationDrawerProps) {
   const close = useCloseAddressedDrawer();
   const { project } = useOrganizationTeamProject();
-  const isEnabled = useAutomationHost().isQueryEditorEnabled();
   const { automationId } = props;
   const stored = useAutomation({ projectId: project?.id ?? "", triggerId: automationId });
-  // Which editor it is hangs on both reads: until then nothing to type into, and so to lose.
-  const isUndecided =
-    isEnabled === undefined ||
-    (isEnabled && automationId && stored.data === undefined && !stored.isError);
-  if (isUndecided) {
+  // Which editor it is hangs on the stored row: until then nothing to type into, and so to lose.
+  if (automationId && stored.data === undefined && !stored.isError) {
     return (
-      <Drawer
-        title={automationId ? "Edit automation" : "Automation"}
-        onClose={onClose ?? close}
-        size="lg"
-        loading
-      >
+      <Drawer title="Edit automation" onClose={onClose ?? close} size="lg" loading>
         {null}
       </Drawer>
     );
   }
   const isStatement = stored.data === null || (stored.data && opensInStatementEditor(stored.data));
-  if (isEnabled && automationId && isStatement) {
+  if (automationId && isStatement) {
     return <AutomationStatementDrawer automationId={automationId} onClose={onClose ?? close} />;
   }
   return <AutomationDrawer {...props} onClose={onClose ?? close} />;

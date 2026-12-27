@@ -30,8 +30,7 @@ Feature: A monitor whose evaluations mostly fail pauses itself
   Scenario: The email about an evaluation with a query opens a page the project has
     Given a monitor with a query that paused itself
     When the admins are emailed
-    Then the link opens its own page where release_online_evaluations_editor is on
-    And it opens the monitor's drawer where it is off
+    Then the link opens its own page
 
   @unit
   Scenario: A failed email leaves the monitor paused

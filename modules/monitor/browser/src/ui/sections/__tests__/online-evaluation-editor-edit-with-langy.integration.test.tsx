@@ -201,7 +201,6 @@ function renderNew({ canManage = true }: { canManage?: boolean } = {}) {
     <NewOnlineEvaluationScreen />,
     new FakeMonitorHost({
       grants: new Set([...grants, ...(canManage ? ["evaluations:manage"] : [])]),
-      editorEnabled: true,
     }),
   );
 }

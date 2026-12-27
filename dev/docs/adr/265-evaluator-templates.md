@@ -10,7 +10,7 @@
 [ADR-241](241-online-evaluation-daily-cap.md) (the daily cap),
 [ADR-260](260-online-evaluation-conversation-level.md) (the conversation level and its end rule).
 
-> One line: behind `release_online_evaluations_editor`, LangWatch ships evaluator templates as
+> One line: LangWatch ships evaluator templates as
 > code in the evaluator module; `GET /api/evaluators/templates` lists them, and
 > `POST /api/monitors/templates/apply` turns several on at once, each as an evaluator that records
 > `templateId` and `templateVersion` plus an online evaluation on every match with a 1 USD daily
@@ -71,9 +71,7 @@ code, or a deterministic query; none runs on a langevals evaluator. Customer cop
    evaluator, so a shared one is never overwritten. For code, a query that sends other inputs
    than the saved ones is an edited judge. Reuse follows the shared evaluator's latest version,
    so an edit someone else saves while the editor is open applies, as one made later would.
-9. **Flag.** Everything rides `release_online_evaluations_editor`: with it off the template list
-   is empty, span names and turning on refuse with `monitor_templates_not_enabled`, and a
-   proposal refuses with `evaluator_templates_not_enabled`.
+9. **Flag.** The flag `release_online_evaluations_editor` gated this at first and is gone (ADR-274 decision 14), so it holds for every project.
 
 ## Consequences
 

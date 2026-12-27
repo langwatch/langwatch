@@ -17,14 +17,7 @@ export function monitorPlatformUrl({
   return `${base}/${projectSlug}${path}`;
 }
 
-/**
- * Where a person opens the monitor. One with a query has a page of its own, with its results and
- * Edit; the drawer cannot show a query, so it opens only the ones without.
- */
-export function monitorPath({ id, query }: { id: string; query?: string | null }): string {
-  const encoded = encodeURIComponent(id);
-
-  return query
-    ? `/online-evaluations/${encoded}`
-    : `/online-evaluations?drawer.open=onlineEvaluation&drawer.monitorId=${encoded}`;
+/** Where a person opens the monitor: a page of its own, with its results and Edit. */
+export function monitorPath({ id }: { id: string }): string {
+  return `/online-evaluations/${encodeURIComponent(id)}`;
 }

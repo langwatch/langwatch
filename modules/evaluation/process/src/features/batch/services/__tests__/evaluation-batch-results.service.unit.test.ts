@@ -15,7 +15,7 @@ const MONITOR = "monitor-batch";
 const DAY_MS = 86_400_000;
 const END = Date.parse("2026-12-18T00:00:00.000Z");
 
-function harness(input: { flag?: boolean; nowMs?: number; query?: string } = {}) {
+function harness(input: { nowMs?: number; query?: string } = {}) {
   const windows = MemoryEvaluationBatchWindowRepository.create();
   const runs = MemoryEvaluationRunRepository.create();
   const service = EvaluationBatchResultsService.create({
@@ -24,7 +24,6 @@ function harness(input: { flag?: boolean; nowMs?: number; query?: string } = {})
     monitors: createApiFixture<MonitorApi>({
       getById: async () => ({ id: MONITOR, query: input.query }) as never,
     }),
-    editorFlag: { isOnStrictly: async () => input.flag ?? true },
     now: () => input.nowMs ?? END + 120_000,
   });
   /** A settled batch run as the fold writes it. */
@@ -264,15 +263,6 @@ describe("a batch evaluation's windows", () => {
       matched: 312,
       sent: 120,
       judged: 120,
-    });
-  });
-
-  /** @scenario "Reading the batches needs the editor flag and evaluations:view" */
-  it("refuses the read with the editor flag off", async () => {
-    const { service } = harness({ flag: false });
-
-    await expect(list(service)).rejects.toMatchObject({
-      code: "online_evaluations_editor_not_enabled",
     });
   });
 });

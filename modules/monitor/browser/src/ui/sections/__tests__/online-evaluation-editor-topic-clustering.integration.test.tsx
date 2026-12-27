@@ -166,7 +166,7 @@ const user = () => userEvent.setup({ pointerEventsCheck: 0 });
 function renderNew() {
   return renderWithMonitorHost(
     <NewOnlineEvaluationScreen />,
-    new FakeMonitorHost({ grants: GRANTS, editorEnabled: true }),
+    new FakeMonitorHost({ grants: GRANTS }),
   );
 }
 
@@ -271,7 +271,6 @@ describe("given a saved topic clustering evaluation", () => {
       new FakeMonitorHost({
         params: { monitorId: "monitor_1" },
         grants: GRANTS,
-        editorEnabled: true,
       }),
     );
     await pause();
@@ -289,7 +288,6 @@ describe("given a saved topic clustering evaluation", () => {
       new FakeMonitorHost({
         params: { monitorId: "monitor_1" },
         grants: GRANTS,
-        editorEnabled: true,
       }),
     );
     await pause();

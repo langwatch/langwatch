@@ -301,7 +301,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     Scenario: A PII guardrail that is not paid for lets text through
       Given an organization without the paid plan or the licence, or whose PII checks have no payer
       When the guardrails API or the gateway checks a text with PII detection
-      Then the answer is skipped with passed true, with the editor flag on or off
+      Then the answer is skipped with passed true
       And the details say what PII detection needs
       And an evaluation outside a guardrail still fails with pii_model_plan_required
 
@@ -309,7 +309,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     Scenario: A switched-off PII guardrail lets text through
       Given a saved PII evaluator whose only guardrail is switched off, and an online evaluation of it that is on
       When the guardrails API is called with the guardrail's slug or with "evaluators/" and the evaluator's
-      Then the answer is skipped with passed true, whatever the text and with the editor flag on or off
+      Then the answer is skipped with passed true, whatever the text
       And nothing runs and nothing is billed
 
     @integration
@@ -331,15 +331,15 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the evaluator runs
 
     @integration
-    Scenario: Another evaluator's guardrail that errors still passes
+    Scenario: Another evaluator's guardrail that errors does not pass
       Given an exact match guardrail whose evaluator errors
       When the guardrails API runs it
-      Then the answer has the error status and passed is true
+      Then the answer has the error status and passed is false
 
     @integration
     Scenario: A guardrail whose evaluator ran out of time does not pass
       Given a guardrail that is not PII detection and whose evaluator timed out
-      When the guardrails API runs it, whatever release_online_evaluations_editor says
+      When the guardrails API runs it
       Then the answer has the error status and passed is false
       And an evaluator whose judge already asked its second model is not run again
       And it stays not passed when its cost cannot be recorded
@@ -691,12 +691,6 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given a saved PII evaluator whose settings turn Aadhaar numbers off and say nothing of CPF
       When it is saved again from the evaluator editor
       Then the saved settings turn Aadhaar numbers and CPFs on
-
-    @integration
-    Scenario: The legacy check edit page opens a check saved before the CPF switch as it runs
-      Given a saved PII check whose settings turn Aadhaar numbers off and say nothing of CPF
-      When it is opened on the legacy check edit page
-      Then the Aadhaar, CPF and national ID switches show on and the other switches it turned off show off
 
     @integration
     Scenario: The workflow studio opens a check saved before the CPF switch as it runs

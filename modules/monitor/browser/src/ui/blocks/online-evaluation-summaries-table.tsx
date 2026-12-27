@@ -1,5 +1,5 @@
 /**
- * The online evaluations list while the editor is on: engine and model, level, last seven days,
+ * The online evaluations list: engine and model, level, last seven days,
  * cost a day, when it was created and last ran, and status. A click on a row opens its Results tab.
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */

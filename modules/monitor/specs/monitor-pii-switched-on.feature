@@ -39,12 +39,6 @@ Feature: PII detection runs only once someone switches it on with its price know
     Then it stays on
 
   @unit
-  Scenario: A project the move holds keeps its PII detection as it was
-    Given a Cloud project with the online evaluations editor off
-    When the move runs
-    Then its PII evaluation stays on and the report does not note it
-
-  @unit
   Scenario: The move leaves a workflow evaluator with an old PII check type on
     Given an evaluation that runs a workflow or code evaluator, whose check type still names PII detection
     When the move runs
@@ -268,36 +262,10 @@ Feature: PII detection runs only once someone switches it on with its price know
     Then the price is asked before anything is written, and the save carries the yes
 
   @integration
-  Scenario: The previous drawer asks the price by the version the deploy label points at
-    Given the previous drawer and an evaluator whose label points at another version than its latest
-    When the member saves with that label
-    Then the price is asked when the label's version is PII detection, and only then
-    And while the label's version is being read the save waits
-    And one that could not be read says so and is read again
-
-  @integration
-  Scenario: The previous drawer saves a rename while the versions cannot be read
-    Given the previous drawer, an evaluation at a label and versions that could not be read
-    When the member saves it with its evaluator and label as they were
-    Then it is saved without a question about the price
-
-  @integration
-  Scenario: The previous drawer reads no label of an evaluator that was taken off
-    Given the previous drawer, an evaluation at a label and versions that could not be read
-    When the member removes its evaluator and saves
-    Then the drawer asks for an evaluator and does not read the versions again
-
-  @integration
   Scenario: The editor counts the gateway guardrails that name the evaluator
     Given an evaluation that is paused, and a gateway guardrail that names its evaluator itself
     When the member changes the judge to PII detection and saves the version
     Then the price is asked before anything is written, and the save carries no yes for the evaluation
-
-  @integration
-  Scenario: The previous drawer goes by what runs, not by an old check type
-    Given PII detection that is on, whose evaluator's latest version no longer detects personal data
-    When the member gives it a label that points at PII detection and saves
-    Then the price is asked before anything is written
 
   @integration
   Scenario: Picking an evaluator that detects personal data asks for the price too
@@ -351,10 +319,3 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given the evaluations that get the version are off, keep a label's version or run PII detection already
     When the member saves PII detection on the evaluator page
     Then the version is written without a question
-
-  @integration
-  Scenario: The previous drawer shows the price before it switches PII detection on
-    Given a project where the online evaluations editor is off, so evaluations open in the drawer
-    When the member saves PII detection there and that switches it on
-    Then the same dialog shows the price and nothing is written until the yes
-    And saving PII detection that is already on asks nothing

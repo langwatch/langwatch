@@ -8,8 +8,7 @@
 > days (runs, result, cost per day) in one ClickHouse statement over `evaluation_runs`, and
 > `evaluations.getOnlineEvaluationResults` reads one evaluation over any window up to 400 days,
 > split by evaluator version. Both count online and backfill runs at their latest revision, bucket
-> a run by its `ScheduledAt` in the reader's time zone, and answer only while
-> `release_online_evaluations_editor` is on.
+> a run by its `ScheduledAt` in the reader's time zone.
 
 ## Context
 
@@ -19,8 +18,7 @@
   window, shows the label share and the score spread, and splits the chart by evaluator version
   so a new version's effect is visible.
 - Since plan row 1.1, each run in `evaluation_runs` records `Origin` (online or backfill),
-  `EvaluatorVersion` and `CostUsd`, but only on runs of the online runtime and only while
-  `release_online_evaluations_editor` is on.
+  `EvaluatorVersion` and `CostUsd`, but only on runs of the online runtime.
 - Nothing reacts to a `backfill` or `audit` result (`modules/evaluation/specs/audit-results.feature`).
   An `audit` result is also never stored where results are read: it writes no row in
   `evaluation_runs`, `evaluation_analytics` or its rollup, and no outcome on the trace. More than
@@ -56,9 +54,7 @@
 
 1. **The evaluation module answers both.** Two tRPC queries on `evaluations`, both behind
    `evaluations:view`: they return counts, rates and cost, never a trace's content. The same two
-   operations are on `EvaluationApi` for the transport. Off the editor flag, both refuse with
-   `online_evaluations_editor_not_enabled` (403) before any read. A flag lookup that fails
-   fails the read with its own error: the state is unknown, so it is not reported as off.
+   operations are on `EvaluationApi` for the transport.
    Cost is spend, so it follows `cost:view` as on a trace: the service asks the trace module's
    viewer protections for the caller, and a caller without `cost:view` (a viewer, a lite member)
    reads every cost field, per day and per version, as null. Runs and results are unchanged.

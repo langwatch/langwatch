@@ -1,25 +1,9 @@
-/**
- * What a verdict MEANS, apart from what it looks like. `evaluationPassed`
- * and `evaluationStatusColor` feed a count, a trace tag and a status icon,
- * kept here so a pure counter depends on vocabulary, never an element.
- */
+/** Whether an evaluation passed, as the counts read it. */
 
 import type { ElasticSearchEvaluation } from "@langwatch/trace-contract";
 
-/** As much of an evaluation as any of these readings needs. */
+/** As much of an evaluation as the reading needs. */
 export type EvaluationVerdictReading = Pick<ElasticSearchEvaluation, "status" | "passed" | "score">;
-
-export const evaluationStatusColor = (check: EvaluationVerdictReading) => {
-  const colorMap: Record<ElasticSearchEvaluation["status"], string> = {
-    scheduled: "status.pending",
-    in_progress: "status.pending",
-    error: "status.error",
-    skipped: "status.warning",
-    processed: evaluationPassed(check) === false ? "status.error" : "status.success",
-  };
-
-  return colorMap[check.status];
-};
 
 export const evaluationPassed = (evaluation: EvaluationVerdictReading) => {
   if (evaluation.status !== "processed") {

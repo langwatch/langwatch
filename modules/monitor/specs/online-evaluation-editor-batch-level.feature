@@ -1,12 +1,9 @@
 Feature: Batch level in the online evaluation editor
-  Behind release_online_evaluations_editor the editor's level settings offer Batch next to Trace
+  The editor's level settings offer Batch next to Trace
   and Conversation. A batch-level evaluation runs every hour, day or week in the member's time
   zone, judges each trace or each conversation its statement matches in the window that just
   closed, and its statement reads both period parameters so every pass stays inside that window.
   The evaluation's Results tab lists its batches, newest first. ADR-261.
-
-  Background:
-    Given a project with release_online_evaluations_editor on
 
   @unit
   Scenario: A batch statement reads the period of its window

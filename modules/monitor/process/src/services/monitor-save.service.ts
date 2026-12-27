@@ -34,7 +34,7 @@ type MonitorSaveServiceOptions = Readonly<{
     | "findUnreadableQuerySettings"
     | "assertPatchParametersWillRun"
   >;
-  queries: Pick<MonitorQueryService, "columnsFor" | "forReaders">;
+  queries: Pick<MonitorQueryService, "columnsFor" | "forReader">;
   dependencies: Pick<MonitorDependencyService, "assertSavable">;
 }>;
 
@@ -156,12 +156,8 @@ export class MonitorSaveService {
   }
 
   /** The monitor as a reader of the project sees it. */
-  async asReaderSees(monitor: Monitor): Promise<Monitor> {
-    const [shown] = await this.options.queries.forReaders({
-      projectId: monitor.projectId,
-      monitors: [monitor],
-    });
-    return shown ?? monitor;
+  asReaderSees(monitor: Monitor): Monitor {
+    return this.options.queries.forReader(monitor);
   }
 
   /** The write as it lands beside the monitor it changes, refused where it cannot be saved. */
@@ -232,7 +228,7 @@ export class MonitorSaveService {
       revision !== undefined || keepsMarkedSettings({ input, columns }) || input.enabled === true;
     const read = existing && holds && monitorReadOf(existing);
     try {
-      return await this.asReaderSees(
+      return this.asReaderSees(
         await this.options.monitors.update({
           ...input,
           ...columns,

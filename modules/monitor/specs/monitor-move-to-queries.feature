@@ -96,33 +96,6 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And the first stays enabled and the second stays disabled
 
   @unit
-  Scenario: On Cloud a project waits for the editor flag
-    Given LangWatch Cloud
-    And a project with release_online_evaluations_editor off
-    When the move runs for the organization
-    Then no evaluator in that project moves and no evaluation there gets a query
-    And the query-only precondition is the only thing the move writes there
-    And the report lists the project as held with "editor_flag_off"
-    And the step holds the organization for a person
-
-  @unit
-  Scenario: On Cloud an unreadable editor flag keeps the organization pending
-    Given LangWatch Cloud
-    And a project whose release_online_evaluations_editor cannot be read
-    When the move runs for the organization
-    Then no evaluator in that project moves and no evaluation there gets a query
-    And the query-only precondition is the only thing the move writes there
-    And the report lists the project as held with "editor_flag_unreadable"
-    And the step keeps the organization pending, so the next pass asks again
-
-  @unit
-  Scenario: Self-hosted moves whatever the editor flag says
-    Given a self-hosted install with release_online_evaluations_editor off
-    When the move runs for the organization
-    Then the every-trace query is written
-    And the step finalizes the organization
-
-  @unit
   Scenario: Running the move twice is running it once
     Given the move ran for the organization
     When it runs again
@@ -152,7 +125,7 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
 
   @unit
   Scenario: An edit made while the move waits is carried over
-    Given evaluations not moved yet, with the editor flag on
+    Given evaluations not moved yet
     When a member changes one's name, sample, conditions and mappings, and another's idle timeout
     And the move runs after that
     Then each moves with the values last saved, and its query and quiet end follow them
@@ -161,9 +134,8 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
   Scenario: Editing a moved evaluation so the move would not map it clears the moved query
     Given a moved trace-level and a moved conversation-level evaluation
     When a write without a query sets preconditions the runtime cannot read, or changes the idle timeout
-    Then the query, its end rule and its match plan are cleared, with the editor flag on or off
+    Then the query, its end rule and its match plan are cleared
     And the idle timeout stays as written, so it runs on its preconditions on the thread path
-    And a write that sends an end rule of its own still needs the editor flag
 
   @unit
   Scenario: A write that keeps the preconditions keeps the moved query
@@ -184,7 +156,7 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     Given an online evaluation saved with a query that is not the move's mapping of its preconditions
     When it is created, updated or patched
     Then its stored preconditions end with "traces.error is query_only", which no trace meets on any release from 3.18.1
-    And the old path, on an older release or with release_online_evaluations_editor off, judges nothing for it
+    And the old path, on an older release, judges nothing for it
     And a reader never sees that precondition, and a later write keeps it once
     And a query match never reads it
     And a monitor without a query, or with the move's own mapping, never stores it
@@ -194,14 +166,14 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
   @unit
   Scenario: The move marks an editor-saved query that predates the query-only precondition
     Given an online evaluation the editor saved with its own query and empty preconditions, without the query-only precondition
-    When the move runs, on a project held for its editor flag too
+    When the move runs, 
     Then its stored preconditions become "traces.error is query_only" alone, its updatedAt kept
     And the report notes "query_only_marked" for it, and a dry run reports it without writing
     And a moved evaluation, or one with its own preconditions, is left as it is
     And a second pass changes nothing
 
   @unit
-  Scenario: A moved query runs as its preconditions while the editor flag is off
+  Scenario: A moved query is recognised as its preconditions
     Given a monitor whose query and end rule are the move's mapping of its level, preconditions and idle timeout, with no daily cap
     Then queryRunsAsPreconditions is true for it
     And it is false for a query the editor saved with a daily cap or other conditions, or an end rule the idle timeout does not give

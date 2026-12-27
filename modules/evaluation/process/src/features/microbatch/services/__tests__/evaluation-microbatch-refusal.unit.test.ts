@@ -136,7 +136,6 @@ async function refusedProject({
 
   const runner = EvaluationMicrobatchRunService.create({
     queue,
-    flag: { isOnStrictly: async () => true },
     monitors: createApiFixture<MonitorApi>({
       findById: async ({ id }) => [state.monitor, ...others].find((one) => one.id === id),
     }),

@@ -89,7 +89,6 @@
     "sync": {
       "ignoredDependencies": [
         "@langwatch/authorization",
-        "@langwatch/feature-flag-contract",
         "@langwatch/vitest-config"
       ]
     }

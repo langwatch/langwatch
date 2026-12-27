@@ -479,10 +479,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         monitors: createApiFixture(
           {
             getAllForProject: {
-              useQuery: (_input: unknown, options: { enabled: boolean }) =>
+              useQuery: () =>
                 store.isProjectMonitorsFailed
                   ? { ...refetching("monitors.getAllForProject"), isError: true }
-                  : answered(options.enabled ? store.projectMonitors : undefined),
+                  : answered(store.projectMonitors),
             },
             rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
             describeQuery: {
@@ -782,14 +782,8 @@ const EDITOR_GRANTS = new Set([
   "evaluators:deploy",
 ]);
 
-function renderNew({
-  grants = EDITOR_GRANTS,
-  editorEnabled,
-}: { grants?: ReadonlySet<string>; editorEnabled?: boolean } = {}) {
-  return renderWithMonitorHost(
-    <NewOnlineEvaluationScreen />,
-    new FakeMonitorHost({ grants, editorEnabled }),
-  );
+function renderNew({ grants = EDITOR_GRANTS }: { grants?: ReadonlySet<string> } = {}) {
+  return renderWithMonitorHost(<NewOnlineEvaluationScreen />, new FakeMonitorHost({ grants }));
 }
 
 function renderEdit({ grants = EDITOR_GRANTS }: { grants?: ReadonlySet<string> } = {}) {
@@ -835,7 +829,7 @@ async function setPrompt(text: string) {
 describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
   it("offers five engines, a way to the specialised models, no agent judge, and asks to pick one", () => {
-    renderNew({ editorEnabled: true });
+    renderNew();
     for (const kind of ["llm_judge", "decision", "code", "query", "pii", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
@@ -2598,25 +2592,9 @@ describe("given Save on a new evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ sample: 0.52 });
   });
 
-  /** @scenario "Deterministic says why it is off where checks do not run every minute" */
-  it("says why Deterministic is off", async () => {
-    renderNew();
-    expect(screen.getByTestId("engine-query")).toBeDisabled();
-    const why =
-      "Deterministic needs checks that run every minute, which this project does not have.";
-    const tile = screen.getByRole("group", { name: `Deterministic. ${why}` });
-    expect(tile).toHaveAttribute("tabindex", "0");
-    await user().hover(screen.getByTestId("engine-hint-query"));
-    expect(
-      await screen.findByText(
-        "Deterministic needs checks that run every minute, which this project does not have.",
-      ),
-    ).toBeInTheDocument();
-  });
-
   /** @scenario "Specialised model lists the project's evaluators" */
   it("lists the project's evaluators from Specialised model and opens no drawer", async () => {
-    const view = renderNew({ editorEnabled: true });
+    const view = renderNew();
     await user().hover(screen.getByTestId("engine-hint-specialised"));
     expect(
       await screen.findByText("Ready-made evaluators, such as RAG checks and content safety."),
@@ -3474,7 +3452,7 @@ describe("given the micro-batch is on for the project", () => {
     const screenElement = host ? <EditOnlineEvaluationScreen /> : <NewOnlineEvaluationScreen />;
     return renderWithMonitorHost(
       screenElement,
-      new FakeMonitorHost({ ...host, grants: EDITOR_GRANTS, editorEnabled: true }),
+      new FakeMonitorHost({ ...host, grants: EDITOR_GRANTS }),
     );
   }
 
@@ -3797,7 +3775,7 @@ describe("given the micro-batch is on for the project", () => {
           },
         },
       };
-      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled: true });
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS });
       renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
       await name("Why not resolved");
       await writeStatement(
@@ -3825,7 +3803,7 @@ describe("given the micro-batch is on for the project", () => {
           },
         },
       };
-      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled: true });
+      const host = new FakeMonitorHost({ grants: EDITOR_GRANTS });
       renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
       await name("Why not resolved");
       await writeStatement(statement);
@@ -3926,12 +3904,10 @@ describe("given the micro-batch is on for the project", () => {
 function lendFollowUps({
   refuses,
   blocked = false,
-  editorEnabled = false,
   until,
 }: {
   refuses: boolean;
   blocked?: boolean;
-  editorEnabled?: boolean;
   until?: Promise<void>;
 }) {
   const saves: { monitorId: string; name: string }[] = [];
@@ -3983,7 +3959,7 @@ function lendFollowUps({
     <UiHostServicesContextProvider value={services}>
       <NewOnlineEvaluationScreen />
     </UiHostServicesContextProvider>,
-    new FakeMonitorHost({ grants: EDITOR_GRANTS, editorEnabled }),
+    new FakeMonitorHost({ grants: EDITOR_GRANTS }),
   );
   return { ...rendered, saves, shown };
 }
@@ -4020,7 +3996,7 @@ describe("given a peer lends the follow-up actions row", () => {
 
   /** @scenario "The follow-up actions follow what the judge answers with" */
   it("tells the lent row whether results carry a score or a pass or fail", async () => {
-    const { shown } = lendFollowUps({ refuses: false, editorEnabled: true });
+    const { shown } = lendFollowUps({ refuses: false });
     await screen.findByText("the lent follow-up actions");
     await pickEngine("llm_judge");
     expect(shown.answers).toBe("verdict");

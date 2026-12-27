@@ -210,9 +210,8 @@ export class EvaluatorService {
 
     const { failOn, decisionAsks, engineFrom, ...created } = input;
     const engine = engineFrom
-      ? await this.options.engines?.forCopy({ projectId: input.projectId, source: engineFrom })
-      : await this.options.engines?.forSave({
-          projectId: input.projectId,
+      ? this.options.engines?.forCopy({ source: engineFrom })
+      : this.options.engines?.forSave({
           type: parsed.data,
           config,
           ...(failOn === undefined ? {} : { failOn }),
@@ -278,8 +277,7 @@ export class EvaluatorService {
       input.data.type !== undefined ||
       failOn !== undefined ||
       decisionAsks !== undefined
-        ? await this.options.engines?.forSave({
-            projectId: input.projectId,
+        ? this.options.engines?.forSave({
             type: input.data.type ?? existing.type,
             config: input.data.config ?? existing.config,
             stored: existing.engine ?? null,
@@ -438,7 +436,7 @@ export class EvaluatorService {
     const { id, projectId } = copy;
     const read = await this.options.repository.findById({ id, projectId });
     const stored = read?.engine;
-    const engine = await this.options.engines?.forCopy({ projectId, source, stored });
+    const engine = this.options.engines?.forCopy({ source, stored });
     await this.options.repository.updateNameAndConfig({
       id,
       projectId,

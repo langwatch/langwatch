@@ -1,5 +1,5 @@
 Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-batch
-  Behind release_online_evaluations_editor, a settled trace whose online evaluation has a
+  A settled trace whose online evaluation has a
   micro-batch plan (a custom condition, a text search, a condition on another evaluation, or a
   variable only ClickHouse can fill) is queued per monitor instead of dropped. A global tick every
   60 seconds sends one run per project with queued traces. The run checks up to 1,000 traces per
@@ -9,7 +9,7 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
   (dev/docs/adr/246-online-evaluation-microbatch.md).
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And a trace-level online evaluation whose query has a custom condition
 
   @unit
@@ -110,13 +110,6 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Given a monitor with queued traces is turned off, deleted, or saved with a streaming plan
     When the project's micro-batch runs
     Then its queue is cleared and nothing is judged
-
-  @integration
-  Scenario: Turning the editor flag off stops the project's micro-batch
-    Given release_online_evaluations_editor is turned off for a project with queued traces
-    When the project's micro-batch runs
-    Then nothing is judged and the queued traces are kept until the queue expires
-    And once they have expired the project leaves the list
 
   @integration
   Scenario: A suspended organization's micro-batch judges nothing until the suspension is lifted
@@ -289,12 +282,6 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     When the same queue operations run on the memory queue and on Redis
     Then both queue a trace once, take the oldest due first, write back only queued traces, and settle monitors and projects alike
     And both keep a statement's first refusal until it is cleared, for a day at most
-
-  @integration
-  Scenario: An unreadable flag keeps the project's queues
-    Given the project's flags cannot be read
-    When the project's micro-batch runs
-    Then nothing is judged and every queued trace stays queued, with its project still listed
 
   @integration
   Scenario: A trace queued again lists its project again

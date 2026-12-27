@@ -1,5 +1,5 @@
 Feature: Follow-up actions in the online evaluation editor
-  Behind release_online_evaluations_editor, the "Follow-up actions" row of the editor's "When it
+  The "Follow-up actions" row of the editor's "When it
   runs and what happens" section is a view over the automation triggers whose monitorId is this
   evaluation. Automation lends the block to monitor's editor through monitor's extension token.
   Ticking an action opens one or two lines of settings with defaults; folded, a grey summary
@@ -11,8 +11,7 @@ Feature: Follow-up actions in the online evaluation editor
   Design: the online evaluations makeover, phase 4, delivery 4.9 (actions.md 2.1, 3, 6.8).
 
   Background:
-    Given a project with release_online_evaluations_editor on
-    And a member who manages evaluations opens the editor
+    Given a member who manages evaluations opens the editor
 
   Rule: The controls write the statement
 

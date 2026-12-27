@@ -63,7 +63,6 @@ import {
   withCodeEvaluatorOutputFields,
 } from "@langwatch/evaluator-contract";
 import { preconditionMatchInputSchema } from "@langwatch/evaluator-contract/evaluation-types";
-import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ValidationError } from "@langwatch/handled-error";
 import { generate } from "@langwatch/ksuid";
 import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -177,7 +176,6 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     /** The plan whose cloud Free evaluator cap a create is checked against. */
     plans: EntitlementApi,
     /** Whether a project's saves record the evaluator engine (online evaluations editor). */
-    flags: FeatureFlagApi,
     /** Whether the PII model runs for a project, which the upgrade's PII evaluator move asks. */
     privacy: DataPrivacyApi,
   };
@@ -195,10 +193,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
    */
   static createWithGraph(setup: EvaluatorSetup, graph: EvaluatorGraph): EvaluatorModule {
     const { dependencies, repositories, config } = setup;
-    const engines = EvaluatorEngineService.create({
-      flags: dependencies.flags,
-      projects: dependencies.projects,
-    });
+    const engines = EvaluatorEngineService.create();
     const versions = EvaluatorVersionService.create({
       repository: repositories.evaluators,
       users: dependencies.users,
@@ -243,7 +238,6 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       }),
       publicBaseUrl: config.publicBaseUrl,
       templates: EvaluatorTemplateService.create({
-        isEnabled: (projectId) => engines.isRecording(projectId),
         models: dependencies.modelProviders,
       }),
       workflowVersions: EvaluatorWorkflowVersionService.create({
@@ -253,12 +247,11 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       engineMoves: EvaluatorEngineMoveService.create({
         repository: repositories.evaluators,
         projects: dependencies.projects,
-        flags: dependencies.flags,
         privacy: dependencies.privacy,
         models: dependencies.modelProviders,
         isSaas: config.isSaas,
       }),
-      examples: EvaluatorExampleService.create({ repository: repositories.evaluators, engines }),
+      examples: EvaluatorExampleService.create({ repository: repositories.evaluators }),
     });
   }
 
@@ -597,8 +590,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.creationCaps.getAllowance(input);
   }
 
-  listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]> {
-    return this.#dependencies.templates.findAll(input);
+  async listTemplates(_input: { projectId: string }): Promise<EvaluatorTemplate[]> {
+    return this.#dependencies.templates.findAll();
   }
 
   async getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate> {

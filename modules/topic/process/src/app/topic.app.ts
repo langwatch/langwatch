@@ -2,7 +2,6 @@ import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { EventingCommands } from "@langwatch/eventing";
-import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -92,7 +91,6 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     /** The move to a topic clustering online evaluation creates its evaluator and evaluation. */
     evaluators: EvaluatorApi,
     monitors: MonitorApi,
-    flags: FeatureFlagApi,
     projects: ProjectApi,
   };
 
@@ -199,7 +197,6 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
         traces: dependencies.traces,
         now: () => nowInstant().epochMilliseconds,
       }),
-      flags: dependencies.flags,
       projects: dependencies.projects,
       backfill: TopicMoveBackfillService.create({
         traces: dependencies.traces,

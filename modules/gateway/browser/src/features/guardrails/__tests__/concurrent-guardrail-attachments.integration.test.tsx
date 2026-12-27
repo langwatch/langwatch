@@ -116,7 +116,6 @@ const row = (id: string, direction: Row["direction"] = "PRE"): Row => ({
 const host = () =>
   fakeGatewayHost({
     permissions: ["gatewayGuardrails:manage", "gatewayGuardrails:attach"],
-    guardrailsNameEvaluators: true,
   });
 
 /** A colleague attaches one more guardrail just before this page's save arrives. */

@@ -58,29 +58,12 @@ Feature: Separate experiments from online evaluations
     And the page does not list experiments
     And its primary actions create an online evaluation or configure a guardrail
 
-  Scenario: Scan online evaluation performance in the configuration table
-    Given online evaluations have recent analytics results
-    When I open the online evaluations page
-    Then each online evaluation is represented by one table row
-    And the row includes a compact performance chart
-    And the row includes a current value and an up or down trend indicator
-    And improving trends are green
-    And declining trends are red
-    And unavailable trends have an explicit neutral state
-
   Scenario: Use the available width for online evaluation configuration
     Given the online evaluations page has configured rows
     When the content area is wider than the table's minimum readable width
     Then the explanatory copy and configuration table expand to the available content width
     And the layout does not constrain the table to a compact centered column
     And the experiments table follows the same full-width list layout
-
-  Scenario: Open analytics for one online evaluation
-    Given I am viewing an online evaluation row
-    When I select its performance preview
-    Then I reach analytics filtered to that online evaluation
-    When I choose "View analytics" from the row actions
-    Then I reach the same filtered analytics destination
 
   Scenario: Configure guardrails from the production workflow
     Given I need an evaluator to block or act on unsafe live traffic

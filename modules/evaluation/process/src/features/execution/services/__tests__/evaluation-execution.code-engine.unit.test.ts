@@ -18,7 +18,6 @@ import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.t
 import { MemoryEvaluationInstantEvalResultsChannel } from "../../../../channels/memory/memory.evaluation-instant-eval-results.channel.ts";
 import { MemoryEvaluationRunRepository } from "../../../../repositories/memory/memory.evaluation-run.repository.ts";
 import { CODE_ENGINE_TIMEOUT_MS } from "../evaluation-custom-evaluation.service.ts";
-import { EvaluationEditorFlagService } from "../evaluation-editor-flag.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../evaluation-monitor-judgments.service.ts";
 
@@ -38,12 +37,9 @@ function buildTrace(): Trace {
   };
 }
 
-function buildService({ flag = async () => true }: { flag?: () => Promise<boolean> } = {}) {
+function buildService() {
   const asked: CodeEvaluatorExecutionInput[] = [];
-  const flags = createApiFixture<FeatureFlagApi>({
-    isEnabled: async (key: string) =>
-      key === "release_online_evaluations_editor" ? flag() : false,
-  });
+  const flags = createApiFixture<FeatureFlagApi>({ isEnabled: async () => false });
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const evaluators = createApiFixture<EvaluatorApi>({
     executeCode: async (input) => {
@@ -98,7 +94,6 @@ function buildService({ flag = async () => true }: { flag?: () => Promise<boolea
     }),
     projects,
     privacy: createApiFixture<DataPrivacyApi>(),
-    editorFlag: EvaluationEditorFlagService.create({ flags, projects }),
   });
   return { service, asked };
 }
@@ -127,7 +122,7 @@ const run = ({
 });
 
 describe("Feature: An online evaluation runs inline code as its code engine", () => {
-  describe("given a project with release_online_evaluations_editor on", () => {
+  describe("given a project", () => {
     describe("when a monitor on inline code reading question and answer evaluates a trace", () => {
       /** @scenario An online evaluation on inline code runs it with the code engine's checks */
       it("runs that version with the engine's checks and the 30 second limit", async () => {
@@ -175,34 +170,6 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
         expect(asked).toHaveLength(1);
         expect(asked[0]).not.toHaveProperty("engineRun");
       });
-    });
-  });
-
-  describe("given a project with release_online_evaluations_editor off", () => {
-    /** @scenario The flag off runs inline code as before */
-    it("runs the code evaluator without the engine's checks", async () => {
-      const { service, asked } = buildService({ flag: async () => false });
-
-      await service.executeForTrace(run());
-
-      expect(asked).toHaveLength(1);
-      expect(asked[0]).not.toHaveProperty("engineRun");
-    });
-  });
-
-  describe("given a project whose flag read fails", () => {
-    /** @scenario A flag that cannot be read runs inline code as before */
-    it("runs the code evaluator without the engine's checks and does not fail the run", async () => {
-      const { service, asked } = buildService({
-        flag: async () => {
-          throw new Error("flag store down");
-        },
-      });
-
-      const result = await service.executeForTrace(run());
-
-      expect(result.status).toBe("processed");
-      expect(asked[0]).not.toHaveProperty("engineRun");
     });
   });
 });

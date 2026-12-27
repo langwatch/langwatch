@@ -6,12 +6,12 @@ Feature: An online evaluation runs inline code as its code engine, with named va
   wrong verdict
 
   A code evaluator's program is stored inline on its evaluator version, with the variables it
-  reads named as its inputs. While a project has release_online_evaluations_editor on, an online
+  reads named as its inputs. An online
   evaluation whose resolved evaluator version stores the inline code engine (ADR-234) runs it
   with the code engine's checks (ADR-242): every variable the code names must have a value on the
   run (empty text, 0 and None are values), the code runs in the code sandbox of the NLP engine and is stopped after 30
   seconds, and each field it returns must have its type. A version saved before
-  engines were stored, the flag off or unreadable, a guardrail, the evaluate API or a workflow
+  engines were stored, a guardrail, the evaluate API or a workflow
   evaluator run as before: a missing variable reads as empty text and
   the returned fields are coerced. A template's code is always inline: a workflow evaluator runs
   its workflow's latest version, which a template cannot pin.
@@ -20,33 +20,21 @@ Feature: An online evaluation runs inline code as its code engine, with named va
 
   @unit
   Scenario: An online evaluation on inline code runs it with the code engine's checks
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And a monitor whose evaluator version is inline code reading "question" and "answer"
     When an evaluation runs for a trace
     Then the code evaluator runs that version with the code engine's checks and a 30 second limit
     And the code receives "question" and "answer" under their own names, mapped from the trace
 
   @unit
-  Scenario: The flag off runs inline code as before
-    Given a project with release_online_evaluations_editor off
-    When the same evaluation runs for a trace
-    Then the code evaluator runs without the code engine's checks
-
-  @unit
-  Scenario: A flag that cannot be read runs inline code as before
-    Given a project whose release_online_evaluations_editor flag read fails
-    When the same evaluation runs for a trace
-    Then the code evaluator runs without the code engine's checks and the run is not held up
-
-  @unit
   Scenario: Only a monitor's inline code runs with the code engine's checks
-    Given a project with release_online_evaluations_editor on
+    Given a project
     When a guardrail, a run with no monitor, or a monitor whose version is workflow code runs a code evaluator
     Then it runs without the code engine's checks
 
   @unit
   Scenario: Code saved before engines were stored keeps running as before
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And a monitor whose code evaluator version stores no engine
     When an evaluation runs for a trace
     Then the code evaluator runs without the code engine's checks

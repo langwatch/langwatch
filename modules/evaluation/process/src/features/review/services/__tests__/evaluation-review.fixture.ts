@@ -117,7 +117,6 @@ type Setup = {
   runs?: EvaluationRunData[];
   evaluator?: Record<string, unknown> | null;
   label?: string | null;
-  editorOn?: boolean;
   readsContent?: boolean;
   /** Whether the person may see tool calls, which a judged text can quote. */
   readsTools?: boolean;
@@ -141,7 +140,6 @@ export function setUpReviews({
   runs = [runOf()],
   evaluator = judgeEvaluator(),
   label = null,
-  editorOn = true,
   readsContent = true,
   readsTools = true,
   followFails = false,
@@ -213,7 +211,6 @@ export function setUpReviews({
     annotations: annotations.api,
     evaluators,
   });
-  const editorFlag = { isOnStrictly: async () => editorOn };
   const users = createApiFixture<UserApi>({
     getProfiles: (async ({ userIds }: { userIds: string[] }) =>
       userIds.map((id) => ({ id, name: names.get(id) ?? null }))) as UserApi["getProfiles"],
@@ -246,7 +243,6 @@ export function setUpReviews({
     users,
     traces,
     annotations: annotations.api,
-    editorFlag,
     now: () => Temporal.Instant.from(NOW),
   });
   const corrections = EvaluationCorrectionService.create({
@@ -262,7 +258,6 @@ export function setUpReviews({
     users,
     batches,
     examples,
-    editorFlag,
   });
   return {
     batches,

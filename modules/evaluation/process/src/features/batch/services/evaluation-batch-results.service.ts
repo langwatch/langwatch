@@ -1,5 +1,4 @@
 import {
-  OnlineEvaluationsEditorNotEnabledError,
   type OnlineEvaluationBatches,
   type OnlineEvaluationBatchesInput,
 } from "@langwatch/evaluation-contract";
@@ -14,7 +13,6 @@ import {
   shownBatchStatusOf,
   type BatchItemCounts,
 } from "../../../rules/evaluation-batch.rules.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 
 /** A window none of whose runs has landed yet, or whose runs passed their retention. */
 const NO_ITEMS: BatchItemCounts = { judged: 0, capped: 0, skipped: 0, failed: 0 };
@@ -23,7 +21,6 @@ type EvaluationBatchResultsDeps = Readonly<{
   windows: Pick<EvaluationBatchWindowRepository, "findRecent">;
   results: Pick<OnlineEvaluationResultsRepository, "findBatchCounts">;
   monitors: Pick<MonitorApi, "getById">;
-  editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => number;
 }>;
 
@@ -41,9 +38,6 @@ export class EvaluationBatchResultsService {
 
   async listBatches(input: OnlineEvaluationBatchesInput): Promise<OnlineEvaluationBatches> {
     const { projectId, monitorId, limit } = input;
-    if (!(await this.deps.editorFlag.isOnStrictly(projectId))) {
-      throw new OnlineEvaluationsEditorNotEnabledError();
-    }
     await this.deps.monitors.getById({ projectId, id: monitorId });
     const windows = await this.deps.windows.findRecent({ projectId, monitorId, limit });
     const counts = await this.deps.results.findBatchCounts({

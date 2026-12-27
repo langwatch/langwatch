@@ -449,7 +449,6 @@ function renderPage(
   return renderWithMonitorHost(
     <EvaluatorEditorPage projectId="proj-1" projectSlug="web-app" {...target} />,
     new FakeMonitorHost({
-      editorEnabled: true,
       grants: new Set(grants),
     }),
   );

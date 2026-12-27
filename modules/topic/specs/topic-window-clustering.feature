@@ -1,5 +1,5 @@
 Feature: Topic clustering groups one batch window's texts into named topics
-  Behind release_online_evaluations_editor, an online evaluation at batch level can run the topic
+  An online evaluation at batch level can run the topic
   clustering engine. The topic module embeds the window's texts with the project's own embeddings
   model, groups them with Ward linkage as scipy does, names the topics with the project's topic
   model and keeps the topics per evaluation, so the next window reuses them. ADR-262

@@ -80,17 +80,14 @@ function spanFieldsOf(spanNames: readonly string[]): NestedField[] {
 
 /**
  * The picker's source for a level, as complete as the dataset mapping: the level's fixed fields,
- * then at trace level each metadata key and, where the micro-batch runs, each span's output.
+ * then at trace level each metadata key and each span's output.
  */
 export function variableMappingSourcesOf({
   level,
   fields = NO_PROJECT_FIELDS,
-  offersSpanOutputs = false,
 }: {
   level: EditorLevel;
   fields?: ProjectFields;
-  /** A span's output never runs on the arriving trace, so only the micro-batch reads it. */
-  offersSpanOutputs?: boolean;
 }): AvailableSource[] {
   const fixed = fixedFieldsOf(level).map((field): NestedField => ({
     name: field.key,
@@ -99,7 +96,7 @@ export function variableMappingSourcesOf({
   }));
   const isTrace = level === "trace";
   const metadataKeys = isTrace ? fields.metadataKeys.filter((key) => METADATA_KEY.test(key)) : [];
-  const spanNames = isTrace && offersSpanOutputs ? fields.spanNames : [];
+  const spanNames = isTrace ? fields.spanNames : [];
   const name = level === "conversation" ? "Conversation" : "Trace";
   return [
     {

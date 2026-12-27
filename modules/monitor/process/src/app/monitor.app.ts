@@ -82,7 +82,6 @@ import {
   MonitorLifecycleFactsService,
   type MonitorLifecycleSenders,
 } from "../services/monitor-lifecycle-facts.service.ts";
-import { MonitorMoveHoldService } from "../services/monitor-move-hold.service.ts";
 import { MonitorMoveService } from "../services/monitor-move.service.ts";
 import { MonitorQueryRewriteService } from "../services/monitor-query-rewrite.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
@@ -164,14 +163,11 @@ export class MonitorModule implements MonitorApi {
     this.#catalogue = MonitorCatalogService.create({ repository: repositories.monitors });
     this.#queries = MonitorQueryService.create({
       analytics: dependencies.analytics,
-      featureFlags: dependencies.featureFlags,
-      projects: dependencies.projects,
       evaluators: dependencies.evaluators,
     });
     this.#rewrites = MonitorQueryRewriteService.create({
       analytics: dependencies.analytics,
       models: dependencies.modelProviders,
-      isEnabled: (projectId) => this.#queries.isEnabled(projectId),
       describe: (input) => this.#queries.describe(input),
       findEvaluations: (input) => this.#monitors.getAllForProject(input),
     });
@@ -184,31 +180,23 @@ export class MonitorModule implements MonitorApi {
     this.#spending = MonitorSpendingService.create({
       monitors: this.#monitors,
       saves: this.#saves,
-      isEnabled: (projectId) => this.#queries.isEnabled(projectId),
-    });
-    const holds = MonitorMoveHoldService.create({
-      flags: dependencies.featureFlags,
-      isSaas: config.isSaas,
     });
     this.#move = MonitorMoveService.create({
       repository: repositories.monitors,
       evaluators: dependencies.evaluators,
       queries: this.#queries,
       projects: dependencies.projects,
-      holds,
       privacy: dependencies.privacy,
     });
     this.#retiredMove = MonitorRetiredMoveService.create({
       repository: repositories.monitors,
       evaluators: dependencies.evaluators,
       projects: dependencies.projects,
-      holds,
     });
     this.#templates = MonitorTemplateService.create({
       evaluators: dependencies.evaluators,
       analytics: dependencies.analytics,
       modelProviders: dependencies.modelProviders,
-      isEnabled: (projectId) => this.#queries.isEnabled(projectId),
       describe: (input) => this.#queries.describe(input),
       isNameAvailable: (input) => this.#monitors.isNameAvailable(input),
       createMonitor: (input) => this.create(input),
@@ -229,7 +217,6 @@ export class MonitorModule implements MonitorApi {
       users: dependencies.users,
       mail: dependencies.notifications,
       renderer: ReactEmailMailRenderer.create(),
-      hasQueryPage: (projectId) => this.#queries.isEnabled(projectId),
       ...(publicBaseUrl === undefined
         ? {}
         : {
@@ -263,10 +250,9 @@ export class MonitorModule implements MonitorApi {
   }
 
   async listForReaders(input: Readonly<{ projectId: string }>): Promise<MonitorWithEvaluator[]> {
-    return this.#queries.forReaders({
-      projectId: input.projectId,
-      monitors: await this.#monitors.getAllForProject(input),
-    });
+    return (await this.#monitors.getAllForProject(input)).map((monitor) =>
+      this.#queries.forReader(monitor),
+    );
   }
 
   findUnreadableQuerySettings(input: MonitorIdInput): Promise<MonitorStoredQuerySetting[]> {
@@ -275,11 +261,7 @@ export class MonitorModule implements MonitorApi {
 
   async getForReaders(input: MonitorIdInput): Promise<MonitorWithEvaluator> {
     const monitor = await this.#monitors.getById(input);
-    const [shown] = await this.#queries.forReaders({
-      projectId: input.projectId,
-      monitors: [monitor],
-    });
-    return shown ?? monitor;
+    return this.#queries.forReader(monitor);
   }
 
   describeQuery(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription> {
@@ -411,7 +393,7 @@ export class MonitorModule implements MonitorApi {
     }
 
     try {
-      return await this.#saves.asReaderSees(
+      return this.#saves.asReaderSees(
         await this.replicate({
           sourceMonitorId: monitorId,
           sourceProjectId,

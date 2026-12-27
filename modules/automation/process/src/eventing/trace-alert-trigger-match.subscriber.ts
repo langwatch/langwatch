@@ -10,14 +10,9 @@ import type { AutomationMicrobatchQueue } from "../features/microbatch/services/
 import type { AutomationMatchRecordMetricsSink } from "../features/runaway/services/automation-match-record-metrics.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
 import type { AutomationTraceTriggerCatalogueRepository } from "../repositories/automation-trace-trigger-catalogue.repository.ts";
-import {
-  anyTriggerHasQuery,
-  triggerMatchPathFor,
-  type TriggerMatchPath,
-} from "../rules/trigger-match-path.rules.ts";
+import { triggerMatchPathFor, type TriggerMatchPath } from "../rules/trigger-match-path.rules.ts";
 import { isTraceSampledIn } from "../rules/trigger-sample.rules.ts";
 import { triggerQueryDigest } from "../rules/trigger-settlement.rules.ts";
-import type { TriggerQueryFlag } from "../services/trigger-query-flag.service.ts";
 
 /** Port of main's trace `triggerMatch` subscriber; trace applies its origin guard first. */
 export async function handleTraceAlertTriggerMatch(
@@ -25,7 +20,6 @@ export async function handleTraceAlertTriggerMatch(
     triggers: Pick<AutomationTraceTriggerCatalogueRepository, "findActiveTraceTriggersForProject">;
     triggerMatches: AutomationTriggerMatchRecorder;
     metrics: Pick<AutomationMatchRecordMetricsSink, "countRecorded">;
-    queryFlag: TriggerQueryFlag;
     microbatchQueue: AutomationMicrobatchQueue;
   },
   event: AutomationEvaluationSubscriberEvent,
@@ -35,11 +29,10 @@ export async function handleTraceAlertTriggerMatch(
   if (!traceId) return;
 
   const triggers = await deps.triggers.findActiveTraceTriggersForProject(context.tenantId);
-  const queryFlagOn = anyTriggerHasQuery(triggers) && (await deps.queryFlag.isOn(context.tenantId));
   let recorded = 0;
   let queuesForMicrobatch = false;
   for (const trigger of triggers) {
-    const path = triggerMatchPathFor({ trigger, queryFlagOn });
+    const path = triggerMatchPathFor(trigger);
     // A micro-batch plan is matched by the minute's ClickHouse pass, not recorded here.
     queuesForMicrobatch ||= path.kind === "microbatch" && path.plan.subject === "traces";
     if (!firesOnTrace({ path, trigger })) continue;

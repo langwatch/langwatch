@@ -58,7 +58,7 @@ export const STAFF_ACCESS_ONLINE_EVALUATION_FUNCTIONS = {
       "Why an online evaluation judges nothing or the wrong traces, and which judge models the " +
       "organization's evaluations call: each one's state, level, evaluator type and engine, its " +
       "model and provider, sampling and daily cap, whether its query or its preconditions decide " +
-      "the match under the project's flag now, and which fields its variables read.",
+      "the match, and which fields its variables read.",
     input: z
       .object({
         /** One project of the approved organization; every project when left out. */
@@ -93,10 +93,8 @@ export const STAFF_ACCESS_ONLINE_EVALUATION_FUNCTIONS = {
           dailyCapUsd: z.number().nullable(),
           cappedUntil: isoTime.nullable(),
           conversationIdleSeconds: z.number().int().nullable(),
-          /** release_online_evaluations_editor for the project, read now. */
-          editorFlagOn: z.boolean(),
           hasQuery: z.boolean(),
-          /** What decides a match under the flag now; `nothing` judges no trace. */
+          /** What decides a match; `nothing` judges no trace. */
           matchedBy: z.enum(["query", "preconditions", "nothing"]),
           matchPlanMode: z.string().nullable(),
           conditions: staffAccessPageSchema(conditionRow),

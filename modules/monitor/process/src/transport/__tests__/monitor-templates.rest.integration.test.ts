@@ -117,7 +117,6 @@ function providerRow(
 
 function mount(
   options: {
-    editor?: boolean;
     holds?: (permission: string) => boolean;
     spanRows?: Record<string, unknown>[] | "unreadable";
     /** The create call, counted from 1, that is refused as if the evaluator cap were reached. */
@@ -128,14 +127,11 @@ function mount(
 ) {
   const providers = options.providers ?? [providerRow({ provider: "openai" })];
   const evaluators: EvaluatorApi = refusingCreate({
-    api: evaluatorOverMemory({
-      enabledFlags: options.editor === false ? [] : ["release_online_evaluations_editor"],
-    }),
+    api: evaluatorOverMemory({}),
     at: options.refuseCreate,
   });
   const { analytics } = analyticsWith(options.spanRows);
   const api = mountMonitorRest({
-    onlineEvaluationsEditor: options.editor ?? true,
     holds: options.holds,
     analytics,
     evaluatorApi: evaluators,
@@ -370,21 +366,6 @@ describe("turning evaluator templates on over REST", () => {
       expect(response.status).toBeGreaterThanOrEqual(400);
       expect(await api.repository.findAll({ projectId: TEST_PROJECT.id })).toEqual([]);
       expect((await evaluatorsOf()).filter((one) => one.archivedAt === null)).toEqual([]);
-    });
-  });
-
-  describe("when the project does not have release_online_evaluations_editor", () => {
-    /** @scenario "Turning on templates is refused with the editor flag off" */
-    it("answers 403 monitor_templates_not_enabled, for the span names too", async () => {
-      const { api, evaluatorsOf } = mount({ editor: false });
-
-      const response = await api.post(APPLY, { templates: [{ templateId: "task-resolved" }] });
-
-      expect(response.status).toBe(403);
-      expect(await errorCodeOf(response)).toBe("monitor_templates_not_enabled");
-      expect(await evaluatorsOf()).toEqual([]);
-      const spanNames = await api.get("/api/monitors/template-span-names");
-      expect(spanNames.status).toBe(403);
     });
   });
 

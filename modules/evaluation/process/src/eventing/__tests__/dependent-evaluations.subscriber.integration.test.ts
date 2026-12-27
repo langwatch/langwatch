@@ -1,10 +1,3 @@
-/**
- * A reported result heard by the installed evaluation module, through the dependentEvaluations
- * subscriber, to the micro-batch queue of the evaluation that runs after it. ADR-254.
- * @vitest-environment node
- * @see modules/evaluation/specs/online-evaluation-dependent.feature
- */
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -18,7 +11,6 @@ import {
   queryMonitor,
   traceIdIn,
 } from "../../__tests__/support/evaluation-query-match.fixtures.ts";
-import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "../../features/execution/services/evaluation-editor-flag.service.ts";
 import { MemoryEvaluationMicrobatchQueueRepository } from "../../repositories/memory/memory.evaluation-microbatch-queue.repository.ts";
 import {
   installedEvaluation,
@@ -47,9 +39,6 @@ describe("given an online evaluation that runs after another one's result", () =
         monitor: createApiFixture<MonitorApi>({
           getEnabledOnMessageMonitors: async () => [],
           findDependents,
-        }),
-        "feature-flag": createApiFixture<FeatureFlagApi>({
-          isEnabled: async (flag) => flag === ONLINE_EVALUATIONS_EDITOR_FLAG,
         }),
         project: createApiFixture<ProjectApi>({
           findOrganizationId: async () => "organization-1",

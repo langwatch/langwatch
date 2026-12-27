@@ -14,8 +14,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   evaluation, never on the version.
 
   Background:
-    Given a project with release_online_evaluations_editor on
-    And a member who manages evaluations opens the editor
+    Given a member who manages evaluations opens the editor
 
   # How to judge
 
@@ -28,13 +27,6 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And until an engine is picked the section says "Pick how to judge"
 
   # Deterministic (ADR-247)
-
-  @integration
-  Scenario: Deterministic says why it is off where checks do not run every minute
-    Given the editor is shown where checks that run every minute are not available
-    When the editor opens
-    Then Deterministic is dimmed and cannot be picked
-    And hovering its tile, or moving keyboard focus to it, says Deterministic needs checks that run every minute
 
   @integration
   Scenario: Every engine's tile says what the engine is good for

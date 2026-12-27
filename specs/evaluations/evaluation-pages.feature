@@ -48,17 +48,19 @@ Feature: The evaluators and online evaluations pages
     Then each evaluator is represented by one card
 
   @unit
-  Scenario: Creating an evaluator asks the application for the category picker
-    Given I am on the evaluators page
+  Scenario: A member who only views evaluations creates an evaluator from the category picker
+    Given I may view evaluations but not manage them
+    And I am on the evaluators page
     When I choose to create a new evaluator
     Then the application is asked to open the evaluator category picker
 
   @unit
-  Scenario: Editing a code evaluator asks for the code editor and not the settings editor
-    Given the project has a code evaluator and a built-in evaluator
-    When I edit the code evaluator
+  Scenario: A member who only views evaluations gets the code editor for a code evaluator
+    Given I may view evaluations but not manage them
+    And the project has a code evaluator and a built-in evaluator
+    When I open the code evaluator
     Then the application is asked to open the code evaluator editor
-    When I edit the built-in evaluator
+    When I open the built-in evaluator
     Then the application is asked to open the evaluator editor
     And the request carries the evaluator's type
 
@@ -109,29 +111,10 @@ Feature: The evaluators and online evaluations pages
     And a guardrail is labelled as a guardrail
 
   @unit
-  Scenario: An unavailable performance trend says so rather than drawing a flat line
-    Given the performance read failed
-    When I open the online evaluations page
-    Then the rows say the performance is unavailable
-
-  @unit
-  Scenario: The performance is asked for in the reader's own time zone
+  Scenario: The seven-day results are asked for in the reader's own time zone
     Given my time zone is "Europe/Amsterdam"
     When I open the online evaluations page
-    Then the performance is asked for in "Europe/Amsterdam"
-
-  @unit
-  Scenario: Both ways into a monitor's analytics reach the same filtered destination
-    Given an online evaluation with recent results
-    When I follow its performance preview
-    And I choose "View analytics" from its row actions
-    Then both lead to the analytics filtered to that online evaluation
-
-  @unit
-  Scenario: A reader without analytics access is told so rather than shown a dead link
-    Given I do not hold "analytics:view"
-    When I open the online evaluations page
-    Then the performance column says analytics access is required
+    Then the seven-day results are asked for in "Europe/Amsterdam"
 
   @unit
   Scenario: Editing a monitor authored in the retired wizard opens the workbench
@@ -140,17 +123,10 @@ Feature: The evaluators and online evaluations pages
     Then I am taken to that experiment's workbench
 
   @unit
-  Scenario: Editing any other monitor asks the application for the online evaluation drawer
-    Given an online evaluation was not authored in the retired wizard
-    When I edit it
-    Then the application is asked to open the online evaluation drawer
-    And the request names that monitor
-
-  @unit
   Scenario: Creating an online evaluation and setting up a guardrail are two different requests
     Given I hold "evaluations:manage"
     When I choose to create a new online evaluation
-    Then the application is asked to open the online evaluation drawer
+    Then the online evaluation templates open
     When I choose to set up a guardrail
     Then the application is asked to open the guardrails drawer
 

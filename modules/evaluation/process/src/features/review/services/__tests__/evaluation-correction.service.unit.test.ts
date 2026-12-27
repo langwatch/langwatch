@@ -174,20 +174,6 @@ describe("Feature: People correct what an online evaluation answered", () => {
     });
   });
 
-  describe("given online evaluations are off", () => {
-    /** @scenario "Nothing is corrected or reviewed while online evaluations are off" */
-    it("refuses a correction and a review batch", async () => {
-      const { corrections, batches, annotations } = setUpReviews({ editorOn: false });
-      const refused = { code: "online_evaluations_editor_not_enabled" };
-
-      await expect(corrections.correct(SHOULD_FAIL, ANN)).rejects.toMatchObject(refused);
-      await expect(
-        batches.startBatch({ projectId: PROJECT_ID, monitorId: "monitor-review" }, ANN),
-      ).rejects.toMatchObject(refused);
-      expect(annotations).toEqual([]);
-    });
-  });
-
   describe("given a corrected result", () => {
     /** @scenario "A correction becomes an example with the text that was judged" */
     it("copies the judged text, the answer and the note onto the judge", async () => {
@@ -449,7 +435,7 @@ describe("Feature: People correct what an online evaluation answered", () => {
 
       expect(ofJudge).toMatchObject({
         kind: "pass_fail",
-        example: { kind: "available", held: 0, max: 8 },
+        example: { kind: "available", max: 8 },
       });
       expect(ofCode).toMatchObject({ kind: "pass_fail", example: { kind: "unavailable" } });
       expect(ofExperiment).toMatchObject({ kind: "pass_fail", example: { kind: "unavailable" } });

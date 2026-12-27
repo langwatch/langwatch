@@ -22,7 +22,6 @@ import { fromDate } from "@langwatch/time";
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import { evaluatorTypeOr, monitorParametersOf } from "../rules/monitor-move.rules.ts";
 import { moveSwitchesOff } from "../rules/monitor-pii.rules.ts";
-import type { MonitorMoveHoldService } from "./monitor-move-hold.service.ts";
 import type { MonitorQueryService } from "./monitor-query.service.ts";
 
 type MonitorMoveDeps = Readonly<{
@@ -30,21 +29,12 @@ type MonitorMoveDeps = Readonly<{
   evaluators: Pick<EvaluatorApi, "moveToEngines" | "findById" | "atLabelOrLatest">;
   queries: Pick<MonitorQueryService, "movedQueryColumns">;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
-  holds: Pick<MonitorMoveHoldService, "holdsOf">;
   privacy: Pick<DataPrivacyApi, "isPiiCheckLeftOn">;
 }>;
 
 const logger = createLogger("langwatch:monitor:move");
 
-type ProjectHold = MonitorMoveReport["held"][number]["reason"];
-
-/** `dryRun` holds the move back on a held project too; `reportOnly` is the caller's dry run. */
-type ProjectPass = Readonly<{
-  projectId: string;
-  hold: ProjectHold | null;
-  dryRun: boolean;
-  reportOnly: boolean;
-}>;
+type ProjectPass = Readonly<{ projectId: string; dryRun: boolean }>;
 
 /** What the move does to PII detection that is on; `null` where it has nothing to decide. */
 type PiiMove = "pii_switched_off" | "pii_left_on" | "unreadable" | null;
@@ -82,20 +72,15 @@ export class MonitorMoveService {
   }): Promise<MonitorMoveReport & { aborted: boolean }> {
     const { organizationId, dryRun, signal } = input;
     const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
-    const held: MonitorMoveReport["held"][number][] = [];
     const items: MonitorMoveItem[] = [];
     for (const projectId of projectIds.toSorted()) {
-      if (signal?.aborted) return { held, items, dryRun, aborted: true };
-      const holds = await this.deps.holds.holdsOf({ projectId, organizationId });
-      held.push(...holds);
-      const hold = holds[0]?.reason ?? null;
-      const pass = { projectId, hold, dryRun: dryRun || hold !== null, reportOnly: dryRun };
-      items.push(...(await this.moveProject(pass)));
+      if (signal?.aborted) return { items, dryRun, aborted: true };
+      items.push(...(await this.moveProject({ projectId, dryRun })));
     }
-    return { held, items, dryRun, aborted: false };
+    return { items, dryRun, aborted: false };
   }
 
-  /** The tenant step's pass: finalized once nothing waits, else held with the report. */
+  /** The tenant step's pass: finalized once nothing waits, else tried again with the report. */
   async migrateTenant(input: {
     tenantId: string;
     signal?: AbortSignal;
@@ -109,16 +94,13 @@ export class MonitorMoveService {
       ({ query }) =>
         query.reason === "changed_during_move" || query.reason === "pii_terms_unreadable",
     );
-    const unreadable =
-      report.held.some((hold) => hold.reason === "editor_flag_unreadable") ||
-      report.items.some(
-        ({ engine }) =>
-          engine?.reason != null && EVALUATOR_ENGINE_MOVE_UNREADABLE_REASONS.has(engine.reason),
-      );
+    const unreadable = report.items.some(
+      ({ engine }) =>
+        engine?.reason != null && EVALUATOR_ENGINE_MOVE_UNREADABLE_REASONS.has(engine.reason),
+    );
     if (aborted || raced || unreadable) {
       return { status: "migrated", heldReason: "pending", report };
     }
-    if (report.held.length > 0) return { status: "migrated", heldReason: "person", report };
     // An evaluator left until a model or licence arrives settles the organization with
     // its reason in the report; a later pass moves it and updates its monitors' check type.
     const evaluatorWaits = report.items.some(
@@ -153,7 +135,7 @@ export class MonitorMoveService {
     const { pass, monitor, engine } = input;
     const version = await this.runVersion(monitor);
     const checkTypeAfter = this.checkTypeAfter({ monitor, engine, version, dryRun: pass.dryRun });
-    const query = await this.queryOf({ pass, monitor, version });
+    const query = await this.queryOf({ monitor, version });
     const base = {
       projectId: monitor.projectId,
       monitorId: monitor.id,
@@ -168,9 +150,8 @@ export class MonitorMoveService {
     };
     const writesQuery = query.outcome === "mapped" && query.columns !== undefined;
     const moves = !pass.dryRun && (checkTypeAfter !== monitor.checkType || writesQuery);
-    // The mark only holds back the old path, so a project held for its editor flag gets it too.
     const marks = query.outcome === "already_has_query" && needsQueryOnlyMark(monitor);
-    const pii = await this.piiMoveOf({ pass, monitor, version });
+    const pii = await this.piiMoveOf({ monitor, version });
     if (pii === "unreadable") {
       return {
         ...base,
@@ -180,7 +161,7 @@ export class MonitorMoveService {
     }
     const switchesOff = pii === "pii_switched_off";
     const report = reportOf({ report: query.report, marks, pii });
-    const writes = moves || ((marks || switchesOff) && !pass.reportOnly);
+    const writes = moves || ((marks || switchesOff) && !pass.dryRun);
     if (!writes) return { ...base, checkTypeAfter, query: report };
     const written = await this.deps.repository.recordMove({
       id: monitor.id,
@@ -210,13 +191,11 @@ export class MonitorMoveService {
    * read decide nothing: the monitor waits for the next pass instead of being switched off.
    */
   private async piiMoveOf(input: {
-    pass: ProjectPass;
     monitor: MonitorWithEvaluator;
     version: Evaluator | undefined;
   }): Promise<PiiMove> {
-    const { pass, monitor, version } = input;
-    const { projectId } = pass;
-    if (pass.hold !== null) return null;
+    const { monitor, version } = input;
+    const { projectId } = monitor;
     if (!moveSwitchesOff({ ...monitor, evaluator: version ?? monitor.evaluator })) return null;
     try {
       const isLeftOn = await this.deps.privacy.isPiiCheckLeftOn({ projectId });
@@ -261,7 +240,6 @@ export class MonitorMoveService {
 
   /** What the move does to the monitor's query, and the columns it writes when it maps. */
   private async queryOf(input: {
-    pass: ProjectPass;
     monitor: MonitorWithEvaluator;
     version: Evaluator | undefined;
   }): Promise<{
@@ -269,7 +247,7 @@ export class MonitorMoveService {
     report: MonitorMoveItem["query"];
     columns?: Awaited<ReturnType<MonitorQueryService["movedQueryColumns"]>>;
   }> {
-    const { pass, monitor, version } = input;
+    const { monitor, version } = input;
     const decision = classifyMonitorMove({ ...monitor, evaluator: version ?? null });
     const { notes } = decision;
     if (decision.outcome !== "mapped") {
@@ -289,10 +267,6 @@ export class MonitorMoveService {
       endRule: decision.endRule,
     });
     const { statement } = columns;
-    if (pass.hold) {
-      const report = { outcome: "held" as const, reason: pass.hold, statement, notes };
-      return { outcome: report.outcome, report };
-    }
     const report = { outcome: "mapped" as const, reason: null, statement, notes };
     return { outcome: report.outcome, report, columns };
   }

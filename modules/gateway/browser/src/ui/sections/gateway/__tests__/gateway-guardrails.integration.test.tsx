@@ -107,22 +107,12 @@ describe("guardrails page", () => {
   });
 
   describe("when there are no guardrails", () => {
-    it("invites binding an evaluator when guardrail evaluators exist", () => {
+    it("invites running an evaluator as a guardrail", () => {
       renderPage();
 
       expect(screen.getByText("No guardrails yet")).toBeInTheDocument();
       expect(screen.getByText(/run one of your evaluators on requests/)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /New guardrail/ })).toBeEnabled();
-    });
-
-    it("explains how to enable an evaluator when no evaluator is a guardrail", () => {
-      state.monitors = [{ ...MONITOR, executionMode: "ON_MESSAGE" }];
-      renderPage();
-
-      expect(
-        screen.getByText(/None of your evaluators can run as a guardrail yet/),
-      ).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /New guardrail/ })).toBeDisabled();
     });
 
     it("lists no archived guardrail", () => {

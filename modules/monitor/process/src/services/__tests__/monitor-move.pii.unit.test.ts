@@ -210,19 +210,4 @@ describe("given PII detection that is on when the move runs", () => {
     expect((await stored("pii-evaluation"))?.enabled).toBe(true);
     expect(itemOf(report.items, "pii-evaluation")?.query.notes).not.toContain("pii_switched_off");
   });
-
-  /** @scenario "A project the move holds keeps its PII detection as it was" */
-  it("leaves it on in a project held for its editor flag", async () => {
-    const { stored, move } = await harness({
-      seed: [evaluation()],
-      evaluators: { pii: PII },
-      isSaas: true,
-      editor: false,
-    });
-
-    const report = await move();
-
-    expect((await stored("pii-evaluation"))?.enabled).toBe(true);
-    expect(itemOf(report.items, "pii-evaluation")?.query.notes).toEqual([]);
-  });
 });

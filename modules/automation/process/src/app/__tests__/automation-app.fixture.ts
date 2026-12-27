@@ -3,7 +3,6 @@ import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { EntitlementApi as EntitlementApiContract } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { PrismaClient, type Trigger as PrismaTrigger } from "@langwatch/prisma-client/generated";
 import { ResourceScope } from "@langwatch/process";
@@ -235,10 +234,6 @@ export function createCanonicalAutomationApp({
           assertScenarioRunAllowed: vi.fn<EntitlementApiContract["assertScenarioRunAllowed"]>(),
         },
         auditLog,
-        flags: createApiFixture<FeatureFlagApi>({
-          isEnabled: vi.fn(async () => false),
-          resolveEnabledState: vi.fn(async () => "off" as const),
-        }),
         traces: createApiFixture<TraceApi>({}),
         evaluations: createApiFixture<EvaluationApi>({}),
         webhooks: createApiFixture<WebhookApi>({}),

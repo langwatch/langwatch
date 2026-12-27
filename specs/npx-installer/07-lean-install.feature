@@ -89,13 +89,12 @@ Feature: A laptop install only pays for what it uses
   # pass all mean the same thing to them, which is that the product will not
   # tell them what is wrong or what to do about it.
 
-  @integration
+  @unit
   Scenario: An old evaluation that still names a retired evaluator offers a replacement
     Given an evaluation saved long ago that names an evaluator this install no longer has
-    When they open its configuration page
-    Then the page loads rather than failing
-    And it names the evaluator that is no longer available
-    And it offers the evaluators they can pick instead
+    When they open its edit page
+    Then it opens in the editor, which names the evaluator it runs
+    And How to judge is left for them to pick
 
   @unit
   Scenario: Running one fails naming the evaluator, not with an unknown error

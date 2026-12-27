@@ -12,12 +12,11 @@ Feature: Online evaluation results in the list and the Results tab
   up to 400 days: a chart by hour, day or week, split by evaluator version, the
   label share and the score spread. Both count each run at its latest
   revision, only runs whose origin is online or backfill, and bucket a run by
-  when it was scheduled, in the reader's time zone. Both answer only while
-  release_online_evaluations_editor is on for the project.
+  when it was scheduled, in the reader's time zone.
   See dev/docs/adr/245-online-evaluation-results.md.
 
   Background:
-    Given a project with the online evaluations editor on
+    Given a project
     And a viewer who may view the project's evaluations
 
   Rule: The list reads every online evaluation's week from one statement
@@ -414,20 +413,7 @@ Feature: Online evaluation results in the list and the Results tab
       Then each result reads its status, verdict and trace name
       And neither reads its details or error text
 
-    @integration
-    Scenario: The latest results are refused while the editor is off
-      Given a project with the online evaluations editor off
-      When the Results tab reads its latest results
-      Then the read is refused with online_evaluations_editor_not_enabled
-
   Rule: The reads are refused where they cannot answer
-
-    @unit
-    Scenario: The list and the Results tab are refused while the editor flag is off
-      Given a project without the online evaluations editor
-      When the viewer opens the list or the Results tab
-      Then both are refused as online_evaluations_editor_not_enabled
-      And no statement runs
 
     @unit
     Scenario: A caller without cost:view reads every cost as null
@@ -435,13 +421,6 @@ Feature: Online evaluation results in the list and the Results tab
       When the list and the Results tab are read
       Then every cost, per day and per version, reads null
       And the runs and results read as for anyone else
-
-    @unit
-    Scenario: A flag that cannot be read fails the read instead of calling it off
-      Given the editor flag lookup fails
-      When the list is read
-      Then the read fails with the lookup's error
-      And it is not refused as switched off
 
     @unit
     Scenario: The Results tab is refused for an evaluation the project does not have

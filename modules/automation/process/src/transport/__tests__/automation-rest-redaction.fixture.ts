@@ -25,7 +25,7 @@ import { z } from "zod";
 
 import { SilentLogger } from "../../__tests__/fixtures/graph-activity.fixture.ts";
 import { sealWith } from "../../__tests__/fixtures/trigger-secrets.fixture.ts";
-import { fixedQueryFlag, followUpMonitor, monitorGateOver } from "../../__tests__/testing.ts";
+import { followUpMonitor, monitorGateOver } from "../../__tests__/testing.ts";
 import { AutomationSlackConnectionService } from "../../features/slack/services/automation-slack-connection.service.ts";
 import { SlackDestinationService } from "../../features/slack/services/slack-destination.service.ts";
 import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
@@ -167,9 +167,8 @@ function updated(row: Trigger, command: UpdateTriggerCommand): Trigger {
   };
 }
 
-/** The trigger query collaborators: the editor flag, canned descriptions and known monitors. */
+/** The trigger query collaborators: canned descriptions and known monitors. */
 export type RigQuery = Readonly<{
-  flagOn?: boolean;
   describe?: AnalyticsApi["describeLangWatchQLStatement"];
   monitorIds?: string[];
   /** Known monitors that are paused by hand. */
@@ -344,14 +343,8 @@ export function createPublicApiRig(
         findAllByProjectId: async ({ projectId }) =>
           [...rows.values()].filter((row) => row.projectId === projectId && !row.deleted),
       },
-      flag: fixedQueryFlag(options.query?.flagOn ?? false),
     }),
-    ...(options.query?.migration
-      ? {
-          queryMigration: options.query.migration,
-          queryFlag: fixedQueryFlag(options.query.flagOn ?? false),
-        }
-      : {}),
+    ...(options.query?.migration ? { queryMigration: options.query.migration } : {}),
   });
   const findPausedWithEvaluation: AutomationApi["findPausedWithEvaluation"] = async (input) => {
     const states = await monitorGate.classify(input);

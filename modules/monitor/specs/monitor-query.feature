@@ -1,16 +1,16 @@
 Feature: An online evaluation is defined by a LangWatchQL query
-  Behind release_online_evaluations_editor a monitor carries a query (one LangWatchQL
+  A monitor carries a query (one LangWatchQL
   statement over traces), a level (trace, conversation or batch), an end rule, a schedule and a
   daily cap in USD. The monitor module asks analytics to describe the statement
   (AnalyticsApi.describeLangWatchQLStatement) and derives a match plan from the conditions: which
   ones run on the arriving trace, which need a one-minute micro-batch, the conversation, or the
   scheduled window. Each condition also carries its form in the trace filter language, which the
-  trace-level runtime checks on the arriving trace behind release_online_evaluations_editor.
+  trace-level runtime checks on the arriving trace.
   ADR-235 (dev/docs/adr/235-online-evaluation-query.md), ADR-239
   (dev/docs/adr/239-online-evaluation-trace-matching.md).
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
 
   @unit
   Scenario: The query is stored with the match plan derived from it
@@ -258,13 +258,6 @@ Feature: An online evaluation is defined by a LangWatchQL query
     Then the save is refused with batch_level_not_guardrail
 
   @unit
-  Scenario: Without the flag a level change leaves the stored query fields alone
-    Given a monitor with a query and an end rule, on a project that then loses the flag
-    When its level is changed to trace without any query field
-    Then the save goes through without describing the query again
-    And the stored query, end rule and match plan stay as they were
-
-  @unit
   Scenario: An end condition is one condition, not a statement tail
     When a conversation-level monitor is saved with the end condition "1 = 1 GROUP BY TraceId"
     Then the save is refused with end_condition_not_single
@@ -292,12 +285,6 @@ Feature: An online evaluation is defined by a LangWatchQL query
   Scenario: A schedule must be a five-field cron with every field in range
     When a batch monitor is created over REST with the schedule "99 99 99 99 99"
     Then the request is refused with 422 validation_error
-
-  @unit
-  Scenario: A copied monitor answers as the target project reads it
-    Given the target project does not have release_online_evaluations_editor
-    When a monitor with a query is copied into it
-    Then the copy keeps the query but the answer carries no query fields
 
   # A saved query's background run is not held back by the tools category, so the copy is judged
   # as a save in the target project is, whether or not that project has the query fields yet.
@@ -330,19 +317,6 @@ Feature: An online evaluation is defined by a LangWatchQL query
     When the editor asks to describe a trace-level query selecting llm_readable_trace(TraceId, 8000) as "trace"
     Then the match plan is streaming
     And "trace" is read from the LLM-readable trace
-
-  @unit
-  Scenario: Without the flag the query fields are neither read nor written
-    Given a project with release_online_evaluations_editor off
-    When a monitor with a stored query is read
-    Then the reader sees no query fields and its level as stored
-    And a write that sends a query is refused with query_fields_unavailable
-
-  @integration
-  Scenario: Without the flag the REST API answers monitors as before
-    Given a project with release_online_evaluations_editor off
-    When the monitors are listed over REST
-    Then no answer carries query, endRule, schedule, dailyCapUsd or matchPlan
 
   @integration
   Scenario: The query fields are stored beside the monitor and read back as written

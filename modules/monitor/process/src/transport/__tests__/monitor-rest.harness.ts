@@ -44,8 +44,6 @@ export function mountMonitorRest(
     permits?: boolean;
     seed?: readonly MonitorWithEvaluator[];
     evaluatorConfigs?: Record<string, unknown>;
-    /** Turns release_online_evaluations_editor on for the project. */
-    onlineEvaluationsEditor?: boolean;
     analytics?: AnalyticsApi;
     /** The real evaluator module, in place of the evaluators double. */
     evaluatorApi?: EvaluatorApi;
@@ -57,7 +55,6 @@ export function mountMonitorRest(
   } = {},
 ) {
   const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsEditor = options.onlineEvaluationsEditor ?? false;
   const repository = MemoryMonitorRepository.create({ seed: options.seed ?? [] });
 
   const app = createMonitorTestApp({

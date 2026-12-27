@@ -36,7 +36,6 @@ function guardrailDoor({ evaluatorVersion }: { evaluatorVersion: number | null }
     ],
     app: () =>
       createApiFixture<EvaluationApi>({
-        guardrailCallsFailClosed: async () => false,
         findMonitorBySlug: async () => ({
           id: "monitor-1",
           name: "Exact match",

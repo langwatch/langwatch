@@ -72,9 +72,6 @@ export abstract class MonitorHostApi {
 
   abstract navigate(to: string): void;
 
-  /** Whether the project has the online evaluation editor; undefined while not yet answered. */
-  abstract isEditorEnabled(): boolean | undefined;
-
   /** Whether PII detection is charged for here: on Cloud, unless LangWatch still pays for it. */
   abstract isPiiPriced(): boolean;
 

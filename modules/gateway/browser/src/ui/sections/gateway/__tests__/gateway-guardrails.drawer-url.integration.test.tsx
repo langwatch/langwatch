@@ -126,10 +126,22 @@ describe("given a shared link that carries a guardrail", () => {
   });
 });
 
-describe("given the guardrail form is saved incomplete", () => {
+describe("given a guardrail made on a monitor that is saved incomplete", () => {
   beforeEach(() => {
     state.mutate.mockClear();
-    state.guardrails = [];
+    state.guardrails = [
+      {
+        id: "gr-1",
+        name: "Block PII",
+        description: null,
+        evaluatorId: "ev-gone",
+        direction: "PRE",
+        failureMode: "FAIL_CLOSED",
+        archivedAt: null,
+        createdAt: "2026-01-01T00:00:00Z",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    ];
     state.monitors = [];
   });
   afterEach(cleanup);
@@ -137,8 +149,10 @@ describe("given the guardrail form is saved incomplete", () => {
   /** @scenario Saving an incomplete guardrail names the missing name and evaluator */
   it("explains the missing name and evaluator, focuses the first and sends nothing", async () => {
     const user = userEvent.setup();
-    renderDrawer();
+    renderDrawer("gr-1");
 
+    await user.clear(await screen.findByTestId("gateway-guardrail-name"));
+    await user.selectOptions(screen.getByTestId("gateway-guardrail-evaluator"), "");
     expect(screen.queryByText("Enter a name.")).not.toBeInTheDocument();
     await user.click(await screen.findByTestId("gateway-guardrail-submit"));
 

@@ -56,7 +56,6 @@ describe.skipIf(!redisUrl)("a reported result on the Redis micro-batch queue", (
       traces: createApiFixture<TraceApi>({
         findSummary: async () => ({ ...SUMMARY, occurredAt: 1_000 }),
       }),
-      flag: { isOnStrictly: async () => true },
       queue: EvaluationMicrobatchQueueService.create({ queue }),
     });
     const report = (label: string) =>

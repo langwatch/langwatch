@@ -88,15 +88,15 @@ function savedSentenceOf(judge: JudgeDraft): SentenceReading {
 }
 
 /**
- * Every engine the picker shows, in the order the mocks draw them. Deterministic reads its result
- * in the one-minute micro-batch (ADR-247), Topic clustering groups a whole window (ADR-262), so
- * each is offered only where that runs. Specialised model picks one of the project's evaluators.
+ * Every engine the picker shows, in the order the mocks draw them. Topic clustering groups a whole
+ * window (ADR-262), so it is offered at batch level only. Specialised model picks one of the
+ * project's evaluators.
  */
 export const ENGINE_CHOICES = [
   { kind: "llm_judge", label: "LLM judge", needs: null },
   { kind: "decision", label: "Decision model", needs: null },
   { kind: "code", label: "Code", needs: null },
-  { kind: "query", label: "Deterministic", needs: "microbatch" },
+  { kind: "query", label: "Deterministic", needs: null },
   { kind: "pii", label: "PII detection", needs: null },
   { kind: "topics", label: "Topic clustering", needs: "batch" },
   { kind: "specialised", label: "Specialised model", needs: null },
@@ -105,16 +105,12 @@ export const ENGINE_CHOICES = [
 /** Whether an engine can be picked where the editor stands. */
 export function isEngineOffered({
   needs,
-  isMicrobatchEnabled,
   isBatch,
 }: {
   needs: (typeof ENGINE_CHOICES)[number]["needs"];
-  isMicrobatchEnabled: boolean;
   isBatch: boolean;
 }): boolean {
-  if (needs === "microbatch") return isMicrobatchEnabled;
-  if (needs === "batch") return isBatch;
-  return true;
+  return needs !== "batch" || isBatch;
 }
 
 /** Why Topic clustering is off away from batch level. */
@@ -134,16 +130,11 @@ const ENGINE_PURPOSE: Readonly<Record<(typeof ENGINE_CHOICES)[number]["kind"], s
 /** What an engine's tile says on hover or focus: what it is good for, or why it is off here. */
 export function engineHintOf({
   kind,
-  isMicrobatchEnabled,
   isBatch = true,
 }: {
   kind: (typeof ENGINE_CHOICES)[number]["kind"];
-  isMicrobatchEnabled: boolean;
   isBatch?: boolean;
 }): string {
-  if (kind === "query" && !isMicrobatchEnabled) {
-    return "Deterministic needs checks that run every minute, which this project does not have.";
-  }
   if (kind === "topics" && !isBatch) return TOPICS_NEED_BATCH;
   return ENGINE_PURPOSE[kind];
 }

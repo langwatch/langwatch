@@ -66,7 +66,7 @@ async function pause() {
 async function openNew() {
   const view = renderWithMonitorHost(
     <NewOnlineEvaluationScreen />,
-    new FakeMonitorHost({ grants: GRANTS, editorEnabled: true }),
+    new FakeMonitorHost({ grants: GRANTS }),
   );
   fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Safe answers" } });
   await user().click(screen.getByTestId("engine-specialised"));
@@ -81,7 +81,6 @@ async function openSaved(monitor: unknown) {
     new FakeMonitorHost({
       params: { monitorId: "monitor_1" },
       grants: GRANTS,
-      editorEnabled: true,
     }),
   );
   await pause();

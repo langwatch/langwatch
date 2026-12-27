@@ -4,24 +4,21 @@ import {
   type EvaluatorEngineMoveItem,
   isRetiredEvaluatorType,
 } from "@langwatch/evaluator-contract";
-import type { MonitorMoveReport, MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
 import { fromDate } from "@langwatch/time";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import { evaluatorTypeOr, monitorParametersOf } from "../rules/monitor-move.rules.ts";
-import type { MonitorMoveHoldService } from "./monitor-move-hold.service.ts";
 
 type MonitorRetiredMoveDeps = Readonly<{
   repository: Pick<MonitorRepository, "findAll" | "recordMove">;
   evaluators: Pick<EvaluatorApi, "moveToEngines" | "findById" | "atLabelOrLatest">;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
-  holds: Pick<MonitorMoveHoldService, "holdsOf">;
 }>;
 
 type RetiredMoveReport = {
-  held: MonitorMoveReport["held"][number][];
   evaluators: EvaluatorEngineMoveItem[];
   /** Monitors saved while their check type was written; the next pass writes it. */
   changedDuringMove: string[];
@@ -48,14 +45,11 @@ export class MonitorRetiredMoveService {
     signal?: AbortSignal;
   }): Promise<TenantMigrationOutcome> {
     const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
-    const report: RetiredMoveReport = { held: [], evaluators: [], changedDuringMove: [] };
+    const report: RetiredMoveReport = { evaluators: [], changedDuringMove: [] };
     for (const projectId of projectIds.toSorted()) {
       if (signal?.aborted) {
         return { status: "migrated", heldReason: "pending", report: { ...report, aborted: true } };
       }
-      const holds = await this.deps.holds.holdsOf({ projectId, organizationId });
-      report.held.push(...holds);
-      if (holds.length > 0) continue;
       await this.moveProject({ projectId, report });
     }
     return outcomeOf(report);
@@ -105,11 +99,9 @@ export class MonitorRetiredMoveService {
 
 /** Finalized once nothing waits; a wait that ends on its own settles with its reasons reported. */
 function outcomeOf(report: RetiredMoveReport): TenantMigrationOutcome {
-  const unread = report.held.some(({ reason }) => reason === "editor_flag_unreadable");
-  if (unread || report.changedDuringMove.length > 0) {
+  if (report.changedDuringMove.length > 0) {
     return { status: "migrated", heldReason: "pending", report };
   }
-  if (report.held.length > 0) return { status: "migrated", heldReason: "person", report };
   const waits = report.evaluators.some(
     ({ reason }) => reason !== null && EVALUATOR_ENGINE_MOVE_WAITING_REASONS.has(reason),
   );

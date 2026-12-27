@@ -24,7 +24,7 @@ export const monitorProcessModule: PublishedProcessModule<
   .withEventing(monitorAutoPauseEventing)
   .withEventing(monitorLifecycleEventing)
   .withMigrations(({ app }) => [
-    // Every organization moves by itself; on Cloud a project waits while its editor flag is off.
+    // Every organization moves by itself.
     defineMigrationStep({
       id: "monitor:move-to-queries",
       kind: "tenant",

@@ -35,4 +35,4 @@ Feature: Monitors record who created and last changed them
   Scenario: The online evaluations list shows who created each monitor
     Given a monitor created by "Ada"
     When the online evaluations screen lists it
-    Then its row shows "Created by Ada"
+    Then its row names "Ada" under the day it was created

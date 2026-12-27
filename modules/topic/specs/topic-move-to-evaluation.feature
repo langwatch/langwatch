@@ -1,8 +1,7 @@
 Feature: Projects on the daily topic clustering move to a topic clustering online evaluation
   The upgrade step topic:move-daily-to-evaluation moves each project that has topics from the
   daily topic clustering (ADR-051) to a batch-level online evaluation that runs the topic
-  clustering engine (ADR-262). It is a tenant step per project, behind
-  release_online_evaluations_editor. It creates the evaluator and the online evaluation through
+  clustering engine (ADR-262). It is a tenant step per project. It creates the evaluator and the online evaluation through
   their owners' APIs, marks the evaluation as the project's default topic evaluation, carries the
   topic names over, sets a daily cap from what the daily clustering spent, and writes the last
   30 days of assigned traces as backfill results. The step only adds. Once a project's evaluation
@@ -11,7 +10,6 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
 
   Background:
     Given a project with topics from the daily topic clustering
-    And its organization has release_online_evaluations_editor on
 
   # --- The evaluation it creates ---
 
@@ -378,14 +376,6 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Given the step created the evaluator and stopped before the online evaluation
     When it runs again
     Then it creates the online evaluation for that evaluator and no second evaluator
-
-  @unit
-  Scenario: An organization with the flag off is held and moved once the flag is on
-    Given the organization has release_online_evaluations_editor off
-    When the step runs for the project
-    Then nothing is created and the project is held, waiting on the flag
-    When the flag is turned on and the step runs again
-    Then the project is moved
 
   @unit
   Scenario: Without the NLP service a project keeps the daily clustering

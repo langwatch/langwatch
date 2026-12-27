@@ -36,7 +36,6 @@ vi.mock("@langwatch/observability", async (importOriginal) => ({
 const ERROR_LEVEL = 50;
 const PROJECT_ID = "project-1";
 const EVALUATE_PATH = "/api/evaluations/langevals/exact_match/evaluate";
-const GUARDRAIL_PATH = "/api/guardrails/langevals%2Fexact_match/evaluate";
 const PLAIN_JSON_WAIT_MS = 95_000;
 const RESULT_PREFIX = "event: result\ndata: ";
 
@@ -82,7 +81,6 @@ function slowJudgeDoor({
     ],
     app: () =>
       createApiFixture<EvaluationApi>({
-        guardrailCallsFailClosed: async () => false,
         findMonitorBySlug: async () => null,
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,
@@ -150,11 +148,11 @@ afterEach(() => {
 });
 
 describe("given a plain JSON evaluate call whose judge is still working", () => {
-  describe.each([EVALUATE_PATH, GUARDRAIL_PATH])("when 95 seconds pass on %s", (path) => {
+  describe("when 95 seconds pass", () => {
     /** @scenario "A plain JSON call whose judge outlasts the wait answers a named timeout" */
     it("answers 504 evaluation_response_timeout with how to get the grade", async () => {
       const door = slowJudgeDoor();
-      const answered = door.call({ path });
+      const answered = door.call({ path: EVALUATE_PATH });
       await vi.waitFor(() => expect(door.runs).toHaveLength(1));
 
       await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);

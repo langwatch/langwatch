@@ -3215,7 +3215,7 @@ model Trigger {
   // Evaluated in-memory against fold state at dispatch (never per-trace CH),
   // fail-closed on any unevaluable field.
   filterQuery          String?
-  // The LangWatchQL statement the trigger matches by, behind release_online_evaluations_editor.
+  // The LangWatchQL statement the trigger matches by.
   // NULL = still on `filterQuery` or `filters`. `matchPlan` is derived from it on every write.
   query                String?
   matchPlan            Json?

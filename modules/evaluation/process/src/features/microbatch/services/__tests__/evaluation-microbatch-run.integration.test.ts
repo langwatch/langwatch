@@ -279,8 +279,6 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
 
   function runnerOver(input: {
     monitors: MonitorWithEvaluator[];
-    /** `unreadable` makes the flag read throw. */
-    flagOn?: boolean | "unreadable";
     now?: () => number;
     /** Whether anybody in the project's organization stands; true when absent, and may throw. */
     stands?: () => boolean;
@@ -289,12 +287,6 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     const byId = new Map(input.monitors.map((monitor) => [monitor.id, monitor]));
     const runner = EvaluationMicrobatchRunService.create({
       queue,
-      flag: {
-        isOnStrictly: async () => {
-          if (input.flagOn === "unreadable") throw new Error("The flag store is down");
-          return input.flagOn ?? true;
-        },
-      },
       monitors: createApiFixture<MonitorApi>({ findById: async ({ id }) => byId.get(id) }),
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
       authz: createApiFixture<AuthzApi>({
@@ -719,25 +711,6 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
     expect(sent.map((item) => item.traceId)).toEqual(["t-suspended"]);
   });
 
-  /** @scenario "Turning the editor flag off stops the project's micro-batch" */
-  it("judges nothing and leaves the queues to expire when the editor flag is off", async () => {
-    await insertTraces([{ traceId: "t-1", input: "refund" }]);
-    await enqueue("m1", ["t-1"]);
-    const { runner, sent } = runnerOver({ monitors: [monitorOf({ id: "m1" })], flagOn: false });
-
-    await runner.runProject({ projectId: project });
-
-    expect(sent).toEqual([]);
-    expect(pageSizes).toEqual([]);
-    expect((await queued("m1")).map((one) => one.slot)).toEqual(["t-1"]);
-    expect(await redis.pttl(`evaluation:microbatch:{${project}}:queue:m1`)).toBeGreaterThan(0);
-
-    const keys = await redis.keys(`evaluation:microbatch:{${project}}:*`);
-    await redis.del(...keys);
-    await runner.runProject({ projectId: project });
-    expect(await queue.findProjects({ limit: 100_000 })).not.toContain(project);
-  });
-
   /** @scenario "A pass refused for too many conversations is read again in smaller passes" */
   it("reads a pass past the conversation cap again in passes sized to the cap", async () => {
     const ids = Array.from({ length: 300 }, (_, index) => `t-cap-${index}`);
@@ -832,22 +805,6 @@ describe.skipIf(!clickHouseUrl || !redisUrl)("the online evaluation micro-batch 
 
     await runner.runProject({ projectId: project });
     expect(sent.map((one) => one.traceId).toSorted()).toEqual(["t-rl-a", "t-rl-b"]);
-  });
-
-  /** @scenario "An unreadable flag keeps the project's queues" */
-  it("keeps every queue and the project listed when the flag cannot be read", async () => {
-    await insertTraces([{ traceId: "t-1", input: "refund" }]);
-    await enqueue("m1", ["t-1"]);
-    const { runner, sent } = runnerOver({
-      monitors: [monitorOf({ id: "m1" })],
-      flagOn: "unreadable",
-    });
-
-    await runner.runProject({ projectId: project });
-
-    expect(sent).toEqual([]);
-    expect((await queued("m1")).map((one) => one.slot)).toEqual(["t-1"]);
-    expect(await queue.findProjects({ limit: 100_000 })).toContain(project);
   });
 
   /** @scenario "A pass reads at most 1,000 traces and a run drains up to 10 passes" */

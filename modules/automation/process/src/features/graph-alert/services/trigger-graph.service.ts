@@ -17,7 +17,6 @@ import type { GraphTriggerSentRepository } from "../../../repositories/graph-tri
 import type { TriggerRepository } from "../../../repositories/trigger.repository.ts";
 import type { AutomationLogger } from "../../../services/automation.service.ts";
 import type { TriggerLatestEvaluationService } from "../../../services/trigger-latest-evaluation.service.ts";
-import type { TriggerQueryFlag } from "../../../services/trigger-query-flag.service.ts";
 import type { AutomationRunawaySignals } from "../../runaway/services/runaway-containment.service.ts";
 import { RunawayContainmentService } from "../../runaway/services/runaway-containment.service.ts";
 import type { AutomationSlackConnectionService } from "../../slack/services/automation-slack-connection.service.ts";
@@ -46,7 +45,6 @@ export class AutomationGraphService {
     slackConnections: Pick<AutomationSlackConnectionService, "updateConnectionClaim">;
     dispatchErrors: AutomationDispatchError;
     latestEvaluations: Pick<TriggerLatestEvaluationService, "record">;
-    queryFlag: TriggerQueryFlag;
     runaway: AutomationRunawayRepository & AutomationRunawayNotice & AutomationRunawaySignals;
     clock: AutomationClock;
     baseHost: string;
@@ -63,7 +61,6 @@ export class AutomationGraphService {
         slackDestinations: input.slackDestinations,
         dispatchErrors: input.dispatchErrors,
         latestEvaluations: input.latestEvaluations,
-        queryFlag: input.queryFlag,
         clock: input.clock,
         baseHost: input.baseHost,
       }),

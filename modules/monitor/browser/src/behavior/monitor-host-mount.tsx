@@ -16,7 +16,7 @@ import {
   type UiSession,
 } from "@langwatch/browser-host/capabilities";
 import { setFlowCallbacks, useDrawer } from "@langwatch/browser-host/drawer";
-import { type UiFlags, useUiFlags } from "@langwatch/browser-host/feature-flag";
+import { useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { AddDatasetRecordDrawerToken, type DatasetRowValues } from "@langwatch/trace-client";
 import { useMemo, type ReactNode } from "react";
@@ -46,7 +46,6 @@ class HostServiceMonitorHost extends MonitorHostApi {
   private readonly navigation: UiNavigation;
   private readonly uiRoute: UiRoute;
   private readonly feedback: UiFeedback;
-  private readonly flags: UiFlags;
   private readonly isPriced: boolean;
   private readonly drawer: ReturnType<typeof useDrawer>;
 
@@ -57,7 +56,6 @@ class HostServiceMonitorHost extends MonitorHostApi {
     navigation,
     uiRoute,
     feedback,
-    flags,
     isPriced,
     drawer,
   }: {
@@ -67,7 +65,6 @@ class HostServiceMonitorHost extends MonitorHostApi {
     navigation: UiNavigation;
     uiRoute: UiRoute;
     feedback: UiFeedback;
-    flags: UiFlags;
     isPriced: boolean;
     drawer: ReturnType<typeof useDrawer>;
   }) {
@@ -78,7 +75,6 @@ class HostServiceMonitorHost extends MonitorHostApi {
     this.navigation = navigation;
     this.uiRoute = uiRoute;
     this.feedback = feedback;
-    this.flags = flags;
     this.isPriced = isPriced;
     this.drawer = drawer;
   }
@@ -111,10 +107,6 @@ class HostServiceMonitorHost extends MonitorHostApi {
 
   navigate(to: string): void {
     this.navigation.navigate(to);
-  }
-
-  isEditorEnabled(): boolean | undefined {
-    return this.flags.flag(FrontendFlags.release_online_evaluations_editor);
   }
 
   isPiiPriced(): boolean {
@@ -189,7 +181,6 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
   const { session, navigation, route, feedback } = useUiHostServices();
   const lent = useUiCopyTargets();
   const scopeHost = useUiScope().scopeHost();
-  const flags = useUiFlags();
   const drawer = useDrawer();
 
   const hostScope = useMemo<MonitorScope>(
@@ -211,11 +202,10 @@ export default function MonitorHostMount({ children }: { children?: ReactNode })
         navigation,
         uiRoute: route,
         feedback,
-        flags,
         isPriced,
         drawer,
       }),
-    [hostScope, session, lent, navigation, route, feedback, flags, isPriced, drawer],
+    [hostScope, session, lent, navigation, route, feedback, isPriced, drawer],
   );
 
   return <MonitorHostProvider value={host}>{children}</MonitorHostProvider>;

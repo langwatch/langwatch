@@ -13,7 +13,6 @@ import {
   type OnlineEvaluationBackfillState,
   type OnlineEvaluationBackfillStateInput,
   type OnlineEvaluationBackfillStopInput,
-  OnlineEvaluationsEditorNotEnabledError,
 } from "@langwatch/evaluation-contract";
 import { type EvaluatorEngine, judgeEngineOnSettings } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
@@ -54,7 +53,6 @@ import {
   DRAFT_PRECONDITION_SCAN,
   type EvaluationDraftPreconditionService,
 } from "../../execution/services/evaluation-draft-precondition.service.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "../../execution/services/evaluation-settings-recovery-switch.service.ts";
 import type {
   BackfillPageCheck,
@@ -76,7 +74,6 @@ type Judge = Readonly<{
 
 type EvaluationBackfillDeps = Readonly<{
   backfills: Pick<EvaluationBackfillRepository, "create" | "find" | "findLatest" | "end">;
-  flag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   monitors: Pick<MonitorApi, "getById">;
   traces: Pick<
     TraceApi,
@@ -111,7 +108,6 @@ export class EvaluationBackfillService {
     { projectId, monitorId }: OnlineEvaluationBackfillStateInput,
     by: Member,
   ): Promise<OnlineEvaluationBackfillState> {
-    await this.assertEditorOn(projectId);
     const monitor = await this.deps.monitors.getById({ projectId, id: monitorId });
     const eligibility = backfillEligibilityOf(monitor);
     const [latest] = await this.deps.backfills.findLatest({ projectId, monitorId });
@@ -214,7 +210,6 @@ export class EvaluationBackfillService {
     target: BackfillTarget;
     range: { from: number; to: number };
   }> {
-    await this.assertEditorOn(projectId);
     const eligibility = backfillEligibilityOf(
       await this.deps.monitors.getById({ projectId, id: monitorId }),
     );
@@ -421,12 +416,6 @@ export class EvaluationBackfillService {
       startedAt: row.createdAtMs,
       finishedAt: row.finishedAtMs,
     };
-  }
-
-  private async assertEditorOn(projectId: string): Promise<void> {
-    if (!(await this.deps.flag.isOnStrictly(projectId))) {
-      throw new OnlineEvaluationsEditorNotEnabledError();
-    }
   }
 
   private now(): number {

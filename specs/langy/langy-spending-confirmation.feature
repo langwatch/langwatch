@@ -82,13 +82,6 @@ Feature: Langy asks before it switches on something that spends
     And a second card says it stops at 500 USD a day
 
   @unit
-  Scenario: The card promises no daily limit where the editor is off
-    Given a project without the new online evaluation editor, where no daily limit stops a run
-    And an online evaluation that is off with a saved daily limit of 5 USD
-    When Langy enables it
-    Then the card says it has no daily limit
-
-  @unit
   Scenario: The card promises no daily limit on a guardrail
     Given a guardrail is charged for its calls and never stopped
     When Langy creates or enables one with a daily limit of 5 USD

@@ -13,7 +13,7 @@ Feature: Cost strip for a draft online evaluation
   See dev/docs/adr/243-online-evaluation-cost-estimate.md.
 
   Background:
-    Given a project with the online evaluations editor on
+    Given a project
     And a viewer who may read the project's traces
 
   Rule: The estimate is daily, counted over a window the traffic picks
@@ -529,13 +529,6 @@ Feature: Cost strip for a draft online evaluation
       When the viewer asks for an LLM judge estimate
       Then the call is sized from the default text size
       And the estimate is answered
-
-    @unit
-    Scenario: The estimate is unavailable while the editor flag is off
-      Given the online evaluations editor is off for the project
-      When the viewer asks for the estimate
-      Then the estimate is not valid
-      And no query is described or counted
 
     @unit
     Scenario: The estimate asks for the viewer's trace read permission

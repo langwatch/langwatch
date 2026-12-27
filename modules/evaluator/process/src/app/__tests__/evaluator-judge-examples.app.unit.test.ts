@@ -50,9 +50,8 @@ const category = (names: string[]) => ({
 async function judgeHolding({
   examples = [],
   config = boolean(),
-  editorFlag = true,
-}: { examples?: JudgeExample[]; config?: Record<string, unknown>; editorFlag?: boolean } = {}) {
-  const { app } = createEvaluatorTestApp({ editorFlag });
+}: { examples?: JudgeExample[]; config?: Record<string, unknown> } = {}) {
+  const { app } = createEvaluatorTestApp({});
   await app.create({
     id: evaluatorId,
     projectId,
@@ -168,15 +167,6 @@ describe("Feature: A judge learns from the results people corrected", () => {
         expect(await latestOf(app)).toEqual({ examples: held, version: 3 });
         expect(await latestOf(app, "evaluator_second")).toEqual({ examples: held, version: 3 });
         expect(await latestOf(app, "evaluator_without")).toEqual({ examples: [], version: 1 });
-      });
-
-      /** @scenario An example follows its changed correction */
-      it("changes nothing while online evaluations are off", async () => {
-        const app = await judgeHolding({ editorFlag: false });
-
-        await follow(app);
-
-        expect(await latestOf(app)).toEqual({ examples: [], version: 1 });
       });
     });
 
@@ -391,17 +381,6 @@ describe("Feature: A judge learns from the results people corrected", () => {
       await saveConfig(app, scoring({ min: 1, max: 10 }));
 
       expect(await idsHeldBy(app)).toEqual(["top"]);
-    });
-  });
-
-  describe("given a project with online evaluations off", () => {
-    /** @scenario A project with online evaluations off takes no examples */
-    it("refuses the example", async () => {
-      const app = await judgeHolding({ editorFlag: false });
-
-      await expect(add(app, example())).rejects.toMatchObject({
-        code: "evaluator_examples_unavailable",
-      });
     });
   });
 });

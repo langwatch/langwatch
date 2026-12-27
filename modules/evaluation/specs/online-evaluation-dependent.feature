@@ -8,11 +8,11 @@ Feature: An online evaluation runs when the result it reads lands
   judges the trace with the upstream result available as the variables upstream_result and
   upstream_details. Sampling, the daily cap and the receipt apply as for any online run, and the
   run is idempotent per upstream evaluation and dependent evaluation. A chain longer than 3
-  evaluations, or a loop, is dropped and logged. Gated by release_online_evaluations_editor. ADR-254
+  evaluations, or a loop, is dropped and logged. ADR-254
   (dev/docs/adr/254-online-evaluation-dependent-runs.md).
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And a trace-level online evaluation "Why not resolved" whose query reads the result of "Task resolved"
 
   @unit
@@ -65,12 +65,6 @@ Feature: An online evaluation runs when the result it reads lands
     Then nothing is queued
 
   @unit
-  Scenario: Without the editor flag a reported result queues nothing
-    Given release_online_evaluations_editor is off for the project
-    When "Task resolved" reports a processed result on a trace
-    Then nothing is queued
-
-  @unit
   Scenario: A trace outside the dependent evaluation's sample is not queued
     Given "Why not resolved" samples 10% of traces
     When "Task resolved" reports a processed result on a trace outside that sample
@@ -110,12 +104,6 @@ Feature: An online evaluation runs when the result it reads lands
     Given "Why not resolved" queued its run for a result and the micro-batch took it off the queue
     When the same result is delivered again within a day
     Then nothing is queued, so the run is judged once
-
-  @unit
-  Scenario: A flag that cannot be read is delivered again
-    When "Task resolved" reports a processed result and the flag store cannot be read
-    Then nothing is queued
-    And the result is delivered again rather than read as the flag off
 
   @unit
   Scenario: A redelivered result keeps one queued run and another result on the trace adds its own
@@ -185,19 +173,6 @@ Feature: An online evaluation runs when the result it reads lands
   @unit
   Scenario: Monitors that cannot be read leave the result offered to its dependents
     When "Task resolved" records a result and the monitors cannot be read
-    Then its reported event says nothing about what runs after it
-    And the dependentEvaluations subscriber is queued for it
-
-  @unit
-  Scenario: A project with the micro-batch off records results without reading its monitors
-    Given the project's online evaluation micro-batch is off
-    When "Task resolved" records a result
-    Then no monitor is read for it
-    And its reported event says nothing runs after it
-
-  @unit
-  Scenario: A micro-batch flag that cannot be read leaves the result offered to its dependents
-    When "Task resolved" records a result and the micro-batch flag cannot be read
     Then its reported event says nothing about what runs after it
     And the dependentEvaluations subscriber is queued for it
 

@@ -109,7 +109,7 @@ describe("given the evaluations tRPC transport", () => {
       });
     });
 
-    /** @scenario "Reading the batches needs the editor flag and evaluations:view" */
+    /** @scenario "Reading the batches needs evaluations:view" */
     it("asks the batches read for evaluations:view", () => {
       expect(declaredAccess()["evaluations.listOnlineEvaluationBatches"]).toEqual({
         kind: "permission",

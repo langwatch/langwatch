@@ -164,7 +164,6 @@ describe.skipIf(!clickHouseUrl)("a trace that arrives after its batch window ran
     const service = EvaluationBatchRunService.create({
       windows,
       lateTraces,
-      flag: { isOnStrictly: async () => true },
       monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
       authz: createApiFixture<AuthzApi>({

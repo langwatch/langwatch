@@ -42,7 +42,6 @@ import {
   type PassInput,
   type QueuedTrace,
 } from "./evaluation-microbatch-conversation-run.service.ts";
-import type { EvaluationMicrobatchFlagService } from "./evaluation-microbatch-flag.service.ts";
 import { EvaluationMicrobatchRefusalService } from "./evaluation-microbatch-refusal.service.ts";
 import { EvaluationMicrobatchUpstreamService } from "./evaluation-microbatch-upstream.service.ts";
 
@@ -50,7 +49,6 @@ const logger = createLogger("langwatch:evaluation:microbatch-run");
 
 type EvaluationMicrobatchRunDeps = Readonly<{
   queue: EvaluationMicrobatchQueueRepository;
-  flag: Pick<EvaluationMicrobatchFlagService, "isOnStrictly">;
   monitors: Pick<MonitorApi, "findById">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   /** Asked as the project's run fires, so a suspended organization's checks stop (ADR-209). */
@@ -120,9 +118,8 @@ export class EvaluationMicrobatchRunService {
   async runProject({ projectId, tickAt }: { projectId: string; tickAt?: number }): Promise<void> {
     const startedAt = this.now();
     const monitorIds = await this.deps.queue.findMonitors({ projectId });
-    // Off and unreadable look alike from a cached flag store, so neither clears the queues: they
-    // expire with the queue TTL, and the project leaves the list once they have. A suspended
-    // organization's queues wait the same way, so a lift within their TTL runs them.
+    // A suspended or unreadable organization never clears the queues: they expire with the queue
+    // TTL, so a lift within it runs them, and the project leaves the list once they have.
     if (monitorIds.length === 0 || !(await this.projectRuns(projectId))) {
       await this.deps.queue.settleProject({ projectId, now: this.now() });
       return;
@@ -157,14 +154,13 @@ export class EvaluationMicrobatchRunService {
   }
 
   /**
-   * Whether the flag is on and the project's organization, looked up once, stands. One that cannot
-   * be read answers no: the traces wait for the next tick, never cleared.
+   * Whether the project's organization stands. One that cannot be read answers no: the traces
+   * wait for the next tick, never cleared.
    */
   private async projectRuns(projectId: string): Promise<boolean> {
     try {
       const organizationId = await this.deps.projects.findOrganizationId(projectId);
       if (!organizationId) return false;
-      if (!(await this.deps.flag.isOnStrictly(projectId, async () => organizationId))) return false;
       const standing = await this.deps.authz.getStanding({ organizationId, userId: null });
       return standing.organization;
     } catch (error) {

@@ -1,4 +1,4 @@
-/** The online evaluations list's seven-day summaries, read while the editor is on (ADR-245). */
+/** The online evaluations list's seven-day summaries (ADR-245). */
 
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { toEpochMs } from "@langwatch/time";

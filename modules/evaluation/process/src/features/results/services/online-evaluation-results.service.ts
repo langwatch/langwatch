@@ -1,10 +1,9 @@
 /**
  * The online evaluations list (S1) and an evaluation's Results tab (S4): runs, result and cost
- * from the runs an online evaluation recorded, while the editor flag is on for the project.
+ * from the runs an online evaluation recorded.
  * @see dev/docs/adr/245-online-evaluation-results.md
  */
 import {
-  OnlineEvaluationsEditorNotEnabledError,
   type OnlineEvaluationLatestResults,
   type OnlineEvaluationLatestResultsInput,
   type OnlineEvaluationResults,
@@ -58,7 +57,6 @@ import {
   topicOutcomesOf,
   topicsOf,
 } from "../../../rules/online-evaluation-topics.rules.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationLateTracesService } from "./online-evaluation-late-traces.service.ts";
 import {
   type BatchItemsField,
@@ -72,7 +70,6 @@ type OnlineEvaluationResultsDeps = Readonly<{
   monitors: Pick<MonitorApi, "list" | "getById">;
   /** What the caller may see of cost and content, and the traces that arrived too late. */
   traces: Pick<TraceApi, "resolveViewerProtections" | "findTraceHeadlines" | "countLateTraces">;
-  editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
   skipReasonsTimeoutMs?: number;
   lateTracesTimeoutMs?: number;
@@ -105,7 +102,6 @@ export class OnlineEvaluationResultsService {
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationSummaries> {
     const { projectId, timeZone: askedZone } = input;
-    await this.assertEditorOn(projectId);
     const [summaries, protections] = await Promise.all([
       this.readSummaries({ projectId, askedZone }),
       this.protectionsOf({ projectId, by }),
@@ -231,7 +227,6 @@ export class OnlineEvaluationResultsService {
     input: OnlineEvaluationResultsInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationResults> {
-    await this.assertEditorOn(input.projectId);
     const protections = await this.protectionsOf({ projectId: input.projectId, by });
     const results = await this.readResults({
       input,
@@ -320,7 +315,6 @@ export class OnlineEvaluationResultsService {
     input: OnlineEvaluationLatestResultsInput,
     by: Readonly<{ id: string }>,
   ): Promise<OnlineEvaluationLatestResults> {
-    await this.assertEditorOn(input.projectId);
     const monitor = await this.deps.monitors.getById({
       projectId: input.projectId,
       id: input.monitorId,
@@ -365,7 +359,6 @@ export class OnlineEvaluationResultsService {
    * with the share the outcome evaluation passed (ADR-262 §10).
    */
   async listTopics(input: OnlineEvaluationTopicsInput): Promise<OnlineEvaluationTopics> {
-    await this.assertEditorOn(input.projectId);
     const monitors = await this.deps.monitors.list({ projectId: input.projectId });
     if (!monitors.some((monitor) => monitor.id === input.monitorId)) {
       throw new MonitorNotFoundError(input.monitorId);
@@ -425,12 +418,6 @@ export class OnlineEvaluationResultsService {
     by: Readonly<{ id: string }>;
   }): Promise<Protections> {
     return this.deps.traces.resolveViewerProtections({ projectId, userId: by.id });
-  }
-
-  private async assertEditorOn(projectId: string): Promise<void> {
-    if (!(await this.deps.editorFlag.isOnStrictly(projectId))) {
-      throw new OnlineEvaluationsEditorNotEnabledError();
-    }
   }
 
   private nowMs(): number {

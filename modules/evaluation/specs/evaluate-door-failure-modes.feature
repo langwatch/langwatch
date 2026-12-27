@@ -9,7 +9,7 @@ Feature: The evaluate and guardrail doors fail cleanly
   Scenario: A guardrail whose judge key was refused answers without any part of the key
     Given a guardrail whose judge provider refuses its key with "Incorrect API key provided: sk-proj-abcd****wxyz"
     When the guardrail door is called
-    Then it answers 200 with passed true and kind "evaluator_credential_invalid"
+    Then it answers 200 with passed false and kind "evaluator_credential_invalid"
     And neither the answer nor the recorded verdict holds any part of the key
 
   @integration

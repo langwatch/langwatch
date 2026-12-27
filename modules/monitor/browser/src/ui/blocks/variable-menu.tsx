@@ -20,8 +20,6 @@ import {
 } from "@langwatch/monitor-contract/draft";
 import { useId, useState, type ReactElement } from "react";
 
-import { useMonitorHost } from "../../model/monitor-host.ts";
-
 function SourceButton({
   label,
   detail,
@@ -168,7 +166,7 @@ export function VariableMenu({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [view, setView] = useState<"sources" | "span_output">("sources");
-  const offersSpanOutput = useMonitorHost().isEditorEnabled() === true && level === "trace";
+  const offersSpanOutput = level === "trace";
   const close = () => {
     setIsOpen(false);
     setView("sources");

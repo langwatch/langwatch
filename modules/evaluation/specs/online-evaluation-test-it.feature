@@ -4,8 +4,7 @@ Feature: Test an unsaved online evaluation on the project's own traces
   So that I see its verdicts and what it costs without reporting anything or spending my daily cap
 
   `evaluations.testOnlineEvaluation` takes a draft: the query, the level, and the evaluator it
-  runs (type, settings, engine). Behind release_online_evaluations_editor it describes the
-  query (ADR-235), finds traces of the last 7 days the statement matches with a `keys` pass,
+  runs (type, settings, engine). It describes the query (ADR-235), finds traces of the last 7 days the statement matches with a `keys` pass,
   loads their variables with a `page` pass, and runs the draft evaluator on each through the
   evaluator run path online runs take, failing answers applied (ADR-238). Each call's cost is
   written as a Cost row of type EVALUATION_TEST. Nothing is reported, no action fires, and the
@@ -19,7 +18,7 @@ Feature: Test an unsaved online evaluation on the project's own traces
   then name some of them in `traceIds` to judge only those.
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
 
   # --- Finding the traces ---
 
@@ -165,12 +164,6 @@ Feature: Test an unsaved online evaluation on the project's own traces
     When the member previews a query that does not parse
     Then the preview is refused as invalid with the query's issues
     And no trace is read
-
-  @unit
-  Scenario: The flag off refuses the preview
-    Given a project with release_online_evaluations_editor off
-    When the member previews a query
-    Then the preview is refused as unavailable and nothing is read
 
   @unit
   Scenario: Previewing needs the same permissions as testing
@@ -407,12 +400,6 @@ Feature: Test an unsaved online evaluation on the project's own traces
   Scenario: The query's variables win over the mappings sent with them
     When the member tests a draft that selects variables and sends the saved mappings
     Then the draft evaluator runs with the query's variables
-
-  @unit
-  Scenario: The flag off refuses the test
-    Given a project with release_online_evaluations_editor off
-    When the member tests a draft
-    Then the test is refused as unavailable and nothing is read
 
   @unit
   Scenario: Testing needs both managing evaluations and viewing traces

@@ -96,7 +96,6 @@ export function EvaluatorMappingsSection({
     const optionalFields = evaluatorDef?.optionalFields ?? [];
     const allFields = [...requiredFields, ...optionalFields];
 
-    // Use the same shared validation logic as OnlineEvaluationDrawer
     const validation = validateEvaluatorMappingsWithFields(
       requiredFields,
       optionalFields,

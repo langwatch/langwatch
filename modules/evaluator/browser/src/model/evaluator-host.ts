@@ -82,9 +82,6 @@ export abstract class EvaluatorHostApi {
 
   abstract navigate(to: string): void;
 
-  /** Whether the project has the evaluator page; undefined while not yet answered. */
-  abstract isEditorEnabled(): boolean | undefined;
-
   abstract succeeded(notice: EvaluatorSuccessNotice): void;
   abstract failed(failure: EvaluatorFailureNotice): void;
 }

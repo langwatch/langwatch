@@ -85,10 +85,9 @@ const analytics = createApiFixture<AnalyticsApi>({
   }),
 });
 
-function mount(isLangy = true, onlineEvaluationsEditor = true) {
+function mount(isLangy = true) {
   return mountMonitorRest({
     seed: [off, on],
-    onlineEvaluationsEditor,
     analytics,
     key: { isLangy, confirmations },
   });
@@ -96,11 +95,8 @@ function mount(isLangy = true, onlineEvaluationsEditor = true) {
 
 /** Over the real evaluator module, whose templates a Turn on reads. */
 function mountTemplates(isLangy = true) {
-  const evaluators = evaluatorOverMemory({
-    enabledFlags: ["release_online_evaluations_editor"],
-  });
+  const evaluators = evaluatorOverMemory();
   const api = mountMonitorRest({
-    onlineEvaluationsEditor: true,
     analytics,
     evaluatorApi: evaluators,
     modelProviders: createApiFixture<ModelProviderApi>({
@@ -195,14 +191,6 @@ describe("given a Langy key that creates one the save would refuse or not stop",
     const response = await mount().post("/api/monitors", { ...create, evaluatorId: "missing" });
 
     expect(await errorCodeOf(response)).toBe("evaluator_not_found");
-    expect(cards).toEqual([]);
-  });
-
-  /** @scenario "A save that would be refused shows no card" */
-  it("refuses a daily limit on a project without the new editor, with no card", async () => {
-    const response = await mount(true, false).post("/api/monitors", { ...create, dailyCapUsd: 5 });
-
-    expect(response.status).toBe(422);
     expect(cards).toEqual([]);
   });
 });
@@ -343,16 +331,6 @@ describe("given a Langy key that changes a saved online evaluation", () => {
     expect(shown().at(-1)?.starts).toEqual({
       recordId: "monitor-off",
       cost: "It stops at USD 500 a day.",
-    });
-  });
-
-  /** @scenario "The card promises no daily limit where the editor is off" */
-  it("says there is no daily limit on a project without the new editor", async () => {
-    await mount(true, false).post("/api/monitors/monitor-off/toggle", { enabled: true });
-
-    expect(shown().at(-1)?.starts).toEqual({
-      recordId: "monitor-off",
-      cost: "It has no daily limit.",
     });
   });
 

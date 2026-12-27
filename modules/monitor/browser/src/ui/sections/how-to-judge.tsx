@@ -483,14 +483,12 @@ export function HowToJudgeSection({
 }) {
   const engineError = issueOf(issues, "engine");
   const host = useMonitorHost();
-  const isMicrobatchEnabled = host.isEditorEnabled() === true;
   return (
     <EditorSection number={standalone ? undefined : 2} title="How to judge" testId="how-to-judge">
       <VStack align="stretch" gap={3}>
         {ownInputs && <OwnInputsNote reads={ownInputs.reads} />}
         <EnginePicker
           value={judge.engine}
-          isMicrobatchEnabled={isMicrobatchEnabled}
           isBatch={isBatch}
           engines={standalone?.engines}
           onOpenSpecialised={standalone?.onOpenSpecialised}

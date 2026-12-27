@@ -228,7 +228,7 @@ describe("StaffAccessCopyRunService.execute", () => {
     });
 
     /** @scenario "A monitor whose query the target cannot hold is skipped" */
-    it("skips it when the target does not have the query fields", async () => {
+    it("skips it when the target refuses the query", async () => {
       catalog.addMonitor({
         projectId: sourceProjectId,
         name: "Weekly batch",
@@ -236,7 +236,7 @@ describe("StaffAccessCopyRunService.execute", () => {
         level: "batch",
         query,
       });
-      catalog.monitorRules.queryFields = false;
+      catalog.monitorRules.acceptsQueries = false;
 
       const { items } = await executeAll(await replanOfCopy());
 

@@ -50,7 +50,6 @@ const HOUR_MS = 60 * 60 * 1000;
 function doorOverTwoEvaluations() {
   const reported: ReportEvaluationCommandData[] = [];
   const app = createApiFixture<EvaluationApi>({
-    guardrailCallsFailClosed: async () => false,
     findModelForFeature: async () => null,
     listCustomEvaluators: async () => [],
     findMonitorBySlug: async ({ slug }) =>

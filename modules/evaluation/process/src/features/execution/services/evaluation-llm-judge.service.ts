@@ -6,10 +6,9 @@ import type {
   EvaluatorJudgeEngine,
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 /**
- * Runs an LLM judge, for a monitor or a caller, through `ModelProviderApi.judgeStructured` while
- * the project has release_online_evaluations_editor on (ADR-238). Off or unreadable: langevals.
+ * Runs an LLM judge, for a monitor or a caller, through `ModelProviderApi.judgeStructured`
+ * (ADR-238). Where no NLP service is configured, langevals judges what it can.
  * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
  */
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
@@ -18,7 +17,6 @@ import {
   type JudgeUsage,
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
 import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
@@ -61,7 +59,6 @@ import {
   promptCacheLifetimeMsOf,
 } from "../../../rules/evaluation-prompt-cache.rules.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
-import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import { EvaluationJudgeFailureService } from "./evaluation-judge-failure.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
@@ -73,8 +70,6 @@ const LLM_JUDGE_TIMEOUT_MS = 120_000;
 
 type EvaluationLlmJudgeDeps = Readonly<{
   models: Pick<ModelProviderApi, "judgeStructured" | "assertEvaluatorModelEnabled">;
-  flags: Pick<FeatureFlagApi, "isEnabled">;
-  projects: Pick<ProjectApi, "findOrganizationId">;
   /** The shared augmenter every judge's result runs through, so a leak is never hidden. */
   evaluators: Pick<EvaluatorApi, "augmentResult">;
   /** Reads the images and audio of the content, so none is judged as if it were not there. */
@@ -184,29 +179,14 @@ function skippedResultOf({
 
 export class EvaluationLlmJudgeService {
   static create(deps: EvaluationLlmJudgeDeps): EvaluationLlmJudgeService {
-    return new EvaluationLlmJudgeService(deps, EvaluationEditorFlagService.create(deps));
+    return new EvaluationLlmJudgeService(deps);
   }
 
   private readonly failures = EvaluationJudgeFailureService.create();
 
-  private constructor(
-    private readonly deps: EvaluationLlmJudgeDeps,
-    private readonly editorFlag: EvaluationEditorFlagService,
-  ) {}
+  private constructor(private readonly deps: EvaluationLlmJudgeDeps) {}
 
-  /** Whether the project's LLM judges run here; an unreadable flag leaves them on langevals. */
-  isOn({
-    projectId,
-    organizationOf,
-  }: {
-    projectId: string;
-    /** A judge call's shared organization lookup; without one, the project's is read. */
-    organizationOf?: () => Promise<string | undefined>;
-  }): Promise<boolean> {
-    return this.editorFlag.isOn(projectId, organizationOf);
-  }
-
-  /** A run's LLM judge engine judged here where the project has it on, else handed on. */
+  /** A run's LLM judge engine judged here, else handed on. */
   async judgeHere({
     projectId,
     evaluatorType,
@@ -251,7 +231,6 @@ export class EvaluationLlmJudgeService {
     if (reading.kind !== "engine" || data.type !== "default") return ELSEWHERE;
     const { engine } = reading;
     if (engine?.kind !== "llm_judge") return ELSEWHERE;
-    if (!(await this.isOn({ projectId }))) return ELSEWHERE;
     // A call that names no model runs, and is checked, on the catalogue's, as in langevals.
     const settings =
       monitor || savedSettings?.model

@@ -16,7 +16,7 @@ function scheduleOf(id: string, projectId: string): MonitorBatchSchedule {
   return { id, projectId, schedule: DAILY };
 }
 
-async function clockOver(input: { schedules: MonitorBatchSchedule[]; flagOn: Set<string> }) {
+async function clockOver(input: { schedules: MonitorBatchSchedule[] }) {
   const windows = MemoryEvaluationBatchWindowRepository.create();
   await windows.claim({
     projectId: "project-ran",
@@ -25,7 +25,6 @@ async function clockOver(input: { schedules: MonitorBatchSchedule[]; flagOn: Set
     periodEndMs: LATEST_END,
     nowMs: LATEST_END,
   });
-  const flagReads: string[] = [];
   const settled: { monitorIds: readonly string[]; nowMs: number }[] = [];
   const clock = EvaluationBatchClockService.create({
     runner: { runMonitor: async () => undefined },
@@ -33,12 +32,6 @@ async function clockOver(input: { schedules: MonitorBatchSchedule[]; flagOn: Set
       listBatchSchedules: async ({ afterId }) => (afterId ? [] : input.schedules),
     }),
     windows,
-    flag: {
-      isOn: async (projectId) => {
-        flagReads.push(projectId);
-        return input.flagOn.has(projectId);
-      },
-    },
     settle: {
       reportSettled: async ({ monitorIds, nowMs }) => {
         settled.push({ monitorIds, nowMs });
@@ -48,7 +41,7 @@ async function clockOver(input: { schedules: MonitorBatchSchedule[]; flagOn: Set
     backfills: MemoryEvaluationBackfillRepository.create(),
     backfillRunner: { run: async () => undefined },
   });
-  return { clock, flagReads, windows, settled };
+  return { clock, windows, settled };
 }
 
 describe("the batch clock", () => {
@@ -59,7 +52,6 @@ describe("the batch clock", () => {
         scheduleOf("monitor-ran", "project-ran"),
         scheduleOf("monitor-new", "project-new"),
       ],
-      flagOn: new Set(["project-ran", "project-new"]),
     });
 
     const runs = await clock.findDueRuns({ nowMs: NOW });
@@ -73,7 +65,6 @@ describe("the batch clock", () => {
   it("records a window claimed over an hour ago as crashed, and sends no run for it", async () => {
     const { clock, windows } = await clockOver({
       schedules: [scheduleOf("monitor-ran", "project-ran")],
-      flagOn: new Set(["project-ran"]),
     });
 
     const runs = await clock.findDueRuns({ nowMs: NOW });
@@ -90,26 +81,12 @@ describe("the batch clock", () => {
     ]);
   });
 
-  /** @scenario "Without the flag a batch evaluation runs no window" */
-  it("sends no run for a project with the editor flag off, reading the flag once per project", async () => {
-    const { clock, flagReads } = await clockOver({
-      schedules: [scheduleOf("monitor-a", "project-off"), scheduleOf("monitor-b", "project-off")],
-      flagOn: new Set(),
-    });
-
-    const runs = await clock.findDueRuns({ nowMs: NOW });
-
-    expect(runs).toEqual([]);
-    expect(flagReads).toEqual(["project-off"]);
-  });
-
   it("records the settled windows of each page it reads, after the stuck ones failed", async () => {
     const { clock, settled } = await clockOver({
       schedules: [
         scheduleOf("monitor-ran", "project-ran"),
         scheduleOf("monitor-new", "project-new"),
       ],
-      flagOn: new Set(["project-ran", "project-new"]),
     });
 
     await clock.findDueRuns({ nowMs: NOW });

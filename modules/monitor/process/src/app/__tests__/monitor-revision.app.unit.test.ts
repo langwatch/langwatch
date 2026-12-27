@@ -54,7 +54,6 @@ function harness(standing: Partial<typeof SEED> = {}) {
     seed: [{ ...SEED, ...standing, evaluator: null }],
   });
   const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsEditor = true;
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(repository),
     recoverySwitch,

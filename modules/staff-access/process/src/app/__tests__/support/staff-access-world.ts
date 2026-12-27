@@ -178,8 +178,6 @@ export function staffAccessWorld({
     at: Temporal.Instant.from("2026-11-02T10:00:00Z") as Instant,
     cloudOps: true,
     flag: true,
-    /** `<flag key>/<project id>` pairs a project-targeted flag read answers off for. */
-    projectFlagsOff: new Set<string>(),
     /** System-targeted flags that answer other than `flag`, by key. */
     systemFlags: new Map<string, boolean>(),
     /** Each project's resolved model default, keyed `<project id>/<feature key>`. */
@@ -1258,7 +1256,7 @@ export async function redeemedSession({
   return identified?.session as StaffAccessOpsSession;
 }
 
-/** A flag read: the world's one switch, unless the flag is turned off for the project read. */
+/** A flag read: the world's one switch, or the system flag's own value. */
 function flagReadOf({
   state,
   key,
@@ -1266,15 +1264,12 @@ function flagReadOf({
 }: {
   state: {
     flag: boolean;
-    projectFlagsOff: ReadonlySet<string>;
     systemFlags: ReadonlyMap<string, boolean>;
   };
   key: string;
   target: FeatureFlagTarget;
 }): boolean {
-  if (target.kind === "system") return state.systemFlags.get(key) ?? state.flag;
-  if (target.kind !== "project") return state.flag;
-  return state.projectFlagsOff.has(`${key}/${target.projectId}`) ? false : state.flag;
+  return target.kind === "system" ? (state.systemFlags.get(key) ?? state.flag) : state.flag;
 }
 
 /** The choices the world holds, refused while its user store is down. */

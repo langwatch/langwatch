@@ -135,17 +135,13 @@ const savedGuardrail = (row: object) => ({
   ...row,
 });
 
-const hostWith = (guardrailsNameEvaluators: boolean) =>
-  fakeGatewayHost({
-    permissions: ["gatewayGuardrails:manage", "gatewayGuardrails:attach"],
-    guardrailsNameEvaluators,
-  });
+const managerHost = () =>
+  fakeGatewayHost({ permissions: ["gatewayGuardrails:manage", "gatewayGuardrails:attach"] });
 
 function openDrawer({
   virtualKeyId,
   guardrailId,
-  isEditorOn = true,
-}: { virtualKeyId?: string; guardrailId?: string; isEditorOn?: boolean } = {}) {
+}: { virtualKeyId?: string; guardrailId?: string } = {}) {
   const onClose = vi.fn();
   renderWithGatewayHost(
     <GuardrailDrawer
@@ -154,7 +150,7 @@ function openDrawer({
       projectId="proj-1"
       onClose={onClose}
     />,
-    { host: hostWith(isEditorOn) },
+    { host: managerHost() },
   );
   return { onClose, user: userEvent.setup() };
 }
@@ -212,7 +208,7 @@ describe("the guardrail drawer on evaluators", () => {
   });
   afterEach(cleanup);
 
-  describe("when the editor flag is on", () => {
+  describe("when the drawer opens", () => {
     /** @scenario "The drawer offers fast engines and shows why the others cannot be picked" */
     it("offers the decision judge and disables the LLM judge under its reason", async () => {
       openDrawer();
@@ -519,7 +515,7 @@ describe("the guardrail drawer on evaluators", () => {
 
     /** @scenario "The virtual key page opens the drawer for that key" */
     it("opens the drawer for the key from its page", async () => {
-      const host = hostWith(true);
+      const host = managerHost();
       renderWithGatewayHost(
         <GuardrailAttachmentsSection
           organizationId="org-1"
@@ -542,10 +538,11 @@ describe("the guardrail drawer on evaluators", () => {
     });
   });
 
-  describe("when the editor flag is off", () => {
-    /** @scenario "With the editor flag off the drawer is the one on monitors" */
+  describe("when a guardrail made on a guardrail monitor is edited", () => {
+    /** @scenario "A guardrail made on a guardrail monitor is edited on the monitors" */
     it("lists the evaluators with a guardrail monitor and no labels", async () => {
-      openDrawer({ isEditorOn: false });
+      state.guardrails = [savedGuardrail({ usesMonitor: true, evaluatorId: "ev-monitored" })];
+      openDrawer({ guardrailId: "gr-1" });
 
       expect(await screen.findByRole("option", { name: /Monitored check/ })).toBeInTheDocument();
       expect(screen.queryByRole("option", { name: "Tone" })).not.toBeInTheDocument();
@@ -558,7 +555,7 @@ describe("the guardrail drawer on evaluators", () => {
       state.guardrails = [savedGuardrail(onMonitor)];
       editedByAnother(onMonitor);
       state.update.mockRejectedValueOnce(failure("gateway_guardrail_changed"));
-      const { user, onClose } = openDrawer({ guardrailId: "gr-1", isEditorOn: false });
+      const { user, onClose } = openDrawer({ guardrailId: "gr-1" });
       await user.type(await field("name"), " on requests");
       await user.click(await field("submit"));
       await waitFor(() => expect(state.readListAgain).toHaveBeenCalledTimes(1));
@@ -566,7 +563,7 @@ describe("the guardrail drawer on evaluators", () => {
       await waitFor(() => expect(state.readListAgain).toHaveBeenCalledTimes(2));
       expect(onClose).not.toHaveBeenCalled();
       cleanup();
-      openDrawer({ guardrailId: "gr-1", isEditorOn: false });
+      openDrawer({ guardrailId: "gr-1" });
       await user.click(await field("submit"));
 
       await waitFor(() => expect(state.update).toHaveBeenCalledTimes(3));

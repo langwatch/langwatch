@@ -720,21 +720,18 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
             },
           },
           {
-            // Creating an evaluation is a drawer on the online-evaluations page;
-            // both retired addresses served the same forward, so both open it.
+            // Creating an online evaluation starts from its templates page.
             path: "/:project/evaluations/new",
             redirect: {
               from: "/:project/evaluations/new",
-              to: "/:project/online-evaluations",
-              pinParams: { "drawer.open": "evaluatorCategorySelector" },
+              to: "/:project/online-evaluations/templates",
             },
           },
           {
             path: "/:project/evaluations/new/choose",
             redirect: {
               from: "/:project/evaluations/new/choose",
-              to: "/:project/online-evaluations",
-              pinParams: { "drawer.open": "evaluatorCategorySelector" },
+              to: "/:project/online-evaluations/templates",
             },
           },
           {
@@ -752,11 +749,17 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
           },
           {
             path: "/:project/evaluations/:id/edit",
-            page: "pages/[project]/evaluations/[id]/edit",
+            redirect: {
+              from: "/:project/evaluations/:id/edit",
+              to: "/:project/online-evaluations/:id/edit",
+            },
           },
           {
             path: "/:project/evaluations/:id/edit/choose",
-            page: "pages/[project]/evaluations/[id]/edit/choose",
+            redirect: {
+              from: "/:project/evaluations/:id/edit/choose",
+              to: "/:project/online-evaluations/:id/edit",
+            },
           },
           {
             path: "/:project/traces",

@@ -55,8 +55,6 @@ export async function harness(
   input: {
     seed?: readonly Monitor[];
     evaluators?: Readonly<Record<string, Record<string, unknown>>>;
-    isSaas?: boolean;
-    editor?: boolean;
     evaluatorApi?: (real: EvaluatorApi) => EvaluatorApi;
     repository?: (memory: MemoryMonitorRepository) => MonitorRepository;
     /** Whether a project may run the PII model, or a read that fails; available unless said. */
@@ -64,7 +62,10 @@ export async function harness(
     piiLeftOn?: NonNullable<Parameters<typeof createMonitorTestApp>[0]>["piiLeftOn"];
   } = {},
 ) {
-  const real = evaluatorOverMemory(input.piiAccess ? { piiAccess: input.piiAccess } : {});
+  const real = evaluatorOverMemory({
+    savesEngines: false,
+    ...(input.piiAccess ? { piiAccess: input.piiAccess } : {}),
+  });
   for (const [id, config] of Object.entries(input.evaluators ?? {})) {
     const isRetired = config["evaluatorType"] === LANGUAGE_DETECTION;
     await real.create({
@@ -83,14 +84,12 @@ export async function harness(
     seed: (input.seed ?? []).map((monitor) => ({ ...monitor, evaluator: null })),
   });
   const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsEditor = input.editor ?? true;
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(
       (input.repository ? input.repository(memory) : memory) as MemoryMonitorRepository,
     ),
     evaluatorApi,
     recoverySwitch,
-    isSaas: input.isSaas ?? false,
     ...(input.piiLeftOn ? { piiLeftOn: input.piiLeftOn } : {}),
     analytics: createApiFixture<AnalyticsApi>(realStatementDescriber()),
     projects: createApiFixture<ProjectApi>({

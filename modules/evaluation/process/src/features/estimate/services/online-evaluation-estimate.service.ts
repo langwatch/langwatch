@@ -17,7 +17,6 @@ import { z } from "zod";
 
 import type { OnlineEvaluationEstimateCacheRepository } from "../../../repositories/online-evaluation-estimate-cache.repository.ts";
 import type { EvaluationDraftPreconditionService } from "../../execution/services/evaluation-draft-precondition.service.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import {
   engineReadsContent,
   estimateCallsOf,
@@ -67,8 +66,6 @@ import {
 
 const logger = createLogger("langwatch:evaluation:online-estimate");
 
-type Issue = Extract<OnlineEvaluationEstimate, { valid: false }>["issues"][number];
-
 type OnlineEvaluationEstimateDeps = Readonly<{
   analytics: Pick<
     AnalyticsApi,
@@ -79,7 +76,6 @@ type OnlineEvaluationEstimateDeps = Readonly<{
     | "assertLangWatchQLWithinBounds"
   >;
   monitors: Pick<MonitorApi, "describeQuery">;
-  editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
   /** Which matches the draft's kept conditions let through, as a live run decides it. */
   preconditions: Pick<EvaluationDraftPreconditionService, "pickInTime">;
   cache: OnlineEvaluationEstimateCacheRepository;
@@ -140,9 +136,6 @@ export class OnlineEvaluationEstimateService {
     by: OnlineEvaluationEstimateReader,
   ): Promise<OnlineEvaluationEstimate> {
     const { projectId, level, query } = input;
-    if (!(await this.deps.editorFlag.isOn(projectId))) {
-      return { valid: false, issues: [EDITOR_UNAVAILABLE] };
-    }
     const described = await this.deps.monitors.describeQuery({
       projectId,
       level,
@@ -413,9 +406,3 @@ export class OnlineEvaluationEstimateService {
     return isEmpty ? DEFAULT_SIZE : { bytes, ...media, sizedFrom: "sample" };
   }
 }
-
-const EDITOR_UNAVAILABLE: Issue = {
-  field: "query",
-  code: "online_evaluations_editor_unavailable",
-  message: "Cost estimates for online evaluations are not available on this project yet.",
-};

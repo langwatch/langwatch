@@ -243,12 +243,20 @@ every row the move writes, and so does this release with the editor flag turned 
     not refused, since the API, the MCP server and the CLI never ask, and the step clears it.
     See `modules/monitor/specs/monitor-pii-switched-on.feature`.
 
+14. **The flag is gone.** The old online evaluation drawer, its list and
+    `release_online_evaluations_editor` are removed now that it is on for everyone. The evaluator
+    drawer stays for ready-made and workflow evaluators and for experiments, and the old automation
+    drawer for the actions the new editor does not offer. Every project records engines, runs
+    its queries and is moved: the rules above for a flag that is off hold only on an older release
+    after a rollback, and a project held for its flag is moved by the next hourly pass. The
+    query-only mark of decision 6 stays while a rollback to such a release is supported.
+
 ## Rollback
 
 The previous release reads every row the move writes. A stored engine parses on its schema
 (`llm_judge`, `decision` and `specialised` are kinds it knows) and agrees with the legacy fields,
 which win on read. A moved monitor carries a query, plan and end rule it already
-reads; on the previous release, and on this one with the flag off, the monitor runs on its
+reads; on the previous release with the flag off, the monitor runs on its
 preconditions, which judge the same traces (decision 9). The previous release does not check
 preconditions after a query matches (decision 6) and never reads the mark, so with the flag on it
 judges every trace, or every conversation end, of a moved monitor whose preconditions are not

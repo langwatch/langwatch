@@ -202,7 +202,6 @@ function harness({
       neverAnswers === "protections" ? pending() : Promise.resolve({ canSeeCosts } as never),
   };
   const tests = EvaluationDraftTestService.create({
-    flag: { isOn: async () => true },
     monitors,
     analytics,
     runner: {

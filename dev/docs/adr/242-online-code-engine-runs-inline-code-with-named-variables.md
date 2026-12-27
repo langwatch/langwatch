@@ -4,7 +4,7 @@
 
 **Status:** Accepted
 
-> One line: while a project has `release_online_evaluations_editor` on, an online evaluation whose
+> One line: an online evaluation whose
 > resolved evaluator version is inline code runs it with the code engine's checks: every variable
 > the code names must be supplied, the code stops after 30 seconds in the NLP engine's code
 > sandbox, and each returned field must have its type. A template's engine is never workflow code.

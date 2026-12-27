@@ -23,6 +23,7 @@ import {
   planOf,
 } from "../../../../__tests__/support/evaluation-query-match.fixtures.ts";
 import { MemoryEvaluationBackfillRepository } from "../../../../repositories/memory/memory.evaluation-backfill.repository.ts";
+import { MemoryEvaluationMicrobatchQueueRepository } from "../../../../repositories/memory/memory.evaluation-microbatch-queue.repository.ts";
 import type {
   JudgedTrace,
   OnlineEvaluationResultBucket,
@@ -31,6 +32,7 @@ import { backfillRevisionOf } from "../../../../rules/evaluation-backfill.rules.
 import { EvaluationDraftPreconditionService } from "../../../execution/services/evaluation-draft-precondition.service.ts";
 import { EvaluationQueryMatchService } from "../../../execution/services/evaluation-query-match.service.ts";
 import { EvaluationTracePreconditionCheckService } from "../../../execution/services/evaluation-trace-precondition-check.service.ts";
+import { EvaluationMicrobatchQueueService } from "../../../microbatch/services/evaluation-microbatch-queue.service.ts";
 import { EvaluationBackfillPageService } from "../evaluation-backfill-page.service.ts";
 import { EvaluationBackfillRunService } from "../evaluation-backfill-run.service.ts";
 import { EvaluationBackfillService } from "../evaluation-backfill.service.ts";
@@ -151,7 +153,6 @@ export function backfillHarness(input: HarnessInput = {}) {
   const backfills = MemoryEvaluationBackfillRepository.create();
   const stored = (input.traces ?? []).toSorted((a, b) => b.occurredAt - a.occurredAt);
   const state = {
-    flag: true,
     now: NOW,
     monitor: (input.monitor ?? traceMonitor()) as MonitorWithEvaluator | undefined,
     /** The windows of queries that are used up. */
@@ -254,7 +255,6 @@ export function backfillHarness(input: HarnessInput = {}) {
       return state.monitor;
     },
   });
-  const flag = { isOnStrictly: async () => state.flag };
   const judged = new Map((input.judged ?? []).map((row) => [row.traceId, row]));
   const results = {
     findJudgedTraces: async ({ traceIds }: { traceIds: readonly string[] }) =>
@@ -268,14 +268,14 @@ export function backfillHarness(input: HarnessInput = {}) {
   const checks = EvaluationTracePreconditionCheckService.create({
     traces,
     queryMatch: EvaluationQueryMatchService.create({
-      flags: { isEnabled: async () => state.flag },
-      projects: { findOrganizationId: async () => "organization-test" },
       traces,
+      microbatchQueue: EvaluationMicrobatchQueueService.create({
+        queue: MemoryEvaluationMicrobatchQueueRepository.create(),
+      }),
     }),
   });
   const service = EvaluationBackfillService.create({
     backfills,
-    flag,
     monitors,
     traces,
     retention: { findRetentionDays: async () => [input.retentionDays ?? 0] },
@@ -291,7 +291,6 @@ export function backfillHarness(input: HarnessInput = {}) {
   const worker = () =>
     EvaluationBackfillRunService.create({
       backfills,
-      flag,
       monitors,
       traces,
       pages,

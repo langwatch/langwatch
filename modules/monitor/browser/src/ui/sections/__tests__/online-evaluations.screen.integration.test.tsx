@@ -6,7 +6,6 @@
  */
 
 import { uiDeclarations, type UiDeclarations } from "@langwatch/browser-host/declarations";
-import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import {
   OnlineEvaluationReplicateNoteToken,
   type OnlineEvaluationReplicateNoteProps,
@@ -17,7 +16,6 @@ import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { monitorWeb } from "../../../monitor.web.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
 
@@ -25,8 +23,6 @@ const { state } = vi.hoisted(() => ({
   state: {
     monitors: [] as Record<string, unknown>[],
     monitorsLoading: false,
-    performance: [] as Record<string, unknown>[],
-    performanceError: false,
     experiments: [] as Record<string, unknown>[],
     providers: [] as Record<string, unknown>[],
   },
@@ -46,7 +42,7 @@ vi.mock("@langwatch/browser-host/capabilities", async (importOriginal) => {
 });
 
 const calls = vi.hoisted(() => ({
-  performanceQuery: vi.fn(),
+  summariesQuery: vi.fn(),
   toggle: vi.fn(),
   remove: vi.fn(),
   copy: vi.fn(),
@@ -115,16 +111,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       evaluations: {
         availableEvaluators: { useQuery: () => ({ data: {} }) },
         listOnlineEvaluationSummaries: {
-          useQuery: () => ({ data: undefined, isError: false, refetch: () => {} }),
-        },
-        getMonitorPerformanceForProject: {
           useQuery: (input: unknown) => {
-            calls.performanceQuery(input);
-            return {
-              data: state.performance,
-              isError: state.performanceError,
-              refetch: () => {},
-            };
+            calls.summariesQuery(input);
+            return { data: undefined, isError: false, refetch: () => {} };
           },
         },
       },
@@ -151,11 +140,9 @@ const monitor = (overrides: Record<string, unknown> = {}) => ({
 beforeEach(() => {
   state.monitors = [monitor()];
   state.monitorsLoading = false;
-  state.performance = [];
-  state.performanceError = false;
   state.experiments = [];
   state.providers = [{ provider: "openai", enabled: true, customModels: null }];
-  calls.performanceQuery.mockReset();
+  calls.summariesQuery.mockReset();
   calls.toggle.mockReset();
   calls.remove.mockReset();
   calls.copy.mockReset();
@@ -232,45 +219,23 @@ describe("given a project with online evaluations and a guardrail", () => {
       const rows = screen.getAllByRole("row").slice(1);
       expect(rows).toHaveLength(2);
       expect(within(rows[1]!).getByText("Guardrail")).toBeInTheDocument();
-      expect(within(rows[0]!).getByText("Online evaluation")).toBeInTheDocument();
-      expect(within(rows[1]!).getByText("Paused")).toBeInTheDocument();
+      expect(within(rows[0]!).queryByText("Guardrail")).toBeNull();
+      expect(
+        within(rows[1]!).getByRole("checkbox", { name: "Resume Jailbreak shield" }),
+      ).not.toBeChecked();
     });
 
-    /** @scenario "The performance is asked for in the reader's own time zone" */
-    it("asks for the performance in the reader's own time zone", () => {
+    /** @scenario "The seven-day results are asked for in the reader's own time zone" */
+    it("asks for the seven-day results in the reader's own time zone", () => {
       renderWithMonitorHost(
         <OnlineEvaluationsScreen />,
         new FakeMonitorHost({ timeZone: "America/New_York" }),
       );
 
-      expect(calls.performanceQuery).toHaveBeenCalledWith({
+      expect(calls.summariesQuery).toHaveBeenCalledWith({
         projectId: "proj-1",
         timeZone: "America/New_York",
       });
-    });
-
-    /** @scenario "Both ways into a monitor's analytics reach the same filtered destination" */
-    it("sends the preview and the row action to the same filtered analytics address", async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithMonitorHost(<OnlineEvaluationsScreen />);
-
-      const preview = screen.getByRole("link", {
-        name: /View analytics for Relevancy on production/,
-      });
-      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
-
-      // Two ways in, and the spec asks that they reach the SAME place: a row
-      // action that widened to the unfiltered analytics would look identical.
-      const destinations = new Set(
-        (await screen.findAllByRole("link", { name: /View analytics/ }))
-          .map((link) => link.getAttribute("href"))
-          .filter((href) => href?.includes("mon_1")),
-      );
-
-      expect(destinations).toEqual(new Set(["/web-app/analytics/evaluations?evaluationId=mon_1"]));
-      expect(preview.getAttribute("href")).toBe(
-        "/web-app/analytics/evaluations?evaluationId=mon_1",
-      );
     });
   });
 
@@ -280,8 +245,7 @@ describe("given a project with online evaluations and a guardrail", () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       renderWithMonitorHost(<OnlineEvaluationsScreen />);
 
-      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
-      await user.click(await screen.findByText("Disable"));
+      await user.click(screen.getByRole("checkbox", { name: "Pause Relevancy on production" }));
 
       expect(calls.toggle).toHaveBeenCalledWith({
         id: "mon_1",
@@ -298,8 +262,7 @@ describe("given a project with online evaluations and a guardrail", () => {
       state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: false })];
       renderWithMonitorHost(<OnlineEvaluationsScreen />);
 
-      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
-      await user.click(await screen.findByText("Enable"));
+      await user.click(screen.getByRole("checkbox", { name: "Resume Relevancy on production" }));
 
       const dialog = await screen.findByTestId("pii-price-dialog");
       expect(dialog).toHaveTextContent("$0.50 per 1M characters");
@@ -531,36 +494,6 @@ describe("given a reader replicating an online evaluation", () => {
   });
 });
 
-describe("given the performance read failed", () => {
-  describe("when the page is opened", () => {
-    /** @scenario "An unavailable performance trend says so rather than drawing a flat line" */
-    it("says the performance is unavailable rather than drawing a flat line", () => {
-      state.performanceError = true;
-      renderWithMonitorHost(<OnlineEvaluationsScreen />);
-
-      expect(screen.getByText("Performance unavailable")).toBeInTheDocument();
-      expect(screen.queryByRole("figure", { name: /Performance trend/ })).toBeNull();
-    });
-  });
-});
-
-describe("given a reader without analytics access", () => {
-  describe("when the page is opened", () => {
-    /** @scenario "A reader without analytics access is told so rather than shown a dead link" */
-    it("says analytics access is required instead of offering a link", () => {
-      renderWithMonitorHost(
-        <OnlineEvaluationsScreen />,
-        new FakeMonitorHost({
-          grants: new Set(["evaluations:view", "evaluations:manage"]),
-        }),
-      );
-
-      expect(screen.getByText("Analytics access required")).toBeInTheDocument();
-      expect(screen.queryByRole("link", { name: /View analytics/ })).toBeNull();
-    });
-  });
-});
-
 describe("given a monitor authored in the retired evaluation wizard", () => {
   beforeEach(() => {
     state.monitors = [monitor({ experimentId: "exp_1" })];
@@ -575,7 +508,7 @@ describe("given a monitor authored in the retired evaluation wizard", () => {
 
   describe("when it is edited", () => {
     /** @scenario "Editing a monitor authored in the retired wizard opens the workbench" */
-    it("goes to that experiment's workbench rather than to the drawer", async () => {
+    it("goes to that experiment's workbench rather than to the editor", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />);
 
@@ -584,39 +517,6 @@ describe("given a monitor authored in the retired evaluation wizard", () => {
 
       expect(host.navigations).toEqual(["/web-app/experiments/workbench/relevancy-wizard"]);
       expect(host.overlays).toEqual([]);
-    });
-  });
-});
-
-describe("given a monitor that was not authored in the retired wizard", () => {
-  describe("when it is edited", () => {
-    /** @scenario "Editing any other monitor asks the application for the online evaluation drawer" */
-    it("asks the application for the online evaluation drawer, naming the monitor", async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 0 });
-      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />);
-
-      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
-      await user.click(await screen.findByText("Edit"));
-
-      expect(host.overlays).toEqual([
-        { drawer: "onlineEvaluation", params: { monitorId: "mon_1" } },
-      ]);
-      expect(host.navigations).toEqual([]);
-    });
-  });
-});
-
-describe("given a reader who may manage evaluations", () => {
-  describe("when the header actions are used", () => {
-    /** @scenario "Creating an online evaluation and setting up a guardrail are two different requests" */
-    it("asks for the online evaluation drawer and the guardrails drawer separately", async () => {
-      const user = userEvent.setup({ pointerEventsCheck: 0 });
-      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />);
-
-      await user.click(screen.getByRole("button", { name: /New online evaluation/ }));
-      await user.click(screen.getByRole("button", { name: /Set up guardrail/ }));
-
-      expect(host.overlays).toEqual([{ drawer: "onlineEvaluation" }, { drawer: "guardrails" }]);
     });
   });
 });
@@ -636,22 +536,20 @@ describe("given a reader who may not manage evaluations", () => {
   });
 });
 
-describe("given a project with the online evaluation editor on", () => {
-  describe("when a reader who may manage evaluations opens the page", () => {
-    /** @scenario "The online evaluations page opens the new editor" */
-    it("opens the templates from New online evaluation, with no button to the old drawer", async () => {
+describe("given a reader who may manage evaluations", () => {
+  describe("when the header actions are used", () => {
+    /** @scenario "The online evaluations page opens the editor's templates" */
+    /** @scenario "Creating an online evaluation and setting up a guardrail are two different requests" */
+    it("opens the templates and the guardrails drawer separately", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      const { host } = renderWithMonitorHost(
-        <OnlineEvaluationsScreen />,
-        new FakeMonitorHost({ editorEnabled: true }),
-      );
+      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />);
 
-      expect(screen.queryByRole("button", { name: /New editor/ })).toBeNull();
       await user.click(screen.getByRole("button", { name: /New online evaluation/ }));
-      expect(screen.queryByRole("button", { name: /More evaluation types/ })).toBeNull();
-
       expect(host.navigations).toEqual(["/web-app/online-evaluations/templates"]);
       expect(host.overlays).toEqual([]);
+
+      await user.click(screen.getByRole("button", { name: /Set up guardrail/ }));
+      expect(host.overlays).toEqual([{ drawer: "guardrails" }]);
     });
   });
 
@@ -667,16 +565,13 @@ describe("given a project with the online evaluation editor on", () => {
 
     async function edit() {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      const rendered = renderWithMonitorHost(
-        <OnlineEvaluationsScreen />,
-        new FakeMonitorHost({ editorEnabled: true }),
-      );
+      const rendered = renderWithMonitorHost(<OnlineEvaluationsScreen />, new FakeMonitorHost());
       await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
       await user.click(await screen.findByText("Edit"));
       return rendered.host;
     }
 
-    /** @scenario "With the editor on, every evaluation opens in the editor" */
+    /** @scenario "Every evaluation opens in the editor" */
     it("opens a trace-level evaluation with a code judge in the editor", async () => {
       state.monitors = [monitor(editable)];
       const host = await edit();
@@ -685,7 +580,7 @@ describe("given a project with the online evaluation editor on", () => {
       expect(host.overlays).toEqual([]);
     });
 
-    /** @scenario "With the editor on, every evaluation opens in the editor" */
+    /** @scenario "Every evaluation opens in the editor" */
     it.each([
       ["a conversation-level one set up before queries", { level: "thread", query: null }],
       ["one with a workflow evaluator", { evaluator: { ...codeEvaluator, type: "workflow" } }],
@@ -706,21 +601,6 @@ describe("given a project with the online evaluation editor on", () => {
 
       expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_1/edit"]);
       expect(host.overlays).toEqual([]);
-    });
-  });
-});
-
-describe("given a project with the online evaluation editor off", () => {
-  describe("when the page is opened", () => {
-    /** @scenario "Without the flag the page offers only the drawer" */
-    it("offers no editor on the page, and the editor's screen needs the flag to exist", () => {
-      renderWithMonitorHost(<OnlineEvaluationsScreen />);
-
-      expect(screen.getByRole("button", { name: /New online evaluation/ })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: /New editor/ })).toBeNull();
-
-      const editor = monitorWeb.installation.screens["pages/[project]/online-evaluations/new"];
-      expect(editor?.flags).toEqual([FrontendFlags.release_online_evaluations_editor]);
     });
   });
 });

@@ -8,7 +8,6 @@ import {
   type Evaluator,
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { getEnvironment } from "@langwatch/ksuid";
 import type {
   Monitor,
@@ -119,7 +118,6 @@ function monitorOf({ id, input }: { id: string; input: MonitorCreateInput }): Mo
 }
 
 type Setup = {
-  flag?: "on" | "off" | "unreadable";
   /** An install without the NLP service passes null. */
   nlpServiceUrl?: string | null;
   topics?: TopicClusteringSeedTopicRow[];
@@ -139,7 +137,6 @@ type Setup = {
 type StoredMonitor = { id: string; input: MonitorCreateInput; deleted: boolean };
 
 type HarnessState = {
-  flag: "on" | "off" | "unreadable";
   refuseMonitor: boolean;
   /** Every report is refused while set, as a queue that is down. */
   failReports: boolean;
@@ -351,9 +348,6 @@ function serviceOf({
       traces,
       now,
     }),
-    flags: createApiFixture<FeatureFlagApi>({
-      resolveEnabledState: async () => state.flag,
-    }),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org_1" }),
     backfill: TopicMoveBackfillService.create({
       traces,
@@ -373,7 +367,6 @@ export function harness(setup: Setup = {}) {
   const reported: ReportEvaluationCommandData[] = [];
   const pageReads: TraceTopicAssignmentPageInput[] = [];
   const state: HarnessState = {
-    flag: setup.flag ?? "on",
     refuseMonitor: setup.refuseMonitor ?? false,
     failReports: false,
     now: NOW,
@@ -425,7 +418,10 @@ export function harness(setup: Setup = {}) {
     /** The passes that move the project: the one that creates it, then one for its history. */
     move: async (signal?: AbortSignal) => {
       const outcome = await pass(signal);
-      return outcome.report?.reason === "history_waits" ? pass(signal) : outcome;
+      const { report } = outcome;
+      const isObject = typeof report === "object" && report !== null;
+      const isWaiting = isObject && "reason" in report && report.reason === "history_waits";
+      return isWaiting ? pass(signal) : outcome;
     },
   };
 }

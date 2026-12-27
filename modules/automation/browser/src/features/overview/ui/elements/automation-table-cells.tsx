@@ -8,7 +8,6 @@ import {
   Badge,
   Box,
   Button,
-  Code,
   Heading,
   HStack,
   Text,
@@ -19,27 +18,7 @@ import { type TimeInput, nowInstant, toEpochMs, readableDate } from "@langwatch/
 import { HelpCircle, Plus } from "lucide-react";
 import { Fragment } from "react";
 
-import { resolveSeriesLabel } from "../../../../model/graph-series.ts";
-import { ClampedText } from "../../../../ui/elements/clamped-text.tsx";
-import { FilterDisplay } from "../../../../ui/elements/filter-display.tsx";
 import type { TriggerActionParams } from "../../model/trigger-action-params.ts";
-
-const OPERATOR_LABELS: Record<string, string> = {
-  gt: "greater than",
-  lt: "less than",
-  gte: "greater than or equal",
-  lte: "less than or equal",
-  eq: "equal to",
-};
-
-const TIME_PERIOD_LABELS: Record<number, string> = {
-  1: "1 minute",
-  5: "5 minutes",
-  15: "15 minutes",
-  30: "30 minutes",
-  60: "1 hour",
-  1440: "1 day",
-};
 
 export interface AutomationListTrigger {
   active: boolean;
@@ -128,21 +107,6 @@ export function LastFiredCell({
         lastFiredAt={stats?.lastFiredAt ?? null}
       />
     </VStack>
-  );
-}
-
-export function FiringStatus({ firing }: { firing: boolean }) {
-  return firing ? (
-    <HStack gap={1.5}>
-      <Box width="8px" height="8px" borderRadius="full" bg="red.solid" />
-      <Text as="span" textStyle="sm" color="red.fg">
-        Firing
-      </Text>
-    </HStack>
-  ) : (
-    <Text as="span" textStyle="sm" color="fg.muted">
-      OK
-    </Text>
   );
 }
 
@@ -263,109 +227,6 @@ export function ReportRunCells({
       </ListTable.Cell>
     </>
   );
-}
-
-/** The "Watches" cell of a graph-watching row, named "Graph · <name>" as the wizard names it. */
-export function GraphWatchCell({
-  graphName,
-  graph,
-  seriesName,
-}: {
-  graphName: string | null;
-  graph?: unknown;
-  seriesName?: string;
-}) {
-  const seriesLabel = seriesName ? (resolveSeriesLabel(graph, seriesName) ?? seriesName) : null;
-  return (
-    <VStack align="start" gap={0}>
-      {graphName ? (
-        <Text textStyle="sm" fontWeight="medium" lineClamp={1}>
-          {`Graph · ${graphName}`}
-        </Text>
-      ) : (
-        <Text textStyle="sm" color="fg.muted">
-          Graph deleted
-        </Text>
-      )}
-      {seriesLabel ? (
-        <Text textStyle="xs" color="fg.muted" lineClamp={1}>
-          {seriesLabel}
-        </Text>
-      ) : null}
-    </VStack>
-  );
-}
-
-/** The firing rule under a graph-watching row's "Watches" cell. Mirrors the
- *  dashboard "Configure Alert" copy (`greater than`, `over 5 minutes`). */
-export function AlertRuleCell({ actionParams }: { actionParams: TriggerActionParams }) {
-  const operator = actionParams.operator ? OPERATOR_LABELS[actionParams.operator] : null;
-  const window = actionParams.timePeriod ? TIME_PERIOD_LABELS[actionParams.timePeriod] : null;
-  if (!operator && actionParams.threshold === undefined) {
-    return (
-      <Text textStyle="sm" color="fg.muted">
-        —
-      </Text>
-    );
-  }
-  return (
-    <Text textStyle="sm">
-      {operator ? `${operator} ` : ""}
-      {actionParams.threshold !== undefined ? actionParams.threshold : ""}
-      {window ? ` · over ${window}` : ""}
-    </Text>
-  );
-}
-
-/**
- * The subject cell of a trace-filter row: the matches-every-trace notice the
- * caller decides on, which monitors apply, and the saved query (or the legacy
- * structured filters).
- */
-export function TraceFilterCell({
-  notice,
-  checks,
-  filterQuery,
-  filters,
-}: {
-  notice: React.ReactNode;
-  checks: React.ReactNode;
-  filterQuery: string | null;
-  filters: unknown;
-}) {
-  return (
-    <VStack gap={2} align="stretch" minWidth={0}>
-      <Text textStyle="sm" fontWeight="medium" lineClamp={1}>
-        Trace filter
-      </Text>
-      {notice}
-      {checks}
-      {traceSubjectOf({ filterQuery, filters })}
-    </VStack>
-  );
-}
-
-/** ADR-043: the search query when set, else the legacy structured filters, else nothing. */
-function traceSubjectOf({
-  filterQuery,
-  filters,
-}: {
-  filterQuery: string | null;
-  filters: unknown;
-}): React.ReactNode {
-  if (filterQuery) {
-    return (
-      <ClampedText lineClamp={2}>
-        <Code size="sm" variant="surface" display="block" minWidth={0} wordBreak="break-word">
-          {filterQuery}
-        </Code>
-      </ClampedText>
-    );
-  }
-  if (typeof filters === "string" && filters && filters !== "{}") {
-    return <FilterDisplay filters={filters} hasBorder={true} shouldClampValues={false} />;
-  }
-  return null;
 }
 
 /** Email addresses that wrap at their seams (after `@`, before a `.`), never mid-word. */

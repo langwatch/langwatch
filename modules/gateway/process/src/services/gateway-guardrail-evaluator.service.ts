@@ -5,7 +5,6 @@ import {
   type EvaluatorWithFields,
   readVerdictEngine,
 } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   defaultGatewayGuardrailVariables,
   type GatewayGuardrailDirection,
@@ -17,7 +16,6 @@ import {
   type GatewayGuardrailVariables,
   GatewayGuardrailVariablesInvalidError,
 } from "@langwatch/gateway-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
 
 import {
   detectsPii,
@@ -26,8 +24,6 @@ import {
   guardrailFieldsOf,
   guardrailSettingsOf,
 } from "../rules/gateway-guardrail-engine.rules.ts";
-
-export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
 
 /** What a check runs for one evaluator: its type, settings, version and verdict engine. */
 export type GuardrailEvaluatorRun = {
@@ -45,32 +41,11 @@ export type GuardrailEvaluatorReading =
 
 /** Reads the evaluator a guardrail names, at its label: what may be saved, and what runs. */
 export class GatewayGuardrailEvaluatorService {
-  static create(input: {
-    evaluators: EvaluatorApi;
-    projects: Pick<ProjectApi, "findOrganizationId">;
-    flags: Pick<FeatureFlagApi, "isEnabled">;
-  }): GatewayGuardrailEvaluatorService {
+  static create(input: { evaluators: EvaluatorApi }): GatewayGuardrailEvaluatorService {
     return new GatewayGuardrailEvaluatorService(input);
   }
 
-  private constructor(
-    private readonly deps: {
-      evaluators: EvaluatorApi;
-      projects: Pick<ProjectApi, "findOrganizationId">;
-      flags: Pick<FeatureFlagApi, "isEnabled">;
-    },
-  ) {}
-
-  /** Whether a new guardrail names its evaluator itself; one already saved never asks. */
-  async namesEvaluatorItself(projectId: string): Promise<boolean> {
-    const organizationId = await this.deps.projects.findOrganizationId(projectId);
-    if (!organizationId) return false;
-    return this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
-      kind: "project",
-      projectId,
-      organizationId,
-    });
-  }
+  private constructor(private readonly deps: { evaluators: EvaluatorApi }) {}
 
   async list(projectId: string): Promise<GatewayGuardrailEvaluator[]> {
     const evaluators = await this.deps.evaluators.getAllWithFields({ projectId });

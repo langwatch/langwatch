@@ -105,11 +105,10 @@ export interface EvaluationExecutionDeps {
   projects: Pick<ProjectApi, "findOrganizationId">;
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
-  /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "isOn">;
+  /** Runs an LLM judge engine in TypeScript (ADR-238). */
+  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere">;
   /** The organization's plan, read only when the judge refuses at the $1 limit (ADR-174 d. 19). */
   plans?: EvaluationPlanReader;
-  editorFlag?: { isOn(projectId: string): Promise<boolean> };
   /** Reads the images and audio a judge is asked about. */
   media: Pick<EvaluationJudgeMediaService, "read">;
 }

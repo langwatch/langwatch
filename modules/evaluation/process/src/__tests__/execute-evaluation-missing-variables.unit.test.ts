@@ -53,7 +53,7 @@ function matchedRun(input: {
   const variables = input.variables === undefined ? { question: "refund?" } : input.variables;
   return {
     monitor,
-    harness: matchHarness({ withMicrobatch: true }),
+    harness: matchHarness(),
     overrides: { microbatch: { variables } },
   };
 }
@@ -137,7 +137,7 @@ describe("a judge that reads a variable its query does not select", () => {
         schedule: { cron: "0 0 * * *", timezone: "UTC" },
         evaluator: llmJudge("Is {{output}} polite?"),
       }),
-      harness: matchHarness({ withMicrobatch: true }),
+      harness: matchHarness(),
       overrides: {
         batch: {
           periodStartMs: Date.parse("2026-12-17T00:00:00.000Z"),
@@ -269,22 +269,8 @@ describe("a judge that reads a variable its query does not select", () => {
         { microbatch: { variables: null } },
       ],
     ])("judges a query that selects no variables %s", async (_name, monitor, overrides) => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
       const { deps } = await prepare({ monitor, harness, overrides });
-
-      expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
-    });
-
-    /** @scenario "An evaluation judged from its own mappings is not checked" */
-    it("judges an evaluation with a query while the flag is off", async () => {
-      const { deps } = await prepare({
-        monitor: buildMonitor({
-          query: "SELECT TraceId, CapturedInput AS question FROM traces",
-          matchPlan: planOf([CHANNEL_WEB], [QUESTION]),
-          evaluator,
-        }),
-        harness: matchHarness({ flag: false }),
-      });
 
       expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
     });

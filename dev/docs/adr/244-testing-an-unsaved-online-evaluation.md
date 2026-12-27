@@ -4,7 +4,7 @@
 
 **Status:** Accepted
 
-> One line: behind `release_online_evaluations_editor`, `evaluations.testOnlineEvaluation` runs a
+> One line: `evaluations.testOnlineEvaluation` runs a
 > draft online evaluation on at most 10 traces of the last 7 days its query matches, as the
 > member: a `keys` pass, a `page` pass for the variables, then the draft evaluator through the run
 > path online runs take. Nothing is reported, no cap counts it, and each priced call is a `Cost`
