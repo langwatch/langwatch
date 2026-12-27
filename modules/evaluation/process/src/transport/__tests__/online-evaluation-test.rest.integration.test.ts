@@ -858,7 +858,7 @@ describe("POST /api/v1/evaluators/test", () => {
       limitUsd: 1,
     });
 
-    expect(body.rows.map((row: { rowId: string }) => row.rowId)).toEqual(["1", "2"]);
+    expect(body.rows.map((row) => row.rowId)).toEqual(["1", "2"]);
   });
 
   /** @scenario "Two rows with one id are refused" */

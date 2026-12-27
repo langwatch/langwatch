@@ -663,6 +663,26 @@ export interface paths {
         patch: operations["patchApiDatasetBySlugOrIdRecordsByRecordId"];
         trace?: never;
     };
+    "/api/v1/evaluators/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test an evaluator on rows you send
+         * @description Run a saved evaluator, at its latest version, a label or a version, or one that is not saved, on up to 50 rows, and compare each answer with the expected one. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's, are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.
+         */
+        post: operations["postApiEvaluatorsTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/evaluators": {
         parameters: {
             query?: never;
@@ -10110,6 +10130,137 @@ export interface operations {
                         createdAt: string;
                         /** Format: date-time */
                         updatedAt: string;
+                    };
+                };
+            };
+        };
+    };
+    postApiEvaluatorsTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description A saved evaluator. */
+                    evaluatorId?: string;
+                    /** @description The evaluator's deploy label to run. Default: its latest version. */
+                    evaluatorLabel?: string;
+                    /** @description The evaluator's version to run, in place of a label. */
+                    evaluatorVersion?: number;
+                    /** @description An evaluator that is not saved, in place of evaluatorId. */
+                    evaluator?: {
+                        /** @description A built-in evaluator, e.g. langevals/llm_boolean. */
+                        evaluatorType: string;
+                        /**
+                         * @description Its settings, such as model and prompt.
+                         * @default {}
+                         */
+                        settings?: {
+                            [key: string]: unknown;
+                        };
+                    };
+                    /** @description The rows to judge, 1 to 50. */
+                    rows: {
+                        /** @description Names the row in the answer. Default: its place, from 1. */
+                        id?: string;
+                        /** @description What the evaluator reads, by name, e.g. {"input":"...","output":"..."}. */
+                        variables: {
+                            [key: string]: unknown;
+                        };
+                        /** @description The answer you expect, such as true, false, a label or a score. */
+                        expected?: string;
+                        /** @description The trace the row came from: an LLM judge also gets the files of that trace. */
+                        traceId?: string;
+                    }[];
+                    /** @description The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap. */
+                    limitUsd?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        rows: {
+                            rowId: string;
+                            variables: {
+                                [key: string]: unknown;
+                            };
+                            /** @enum {string} */
+                            status: "processed" | "skipped" | "error";
+                            passed: boolean | null;
+                            score: number | null;
+                            label: string | null;
+                            details: string | null;
+                            costUsd: number | null;
+                            expected: string | null;
+                            agrees: boolean | null;
+                        }[];
+                        agreement: {
+                            matched: number;
+                            compared: number;
+                        };
+                        /** @description What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them. */
+                        totalCostUsd: number | null;
+                        /** @description Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes. */
+                        hasLateCosts: boolean;
+                        /** @description The spending limit that was sent; null for an evaluator that costs nothing. */
+                        limitUsd: number | null;
+                        /** @description How many judge calls were started. */
+                        judgeCalls: number;
+                        /** @description Calls that may have cost money and answered no cost. They are not in totalCostUsd. */
+                        unknownCostCalls: number;
+                        /** @description Whether rows were left unjudged, as skipped, because of limitUsd. */
+                        stoppedAtLimit: boolean;
+                        /**
+                         * @description true when the project hides captured content from this key.
+                         * @constant
+                         */
+                        contentHidden?: true;
+                    };
+                };
+            };
+            /** @description Response 402 */
+            402: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
+                    };
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        error: string;
+                        message?: string;
                     };
                 };
             };
