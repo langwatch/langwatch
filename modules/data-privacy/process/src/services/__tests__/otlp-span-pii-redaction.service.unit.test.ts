@@ -547,7 +547,7 @@ describe("given strict analysis is switched off", () => {
 });
 
 describe("given a rule that cannot be read and no analysis service", () => {
-  /** @scenario "A span whose rule could not be read is marked where there is no Presidio" */
+  /** @scenario "A span whose rule could not be read is marked" */
   it("marks the span, as the rule may have asked for names", async () => {
     const span = spanWith([{ key: "langwatch.input", value: { stringValue: "I am Ana Silva" } }]);
 
@@ -558,6 +558,24 @@ describe("given a rule that cannot be read and no analysis service", () => {
     }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
 
     expect(attributeValue(span, PRIVACY_PII_INCOMPLETE_MARKER_ATTR)).toBe("strict");
+  });
+
+  /** @scenario "A span whose rule could not be read is marked" */
+  it("marks a span of many attributes once", async () => {
+    const values = Array.from({ length: 5 }, (_, i) => ({
+      key: `note.${i}`,
+      value: { stringValue: "I am Ana Silva" },
+    }));
+    const span = spanWith(values);
+
+    await serviceWith({
+      transport: notConfigured(),
+      policy: new Error("database unreachable"),
+      isProduction: true,
+    }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
+
+    const keys = span.attributes.map(({ key }) => key);
+    expect(keys).toEqual([...values.map(({ key }) => key), PRIVACY_PII_INCOMPLETE_MARKER_ATTR]);
   });
 });
 

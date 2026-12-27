@@ -203,7 +203,7 @@ describe("given the Data Privacy page", () => {
       noPickerOrPrice();
       expect(
         await screen.findByText(
-          "Strict here uses the rule-based detector. The rule-based detector looks for names in Latin, Cyrillic, Greek, Arabic, Hindi and Telugu script, and finds few in Chinese. It does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. The LangWatch PII Redaction Model finds more. Your Enterprise license includes the LangWatch PII Redaction Model: ask whoever runs your deployment to turn it on.",
+          "Strict here uses the rule-based detector. The rule-based detector looks for names in Latin, Cyrillic, Greek, Arabic, Hindi and Telugu script, and finds few in Chinese. It does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. A name inside a file name, a path, a handle or an ID can stay. The LangWatch PII Redaction Model finds more. Your Enterprise license includes the LangWatch PII Redaction Model: ask whoever runs your deployment to turn it on.",
         ),
       ).toBeInTheDocument();
       expect(screen.queryByTestId("pii-redaction-model-licence-advert")).toBeNull();

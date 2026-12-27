@@ -1,6 +1,6 @@
 /**
  * The strict check of one text in this process, with no service: likely names, and the identifiers
- * a pattern finds. It misses some names, so its callers mark what they store.
+ * a pattern finds. It misses some names, as the docs say.
  * Spec: modules/data-privacy/specs/span-pii-redaction.feature
  */
 import { PLATFORM_DEFAULT_DATA_PRIVACY } from "@langwatch/data-privacy-contract";
@@ -27,7 +27,7 @@ import {
   windowEndOf,
 } from "./pii-analysis.rules.ts";
 import { readEscapedCharacters } from "./pii-escaped-letters.rules.ts";
-import { localNamesIn } from "./pii-local-names.rules.ts";
+import { type LocalName, localNamesIn, withoutOverlaps } from "./pii-local-names.rules.ts";
 import { maskRanges } from "./pii-redaction-split.rules.ts";
 
 const NATIVE_FLOOR: RedactionPolicy = {
@@ -106,39 +106,52 @@ async function likelyFindingsIn({
 /** Characters read for names before the event loop gets a turn. */
 export const NAME_SLICE = 50_000;
 
-/** The names and places of a text as sent, a long one read in slices cut where no name is. */
-export function namesInTurns(input: {
+/** Characters read on both sides of a slice, so a name on its edge is read with its sentence. */
+const SLICE_CONTEXT = 200;
+
+/** The names and places of a text as sent, a long one read in slices. */
+export async function namesInTurns({
+  isSureOnly = false,
+  ...input
+}: {
   text: string;
   segmenter: Intl.Segmenter;
   /** Leaves out what only a capital letter speaks for. */
   isSureOnly?: boolean;
 }): Promise<PresidioFinding[]> {
-  return inTurns(namesBySlice(input));
+  const read = readEscapedCharacters(readEscapedLineBreaks(input.text));
+  const names = await inTurns(namesBySlice({ ...input, text: read.text }));
+  return names
+    .filter(({ isSure }) => isSure || !isSureOnly)
+    .map(({ entity, start, end }) => ({
+      entity_type: entity,
+      ...read.sourceOf({ start, end }),
+      score: 1,
+    }));
 }
 
+/** A name that two slices read, each in part or whole, comes back as one. */
 function* namesBySlice({
   text,
   segmenter,
-  isSureOnly = false,
-}: Parameters<typeof namesInTurns>[0]): ScanSteps<PresidioFinding[]> {
-  const read = readEscapedCharacters(readEscapedLineBreaks(text));
-  const found: PresidioFinding[] = [];
-  for (let from = 0; from < read.text.length;) {
+}: {
+  text: string;
+  segmenter: Intl.Segmenter;
+}): ScanSteps<LocalName[]> {
+  const found: LocalName[] = [];
+  for (let from = 0; from < text.length;) {
     if (from > 0) yield;
-    const limit = from + NAME_SLICE;
-    const until =
-      limit < read.text.length ? windowEndOf({ text: read.text, limit }) : read.text.length;
-    for (const { entity, start, end, isSure } of localNamesIn({
-      text: read.text.slice(from, until),
-      segmenter,
-    })) {
-      if (isSureOnly && !isSure) continue;
-      const range = read.sourceOf({ start: from + start, end: from + end });
-      found.push({ entity_type: entity, ...range, score: 1 });
+    const first = Math.max(0, from - SLICE_CONTEXT);
+    const limit = first + NAME_SLICE - SLICE_CONTEXT;
+    const until = limit < text.length ? windowEndOf({ text, limit }) : text.length;
+    const slice = text.slice(first, until + SLICE_CONTEXT);
+    for (const name of localNamesIn({ text: slice, segmenter })) {
+      const [start, end] = [first + name.start, first + name.end];
+      if (end > from && start < until) found.push({ ...name, start, end });
     }
     from = until;
   }
-  return found;
+  return withoutOverlaps(found);
 }
 
 /** The text with its findings and the identifiers only the analyzer knew masked, markers kept. */
@@ -167,11 +180,23 @@ export function maskedText({
     : findings;
   const markersAt = overlappingIn(redactionMarkerRanges(text));
   const wanted = [...kept, ...ids].filter(
-    ({ start, end }) => !matchesPiiException(text.slice(start, end), exceptions),
+    ({ start, end }) => !isExcepted({ finding: text.slice(start, end), exceptions }),
   );
   const apart = wanted.flatMap((finding) =>
     subtractProtectedRanges(finding, markersAt(finding)).map((range) => ({ ...finding, ...range })),
   );
   const ranges = mergeOverlapping(apart);
   return maskRanges({ text, ranges, marker: formatPiiMarker });
+}
+/** Whether an exception matches the finding as it was sent, or with its escapes read. */
+function isExcepted({
+  finding,
+  exceptions,
+}: {
+  finding: string;
+  exceptions: readonly RegExp[];
+}): boolean {
+  if (exceptions.length === 0) return false;
+  const read = readEscapedCharacters(readEscapedLineBreaks(finding)).text;
+  return [finding, read].some((text) => matchesPiiException(text, exceptions));
 }

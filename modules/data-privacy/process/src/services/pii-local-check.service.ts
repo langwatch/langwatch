@@ -56,7 +56,8 @@ export class PiiLocalCheckService {
     const texts: (string | null)[] = [];
     let readSinceTurn = 0;
     for (const item of items) {
-      if (readSinceTurn >= NAME_SLICE) {
+      const next = Math.min(item.text.length, NAME_SLICE);
+      if (readSinceTurn > 0 && readSinceTurn + next > NAME_SLICE) {
         await nextTurn();
         readSinceTurn = 0;
       }

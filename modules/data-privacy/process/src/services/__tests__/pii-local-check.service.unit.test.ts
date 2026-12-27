@@ -35,6 +35,28 @@ describe("given the check of a batch in this process", () => {
     expect(turns).toBeGreaterThanOrEqual(3);
   });
 
+  /** @scenario "A batch of many texts leaves the event loop its turns" */
+  it("gives a turn between two texts just under 50,000 characters", async () => {
+    const items = [1, 2].map(() => itemOf("a ".repeat(NAME_SLICE / 2 - 1)));
+
+    const turns = await turnsDuring(() => PiiLocalCheckService.create().clear({ items, options }));
+
+    expect(turns).toBeGreaterThanOrEqual(1);
+  });
+
+  /** @scenario "A name at the end of a slice of a long text is found whole" */
+  it.each([100, 200, 201, 202, 203, 204, 205, 206, 400])(
+    "finds a name %i characters before the limit with no space to cut at",
+    async (left) => {
+      const before = "a".repeat(NAME_SLICE - left);
+      const items = [itemOf(`${before}我叫王小明。${"a".repeat(1_000)}`)];
+
+      const { texts } = await PiiLocalCheckService.create().clear({ items, options });
+
+      expect(texts).toEqual([`${before}我叫[PERSON]。${"a".repeat(1_000)}`]);
+    },
+  );
+
   /** @scenario "A name at the end of a slice of a long text is found whole" */
   it("cuts a long text between sentences, never inside a name", async () => {
     const sentence = "The order was late. ";

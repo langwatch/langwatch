@@ -31,6 +31,8 @@ describe("given a text checked in this process", () => {
 
     expect(await masked("acn 004 085 616", scope)).toBe("acn 004 085 616");
     expect(await masked("acn 010 499 966", scope)).toBe("acn [AU_ACN]");
+    expect(await masked("acn \\u003004 085 616", scope)).toBe("acn \\u003004 085 616");
+    expect(await masked("acn \\u003010 499 966", scope)).toBe("acn [AU_ACN]");
   });
 
   /** @scenario "The check in the process keeps what is not a name or must not be hidden" */

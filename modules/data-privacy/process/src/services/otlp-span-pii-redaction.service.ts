@@ -357,7 +357,8 @@ export class OtlpSpanPiiRedactionService {
       recordKeys.size === 1 ? { ...options, recordKey: [...recordKeys][0] } : options,
     );
     call.forEach(({ budgeted }, i) => cleared.set(budgeted, texts[i] ?? null));
-    if (mayHoldNames) for (const { span } of call) markPiiAnalysisIncomplete(span);
+    if (!mayHoldNames) return;
+    for (const span of new Set(call.map((each) => each.span))) markPiiAnalysisIncomplete(span);
   }
 
   /**

@@ -32,6 +32,9 @@ const REGION_CODES: ReadonlySet<string> = new Set(
   ),
 );
 
+/** The most ordinary a word can be: "she", "was", "late". */
+const EVERYDAY = 3;
+
 /** Capitalised words in a row: where it starts, its length, its ordinary words, any listed name. */
 type Run = Readonly<{ first: number; length: number; ordinary: number; hasName: boolean }>;
 
@@ -62,7 +65,8 @@ export function nameEvidenceIn(text: string): WordEvidence[] {
     else smallCue = "no name";
     const canBeName = token.shape === "small" ? smallCue !== "no name" : isWrittenAsName(token);
     if (place.isKey || !canBeName || isInCode({ text, tokens, at })) return;
-    if (isPartOfIdentifier({ text, token, isIdentifierValue: place.isIdentifier })) return;
+    const isIdentifier = isPartOfIdentifier({ text, token, isIdentifierValue: place.isIdentifier });
+    if (isIdentifier && !isFullName({ tokens, at })) return;
     const runCue = smallCue === "no name" ? runCueOf({ reading, at }) : smallCue;
     if (isKnownOtherwise({ reading, at, runCue })) return;
     words.push({ token, evidence: evidenceOf({ reading, at, key: place.key, cues, runCue }) });
@@ -126,16 +130,53 @@ function isInCode({
   if (!token) return true;
   const after = text[token.end] ?? "";
   const before = text[token.start - 1] ?? "";
-  if (/[_@/\\$\d]/.test(after) || /[_@/$\d]/.test(before)) return true;
+  if (/[_@/$\d]/.test(after) || /[_@/$\d]/.test(before)) return true;
+  if (after === "\\" && !isFullName({ tokens, at })) return true;
   if (after === "(") return true;
   if (after === "." && /[\p{L}\d]/u.test(text[token.end + 1] ?? ""))
-    return token.shape !== "initial";
+    return token.shape !== "initial" && !startsSentence({ text, tokens, at: at + 1 });
   const isAfterDot = before === "." && /[\p{L}\d]/u.test(text[token.start - 2] ?? "");
-  return isAfterDot && tokens[at - 1]?.shape !== "initial";
+  if (!isAfterDot || tokens[at - 1]?.shape === "initial") return false;
+  return token.facts.ordinary === EVERYDAY || !startsSentence({ text, tokens, at });
 }
 
-/** The JSON key before each place of a text, and whether the place is inside a key. */
-function jsonKeysOf(
+/** "late.She was": a sentence with no space before it, not the "Client" of "User.Client". */
+function startsSentence({
+  text,
+  tokens,
+  at,
+}: {
+  text: string;
+  tokens: readonly NameToken[];
+  at: number;
+}): boolean {
+  const [last, first, second] = [tokens[at - 1], tokens[at], tokens[at + 1]];
+  if (!last || !first || first.shape !== "capitalised" || text[first.end] !== " ") return false;
+  if (second?.shape !== "small") return false;
+  return [last, first].some(({ facts, shape }) => facts.ordinary === EVERYDAY && shape !== "camel");
+}
+
+/** Whether a word is the first name or the surname of a full name. */
+function isFullName({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  const [left, token, right] = [tokens[at - 1], tokens[at], tokens[at + 1]];
+  if (!token) return false;
+  if (left && isNamePair({ left, right: token })) return true;
+  return !!right && isNamePair({ left: token, right });
+}
+
+/** A common first name and a common surname beside each other, in either order. */
+export function isNamePair({ left, right }: { left: NameToken; right: NameToken }): boolean {
+  if (!/^[ -]$/.test(right.gap)) return false;
+  const isWritten = [left, right].every(
+    ({ shape, cue }) => shape.startsWith("capital") && cue !== "term",
+  );
+  if (!isWritten) return false;
+  const [a, b] = [left.facts, right.facts];
+  return (a.given >= 2 && b.surname >= 2) || (a.surname >= 2 && b.given >= 2);
+}
+
+/** The JSON key before each place of a text, asked in order, and whether it is inside a key. */
+export function jsonKeysOf(
   text: string,
 ): (at: number) => { isKey: boolean; key: string; isIdentifier: boolean } {
   const keys = Array.from(text.matchAll(JSON_KEY), (match) => ({

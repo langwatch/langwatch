@@ -42,6 +42,21 @@ describe("given an evaluator text checked in the process", () => {
     expect(answer.findings.map(({ entity_type }) => entity_type)).toEqual(["EMAIL_ADDRESS"]);
   });
 
+  /** @scenario "An identifier written with an escape is a finding" */
+  it("finds a passport number with an escaped letter, at its place in the text sent", async () => {
+    const org = await dataPrivacyOverMemory();
+    const text = "passport \\u004B1234567 of the guest";
+
+    const answer = await org.app.evaluatePiiLocally({
+      ...CHECK,
+      text,
+      entities: ["IN_PASSPORT"],
+    });
+
+    expect(answer.findings).toEqual([{ entity_type: "IN_PASSPORT", start: 9, end: 22, score: 1 }]);
+    expect(answer.anonymized).toBe("passport <IN_PASSPORT> of the guest");
+  });
+
   /** @scenario "A name inside an identifier is one finding" */
   it("answers an email address that holds a name once", async () => {
     const org = await dataPrivacyOverMemory();
@@ -93,6 +108,43 @@ describe("given an evaluator text checked in the process", () => {
 
     expect(answer.notLookedFor).toEqual(["DATE_TIME"]);
   });
+
+  /** @scenario "Names in a script the lists do not hold are named as not looked for" */
+  it.each([
+    ["Hebrew", "שמי דוד כהן ואני גר בחיפה", ["PERSON", "LOCATION"]],
+    ["Japanese", "私の名前は田中太郎です。", ["PERSON", "LOCATION"]],
+    ["Korean", "제 이름은 김민수입니다.", ["PERSON", "LOCATION"]],
+    ["Thai", "ผมชื่อสมชาย ใจดี", ["PERSON", "LOCATION"]],
+    ["English with one Japanese drawing", "It works now ¯\\_(ツ)_/¯", []],
+    ["Russian", "Меня зовут Ирина Соколова", []],
+    ["Chinese", "我叫王小明，我想退货。", []],
+  ])("says for %s whether names were looked for", async (_, text, notLookedFor) => {
+    const org = await dataPrivacyOverMemory();
+
+    const answer = await org.app.evaluatePiiLocally({
+      ...CHECK,
+      text,
+      entities: ["PERSON", "LOCATION", "EMAIL_ADDRESS"],
+    });
+
+    expect(answer.notLookedFor).toEqual(notLookedFor);
+  });
+
+  /** @scenario "A full name of two everyday words is a finding" */
+  it.each(["Mark Young", "Mark King", "Grace Hill", "Frank Stone"])(
+    "finds the full name %s",
+    async (name) => {
+      const org = await dataPrivacyOverMemory();
+
+      const answer = await org.app.evaluatePiiLocally({
+        ...CHECK,
+        text: `${name} called about his bill`,
+        entities: ["PERSON"],
+      });
+
+      expect(answer.anonymized).toBe("<PERSON> called about his bill");
+    },
+  );
 
   /** @scenario "A text over the model's own limit is refused" */
   it("refuses a text over a million characters", async () => {

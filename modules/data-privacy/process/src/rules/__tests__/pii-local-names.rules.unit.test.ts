@@ -75,8 +75,16 @@ describe("given a text checked for names and places in this process", () => {
   it.each([
     '{"Prénom Julia": 1, "Julia Brandt": 2}',
     '{"The full name of the person who placed the order Julia Brandt": 1}',
+    '{"दिल्ली": 1}',
+    '{"我叫王小明": 1}',
   ])("keeps the keys of %s", (text) => {
     expect(hidden(text)).toBe(text);
+  });
+
+  /** @scenario "The values of a JSON object are checked and its keys are kept" */
+  it("finds names without capitals in the values of a JSON object", () => {
+    expect(hidden('{"दिल्ली": "दिल्ली"}')).toBe('{"दिल्ली": "[LOCATION]"}');
+    expect(hidden('{"我叫王小明": "我叫王小明"}')).toBe('{"我叫王小明": "我叫[PERSON]"}');
   });
 
   /** @scenario "A Chinese name is found after words that announce it or before a title" */
@@ -128,5 +136,10 @@ describe("given a text checked for names and places in this process", () => {
     expect(new Set(found.map(({ start, end }) => text.slice(start, end)))).toEqual(
       new Set(["Julia Brandt", "Rotterdam"]),
     );
+  });
+
+  /** @scenario "Every finding covers the text it was read from" */
+  it("finds two streets with one house number between them once", () => {
+    expect(hidden('{"city":"Kerkstraat 12 Hoofdstraat"}')).toBe('{"city":"[LOCATION]"}');
   });
 });

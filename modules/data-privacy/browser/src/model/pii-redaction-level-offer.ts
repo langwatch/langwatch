@@ -77,7 +77,7 @@ export function strictFallbackNote({ split, free = false }: { split: boolean; fr
 }
 /** What the rule-based detector leaves in the text; alone at Custom, which no model reads. */
 export const RULE_BASED_LIMIT =
-  "The rule-based detector looks for names in Latin, Cyrillic, Greek, Arabic, Hindi and Telugu script, and finds few in Chinese. It does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai.";
+  "The rule-based detector looks for names in Latin, Cyrillic, Greek, Arabic, Hindi and Telugu script, and finds few in Chinese. It does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. A name inside a file name, a path, a handle or an ID can stay.";
 /** The same where the page knows Strict runs on it and the model could take over. */
 export const RULE_BASED_LIMIT_NOTE = `${RULE_BASED_LIMIT} The ${PII_REDACTION_MODEL_NAME} finds more.`;
 const STRICT_RULE_BASED = `Strict here uses the rule-based detector. ${RULE_BASED_LIMIT_NOTE}`;

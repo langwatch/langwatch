@@ -3,7 +3,12 @@
  * weights, no model and no service.
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
-import { nameEvidenceIn, type WordEvidence } from "./pii-name-evidence.rules.ts";
+import {
+  isNamePair,
+  jsonKeysOf,
+  nameEvidenceIn,
+  type WordEvidence,
+} from "./pii-name-evidence.rules.ts";
 import type { TextRange } from "./pii-name-rule.rules.ts";
 import { NAME_WEIGHTS } from "./pii-name-weights.generated.ts";
 import { uncasedNamesIn } from "./pii-uncased-names.rules.ts";
@@ -29,6 +34,9 @@ const SURE = 1;
 const BESIDE_A_NAME = -1.5;
 
 const BESIDE = /^(?: |-|\. ?)$/;
+
+/** "J.Smith" and "St.Moritz" are one name; the full stop of "Brandt.She" ends a sentence. */
+const LONGEST_SHORT_FORM = 3;
 
 /** What joins two found words into one name: "van der", "aan den", an initial's dot. */
 const JOINS =
@@ -76,7 +84,24 @@ export function localNamesIn({
     entity: "PERSON" as const,
     isSure: true,
   }));
-  return [...names, ...uncasedNamesIn(text), ...chinese].toSorted((a, b) => a.start - b.start);
+  const keyAt = jsonKeysOf(text);
+  const others = [...uncasedNamesIn(text), ...chinese]
+    .toSorted((a, b) => a.start - b.start)
+    .filter(({ start }) => !keyAt(start).isKey);
+  return withoutOverlaps([...names, ...others].toSorted((a, b) => a.start - b.start));
+}
+
+/** Names in order, with two that share a character as one: the house number of two streets. */
+export function withoutOverlaps(names: readonly LocalName[]): LocalName[] {
+  const apart: LocalName[] = [];
+  for (const name of names) {
+    const last = apart.at(-1);
+    if (last && name.start < last.end) {
+      const end = Math.max(last.end, name.end);
+      apart[apart.length - 1] = { ...last, end, isSure: last.isSure || name.isSure };
+    } else apart.push(name);
+  }
+  return apart;
 }
 
 function scoreOf(evidence: readonly string[]): Score {
@@ -142,7 +167,9 @@ function gapAfter({
   at: number;
 }): string {
   const [first, second] = [words[at]?.token, words[at + 1]?.token];
-  return first && second ? text.slice(first.end, second.start) : "\n";
+  if (!first || !second) return "\n";
+  const gap = text.slice(first.end, second.start);
+  return gap === "." && first.word.length > LONGEST_SHORT_FORM ? "\n" : gap;
 }
 
 /** "SMITH, JOHN": a listed name in capitals after a found surname in capitals. */
@@ -180,6 +207,23 @@ function isSureOf({
   return given + surname + place > 0 || (token.word.length > 1 && score > SURE_ALONE[entity]);
 }
 
+/** A word joined to the one before: whether the two are a full name, and surely a person's. */
+type Pair = Readonly<{ isFullName: boolean; isPerson: boolean }>;
+
+/**
+ * "Mark Young" is a full name: a common first name beside a common surname. As both are everyday
+ * words and no places, it is a person, unless a number before makes it a street.
+ */
+function pairOf({ left, right }: { left: WordEvidence | undefined; right: WordEvidence }): Pair {
+  if (!left || !isNamePair({ left: left.token, right: right.token })) {
+    return { isFullName: false, isPerson: false };
+  }
+  const isPerson =
+    [left, right].every(({ token: { facts } }) => facts.ordinary >= EVERYDAY && !facts.place) &&
+    !left.evidence.some((piece) => piece.startsWith("number before"));
+  return { isFullName: true, isPerson };
+}
+
 function joinedNames({
   text,
   words,
@@ -194,29 +238,53 @@ function joinedNames({
   const names: LocalName[] = [];
   let surest = 0;
   let lastAt = -1;
-  words.forEach((word, at) => {
-    const { start, end } = word.token;
+  for (const [at, word] of words.entries()) {
     const entity = found[at];
-    if (!entity) return;
+    if (!entity) continue;
+    const { start, end } = word.token;
     const score = scores[at]?.value ?? 0;
-    const isSure = isSureOf({ word, entity, score });
     const last = names.at(-1);
-    const isJoined = !!last && JOINS.test(text.slice(last.end, start));
-    if (last && isJoined && (lastAt === at - 1 || last.entity === entity)) {
-      names[names.length - 1] = {
-        ...last,
-        entity: score > surest ? entity : last.entity,
-        end,
-        isSure: last.isSure || isSure,
-      };
+    const isBeside = lastAt === at - 1;
+    const gap = isBeside ? gapAfter({ text, words, at: at - 1 }) : text.slice(last?.end, start);
+    const isJoined = JOINS.test(gap) && (isBeside || last?.entity === entity);
+    const pair = pairOf({ left: isJoined && isBeside ? words[at - 1] : undefined, right: word });
+    const name = {
+      entity,
+      start,
+      end,
+      isSure: pair.isFullName || isSureOf({ word, entity, score }),
+    };
+    if (last && isJoined) {
+      names[names.length - 1] = withWord({ last, name, pair, isSurer: score > surest });
       surest = Math.max(surest, score);
     } else {
-      names.push({ entity, start, end, isSure });
+      names.push(name);
       surest = score;
     }
     lastAt = at;
-  });
+  }
   return names;
+}
+
+/** A name with one more word: a full name is a person, else the word with the best score says. */
+function withWord({
+  last,
+  name,
+  pair,
+  isSurer,
+}: {
+  last: LocalName;
+  name: LocalName;
+  pair: Pair;
+  isSurer: boolean;
+}): LocalName {
+  const entity = isSurer ? name.entity : last.entity;
+  return {
+    start: last.start,
+    end: name.end,
+    entity: pair.isPerson ? "PERSON" : entity,
+    isSure: last.isSure || name.isSure,
+  };
 }
 
 /** "12 High Street" and "Hoofdstraat 12": the number of a house goes with its street. */

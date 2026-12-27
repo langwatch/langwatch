@@ -84,7 +84,7 @@ type NativeContext =
 /** The options for one analysis-service call, or the reason nothing is sent. */
 type RedactionOptions =
   | { kind: "redact"; options: PIICheckOptions }
-  /** `leavesNames`: names were asked for, and no Presidio could have checked them. */
+  /** `leavesNames`: names were asked for, and the switch kept every check from looking. */
   | { kind: "skip_redaction"; leavesNames: boolean };
 
 /**

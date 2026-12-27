@@ -109,6 +109,6 @@ export type PiiLocalEvaluation = Readonly<{
   findings: readonly PiiModelFinding[];
   /** The text with each finding masked as the model masks it, `<PERSON>`. */
   anonymized: string;
-  /** Entities asked for that this check has no way to find: never read them as absent. */
+  /** Asked entities it cannot find, in any text or in this one: never read them as absent. */
   notLookedFor: readonly string[];
 }>;

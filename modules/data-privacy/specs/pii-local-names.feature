@@ -32,7 +32,7 @@ Feature: Finding names and places inside the process
     Given a JSON object with a name and a city among its values
     When the process looks for names and places
     Then those two values are found, and no key or status is
-    And a key that is itself a name, accents or not, is kept
+    And a key that is itself a name, accents or not, is kept, in Hindi and Chinese too
 
   @unit
   Scenario: Identifiers are kept
@@ -41,6 +41,19 @@ Feature: Finding names and places inside the process
     Then none of them is taken for a name or a place
     And a name in the message beside them is still found
 
+  @unit
+  Scenario: A full name inside a file name, a path or an address is found
+    Given a first name and a surname beside each other inside a file name, a path, a personnel number or a street
+    When the process looks for names and places
+    Then the full name is found
+    And a single name inside an identifier can stay
+
+  @unit
+  Scenario: A name before a full stop with no space after it is found
+    Given "I met Julia Brandt.She was late"
+    When the process looks for names and places
+    Then the full name is found, and the next word is not
+    And the parts of a dotted name in code are not
 
   @unit
   Scenario: A Chinese name is found after words that announce it or before a title
@@ -68,15 +81,17 @@ Feature: Finding names and places inside the process
     Given a batch of short texts, 200,000 characters together
     When the process checks the batch
     Then the event loop gets a turn at least every 50,000 characters
+    And two texts just under that size do not share a turn
 
   @unit
   Scenario: A name at the end of a slice of a long text is found whole
     Given a text over 50,000 characters with a full name across that limit
     When the process checks the text
-    Then it is cut before the sentence of the name, and the whole name is hidden
+    Then the whole name is hidden, with or without a space or a full stop to cut at
 
   @unit
   Scenario: Every finding covers the text it was read from
     Given a long text with the same name in many places
     When the process looks for names and places
     Then each finding starts and ends on the name, in order, and none overlaps another
+    And two streets with one house number between them are one finding

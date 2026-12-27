@@ -3,7 +3,7 @@ Feature: Checking an evaluator's text inside the process
   I want my PII evaluators and guardrails to keep running
   So that a check is never skipped, and one that cannot look for something says so
 
-  # DataPrivacyApi.evaluatePiiLocally, called by evaluation. Names and places are found as in
+  # DataPrivacyApi.evaluatePiiLocally, for the module that runs evaluators and guardrails. Names and places are found as in
   # pii-local-names.feature, every other entity by its pattern.
 
   @unit
@@ -19,6 +19,12 @@ Feature: Checking an evaluator's text inside the process
     Given a text with a name and an email address
     When only email addresses are asked for, in small letters
     Then the email address is the only finding
+
+  @unit
+  Scenario: An identifier written with an escape is a finding
+    Given a passport number with one letter written as a JSON escape
+    When the text is checked
+    Then the number is a finding, with its range in the text as it was sent
 
   @unit
   Scenario: A name inside an identifier is one finding
@@ -41,6 +47,19 @@ Feature: Checking an evaluator's text inside the process
     When the text is checked
     Then the answer names it as not looked for
     And every entity of the Strict level is looked for
+
+  @unit
+  Scenario: Names in a script the lists do not hold are named as not looked for
+    Given a text with words in Hebrew, Japanese, Korean or Thai
+    When names, places and email addresses are asked for
+    Then the answer names names and places as not looked for, and not email addresses
+    And a text in a script the lists hold names neither
+
+  @unit
+  Scenario: A full name of two everyday words is a finding
+    Given "Mark Young called about his bill"
+    When names are asked for
+    Then the full name is a finding, as it is a common first name before a common surname
 
   @unit
   Scenario: A text over the model's own limit is refused

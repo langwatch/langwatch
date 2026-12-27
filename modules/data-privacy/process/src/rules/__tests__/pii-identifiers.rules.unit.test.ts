@@ -63,6 +63,29 @@ describe("given the identifiers a trace holds", () => {
     expect(foundIn(text)).toEqual(["Julia Brandt"]);
   });
 
+  /** @scenario "A full name inside a file name, a path or an address is found" */
+  it.each([
+    ["invoice-Julia-Brandt-2024.pdf", "Julia-Brandt"],
+    ["SMITH-JOHN-19850412", "SMITH-JOHN"],
+    ["He lives at Albert-Schweitzer-Str.12", "Albert-Schweitzer"],
+    ["C:\\Users\\Julia Brandt\\cv.pdf", "Julia Brandt"],
+  ])("finds the full name in %s", (text, name) => {
+    expect(foundIn(text)).toEqual([name]);
+  });
+
+  /** @scenario "A full name inside a file name, a path or an address is found" */
+  it.each(["reports/julia_brandt.pdf", "@julia-b"])("can keep the name in %s", (text) => {
+    expect(foundIn(text)).toEqual([]);
+  });
+
+  /** @scenario "A name before a full stop with no space after it is found" */
+  it("finds the names around a full stop with no space, not a dotted name in code", () => {
+    expect(foundIn("I met Julia Brandt.She was late")).toEqual(["Julia Brandt"]);
+    expect(foundIn("It was late.Julia came home")).toEqual(["Julia"]);
+    expect(foundIn("Call User.Client to connect")).toEqual([]);
+    expect(foundIn("Use System.Text to parse")).toEqual([]);
+  });
+
   /** @scenario "Identifiers are kept" */
   it("still finds a name with a hyphen and a name in small letters under its own key", () => {
     expect(foundIn("I spoke with Jean-Pierre Laurent today.")).toEqual(["Jean-Pierre Laurent"]);

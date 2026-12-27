@@ -132,8 +132,8 @@ Feature: Redacting personal data out of a span at ingestion
     And the marker replaces one the sender put there that is not text
 
   @unit
-  Scenario: A span whose rule could not be read is marked where there is no Presidio
-    Given a deployment without the model or Presidio, and a project whose rule cannot be read
+  Scenario: A span whose rule could not be read is marked
+    Given a project whose rule cannot be read, checked in the process
     When a process redacts a span at the essential level
     Then the span carries the marker, as the rule may have asked for names
 
@@ -141,7 +141,7 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: The check in the process keeps what is not a name or must not be hidden
     Given a deployment without the model or Presidio
     Then a text that is only a span type or an HTTP method, such as CHAIN or POST, is stored as sent
-    And a finding a do-not-redact exception matches whole is stored as sent
+    And a finding a do-not-redact exception matches whole is stored as sent, also when written with escapes
     And JSON text stays valid JSON
     And a custom rule with only places leaves people as sent
 
