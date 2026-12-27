@@ -49,9 +49,9 @@ export function useEvalReview({ eval_ }: { eval_: EvalEntry }) {
   const canCorrect =
     isOn && !isReadOnly && tenantId === null && !isNoVerdict(eval_.status) && !!evaluationId;
   // The form reads the result before it saves, so it needs those permissions too.
-  const mayCorrect = (["annotations:create", "evaluations:view", "traces:view"] as const).every(
-    (permission) => host.hasPermission(permission),
-  );
+  const mayCorrect = (
+    ["annotations:create", "annotations:view", "evaluations:view", "traces:view"] as const
+  ).every((permission) => host.hasPermission(permission));
   return {
     projectId,
     corrections,

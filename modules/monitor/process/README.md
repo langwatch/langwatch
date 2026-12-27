@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:98`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:99`; nothing else in this package is public.
 
 #### `list`
 
@@ -100,6 +100,22 @@ The tool span names the project sent in the last 7 days, most sent first.
 
 ```typescript
 findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames>;
+```
+
+#### `getPiiCheckTerms`
+
+Whether the price of the project's PII checks is accepted, and whether they are paused.
+
+```typescript
+getPiiCheckTerms(input: { projectId: string; /** Reads both amounts as null without `cost:view`. */ viewer: Readonly<{ id: string }>; }): Promise<MonitorPiiCheckTerms>;
+```
+
+#### `acceptPiiChecksPrice`
+
+Refused with `pii_checks_price_admin_only` for anyone but an organization admin.
+
+```typescript
+acceptPiiChecksPrice(input: { projectId: string; userId: string }): Promise<void>;
 ```
 
 #### `findById`
@@ -488,23 +504,25 @@ interface Response {
 
 ### `monitors`
 
-Contract `../contract/src/monitor.trpc.ts:32`, router `src/transport/monitor.trpc.ts:10`.
+Contract `../contract/src/monitor.trpc.ts:33`, router `src/transport/monitor.trpc.ts:10`.
 
-| Procedure                    | Kind     | Gate                            | Input                                   | Output                           |
-| ---------------------------- | -------- | ------------------------------- | --------------------------------------- | -------------------------------- |
-| `monitors.getAllForProject`  | query    | Permission `evaluations:view`   | `monitorApiProjectInputSchema`          | inline                           |
-| `monitors.getById`           | query    | Permission `evaluations:view`   | `monitorApiMonitorInputSchema`          | `monitorWithEvaluatorSchema`     |
-| `monitors.isNameAvailable`   | mutation | Permission `evaluations:view`   | `monitorApiNameAvailabilityInputSchema` | `monitorNameAvailabilitySchema`  |
-| `monitors.create`            | mutation | Permission `evaluations:create` | `monitorApiCreateInputSchema`           | `monitorSchema`                  |
-| `monitors.update`            | mutation | Permission `evaluations:update` | `monitorApiUpdateInputSchema`           | `monitorSchema`                  |
-| `monitors.patch`             | mutation | Permission `evaluations:update` | `monitorApiPatchInputSchema`            | `monitorSchema`                  |
-| `monitors.toggle`            | mutation | Permission `evaluations:update` | `monitorApiToggleInputSchema`           | `monitorWriteAcknowledgedSchema` |
-| `monitors.delete`            | mutation | Permission `evaluations:delete` | `monitorApiMonitorInputSchema`          | `monitorWriteAcknowledgedSchema` |
-| `monitors.copy`              | mutation | Permission `evaluations:manage` | `monitorApiCopyInputSchema`             | `monitorSchema`                  |
-| `monitors.describeQuery`     | query    | Permission `evaluations:view`   | `monitorDescribeQueryInputSchema`       | `monitorQueryDescriptionSchema`  |
-| `monitors.rewriteQuery`      | mutation | Permission `evaluations:manage` | `monitorRewriteQueryInputSchema`        | `monitorQueryRewriteSchema`      |
-| `monitors.applyTemplates`    | mutation | Permission `evaluations:create` | `monitorApplyTemplatesInputSchema`      | `monitorAppliedTemplatesSchema`  |
-| `monitors.templateSpanNames` | query    | Permission `evaluations:view`   | `monitorApiProjectInputSchema`          | `monitorTemplateSpanNamesSchema` |
+| Procedure                       | Kind     | Gate                                            | Input                                   | Output                           |
+| ------------------------------- | -------- | ----------------------------------------------- | --------------------------------------- | -------------------------------- |
+| `monitors.getAllForProject`     | query    | Permission `evaluations:view`                   | `monitorApiProjectInputSchema`          | inline                           |
+| `monitors.getById`              | query    | Permission `evaluations:view`                   | `monitorApiMonitorInputSchema`          | `monitorWithEvaluatorSchema`     |
+| `monitors.isNameAvailable`      | mutation | Permission `evaluations:view`                   | `monitorApiNameAvailabilityInputSchema` | `monitorNameAvailabilitySchema`  |
+| `monitors.create`               | mutation | Permission `evaluations:create`                 | `monitorApiCreateInputSchema`           | `monitorSchema`                  |
+| `monitors.update`               | mutation | Permission `evaluations:update`                 | `monitorApiUpdateInputSchema`           | `monitorSchema`                  |
+| `monitors.patch`                | mutation | Permission `evaluations:update`                 | `monitorApiPatchInputSchema`            | `monitorSchema`                  |
+| `monitors.toggle`               | mutation | Permission `evaluations:update`                 | `monitorApiToggleInputSchema`           | `monitorWriteAcknowledgedSchema` |
+| `monitors.delete`               | mutation | Permission `evaluations:delete`                 | `monitorApiMonitorInputSchema`          | `monitorWriteAcknowledgedSchema` |
+| `monitors.copy`                 | mutation | Permission `evaluations:manage`                 | `monitorApiCopyInputSchema`             | `monitorSchema`                  |
+| `monitors.describeQuery`        | query    | Permission `evaluations:view`                   | `monitorDescribeQueryInputSchema`       | `monitorQueryDescriptionSchema`  |
+| `monitors.rewriteQuery`         | mutation | Permission `evaluations:manage`                 | `monitorRewriteQueryInputSchema`        | `monitorQueryRewriteSchema`      |
+| `monitors.applyTemplates`       | mutation | Permission `evaluations:create`                 | `monitorApplyTemplatesInputSchema`      | `monitorAppliedTemplatesSchema`  |
+| `monitors.templateSpanNames`    | query    | Permission `evaluations:view`                   | `monitorApiProjectInputSchema`          | `monitorTemplateSpanNamesSchema` |
+| `monitors.getPiiCheckTerms`     | query    | Permission `evaluations:view`                   | `monitorApiProjectInputSchema`          | `monitorPiiCheckTermsSchema`     |
+| `monitors.acceptPiiChecksPrice` | mutation | Permission `organization:manage, via projectId` | `monitorApiProjectInputSchema`          | `monitorWriteAcknowledgedSchema` |
 
 ```typescript
 // monitors.getAllForProject
@@ -512,7 +530,7 @@ Contract `../contract/src/monitor.trpc.ts:32`, router `src/transport/monitor.trp
 interface Input {
   projectId: string;
 }
-// Output: monitorWithEvaluatorSchema.array() (inline, ../contract/src/monitor.trpc.ts:35)
+// Output: monitorWithEvaluatorSchema.array() (inline, ../contract/src/monitor.trpc.ts:36)
 
 // monitors.getById
 // Input: monitorApiMonitorInputSchema, ../contract/src/monitor-trpc.schemas.ts:34
@@ -520,57 +538,56 @@ interface Input {
   id: string;
   projectId: string;
 }
-type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:188
+type Output = z.infer<typeof monitorWithEvaluatorSchema>; // ../contract/src/monitor.ts:186
 
 // monitors.isNameAvailable
-// Input: monitorApiNameAvailabilityInputSchema, ../contract/src/monitor-trpc.schemas.ts:72
+// Input: monitorApiNameAvailabilityInputSchema, ../contract/src/monitor-trpc.schemas.ts:86
 interface Input {
   projectId: string;
   checkId?: string;
   name: string;
 }
-// Output: monitorNameAvailabilitySchema, ../contract/src/monitor-trpc.schemas.ts:176
+// Output: monitorNameAvailabilitySchema, ../contract/src/monitor-trpc.schemas.ts:188
 interface Output {
   available: boolean;
 }
 
 // monitors.create
-type Input = z.infer<typeof monitorApiCreateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:107
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:178
+type Input = z.infer<typeof monitorApiCreateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:121
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:176
 
 // monitors.update
-type Input = z.infer<typeof monitorApiUpdateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:134
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:178
+type Input = z.infer<typeof monitorApiUpdateInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:146
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:176
 
 // monitors.patch
-type Input = z.infer<typeof monitorApiPatchInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:154
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:178
+type Input = z.infer<typeof monitorApiPatchInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:166
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:176
 
 // monitors.toggle
-// Input: monitorApiToggleInputSchema, ../contract/src/monitor-trpc.schemas.ts:48
+// Input: monitorApiToggleInputSchema, ../contract/src/monitor-trpc.schemas.ts:62
 interface Input {
   id: string;
   projectId: string;
-  enabled?: boolean;
-  confirmsPiiPrice?: true;
+  enabled: boolean;
 }
-// Output: monitorWriteAcknowledgedSchema, ../contract/src/monitor-trpc.schemas.ts:168
+// Output: monitorWriteAcknowledgedSchema, ../contract/src/monitor-trpc.schemas.ts:180
 interface Output {
   success: true;
 }
 
 // monitors.delete
 type Input = z.infer<typeof monitorApiMonitorInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:34
-type Output = z.infer<typeof monitorWriteAcknowledgedSchema>; // ../contract/src/monitor-trpc.schemas.ts:168
+type Output = z.infer<typeof monitorWriteAcknowledgedSchema>; // ../contract/src/monitor-trpc.schemas.ts:180
 
 // monitors.copy
-// Input: monitorApiCopyInputSchema, ../contract/src/monitor-trpc.schemas.ts:61
+// Input: monitorApiCopyInputSchema, ../contract/src/monitor-trpc.schemas.ts:75
 interface Input {
   monitorId: string;
   projectId: string;
   sourceProjectId: string;
 }
-type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:178
+type Output = z.infer<typeof monitorSchema>; // ../contract/src/monitor.ts:176
 
 // monitors.describeQuery
 type Input = z.infer<typeof monitorDescribeQueryInputSchema>; // ../contract/src/monitor-query.ts:283
@@ -598,6 +615,20 @@ type Output = z.infer<typeof monitorAppliedTemplatesSchema>; // ../contract/src/
 // monitors.templateSpanNames
 type Input = z.infer<typeof monitorApiProjectInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:23
 type Output = z.infer<typeof monitorTemplateSpanNamesSchema>; // ../contract/src/monitor-template.ts:98
+
+// monitors.getPiiCheckTerms
+type Input = z.infer<typeof monitorApiProjectInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:23
+// Output: monitorPiiCheckTermsSchema, ../contract/src/monitor-trpc.schemas.ts:50
+interface Output {
+  kind: "not_accepted" | "charged" | "kept_free" | "licensed";
+  monthlyMaximumNanoUsd: number | null;
+  usedNanoUsd: number | null;
+  pausedUntil: number | null;
+}
+
+// monitors.acceptPiiChecksPrice
+type Input = z.infer<typeof monitorApiProjectInputSchema>; // ../contract/src/monitor-trpc.schemas.ts:23
+type Output = z.infer<typeof monitorWriteAcknowledgedSchema>; // ../contract/src/monitor-trpc.schemas.ts:180
 ```
 
 ## Sockets

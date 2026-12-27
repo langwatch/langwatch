@@ -589,6 +589,13 @@ const registry = {
   },
 
   // ---- management API (organization, members, roles, role bindings) ----
+  pii_checks_price_admin_only: {
+    tips: [
+      "Ask an organization admin to accept the price of PII checks: signed in to the app, they switch on a PII check and confirm its price",
+      "An API key cannot accept it; once it is accepted, API keys can switch PII checks on",
+    ],
+    docsPath: "/evaluations/evaluators/built-in-evaluators",
+  },
   pii_model_plan_required: {
     tips: [
       "The PII evaluator and guardrail run on the LangWatch PII model, billed per character on a paid plan",

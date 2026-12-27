@@ -1973,7 +1973,9 @@ function registerExperimentCommands(program: Command): void {
   emitsResult(
     experimentCmd
       .command("get-state <experiment>")
-      .description("Read an experiment's setup, with the version to save it back at")
+      .description(
+        "Read an experiment's whole setup, every row stored in it included, with the version to save it back at. A saved dataset is named by id only. For the columns, three sample rows and the scores, use `workbench get-state`",
+      )
       .option("--fields <fields>", "Set to `version` to read the version only, without the setup")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
     async (experiment: string, options: { fields?: string }) => {
@@ -5082,6 +5084,57 @@ const MONITOR_ONLY_WHEN_HELP =
 const MONITOR_EVALUATOR_LABEL_HELP =
   "Run the evaluator version this deploy label points at, e.g. production; latest runs the newest";
 
+/** What an online evaluation answered: its results, its batches and its topics. */
+function registerMonitorResultCommands(monitorCmd: Command): void {
+  emitsResult(
+    monitorCmd
+      .command("results <idOrSlugOrName>")
+      .description(
+        "Show what an online evaluation answered: pass rate or score, runs, cost, versions, and the most frequent errors and skips. --failed lists the results that failed, each with its trace and the judge's explanation",
+      )
+      .option("--days <days>", "The last days to read, 1 to 400 (default: 7)")
+      .option("--latest", "List the newest results instead, each with its trace")
+      .option("--failed", "List only the newest results that failed or ended with an error")
+      .option("--limit <count>", "How many results to list, 1 to 50 (default: 10)")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (
+      reference: string,
+      options: { days?: string; latest?: boolean; failed?: boolean; limit?: string },
+    ) => {
+      const { monitorResultsCommand: impl } = await import("./commands/monitors/results.js");
+      return impl(reference, options);
+    },
+  );
+
+  emitsResult(
+    monitorCmd
+      .command("batches <idOrSlugOrName>")
+      .description("List the periods a batch-level online evaluation read, and how each was judged")
+      .option("--limit <count>", "How many batches, 1 to 200 (default: 20)")
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (reference: string, options: { limit?: string }) => {
+      const { monitorBatchesCommand: impl } = await import("./commands/monitors/batches.js");
+      return impl(reference, options);
+    },
+  );
+
+  emitsResult(
+    monitorCmd
+      .command("topics <idOrSlugOrName>")
+      .description("Show the topics a topic clustering evaluation found, largest first")
+      .option("--days <days>", "The last days to read, 1 to 400 (default: 7)")
+      .option(
+        "--outcome <monitorId>",
+        "The online evaluation whose pass counts as resolved (default: the one that judged most of the same items). Refused when it judged none of them",
+      )
+      .option("-f, --format <format>", "Output format: table (default) or json", "table"),
+    async (reference: string, options: { days?: string; outcome?: string }) => {
+      const { monitorTopicsCommand: impl } = await import("./commands/monitors/topics.js");
+      return impl(reference, options);
+    },
+  );
+}
+
 function registerMonitorCommands(program: Command): void {
   // Add monitor (online evaluation) command group
   const monitorCmd = program
@@ -5092,12 +5145,15 @@ function registerMonitorCommands(program: Command): void {
     monitorCmd
       .command("list")
       .description("List all monitors in the project")
+      .option("--results", "Add each one's result, runs and cost over the last 7 days")
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
-    async () => {
+    async (options: { results?: boolean }) => {
       const { listMonitorsCommand: impl } = await import("./commands/monitors/list.js");
-      return impl();
+      return impl(options);
     },
   );
+
+  registerMonitorResultCommands(monitorCmd);
 
   emitsResult(
     monitorCmd

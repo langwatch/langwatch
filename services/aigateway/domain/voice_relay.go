@@ -33,10 +33,10 @@ type VoiceRelayTicket struct {
 	Release func(ctx context.Context, reason string)
 }
 
-// OpenAIRealtimeSocketSurface is GET /v1/realtime with an upgrade, served
-// only by an OpenAI credential.
+// OpenAIRealtimeSocketSurface is GET /v1/realtime with an upgrade, served by
+// an OpenAI or Azure OpenAI credential.
 func OpenAIRealtimeSocketSurface() Surface {
-	return Surface{Name: "/v1/realtime", Providers: []ProviderID{ProviderOpenAI}}
+	return Surface{Name: "/v1/realtime", Providers: []ProviderID{ProviderOpenAI, ProviderAzure}}
 }
 
 // ElevenLabsSpeechSocketSurface is the ElevenLabs speech sockets, served

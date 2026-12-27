@@ -150,6 +150,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         monitors: createApiFixture(
           {
             getAllForProject: { useQuery: () => answered([]) },
+            getPiiCheckTerms: { useQuery: () => ({ data: undefined, isError: false }) },
             rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
             describeQuery: {
               useQuery: (input: DescribeInput, options: { enabled: boolean }) => {
@@ -174,6 +175,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             },
           } as never,
           "monitorApi.evaluators",
+        ),
+        evaluationReviews: createApiFixture(
+          { getCorrections: { useQuery: () => answered(undefined) } } as never,
+          "monitorApi.evaluationReviews",
         ),
         evaluations: createApiFixture(
           {

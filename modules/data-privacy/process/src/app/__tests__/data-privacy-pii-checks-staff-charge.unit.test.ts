@@ -243,7 +243,8 @@ describe("given an organization whose checks staff charge", () => {
     await org.app.setPiiCheckTerms(CHARGE);
     vi.setSystemTime(LATER);
 
-    await expect(org.app.acceptPiiChecksPrice(ACCEPT)).resolves.toMatchObject({
+    await org.app.acceptPiiChecksPrice(ACCEPT);
+    await expect(org.app.getPiiCheckTerms(PROJECT)).resolves.toMatchObject({
       terms: { kind: "charged", by: "checks_price", since: NOW },
     });
     expect(org.checksAcceptedBy).toEqual([ORGANIZATION_ADMIN]);

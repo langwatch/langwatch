@@ -1,4 +1,8 @@
-import { PiiModelPlanRequiredError, type DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import {
+  type DataPrivacyApi,
+  PiiChecksPriceAdminOnlyError,
+  PiiModelPlanRequiredError,
+} from "@langwatch/data-privacy-contract";
 import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import type {
   Monitor,
@@ -19,23 +23,16 @@ import {
 type Deps = Readonly<{
   repository: Pick<MonitorRepository, "findById">;
   evaluators: Pick<EvaluatorApi, "getById" | "atLabelOrLatest">;
-  privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
+  privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess" | "getPiiCheckTerms">;
 }>;
 
 type Judged = Pick<Monitor, "checkType" | "evaluatorLabel"> & {
   evaluator?: Evaluator | null | undefined;
 };
 
-type PriceAnswer = Pick<MonitorToggleInput, "confirmsPiiPrice">;
-
-/** The yes to the price a write carries, as it is stored. */
-function confirmedOf({ confirmsPiiPrice }: PriceAnswer): PiiSwitch {
-  return confirmsPiiPrice ? { piiPriceConfirmedAt: nowInstant() } : {};
-}
-
 /**
- * PII detection is paid, so a write that switches it on needs the paid plan or the licence, and
- * records when it did. A yes to the price is kept, and never asked for here.
+ * PII detection is paid, so a write that switches it on needs the paid plan or the licence and an
+ * accepted price, and records when it did. The app accepts the price before it writes.
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
 export class MonitorPiiSwitchService {
@@ -50,16 +47,15 @@ export class MonitorPiiSwitchService {
     return this.switchOn(input);
   }
 
+  /** One that is on already switches nothing on. */
   async onToggle(input: MonitorToggleInput): Promise<PiiSwitch> {
-    if (input.enabled === false) return {};
+    if (!input.enabled) return {};
     const monitor = await this.deps.repository.findById(input);
-    if (!monitor || !(await this.runsPii(monitor))) return {};
-    // A yes on its own leaves one that is paused paused, so nothing is switched on.
-    const isOn = input.enabled ?? monitor.enabled;
-    return isOn ? this.switchOn(input) : confirmedOf(input);
+    if (!monitor || monitor.enabled || !(await this.runsPii(monitor))) return {};
+    return this.switchOn(input);
   }
 
-  /** A save of PII detection that is on switches nothing on, unless it carries a yes. */
+  /** A save of PII detection that is on already switches nothing on. */
   async onUpdate(
     input: MonitorUpdateInput &
       Pick<Parameters<MonitorRepository["update"]>[0], "keepsCheckType" | "read">,
@@ -70,8 +66,7 @@ export class MonitorPiiSwitchService {
     if (!existing || !(input.enabled ?? existing.enabled)) return {};
     // A row that changed since it was read refuses this write, so it switches nothing on.
     if (input.read && !input.read.revision.equals(fromDate(existing.updatedAt))) return {};
-    const isOnAlready = existing.enabled && (await this.runsPii(existing));
-    if (isOnAlready && !input.confirmsPiiPrice) return {};
+    if (existing.enabled && (await this.runsPii(existing))) return {};
     const evaluator = evaluatorId
       ? await this.deps.evaluators.getById({ id: evaluatorId, projectId })
       : existing.evaluator;
@@ -108,11 +103,10 @@ export class MonitorPiiSwitchService {
   }
 
   /**
-   * Access that cannot be read, a server with no PII model, or a price still to accept in Data
-   * privacy lets the switch through: the run asks again, and bills nothing without them.
+   * Access that cannot be read, or a server with no PII model, lets the switch through: the run
+   * asks again, and charges nothing without them.
    */
-  private async switchOn(input: PriceAnswer & { projectId: string }): Promise<PiiSwitch> {
-    const { projectId } = input;
+  private async switchOn({ projectId }: { projectId: string }): Promise<PiiSwitch> {
     const access = await this.deps.privacy.getPiiEvaluationAccess({ projectId });
     if (access.kind === "plan_required") {
       throw new PiiModelPlanRequiredError({ selfHosted: access.selfHosted });
@@ -120,6 +114,10 @@ export class MonitorPiiSwitchService {
     if (access.kind === "not_paid" && access.reason === "plan_required") {
       throw new PiiModelPlanRequiredError({ selfHosted: false });
     }
-    return { piiEnabledAt: nowInstant(), ...confirmedOf(input) };
+    if (access.kind === "available" || access.kind === "not_paid") {
+      const { terms } = await this.deps.privacy.getPiiCheckTerms({ projectId });
+      if (terms.kind === "not_accepted") throw new PiiChecksPriceAdminOnlyError();
+    }
+    return { piiEnabledAt: nowInstant() };
   }
 }

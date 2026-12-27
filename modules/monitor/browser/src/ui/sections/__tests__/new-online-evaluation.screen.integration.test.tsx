@@ -247,6 +247,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       },
       create: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       update: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+      getPiiCheckTerms: { useQuery: () => ({ data: undefined, isError: false }) },
       rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
       describeQuery: {
         useQuery: (input: { query: string }, options: { enabled: boolean }) => {

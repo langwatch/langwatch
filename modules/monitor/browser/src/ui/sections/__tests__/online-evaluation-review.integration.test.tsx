@@ -36,6 +36,9 @@ const { held, calls } = vi.hoisted(() => ({
     agree: vi.fn(),
     finishBatch: vi.fn(),
     readAgain: vi.fn(),
+    getResult: vi.fn(),
+    correctionsReread: vi.fn(),
+    versionsReread: vi.fn(),
   },
 }));
 
@@ -45,11 +48,13 @@ type Options = {
   onSettled?: () => void;
 };
 type Mutation = { useMutation: (options?: Options) => unknown };
-type Query = { useQuery: (input: { evaluationId: string }) => unknown };
+type Query = {
+  useQuery: (input: { evaluationId: string }, options?: { enabled?: boolean }) => unknown;
+};
 /** The slice of the monitor client the page calls on its Review tab. */
 type ReviewClient = {
   useUtils: () => unknown;
-  monitors: { getById: Query; toggle: Mutation };
+  monitors: { getById: Query; toggle: Mutation; getPiiCheckTerms: Query };
   experiments: { getAllByProjectId: Query };
   plan: { getActivePlan: Query };
   evaluations: {
@@ -137,12 +142,18 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     monitorApi: createApiFixture<ReviewClient>(
       {
         useUtils: () => ({
-          evaluationReviews: { getReviews: { invalidate }, getResult: readAgain },
+          evaluationReviews: {
+            getReviews: { invalidate },
+            getResult: readAgain,
+            getCorrections: { invalidate: calls.correctionsReread },
+          },
+          evaluators: { listVersions: { invalidate: calls.versionsReread } },
           monitors: { getAllForProject: { setData: () => {} }, getById: { setData: () => {} } },
         }),
         monitors: {
           getById: { useQuery: () => answered(monitor) },
           toggle: { useMutation: () => ({ mutate: () => {} }) },
+          getPiiCheckTerms: { useQuery: () => answered(undefined) },
         },
         experiments: { getAllByProjectId: { useQuery: () => answered([]) } },
         plan: { getActivePlan: { useQuery: () => answered(undefined) } },
@@ -168,10 +179,14 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             }),
           },
           getResult: {
-            useQuery: ({ evaluationId }) => ({
-              ...answered({ ...(held.result as ReviewResult), evaluationId }),
-              dataUpdatedAt: held.resultReadAt,
-            }),
+            useQuery: ({ evaluationId }, options) => {
+              if (options?.enabled === false) return { ...answered(undefined), dataUpdatedAt: 0 };
+              calls.getResult(evaluationId);
+              return {
+                ...answered({ ...(held.result as ReviewResult), evaluationId }),
+                dataUpdatedAt: held.resultReadAt,
+              };
+            },
           },
           correct: mutation(calls.correct),
           addExample: mutation(calls.addExample),
@@ -188,7 +203,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
 
 const REVIEWER = ["evaluations:view", "evaluations:manage", "evaluations:update"];
 
-const host = (grants: readonly string[] = [...REVIEWER, "annotations:create"]) =>
+const ANNOTATOR = [...REVIEWER, "annotations:create", "annotations:view"];
+
+const host = (grants: readonly string[] = ANNOTATOR) =>
   new FakeMonitorHost({
     editorEnabled: true,
     params: { monitorId: "mon_judge" },
@@ -502,6 +519,29 @@ describe("given an open batch", () => {
     expect(calls.finishBatch).toHaveBeenCalledWith({ projectId: "proj-1", batchId: "batch_1" });
   });
 
+  /** @scenario A result far down a long batch opens in view */
+  it("scrolls to the result a person opens from a row far down, and not before", async () => {
+    const scrolledTo: Element[] = [];
+    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
+      scrolledTo.push(this);
+    };
+    held.reviews = reviews({ openBatch: openBatch({ size: 40 }) });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    expect(scrolledTo).toEqual([]);
+
+    await userEvent.click(screen.getAllByTestId("review-item")[37]!);
+
+    const opened = screen.getByTestId("review-opened");
+    expect(opened).toHaveTextContent("Question of eval_38");
+    expect(within(opened).getByText("Result 38")).toBeVisible();
+    const marked = screen
+      .getAllByTestId("review-item")
+      .flatMap((row, at) => (row.hasAttribute("data-selected") ? [at + 1] : []));
+    expect(marked).toEqual([38]);
+    expect(scrolledTo).toHaveLength(1);
+    expect(scrolledTo[0]).toContainElement(opened);
+  });
+
   /** @scenario A save that ends late leaves the open result alone */
   it("keeps the result a person opened while the review before it was saving", async () => {
     held.reviews = reviews({ openBatch: openBatch({ size: 5 }) });
@@ -639,6 +679,16 @@ describe("given a judge holding two examples", () => {
     expect(screen.getByTestId("review-examples")).toHaveTextContent("Refund my order");
   });
 
+  /** @scenario "Teaching the judge reads its versions again" */
+  it("reads the evaluator's versions again once an example is removed", async () => {
+    held.reviews = reviews({ examples });
+    calls.removeExample.mockReturnValue({ count: 1, max: 8, version: 5, heldOnLabel: null });
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    const [remove] = screen.getAllByRole("button", { name: /^Remove example/ });
+    await userEvent.click(remove!);
+    expect(calls.versionsReread).toHaveBeenCalledWith({ projectId: "proj-1" });
+  });
+
   /** @scenario Examples that a deploy label keeps out of use say so */
   it("says which version holds the examples while a label runs an older one", async () => {
     const onLabel = { examplesVersion: 4, runningVersion: 3, heldOnLabel: "production" };
@@ -675,6 +725,20 @@ describe("given a judge holding two examples", () => {
     await userEvent.click(screen.getAllByRole("button", { name: /^Remove example/ })[0]!);
 
     expect(calls.readAgain).toHaveBeenCalled();
+    expect(calls.correctionsReread).toHaveBeenCalledWith({ projectId: "proj-1" });
+  });
+
+  /** @scenario Someone who may not read annotations is offered no review of a result */
+  it("shows the judged text alone, and asks for no result under review", () => {
+    held.reviews = reviews({ openBatch: openBatch({ size: 25 }) });
+    const grants = ANNOTATOR.filter((grant) => grant !== "annotations:view");
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host(grants));
+
+    expect(screen.getByTestId("review-opened")).toHaveTextContent("Question of eval_1");
+    expect(calls.getResult).not.toHaveBeenCalled();
+    for (const name of ["Agree", "Disagree"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
   });
 
   /** @scenario Someone who may only view reads reviews without changing them */

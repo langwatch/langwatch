@@ -117,7 +117,9 @@ function OpenBatch({
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const openedId = picked ?? nextToReviewOf({ items: batch.items, after: null });
-  const opened = batch.items.find(({ evaluationId }) => evaluationId === openedId);
+  const openedAt = batch.items.findIndex(({ evaluationId }) => evaluationId === openedId);
+  const opened = batch.items[openedAt];
+  const position = openedAt + 1;
   return (
     <ReviewBatchCard
       batch={batch}
@@ -129,13 +131,14 @@ function OpenBatch({
       opened={
         opened &&
         (opened.isGone ? (
-          <GoneResult />
+          <GoneResult position={position} />
         ) : (
           <OpenedResult
             key={opened.evaluationId}
             projectId={projectId}
             batchId={batch.id}
             item={opened}
+            position={position}
             review={review}
             canTeach={canManage}
             onDisagree={() => setPicked(opened.evaluationId)}
@@ -155,6 +158,7 @@ function OpenedResult({
   projectId,
   batchId,
   item,
+  position,
   review,
   canTeach,
   onDisagree,
@@ -163,6 +167,8 @@ function OpenedResult({
   projectId: string;
   batchId: string;
   item: ReviewItem;
+  /** Its number in the batch's list. */
+  position: number;
   review: Review;
   canTeach: boolean;
   /** Keeps this result open while it is corrected, whatever the batch reads meanwhile. */
@@ -173,8 +179,8 @@ function OpenedResult({
   const [isCorrecting, setIsCorrecting] = useState(false);
   const { evaluationId, traceId } = item;
   const reviewed = useReviewedResult({ projectId, evaluationId });
-  const { result } = reviewed;
-  const canReview = host.hasPermission("annotations:create");
+  const { result, canReadReview } = reviewed;
+  const canReview = canReadReview && host.hasPermission("annotations:create");
   const isCorrectedByOther = Boolean(result?.otherCorrection);
   const canAgree = canReview && canAgreeWith(item) && !isCorrectedByOther;
   // With their own correction beside it, saving that again is their review.
@@ -196,6 +202,7 @@ function OpenedResult({
       bg="bg.subtle"
       data-testid="review-opened"
     >
+      <ResultTitle position={position} />
       <HStack gap={2}>
         <Text textStyle="sm" color="fg.muted">
           The judge said
@@ -283,9 +290,11 @@ function OpenedResult({
 }
 
 /** A result that was deleted or passed its retention: nothing is left to read or to review. */
-function GoneResult() {
+function GoneResult({ position }: { position: number }) {
   return (
-    <Box
+    <VStack
+      align="stretch"
+      gap={1}
       paddingX={5}
       paddingY={4}
       borderYWidth="1px"
@@ -293,10 +302,19 @@ function GoneResult() {
       bg="bg.subtle"
       data-testid="review-opened"
     >
+      <ResultTitle position={position} />
       <Text textStyle="sm" color="fg.muted">
         This result no longer exists. The batch can finish without it.
       </Text>
-    </Box>
+    </VStack>
+  );
+}
+
+function ResultTitle({ position }: { position: number }) {
+  return (
+    <Text textStyle="sm" fontWeight="semibold">
+      {`Result ${position}`}
+    </Text>
   );
 }
 

@@ -232,7 +232,7 @@ export interface DataPrivacyApi {
    * @throws {PiiChecksPriceAdminOnlyError}, {PiiModelPlanRequiredError} on the free plan,
    * {PiiFinancingNotChargeableError} or {PiiModelUnansweredError}: nothing is saved
    */
-  acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<PiiCheckTerms>;
+  acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<void>;
   /** The terms of the project's organization's PII checks. Throws when they cannot be read. */
   getPiiCheckTerms(input: { projectId: string }): Promise<PiiCheckTerms>;
   /**
