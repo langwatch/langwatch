@@ -127,6 +127,21 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     return { valid: true, plan, selections };
   }
 
+  /** The description, refused as a save would when the evaluation it follows up does not exist. */
+  async check(input: {
+    projectId: string;
+    query: string;
+    monitorId: string | null;
+    saver: LangWatchQLStatementSaver;
+  }): Promise<TriggerQueryDescription> {
+    const { projectId, monitorId } = input;
+    const description = await this.describe(input);
+    if (!description.valid || monitorId === null) return description;
+    const monitor = await this.deps.monitors.findById({ projectId, id: monitorId });
+    if (monitor) return description;
+    return refusedAs({ code: "monitor_not_found", error: new TriggerMonitorNotFoundError() });
+  }
+
   async planFor(input: TriggerQueryPlanInput): Promise<TriggerQueryColumns> {
     const { projectId, monitorId } = input;
     if (!(await this.deps.flag.isOn(projectId))) throw new TriggerQueryUnavailableError();

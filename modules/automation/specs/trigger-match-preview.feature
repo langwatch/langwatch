@@ -80,6 +80,18 @@ Feature: The statement editor previews what an automation matches, before it is 
       And no query runs
 
     @unit
+    Scenario: A query about an evaluation that does not exist is not valid
+      When a key checks a query that names an evaluation the project does not have
+      Then the answer is not valid and says the evaluation does not exist
+      And no query runs
+
+    @unit
+    Scenario: Another column named TraceId is not listed
+      Given a query that selects captured text under the name TraceId
+      When a key checks it
+      Then no matches are listed, so the text is not returned as an id
+
+    @unit
     Scenario: A value alert checked over a key lists no traces
       When a key checks a query that reads one value
       Then the answer is valid, its kind is ALERT and it says why no traces are listed

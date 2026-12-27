@@ -163,6 +163,11 @@ export interface EvaluatorTestBody {
 }
 
 /** Judges the rows. Paid: sent once, because a request sent again is judged and paid again. */
-export async function testEvaluator(body: EvaluatorTestBody): Promise<MonitorDatasetBacktest> {
-  return makeRequest("POST", "/api/v1/evaluators/test", body) as Promise<MonitorDatasetBacktest>;
+export async function testEvaluator(
+  body: EvaluatorTestBody,
+  signal?: AbortSignal,
+): Promise<MonitorDatasetBacktest> {
+  return makeRequest("POST", "/api/v1/evaluators/test", body, {
+    signal,
+  }) as Promise<MonitorDatasetBacktest>;
 }

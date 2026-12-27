@@ -783,6 +783,7 @@ describe("platform_test_monitor", () => {
     ["platform_test_monitor", {}],
     ["platform_backtest_monitor", {}],
     ["platform_backtest_monitor", { datasetId: "dataset_1", columns: { input: "question" } }],
+    ["platform_test_evaluator", { evaluatorId: "evaluator_1", rows: [{ variables: {} }] }],
   ])("closes the request of %s when the call is cancelled", async (name, fields) => {
     const stop = new AbortController();
     let closed: Promise<unknown> | undefined;

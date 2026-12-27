@@ -214,7 +214,7 @@ Feature: MCP online evaluation tools
 
   @unit
   Scenario: Agent stops a paid run
-    When the agent cancels platform_test_monitor or platform_backtest_monitor
+    When the agent cancels platform_test_monitor, platform_backtest_monitor or platform_test_evaluator
     Then the request to the platform is closed, so no new judge call starts
 
   @unit

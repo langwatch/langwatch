@@ -3,8 +3,11 @@ import { verdictOf } from "./get-monitor-results.ts";
 import { agreementLine, detailsOf, spendingLines, valueText } from "./test-monitor.ts";
 
 /** Handles platform_test_evaluator: an evaluator on the rows sent, storing no result. */
-export async function handleTestEvaluator(body: EvaluatorTestBody): Promise<string> {
-  const result = await testEvaluator(body);
+export async function handleTestEvaluator(
+  body: EvaluatorTestBody,
+  signal?: AbortSignal,
+): Promise<string> {
+  const result = await testEvaluator(body, signal);
   return [
     "Judged the rows, and stored no result:",
     ...result.rows.map((row) => {

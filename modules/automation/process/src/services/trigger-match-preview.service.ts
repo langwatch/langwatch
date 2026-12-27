@@ -15,7 +15,7 @@ import {
 } from "@langwatch/automation-contract";
 import { PRIVACY_SETTING_MARKER, type TraceApi } from "@langwatch/trace-contract";
 
-import { selectsTraceId } from "../rules/automation-microbatch.rules.ts";
+import { selectsOwnTraceId } from "../rules/automation-microbatch.rules.ts";
 import { withAddedConditions, withRowTime } from "../rules/trigger-statement.rules.ts";
 import type { TriggerQueryService } from "./trigger-query.service.ts";
 
@@ -25,7 +25,7 @@ const PREVIEW_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const PREVIEW_DEADLINE_MS = 15_000;
 
 type TriggerMatchPreviewDeps = Readonly<{
-  queries: Pick<TriggerQueryService, "describe">;
+  queries: Pick<TriggerQueryService, "check" | "describe">;
   analytics: Pick<
     AnalyticsApi,
     | "resolveRunCaller"
@@ -87,7 +87,7 @@ export class TriggerMatchPreviewService {
     reader: LangWatchQLStatementSaver;
   }): Promise<TriggerQueryCheck> {
     return this.withinDeadline(async (signal) => {
-      const description = await this.deps.queries.describe({
+      const description = await this.deps.queries.check({
         projectId,
         query: query.trim(),
         monitorId,
@@ -196,7 +196,7 @@ export class TriggerMatchPreviewService {
 /** What keeps an accepted query from listing traces; empty when it can. */
 function findPreviewGaps({ plan, selections }: AcceptedQuery): TriggerMatchPreviewGap[] {
   if (plan.shape === "value") return ["value"];
-  if (!selectsTraceId(selections)) return ["trace_id"];
+  if (!selectsOwnTraceId(selections)) return ["trace_id"];
   return [];
 }
 

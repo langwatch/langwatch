@@ -1340,11 +1340,11 @@ function registerEvaluatorTools(server: McpServer): void {
     "platform_test_evaluator",
     `Run an evaluator, saved or not, on rows you send, and compare each answer with the one you expect. Stores no result. ${MONITOR_PAID_RUN_DESCRIPTION}`,
     evaluatorTestFields,
-    withToolLogging("platform_test_evaluator", async (params) => {
+    withToolLogging("platform_test_evaluator", async (params, extra) => {
       requireApiKey();
       const { handleTestEvaluator } = await import("./tools/test-evaluator.ts");
       return {
-        content: [{ type: "text", text: await handleTestEvaluator(params) }],
+        content: [{ type: "text", text: await handleTestEvaluator(params, extra.signal) }],
       };
     }),
   );

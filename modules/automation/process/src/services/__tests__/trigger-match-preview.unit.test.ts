@@ -94,9 +94,11 @@ function rig({
       return resultOf((rows ?? []).map((TraceId) => ({ TraceId })));
     },
   });
+  const { queries } = followUpRig();
   const service = TriggerMatchPreviewService.create({
     queries: {
-      describe: describeQuery ?? followUpRig().queries.describe.bind(followUpRig().queries),
+      describe: describeQuery ?? queries.describe.bind(queries),
+      check: describeQuery ?? queries.check.bind(queries),
     },
     analytics,
     traces: { hideRestrictedContent: contentRestriction({ restricted }) },
@@ -252,6 +254,33 @@ describe("TriggerMatchPreviewService", () => {
         issues: [{ code: "monitor_mismatch" }],
       });
       expect(calls).toEqual([]);
+    });
+
+    /** @scenario "A query about an evaluation that does not exist is not valid" */
+    it("answers that the evaluation does not exist and runs nothing", async () => {
+      const { check, calls } = rig();
+
+      expect(await check(rowsQuery("gone"), "gone")).toMatchObject({
+        valid: false,
+        issues: [{ code: "monitor_not_found" }],
+      });
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "Another column named TraceId is not listed" */
+    it.each([
+      ["CapturedOutput", []],
+      ["any(TraceId)", ["t1"]],
+      ["concat(TraceId, CapturedOutput)", []],
+    ])("reads %s AS TraceId only when it is the trace's own id", async (text, traceIds) => {
+      const { check } = rig({
+        describe: describedAs({ selections: [{ text, alias: "TraceId" }] }),
+        rows: ["t1"],
+      });
+
+      const { matches } = (await check(TRACES_QUERY)) as { matches: { traceIds?: string[] } };
+
+      expect(matches.traceIds ?? []).toEqual(traceIds);
     });
 
     /** @scenario "A value alert checked over a key lists no traces" */

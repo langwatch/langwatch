@@ -83,6 +83,17 @@ export function selectsTraceId(selections: readonly SelectionName[]): boolean {
   return selectsColumn(selections, TRACE_ID_COLUMN);
 }
 
+const OWN_TRACE_ID =
+  /^(?:(?:\w+\.)?TraceId|(?:any|anyLast|min|max)\(\s*(?:\w+\.)?TraceId\s*\)|arg(?:Min|Max)\(\s*(?:\w+\.)?TraceId\s*,[^()]*\))$/;
+
+/** Whether the `TraceId` the statement outputs is the row's own id, not another column named so. */
+export function selectsOwnTraceId(selections: readonly SelectionName[]): boolean {
+  return selections.some(
+    ({ text, alias }) =>
+      (alias ?? text.trim()) === TRACE_ID_COLUMN && OWN_TRACE_ID.test(text.trim()),
+  );
+}
+
 /** A result is matched by its own id, so a statement over evaluations outputs `EvaluationId`. */
 export function selectsEvaluationId(selections: readonly SelectionName[]): boolean {
   return selectsColumn(selections, EVALUATION_ID_COLUMN);

@@ -101,6 +101,19 @@ describe("testEvaluatorCommand()", () => {
     expect(text).toContain("0.0008 USD (2 judge calls, limit 0.5 USD)");
   });
 
+  /** @scenario Test the version named in the reference */
+  it.each([
+    ["order-late:2", { evaluatorVersion: 2 }],
+    ["evaluator_1:production", { evaluatorLabel: "production" }],
+  ])("runs the version %s names", async (reference, version) => {
+    const result = await testEvaluatorCommand(reference, { row: [JSON.stringify(LATE)] });
+
+    expect(service.test.mock.calls).toEqual([
+      [{ evaluatorId: "evaluator_1", ...version, rows: [LATE] }],
+    ]);
+    expect(printed(result)).toContain("Expected");
+  });
+
   /** @scenario Test an evaluator that is not saved on a file of rows */
   it.each([
     ["a JSON array", JSON.stringify([LATE, REFUND])],

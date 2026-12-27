@@ -149,6 +149,12 @@ Feature: Evaluator CLI Commands
     And I see what the judge calls cost beside the limit
 
   @unit
+  Scenario: Test the version named in the reference
+    When I run "langwatch evaluator test my-evaluator:2 --row <json> --limit-usd 0.5"
+    Then version 2 judges the row, as with --version 2
+    And a label after the colon runs the version it points at
+
+  @unit
   Scenario: Test an evaluator that is not saved on a file of rows
     When I run "langwatch evaluator test --type langevals/llm_boolean --settings <json> --rows-file rows.json"
     Then the rows of the file are judged with those settings

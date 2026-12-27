@@ -4,10 +4,11 @@ import {
   type EvaluatorResponse,
   EvaluatorsApiService,
   type EvaluatorTestResult,
+  type TestEvaluatorBody,
 } from "@/client-sdk/services/evaluators";
 
 import { resolveCredentials } from "../../utils/apiKey";
-import { formatTable } from "../../utils/formatting";
+import { formatTable, sanitizeTerminalText } from "../../utils/formatting";
 import type { CommandResult } from "../../utils/output";
 import { createSpinner } from "../../utils/spinner";
 import { failSpinner } from "../../utils/spinnerError";
@@ -21,12 +22,26 @@ const costOf = ({ costUsd, status }: EvaluatorTestResult["rows"][number]): strin
   return status === "skipped" ? "-" : "unknown";
 };
 
+/** The version or label of `my-evaluator:2`, which the lookup reads and the id alone would lose. */
+const namedVersionOf = ({
+  reference = "",
+  evaluator: { id, slug, name },
+}: {
+  reference: string | undefined;
+  evaluator: Pick<EvaluatorResponse, "id" | "slug" | "name">;
+}): Pick<TestEvaluatorBody, "evaluatorVersion" | "evaluatorLabel"> => {
+  const own = [id, slug].find((key) => key && reference.startsWith(`${key}:`));
+  if (!own || reference === name) return {};
+  const named = reference.slice(own.length + 1);
+  return /^\d+$/.test(named) ? { evaluatorVersion: Number(named) } : { evaluatorLabel: named };
+};
+
 const printTest = (answer: EvaluatorTestResult): void => {
   const { matched, compared } = answer.agreement;
   console.log();
   formatTable({
     data: answer.rows.map((row) => ({
-      Row: row.rowId,
+      Row: sanitizeTerminalText(row.rowId),
       Result: verdictLabel(row),
       Expected: valueLine(row.expected ?? "-"),
       Same: agreesLabel(row.agrees),
@@ -68,7 +83,9 @@ export const testEvaluatorCommand = async (
   try {
     evaluator = reference === undefined ? undefined : await findEvaluator({ service, reference });
     answer = await service.test({
-      ...(evaluator === undefined ? {} : { evaluatorId: evaluator.id }),
+      ...(evaluator === undefined
+        ? {}
+        : { evaluatorId: evaluator.id, ...namedVersionOf({ reference, evaluator }) }),
       ...body,
     });
     spinner.succeed("Done");
