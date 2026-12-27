@@ -65,6 +65,13 @@ describe("the engine tiles", () => {
     expect(await screen.findByText(why)).toBeInTheDocument();
   });
 
+  /** @scenario "The form fits its column beside Langy" */
+  it("take rows of four in a form with no room for one row", () => {
+    renderPicker();
+    const { gridTemplateColumns } = getComputedStyle(screen.getByTestId("engine-picker"));
+    expect(gridTemplateColumns).toBe("repeat(4, minmax(min-content, 1fr))");
+  });
+
   it("still say what they are for while the whole picker is read only", async () => {
     const user = renderPicker({ disabled: true });
     expect(screen.getByTestId("engine-code")).toBeDisabled();

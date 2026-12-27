@@ -5,10 +5,23 @@
 import { Box, Field, Text, VStack } from "@langwatch/design-system/primitives";
 import type { ReactNode } from "react";
 
-/** The label column, shared by every row so the controls line up. */
-export const ROW_COLUMNS = { base: "minmax(0, 1fr)", sm: "84px minmax(0, 1fr)" } as const;
+/** The label sits beside its controls where they get 260px, and above them in a narrower form. */
+export const ROW_LAYOUT = {
+  display: "flex",
+  flexDirection: "row",
+  flexWrap: "wrap",
+  columnGap: 3,
+  rowGap: 1,
+  alignItems: "flex-start",
+} as const;
+
+/** The label's width, shared by every row so the controls line up. */
+export const ROW_LABEL_FLEX = "0 0 84px";
+
+export const ROW_CONTROLS = { flex: "1 1 260px", minWidth: 0 } as const;
 
 const LABEL_STYLE = {
+  flex: ROW_LABEL_FLEX,
   textStyle: "xs",
   color: "fg.muted",
   fontWeight: "normal",
@@ -29,17 +42,9 @@ export function RowField({
   testId?: string;
 }) {
   return (
-    <Field.Root
-      invalid={invalid}
-      display="grid"
-      gridTemplateColumns={ROW_COLUMNS}
-      columnGap={3}
-      rowGap={1}
-      alignItems="start"
-      data-testid={testId}
-    >
+    <Field.Root invalid={invalid} {...ROW_LAYOUT} data-testid={testId}>
       <Field.Label {...LABEL_STYLE}>{label}</Field.Label>
-      <VStack align="stretch" gap={1} minWidth={0}>
+      <VStack align="stretch" gap={1} {...ROW_CONTROLS}>
         {children}
       </VStack>
     </Field.Root>
@@ -58,16 +63,9 @@ export function EditorRow({
   helper?: string;
 }) {
   return (
-    <Box
-      display="grid"
-      gridTemplateColumns={ROW_COLUMNS}
-      columnGap={3}
-      rowGap={1}
-      alignItems="start"
-      data-testid={testId}
-    >
+    <Box {...ROW_LAYOUT} data-testid={testId}>
       <Text {...LABEL_STYLE}>{label}</Text>
-      <VStack align="stretch" gap={1} minWidth={0}>
+      <VStack align="stretch" gap={1} {...ROW_CONTROLS}>
         <Box minHeight="32px" display="flex" alignItems="center" flexWrap="wrap" gap={2}>
           {children}
         </Box>
