@@ -368,7 +368,12 @@ export class OtlpRecordPiiRedactionService {
           const budgeted = budgetedTextOf({ text, used: used.characters, budget });
           used.characters = budgetUsedAfter({ budgeted, used: used.characters, budget });
           const field = scoped.fields[index];
-          const item = analysisItemOf({ budgeted, isNameExempt: exempt, field });
+          const item = analysisItemOf({
+            budgeted,
+            isNameExempt: exempt,
+            field,
+            attributeName: scoped.attributeName,
+          });
           return { budgeted, item, stored: storedTextOf({ budgeted, cleared: null }) };
         });
         const store = () => {

@@ -7,12 +7,13 @@ import type { TenantId } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { type OtlpResource, type OtlpSpan } from "@langwatch/otlp/trace-request";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PiiClearing } from "../../rules/pii-analysis.rules.ts";
 import type { DataPrivacyResolutionService } from "../data-privacy-resolution.service.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
 import { type PiiAnalysisService, PresidioNotUsedError } from "../pii-analysis.service.ts";
+import { PiiLocalCheckService } from "../pii-local-check.service.ts";
 
 /**
  * Spec: modules/data-privacy/specs/span-pii-redaction.feature
@@ -130,6 +131,10 @@ function serviceWith(options: {
     featureFlags: flagsSaying(options.isSwitchedOff ?? false),
   });
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const TENANT = "project-1" as TenantId;
 const attributeValue = (span: OtlpSpan, key: string): string | undefined =>
@@ -401,6 +406,53 @@ describe("given the strict analysis service cannot run", () => {
         tenantId: TENANT,
       }),
     ).rejects.toThrow("analysis down");
+  });
+
+  /** @scenario "A number is hidden by the field name that stands before it" */
+  it("masks an attribute named for a number and keeps the ids that traces are grouped by", async () => {
+    const attributes = {
+      "app.policy_number": "204417734",
+      polisnummer: "204417735",
+      "app.order_count": "204417736",
+      "langwatch.customer_id": "CUS137284",
+      "langwatch.user.id": "u204417737",
+      metadata: '{"customer_id":"CUS137284","thread_id":"t204417738"}',
+    };
+    const span = spanWith(
+      Object.entries(attributes).map(([key, stringValue]) => ({ key, value: { stringValue } })),
+    );
+
+    await serviceWith({
+      transport: new FakePiiAnalysis({ presidioThrows: new PresidioNotUsedError("not used") }),
+      policy: resolvedPolicy({ pii: { level: "strict", entities: [], exceptPatterns: [] } }),
+    }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
+
+    expect(
+      Object.fromEntries(span.attributes.map(({ key, value }) => [key, value.stringValue])),
+    ).toEqual({
+      ...attributes,
+      "app.policy_number": "[PERSONAL_ID_NUMBER]",
+      polisnummer: "[PERSONAL_ID_NUMBER]",
+    });
+  });
+
+  /** @scenario "Production refuses a span it could not fully scrub" */
+  it("re-throws in production when the check in the process fails", async () => {
+    vi.spyOn(PiiLocalCheckService.prototype, "clear").mockRejectedValue(new Error("check failed"));
+    const span = spanWith([{ key: "langwatch.input", value: { stringValue: "Ana Silva" } }]);
+
+    await expect(
+      serviceWith({
+        transport: new FakePiiAnalysis({ presidioThrows: new PresidioNotUsedError("not used") }),
+        isProduction: true,
+        policy: resolvedPolicy({ pii: { level: "strict", entities: [], exceptPatterns: [] } }),
+      }).redactSpan({
+        span,
+        resource: null,
+        piiRedactionLevel: "ESSENTIAL",
+        tenantId: TENANT,
+      }),
+    ).rejects.toThrow("check failed");
   });
 
   /** @scenario "An unavailable analysis service marks the span rather than hiding the gap" */

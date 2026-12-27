@@ -45,6 +45,38 @@ describe("given a text checked in this process", () => {
     expect(() => void JSON.parse(cleared)).not.toThrow();
   });
 
+  /** @scenario "A number straight after the words that name it is hidden" */
+  it("masks a number its name stands before under Strict, not under a custom rule", async () => {
+    const text = String.raw`{"note":"passport number:\n\u00584471902"}`;
+
+    expect(await masked(text)).toBe(String.raw`{"note":"passport number:\n[PERSONAL_ID_NUMBER]"}`);
+    expect(await masked(text, { entities: ["PERSON", "LOCATION"] })).toBe(text);
+    expect(await masked(text, { level: "ESSENTIAL" })).toBe(text);
+    expect(await masked(text, { exceptions: compilePiiExceptPatterns(["X4471902"]) })).toBe(text);
+  });
+
+  /** @scenario "A number is hidden by the field name that stands before it" */
+  it("keeps JSON valid where the number stands bare, also in JSON inside a string", async () => {
+    const inner = JSON.stringify({ policyNumber: 204417734, count: 2 });
+    const cleared = await masked(JSON.stringify({ bsn: 111222333, arguments: inner }));
+
+    const parsed = JSON.parse(cleared);
+    expect(parsed.bsn).toBe("[NL_BSN]");
+    expect(JSON.parse(parsed.arguments)).toEqual({
+      policyNumber: "[PERSONAL_ID_NUMBER]",
+      count: 2,
+    });
+  });
+
+  /** @scenario "An IBAN in groups and a labelled citizen service number are hidden" */
+  it("masks an IBAN in groups under Strict and under a custom rule that lists it", async () => {
+    const text = "over naar NL91 ABNA 0417 1643 00";
+
+    expect(await masked(text)).toBe("over naar [IBAN_CODE]");
+    expect(await masked(text, { entities: ["IBAN_CODE"] })).toBe("over naar [IBAN_CODE]");
+    expect(await masked(text, { entities: ["CREDIT_CARD"] })).toBe(text);
+  });
+
   /** @scenario "The check in the process keeps what is not a name or must not be hidden" */
   it("keeps people under a custom rule with only places", async () => {
     const text = "my name is Julia Brandt and I live in Rotterdam";

@@ -6,6 +6,8 @@
 import { PLATFORM_DEFAULT_DATA_PRIVACY } from "@langwatch/data-privacy-contract";
 import { formatPiiMarker, redactionMarkerRanges } from "@langwatch/redaction";
 import {
+  applyEdits,
+  findNamedIds,
   findStrictOnlyIds,
   inTurns,
   matchesPiiException,
@@ -39,6 +41,8 @@ type CheckedText = Readonly<{
   text: string;
   /** A model, provider or tool name, in which nothing is a person or a place. */
   isNameExempt: boolean;
+  /** The attribute the text is the value of, whose name can say what the value is. */
+  attributeName?: string | undefined;
 }>;
 
 /** What a call looks for: a level's identifiers, or the ones a custom rule chose. */
@@ -83,6 +87,8 @@ export async function locallyMaskedText({
     findings: await likelyFindingsIn({ text, scope, segmenter }),
     entities: presidioEntitiesFor(scope.level, scope.entities),
     exceptions: scope.exceptions,
+    // A custom rule finds only what it lists; no entry there stands for a number found by its name.
+    isNamedIdWanted: (entity) => scope.entities?.includes(entity) ?? scope.level === "STRICT",
   });
   return withWholeEscapes({ sent: text, cleared });
 }
@@ -156,25 +162,34 @@ function* namesBySlice({
 
 /** The text with its findings and the identifiers only the analyzer knew masked, markers kept. */
 export function maskedText({
-  item: { text, isNameExempt },
+  item: { text, isNameExempt, attributeName },
   findings,
   entities,
   exceptions = [],
+  isNamedIdWanted,
 }: {
   item: CheckedText;
   findings: readonly PresidioFinding[];
   /** The identifiers looked for by pattern; every one of them when absent. */
   entities?: readonly string[] | undefined;
   exceptions?: readonly RegExp[] | undefined;
+  /** Which numbers found by their name or their groups are masked; none when absent. */
+  isNamedIdWanted?: (entity: string) => boolean;
 }): string {
   const read = readEscapedCharacters(readEscapedLineBreaks(text));
-  const ids = findStrictOnlyIds(read.text)
-    .filter(({ entity }) => entities?.includes(entity) ?? true)
-    .map(({ entity, ...range }) => ({
-      entity_type: entity,
-      ...read.sourceOf(range),
-      score: 1,
-    }));
+  const shaped = findStrictOnlyIds(read.text).filter(
+    ({ entity }) => entities?.includes(entity) ?? true,
+  );
+  const named = isNamedIdWanted
+    ? findNamedIds({ text: read.text, attributeName }).filter(({ entity }) =>
+        isNamedIdWanted(entity),
+      )
+    : [];
+  const ids = [...shaped, ...named].map(({ entity, ...range }) => ({
+    entity_type: entity,
+    ...read.sourceOf(range),
+    score: 1,
+  }));
   const kept = isNameExempt
     ? findings.filter(({ entity_type }) => !NAME_AND_PLACE_ENTITIES.has(entity_type))
     : findings;
@@ -186,7 +201,14 @@ export function maskedText({
     subtractProtectedRanges(finding, markersAt(finding)).map((range) => ({ ...finding, ...range })),
   );
   const ranges = mergeOverlapping(apart);
-  return maskRanges({ text, ranges, marker: formatPiiMarker });
+  if (ids.length === 0) return maskRanges({ text, ranges, marker: formatPiiMarker });
+  // A number can stand bare in JSON, where its marker needs quotes.
+  const edits = ranges.map(({ entity_type, start, end }) => ({
+    start,
+    end,
+    marker: formatPiiMarker(entity_type),
+  }));
+  return applyEdits({ text, edits });
 }
 /** Whether an exception matches the finding as it was sent, or with its escapes read. */
 function isExcepted({

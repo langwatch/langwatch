@@ -75186,7 +75186,7 @@ Card numbers and Brazilian CPF are checksum-validated before redaction. Strict c
 
 When deep detection does not run, LangWatch applies the Essential level and marks the span with `langwatch.privacy.pii_incomplete`. Log records and metric points carry no mark.
 
-Where the LangWatch PII Redaction Model does not run, Strict finds names and places with a rule-based check inside LangWatch. It does not hide names in every script, for example Hebrew, Japanese, Korean or Thai, and the model finds more. A name inside a file name, a path, a handle or an id can stay. [What the rule-based check covers](/self-hosting/security#pii-redaction).
+Where the LangWatch PII Redaction Model does not run, Strict finds names and places with a rule-based check inside LangWatch. It does not hide names in every script, for example Hebrew, Japanese, Korean or Thai, and the model finds more. A name inside a file name, a path, a handle or an id can stay. Under Strict it also hides a passport, driving licence, identity card, medical record, customer, employee, policy, claim or licence plate number and a SWIFT code, each only straight after the words that name it, as `[PERSONAL_ID_NUMBER]`. The same check hides an IBAN written in groups, and a Dutch citizen service number near a word such as "BSN". [What the rule-based check covers](/self-hosting/security#pii-redaction).
 
 Every value of one kind gets the same marker, and the original is not kept. When name detection runs (Strict, or Custom with names ticked) and finds both names in "Alice told Bob to call Alice back", both become `[PERSON]`, so a stored trace cannot tell two people apart.
 

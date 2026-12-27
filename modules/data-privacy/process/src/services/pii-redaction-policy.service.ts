@@ -69,6 +69,8 @@ export type PiiAnalysisItem = {
   isNameExempt: boolean;
   recordKey?: string;
   field?: string | undefined;
+  /** The attribute the text is the value of; the check in this process reads it with the text. */
+  attributeName?: string | undefined;
 };
 
 /** The tenant's native-redaction context, or the analysis-service path when none applies. */

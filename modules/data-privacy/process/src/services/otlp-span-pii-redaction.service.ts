@@ -308,8 +308,12 @@ export class OtlpSpanPiiRedactionService {
         entry.budgeted.flatMap((budgeted, index) => {
           if (budgeted.sent.length === 0) return [];
           const { isNameExempt } = entry;
+          const { attributeName } = entry.scoped;
           const field = entry.scoped.fields[index];
-          const item = { ...analysisItemOf({ budgeted, isNameExempt, field }), recordKey };
+          const item = {
+            ...analysisItemOf({ budgeted, isNameExempt, field, attributeName }),
+            recordKey,
+          };
           return [{ budgeted, item }];
         }),
       );

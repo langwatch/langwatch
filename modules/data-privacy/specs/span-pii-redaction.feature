@@ -90,6 +90,7 @@ Feature: Redacting personal data out of a span at ingestion
     And an operator went back to Presidio, which cannot be reached
     When a production process redacts a span
     Then the span is refused rather than stored
+    And it is refused too when the check inside the process fails
 
   @unit
   Scenario: The model answers a strict span where no Presidio is set up

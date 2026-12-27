@@ -120,7 +120,7 @@ function creditCardValid(raw: string): boolean {
   return issuedCardRange(digits) && luhnValid(raw);
 }
 
-function ibanValid(raw: string): boolean {
+export function ibanValid(raw: string): boolean {
   const compact = raw.replace(/\s/g, "").toUpperCase();
   if (compact.length < 15 || compact.length > 34) return false;
   const rearranged = compact.slice(4) + compact.slice(0, 4);
@@ -1102,7 +1102,7 @@ const IBAN_LENGTHS: ReadonlyMap<string, number> = new Map(
 );
 
 /** Whether an IBAN's country has them, and at this length. */
-function isRegisteredIban(raw: string): boolean {
+export function isRegisteredIban(raw: string): boolean {
   const compact = raw.replaceAll(/[\s-]/g, "");
   return IBAN_LENGTHS.get(compact.slice(0, 2)) === compact.length;
 }

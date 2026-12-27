@@ -41,6 +41,38 @@ Feature: Finding names and places inside the process
     Then none of them is taken for a name or a place
     And a name in the message beside them is still found
 
+  # A passport or customer number has no shape that proves it, so the words before it must name it.
+  @unit
+  Scenario: A number straight after the words that name it is hidden
+    Given a passport, driving licence, identity card, medical record, customer, employee or licence plate number, or a SWIFT code
+    Or a policy or claim number, in English and Dutch
+    When it stands straight after its name, in a sentence, a table, a form or a JSON field
+    Then it is hidden under Strict, in English, German, Dutch, French, Spanish, Italian, Hindi and Telugu
+    And a number without its name before it, a date, a year or an ordinary word there stays
+    And a custom rule, which lists what it hides, leaves it
+
+  @unit
+  Scenario: A number is hidden by the field name that stands before it
+    Given a policy, claim, customer, file, patient, passport or citizen service number under a field name, in English or Dutch
+    When the name is in snake case, camel case, Pascal case, kebab case or capitals
+    Then the number is hidden in JSON, in JSON inside a string, in XML and after "=" or ":", as text or as a bare number
+    And the value of a span, log or metric attribute with such a name is hidden too
+
+  @unit
+  Scenario: Fields that are no personal number stay readable
+    Given counts, amounts, times, token counts, model ids, and trace, span, request, thread and user ids
+    When they stand after their field name
+    Then none is hidden
+    And the customer id of a trace's metadata stays, since traces are grouped by it
+
+  # The essential patterns read an IBAN only without spaces, and a citizen number only with dots.
+  @unit
+  Scenario: An IBAN in groups and a labelled citizen service number are hidden
+    Given an IBAN written in groups of four, or a Dutch citizen service number near "BSN"
+    When its check digits are right
+    Then it is hidden under Strict and under a custom rule that lists it
+    And a number with wrong check digits, or nine digits with no such word near them, stays
+
   @unit
   Scenario: A full name inside a file name, a path or an address is found
     Given a first name and a surname beside each other inside a file name, a path, a personnel number or a street

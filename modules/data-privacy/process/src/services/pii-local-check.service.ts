@@ -36,7 +36,11 @@ export class PiiLocalCheckService {
     items,
     options,
   }: {
-    items: readonly { text: string; isNameExempt: boolean }[];
+    items: readonly {
+      text: string;
+      isNameExempt: boolean;
+      attributeName?: string | undefined;
+    }[];
     options: Readonly<{
       piiRedactionLevel: PIIRedactionLevel;
       entities?: readonly string[] | undefined;
