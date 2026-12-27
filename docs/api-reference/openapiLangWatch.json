@@ -59005,6 +59005,12 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "examplesBytes": {
+                        "description": "The size in bytes of the corrected examples the judge reads before each result; it adds to every call's cost.",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10000000
                       }
                     },
                     "required": [
@@ -121889,6 +121895,12 @@
                                     ],
                                     "additionalProperties": false
                                   }
+                                },
+                                "examplesBytes": {
+                                  "description": "The size in bytes of the corrected examples the judge reads before each result; it adds to every call's cost.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000000
                                 }
                               },
                               "required": [
