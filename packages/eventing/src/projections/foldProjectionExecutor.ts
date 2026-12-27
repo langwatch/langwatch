@@ -28,6 +28,7 @@ import { mergeAppliedEventIds } from "./foldCache/foldCacheEntry.ts";
 import type { FoldProjectionDefinition } from "./foldProjection.types.ts";
 import {
   type ErasedStateContext,
+  type FoldCacheRead,
   type ProjectionStoreContext,
   readWindowAround,
 } from "./projectionStoreContext.ts";
@@ -83,6 +84,14 @@ function compareFoldEvents<State, E extends Event>(
   // earlier one.
   if (a.occurredAt !== b.occurredAt) return a.occurredAt - b.occurredAt;
   return compareArrival(a, b);
+}
+
+/** The context a state is stored with, naming what the fold cache answered when it was loaded. */
+function withFoldCacheRead(
+  context: ProjectionStoreContext,
+  foldCacheRead: FoldCacheRead | undefined,
+): ProjectionStoreContext {
+  return foldCacheRead === undefined ? context : { ...context, foldCacheRead };
 }
 
 /**
@@ -386,7 +395,7 @@ export class FoldProjectionExecutor {
     state: State | null;
     appliedEventIds: string[];
     miss?: "absent" | "undecodable";
-    isCached?: boolean;
+    cacheRead?: FoldCacheRead;
   }> {
     const projectionName = projection.name;
     const store = projection.store;
@@ -396,7 +405,7 @@ export class FoldProjectionExecutor {
       state: State | null;
       appliedEventIds: string[];
       miss?: "absent" | "undecodable";
-      isCached?: boolean;
+      cacheRead?: FoldCacheRead;
     }> => {
       if (store.getWithApplied) {
         return store.getWithApplied(key, readContext);
@@ -465,7 +474,10 @@ export class FoldProjectionExecutor {
         "Fold state found outside the declared read window — the window missed a live aggregate; widen readWindow.widthMs if this recurs",
       );
     }
-    return unwindowed;
+    // The wider read passes the cache by, so what the first one learned of it is carried on.
+    return windowed.cacheRead === undefined
+      ? unwindowed
+      : { ...unwindowed, cacheRead: windowed.cacheRead };
   }
 
   /**
@@ -593,12 +605,13 @@ export class FoldProjectionExecutor {
       state: loaded,
       appliedEventIds,
       miss,
-      isCached,
+      cacheRead,
     } = await this.loadWithApplied({
       projection,
       key,
       context: loadContext,
     });
+    const storeContext = withFoldCacheRead(context, cacheRead);
     if (loaded === null) this.assertUndecodableIsRecoverable(projection, miss);
 
     // A trusted absent miss folds from init() without replaying event_log: the store
@@ -613,7 +626,7 @@ export class FoldProjectionExecutor {
     const missResult = await this.handleAbsentMiss({
       projection,
       event,
-      context,
+      context: storeContext,
       loaded,
       miss,
       absentTrusted,
@@ -654,7 +667,7 @@ export class FoldProjectionExecutor {
     await projection.store.store(
       state,
       withAppliedEventIds(
-        isCached ? { ...context, isFoldedOnCachedState: true } : context,
+        storeContext,
         this.appliedIdsForCommit({
           context,
           loadedAppliedIds: appliedEventIds,
@@ -959,16 +972,17 @@ export class FoldProjectionExecutor {
       state: loaded,
       appliedEventIds,
       miss,
-      isCached,
+      cacheRead,
     } = await this.loadWithApplied({
       projection,
       key,
       context: loadContext,
     });
+    const storeContext = withFoldCacheRead(context, cacheRead);
     const refoldedOnMiss = await this.refoldBatchAfterMiss({
       projection,
       ordered,
-      context,
+      context: storeContext,
       loaded,
       miss,
       appliedEventIds,
@@ -1034,7 +1048,7 @@ export class FoldProjectionExecutor {
     await projection.store.store(
       state,
       withAppliedEventIds(
-        isCached ? { ...context, isFoldedOnCachedState: true } : context,
+        storeContext,
         this.appliedIdsForCommit({
           context,
           loadedAppliedIds: appliedEventIds,
@@ -1132,11 +1146,16 @@ export class FoldProjectionExecutor {
   ): Promise<State> {
     const key = context.key ?? context.aggregateId;
     const earliest = missed.reduce((a, b) => (b.occurredAt < a.occurredAt ? b : a));
-    const { state: loaded, appliedEventIds } = await this.loadWithApplied({
+    const {
+      state: loaded,
+      appliedEventIds,
+      cacheRead,
+    } = await this.loadWithApplied({
       projection,
       key,
       context: withReadHints({ context, event: earliest, projection }),
     });
+    const storeContext = withFoldCacheRead(context, cacheRead);
     incrementEsProjectionRebuildTotal({
       projectionKind: "fold",
       projectionName: projection.name,
@@ -1164,7 +1183,7 @@ export class FoldProjectionExecutor {
         missed,
         earliest,
         vouching,
-        context,
+        context: storeContext,
         loadedAppliedIds: appliedEventIds,
         stateFrontierOccurredAtMs: typeof frontier === "number" ? frontier : 0,
       });
@@ -1195,7 +1214,7 @@ export class FoldProjectionExecutor {
     await projection.store.store(
       state,
       withAppliedEventIds(
-        context,
+        storeContext,
         mergeAppliedEventIds({ previous: [], applied: combined.map(appliedTokenOf) }),
       ),
     );

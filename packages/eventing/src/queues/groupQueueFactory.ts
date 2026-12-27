@@ -197,7 +197,8 @@ const FOLD_STATE_NOT_VISIBLE_RETRY: JitteredWait = { minMs: 2_000, spreadMs: 3_0
 
 /**
  * The wait before a fold whose cached state Redis refused runs again. A full Redis stays full for
- * a while, and each run writes the durable row once more.
+ * a while, and each run writes the durable row once more. When the queue's own Redis refuses the
+ * re-stage too, the claim comes back once its active key lapses, within 5 minutes.
  */
 const FOLD_CACHE_WRITE_REFUSED_RETRY: JitteredWait = { minMs: 30_000, spreadMs: 30_000 };
 

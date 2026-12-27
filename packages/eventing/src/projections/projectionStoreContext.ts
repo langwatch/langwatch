@@ -84,8 +84,8 @@ export interface ProjectionStoreContext {
    */
   isDeliveryContinuation?: boolean;
 
-  /** True when the state being stored was folded on one read from the fold cache. */
-  isFoldedOnCachedState?: boolean;
+  /** What the fold cache answered before this state was folded; absent when it held nothing. */
+  foldCacheRead?: FoldCacheRead;
 
   /**
    * True when a replay, not live delivery, writes this state, as on
@@ -94,6 +94,9 @@ export interface ProjectionStoreContext {
    */
   isReplay?: boolean;
 }
+
+/** `hit`: the state came from the cache. `failed`: Redis did not answer, so an entry may be there. */
+export type FoldCacheRead = "hit" | "failed";
 
 /** What a rebuild after an erasure hands a store (ADR-217 §12). */
 export interface ErasedStateContext extends ProjectionStoreContext {

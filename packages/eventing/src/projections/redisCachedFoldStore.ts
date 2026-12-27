@@ -20,7 +20,11 @@ import {
   markFoldCacheEntryStale,
 } from "./foldCache/foldCacheStaleEntries.ts";
 import type { FoldProjectionStore, FoldStateRead } from "./foldProjection.types.ts";
-import type { ErasedStateContext, ProjectionStoreContext } from "./projectionStoreContext.ts";
+import type {
+  ErasedStateContext,
+  FoldCacheRead,
+  ProjectionStoreContext,
+} from "./projectionStoreContext.ts";
 
 const logger = createLogger("langwatch:event-sourcing:redis-cached-fold-store");
 
@@ -45,10 +49,17 @@ const DEFAULT_FOLD_CACHE_TTL_SECONDS = FOLD_CACHE_REPLICATION_LAG_SECONDS;
 const MIN_FOLD_CACHE_TTL_SECONDS = FOLD_CACHE_REPLICATION_LAG_SECONDS;
 
 /**
- * How long an entry is kept for a batch that runs again after Redis refused its newer state. Longer
- * than the queue's longest wait between two runs: without the entry the batch is counted twice.
+ * How long an entry is kept for a batch that runs again after Redis refused its newer state: longer
+ * than the longest retry wait (10 min). A paused lane, a blocked group or a dead letter can wait
+ * longer. The entry is then gone, and a row that lists no events counts the batch twice.
  */
 const REFUSED_WRITE_ENTRY_TTL_SECONDS = 3_600;
+
+/** An entry with less time left than this may expire before its batch has run again. */
+const REFUSED_WRITE_MIN_ENTRY_LIFE_MS = 90_000;
+
+/** What PTTL answers for a key without an expiry. */
+const ENTRY_NEVER_EXPIRES = -1;
 
 /**
  * The TTL is resolved on every construction (and thus potentially every fold
@@ -160,7 +171,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
      * it undeclared would silently disable that on a routine field refactor.
      */
     miss?: "absent" | "undecodable";
-    isCached?: boolean;
+    cacheRead?: FoldCacheRead;
   }> {
     // The executor's read-window fallback re-reads moments after its windowed
     // attempt already consulted the cache — a second Redis read is a
@@ -180,7 +191,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
       return {
         state: cached.state,
         appliedEventIds: cached.appliedEventIds,
-        isCached: true,
+        cacheRead: "hit",
       };
     }
 
@@ -194,7 +205,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
       incrementEsFoldDedupUnavailable(this.keyPrefix, cached.reason);
     }
 
-    return durable;
+    return cached.reason === "read_error" ? { ...durable, cacheRead: "failed" } : durable;
   }
 
   private async readCached(
@@ -354,11 +365,11 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
   }
 
   /**
-   * Whether a queued batch folded on the older entry can run again from it; keeps it that long. An
-   * entry that expired meanwhile is no base to run again from. Redis allows EXPIRE when it is full.
+   * Whether an older entry is there for a queued batch to run again from; keeps it that long. An
+   * entry that is gone is no base to run again from. Redis allows EXPIRE when it is full.
    */
   private async keepOlderEntry(key: string, context: ProjectionStoreContext): Promise<boolean> {
-    if (!context.isFoldedOnCachedState || context.deliveryAttempt === undefined) return false;
+    if (context.foldCacheRead === undefined || context.deliveryAttempt === undefined) return false;
     try {
       const kept = await this.redis.expire(
         key,
@@ -367,8 +378,24 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
       return kept === 1;
     } catch {
       incrementEsFoldCacheRedisError(this.keyPrefix, "expire");
+      return context.foldCacheRead === "hit" && (await this.outlivesNextRun(key));
+    }
+  }
+
+  /**
+   * Whether an entry Redis refused to keep longer still lives when its batch runs again. One that
+   * would expire first is waited out, so the batch is not run again on a row that holds it.
+   */
+  private async outlivesNextRun(key: string): Promise<boolean> {
+    let lifeMs: number;
+    try {
+      lifeMs = await this.redis.pttl(key);
+    } catch {
       return true;
     }
+    if (lifeMs === ENTRY_NEVER_EXPIRES || lifeMs >= REFUSED_WRITE_MIN_ENTRY_LIFE_MS) return true;
+    if (lifeMs > 0) await new Promise((resolve) => setTimeout(resolve, lifeMs));
+    return false;
   }
 
   /** Drops each aggregate's entry, and throws when one could not be dropped. */
