@@ -8,7 +8,7 @@ import type { OtlpKeyValue, OtlpSpan } from "@langwatch/otlp/trace-request";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
-import { PresidioNotConfiguredError } from "../pii-analysis.service.ts";
+import { PresidioNotUsedError } from "../pii-analysis.service.ts";
 
 /** The analysis-service batch call the strict level escalates to. */
 type BatchClearPIIFunction = (
@@ -97,7 +97,7 @@ function transportFor(batch: BatchClearPIIFunction) {
 /** Neither the model nor Presidio is set up. */
 function notConfigured() {
   return vi.fn<BatchClearPIIFunction>(async () => {
-    throw new PresidioNotConfiguredError("not configured");
+    throw new PresidioNotUsedError("not configured");
   });
 }
 

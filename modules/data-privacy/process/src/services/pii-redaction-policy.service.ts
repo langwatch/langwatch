@@ -22,10 +22,10 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { withPlainPunctuation, withWholeEscapes } from "../rules/json-analysis-text.rules.ts";
 import { NAME_AND_PLACE_ENTITIES, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
-import { asksForNames, locallyMaskedText } from "../rules/pii-local-check.rules.ts";
+import { locallyMaskedText } from "../rules/pii-local-check.rules.ts";
 import { reconcilePiiLevel } from "../rules/pii-redaction-level.rules.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
-import { type PiiAnalysisService, PresidioNotConfiguredError } from "./pii-analysis.service.ts";
+import { type PiiAnalysisService, PresidioNotUsedError } from "./pii-analysis.service.ts";
 import type { PiiReadAroundRedactionService } from "./pii-read-around-redaction.service.ts";
 import { PiiCheckStoppedError } from "./pii-redaction-model.service.ts";
 
@@ -102,12 +102,6 @@ export interface OtlpSpanPiiRedactionServiceDependencies {
   /** Reads around a rule's patterns; without it a batch under such a rule is refused. */
   readAround?: Pick<PiiReadAroundRedactionService, "clear" | "count">;
 }
-
-/**
- * One result per text: its masked form, or null where it stays as it was. `mayHoldNames` when only
- * this process checked them, which misses some names.
- */
-export type ClearedBatch = Readonly<{ texts: (string | null)[]; mayHoldNames: boolean }>;
 
 /**
  * Default batch PII clearing: uses Presidio batch API, falls back to individual Google DLP calls.
@@ -187,7 +181,7 @@ const batchClearPII = async ({
       recordKeys,
     });
   } catch (error) {
-    if (error instanceof PiiCheckStoppedError || error instanceof PresidioNotConfiguredError) {
+    if (error instanceof PiiCheckStoppedError || error instanceof PresidioNotUsedError) {
       throw error;
     }
     // The DLP fallback redacts by level, not by the custom entity subset; the
@@ -267,23 +261,21 @@ export class PiiRedactionPolicyService {
 
   private readonly logger = createLogger("langwatch:trace-processing:span-pii-redaction-service");
 
-  private warnedOfLocalCheck = false;
-
   private constructor(private readonly deps: OtlpSpanPiiRedactionServiceDependencies) {}
 
   /**
-   * One batch, by whichever method the options name: Presidio, or Google DLP when they say so or
-   * Presidio fails. A rule that redacts around patterns reaches neither, and a deployment without
-   * the model or Presidio checks the texts in this process.
+   * One batch, one result per text: its masked form, or null where it stays as it was. What the
+   * model does not check, this process does, unless an operator went back to Presidio, with
+   * Google DLP behind it. A rule that redacts around patterns reaches none of them.
    */
   async clearBatch(
     items: readonly PiiAnalysisItem[],
     options: PIICheckOptions,
-  ): Promise<ClearedBatch> {
+  ): Promise<(string | null)[]> {
     try {
-      return { texts: await this.clearByService(items, options), mayHoldNames: false };
+      return await this.clearByService(items, options);
     } catch (error) {
-      if (!(error instanceof PresidioNotConfiguredError)) throw error;
+      if (!(error instanceof PresidioNotUsedError)) throw error;
       return this.clearInProcess(items, options);
     }
   }
@@ -291,26 +283,15 @@ export class PiiRedactionPolicyService {
   private async clearInProcess(
     items: readonly PiiAnalysisItem[],
     options: PIICheckOptions,
-  ): Promise<ClearedBatch> {
+  ): Promise<(string | null)[]> {
     const scope = { level: options.piiRedactionLevel, entities: options.entities };
     const hasNativeFloor = options.effectivePiiLevel !== undefined;
-    const mayHoldNames = asksForNames(scope);
-    if (mayHoldNames) this.warnOfLocalCheck();
     const texts: (string | null)[] = [];
     for (const item of items) {
       const masked = await locallyMaskedText({ item, scope, hasNativeFloor });
       texts.push(masked === item.text ? null : masked);
     }
-    return { texts, mayHoldNames };
-  }
-
-  /** Said once per process: every such span carries its own mark. */
-  private warnOfLocalCheck(): void {
-    if (this.warnedOfLocalCheck) return;
-    this.warnedOfLocalCheck = true;
-    this.logger.warn(
-      "a rule hides names and no PII redaction model or Presidio is set up: names are checked in this process, which misses some",
-    );
+    return texts;
   }
 
   private async clearByService(

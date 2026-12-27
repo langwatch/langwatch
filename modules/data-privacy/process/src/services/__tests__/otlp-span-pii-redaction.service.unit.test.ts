@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import type { PiiClearing } from "../../rules/pii-analysis.rules.ts";
 import type { DataPrivacyResolutionService } from "../data-privacy-resolution.service.ts";
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
-import { type PiiAnalysisService, PresidioNotConfiguredError } from "../pii-analysis.service.ts";
+import { type PiiAnalysisService, PresidioNotUsedError } from "../pii-analysis.service.ts";
 
 /**
  * Spec: modules/data-privacy/specs/span-pii-redaction.feature
@@ -69,7 +69,7 @@ class FakePiiAnalysis implements Pick<
 
 /** Neither the model nor Presidio is set up. */
 const notConfigured = () =>
-  new FakePiiAnalysis({ presidioThrows: new PresidioNotConfiguredError("not configured") });
+  new FakePiiAnalysis({ presidioThrows: new PresidioNotUsedError("not configured") });
 
 function resolvedPolicy(over: Partial<ResolvedDataPrivacy> = {}): ResolvedDataPrivacy {
   return {

@@ -1,0 +1,152 @@
+import { nameEvidenceIn, type WordEvidence } from "./pii-name-evidence.rules.ts";
+import type { TextRange } from "./pii-name-rule.rules.ts";
+/**
+ * The names and places of a whole text, found in this process with word lists and a table of
+ * weights, no model and no service.
+ * Spec: modules/data-privacy/specs/pii-local-names.feature
+ */
+import { NAME_WEIGHTS } from "./pii-name-weights.generated.ts";
+import { uncasedNamesIn } from "./pii-uncased-names.rules.ts";
+import { chineseNamesIn } from "./pii-unspaced-names.rules.ts";
+
+export type LocalName = TextRange & Readonly<{ entity: "PERSON" | "LOCATION" }>;
+
+/** For and against a word being a person, and being a place; above zero it is one. */
+type Score = Readonly<{ entity: LocalName["entity"]; value: number }>;
+
+/** Added to every score: how much more a missed name counts than an ordinary word hidden. */
+const LEAN = 1;
+
+/** A word this sure is a name wherever else the text writes it the same way. */
+const SURE = 1;
+
+/** How far below zero a word may be when a name stands beside it, or it is a name elsewhere. */
+const BESIDE_A_NAME = -1.5;
+
+const BESIDE = /^(?: |-|\. ?)$/;
+
+/** What joins two found words into one name: "van der", "aan den", an initial's dot. */
+const JOINS =
+  /^(?: |-|\. ?|['’]| - | (?:van|de|der|den|von|da|do|dos|das|di|del|della|dei|la|le|las|los|les|van der|van den|van de|de la|de los|du|bin|ibn|al|el|ten|ter|of|og|en|y|e|i|aan den|aan de|am|an der|sur|sous|the|of the) |-(?:de|le|la|les|sur|sous|en|am|an der|de la|du)-)$/;
+
+const HOUSE_NUMBER_BEFORE =
+  /(?<![\p{L}\d.,/:-])\d{1,5}[A-Za-z]?(?: \d{1,3}(?:st|nd|rd|th))?(?: [NSEW]\.?)? $/u;
+const HOUSE_NUMBER_REACH = 22;
+const STREET_ENDING =
+  /(?:straat|weg|laan|plein|dijk|kade|straße|strasse|allee|platz|gatan|vägen|vej|gade|ulica|улица)$/iu;
+const HOUSE_NUMBER_AFTER = /^ \d{1,4}[A-Za-z]?(?![\p{L}\d])/u;
+
+export function localNamesIn(text: string): LocalName[] {
+  const words = nameEvidenceIn(text);
+  const scores = words.map(({ token, evidence }) => {
+    const score = scoreOf(evidence);
+    const isTitled = token.cue === "title" || evidence.includes(`cue ${token.kind} title`);
+    return isTitled ? { ...score, entity: "PERSON" as const } : score;
+  });
+  const found = foundWords({ text, words, scores });
+  const names = joinedNames({ text, words, found }).map((name) =>
+    name.entity === "LOCATION" ? withHouseNumber({ text, name }) : name,
+  );
+  const chinese = chineseNamesIn(text).map((range) => ({ ...range, entity: "PERSON" as const }));
+  return [...names, ...uncasedNamesIn(text), ...chinese].toSorted((a, b) => a.start - b.start);
+}
+
+function scoreOf(evidence: readonly string[]): Score {
+  let person = LEAN;
+  let place = LEAN;
+  for (const piece of evidence) {
+    const weights = NAME_WEIGHTS.get(piece);
+    if (!weights) continue;
+    person += weights[0];
+    place += weights[1];
+  }
+  return person >= place
+    ? { entity: "PERSON", value: person }
+    : { entity: "LOCATION", value: place };
+}
+
+/** The entity of each word that is hidden: by its own score, or by the name beside it. */
+function foundWords({
+  text,
+  words,
+  scores,
+}: {
+  text: string;
+  words: readonly WordEvidence[];
+  scores: readonly Score[];
+}): (LocalName["entity"] | undefined)[] {
+  const sure = new Set(
+    words.filter((_, at) => (scores[at]?.value ?? 0) > SURE).map(({ token }) => token.word),
+  );
+  const alone = scores.map(({ entity, value }, at) => {
+    const isNameElsewhere = value > BESIDE_A_NAME && sure.has(words[at]?.token.word ?? "");
+    return value > 0 || isNameElsewhere ? entity : undefined;
+  });
+  const gapAfter = (left: number): string => {
+    const [first, second] = [words[left]?.token, words[left + 1]?.token];
+    return first && second ? text.slice(first.end, second.start) : "\n";
+  };
+  return alone.map((entity, at) => {
+    if (entity) return entity;
+    const [before, after] = [gapAfter(at - 1), gapAfter(at)];
+    if (before === "-" && alone[at - 1]) return alone[at - 1];
+    if (isGivenNameAfterComma({ words, at, gap: before }) && alone[at - 1]) return alone[at - 1];
+    if ((scores[at]?.value ?? 0) <= BESIDE_A_NAME) return undefined;
+    return (
+      (BESIDE.test(before) && alone[at - 1]) || (BESIDE.test(after) && alone[at + 1]) || undefined
+    );
+  });
+}
+
+/** "SMITH, JOHN": a listed name in capitals after a found surname in capitals. */
+function isGivenNameAfterComma({
+  words,
+  at,
+  gap,
+}: {
+  words: readonly WordEvidence[];
+  at: number;
+  gap: string;
+}): boolean {
+  const [surname, given] = [words[at - 1]?.token, words[at]?.token];
+  if (!surname || !given || !/^, ?$/.test(gap)) return false;
+  return (
+    [surname, given].every(({ shape }) => shape === "capitals") && "GSadg".includes(given.kind)
+  );
+}
+
+function joinedNames({
+  text,
+  words,
+  found,
+}: {
+  text: string;
+  words: readonly WordEvidence[];
+  found: readonly (LocalName["entity"] | undefined)[];
+}): LocalName[] {
+  const names: LocalName[] = [];
+  let lastAt = -1;
+  words.forEach(({ token: { start, end } }, at) => {
+    const entity = found[at];
+    if (!entity) return;
+    const last = names.at(-1);
+    const isJoined = !!last && JOINS.test(text.slice(last.end, start));
+    if (last && isJoined && (lastAt === at - 1 || last.entity === entity)) {
+      names[names.length - 1] = { ...last, end };
+    } else {
+      names.push({ entity, start, end });
+    }
+    lastAt = at;
+  });
+  return names;
+}
+
+/** "12 High Street" and "Hoofdstraat 12": the number of a house goes with its street. */
+function withHouseNumber({ text, name }: { text: string; name: LocalName }): LocalName {
+  const from = Math.max(0, name.start - HOUSE_NUMBER_REACH);
+  const before = HOUSE_NUMBER_BEFORE.exec(text.slice(from, name.start));
+  if (before) return { ...name, start: name.start - before[0].length };
+  if (!STREET_ENDING.test(text.slice(name.start, name.end))) return name;
+  const after = HOUSE_NUMBER_AFTER.exec(text.slice(name.end, name.end + 8));
+  return after ? { ...name, end: name.end + after[0].length } : name;
+}

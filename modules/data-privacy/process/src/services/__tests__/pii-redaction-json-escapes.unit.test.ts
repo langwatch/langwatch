@@ -25,7 +25,7 @@ function setup({ mask }: { mask: (text: string) => string | null }) {
     dataPrivacy: createApiFixture<Pick<DataPrivacyApi, "getResolvedForProject">>(),
   });
   const clear = async (text: string) => {
-    const { texts } = await policy.clearBatch([{ text, isNameExempt: false }], {
+    const texts = await policy.clearBatch([{ text, isNameExempt: false }], {
       piiRedactionLevel: "STRICT",
       effectivePiiLevel: "strict",
       mainMethod: "presidio",

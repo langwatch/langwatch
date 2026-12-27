@@ -22,7 +22,7 @@ import {
   presidioEntitiesFor,
 } from "./pii-analysis.rules.ts";
 import { readEscapedCharacters } from "./pii-escaped-letters.rules.ts";
-import { likelyNamesIn } from "./pii-likely-names.rules.ts";
+import { localNamesIn } from "./pii-local-names.rules.ts";
 import { maskRanges } from "./pii-redaction-split.rules.ts";
 
 const NATIVE_FLOOR: RedactionPolicy = {
@@ -76,12 +76,11 @@ function likelyFindingsIn({
   scope: LocalCheckScope;
 }): PresidioFinding[] {
   if (!asksForNames(scope)) return [];
-  const isPerson = presidioEntitiesFor(scope.level, scope.entities).includes("PERSON");
-  return likelyNamesIn({ text, within: [{ start: 0, end: text.length }] }).map((range) => ({
-    entity_type: isPerson ? "PERSON" : "LOCATION",
-    ...range,
-    score: 1,
-  }));
+  const entities = presidioEntitiesFor(scope.level, scope.entities);
+  const read = readEscapedCharacters(readEscapedLineBreaks(text));
+  return localNamesIn(read.text)
+    .filter(({ entity }) => entities.includes(entity))
+    .map(({ entity, ...range }) => ({ entity_type: entity, ...read.sourceOf(range), score: 1 }));
 }
 
 /** The text with its findings and the identifiers only the analyzer knew masked, markers kept. */

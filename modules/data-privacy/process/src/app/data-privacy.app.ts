@@ -395,6 +395,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       presidio,
       model: piiModel,
       metrics,
+      featureFlags: dependencies.featureFlags,
       dlp: GoogleDlpRedactionService.create({
         dlp: channels.dlp,
         disabled: isGoogleDlpDisabled({ config }),
