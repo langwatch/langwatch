@@ -481,7 +481,7 @@ export class EvaluationExecutionService {
     if (isExactCheckType(builtInType)) {
       const isQueued = params.monitor?.queued;
       const exactCheck = { ...run, evaluatorType: builtInType, evaluator, isQueued };
-      return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail });
+      return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail, guardrailDirection });
     }
     return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
   }
