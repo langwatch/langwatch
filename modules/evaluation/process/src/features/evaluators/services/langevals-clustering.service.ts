@@ -14,6 +14,7 @@ import type {
   LangevalsPayloadStaging,
 } from "../../../channels/langevals.channel.ts";
 import type { LangevalsProviderSpendService } from "./langevals-provider-spend.service.ts";
+import type { LangevalsRequestCountService } from "./langevals-request-count.service.ts";
 
 const logger = createLogger("langwatch:evaluation:langevals-clustering");
 
@@ -51,6 +52,8 @@ export class LangevalsClusteringService {
     staging: LangevalsPayloadStaging;
     /** Where the embedding and naming calls' provider usage is written; absent writes nothing. */
     spend?: Pick<LangevalsProviderSpendService, "record">;
+    /** Counts each request sent; absent counts none. */
+    requests?: Pick<LangevalsRequestCountService, "sent">;
   }): LangevalsClusteringService {
     return new LangevalsClusteringService(input);
   }
@@ -59,17 +62,20 @@ export class LangevalsClusteringService {
   private readonly langevals: LangevalsChannel;
   private readonly staging: LangevalsPayloadStaging;
   private readonly spend: Pick<LangevalsProviderSpendService, "record"> | undefined;
+  private readonly requests: Pick<LangevalsRequestCountService, "sent"> | undefined;
 
   private constructor(input: {
     endpoint: string | undefined;
     langevals: LangevalsChannel;
     staging: LangevalsPayloadStaging;
     spend?: Pick<LangevalsProviderSpendService, "record">;
+    requests?: Pick<LangevalsRequestCountService, "sent">;
   }) {
     this.endpoint = input.endpoint;
     this.langevals = input.langevals;
     this.staging = input.staging;
     this.spend = input.spend;
+    this.requests = input.requests;
   }
 
   async request(input: TopicClusteringRequest): Promise<TopicClusteringOutcome> {
@@ -83,6 +89,7 @@ export class LangevalsClusteringService {
 
     const route = CLUSTERING_ROUTES[input.mode];
     const startedAt = performance.now();
+    this.requests?.sent({ kind: route.kind });
     const response = await this.langevals.post({
       url: `${this.endpoint}${route.path}`,
       body: input.params,

@@ -528,3 +528,29 @@ hand-offs named no lane, no counter covered rebuilds, and neither was on the all
   read its history in many pages, or again when it is incomplete, so it is no count of queries.
 - Hand-offs counted before this change carry no lane or reason, so those parts read `unset`.
 - The counters say which projection and why, not which project: that stays with `platform.traces`.
+
+## Amendment 2026-12-27: proof that nothing calls langevals
+
+**Status:** Accepted
+
+### Context
+
+langevals is removed only after production ran for hours without one call to it.
+`evaluators.platform_usage` counts runs per evaluator type, and one type may run on langevals or in
+LangWatch, so it can't show that. It also leaves out experiments, guardrails and topic clustering.
+
+### Decision
+
+- **`langevals_requests_total` joins the allowlist**, by `kind` (`evaluation`,
+  `topic_clustering_batch`, `topic_clustering_incremental`) and `evaluator`, the evaluator's id
+  with `_` for `/`. The evaluation module counts each request before it is sent, retries included.
+- **Each kind reports 0 from boot**, with the evaluator `none`. A kind at 0 was counted and not
+  called; a missing kind was not counted, so it proves no absence.
+- **`pii_presidio_calls_total` joins it too**, by `level`: Presidio runs inside langevals.
+
+### Consequences
+
+- langevals is unused over a window when all three kinds answer 0 at every step of it, no series
+  names an evaluator above 0, and `pii_presidio_calls_total` answers 0 or no series.
+- The counters cover LangWatch's own processes. Someone calling a self-hosted langevals directly is
+  not counted.

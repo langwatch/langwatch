@@ -23,6 +23,7 @@ import { toLangevalsContexts } from "../../../rules/langevals-contexts.rules.ts"
 import { toLangevalsConversation } from "../../../rules/langevals-conversation.rules.ts";
 import type { EvaluationExecutionMetricsService } from "../../execution/services/evaluation-execution-metrics.service.ts";
 import type { LangevalsProviderSpendService } from "./langevals-provider-spend.service.ts";
+import type { LangevalsRequestCountService } from "./langevals-request-count.service.ts";
 
 const logger = createLogger("langwatch:langevals-http-client");
 
@@ -89,6 +90,8 @@ interface LangevalsEvaluatorInput {
   readonly telemetry?: Pick<EvaluationExecutionMetricsService, "record"> | undefined;
   /** Where the provider usage an evaluation reports is written; absent writes nothing. */
   readonly spend?: Pick<LangevalsProviderSpendService, "record"> | undefined;
+  /** Counts each request sent; absent counts none. */
+  readonly requests?: Pick<LangevalsRequestCountService, "sent"> | undefined;
 }
 
 /** Runs one installed evaluator over the langevals channel: retry, timeout and result mapping. */
@@ -102,6 +105,7 @@ export class LangevalsEvaluatorService {
   private readonly staging: LangevalsPayloadStaging;
   private readonly telemetry: Pick<EvaluationExecutionMetricsService, "record"> | undefined;
   private readonly spend: Pick<LangevalsProviderSpendService, "record"> | undefined;
+  private readonly requests: Pick<LangevalsRequestCountService, "sent"> | undefined;
 
   private constructor(input: LangevalsEvaluatorInput) {
     this.config = input.config;
@@ -109,6 +113,7 @@ export class LangevalsEvaluatorService {
     this.staging = input.staging;
     this.telemetry = input.telemetry;
     this.spend = input.spend;
+    this.requests = input.requests;
   }
 
   async evaluate(params: LangevalsEvaluateParams): Promise<SingleEvaluationResult> {
@@ -125,6 +130,7 @@ export class LangevalsEvaluatorService {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.config.timeoutMs);
 
+    this.requests?.sent({ kind: "evaluation", evaluatorType });
     let response: Response;
     try {
       response = await this.langevals.post({
