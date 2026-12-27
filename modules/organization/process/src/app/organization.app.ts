@@ -1476,6 +1476,14 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#dependencies.piiPrice.recordPiiChecksPriceAcceptance(input);
   }
 
+  recordPiiChecksStaffCharge(input: { organizationId: string }): Promise<void> {
+    return this.#dependencies.piiPrice.recordPiiChecksStaffCharge(input);
+  }
+
+  withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void> {
+    return this.#dependencies.piiPrice.withdrawPiiChecksStaffCharge(input);
+  }
+
   readGuidedOnboardingState(input: { organizationId: string }): Promise<GuidedOnboardingRecord> {
     return this.#dependencies.organizations.readGuidedOnboardingState(input);
   }
