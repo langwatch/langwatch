@@ -24,6 +24,7 @@ import {
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import {
+  collectScopedOtlpStringLeaves,
   markPiiAnalysisIncomplete,
   markUnfinishedIncomplete,
   redactKeyValuesNative,
@@ -432,18 +433,17 @@ export class OtlpSpanPiiRedactionService {
     used: { characters: number };
     scope: PiiModelScope;
   }): void {
-    for (const attr of attributes) {
-      const value = attr.value.stringValue;
-      if (value === undefined || value === null || value.length === 0) continue;
-      if (isHeldOutIdentifierAttribute({ key: attr.key, value })) continue;
+    for (const leaf of collectScopedOtlpStringLeaves(attributes, scope)) {
+      if (isHeldOutIdentifierAttribute({ key: leaf.key, value: leaf.value })) continue;
 
-      const scoped = scopedTextOf({ key: attr.key, value, scope });
+      const scoped = scopedTextOf({ key: leaf.listedField ?? leaf.key, value: leaf.value, scope });
       entries.push(
         this.budgetedEntry({
-          owner: attr.value,
+          owner: leaf.owner,
           field: "stringValue",
           scoped,
-          isNameExempt: scoped.whole && reservesModelOrToolName({ key: attr.key, value }),
+          isNameExempt:
+            scoped.whole && reservesModelOrToolName({ key: leaf.key, value: leaf.value }),
           used,
         }),
       );

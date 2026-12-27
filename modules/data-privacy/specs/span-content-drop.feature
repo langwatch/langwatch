@@ -144,3 +144,10 @@ Feature: Dropping span content a project asked never to store
     And the project's policy drops input content
     When a peer hands a span to the data-privacy API's content drop
     Then nothing is dropped and the span is unchanged
+
+  @unit
+  Scenario: Dropped system and tools categories remove matching messages from list and object attributes
+    Given a policy dropping system instructions and tool calls
+    When a span carries chat messages as OTLP list or object attributes on the span or its events
+    Then system, tool and function messages and assistant tool_calls are removed
+    And surviving numeric and boolean fields keep their original OTLP types

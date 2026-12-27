@@ -91,7 +91,7 @@ function dataPrivacyReturning(
 const flagsSaying = (disabled: boolean): FeatureFlagApi =>
   createApiFixture<FeatureFlagApi>({ isEnabled: async () => disabled });
 
-function spanWith(attributes: { key: string; value: { stringValue: string } }[]): OtlpSpan {
+function spanWith(attributes: OtlpSpan["attributes"]): OtlpSpan {
   return {
     traceId: "trace-1",
     spanId: "span-1",
@@ -683,5 +683,230 @@ describe("given a service built without a feature-flag service", () => {
     });
 
     expect(transport.presidioCalls).toHaveLength(1);
+  });
+});
+
+describe("given a span with list and object OTLP attributes", () => {
+  /** @scenario "Emails, keys and custom patterns are masked inside list and object attributes at any depth" */
+  it("masks emails, keys and custom patterns at any depth across span, events, links and resource while keeping scalar types", async () => {
+    const transport = new FakePiiAnalysis();
+    const fakeKey = "sk-proj-1234567890abcdefghijklmnop";
+    const span = spanWith([
+      {
+        key: "gen_ai.input.messages",
+        value: {
+          arrayValue: {
+            values: [
+              {
+                kvlistValue: {
+                  values: [
+                    { key: "role", value: { stringValue: "user" } },
+                    {
+                      key: "content",
+                      value: {
+                        stringValue: `mail alice@example.com key ${fakeKey} token cust_9999`,
+                      },
+                    },
+                    { key: "index", value: { intValue: 1 } },
+                    { key: "score", value: { doubleValue: 0.75 } },
+                    { key: "cached", value: { boolValue: true } },
+                    {
+                      key: "meta",
+                      value: {
+                        kvlistValue: {
+                          values: [{ key: "contact", value: { stringValue: "bob@example.com" } }],
+                        },
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+      {
+        key: "ai.prompt.tools",
+        value: {
+          arrayValue: {
+            values: [{ stringValue: '{"email":"cara@example.com"}' }],
+          },
+        },
+      },
+    ]);
+    span.events = [
+      {
+        name: "evt",
+        timeUnixNano: "1",
+        attributes: [
+          {
+            key: "details",
+            value: { arrayValue: { values: [{ stringValue: "dan@example.com" }] } },
+          },
+        ],
+        droppedAttributesCount: 0,
+      },
+    ];
+    span.links = [
+      {
+        traceId: "t",
+        spanId: "s",
+        attributes: [
+          {
+            key: "details",
+            value: {
+              kvlistValue: { values: [{ key: "tag", value: { stringValue: "cust_8888" } }] },
+            },
+          },
+        ],
+        droppedAttributesCount: 0,
+      },
+    ];
+    const resource: OtlpResource = {
+      attributes: [
+        {
+          key: "owners",
+          value: { arrayValue: { values: [{ stringValue: "eve@example.com" }] } },
+        },
+      ],
+      droppedAttributesCount: 0,
+    };
+
+    await serviceWith({
+      transport,
+      policy: resolvedPolicy({
+        pii: { level: "essential", entities: [], exceptPatterns: [] },
+        secrets: { enabled: true, customPatterns: ["cust_\\d+"] },
+      }),
+    }).redactSpan({
+      span,
+      resource,
+      piiRedactionLevel: "ESSENTIAL",
+      tenantId: TENANT,
+    });
+
+    const msgEntries = span.attributes[0]!.value.arrayValue!.values[0]!.kvlistValue!.values;
+    expect(msgEntries[0]!.value.stringValue).toBe("user");
+    expect(msgEntries[1]!.value.stringValue).toBe(
+      "mail [EMAIL_ADDRESS] key [SECRET] token [SECRET]",
+    );
+    expect(msgEntries[2]!.value).toEqual({ intValue: 1 });
+    expect(msgEntries[3]!.value).toEqual({ doubleValue: 0.75 });
+    expect(msgEntries[4]!.value).toEqual({ boolValue: true });
+    expect(msgEntries[5]!.value.kvlistValue!.values[0]!.value.stringValue).toBe("[EMAIL_ADDRESS]");
+    expect(span.attributes[1]!.value.arrayValue!.values[0]!.stringValue).toBe(
+      '{"email":"[EMAIL_ADDRESS]"}',
+    );
+    expect(span.events[0]!.attributes[0]!.value.arrayValue!.values[0]!.stringValue).toBe(
+      "[EMAIL_ADDRESS]",
+    );
+    expect(span.links[0]!.attributes[0]!.value.kvlistValue!.values[0]!.value.stringValue).toBe(
+      "[SECRET]",
+    );
+    expect(resource.attributes![0]!.value.arrayValue!.values[0]!.stringValue).toBe(
+      "[EMAIL_ADDRESS]",
+    );
+    expect(transport.presidioCalls).toEqual([]);
+  });
+
+  /** @scenario "An attribute whose name means a secret is masked whole when its value is a list" */
+  it("masks every string inside secret-named list and object attributes whole", async () => {
+    const transport = new FakePiiAnalysis();
+    const span = spanWith([
+      {
+        key: "http.request.header.authorization",
+        value: {
+          arrayValue: {
+            values: [
+              { stringValue: "Bearer opaque-bearer-value" },
+              { stringValue: "plain-opaque-secret" },
+              {
+                kvlistValue: {
+                  values: [
+                    { key: "token", value: { stringValue: "nested-secret" } },
+                    { key: "count", value: { intValue: 2 } },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+      {
+        key: "authorization_id",
+        value: { arrayValue: { values: [{ stringValue: "auth-record-123" }] } },
+      },
+    ]);
+
+    await serviceWith({ transport }).redactSpan({
+      span,
+      resource: null,
+      piiRedactionLevel: "ESSENTIAL",
+      tenantId: TENANT,
+    });
+
+    const authValues = span.attributes[0]!.value.arrayValue!.values;
+    expect(authValues[0]!.stringValue).toBe("[SECRET]");
+    expect(authValues[1]!.stringValue).toBe("[SECRET]");
+    expect(authValues[2]!.kvlistValue!.values[0]!.value.stringValue).toBe("[SECRET]");
+    expect(authValues[2]!.kvlistValue!.values[1]!.value).toEqual({ intValue: 2 });
+    expect(span.attributes[1]!.value.arrayValue!.values[0]!.stringValue).toBe("auth-record-123");
+  });
+
+  /** @scenario "Strict analysis redacts names inside list and object attributes" */
+  it("sends nested strings to strict analysis, writes results back, and withholds skipped tool messages", async () => {
+    const transport = new FakePiiAnalysis({
+      presidio: (texts) => texts.map((t) => t.replace("Ana Silva", "[PERSON]")),
+    });
+    const span = spanWith([
+      {
+        key: "gen_ai.input.messages",
+        value: {
+          arrayValue: {
+            values: [
+              {
+                kvlistValue: {
+                  values: [
+                    { key: "role", value: { stringValue: "user" } },
+                    { key: "content", value: { stringValue: "Hello Ana Silva" } },
+                  ],
+                },
+              },
+              {
+                kvlistValue: {
+                  values: [
+                    { key: "role", value: { stringValue: "tool" } },
+                    { key: "content", value: { stringValue: "Tool saw Ana Silva" } },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      },
+    ]);
+
+    await serviceWith({
+      transport,
+      policy: resolvedPolicy({
+        pii: {
+          level: "strict",
+          entities: [],
+          exceptPatterns: [],
+          skipCategories: ["tools"],
+        },
+      }),
+    }).redactSpan({
+      span,
+      resource: null,
+      piiRedactionLevel: "ESSENTIAL",
+      tenantId: TENANT,
+    });
+
+    expect(transport.presidioCalls).toHaveLength(1);
+    expect(transport.presidioCalls[0]!.texts).toEqual(["user", "Hello Ana Silva"]);
+    const msgs = span.attributes[0]!.value.arrayValue!.values;
+    expect(msgs[0]!.kvlistValue!.values[1]!.value.stringValue).toBe("Hello [PERSON]");
+    expect(msgs[1]!.kvlistValue!.values[1]!.value.stringValue).toBe("Tool saw Ana Silva");
   });
 });

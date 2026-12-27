@@ -3,6 +3,7 @@ import {
   type ContentCategory,
   type ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
+import type { OtlpAnyValue } from "@langwatch/otlp/trace-request";
 
 import {
   type Edit,
@@ -134,7 +135,7 @@ function noText(value: string): ScopedText {
 }
 
 /** The listed names an attribute is named for: its full key, then its last dotted segment. */
-function listedNamesOf(key: string, fields: ReadonlySet<string>): string[] {
+export function listedNamesOf(key: string, fields: ReadonlySet<string>): string[] {
   return [key, key.slice(key.lastIndexOf(".") + 1)].filter((name) => fields.has(name));
 }
 
@@ -408,4 +409,30 @@ function roleNameOf({ key, value }: { key: string; value: JsonNode }): string {
   }
   if (value.kind !== "string") return "";
   return key === "type" ? (LANGCHAIN_ROLES.get(value.value) ?? value.value) : value.value;
+}
+
+/** Whether a structured OTLP `kvlistValue` represents a chat message whose role is skipped. */
+export function isSkippedOtlpMessage(
+  entries: readonly { key: string; value: OtlpAnyValue }[],
+  scope: PiiModelScope,
+): boolean {
+  if (scope.skippedRoles.size === 0) return false;
+  const keys = new Set(entries.map((entry) => entry.key));
+  return entries.some(({ key, value }) => {
+    const messageKeys = ROLE_KEYS.get(key);
+    if (messageKeys === undefined) return false;
+    let role = "";
+    if (key === "id") {
+      const last = value.arrayValue?.values.at(-1);
+      role =
+        typeof last?.stringValue === "string" ? (LANGCHAIN_ROLES.get(last.stringValue) ?? "") : "";
+    } else if (typeof value.stringValue === "string") {
+      role =
+        key === "type"
+          ? (LANGCHAIN_ROLES.get(value.stringValue) ?? value.stringValue)
+          : value.stringValue;
+    }
+    if (!scope.skippedRoles.has(role)) return false;
+    return messageKeys.some((messageKey) => keys.has(messageKey));
+  });
 }

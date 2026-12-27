@@ -51,8 +51,8 @@ function policy(
 }
 
 function span(
-  attributes: { key: string; value: { stringValue?: string } }[],
-  events: { attributes: { key: string; value: { stringValue?: string } }[] }[] = [],
+  attributes: OtlpSpan["attributes"],
+  events: { attributes: OtlpSpan["attributes"] }[] = [],
 ): OtlpSpan {
   return {
     traceId: "trace-1",
@@ -293,6 +293,158 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
         });
 
         expect(marker(target, "langwatch.input")).toBe("not json");
+      });
+
+      /** @scenario "Dropped system and tools categories remove matching messages from list and object attributes" */
+      it("removes system, tool and function messages and tool_calls from OTLP list and object attributes while preserving scalar types", () => {
+        const target = span(
+          [
+            {
+              key: "gen_ai.input.messages",
+              value: {
+                arrayValue: {
+                  values: [
+                    {
+                      kvlistValue: {
+                        values: [
+                          { key: "role", value: { stringValue: "system" } },
+                          { key: "content", value: { stringValue: "secret instructions" } },
+                        ],
+                      },
+                    },
+                    {
+                      kvlistValue: {
+                        values: [
+                          { key: "role", value: { stringValue: "assistant" } },
+                          { key: "content", value: { stringValue: "working" } },
+                          {
+                            key: "tool_calls",
+                            value: { arrayValue: { values: [{ stringValue: "call-1" }] } },
+                          },
+                          { key: "index", value: { intValue: 1 } },
+                          { key: "confidence", value: { doubleValue: 0.9 } },
+                          { key: "final", value: { boolValue: true } },
+                        ],
+                      },
+                    },
+                    {
+                      kvlistValue: {
+                        values: [
+                          { key: "role", value: { stringValue: "tool" } },
+                          { key: "content", value: { stringValue: "tool output" } },
+                        ],
+                      },
+                    },
+                    {
+                      kvlistValue: {
+                        values: [
+                          { key: "role", value: { stringValue: "function" } },
+                          { key: "content", value: { stringValue: "fn output" } },
+                        ],
+                      },
+                    },
+                    {
+                      stringValue: JSON.stringify({ role: "tool", content: "serialized tool" }),
+                    },
+                    {
+                      kvlistValue: {
+                        values: [
+                          { key: "role", value: { stringValue: "user" } },
+                          { key: "content", value: { stringValue: "hi" } },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+          [
+            {
+              attributes: [
+                {
+                  key: "langwatch.output",
+                  value: {
+                    kvlistValue: {
+                      values: [
+                        { key: "type", value: { stringValue: "chat_messages" } },
+                        {
+                          key: "value",
+                          value: {
+                            arrayValue: {
+                              values: [
+                                {
+                                  kvlistValue: {
+                                    values: [
+                                      { key: "role", value: { stringValue: "tool" } },
+                                      { key: "content", value: { stringValue: "evt tool" } },
+                                    ],
+                                  },
+                                },
+                                {
+                                  kvlistValue: {
+                                    values: [
+                                      { key: "role", value: { stringValue: "assistant" } },
+                                      { key: "content", value: { stringValue: "answer" } },
+                                      { key: "tokens", value: { intValue: 7 } },
+                                    ],
+                                  },
+                                },
+                              ],
+                            },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        );
+
+        const result = pureDrop().stripSpanContent({
+          span: target,
+          policy: policy({ system: "drop", tools: "drop" }),
+        });
+
+        const kept = target.attributes.find((attr) => attr.key === "gen_ai.input.messages")!.value
+          .arrayValue!.values;
+        expect(kept).toEqual([
+          {
+            kvlistValue: {
+              values: [
+                { key: "role", value: { stringValue: "assistant" } },
+                { key: "content", value: { stringValue: "working" } },
+                { key: "index", value: { intValue: 1 } },
+                { key: "confidence", value: { doubleValue: 0.9 } },
+                { key: "final", value: { boolValue: true } },
+              ],
+            },
+          },
+          {
+            kvlistValue: {
+              values: [
+                { key: "role", value: { stringValue: "user" } },
+                { key: "content", value: { stringValue: "hi" } },
+              ],
+            },
+          },
+        ]);
+        expect(
+          target.events[0]!.attributes[0]!.value.kvlistValue!.values[1]!.value.arrayValue!.values,
+        ).toEqual([
+          {
+            kvlistValue: {
+              values: [
+                { key: "role", value: { stringValue: "assistant" } },
+                { key: "content", value: { stringValue: "answer" } },
+                { key: "tokens", value: { intValue: 7 } },
+              ],
+            },
+          },
+        ]);
+        expect(result.droppedCount).toBe(6);
       });
     });
   });
