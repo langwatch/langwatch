@@ -311,14 +311,14 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     Scenario: A PII guardrail on a deployment without the model lets text through
       Given a self-hosted deployment that names no PII model, with or without the licence
       When the guardrails API or the gateway checks a text with PII detection
-      Then the answer is skipped with passed true, with the editor flag on or off
+      Then the answer is skipped with passed true
       And the details say the PII model is not set up on this server
 
     @integration
     Scenario: A PII guardrail whose model fails still blocks
       Given a deployment whose PII model is set up and does not answer
       When the guardrails API checks a text with PII detection
-      Then the answer has the error status and passed is false, with the editor flag on or off
+      Then the answer has the error status and passed is false
 
     @integration
     Scenario: A PII guardrail that is not paid for lets text through
