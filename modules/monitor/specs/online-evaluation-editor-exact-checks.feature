@@ -69,6 +69,18 @@ Feature: Exact checks in the online evaluation editor
     Then a rule on the output saves
     And a rule on the input says the query does not select it
 
+  @integration
+  Scenario: A check that cannot be saved leaves the evaluation as it was
+    Given a saved online evaluation with an LLM judge and a daily cap
+    When the member picks Exact match and saves, and the server refuses the evaluator
+    Then the online evaluation is not written, so its daily cap stays
+
+  @integration
+  Scenario: The daily cap stays while a label still runs the judge
+    Given a saved online evaluation on the label production, with an LLM judge and a daily cap
+    When the member picks Exact match and saves without moving the label
+    Then the new version is written and the online evaluation keeps its daily cap
+
   # Cost
 
   @integration
@@ -85,6 +97,13 @@ Feature: Exact checks in the online evaluation editor
     Given evaluators saved as langevals/exact_match and langevals/basic
     Then each opens on its switches or its rules, a setting saved empty reading as its default
     And saving it unchanged writes the same evaluator, with the settings the form does not show
+
+  @unit
+  Scenario: A rule keeps what the form does not show
+    Given a langevals/basic evaluator whose rule holds a key the form does not know
+    When another rule is added and the evaluator is saved
+    Then the rule still holds that key
+    And a rule saved with no field reads the output
 
   @unit
   Scenario: A check whose settings cannot be shown is read only
@@ -125,6 +144,19 @@ Feature: Exact checks in the online evaluation editor
     When the member changes the code of Exact match, which takes only two of them
     Then the changed code takes all three
     And code whose variables the member changed is left as written
+
+  @unit
+  Scenario: The member's own code asks only for what the check read
+    Given a text rule on the output and a query that selects only the output
+    When the member changes the code of Text rules, whose program takes input and output
+    Then the changed code takes the output alone
+    And a variable a rule reads stays when the query does not select it
+
+  @unit
+  Scenario: A query variable never hides a name the code uses
+    Given a query that also selects a column named answer
+    When the member changes the code of Exact match, whose program calls its own answer
+    Then the code still takes output and expected_output alone
 
   @integration
   Scenario: Going back to the check drops the changes

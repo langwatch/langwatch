@@ -1,3 +1,4 @@
+import type { Evaluator } from "@langwatch/evaluator-contract";
 import {
   GatewayBudgetScopeUnreachableError,
   GatewayScopeOrgMismatchError,
@@ -28,6 +29,7 @@ import {
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
   type GatewayResolvedBudget,
+  type GatewayStoppedGuardrail,
   type ResetGatewayBudgetInput,
   type UpdateGatewayCacheRuleInput,
   type UpdateGatewayGuardrailInput,
@@ -329,6 +331,10 @@ export class GatewayService {
 
   findAttachedGuardrails(evaluatorIds: readonly string[]): Promise<GatewayAttachedGuardrail[]> {
     return this.guardrails.findAttached({ evaluatorIds });
+  }
+
+  findGuardrailsStoppedBy(input: { evaluator: Evaluator }): Promise<GatewayStoppedGuardrail[]> {
+    return this.guardrails.findStoppedBy(input);
   }
 
   guardrailList(projectId: string): Promise<GatewayGuardrailResource[]> {

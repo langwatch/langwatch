@@ -17,6 +17,8 @@ export const store = {
   monitors: [] as readonly Readonly<Record<string, unknown>>[],
   /** What the cost strip is answered; undefined while it is counted. */
   estimate: undefined as unknown,
+  /** The procedures the server refuses. */
+  refuses: [] as string[],
   /** Each evaluator's versions and labels. */
   versions: {} as Record<string, unknown>,
 };
@@ -27,6 +29,7 @@ export function resetStore(): void {
   store.evaluators = [];
   store.monitors = [];
   store.versions = {};
+  store.refuses = [];
   store.evaluatorRead = Promise.resolve();
   store.estimate = undefined;
 }
@@ -50,6 +53,7 @@ export function monitorApiModule() {
     useMutation: () => ({
       isPending: false,
       mutateAsync: async (input: Record<string, unknown>) => {
+        if (store.refuses.includes(procedure)) throw new Error("refused");
         store.writes.push({ procedure, input });
         return answer(input);
       },

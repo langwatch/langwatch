@@ -7,6 +7,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderResolution, ModelProviderApi } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -84,6 +85,8 @@ export function createEvaluatorTestApp(
     editorFlag?: boolean;
     flags?: FeatureFlagApi;
     privacy?: Partial<DataPrivacyApi>;
+    /** What the gateway answers about its guardrails; a save stops none unless the case says so. */
+    guardrails?: Partial<GatewayApi>;
   }> = {},
 ): Readonly<{
   app: EvaluatorModule;
@@ -136,6 +139,12 @@ export function createEvaluatorTestApp(
         privacy: createApiFixture<DataPrivacyApi>({
           getPiiEvaluationAccess: async () => ({ kind: "available" }),
           ...input.privacy,
+        }),
+      },
+      channels: {
+        guardrails: createApiFixture<GatewayApi>({
+          findGuardrailsStoppedBy: async () => [],
+          ...input.guardrails,
         }),
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas: false },

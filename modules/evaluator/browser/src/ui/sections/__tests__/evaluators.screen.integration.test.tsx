@@ -256,6 +256,7 @@ describe("given the evaluator editor's pages", () => {
     { evaluatorType: "langevals/llm_category" },
     { evaluatorType: "presidio/pii_detection" },
     { evaluatorType: "langevals/exact_match" },
+    { evaluatorType: "langevals/basic" },
     { type: "code" },
   ])("goes to the evaluator's page for $evaluatorType$type", async ({ type, ...config }) => {
     state.evaluators = [evaluator({ type: type ?? "evaluator", config })];

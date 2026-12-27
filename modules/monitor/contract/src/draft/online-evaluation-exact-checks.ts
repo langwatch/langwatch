@@ -79,12 +79,15 @@ function recordOf(value: unknown): Record<string, unknown> {
     : {};
 }
 
-/** The rules a saved evaluator runs: its own, or the catalogue's where it names none. */
+/**
+ * The rules a saved evaluator runs: its own, or the catalogue's where it names none. A rule that
+ * names no field reads the output, and keeps every other key it holds.
+ */
 function savedRulesOf(settings: Record<string, unknown>): readonly TextRule[] {
   const rules =
     settings.rules ??
     recordOf(recordOf(AVAILABLE_EVALUATORS[EVALUATOR_TYPES.text_rules]?.settings).rules).default;
-  return (rules as TextRule[]).map(({ field, rule, value }) => ({ field, rule, value }));
+  return (rules as TextRule[]).map((rule) => ({ ...rule, field: rule.field ?? "output" }));
 }
 
 /** A saved evaluator as one of the two checks, or why it is neither. */

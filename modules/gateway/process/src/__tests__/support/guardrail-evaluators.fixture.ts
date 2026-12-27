@@ -1,4 +1,5 @@
 import {
+  codeEvaluatorConfigSchema,
   type Evaluator,
   type EvaluatorApi,
   type EvaluatorField,
@@ -67,6 +68,12 @@ export type SeededEvaluator = {
   isUnreadable?: boolean;
 };
 
+/** The inputs a code evaluator's config declares, as evaluator reads them. */
+function declaredFieldsOf({ type, config }: Evaluator): EvaluatorField[] | undefined {
+  const read = codeEvaluatorConfigSchema.safeParse(config);
+  return type === "code" && read.success ? read.data.inputs : undefined;
+}
+
 /** Evaluator's own API over named evaluators, reading labels and versions as the module does. */
 export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorApi {
   const at = ({ id, version }: { id: string; version?: number }): Evaluator | undefined => {
@@ -99,6 +106,7 @@ export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorA
     evaluator && {
       ...evaluator,
       fields:
+        declaredFieldsOf(evaluator) ??
         seeds[evaluator.id]?.versions[(evaluator.version ?? 1) - 1]?.fields ??
         seeds[evaluator.id]?.fields ??
         CALL_FIELDS,

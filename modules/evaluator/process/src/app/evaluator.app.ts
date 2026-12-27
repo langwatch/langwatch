@@ -73,6 +73,7 @@ import type { Trace } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
+import type { EvaluatorChannels } from "../channels/evaluator.channels.ts";
 import {
   buildEvaluatorWorkflowArchiveCascadePipeline,
   type EvaluatorWorkflowArchiveCascadePipeline,
@@ -89,6 +90,7 @@ import {
 } from "../services/evaluator-engine-move.service.ts";
 import { EvaluatorEngineService } from "../services/evaluator-engine.service.ts";
 import { EvaluatorExampleService } from "../services/evaluator-example.service.ts";
+import { EvaluatorGuardrailCheckService } from "../services/evaluator-guardrail-check.service.ts";
 import { EvaluatorHistoryService } from "../services/evaluator-history.service.ts";
 import {
   EvaluatorLifecycleFactsService,
@@ -135,7 +137,8 @@ export interface EvaluatorGraph {
 type EvaluatorSetup = FeatureSetup<
   typeof EvaluatorModule.dependencies,
   EvaluatorServerConfig,
-  EvaluatorRepositories
+  EvaluatorRepositories,
+  EvaluatorChannels
 >;
 
 /** What the app is built from, once the setup has assembled it. */
@@ -194,7 +197,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
    * is this module's own seam, not a process member.
    */
   static createWithGraph(setup: EvaluatorSetup, graph: EvaluatorGraph): EvaluatorModule {
-    const { dependencies, repositories, config } = setup;
+    const { dependencies, repositories, channels, config } = setup;
     const engines = EvaluatorEngineService.create({
       flags: dependencies.flags,
       projects: dependencies.projects,
@@ -216,6 +219,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       codeExecution: EvaluatorCodeExecutionService.create({ workflows: dependencies.workflows }),
       generateId: (kind: string) => generate(kind).toString(),
       engines,
+      guardrails: EvaluatorGuardrailCheckService.create(channels),
     });
 
     const creationCaps = EvaluatorCreationCapService.create({

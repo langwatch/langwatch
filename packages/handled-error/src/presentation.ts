@@ -1481,6 +1481,17 @@ const presentations = {
       return `A deploy label (${labels}) points at this evaluator, so deleting it needs the deploy permission. Remove the labels first, or ask someone who can deploy evaluators.`;
     },
   },
+  evaluator_guardrails_stopped: {
+    title: "A guardrail needs this evaluator as it is",
+    describe: (error) => {
+      const names = strList(error, "guardrails");
+      const which =
+        names.length === 1
+          ? `The guardrail ${names[0]} runs`
+          : `These guardrails run: ${names.join(", ")}. Each runs`;
+      return `${which} the latest version of this evaluator and could not run it after this change. In the gateway, choose a label on the current version for it, or remove it, then save again.`;
+    },
+  },
   evaluator_label_invalid: {
     title: "That label name can't be used",
     describe: () =>

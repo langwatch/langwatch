@@ -12,6 +12,7 @@ import {
   type GatewayGuardrailEvaluator,
   GatewayGuardrailEngineNotAllowedError,
   GatewayGuardrailEvaluatorInvalidError,
+  type GatewayGuardrailResource,
   readGatewayGuardrailRefusal,
   gatewayGuardrailVariableProblems,
   type GatewayGuardrailVariables,
@@ -42,6 +43,11 @@ export type GuardrailEvaluatorRun = {
 export type GuardrailEvaluatorReading =
   | { kind: "runs"; run: GuardrailEvaluatorRun }
   | { kind: "refused"; reason: string };
+
+type StoppableGuardrail = Pick<
+  GatewayGuardrailResource,
+  "evaluatorLabel" | "direction" | "variables"
+>;
 
 /** Reads the evaluator a guardrail names, at its label: what may be saved, and what runs. */
 export class GatewayGuardrailEvaluatorService {
@@ -171,6 +177,46 @@ export class GatewayGuardrailEvaluatorService {
       return { kind: "refused", reason: "guardrail evaluator no longer exists" };
     }
     const evaluator = await this.deps.evaluators.atLabelOrLatest({ evaluator: found, label });
+    return this.readVersion({ evaluator, direction, variables });
+  }
+
+  /**
+   * The guardrails, of those given on this evaluator, that its latest version runs today and could
+   * not once it is as given. One that refuses already, or that a label holds, is not stopped by it.
+   */
+  async findStoppedBy<T extends StoppableGuardrail>({
+    evaluator,
+    guardrails,
+  }: {
+    evaluator: Evaluator;
+    guardrails: readonly T[];
+  }): Promise<T[]> {
+    const { id, projectId } = evaluator;
+    const latest = await this.deps.evaluators.findByIdWithFields({ id, projectId });
+    if (!latest) return [];
+    const labels = new Set((latest.labels ?? []).map(({ label }) => label));
+    const following = guardrails.filter(
+      ({ evaluatorLabel }) => evaluatorLabel === null || !labels.has(evaluatorLabel),
+    );
+    const stopped = await Promise.all(
+      following.map(async ({ direction, variables }) => {
+        const today = await this.readVersion({ evaluator: latest, direction, variables });
+        if (today.kind === "refused") return false;
+        const next = await this.readVersion({ evaluator, direction, variables });
+        return next.kind === "refused";
+      }),
+    );
+    return following.filter((_, index) => stopped[index]);
+  }
+
+  /** What a guardrail runs of one version, or why it cannot. */
+  private async readVersion({
+    evaluator,
+    direction,
+    variables,
+  }: Pick<StoppableGuardrail, "direction" | "variables"> & {
+    evaluator: Evaluator;
+  }): Promise<GuardrailEvaluatorReading> {
     if (readGatewayGuardrailRefusal({ ...guardrailEngineOf(evaluator), direction }).refusal) {
       return { kind: "refused", reason: "guardrail evaluator does not run on the gateway" };
     }

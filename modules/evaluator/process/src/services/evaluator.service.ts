@@ -43,6 +43,7 @@ import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import { EvaluatorExecutionService } from "./evaluator-execution.service.ts";
 import { EvaluatorFreshWriteService } from "./evaluator-fresh-write.service.ts";
+import type { EvaluatorGuardrailCheckService } from "./evaluator-guardrail-check.service.ts";
 import type { EvaluatorHistoryService } from "./evaluator-history.service.ts";
 import { EvaluatorRunService } from "./evaluator-run.service.ts";
 import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
@@ -60,6 +61,8 @@ type EvaluatorServiceOptions = {
   versions: EvaluatorVersionService;
   /** The engine a save records; absent, saves record none and readers derive it. */
   engines?: Pick<EvaluatorEngineService, "forSave" | "forCopy">;
+  /** Refuses a save that would stop a gateway guardrail. */
+  guardrails: Pick<EvaluatorGuardrailCheckService, "assertKeepsRunning">;
 };
 
 /** A create as the process writes it: a copy names the evaluator whose engine it carries. */
@@ -287,6 +290,18 @@ export class EvaluatorService {
             ...(decisionAsks === undefined ? {} : { decisionAsks }),
           })
         : undefined;
+    if (input.data.config !== undefined || input.data.type !== undefined) {
+      await this.options.guardrails.assertKeepsRunning({
+        before: existing,
+        after: {
+          ...existing,
+          type: input.data.type ?? existing.type,
+          config: input.data.config ?? existing.config,
+          workflowId: input.data.workflowId ?? existing.workflowId,
+          engine: engine?.engine ?? null,
+        },
+      });
+    }
     return this.options.repository.update({
       id: input.id,
       projectId: input.projectId,
@@ -397,6 +412,8 @@ export class EvaluatorService {
 
     const allowed = input.allowedProjectIds ? new Set(input.allowedProjectIds) : undefined;
     const writable = allowed ? selected.filter((copy) => allowed.has(copy.projectId)) : selected;
+    // Asked of every copy before one is written, so a refusal leaves them all as they were.
+    await Promise.all(writable.map((copy) => this.#assertCopyKeepsGuardrails({ copy, source })));
     await Promise.all(
       writable.map((copy) =>
         this.#writeFromSource({
@@ -419,6 +436,7 @@ export class EvaluatorService {
       projectId: input.projectId,
       evaluatorId: input.evaluatorId,
     });
+    await this.#assertCopyKeepsGuardrails({ copy, source });
     await this.#writeFromSource({
       copy,
       source,
@@ -428,7 +446,18 @@ export class EvaluatorService {
     return { ok: true };
   }
 
-  /** Writes the source's name, config and engine onto one copy, as a push or a sync does. */
+  async #assertCopyKeepsGuardrails({
+    copy: { id, projectId },
+    source: { type, config },
+  }: Pick<CopyWrite, "copy" | "source">): Promise<void> {
+    const before = await this.getById({ id, projectId });
+    await this.options.guardrails.assertKeepsRunning({
+      before,
+      after: { ...before, type, config, engine: null },
+    });
+  }
+
+  /** Writes the source's name, type, config and engine onto one copy, as a push or a sync does. */
   #writeFromSource(input: CopyWrite): Promise<void> {
     return this.freshly.run(() => this.#writeFromSourceOnce(input));
   }
@@ -443,6 +472,7 @@ export class EvaluatorService {
       id,
       projectId,
       name: source.name,
+      type: source.type,
       config: config.success ? config.data : {},
       commitMessage,
       ...engine,

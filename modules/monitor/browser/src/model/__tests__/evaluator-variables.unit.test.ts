@@ -85,7 +85,17 @@ describe("given an evaluator edited on its own page", () => {
     const readBy = (engine: JudgeDraft["engine"]) =>
       variablesReadBy({ judge: { ...DEFAULT_JUDGE, engine } });
     expect(readBy("exact_match")).toEqual(["output", "expected_output"]);
-    expect(readBy("text_rules")).toEqual(["input", "output"]);
+    expect(readBy("text_rules")).toEqual(["output"]);
+    const rules = (["output", "input"] as const).map((field) => ({
+      field,
+      rule: "contains" as const,
+      value: "refund",
+    }));
+    const exact = { ...DEFAULT_JUDGE.exact, rules };
+    expect(variablesReadBy({ judge: { ...DEFAULT_JUDGE, engine: "text_rules", exact } })).toEqual([
+      "input",
+      "output",
+    ]);
   });
 
   /** @scenario "Code that takes nothing cannot be saved" */

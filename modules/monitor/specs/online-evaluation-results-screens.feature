@@ -249,7 +249,7 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @integration
     Scenario: A built-in check that follows fixed rules shows Code as its engine
-      Given an online evaluation running "langevals/exact_match"
+      Given an online evaluation running "langevals/competitor_blocklist"
       When the viewer opens the online evaluations list
       Then its engine reads "Code", not a model
 

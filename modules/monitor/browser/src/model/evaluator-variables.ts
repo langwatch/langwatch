@@ -8,7 +8,7 @@ import {
   codeInputsOf,
   codeParametersOf,
   type EngineTile,
-  EXACT_CHECK_VARIABLES,
+  exactCheckReadsOf,
   isCallFollowed,
   isExactCheck,
   type JudgeBase,
@@ -48,7 +48,9 @@ export function variablesReadBy({
     const isClosed = isCallFollowed(judge.code) && !takesAnyVariable(judge.code);
     return isClosed ? parameters : [...new Set([...parameters, ...codeInputsOf(base)])];
   }
-  if (isExactCheck(judge.engine)) return [...EXACT_CHECK_VARIABLES[judge.engine]];
+  if (isExactCheck(judge.engine)) {
+    return [...exactCheckReadsOf({ check: judge.engine, checks: judge.exact })];
+  }
   if (judge.engine !== "llm_judge" && judge.engine !== "decision") return DEFAULT_VARIABLES;
   const named = [...new Set(promptVariablesOf(judgePromptText(judge)))];
   return named.length > 0 ? named : DEFAULT_VARIABLES;

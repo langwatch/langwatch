@@ -535,6 +535,7 @@ export class PrismaEvaluatorRepository
     id: string;
     projectId: string;
     name: string;
+    type: string;
     config: EvaluatorConfig;
     engine?: EvaluatorEngine | null;
     commitMessage?: string;
@@ -548,6 +549,7 @@ export class PrismaEvaluatorRepository
       onRead: input.onRead,
       data: {
         name: input.name,
+        type: input.type,
         config: jsonInput(input.config),
         ...(input.engine === null ? { engine: Prisma.DbNull } : {}),
         ...(input.engine ? { engine: engineInput(input.engine) } : {}),

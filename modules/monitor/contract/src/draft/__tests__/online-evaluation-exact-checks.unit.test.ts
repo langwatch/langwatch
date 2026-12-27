@@ -27,7 +27,10 @@ const RULES: readonly TextRule[] = [
   { field: "input", rule: "matches_regex", value: "^Order [0-9]+" },
 ];
 
-const judgeWith = (engine: ExactCheckKind, exact = DEFAULT_EXACT_CHECKS): JudgeDraft => ({
+const judgeWith = (
+  engine: ExactCheckKind,
+  exact = DEFAULT_EXACT_CHECKS,
+): JudgeDraft & { engine: ExactCheckKind } => ({
   ...DEFAULT_JUDGE,
   engine,
   exact,
@@ -76,6 +79,24 @@ describe("given an exact check saved before", () => {
       if (reading.kind !== "editable") throw new Error(reading.reason);
       expect(reading.judge.exact.match).toEqual(DEFAULT_EXACT_CHECKS.match);
     }
+  });
+
+  /** @scenario "A rule keeps what the form does not show" */
+  it("keeps a rule's other keys, and reads the output where it names no field", () => {
+    const kept = { field: "input", rule: "contains", value: "refund", note: "kept" };
+    const reading = saved("langevals/basic", { rules: [kept, { rule: "contains", value: "ok" }] });
+    if (reading.kind !== "editable") throw new Error(reading.reason);
+    const { rules } = reading.judge.exact;
+    const judge = {
+      ...reading.judge,
+      exact: { ...reading.judge.exact, rules: [...rules, RULES[0]!] },
+    };
+    const variables = ["input", "output"];
+    expect(judgeWriteOf({ judge, base: reading.base, variables })).toMatchObject({
+      config: {
+        settings: { rules: [kept, { field: "output", rule: "contains", value: "ok" }, RULES[0]] },
+      },
+    });
   });
 
   /** @scenario "A check whose settings cannot be shown is read only" */
@@ -127,6 +148,29 @@ describe("given the code of a check", () => {
 
     const own = program.replace("output: str, expected_output: str", "output: str, answer: str");
     expect(withCodeEdited({ judge, code: own, variables }).code).toBe(own);
+  });
+
+  /** The code of a check after its first edit, over a query that selects these variables. */
+  const editedOver = (judge: JudgeDraft & { engine: ExactCheckKind }, variables: string[]) => {
+    const code = `${exactCheckCodeOf({ check: judge.engine, checks: judge.exact })}# mine\n`;
+    return withCodeEdited({ judge, code, variables });
+  };
+
+  /** @scenario "The member's own code asks only for what the check read" */
+  it("takes only what the rules read and the query passes", () => {
+    const onOutput = judgeWith("text_rules", { ...DEFAULT_EXACT_CHECKS, rules: [RULES[0]!] });
+    const changed = editedOver(onOutput, ["output"]);
+    expect(codeParametersOf(changed.code)).toEqual(["output"]);
+    expect(judgeIssuesOf({ judge: changed, variables: ["output"] })).toEqual([]);
+
+    const onBoth = judgeWith("text_rules", { ...DEFAULT_EXACT_CHECKS, rules: RULES });
+    expect(codeParametersOf(editedOver(onBoth, ["output"]).code)).toEqual(["input", "output"]);
+  });
+
+  /** @scenario "A query variable never hides a name the code uses" */
+  it("leaves its variables as written when the query passes a name the code uses", () => {
+    const changed = editedOver(judgeWith("exact_match"), ["output", "expected_output", "answer"]);
+    expect(codeParametersOf(changed.code)).toEqual(["output", "expected_output"]);
   });
 
   /** @scenario "Going back to the check drops the changes" */

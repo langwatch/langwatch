@@ -14,6 +14,7 @@ import {
   type EndRuleIssues,
   fillModel,
   hasEndRuleIssues,
+  hasModelCalls,
   isSameJudge,
   type JudgeDraft,
   judgeIssuesOf,
@@ -398,7 +399,14 @@ function judgeSaveOf({
   const base = origin ? written?.base : start?.reuse?.base;
   const write = judgeWriteOf({ judge, variables, base, evaluatorId });
   if (!origin) {
-    return { adopted, keepsEvaluator, write, savedWrite: undefined, isJudgeChanged: true };
+    return {
+      adopted,
+      keepsEvaluator,
+      write,
+      savedWrite: undefined,
+      isJudgeChanged: true,
+      becomesFixedCheck: false,
+    };
   }
   const savedWrite = judgeWriteOf({
     judge: origin.judge,
@@ -407,7 +415,10 @@ function judgeSaveOf({
     evaluatorId: origin.evaluatorId,
   });
   const isJudgeChanged = keepsEvaluator && !adopted && !isSameJudge(write, savedWrite);
-  return { adopted, keepsEvaluator, write, savedWrite, isJudgeChanged };
+  const isSameCheck =
+    write.type === savedWrite.type && write.evaluatorType === savedWrite.evaluatorType;
+  const becomesFixedCheck = isJudgeChanged && !hasModelCalls(judge) && !isSameCheck;
+  return { adopted, keepsEvaluator, write, savedWrite, isJudgeChanged, becomesFixedCheck };
 }
 
 /** What Save would write for the judge, as text: an evaluator picked as it is counts by its id. */
@@ -528,10 +539,8 @@ export function useOnlineEvaluationForm({
   const { draft, judge, defaultModel } = useFittedDraft({ projectId, held, given, selection });
   const { name, sample, dailyCap, label, conditions, filledModel } = draft.form;
   const inputs = { origin, start, variables, savedEvaluatorId };
-  const { adopted, keepsEvaluator, write, savedWrite, isJudgeChanged } = judgeSaveOf({
-    ...inputs,
-    judge,
-  });
+  const { adopted, keepsEvaluator, write, savedWrite, isJudgeChanged, becomesFixedCheck } =
+    judgeSaveOf({ ...inputs, judge });
   const cap = sentDailyCapOf({ dailyCap, judge });
   const refusal = useQueryRefusal({
     statement: what.statement,
@@ -570,6 +579,7 @@ export function useOnlineEvaluationForm({
     write,
     savedWrite,
     isJudgeChanged,
+    becomesFixedCheck,
     adopted,
     keepsEvaluator,
     fields: {
@@ -814,6 +824,8 @@ type SaveWriter = Readonly<{
   write: JudgeWrite;
   savedWrite: JudgeWrite | undefined;
   isJudgeChanged: boolean;
+  /** The judge is replaced by a check or code that calls no model. */
+  becomesFixedCheck: boolean;
   /** The yes to the PII price, given in the dialog Save opened. */
   confirms: PiiPriceAnswer;
   /** The evaluator of the project picked as it is; a save points at it and writes nothing to it. */
@@ -1120,7 +1132,12 @@ async function updateSavedMonitor({
   writer,
   saved,
   evaluatorId,
-}: Pick<SaveEditInput, "writer" | "saved"> & { evaluatorId: string }): Promise<boolean> {
+  keepsSavedCap = false,
+}: Pick<SaveEditInput, "writer" | "saved"> & {
+  evaluatorId: string;
+  /** The judge saved before still runs after this write, so its daily cap stays. */
+  keepsSavedCap?: boolean;
+}): Promise<boolean> {
   const { write, adopted, keepsEvaluator, isJudgeChanged } = writer;
   // An unchanged judge keeps the check type it was saved with, whatever the form would name.
   const checkType =
@@ -1131,6 +1148,7 @@ async function updateSavedMonitor({
     await writer.api.updateMonitor.mutateAsync({
       ...writer.fields,
       ...writer.confirms,
+      ...(keepsSavedCap ? { dailyCapUsd: saved.monitor.dailyCapUsd ?? null } : {}),
       checkType,
       id: saved.monitor.id,
       preconditions: sentConditionsOf(writer.conditions),
@@ -1148,7 +1166,8 @@ async function updateSavedMonitor({
 /**
  * The new judge goes live last, so a save that stops half way never runs it over the old query.
  * Appending is what puts it live for an evaluation on the latest version; for one on a label,
- * moving the label is. Each call can be sent again, so Save retries from where it stopped.
+ * moving the label is. A check that calls no model is appended first: the server may refuse it,
+ * and the cap of the judge it replaces is lifted only once it runs. Save can retry every call.
  */
 async function writeKeptEvaluator(
   input: SaveEditInput & { evaluatorId: string },
@@ -1156,7 +1175,8 @@ async function writeKeptEvaluator(
   const { writer, saved, evaluatorId, version, assignedLabels } = input;
   const savedLabel = saved.monitor.evaluatorLabel;
   // A label that points at no version runs the latest, so appending puts the judge live there too.
-  const appendsFirst = !!savedLabel && assignedLabels.includes(savedLabel);
+  const isHeldByLabel = !!savedLabel && assignedLabels.includes(savedLabel);
+  const appendsFirst = isHeldByLabel || writer.becomesFixedCheck;
   const stopped = { ok: false, version: null };
   if (!appendsFirst && !(await updateSavedMonitor(input))) return stopped;
   const failedTitle = appendsFirst
@@ -1169,7 +1189,9 @@ async function writeKeptEvaluator(
   const movesLabel = !!label && moveTo !== null;
   // A judge whose label is still to be moved counts as unsaved, so leaving asks about it.
   if (!movesLabel) writer.onWritten("judge");
-  if (appendsFirst && !(await updateSavedMonitor(input))) return stopped;
+  const liftsCap = writer.becomesFixedCheck && writer.fields.dailyCapUsd === null;
+  const keepsSavedCap = liftsCap && !!label && assignedLabels.includes(label);
+  if (appendsFirst && !(await updateSavedMonitor({ ...input, keepsSavedCap }))) return stopped;
   if (!movesLabel) return written;
   const moved = await moveLabel({
     writer,

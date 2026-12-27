@@ -298,6 +298,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     id: string;
     projectId: string;
     name: string;
+    type: string;
     config: EvaluatorConfig;
     engine?: EvaluatorEngine | null;
     commitMessage?: string;
@@ -311,6 +312,7 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
         evaluatorSchema.parse({
           ...row,
           name: input.name,
+          type: input.type,
           config: evaluatorConfigSchema.parse(input.config),
           ...(input.engine !== void 0 ? { engine: input.engine } : {}),
           updatedAt: toDate(nowInstant()),

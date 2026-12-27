@@ -1,5 +1,5 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
   GatewayGuardrailChangedError,
   GatewayGuardrailEvaluatorInvalidError,
@@ -12,6 +12,7 @@ import {
   type GatewayConfigGuardrailAttachment,
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
+  type GatewayStoppedGuardrail,
   type UpdateGatewayGuardrailInput,
   parseVirtualKeyConfig,
   serializeRowForAudit,
@@ -90,6 +91,16 @@ export class GatewayGuardrailService {
   }): Promise<GatewayAttachedGuardrail[]> {
     if (evaluatorIds.length === 0) return [];
     return this.repository.findAttached({ evaluatorIds, now: nowInstant() });
+  }
+
+  /** One on a monitor runs what the monitor says and requires no variable, so none is stopped. */
+  async findStoppedBy({ evaluator }: { evaluator: Evaluator }): Promise<GatewayStoppedGuardrail[]> {
+    const guardrails = (await this.repository.findAll(evaluator.projectId)).filter(
+      ({ evaluatorId, usesMonitor }) => evaluatorId === evaluator.id && !usesMonitor,
+    );
+    if (guardrails.length === 0) return [];
+    const stopped = await this.guardrailEvaluators.findStoppedBy({ evaluator, guardrails });
+    return stopped.map(({ id, name }) => ({ id, name }));
   }
 
   list(projectId: string): Promise<GatewayGuardrailResource[]> {

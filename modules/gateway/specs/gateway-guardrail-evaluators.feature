@@ -297,6 +297,29 @@ Feature: A gateway guardrail runs an evaluator at a label
       When the gateway checks a chunk
       Then the check allows and names the guardrail
 
+  Rule: Evaluator asks which guardrails a save would stop (modules/evaluator/specs/evaluator-guardrail-check.feature)
+
+    @unit
+    Scenario Outline: A guardrail that could no longer run the saved evaluator is named
+      Given a guardrail before the model call on the latest version of a text check, reading the input
+      When evaluator asks about the evaluator as "<after>"
+      Then the answer is <named>
+
+      Examples:
+        | after                                | named         |
+        | code that requires input and output  | the guardrail |
+        | code that requires the output alone  | the guardrail |
+        | an exact match                       | the guardrail |
+        | code that requires the input alone   | empty         |
+
+    @unit
+    Scenario: A guardrail the save does not touch is not named
+      Given guardrails on a label the evaluator has, on a monitor, on another evaluator, and one
+        that already could not run the latest version
+      When evaluator asks about the evaluator as code that requires input and output
+      Then the answer is empty
+      And a guardrail on a label the evaluator does not have is named, as it runs the latest version
+
   Rule: The data plane sends the request after the model call only when it is read
 
     @unit

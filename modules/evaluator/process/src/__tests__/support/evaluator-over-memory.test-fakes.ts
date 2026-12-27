@@ -9,6 +9,7 @@ import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privac
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -98,6 +99,9 @@ export function evaluatorOverMemory({
             return piiAccess;
           },
         }),
+      },
+      channels: {
+        guardrails: createApiFixture<GatewayApi>({ findGuardrailsStoppedBy: async () => [] }),
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas: false },
       resources: new ResourceScope(),

@@ -13,7 +13,7 @@ import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 import { resetStore, store, wrote } from "./online-evaluation-editor-api.fixture.ts";
-import { judgeOf, saved } from "./online-evaluation-editor-moved.fixture.ts";
+import { judgeOf, PROMPT, saved } from "./online-evaluation-editor-moved.fixture.ts";
 
 vi.mock("../../../behavior/monitor-api.ts", async () =>
   (await import("./online-evaluation-editor-api.fixture.ts")).monitorApiModule(),
@@ -45,15 +45,20 @@ async function openNew({ statement }: { statement?: string } = {}) {
   await pause();
 }
 
-async function openSavedMatch() {
+function openSavedMatch() {
+  return openSaved({
+    checkType: "langevals/exact_match",
+    evaluator: judgeOf("langevals/exact_match", { case_sensitive: true }),
+  });
+}
+
+async function openSaved(
+  { checkType, evaluator }: { checkType: string; evaluator: ReturnType<typeof judgeOf> },
+  overrides: Record<string, unknown> = {},
+) {
   store.saved = saved(
-    {
-      checkType: "langevals/exact_match",
-      level: "trace",
-      evaluator: judgeOf("langevals/exact_match", { case_sensitive: true }) as never,
-      mappings: null,
-    },
-    { query: BOTH_OUTPUTS },
+    { checkType, level: "trace", evaluator: evaluator as never, mappings: null },
+    { query: BOTH_OUTPUTS, ...overrides },
   );
   renderWithMonitorHost(
     <EditOnlineEvaluationScreen />,
@@ -184,6 +189,54 @@ describe("given Exact checks on a new evaluation", () => {
       "Write the text of each rule, or remove the empty one.",
     );
     expect(wrote("evaluators.create")).toEqual([]);
+  });
+});
+
+describe("given a saved LLM judge with a daily cap", () => {
+  const openCapped = (overrides: Record<string, unknown> = {}) =>
+    openSaved(
+      {
+        checkType: "langevals/llm_boolean",
+        evaluator: judgeOf("langevals/llm_boolean", PROMPT),
+      },
+      { dailyCapUsd: 5, ...overrides },
+    );
+  const saveAsMatch = async () => {
+    await user().click(screen.getByTestId("engine-exact_checks"));
+    await pause();
+    await user().click(screen.getByTestId("save-evaluation"));
+    await user().click(await screen.findByTestId("save-version"));
+    await pause();
+  };
+
+  /** @scenario "A check that cannot be saved leaves the evaluation as it was" */
+  it("writes the evaluation only after the check, so a refusal keeps the cap", async () => {
+    store.refuses = ["evaluators.update"];
+    await openCapped();
+    await saveAsMatch();
+    expect(store.writes.map(({ procedure }) => procedure)).not.toContain("monitors.update");
+
+    store.refuses = [];
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    const written = store.writes.map(({ procedure }) => procedure);
+    expect(written.filter((procedure) => procedure.endsWith(".update"))).toEqual([
+      "evaluators.update",
+      "monitors.update",
+    ]);
+    expect(wrote("monitors.update")[0]).toMatchObject({ dailyCapUsd: null });
+  });
+
+  /** @scenario "The daily cap stays while a label still runs the judge" */
+  it("keeps the cap while its label stays on the judge", async () => {
+    const labels = [{ label: "production", version: 1 }];
+    store.versions = { evaluator_saved: { versions: [], labels, availableLabels: ["production"] } };
+    await openCapped({ evaluatorLabel: "production" });
+    await saveAsMatch();
+    await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
+    expect(wrote("evaluators.update")).toHaveLength(1);
+    expect(wrote("evaluators.assignLabel")).toEqual([]);
+    expect(wrote("monitors.update")[0]).toMatchObject({ dailyCapUsd: 5 });
   });
 });
 
