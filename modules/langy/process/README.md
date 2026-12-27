@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The portable, callable Langy capability shared by process transports.
 
-Peers call these through the token, declared at `../contract/src/langy.api.ts:359`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/langy.api.ts:380`; nothing else in this package is public.
 
 #### `ingestInternalTurnResult`
 
@@ -261,7 +261,7 @@ getRestCaller(input: LangyRestCallerInput): Promise<LangyRestCaller>;
 Every UI action kind this process serves, behind the UI-action rollout.
 
 ```typescript
-listUiActions(input: LangyKeyCaller): Promise<LangyUiActionsListed>;
+listUiActions(input: LangyUiActionsListInput): Promise<LangyUiActionsListed>;
 ```
 
 #### `dispatchUiAction`
@@ -979,7 +979,7 @@ type Response = unknown;
 
 |             |                                             |
 | ----------- | ------------------------------------------- |
-| Declared at | `src/transport/langy-ui-actions.rest.ts:78` |
+| Declared at | `src/transport/langy-ui-actions.rest.ts:82` |
 | Base URL    | none: each route's path is its address      |
 | Addressing  | literal                                     |
 | Credential  | project                                     |
@@ -988,13 +988,13 @@ type Response = unknown;
 
 The dispatch answers the action service's own outcome, and a plain 404 when the rollout is dark for the project.
 
-Deferred scope: the dispatched action's own kind names the permission it requires, so the ceiling is the key's ceiling on THAT permission - only the handler, having read the body, knows which one. Declared at `src/transport/langy-ui-actions.rest.ts:84`.
+Deferred scope: the dispatched action's own kind names the permission it requires, so the ceiling is the key's ceiling on THAT permission - only the handler, having read the body, knows which one. Declared at `src/transport/langy-ui-actions.rest.ts:88`.
 
 Answers at `/api/langy/ui/actions`, `/api/v1/langy/ui/actions`.
 
 ```typescript
-// Rawbody: "text" (inline, src/transport/langy-ui-actions.rest.ts:88)
-// Response: inline, src/transport/langy-ui-actions.rest.ts:90
+// Rawbody: "text" (inline, src/transport/langy-ui-actions.rest.ts:92)
+// Response: inline, src/transport/langy-ui-actions.rest.ts:94
 type Response = unknown;
 ```
 
@@ -1002,12 +1002,12 @@ type Response = unknown;
 
 The catalogue publishes each action's own draft-07 payload schema, which the CLI reads as it stands.
 
-Deferred scope: the dispatched action's own kind names the permission it requires, so the ceiling is the key's ceiling on THAT permission - only the handler, having read the body, knows which one. Declared at `src/transport/langy-ui-actions.rest.ts:100`.
+Deferred scope: the dispatched action's own kind names the permission it requires, so the ceiling is the key's ceiling on THAT permission - only the handler, having read the body, knows which one. Declared at `src/transport/langy-ui-actions.rest.ts:104`.
 
 Answers at `/api/langy/ui/actions`, `/api/v1/langy/ui/actions`.
 
 ```typescript
-// Response: inline, src/transport/langy-ui-actions.rest.ts:102
+// Response: inline, src/transport/langy-ui-actions.rest.ts:106
 type Response = unknown;
 ```
 
@@ -1476,7 +1476,7 @@ Declared at `src/eventing/langy-maintenance.pipeline.ts:37`.
 
 | Kind   | Leaf                 | Environment variable        | Declared at                          |
 | ------ | -------------------- | --------------------------- | ------------------------------------ |
-| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:316`           |
+| secret | `–`                  | `LANGY_INTERNAL_SECRET`     | `src/app/langy.app.ts:317`           |
 | config | `agentUrl`           | `LANGY_AGENT_URL`           | `../contract/src/langy.config.ts:18` |
 | config | `workerCallbackUrl`  | `LANGY_WORKER_CALLBACK_URL` | `../contract/src/langy.config.ts:19` |
 | config | `workerGatewayUrl`   | `LANGY_WORKER_GATEWAY_URL`  | `../contract/src/langy.config.ts:20` |
