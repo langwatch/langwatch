@@ -172,7 +172,7 @@ type JudgeToCheck = Readonly<{
   isJudgeChanged: boolean;
 }>;
 
-/** Writes the queries changed under Test it, in turn; false when one failed, or the judge is refused. */
+/** Writes the queries changed under Test it; false when one failed or the judge is refused. */
 async function saveQueries({
   calls,
   judge,

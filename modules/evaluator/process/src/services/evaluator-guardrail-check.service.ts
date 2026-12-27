@@ -4,7 +4,7 @@ import { type Evaluator, EvaluatorGuardrailsStoppedError } from "@langwatch/eval
 
 import type { EvaluatorChannels } from "../channels/evaluator.channels.ts";
 
-/** An evaluator as a write leaves it: its config is the one sent, before the store reads it back. */
+/** An evaluator as a write leaves it: its config is the one sent, before it is read back. */
 type WrittenEvaluator = Omit<Evaluator, "config"> & {
   config: Evaluator["config"] | Record<string, unknown>;
 };

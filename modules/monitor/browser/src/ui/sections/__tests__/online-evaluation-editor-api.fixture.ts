@@ -30,8 +30,6 @@ export const store = {
   written: Promise.resolve() as Promise<void>,
   /** The traces Test it lists. */
   listed: [LISTED] as readonly Readonly<Record<string, unknown>>[],
-  /** The cost strip's figures; undefined while they are counted. */
-  estimate: undefined as unknown,
   /** What Edit with Langy answers, at once unless `held` is a list. */
   answer: undefined as unknown,
   held: undefined as (() => void)[] | undefined,
