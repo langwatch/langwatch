@@ -90,11 +90,18 @@ export class FoldAccumulator<State, E extends Event = Event> {
   private readonly resolveRetention: ReplayRetentionResolver;
   private readonly consumes: (event: Event) => event is Event & E;
   private readonly beforeWrite: ReplayBeforeWrite;
+  private readonly leavesNoCopy: boolean;
 
   constructor(
     private readonly projection: FoldProjectionDefinition<State, E>,
-    opts?: { retentionResolver?: RetentionPolicyResolver; beforeWrite?: ReplayBeforeWrite },
+    opts?: {
+      retentionResolver?: RetentionPolicyResolver;
+      beforeWrite?: ReplayBeforeWrite;
+      /** Whether the written states stay out of the fold cache. */
+      leavesNoCopy?: boolean;
+    },
   ) {
+    this.leavesNoCopy = opts?.leavesNoCopy ?? false;
     this.eventTypeSet = new Set(projection.eventTypes);
     this.consumes = projectionConsumes<E, Event>(projection);
     this.resolveRetention = makeRetentionResolver(opts?.retentionResolver);
@@ -156,6 +163,7 @@ export class FoldAccumulator<State, E extends Event = Event> {
         // policy, matching the live dispatch path (buildStoreContext).
         retentionPolicy: await this.resolveRetention(tenantId),
         isReplay: true,
+        ...(this.leavesNoCopy && { leavesNoCopy: true }),
         appliedEventIds: newestApplied(this.keyApplied.get(scopedKey) ?? []).map(
           ({ token }) => token,
         ),

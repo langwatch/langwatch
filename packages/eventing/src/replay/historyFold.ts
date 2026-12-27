@@ -59,9 +59,9 @@ export function splitHistory<E extends Event>({
 }
 
 /**
- * Folds the history of many aggregates in memory and writes each projection once, as a replay does.
- * A store whose rows add up goes last: a retry replaces the rows of every other. Each write settles
- * before a failure is thrown, so a retry never runs beside one still in flight.
+ * Folds the history of many aggregates in memory and writes each projection once, as a replay does,
+ * but leaves no copy in the fold cache. A store whose rows add up goes last: a retry replaces the
+ * rows of every other. Each write settles before a failure is thrown, so no retry runs beside one.
  */
 export async function foldHistory<E extends Event>({
   events,
@@ -87,7 +87,10 @@ export async function foldHistory<E extends Event>({
     ...folds
       .filter(({ definition }) => !definition.options?.disabled)
       .map((sealed) =>
-        replayFold(sealed).open((fold): ReplayAccumulator => new FoldAccumulator(fold, retention)),
+        replayFold(sealed).open(
+          (fold): ReplayAccumulator =>
+            new FoldAccumulator(fold, { ...retention, leavesNoCopy: true }),
+        ),
       ),
     ...enabledMaps.filter((sealed) => !addsUp(sealed)).map(openMap),
   ];

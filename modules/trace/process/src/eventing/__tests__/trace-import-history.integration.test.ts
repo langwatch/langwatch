@@ -49,6 +49,7 @@ import { TraceAnalyticsRollupClickHouseRepository } from "../../repositories/cli
 import { TraceEvaluationAnalyticsClickHouseRepository } from "../../repositories/clickhouse/trace-evaluation-analytics.repository.ts";
 import { TraceAnalyticsClickHouseRepository } from "../../repositories/clickhouse/trace-metrics-analytics.repository.ts";
 import { TraceSummaryProjectionClickHouseRepository } from "../../repositories/clickhouse/trace-summary.repository.ts";
+import { MemoryTraceImportClaimRepository } from "../../repositories/memory/memory.trace-import-claim.repository.ts";
 import { MemoryTraceSpanDedupRepository } from "../../repositories/memory/memory.trace-span-dedup.repository.ts";
 import { MemoryTraceRepositories } from "../../repositories/memory/memory.trace.repositories.ts";
 import { TraceAnchorService } from "../../services/trace-anchor.service.ts";
@@ -241,6 +242,8 @@ function importer({
       ingestHistory: (each) => history.ingest(each),
       recordEvaluation: async (evaluation) => void single.push(evaluation),
       importEvaluations: async ({ evaluations }) => void together.push(...evaluations),
+      // New claims on every request: the worker has to find each repeat by itself.
+      claims: MemoryTraceImportClaimRepository.create(),
       hasTraces: async () => true,
       assertWithinAllowance: async () => undefined,
       retention: { getResolvedForProject: async () => kept },

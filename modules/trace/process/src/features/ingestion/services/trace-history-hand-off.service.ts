@@ -23,6 +23,12 @@ const CHARACTERS_PER_COMMAND = 8_000_000;
 /** A longer trace goes span by span: a character takes up to three bytes. */
 const CHARACTERS_OF_ONE_TRACE = 16_000_000;
 
+const ANOTHER_SPAN_FAILED = new Error("another span of the trace failed, so none of it was sent");
+const NOT_ANSWERED: RecordSpanOutcome = {
+  status: "failed",
+  error: new Error("the queue did not answer for the span"),
+};
+
 /** An old trace with every span it has, and the outcomes its evaluations leave on it. */
 export type HistoryTrace = Readonly<{
   traceId: string;
@@ -51,8 +57,8 @@ type ClaimedTrace = {
 };
 
 /**
- * Hands old traces to the pipeline many at a time, each whole. One with a span held or recorded
- * elsewhere, or that no command can carry, goes span by span as live ones do (ADR-289).
+ * Hands old traces to the pipeline many at a time, each with every span the project takes. One that
+ * no command can carry goes span by span as live ones do (ADR-289).
  */
 export class TraceHistoryHandOffService {
   static create(dependencies: HistoryHandOffDependencies): TraceHistoryHandOffService {
@@ -66,29 +72,39 @@ export class TraceHistoryHandOffService {
     const spans = traces.flatMap((trace) => trace.spans);
     if (spans.length === 0) return [];
     const byId = new Map(traces.map((trace) => [trace.traceId, trace]));
-    return this.deps.collect({ spans, handOff: (data) => this.handOff({ data, byId }) });
+    return this.deps.collect({
+      spans,
+      handOff: (data, { failedTraceIds }) => this.handOff({ data, byId, failedTraceIds }),
+    });
   }
 
   private async handOff({
     data,
     byId,
+    failedTraceIds,
   }: {
     data: readonly RecordSpanCommandData[];
     byId: ReadonlyMap<string, HistoryTrace>;
+    failedTraceIds: ReadonlySet<string>;
   }): Promise<RecordSpanOutcome[]> {
-    const outcomes: RecordSpanOutcome[] = [];
-    const claimed = claimedTraces({ data, byId });
-    const [whole, partial]: [ClaimedTrace[], ClaimedTrace[]] = [[], []];
-    for (const each of claimed) {
-      const isWhole = each.spans.length === each.trace.spans.length && isCarried(each);
-      (isWhole ? whole : partial).push(each);
-    }
-    for (const batch of commandBatches(whole)) {
+    // The rest of a trace with a failed span stays here: the whole trace is sent again, and could
+    // overtake a part that is queued already.
+    const outcomes = data.map(({ span }): RecordSpanOutcome | undefined =>
+      failedTraceIds.has(span.traceId)
+        ? { status: "failed", error: ANOTHER_SPAN_FAILED }
+        : undefined,
+    );
+    const ready = claimedTraces({ data, byId }).filter(
+      ({ trace }) => !failedTraceIds.has(trace.traceId),
+    );
+    const carried = ready.filter(isCarried);
+    const tooLarge = ready.filter((each) => !carried.includes(each));
+    for (const batch of commandBatches(carried)) {
       const answer = await this.sendBatch(batch);
       for (const { position } of batch.flatMap(({ spans }) => spans)) outcomes[position] = answer;
     }
-    if (partial.length > 0) await this.sendSpanBySpan({ partial, outcomes });
-    return outcomes;
+    if (tooLarge.length > 0) await this.sendSpanBySpan({ tooLarge, outcomes });
+    return outcomes.map((outcome) => outcome ?? NOT_ANSWERED);
   }
 
   private async sendBatch(batch: readonly ClaimedTrace[]): Promise<RecordSpanOutcome> {
@@ -111,13 +127,13 @@ export class TraceHistoryHandOffService {
   }
 
   private async sendSpanBySpan({
-    partial,
+    tooLarge,
     outcomes,
   }: {
-    partial: readonly ClaimedTrace[];
-    outcomes: RecordSpanOutcome[];
+    tooLarge: readonly ClaimedTrace[];
+    outcomes: (RecordSpanOutcome | undefined)[];
   }): Promise<void> {
-    const spans = partial.flatMap((claimed) => claimed.spans);
+    const spans = tooLarge.flatMap((claimed) => claimed.spans);
     const answers = await this.deps.commands.recordSpans(spans.map(({ data }) => data));
     for (const [index, { position }] of spans.entries()) {
       const answer = answers[index];
@@ -127,7 +143,7 @@ export class TraceHistoryHandOffService {
           ? { status: "recorded" }
           : { status: "failed", error: answer.error };
     }
-    const evaluated = partial.flatMap(({ trace }) => trace.outcomes);
+    const evaluated = tooLarge.flatMap(({ trace }) => trace.outcomes);
     if (evaluated.length > 0) await this.deps.commands.recordEvaluationOutcomes(evaluated);
   }
 }

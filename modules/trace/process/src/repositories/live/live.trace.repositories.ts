@@ -10,6 +10,7 @@ import { ObjectStorageTraceSpoolObjectsRepository } from "../object-storage/obje
 import { PostgresTraceRepositories } from "../prisma/prisma.trace.repositories.ts";
 import { RedisTraceAnalyticsFoldCacheRepository } from "../redis/redis.trace-analytics-fold-cache.repository.ts";
 import { RedisTraceExportSlotRepository } from "../redis/redis.trace-export-slot.repository.ts";
+import { RedisTraceImportClaimRepository } from "../redis/redis.trace-import-claim.repository.ts";
 import { RedisTraceRateLimitRepository } from "../redis/redis.trace-rate-limit.repository.ts";
 import { RedisTraceSpanDedupRepository } from "../redis/redis.trace-span-dedup.repository.ts";
 import { RedisTraceSummaryFoldCacheRepository } from "../redis/redis.trace-summary-fold-cache.repository.ts";
@@ -61,6 +62,7 @@ export class LiveTraceRepositories {
         ttlSeconds: config.foldCacheTtlSeconds,
       }),
       spanDedup: RedisTraceSpanDedupRepository.create({ connection: redis }),
+      importClaims: RedisTraceImportClaimRepository.create({ connection: redis }),
       exportSlots: RedisTraceExportSlotRepository.create({ connection: redis }),
       rateLimits: RedisTraceRateLimitRepository.create(rateLimiter),
       clickhouseClients: ClickHouseTraceClientsRepository.create(clickhouse),

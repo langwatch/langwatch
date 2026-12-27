@@ -1274,6 +1274,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       config: setup.config,
       ingestSpans: (spans) => app.ingestImportedSpans({ spans }),
       ingestHistory: (traces) => history.ingest(traces),
+      claims: setup.repositories.importClaims,
       recordEvaluation: (evaluation) => collectorEvaluations.record(evaluation),
       importEvaluations: (input) => setup.channels.evaluations.importEvaluations(input),
       hasTraces: async ({ projectId }) =>

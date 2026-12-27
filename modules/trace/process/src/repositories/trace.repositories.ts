@@ -33,6 +33,7 @@ import type { TraceDerivationSpanReaderRepository } from "./trace-derivation-spa
 import type { TraceEvaluationAnalyticsRepository } from "./trace-evaluation-analytics.repository.ts";
 import type { TraceEvaluationRunsReadRepository } from "./trace-evaluation-runs.repository.ts";
 import type { TraceExistenceRepository } from "./trace-existence.repository.ts";
+import type { TraceImportClaimRepository } from "./trace-import-claim.repository.ts";
 import type { TraceIndexMaterialisationRepository } from "./trace-index-materialisation.repository.ts";
 import type { TraceInstantEvalRunsReadRepository } from "./trace-instant-eval-runs.repository.ts";
 import type { TraceModelSpendRepository } from "./trace-model-spend.repository.ts";
@@ -116,6 +117,8 @@ export interface TraceRepositories {
   readonly attributedRollup: TraceAttributedRollupRepository;
   /** The ingestion doors' duplicate claim, so an SDK's retry is not a second span. */
   readonly spanDedup: TraceSpanDedupRepository;
+  /** The import door's duplicate claim, one key a trace. */
+  readonly importClaims: TraceImportClaimRepository;
   /** The transient spool an over-threshold command rides in, door to worker (ADR-022). */
   readonly spoolObjects: TraceSpoolObjectsRepository;
   /** The export door's in-flight slots. */

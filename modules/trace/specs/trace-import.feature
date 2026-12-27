@@ -102,11 +102,65 @@ Feature: Old traces of a self-hosted install come in through an import door
     And the small one travels whole
 
   @unit
-  Scenario: A trace with a span recorded elsewhere goes span by span
-    Given an old trace with a span another request already holds
-    When it is handed to the pipeline beside a trace that is all new
-    Then its other spans and its outcomes are recorded on their own
-    And the new trace travels whole
+  Scenario: A trace with a failed span is sent as a whole later
+    Given an old trace with a span that could not be prepared
+    When it is handed to the pipeline beside a trace without one
+    Then none of its spans is queued and each is answered as failed, to be sent again
+    And the other trace travels whole
+
+  @unit
+  Scenario: A trace with a dropped span keeps its other spans
+    Given an old trace with a span that a rule of the project leaves out
+    When it is handed to the pipeline
+    Then its other spans travel in one command
+
+  # Redis
+  # An import holds millions of spans, so it keeps little in Redis: one key a trace for half an
+  # hour, and no copies of what it stored.
+
+  @unit
+  Scenario: A trace sent again while it is queued is not queued twice
+    Given an old trace that an earlier request queued
+    When it is sent again within half an hour
+    Then it is answered as imported, and neither its spans nor its evaluations are queued again
+    And a trace that holds more than it did before is queued
+
+  @unit
+  Scenario: A trace another request is sending waits for its answer
+    Given an old trace that another request is still sending
+    When it is sent again
+    Then it is answered as failed, to be sent again, and is not queued
+
+  @unit
+  Scenario: A trace that was not queued can be sent again at once
+    Given an old trace whose spans could not be queued
+    When it is sent again
+    Then its spans are queued
+
+  @unit
+  Scenario: Evaluations that were not queued are sent again without their spans
+    Given an old trace whose spans were queued and whose evaluations were not
+    When it is sent again
+    Then its evaluations are queued and its spans are not
+
+  @unit
+  Scenario: An import works when Redis does not answer
+    Given a Redis that fails every call
+    When an old trace is sent
+    Then it is queued, and the worker finds a repeat by itself
+
+  @unit
+  Scenario: An import waits while Redis is nearly full
+    Given a Redis that uses more than 80 percent of its memory limit
+    When traces are sent
+    Then the request is refused with the time to wait, and nothing is queued
+    And the import command sends them again after that time
+
+  @unit
+  Scenario: An import leaves no copies of what it stored in the cache
+    Given a fold cache that holds an older state of a trace
+    When an import writes the trace
+    Then the older state is gone and no new one is kept
 
   @unit
   Scenario: A command that could not be sent fails its spans

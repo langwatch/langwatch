@@ -47,18 +47,25 @@ function traceOf({
   } satisfies HistoryTrace;
 }
 
-/** The hand-off over a collection that answers a span in `held` as recorded by another request. */
-function handOff({ held = [], refuses = false }: { held?: string[]; refuses?: boolean } = {}) {
+/** The hand-off over a collection that answers some spans itself, by their id. */
+function handOff({
+  answered = {},
+  refuses = false,
+}: { answered?: Record<string, "failed" | "filtered">; refuses?: boolean } = {}) {
   const imported: ImportTracesCommandData[] = [];
   const recorded: RecordSpanCommandData[] = [];
   const outcomes: RecordEvaluationOutcomeCommandData[] = [];
   const service = TraceHistoryHandOffService.create({
     collect: async ({ spans, handOff: send }) => {
-      const isHeld = ({ span }: (typeof spans)[number]) => held.includes(span.spanId);
-      const claimed = spans.filter((each) => !isHeld(each));
-      const answers = await send(claimed.map((each) => ({ ...each, occurredAt: NOW })));
+      const claimed = spans.filter(({ span }) => !answered[span.spanId]);
+      const failed = spans.filter(({ span }) => answered[span.spanId] === "failed");
+      const answers = await send(
+        claimed.map((each) => ({ ...each, occurredAt: NOW })),
+        { failedTraceIds: new Set(failed.map(({ span }) => span.traceId)) },
+      );
       return spans.map((each) => {
-        if (isHeld(each)) return { status: "deduped" };
+        const status = answered[each.span.spanId];
+        if (status) return { status };
         const answer = answers[claimed.indexOf(each)];
         return { status: answer?.status === "recorded" ? "collected" : "failed" };
       });
@@ -158,22 +165,37 @@ describe("given old traces to hand to the pipeline", () => {
     });
   });
 
-  describe("when another request holds a span of one", () => {
-    /** @scenario "A trace with a span recorded elsewhere goes span by span" */
-    it("records that trace's other span and outcome on their own", async () => {
-      const { service, imported, recorded, outcomes, tracesOf } = handOff({ held: ["known-0"] });
+  describe("when a span of one could not be prepared", () => {
+    /** @scenario "A trace with a failed span is sent as a whole later" */
+    it("sends none of that trace, and the other one whole", async () => {
+      const { service, imported, recorded, outcomes, tracesOf } = handOff({
+        answered: { "odd-0": "failed" },
+      });
 
-      const answers = await service.ingest([traceOf({ id: "known" }), traceOf({ id: "new" })]);
+      const answers = await service.ingest([traceOf({ id: "odd" }), traceOf({ id: "new" })]);
 
       expect(imported.map(tracesOf)).toEqual([["new"]]);
-      expect(recorded.map(({ span }) => span.spanId)).toEqual(["known-1"]);
-      expect(outcomes.map(({ traceId }) => traceId)).toEqual(["known"]);
+      expect([...recorded, ...outcomes]).toEqual([]);
       expect(answers.map(({ status }) => status)).toEqual([
-        "deduped",
-        "collected",
+        "failed",
+        "failed",
         "collected",
         "collected",
       ]);
+    });
+  });
+
+  describe("when a rule of the project drops a span of one", () => {
+    /** @scenario "A trace with a dropped span keeps its other spans" */
+    it("sends the rest of the trace in the same command", async () => {
+      const { service, imported, recorded } = handOff({ answered: { "odd-0": "filtered" } });
+
+      await service.ingest([traceOf({ id: "odd" }), traceOf({ id: "new" })]);
+
+      expect(imported.map(({ spans }) => spans.map(({ span }) => span.spanId))).toEqual([
+        ["odd-1", "new-0", "new-1"],
+      ]);
+      expect(recorded).toEqual([]);
     });
   });
 

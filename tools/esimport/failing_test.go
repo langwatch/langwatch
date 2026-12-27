@@ -35,6 +35,22 @@ func TestOneTraceThatAlwaysFailsDoesNotStopTheImport(t *testing.T) {
 	}
 }
 
+func TestTheImportWaitsWhileTheInstallHoldsItBack(t *testing.T) {
+	_, target, options := install(t, 9)
+	held := 0
+	target.status = func() int {
+		if held++; held < 15 {
+			return http.StatusServiceUnavailable
+		}
+		return 0
+	}
+
+	_, err := Run(t.Context(), options, t.Output())
+
+	require.NoError(t, err)
+	assert.Len(t, target.traces, 9)
+}
+
 func TestARequestTheInstallAnswers413IsHalved(t *testing.T) {
 	_, target, options := install(t, 9)
 	target.most, target.huge = 1, "trace-0004"

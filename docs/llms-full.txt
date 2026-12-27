@@ -89502,6 +89502,8 @@ The `esimport` command reads the traces in Elasticsearch or OpenSearch and sends
 
 No online evaluation, alert or automation runs on an imported trace.
 
+LangWatch keeps one evaluation per id in a project. When the project already has an evaluation with the id of an old one, the import does not store the old one a second time.
+
 ### 1. Keep the traces long enough
 
 LangWatch deletes a trace once the project's [data retention](/platform/data-retention) is over, 49 days by default. An imported trace is as old as it was in Elasticsearch, so raise the retention first.
@@ -89727,6 +89729,8 @@ An answer that lacks a part of the index counts as a failure and is asked again,
 ### The import is slow
 
 Look at the workers first: they redact, price and store the imported traces, many at a time. The import waits for them when more than 5,000 traces are on their way. More workers make it faster. When the app is the slow part, raise `-concurrency`.
+
+The import waits, up to ten minutes, while Redis uses more than 80% of its memory limit. Give Redis a `maxmemory` of 512 MB or more, which is `redis.master.resources.limits.memory: 1Gi` in the Helm chart. The import itself takes about 100 to 200 MB of it, however many traces there are.
 
 Traces of the current month and of the last two days are stored one by one, so they take longer. ClickHouse merges can hold the workers back for a while after a large part of the import.
 

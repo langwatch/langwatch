@@ -37,6 +37,7 @@ import { MemoryTraceEvaluationAnalyticsRepository } from "./memory.trace-evaluat
 import { MemoryTraceEvaluationRunsRepository } from "./memory.trace-evaluation-runs.repository.ts";
 import { MemoryTraceExistenceRepository } from "./memory.trace-existence.repository.ts";
 import { MemoryTraceExportSlotRepository } from "./memory.trace-export-slot.repository.ts";
+import { MemoryTraceImportClaimRepository } from "./memory.trace-import-claim.repository.ts";
 import { MemoryTraceIndexMaterialisationRepository } from "./memory.trace-index-materialisation.repository.ts";
 import { MemoryTraceIngestSourceBillingRepository } from "./memory.trace-ingest-source-billing.repository.ts";
 import { MemoryTraceInstantEvalRunsRepository } from "./memory.trace-instant-eval-runs.repository.ts";
@@ -207,6 +208,7 @@ export class MemoryTraceRepositories {
       attributedRollup: MemoryNullTraceAttributedRollupRepository.create(),
       braidReads: MemoryNullTraceBraidReadsRepository.create(),
       spanDedup: MemoryTraceSpanDedupRepository.create(),
+      importClaims: MemoryTraceImportClaimRepository.create(),
       spoolObjects: ObjectStorageTraceSpoolObjectsRepository.create({
         objectStorage: memoryObjectStorage(),
       }),

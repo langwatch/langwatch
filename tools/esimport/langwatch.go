@@ -14,6 +14,10 @@ import (
 
 const importPath = "/api/trace-import"
 
+// sendTries is how often a batch is sent: the install holds an import back for 30 seconds at a
+// time while its Redis is nearly full, which passes when the worker has caught up.
+const sendTries = 20
+
 // settings is what the install says an import must fit.
 type settings struct {
 	ProjectID     string `json:"project_id"`
@@ -81,7 +85,7 @@ func (l langwatch) mayRead(ctx context.Context, now time.Time) error {
 }
 
 func (l langwatch) send(ctx context.Context, body []byte) ([]result, error) {
-	answer, err := l.retrying(ctx, question{method: http.MethodPost, path: importPath, body: body})
+	answer, err := l.retrying(ctx, question{method: http.MethodPost, path: importPath, body: body, tries: sendTries})
 	if err != nil {
 		return nil, err
 	}

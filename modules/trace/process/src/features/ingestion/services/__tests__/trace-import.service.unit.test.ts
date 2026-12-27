@@ -6,6 +6,8 @@ import { Temporal } from "@langwatch/time";
 import type { CollectorEvaluationReceivedEventData } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { MemoryTraceImportClaimRepository } from "../../../../repositories/memory/memory.trace-import-claim.repository.ts";
+import type { TraceImportClaimRepository } from "../../../../repositories/trace-import-claim.repository.ts";
 import type { HistoryTrace } from "../trace-history-hand-off.service.ts";
 import { TraceImportService } from "../trace-import.service.ts";
 import type { NormalizedSpanInput, SpanIngestionResult } from "../trace-span-collection.service.ts";
@@ -48,7 +50,9 @@ function door({
   ingest = () => ({ status: "collected" }),
   hasTraces = true,
   importFails = false,
+  claims = MemoryTraceImportClaimRepository.create(),
 }: {
+  claims?: TraceImportClaimRepository;
   hasTraces?: boolean;
   importFails?: boolean;
   enabled?: boolean;
@@ -84,6 +88,7 @@ function door({
       together.push([...input.evaluations]);
       evaluations.push(...input.evaluations);
     },
+    claims,
     hasTraces: async () => hasTraces,
     recordEvaluation: async (evaluation) => {
       recording.now += 1;
@@ -536,6 +541,108 @@ describe("given an install with the import switched on", () => {
         { trace_id: "older", status: "imported", counted: false },
       ]);
       expect(spans.map(({ span }) => span.traceId)).toEqual(["older"]);
+    });
+  });
+});
+
+describe("given old traces that may have been sent before", () => {
+  const evaluations = [{ evaluation_id: "e", name: "Faithfulness", score: 1 }];
+  const old = traceOf({ id: "old", evaluations });
+
+  describe("when a trace is sent again while it is queued", () => {
+    /** @scenario "A trace sent again while it is queued is not queued twice" */
+    it("queues nothing more, unless the trace holds more", async () => {
+      const { send, history, evaluations: recorded } = door();
+      await send(old);
+
+      const [again] = await send(old);
+
+      expect(again?.status).toBe("imported");
+      expect(history).toHaveLength(1);
+      expect(recorded).toHaveLength(1);
+
+      const event = { event_id: "u", event_type: "thumbs_up_down", timestamp: TWO_YEARS_AGO };
+      await send({ ...old, events: [event] });
+
+      expect(history).toHaveLength(2);
+    });
+
+    /** @scenario "A trace sent again while it is queued is not queued twice" */
+    it("queues two versions in one request one after the other", async () => {
+      const { send, history } = door();
+      const longer = traceOf({ id: "old" });
+
+      const first = await send(old, longer);
+      const second = await send(old, longer);
+
+      expect(first.map(({ status }) => status)).toEqual(["failed", "failed"]);
+      expect(second.map(({ status }) => status)).toEqual(["imported", "imported"]);
+      expect(history).toHaveLength(2);
+    });
+  });
+
+  describe("when another request is still sending it", () => {
+    /** @scenario "A trace another request is sending waits for its answer" */
+    it("answers failed and queues nothing", async () => {
+      const claims = MemoryTraceImportClaimRepository.create();
+      await claims.claim({ projectId: "project-1", claimIds: ["old:2"] });
+      const { send, spans } = door({ claims });
+
+      const [answer] = await send(old);
+
+      expect(answer?.status).toBe("failed");
+      expect(spans).toEqual([]);
+    });
+  });
+
+  describe("when its spans were not queued the first time", () => {
+    /** @scenario "A trace that was not queued can be sent again at once" */
+    it("queues them the second time", async () => {
+      let isDown = true;
+      const { send, history } = door({
+        ingest: () => ({ status: isDown ? "failed" : "collected" }),
+      });
+
+      const [first] = await send(old);
+      isDown = false;
+      const [second] = await send(old);
+
+      expect([first?.status, second?.status]).toEqual(["failed", "imported"]);
+      expect(history).toHaveLength(2);
+    });
+  });
+
+  describe("when its evaluations were not queued the first time", () => {
+    /** @scenario "Evaluations that were not queued are sent again without their spans" */
+    it("queues only those the second time", async () => {
+      const claims = MemoryTraceImportClaimRepository.create();
+      const [first] = await door({ claims, importFails: true }).send(old);
+      const { send, spans, evaluations: recorded } = door({ claims });
+
+      const [second] = await send(old);
+
+      expect([first?.status, second?.status]).toEqual(["failed", "imported"]);
+      expect(spans).toEqual([]);
+      expect(recorded).toHaveLength(1);
+    });
+  });
+
+  describe("when Redis is nearly full", () => {
+    /** @scenario "An import waits while Redis is nearly full" */
+    it("refuses the request with the time to wait, and queues nothing", async () => {
+      const claims = MemoryTraceImportClaimRepository.create();
+      const memoryUse = vi.spyOn(claims, "getMemoryUse").mockResolvedValue(0.81);
+      const { send, spans } = door({ claims });
+
+      await expect(send(old)).rejects.toMatchObject({
+        code: "service_unavailable",
+        httpStatus: 503,
+        meta: { retryAfterMs: 30_000 },
+      });
+      expect(spans).toEqual([]);
+
+      memoryUse.mockResolvedValue(0.8);
+      expect((await send(old))[0]?.status).toBe("imported");
     });
   });
 });

@@ -63,6 +63,7 @@ export class PostgresTraceRepositories {
     | "summaryFoldCache"
     | "analyticsFoldCache"
     | "spanDedup"
+    | "importClaims"
     | "exportSlots"
     | "rateLimits"
     | "clickhouseClients"

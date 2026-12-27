@@ -71,9 +71,13 @@ const NO_HAND_OFF_ANSWER: RecordSpanOutcome = {
   error: new Error("The trace pipeline gave no answer for this span"),
 };
 
-/** Hands a batch of prepared spans to the pipeline: one answer per span, in order. */
+/**
+ * Hands a batch of prepared spans to the pipeline: one answer per span, in order. It is told which
+ * traces miss a span that failed before.
+ */
 export type SpanHandOff = (
   data: readonly RecordSpanCommandData[],
+  batch: Readonly<{ failedTraceIds: ReadonlySet<string> }>,
 ) => Promise<readonly RecordSpanOutcome[]>;
 
 /** The Trace pipeline's one named command handoff. */
@@ -150,7 +154,7 @@ export class TraceSpanCollectionService {
 
   /**
    * Spans in order, claimed and confirmed per batch rather than per span. A caller with a hand-off
-   * of its own needs whole traces in it, so its spans are one batch.
+   * of its own needs whole traces in it, so its spans are one batch, which it claims itself.
    */
   async ingestNormalizedSpans(
     inputs: readonly NormalizedSpanInput[],
@@ -228,12 +232,19 @@ export class TraceSpanCollectionService {
     handOff: SpanHandOff | undefined;
   }): Promise<SpanIngestionResult[]> {
     if (inputs.length === 0) return [];
-    const claims = await this.options.dedup.claimProcessing(inputs.map(spanDedupRefOf));
+    const claims = handOff
+      ? []
+      : await this.options.dedup.claimProcessing(inputs.map(spanDedupRefOf));
     const results: SpanIngestionResult[] = [];
     const failures: Promise<void>[] = [];
     const ready = await this.prepareClaimed({ inputs, claims, results, failures, closed });
 
-    const outcomes = await this.handOff({ data: ready.map(({ data }) => data), handOff });
+    const failed = inputs.filter((_, index) => results[index]?.status === "failed");
+    const outcomes = await this.handOff({
+      data: ready.map(({ data }) => data),
+      failedTraceIds: new Set(failed.map(({ span }) => span.traceId)),
+      handOff,
+    });
     const recorded: SpanDedupRef[] = [];
     for (const [offset, { index, input, usageRecord }] of ready.entries()) {
       const outcome = outcomes[offset] ?? NO_HAND_OFF_ANSWER;
@@ -247,21 +258,23 @@ export class TraceSpanCollectionService {
       if (usageRecord) failures.push(this.usage.release({ record: usageRecord }));
     }
     await Promise.all(failures);
-    await this.options.dedup.confirmProcessed(recorded);
+    if (!handOff) await this.options.dedup.confirmProcessed(recorded);
     return results;
   }
 
   /** The prepared spans handed off in one call; a call that throws fails every one of them. */
   private async handOff({
     data,
+    failedTraceIds,
     handOff = (spans) => this.options.commands.recordSpans(spans),
   }: {
     data: readonly RecordSpanCommandData[];
+    failedTraceIds: ReadonlySet<string>;
     handOff: SpanHandOff | undefined;
   }): Promise<readonly RecordSpanOutcome[]> {
     if (data.length === 0) return [];
     try {
-      return await handOff(data);
+      return await handOff(data, { failedTraceIds });
     } catch (error) {
       return data.map(() => ({ status: "failed", error }));
     }
