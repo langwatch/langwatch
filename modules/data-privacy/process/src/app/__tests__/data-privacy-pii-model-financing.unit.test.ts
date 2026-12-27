@@ -151,6 +151,7 @@ async function organization({
         getPiiPriceAcceptances: async () => ({
           organizationAcceptedAt: acceptance.accepted ? 1_000 : null,
           checksAcceptedAt: null,
+          checksSetByStaff: false,
         }),
         recordPiiRedactionModelAcceptance: async ({ userId }) => {
           acceptances.push(userId);

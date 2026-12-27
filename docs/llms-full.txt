@@ -4402,6 +4402,7 @@ An update that leaves `runParameters` out keeps the declarations the agent alrea
 
 The parameter fields in the run dialog read every declaration in scope: the scenarios of the run, and the agent behind each target.
 
+- **Add parameters** fills the line with every declared default. Picking another agent afterwards swaps in that agent's defaults; a line you have typed in stays as you typed it.
 - The key field suggests every declared name, with its description, its default and where it was declared.
 - The value field offers the options when the parameter has a closed list, and the default otherwise.
 - Free text always commits. The server refuses what is invalid when the run starts.
@@ -6916,6 +6917,7 @@ How it differs from an OpenAI model:
 - **Usage:** `usage.cost_usd` is what the call was charged. There is no `input_tokens_details`.
 - **Evals:** `langwatch/evals-preview` takes at most 20 questions per call.
 - **Refused before any charge** (`400`): a field the route does not take (`unsupported_parameter`, naming the field), `safety_identifier` or an `X-LangWatch-End-User-Id` or `X-Litellm-End-User-Id` header (`unsupported_parameter`: LangWatch models do not attribute calls to an end user yet), `"stream": true` (`operation_unsupported`; `false` is accepted), and any other LangWatch model (`model_not_allowed`).
+- **Switched off for your organization** (`403`, not charged): `hosted_models_disabled` when LangWatch switched its Instant, Evals and Judge models off for it, and `hosted_model_restricted` when it is kept on `langwatch/instant-preview` and that model cannot answer the call. Use a model of your own, or contact support@langwatch.ai.
 - **Routed Instant:** where LangWatch has turned it on for your organization, a call on Instant whose questions are all predicates, at most 20 of them, may be checked more than once. A call with a `choice`, or more than 20 questions, is answered as a single call.
 - **The answer to a routed Instant call:** the response has the same fields. `usage.input_tokens` sums every check, so it can be more than the text's own tokens, and `usage.cost_usd` is what the call was charged. A `probability` that was checked again is `0` or `1`.
 - **A call that could not finish:** when Evals or a routed Instant call was stopped after it had paid for some of its work, the answer is `422 model_call_incomplete` with what was charged in `usage.cost_usd`. The message says so when a model that did not answer in time may still be charged on top.
@@ -7333,6 +7335,8 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `llm_unavailable` | 503 | No LLM can write this JSON schema here just now. The call is not charged. A call whose LLM did not answer in time gets `hosted_service_unavailable` instead, or `model_call_incomplete` when part of its work was already charged. | Retry later, or send a schema one decision can answer. |
 | `invalid_request` | 400 | A [System One](/ai-gateway/api/systemone), [Decisions](/ai-gateway/api/decisions), [PII](/ai-gateway/api/pii), [chat completions](/ai-gateway/api/chat-completions) or [Responses](/ai-gateway/api/responses) body is missing a field or breaks a rule, named in `message`. | Fix the field, and send the request again. |
 | `pii_checks_not_paid` | 402 | [PII](/ai-gateway/api/pii) calls are a paid feature on this plan, and there is no accepted price or no bill to charge, or this month's maximum for PII checks is reached. The message says which. | Ask an organization admin to accept the price in Settings, Data privacy, or contact support@langwatch.ai. At the maximum, calls work again on the 1st (UTC). |
+| `hosted_models_disabled` | 403 | LangWatch switched its Instant, Evals and Judge models off for your organization. The call is not charged. | Use a model of your own, or contact support@langwatch.ai. |
+| `hosted_model_restricted` | 403 | LangWatch keeps your organization on `langwatch/instant-preview`, which cannot answer this call. The call is not charged. | Send yes or no, score or category questions to `langwatch/instant-preview`, use a model of your own, or contact support@langwatch.ai. |
 | `pii_price_not_accepted` | 403 | No organization admin has accepted the PII Redaction 1 price, so [PII](/ai-gateway/api/pii) calls are refused and not charged. | Ask an organization admin to accept the price. |
 | `model_provider_not_bound` | 400 | The request names a provider the key holds no credential for. | Bind that provider to the key, or send the model to a provider the key holds. |
 | `model_not_recognized` | 400 | No provider on the key declares the model, its name matches no vendor prefix, and the key holds more than one provider. | Send the model as `provider/model`. |
@@ -7448,7 +7452,7 @@ x-goog-api-key: vk-lw-<ULID>
 
 Every path under `/v1beta` is forwarded to Google as written: method, path, query string and body. The gateway does not translate the body and returns Google's answer, headers included. It removes your client credential and the hop-by-hop headers, sends Google's own credential in their place, and adds its own response headers. `Authorization: Bearer <key>` works in place of `x-goog-api-key`.
 
-The one exception is `POST /v1beta/decisions`. It takes its model from the body, sets `model` to the resolved id, and drops the query string and client headers. See [Decisions](/ai-gateway/api/decisions#gemini-decisions-api).
+There are two exceptions. `GET /v1beta/interactions/live` is a WebSocket with its own rules, see [Gemini Live Duplex](/ai-gateway/api/realtime#gemini-live-duplex). `POST /v1beta/decisions` takes its model from the body, sets `model` to the resolved id, and drops the query string and client headers. See [Decisions](/ai-gateway/api/decisions#gemini-decisions-api).
 
 This is the route for gemini-cli and the `@google/genai` SDK. Set `GOOGLE_GEMINI_BASE_URL=https://gateway.langwatch.ai` and use the virtual key as the Gemini API key; see [Gemini CLI](/coding-agents/gemini-cli).
 
@@ -8827,13 +8831,13 @@ The gateway records every `response.done` and every input transcription the call
 
 The gateway ends a call it created on either route, without the client, when:
 
-| Reason            | Trigger                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------ |
-| `budget_exceeded` | A budget that applies to the key is over its limit. Checked on every usage report and every 30 seconds.      |
-| `key_revoked`     | The virtual key was revoked, deleted or expired. Noticed within 60 seconds.                                   |
-| `sideband_lost`   | The gateway lost its event socket and could not attach again within 2 minutes, so it can no longer meter.     |
-| `drain`           | The gateway instance is shutting down and the call outlived its drain time.                                   |
-| `session_closed`  | LangWatch already closed the session, for example because it passed the open session window.                  |
+| Reason | Trigger |
+| --- | --- |
+| `budget_exceeded` | A budget that applies to the key is over its limit. Checked on every usage report and every 30 seconds. |
+| `key_revoked` | The virtual key was revoked, deleted or expired. Noticed within 60 seconds. |
+| `sideband_lost` | The gateway lost its event socket and could not attach again within 2 minutes, so it can no longer meter. |
+| `drain` | The gateway instance is shutting down and the call outlived its drain time. |
+| `session_closed` | LangWatch already closed the session, for example because it passed the open session window. |
 
 A Live session is asked to close on its socket, then hung up if OpenAI does not confirm. A Realtime call is hung up on `/v1/realtime/calls/{call_id}/hangup`. The usage recorded up to that point stands. A Live session whose event socket never attached is charged 15 seconds.
 
@@ -8894,7 +8898,7 @@ The gateway opens `wss://<resource>.openai.azure.com/openai/v1/realtime` with th
 - **Two providers on one key.** A model named without a provider goes to OpenAI when the key has an OpenAI credential. Write `azure/` to send the session to Azure.
 
 | What went wrong | What the client sees |
-| --------------- | -------------------- |
+| --- | --- |
 | No deployment with that name on the resource | `404` before the upgrade, with Azure's error body when it is JSON |
 | The deployment is at its rate limit when the socket opens | `429` with Azure's error body when it is JSON, and `Retry-After` when Azure sends it |
 | No deployment for the transcription model, or a rate limit during the call | Azure's `error` event on the socket. The socket stays open. |
@@ -8921,12 +8925,45 @@ The gateway reads that one frame, resolves `session.model`, checks `session.dele
 
 Duration is reported from OpenAI's cumulative seconds and delegated responses under their own model, as on the WebRTC route. When the client leaves without `session.close`, the gateway sends it, so the final duration is the one OpenAI states.
 
+### Gemini Live Duplex
+
+`GET /v1beta/interactions/live` with a WebSocket upgrade relays Google's [Live Interactions](https://ai.google.dev/gemini-api/docs/live-api/live-interactions) socket for `gemini-live-duplex-1`. The events are Google's own. The first frame is `interaction.create`, or `interaction.connect` to resume a session:
+
+```bash
+wscat -c "wss://gateway.langwatch.ai/v1beta/interactions/live" \
+  -H "x-goog-api-key: $LANGWATCH_VIRTUAL_KEY"
+> {"event_type":"interaction.create","model":"gemini/gemini-live-duplex-1","store":false,"system_instruction":"Be brief."}
+```
+
+Open the socket with a WebSocket client. The Google GenAI SDK cannot start a session through the gateway: it creates the interaction with an HTTP request the gateway does not serve. The virtual key can also be sent as a bearer token. A browser offers it as a subprotocol next to `realtime`, as on the [Realtime socket](#openai-realtime).
+
+The gateway reads that one frame, resolves `model`, writes the resolved model back and sends the frame to Google. A frame of another type, or one that names no model or a model the key does not allow, gets an `error` event and close `1008`. So does any other Google live model. The client has 15 seconds to send it.
+
+- **Provider key.** The route needs a Gemini row with a Google AI Studio key. A row with `GEMINI_PROJECT` and `GEMINI_LOCATION` answers `model_provider_not_bound`, because Google Cloud does not serve this model.
+- **Region.** Google serves this model from the global Gemini API only. There is no EU endpoint. Google uses the content of unpaid Gemini API keys to improve its products, so use a key on a paid project.
+- **Idle sessions.** Google closes a session after 60 seconds without input. Keep sending audio, silence included.
+- **Reconnecting.** Google sends `interaction.requires_reconnection` before it ends a connection. Open a new socket with the model in the URL, `/v1beta/interactions/live?model=gemini/gemini-live-duplex-1`, and send `{"event_type":"interaction.connect","id":"<interaction id>"}` as the first frame. The new socket is a new voice session in LangWatch and is billed for its own time. Thinking tokens used between Google's last statement on the old socket and its first on the new one are not counted.
+- **Interaction ids.** Virtual keys that share one Google project can resume each other's interactions. Keep an interaction id as private as the key.
+
+A session is billed for every second it is open, silence included:
+
+| What Google reports | Price |
+| --- | --- |
+| Audio | 0.09 USD per minute |
+| Audio with video | 0.105 USD per minute |
+| Standby | 0.02 USD per minute |
+| Thinking tokens | 1.50 USD per 1M input, 0.075 USD cached, 7.50 USD output |
+
+Google states its totals about every 15 seconds and at the end. When it states none for 45 seconds, or the socket drops before the final totals, the gateway bills the time the socket was open. Google Search grounding is billed by Google apart and is not counted.
+
+When the budget is spent the client receives `{"event_type":"error","error":{"code":"budget_exceeded","message":"..."}}` and close `1008`, and the gateway ends the interaction at Google. It also ends it when the client leaves without `interaction.complete`, except after `interaction.requires_reconnection` or the client's own `interaction.disconnect`. When Google states that the interaction has ended, the gateway closes the socket with `1000`.
+
 ### What the relay reads
 
 | Frames | What the gateway does |
-| ------ | --------------------- |
-| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Two exceptions: the `session.start` frame of a Live socket, and on Azure a `session.update` that names a transcription model, when its deployment has another name. |
-| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model. |
+| --- | --- |
+| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Exceptions: the first frame of an OpenAI Live or Gemini socket, `interaction.disconnect`, which is read, and on Azure a `session.update` that names a transcription model whose deployment has another name. |
+| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model. On a Gemini socket Google's status, completed, cancelled, reconnection and error events are read. |
 
 Audio and transcripts are not logged or stored. A message can be up to 16 MiB.
 
@@ -8934,13 +8971,13 @@ Audio and transcripts are not logged or stored. A message can be up to 16 MiB.
 
 A close from OpenAI reaches the client with OpenAI's code and reason, and a close from the client reaches OpenAI the same way. The gateway closes the socket itself in these cases:
 
-| Close code | Reason             | Meaning                                                                                              | What the client should do                      |
-| ---------- | ------------------ | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `1008`     | `budget_exceeded`  | A budget that applies to the key is over its limit. Checked after every usage report and every 30 seconds. | Stop. A new socket answers `402` until the budget has room. |
-| `1008`     | `key_revoked`      | The virtual key was revoked, disabled, deleted or expired. Noticed within 60 seconds.                 | Stop. The key no longer works.                 |
-| `1008`     | `session_closed`   | LangWatch already closed the session.                                                                  | Open a new socket.                             |
-| `1012`     | `service_restart`  | The gateway instance is being replaced by a deploy.                                                    | Open a new socket at once. Another instance answers. |
-| `1011`     | `provider_connection_lost` | The vendor socket dropped without a close frame.                                              | Open a new socket.                             |
+| Close code | Reason | Meaning | What the client should do |
+| --- | --- | --- | --- |
+| `1008` | `budget_exceeded` | A budget that applies to the key is over its limit. Checked after every usage report and every 30 seconds. | Stop. A new socket answers `402` until the budget has room. |
+| `1008` | `key_revoked` | The virtual key was revoked, disabled, deleted or expired. Noticed within 60 seconds. | Stop. The key no longer works. |
+| `1008` | `session_closed` | LangWatch already closed the session. | Open a new socket. |
+| `1012` | `service_restart` | The gateway instance is being replaced by a deploy. | Open a new socket at once. Another instance answers. |
+| `1011` | `provider_connection_lost` | The vendor socket dropped without a close frame. | Open a new socket. |
 
 Before a budget close the client receives one text frame:
 
@@ -8968,18 +9005,18 @@ Turn-level transcripts and latency reach LangWatch through the SDK in your own a
 
 ## Errors
 
-| Code                            | Status | Cause                                                                                                                        |
-| ------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `bad_request`                   | 400    | `agent_id` is missing on the ElevenLabs mint, the token type is unknown, or the usage body is not one of the accepted shapes. |
-| `not_found`                     | 404    | No session with that id belongs to this key.                                                                                 |
-| `model_provider_not_bound`      | 400    | The key has no credential for the vendor this route serves.                                                                  |
-| `budget_exceeded`               | 402    | A budget that applies to the key is over its limit.                                                                          |
-| `realtime_session_limit`        | 429    | The key holds its maximum of open voice sessions. Retry when a call ends.                                                    |
-| `realtime_registry_unavailable` | 503    | LangWatch could not record the session, so no session was minted. Retry.                                                     |
-| `model_not_allowed`             | 400    | The session model, or the model a Live session delegates responses to, is outside the key's allowed models.                  |
-| `voice_broker_unavailable`      | 503    | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`.                               |
+| Code | Status | Cause |
+| --- | --- | --- |
+| `bad_request` | 400 | `agent_id` is missing on the ElevenLabs mint, the token type is unknown, or the usage body is not one of the accepted shapes. |
+| `not_found` | 404 | No session with that id belongs to this key. |
+| `model_provider_not_bound` | 400 | The key has no credential for the vendor this route serves. |
+| `budget_exceeded` | 402 | A budget that applies to the key is over its limit. |
+| `realtime_session_limit` | 429 | The key holds its maximum of open voice sessions. Retry when a call ends. |
+| `realtime_registry_unavailable` | 503 | LangWatch could not record the session, so no session was minted. Retry. |
+| `model_not_allowed` | 400 | The session model, or the model a Live session delegates responses to, is outside the key's allowed models. |
+| `voice_broker_unavailable` | 503 | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`. |
 
-Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI or Azure OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
+`/v1beta/interactions/live` needs a Gemini credential. Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI or Azure OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
 
 **Also check:** [ElevenLabs](/ai-gateway/api/elevenlabs), [Budgets](/ai-gateway/budgets), [Errors](/ai-gateway/api/errors).
 
@@ -9261,6 +9298,8 @@ A charged refusal:
 | ---------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `invalid_api_key`            | 401  | The key is unknown or revoked, or LangWatch models are off for the organization.                                                                                                         |
 | `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                                                                                      |
+| `hosted_models_disabled`     | 403  | LangWatch switched its Instant, Evals and Judge models off for your organization.                                                                                                        |
+| `hosted_model_restricted`    | 403  | LangWatch keeps your organization on `langwatch/instant-preview`, which cannot answer this call.                                                                                         |
 | `project_required`           | 400  | The key is not bound to exactly one project: a team or organization key, even one whose team holds a single project, or a key bound to several projects. Use a key bound to one project. |
 | `bad_request`                | 400  | The body is not JSON.                                                                                                                                                                    |
 | `invalid_request`            | 400  | The body has no `text` or no `questions`, a score question has no `min` or `max`, `min` is not below `max`, or Evals got more than 20 questions.                                         |
@@ -13707,6 +13746,7 @@ The gateway then gives you, on every request it authenticates:
 | Realtime session credentials | `POST /v1/realtime/client_secrets`                              | OpenAI, Azure OpenAI |
 | Model list                   | `GET /v1/models`                                                | OpenAI      |
 | Gemini native                | `/v1beta/*`                                                     | Google      |
+| Gemini Live Duplex           | `GET /v1beta/interactions/live` (WebSocket)                     | Google      |
 | ElevenLabs native            | `POST /v1/text-to-speech/{voice_id}`, `POST /v1/speech-to-text` | ElevenLabs  |
 
 The gateway translates between wire formats where the provider differs. For example, an OpenAI SDK call to `/v1/chat/completions` with `model: "anthropic/claude-sonnet-5-5"` reaches Anthropic's Messages API and comes back as an OpenAI chat completion.
@@ -14768,6 +14808,12 @@ response = client.models.generate_content(
 print(response.text)
 ```
 
+## Realtime voice
+
+`gemini-live-duplex-1` listens and speaks at the same time. Open Google's Live Interactions socket on the gateway with the virtual key, and the session counts against the key's budget by the second. See [Gemini Live Duplex](/ai-gateway/api/realtime#gemini-live-duplex).
+
+Google states the model is optimised for English. Test other languages before you use them in production.
+
 ## Endpoints
 
 | Endpoint                                               | Served                                                   |
@@ -14778,6 +14824,7 @@ print(response.text)
 | `POST /v1/embeddings`                                  | Yes                                                      |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | Yes, non-streaming. See [Images](/ai-gateway/api/images) |
 | `/v1beta/*`                                            | Yes, forwarded to the Gemini API                         |
+| `GET /v1beta/interactions/live` (WebSocket)            | `gemini-live-duplex-1`, with an AI Studio key            |
 | `GET /v1/models`                                       | Yes, from the Gemini catalog                             |
 
 ---
@@ -21336,7 +21383,7 @@ and we'll evaluate.
 
 ---
 title: Governance MCP server
-description: Governance tools on LangWatch's MCP server under the governance_ namespace. Ingestion template reads for a project API key, a person's own ingestion keys for a signed-in session, with the same RBAC and audit emission as the REST API and CLI.
+description: Governance tools on LangWatch's MCP server under the governance_ namespace. Ingestion template reads for an API key session, a person's own ingestion keys for a signed-in session, with the same RBAC and audit emission as the REST API and CLI.
 sidebarTitle: MCP server
 ---
 
@@ -21351,11 +21398,13 @@ sidebarTitle: MCP server
 <Note>**Architecture: in-process service calls (not HTTP-shell over REST).** Governance MCP tools register in `platform/app/src/mcp/handler.ts` via `registerGovernanceMcpTools(server, prisma)` and call the governance services (`IngestionTemplateService`, `IngestionKeyService`, etc.) directly with `surface: "mcp"`. They do NOT route through `/api/governance/*` over HTTP. Reason: it avoids the project-API-key vs PAT auth mismatch and matches the explicit `GovernanceCallSurface` contract at `fc6d54100` without needing Hono middleware changes. Cross-path uniformity (audit, RBAC, multitenancy) still holds by construction, the service layer is the single source of truth, and `metadata.surface` distinguishes the entrypoint.</Note>
 
 <Note>
-  **Each tool is offered only to the session that can use it.** A session opened with a project
-  API key is offered the ingestion template `list` and `get` reads. A session opened by signing in
-  is offered the person's own ingestion key tools, checked against the person's own organization
-  role (`FORBIDDEN` when it lacks the permission). Creating, editing, cloning and archiving
-  templates is not offered over MCP at all: use the dashboard or the REST API.
+  **Each tool is offered only to the session that can use it.** A session opened with an API key
+  from Settings, or with a project's own key, is offered the ingestion template `list` and `get`
+  reads. A session opened by signing in is offered the person's own ingestion key tools, checked
+  against the person's own organization role (`FORBIDDEN` when it lacks the permission).
+
+  Creating, editing, cloning and archiving templates is not offered over MCP at all: use the
+  dashboard or the REST API.
 
   No tool can bypass the
   service-layer or the multitenancy middleware, the same defense-in-depth that protects the REST API
@@ -21376,7 +21425,7 @@ The MCP server is the most agent-native of the three governance surfaces. For se
 
 Every governance MCP tool's name starts with `governance_`. Which ones a session is offered depends on how it signed in:
 
-| Tool | Project API key session | Signed-in session |
+| Tool | API key session | Signed-in session |
 | --- | --- | --- |
 | `governance_ingestion_templates_list` | offered | not offered |
 | `governance_ingestion_templates_get` | offered | not offered |
@@ -21386,7 +21435,7 @@ Every governance MCP tool's name starts with `governance_`. Which ones a session
 
 The pattern is `governance_<resource_with_underscores>_<verb_with_underscores>`: MCP tool names use snake_case while the REST API uses kebab-case.
 
-Templates are organization configuration, and a signed-in MCP session is capped at the one project it was approved for, so it is not offered template tools. A project API key session has no person behind it, so it is not offered the person's own ingestion keys.
+Templates are organization configuration, and a signed-in MCP session is capped at the one project it was approved for, so it is not offered template tools. An API key session (a key from Settings or a project's own key) is not offered the person's own ingestion keys: those tools need a signed-in session, even when a person owns the key.
 
 The template writes (admin list with the OTTL rules, create, update OTTL rules, clone from platform, archive) need both a person and the organization, which no MCP session has, so no session is offered them. Author templates in the dashboard or through the [Governance REST API](/ai-governance/api).
 
@@ -21394,7 +21443,8 @@ The template writes (admin list with the OTTL rules, create, update OTTL rules, 
 
 Governance MCP tools register inside LangWatch's MCP server, served on the same host as the dashboard at `/mcp` over the Streamable HTTP transport. A client connects with one of:
 
-- **Project API key as Bearer** (`Authorization: Bearer <projectApiKey>`), for a shared project whose key still has full access: the ingestion template `list` and `get` reads, which never include the OTTL source. A personal project's key, and a key limited to ingestion, is refused with a `403`: sign in instead.
+- **API key as Bearer** (`Authorization: Bearer <api-key>`, made in Settings → API Keys): the ingestion template `list` and `get` reads, which never include the OTTL source. Each asks what its REST route asks of the key in its project and otherwise answers `FORBIDDEN:`. Listing needs `aiTools:view`. Getting one by id needs `aiTools:manage` and a key that belongs to a person, as the REST route does: a service key can list but not get. A multi-project key adds `X-Project-Id: <project-id>`.
+- **A project's own key as Bearer**, for a shared project whose key still has full access: the same two reads. A personal project's own key, and a key limited to ingestion, is refused with a `403`: send an API key or sign in instead.
 - **Signing in** (the OAuth PKCE flow at `/mcp/authorize`, then `/oauth/token`): the person's own ingestion key tools. The flow records who signed in and which project they approved; each call asks that person's organization role again.
 
 ```jsonc
@@ -21404,7 +21454,7 @@ Governance MCP tools register inside LangWatch's MCP server, served on the same 
   "mcpServers": {
     "langwatch-governance": {
       "url": "https://app.langwatch.ai/mcp",
-      // Template reads: add Authorization: Bearer <projectApiKey> (shared projects only).
+      // Template reads: add Authorization: Bearer <api-key> (aiTools:view to list).
       // Your own ingestion keys: sign in through /mcp/authorize.
     },
   },
@@ -21451,7 +21501,7 @@ The contract is asserted at the application layer by `enterprise/modules/governa
 
 ## Agent setup
 
-Setting up governance (cloning a template, editing its OTTL rules, roles, anomaly rules) happens in the dashboard, the [Governance REST API](/ai-governance/api) or the [Governance CLI](/ai-governance/cli). Over MCP, an agent with a project API key can read which ingestion templates exist, and an agent a person signed in can mint, list and revoke that person's own ingestion keys.
+Setting up governance (cloning a template, editing its OTTL rules, roles, anomaly rules) happens in the dashboard, the [Governance REST API](/ai-governance/api) or the [Governance CLI](/ai-governance/cli). Over MCP, an agent with an API key can read which ingestion templates exist, and an agent a person signed in can mint, list and revoke that person's own ingestion keys.
 
 ## Cross-references
 
@@ -24028,7 +24078,15 @@ The `{evaluator}` segment takes any of three things:
 
 ## Guardrails
 
-`POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every outcome carries `passed`, including a skip and an evaluator error, so a request you are guarding is never blocked by the guard itself failing. Check `passed` and let the request through when it is true.
+`POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every evaluator outcome carries `passed`, including a skip, an evaluator error and a timeout. A refused request, such as a bad API key or invalid input, carries none. Let the request through only when `passed` is true.
+
+What a guard that could not run answers depends on the project. On a project without the new online evaluations editor, a skipped or failed evaluator usually answers `passed: true`, so a judge outage does not block your traffic. PII detection that failed, an evaluator that ran out of time, an evaluator whose code found no free slot to run, and a retired evaluator answer `passed: false`.
+
+With the new online evaluations editor, the call answers within 30 seconds, and an evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. When LangWatch cannot read that setting within 2 seconds, the call is answered as on a project without the editor.
+
+On either kind of project, PII detection that is not paid for, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked.
+
+On a project without the editor, a plain JSON call whose judge is still working after 95 seconds answers HTTP 504 `evaluation_response_timeout` with `passed: false`. To tell an error from a verdict, check the HTTP status and the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.
 
 ---
 
@@ -26496,6 +26554,24 @@ openapi: "GET /api/v1/monitors/defaults"
 
 ---
 
+# FILE: ./api-reference/monitors/list-a-batch-evaluation-s-batches.mdx
+
+---
+title: "List a batch evaluation's batches"
+openapi: "GET /api/v1/monitors/{monitorId}/batches"
+---
+
+---
+
+# FILE: ./api-reference/monitors/list-an-online-evaluation-s-latest-results.mdx
+
+---
+title: "List an online evaluation's latest results"
+openapi: "GET /api/v1/monitors/{monitorId}/results/latest"
+---
+
+---
+
 # FILE: ./api-reference/monitors/list-monitors.mdx
 
 ---
@@ -26524,6 +26600,33 @@ description: "Manage online evaluation monitors that automatically evaluate trac
 ## Intro
 
 Manage online evaluation monitors that automatically evaluate traces as they arrive. Create, update, enable/disable, and delete monitors.
+
+---
+
+# FILE: ./api-reference/monitors/read-a-topic-evaluation-s-topics.mdx
+
+---
+title: "Read a topic evaluation's topics"
+openapi: "GET /api/v1/monitors/{monitorId}/topics"
+---
+
+---
+
+# FILE: ./api-reference/monitors/read-an-online-evaluation-s-results.mdx
+
+---
+title: "Read an online evaluation's results"
+openapi: "GET /api/v1/monitors/{monitorId}/results"
+---
+
+---
+
+# FILE: ./api-reference/monitors/read-every-online-evaluation-s-week.mdx
+
+---
+title: "Read every online evaluation's week"
+openapi: "GET /api/v1/monitors/results/summary"
+---
 
 ---
 
@@ -39070,18 +39173,22 @@ Create an evaluator from the **Replies in the right language** template. It is a
 
 `presidio/pii_detection` finds personal data such as names, emails, phone numbers and addresses in the input and output. It runs on the LangWatch PII Redaction Model, the same model as the Strict level of [PII redaction](/platform/data-privacy#pii-redaction), and works as a guardrail.
 
-- **LangWatch Cloud:** needs a paid plan. Each check is billed by the characters it reads, at the Strict PII price. To turn checks on, an organization admin accepts the price in Settings, Data privacy. Where that page asks to contact us or shows no price to accept, write to support@langwatch.ai.
+- **LangWatch Cloud:** needs a paid plan. Each check is billed by the characters it reads, at the Strict PII price. To turn checks on, an organization admin accepts the price once, where they switch on a check or in Settings, Data privacy. Where that page asks to contact us or shows no price to accept, write to support@langwatch.ai.
 - **Skipped checks on LangWatch Cloud:** a check nobody pays for does not run. It returns `status: "skipped"` with the reason, and with `as_guardrail` also `passed: true`, so the text goes through unchecked. Read `status`. The AI Gateway lets the call through too, even on fail closed. This can happen where the price is not accepted, cannot be charged, or the [monthly maximum](/platform/data-privacy) is reached.
 - **Self-hosted:** needs an Enterprise license and the PII model endpoint, `PII_REDACTION_MODEL_ENDPOINT`, see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 - **Length:** up to 1,000,000 characters per check, counting the input, the output and the two line breaks that join them, after whitespace at the start and end is removed. Characters are counted in UTF-16 code units, so most emoji count as two. A longer check returns an error result that names the limit, and is not billed.
 - **Speed:** on LangWatch Cloud, about 2 seconds for prose or chat messages of up to 8,000 characters, and 5 to 7 seconds for that much JSON with tool definitions. There, a check is read in parts of up to 1,000 characters, up to 10 at the same time, so longer texts take longer. A self-hosted model behind a URL reads up to 8,000 characters in one call, and the parts of a longer check one after another.
 - **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
 - **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint or a model failure, returns `status: "error"` with `passed: false`. One without the paid plan or licence returns `status: "skipped"` with `passed: true`, and its text goes through unchecked. Other evaluators that error return `passed: true`, except on a timeout, which returns `passed: false`.
+- **Guardrail calls that outlast the plain JSON wait:** a judge still working after 95 seconds answers HTTP 504 `evaluation_response_timeout` with `passed: false`. Check the HTTP status before you read `passed`.
 - **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, also when its retry then fails with another error, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
-- **Off after an upgrade:** the upgrade that moves online evaluations to the new editor switches off, once, every PII evaluation and guardrail that is still on from before. One you switched on since then stays on. On LangWatch Cloud, all of them stay on if an admin had accepted the price. A project without the new editor keeps its own as they are until it moves.
+- **Off after an upgrade:** the upgrade that moves online evaluations to the new editor switches off, once, every PII evaluation and guardrail still on from before. One you switched on since then stays on. A project without the new editor keeps its own as they are until it moves.
+- **Kept on by the upgrade:** on LangWatch Cloud, all of them stay on if an admin had accepted the price or your organization has PII checks free. Self-hosted, they stay on when the Enterprise license and the PII model are both in place.
 - **Moved before this release:** an organization whose online evaluations had already moved before this release keeps its own on.
-- **Switching PII detection on:** on LangWatch Cloud, the page shows the price first. Switching one on, or creating one that is on, needs the paid plan or the Enterprise license, and is refused with `pii_model_plan_required` without it.
-- **Switched on without checking yet:** PII detection can also be switched on when the server cannot read the plan, or when no PII model is set up. Until that is settled, its runs do not check the text and are not billed. The same holds for an organization that LangWatch asks to accept the price in Data privacy, until an admin accepts it. A check is charged only once your organization has accepted the price.
+- **Switching PII detection on:** on LangWatch Cloud, the page shows the price first. Switching one on, or creating one that is on, needs the paid plan or the Enterprise license, and is refused with `pii_model_plan_required` without it. Until an organization admin has accepted the price, it is refused with `pii_checks_price_admin_only`, unless your organization has PII checks free. Once accepted, anyone who may edit evaluations can switch checks on, API keys included.
+- **What else needs the accepted price:** creating a gateway guardrail that detects PII, moving one to it, or attaching one to a virtual key. Also a new evaluator version or a moved label that starts PII detection in an evaluation that is on or in a guardrail. This holds in the app, the API, the MCP server and the CLI.
+- **When the terms cannot be read:** these changes are refused with `pii_check_terms_unread`. Try again in a moment.
+- **Switched on without checking yet:** PII detection can also be switched on when the server cannot read the plan, or when no PII model is set up. Until that is settled, its runs do not check the text and are not billed. A check is charged only once your organization has accepted the price.
 - **Disabled PII monitors:** a guardrail call (`as_guardrail: true`) to a disabled PII monitor skips the check and returns `status: "skipped"` with `passed: true`, and is not billed. A call without `as_guardrail` runs the evaluator even when its monitor is disabled, and is charged once your organization has accepted the price. Read `status` when you need a completed check.
 - **PII evaluators whose guardrails are all disabled:** a guardrail call to `evaluators/<slug>` of such an evaluator returns the same skipped result. The AI Gateway allows the request when its guardrail runs one of those guardrail monitors; one that names the evaluator itself still runs the check.
 
@@ -44230,7 +44337,7 @@ An online evaluation has a query that chooses what to judge, a level that says w
 | Check the query and its cost | `langwatch monitor check-query` | `platform_check_monitor_query` |
 | Create the online evaluation | `langwatch monitor create` | `platform_create_monitor` |
 | Change it, switch it on or off | `langwatch monitor update` | `platform_update_monitor` |
-| Read the results | `langwatch query run` | `run_query` |
+| Read the results | `langwatch monitor results` | `platform_get_monitor_results` |
 | Change the evaluator, go back to a version | `langwatch evaluator update`, `langwatch evaluator restore` | `platform_update_evaluator`, `platform_restore_evaluator_version` |
 | Add the alert | `langwatch trigger create` | `platform_create_trigger` |
 
@@ -44444,7 +44551,33 @@ langwatch evaluator deploy <evaluatorId> production --version 2
 
 ## Read the results
 
-Results are in `evaluations`. `EvaluatorId` holds the id of the monitor:
+```bash
+langwatch monitor list --results
+langwatch monitor results <monitorId> --days 30
+langwatch monitor results <monitorId> --failed
+```
+
+`list --results` adds each evaluation's result, runs and cost over the last 7 days. `results` reads one evaluation: the pass rate, mean score or labels, the runs, the cost, each evaluator version, and the most frequent errors and skips. `--failed` lists the newest results that failed or ended with an error, each with its trace id and the judge's explanation. `--latest` lists the newest results of any kind.
+
+| To read | CLI | `view` of `platform_get_monitor_results` | REST API |
+|---------|-----|--------|----------|
+| Result, runs, cost, versions, reasons | `monitor results` | `overview` | `GET /api/v1/monitors/{monitorId}/results` |
+| Newest results | `monitor results --latest` | `latest` | `GET /api/v1/monitors/{monitorId}/results/latest` |
+| Failed results | `monitor results --failed` | `latest` with `failed` | the same, with `failed=true` |
+| Batches of a batch evaluation | `monitor batches` | `batches` | `GET /api/v1/monitors/{monitorId}/batches` |
+| Topics of a topic clustering evaluation | `monitor topics` | `topics` | `GET /api/v1/monitors/{monitorId}/topics` |
+| Every evaluation's last 7 days | `monitor list --results` | `platform_list_monitors` with `results` | `GET /api/v1/monitors/results/summary` |
+
+`--outcome` on `monitor topics` names the evaluation whose pass counts as resolved. The command refuses an evaluation that judged none of the items, and lists the ones you can use.
+
+The project needs the new online evaluations editor. Without it these commands answer 403: use **View analytics** in the row menu of the [Online Evaluations page](/evaluations/online-evaluation/setup-monitors) instead.
+
+The API key needs `evaluations:view`. It reads what the Results tab shows, with two limits that the answer names when they apply:
+
+- **Text**: when the project's privacy rules hide captured content from the key, the judge's explanations, error text and skip reasons are left out, and `contentHidden` is true. Counts, verdicts, scores and labels stay.
+- **Cost**: a key without `cost:view` reads no cost, and `costHidden` is true.
+
+LangWatchQL reads the same results in `evaluations`, where `EvaluatorId` holds the id of the monitor:
 
 ```bash
 langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' LIMIT 20"
@@ -44460,7 +44593,6 @@ The error names the field, the reason and the place in the query. The common one
 - **`LIMIT`**: remove it, and use the sampling rate instead.
 
 See the [LangWatchQL reference](/features/langwatchql/overview) for the tables and functions a query can use.
-
 ---
 
 # FILE: ./evaluations/online-evaluation/overview.mdx
@@ -50503,9 +50635,13 @@ Run `langwatch <resource> --help` on any of these for subcommand-level options, 
 langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id>
 langwatch monitor create "Request solved" --level conversation --query-file conversations.sql --evaluator-id <id>
 langwatch monitor update <id> --daily-cap 5
+langwatch monitor list --results
+langwatch monitor results <id> --failed
 ```
 
-`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
+`check-query` says whether the query can be saved and about how much it matched. It does not save the evaluation. Without `--query`, `create` saves the default query, application traffic only, when the evaluator can read it. Its answer says what the evaluation judges.
+
+`results` shows the pass rate or score, the runs, the cost and the most frequent errors and skips. For the verdicts that failed, use `--failed`: it lists each failed result with its trace and the judge's explanation. `batches` and `topics` read a batch-level and a topic clustering evaluation. See [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
 ### Model provider credentials
 
@@ -54520,7 +54656,7 @@ Instead of manually reading docs and writing boilerplate code, just ask your AI 
 
 ## Setup
 
-Connect to the hosted server at `https://app.langwatch.ai/mcp`. Sign in with **OAuth** (recommended): your client opens a browser window, you sign in to LangWatch and approve a project, and the client refreshes its access on its own, with no key to manage. For a client that cannot sign in, [run the server locally](#run-it-locally-instead) with a [personal API key](/platform/api-keys#create-a-personal-key): the hosted server does not accept one.
+Connect to the hosted server at `https://app.langwatch.ai/mcp`. Sign in with **OAuth** (recommended): your client opens a browser window, you sign in to LangWatch and approve a project, and the client refreshes its access on its own, with no key to manage. For a client that cannot sign in, send an [API key](/platform/api-keys#create-a-personal-key) instead (see [Connect with an API key](#connect-with-an-api-key)), or [run the server locally](#run-it-locally-instead).
 
 <Frame caption="The approval page your client opens after you sign in: pick the project it may use, then Allow.">
   <img src="/images/mcp/mcp-authorize-light.png" alt="The Authorize MCP Connection page, asking to allow a client to use a LangWatch project" className="block dark:hidden" />
@@ -54589,6 +54725,30 @@ For any MCP client that supports remote servers:
 
 The server speaks the Streamable HTTP transport and supports OAuth Authorization Code + PKCE with Dynamic Client Registration, so any standards-compliant MCP client should work automatically.
 
+### Connect with an API key
+
+A client that cannot sign in can send an API key made in **Settings → API Keys** as a bearer token: add the header `Authorization: Bearer <your-api-key>` to the server `https://app.langwatch.ai/mcp`. The session opens for the key's project, and every tool answers to that key's own permissions: a read-only key can read traces and prompts, and is refused by name when a tool would write.
+
+A key bound to one project opens that project. A key that reaches several projects names one with the header `X-Project-Id: <project-id>`; send it whenever you need a particular project. A key granted one project directly, besides wider access, opens that project when it names none, as the REST API does.
+
+Without a project named, the server answers `400 project_required` and lists the projects the key may open, from the organization's first 50; the id of any project is on its **Settings** page. A revoked or unknown key is refused with `401`, including on a session it already opened.
+
+A session keeps the project it opened with. A later request naming another project in `X-Project-Id` is answered `400 mcp_session_project_mismatch`: open a new session for that project.
+
+For Claude Code:
+
+```bash
+claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer your-api-key-here"
+```
+
+For a key that reaches several projects, add the project to the same command:
+
+```bash
+claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer your-api-key-here" --header "X-Project-Id: your-project-id"
+```
+
+A project's own key (the older key shown with a project) still works for a shared project that allows it. A personal project's own key only sends traces: use an API key or sign in instead.
+
 ### Run it locally instead
 
 Coding assistants can also run the MCP server on your machine with your API key and the project to work in. For Claude Code:
@@ -54622,7 +54782,7 @@ Once connected, open your AI assistant's chat and ask it to help with LangWatch 
 
 The MCP server runs in two modes:
 
-- **Remote (Streamable HTTP)**: Recommended, for every client. Hosted at `https://app.langwatch.ai/mcp`. Sign in with OAuth (Authorization Code + PKCE) in your browser and approve a project.
+- **Remote (Streamable HTTP)**: Recommended, for every client. Hosted at `https://app.langwatch.ai/mcp`. Sign in with OAuth (Authorization Code + PKCE) in your browser and approve a project, or send an API key as a bearer token.
 - **Local (stdio)**: Runs as a subprocess of your coding assistant. API key set via `--apiKey` flag or `LANGWATCH_API_KEY` env var.
 
 ## Usage Examples
@@ -54931,8 +55091,9 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_create_evaluator` | Create a saved evaluator |
 | `platform_update_evaluator` | Update a saved evaluator's settings or mappings |
 | `platform_delete_evaluator` | Delete a saved evaluator |
-| `platform_list_monitors` | List the online evaluations |
+| `platform_list_monitors` | List the online evaluations, with the result, runs and cost of the last 7 days when `results` is true |
 | `platform_get_monitor` | Get an online evaluation with its evaluator, level, query and sampling |
+| `platform_get_monitor_results` | Read what an online evaluation answered: its result, runs, cost and most frequent errors, the newest or failed results with their traces, its batches, or its topics |
 | `platform_check_monitor_query` | Check a query before saving it: the issues, the variables it gives the evaluator and about how much it matched |
 | `platform_create_monitor` | Create an online evaluation at trace, conversation or batch level, with your query or the default one. The answer says what it judges. See [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp) |
 | `platform_update_monitor` | Change the query, the level, the evaluator or the limits of an online evaluation, or enable or disable it |
@@ -54949,7 +55110,7 @@ With an API key, the insight tools need a personal one: `platform_list_insights`
 
 The two insight tools need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
 
-The project's own key, the one the hosted server takes, stands for no person, so a client connected with it is not offered these two tools.
+A project's own key stands for no person, so a client connected with it is not offered these two tools; an API key from Settings is.
 
 `platform_get_insight_reactions` returns each member's reactions to one of the project's team insights: when they opened it, kept, finished or postponed it, and their last button press or comment. It takes any key with `analytics:view`, a project key too, and needs only `release_insights`. A personal insight, or another project's, answers 404.
 
@@ -54960,7 +55121,7 @@ The project's own key, the one the hosted server takes, stands for no person, so
 | `platform_list_models` | List the models LangWatch hosts (`langwatch/...`) for the project, with what each does and its price |
 | `platform_get_credits` | Read the organization's prepaid credits: the balance, who pays, auto top-up and its monthly limit |
 
-`platform_list_models` needs the `models:call` permission in the project. When you sign in with OAuth, your own project role decides it (Member and Admin hold it, Viewer does not). An API key needs it among its own permissions and must be bound to one project. The project's own key, the one the hosted server takes, cannot list the models, so a client connected with it is not offered `platform_list_models`.
+`platform_list_models` needs the `models:call` permission in the project. When you sign in with OAuth, your own project role decides it (Member and Admin hold it, Viewer does not). An API key needs it among its own permissions; on the hosted server it is asked in the session's project. A project's own key cannot list the models, so a client connected with it is not offered `platform_list_models`.
 
 Listing is not calling: a model is called through the LangWatch gateway with an API key that holds `models:call`, never with the OAuth sign-in. `platform_get_credits` reads the whole organization, so it needs an API key with `organization:view` at the organization and is not offered to a client that signed in.
 
@@ -54968,7 +55129,9 @@ Listing is not calling: a model is called through the LangWatch gateway with an 
 
 These governance tools exist only on the hosted MCP server; a server you run locally does not offer them.
 
-A client connected with a project API key is offered `governance_ingestion_templates_list` and `governance_ingestion_templates_get`. A client that signed in with OAuth is offered your own ingestion key tools (`governance_ingestion_keys_list`, `_mint`, `_revoke`) instead, since a project key has no person behind it. Creating, editing, cloning and archiving templates is not offered over MCP: use the dashboard or the [Governance REST API](/ai-governance/api). See [Governance MCP server](/ai-governance/mcp).
+A client connected with an API key or a project's own key is offered `governance_ingestion_templates_list` and `governance_ingestion_templates_get`; an API key needs `aiTools:view` in the project to list them, and `aiTools:manage` plus a person who owns the key to get one by id, as the REST routes ask.
+
+A client that signed in with OAuth is offered your own ingestion key tools (`governance_ingestion_keys_list`, `_mint`, `_revoke`) instead, since a project key has no person behind it. Creating, editing, cloning and archiving templates is not offered over MCP: use the dashboard or the [Governance REST API](/ai-governance/api). See [Governance MCP server](/ai-governance/mcp).
 
 ### Organization Management (requires org-level API key)
 
@@ -54984,7 +55147,7 @@ A client connected with a project API key is offered `governance_ingestion_templ
 | `platform_revoke_api_key` | Revoke an API key |
 
 <Info>
-Organization management tools require an API key with org-level permissions. If the configured key lacks organization permissions, these tools will return a clear error message. A client that signed in with OAuth works inside the one project you approved, and the project's own key, the one the hosted server takes, is no organization key, so neither is offered these tools.
+Organization management tools require an API key with org-level permissions. If the configured key lacks organization permissions, these tools will return a clear error message. A client that signed in with OAuth works inside the one project you approved, and a project's own key is no organization key, so neither is offered these tools. An API key from Settings is offered them, and each answers to that key's organization permissions.
 </Info>
 
 ### Tool Details
@@ -74730,7 +74893,9 @@ A **Restricted** key holds read or write access per category. Read grants the `v
 
 The [LangWatch MCP Server](/integration/mcp) is hosted at `https://app.langwatch.ai/mcp`. Most AI clients connect to it with OAuth: you sign in and approve a project, and no key is involved. See the [MCP setup guide](/integration/mcp).
 
-The hosted server does not accept a personal or service key. For a client that cannot sign in, run the MCP server on your machine and give it both `LANGWATCH_API_KEY` and `LANGWATCH_PROJECT_ID`. The key gives it access to traces, analytics, prompts and the other features your key allows:
+A client that cannot sign in can send a personal or service key to the hosted server as `Authorization: Bearer <key>`. Every tool answers to that key's own permissions. A key that reaches several projects also sends `X-Project-Id: <project-id>`; see [Connect with an API key](/integration/mcp#connect-with-an-api-key).
+
+You can also run the MCP server on your machine and give it both `LANGWATCH_API_KEY` and `LANGWATCH_PROJECT_ID`. The key gives it access to traces, analytics, prompts and the other features your key allows:
 
 
 ### Claude Code
@@ -75127,7 +75292,7 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 - **Where Strict is included:** the page shows "Included for your organization", with no price. That covers traces up to a monthly limit.
 - **Past the monthly limit:** the Strict check stops until the 1st of the next month and only Essential redaction runs: names and places in new traces, logs and metrics are stored as sent. The page then shows "Stopped until" with the date. Each trace span stored meanwhile is marked as not fully checked; logs and metrics carry no mark.
 - **Starting it again sooner:** an organization admin accepts the price and later traces are charged. Where the page has no price to accept, write to support@langwatch.ai.
-- **PII checks where Strict is included:** PII evaluators and guardrails are included too, unless this page says that they are paid features. In that case an organization admin accepts the price on this page, or contacts us where it shows **Contact us**. The [PII API](/ai-gateway/api/pii) always needs an accepted price.
+- **PII checks where Strict is included:** included Strict covers traces, not PII evaluators and guardrails. To switch one on, an organization admin accepts the price of PII checks, in the dialog that asks for it or on this page, or contacts us where the page shows **Contact us**. The [PII API](/ai-gateway/api/pii) always needs an accepted price.
 - **Monthly maximum for PII checks:** on LangWatch Cloud, PII evaluators, PII guardrails and PII API calls of an organization use at most about \$100 a month together by default. Traces do not count. At the maximum these checks pause, uncharged, until the 1st of the next month (UTC): evaluators are skipped, the API answers `402 pii_checks_not_paid`, and a guardrail lets the text pass, marked as not checked.
 - **What the maximum does not promise:** it is not a hard cap. Checks keep running while usage is added up or cannot be read, and paid ones are billed. To raise the maximum, write to support@langwatch.ai.
 - **Already on Strict:** where Strict is not included, an organization on it without a recorded acceptance, including one that confirmed the price before this change, keeps rule-based detection (Presidio) at no charge until an organization admin accepts again. This holds however Strict was set: on the organization, a team or a project, through the API or by a member who is not an organization admin.
@@ -90293,7 +90458,10 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **Short locks and retries.** PostgreSQL statements run with a 2 second `lock_timeout`. A statement that waits longer fails instead of blocking your traffic. The upgrade makes up to 3 attempts at a failed schema apply (waiting 2 seconds, then 4), then exits; the previous version keeps serving, and running it again resumes where it stopped.
 - **One run at a time.** The upgrade holds a lease in its ledger, renews it every 15 seconds and loses it after 60 seconds without a renewal. A second run waits up to 10 minutes for a live holder, saying so every 30 seconds, then exits `3`.
 - **Online evaluation daily caps.** On the day you upgrade from 3.37 or earlier, each daily cap counts from zero again, so an evaluation can spend its cap a second time in that UTC day, plus the [usual overshoot](/evaluations/online-evaluation/overview#daily-cap-and-budgets). Organization, team and project budgets keep the spend they already counted.
-- **PII detection is switched off.** After an upgrade from 3.37 or earlier, a background step switches off every online evaluation and guardrail that runs PII detection, because it runs on a model that needs the Enterprise license. A switched-off guardrail lets text through. Switch the ones you want on again; the upgrade does not switch them off a second time.
+- **PII detection needs the PII model and an Enterprise license.** Without them, PII evaluators and guardrails check no text. Trace redaction keeps working with the built-in rules. Set both up before you upgrade: the license, `piiRedactionModel.enabled=true`, the image `langwatch/pii-redaction-model` in your registry if you mirror images, and room for one pod with 2 to 4 CPU and 7 GiB of memory.
+- **The PII model on Docker Compose.** Add a service that runs the image `langwatch/pii-redaction-model`, and set `PII_REDACTION_MODEL_ENDPOINT` to its address on the app and the workers.
+- **PII evaluations and guardrails after the upgrade.** After an upgrade from 3.37 or earlier, a background step keeps the ones that are on when the model and the license are in place. Without them it switches them off, because they could not check any text. A switched-off guardrail lets text through. Switch them on again once both are there; the upgrade does not switch them off a second time.
+- **PII guardrails without the model.** A PII guardrail that is on and has no model to run on now answers `passed: false` over the API, where 3.35 answered `passed: true`. If your application blocks on `passed: false`, it blocks those texts until you set the model up.
 - **PII detection that stays on.** The step leaves on the ones you switched on from their page or the API since this release. It also leaves on every one in an organization where an earlier image had already finished this step.
 - **Automation messages.** From 3.37 or earlier, two kinds of filter automations also show links and headings that come from a trace as plain text: one that has its own email subject and no body of its own, and one that is past its daily limit.
 - **Background steps.** Data copies that do not block the release run on the workers after the upgrade. A step that must not run while an older version still writes waits until every running app and worker is on a version that knows it.
@@ -91613,6 +91781,26 @@ langwatch evaluator list --format json
 
 Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
+## Fill In the Open Editor
+
+When the turn context says the online evaluation editor is open and accepts live actions, fill in that form instead of creating an evaluation from the CLI. The user watches it happen, checks it and saves it.
+
+```bash
+langwatch ui call monitor.getState --payload '{}'
+langwatch ui call monitor.update --payload-file update.json
+langwatch ui call monitor.preview --payload '{}'
+langwatch ui call monitor.test --payload '{}'
+```
+
+1. Read the state first. It holds the fields as the user left them and the `revision` to send back.
+2. Send the name, the query and the judge in one update, with `revision`. Change only what the user asked for. Run `langwatch ui actions` for the exact fields.
+3. Read `matchedPerDay` and `issues` in the answer. Nothing matched means the condition is wrong or there is no such traffic: say which.
+4. Preview the matching traces and check that they are the ones the user meant.
+5. Offer a test. The user is asked first, with the price. Then read each verdict with `monitor.getState` and say where the judge was wrong.
+6. Tell the user the form is ready, and which button saves it: "Turn on" for a new online evaluation, "Save changes" for an existing one. You cannot press it.
+
+Outside Langy, or with no editor open, create the evaluation as below.
+
 ## Create an Online Evaluation
 
 Discover the installed CLI contract first:
@@ -91655,15 +91843,21 @@ An online evaluation has three parts: a level, a query that chooses what to judg
 
    To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+4. **Say what it costs.** Run the same check with the `--sample` you will create with. Tell the user the `costPerDayUsd` it answers before you create, enable, or raise the cost of an online evaluation that is on. When `calls.isAtLeast` is true, say it costs at least that. When it is null or there is no estimate, say in the chat that the cost is not known, and never guess one. The price is for the newest version of the evaluator, so for an online evaluation that runs a deploy label (`evaluatorLabel`), or that names its own model in `parameters`, say that the cost is not known. Another level, query, evaluator or sample is another cost: check again.
 
    ```bash
-   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
+   langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
+   ```
+
+5. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+
+   ```bash
+   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
    ```
 
    Tell the user what `scope` in the answer says it judges.
 
-5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+6. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
 
    ```bash
    langwatch trigger create "Request not solved" --monitor-id <monitorId> \
@@ -91719,7 +91913,16 @@ For an online evaluation:
 
 1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Check every 15 seconds, for up to 3 minutes, until the result of that trace has the status `processed`. Without one, sampling or the query may have left the trace out: try up to 3 other interactions the query matches, then tell the user the evaluation is not verified yet. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+3. Check every 15 seconds, for up to 3 minutes, or 6 when the trace names no origin, until the result of that trace has the status `processed`. A conversation is judged once it ended, on one of its traces: look for its `conversationId`. A batch is judged on its schedule:
+
+   ```bash
+   langwatch monitor results <monitorId> --latest --format json
+   ```
+
+   `error` or `skipped` means it gave no verdict. Without a result, sampling or the query may have left the trace out: read `sample` with `langwatch monitor get <monitorId>`, run `langwatch monitor check-query`, and try up to 3 other interactions the query matches. Then tell the user the evaluation is not verified yet.
+
+   The list holds the newest 10 results, so on busy traffic yours can drop out of it. The command also answers 403 without the new online evaluations editor. In both cases read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
+
    ```bash
    langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
    ```
@@ -91730,6 +91933,20 @@ For a guardrail:
 2. Verify the allowed path still works.
 3. Verify the blocked path does not reach the protected operation.
 4. Verify both outcomes are traced without exposing sensitive content.
+
+## Read the Results
+
+```bash
+langwatch monitor list --results --format json
+langwatch monitor results <monitorId> --days 7 --format json
+langwatch monitor results <monitorId> --failed --format json
+```
+
+`results` has the pass rate or score, the runs, the cost, each evaluator version, and `failureReasons`: the most frequent errors and skips. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
+
+`contentHidden` or `costHidden` in the answer means this API key may not see the text or the cost. Tell the user, and do not report a hidden cost as zero.
+
+If the LangWatch MCP server is connected, `platform_get_monitor_results` reads the same: `view` is `overview`, `latest`, `batches` or `topics`.
 
 ## Common Mistakes
 
@@ -95446,6 +95663,26 @@ langwatch evaluator list --format json
 
 Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
+## Fill In the Open Editor
+
+When the turn context says the online evaluation editor is open and accepts live actions, fill in that form instead of creating an evaluation from the CLI. The user watches it happen, checks it and saves it.
+
+```bash
+langwatch ui call monitor.getState --payload '{}'
+langwatch ui call monitor.update --payload-file update.json
+langwatch ui call monitor.preview --payload '{}'
+langwatch ui call monitor.test --payload '{}'
+```
+
+1. Read the state first. It holds the fields as the user left them and the `revision` to send back.
+2. Send the name, the query and the judge in one update, with `revision`. Change only what the user asked for. Run `langwatch ui actions` for the exact fields.
+3. Read `matchedPerDay` and `issues` in the answer. Nothing matched means the condition is wrong or there is no such traffic: say which.
+4. Preview the matching traces and check that they are the ones the user meant.
+5. Offer a test. The user is asked first, with the price. Then read each verdict with `monitor.getState` and say where the judge was wrong.
+6. Tell the user the form is ready, and which button saves it: "Turn on" for a new online evaluation, "Save changes" for an existing one. You cannot press it.
+
+Outside Langy, or with no editor open, create the evaluation as below.
+
 ## Create an Online Evaluation
 
 Discover the installed CLI contract first:
@@ -95488,15 +95725,21 @@ An online evaluation has three parts: a level, a query that chooses what to judg
 
    To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+4. **Say what it costs.** Run the same check with the `--sample` you will create with. Tell the user the `costPerDayUsd` it answers before you create, enable, or raise the cost of an online evaluation that is on. When `calls.isAtLeast` is true, say it costs at least that. When it is null or there is no estimate, say in the chat that the cost is not known, and never guess one. The price is for the newest version of the evaluator, so for an online evaluation that runs a deploy label (`evaluatorLabel`), or that names its own model in `parameters`, say that the cost is not known. Another level, query, evaluator or sample is another cost: check again.
 
    ```bash
-   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
+   langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
+   ```
+
+5. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+
+   ```bash
+   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
    ```
 
    Tell the user what `scope` in the answer says it judges.
 
-5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+6. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
 
    ```bash
    langwatch trigger create "Request not solved" --monitor-id <monitorId> \
@@ -95552,7 +95795,16 @@ For an online evaluation:
 
 1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Check every 15 seconds, for up to 3 minutes, until the result of that trace has the status `processed`. Without one, sampling or the query may have left the trace out: try up to 3 other interactions the query matches, then tell the user the evaluation is not verified yet. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+3. Check every 15 seconds, for up to 3 minutes, or 6 when the trace names no origin, until the result of that trace has the status `processed`. A conversation is judged once it ended, on one of its traces: look for its `conversationId`. A batch is judged on its schedule:
+
+   ```bash
+   langwatch monitor results <monitorId> --latest --format json
+   ```
+
+   `error` or `skipped` means it gave no verdict. Without a result, sampling or the query may have left the trace out: read `sample` with `langwatch monitor get <monitorId>`, run `langwatch monitor check-query`, and try up to 3 other interactions the query matches. Then tell the user the evaluation is not verified yet.
+
+   The list holds the newest 10 results, so on busy traffic yours can drop out of it. The command also answers 403 without the new online evaluations editor. In both cases read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
+
    ```bash
    langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
    ```
@@ -95563,6 +95815,20 @@ For a guardrail:
 2. Verify the allowed path still works.
 3. Verify the blocked path does not reach the protected operation.
 4. Verify both outcomes are traced without exposing sensitive content.
+
+## Read the Results
+
+```bash
+langwatch monitor list --results --format json
+langwatch monitor results <monitorId> --days 7 --format json
+langwatch monitor results <monitorId> --failed --format json
+```
+
+`results` has the pass rate or score, the runs, the cost, each evaluator version, and `failureReasons`: the most frequent errors and skips. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
+
+`contentHidden` or `costHidden` in the answer means this API key may not see the text or the cost. Tell the user, and do not report a hidden cost as zero.
+
+If the LangWatch MCP server is connected, `platform_get_monitor_results` reads the same: `view` is `overview`, `latest`, `batches` or `topics`.
 
 ## Common Mistakes
 

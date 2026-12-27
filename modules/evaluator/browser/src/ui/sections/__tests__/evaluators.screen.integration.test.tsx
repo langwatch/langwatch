@@ -250,11 +250,13 @@ describe("given the evaluator editor's pages", () => {
     expect(host.overlays).toEqual([]);
   });
 
-  /** @scenario "A judge, code or PII evaluator opens its page" */
+  /** @scenario "A judge, code, exact check or PII evaluator opens its page" */
   it.each([
     { evaluatorType: "langevals/llm_boolean" },
     { evaluatorType: "langevals/llm_category" },
     { evaluatorType: "presidio/pii_detection" },
+    { evaluatorType: "langevals/exact_match" },
+    { evaluatorType: "langevals/basic" },
     { type: "code" },
   ])("goes to the evaluator's page for $evaluatorType$type", async ({ type, ...config }) => {
     state.evaluators = [evaluator({ type: type ?? "evaluator", config })];

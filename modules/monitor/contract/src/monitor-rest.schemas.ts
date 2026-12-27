@@ -1,10 +1,12 @@
 import {
+  DEFAULT_TRACE_FIELDS,
   mappingStateSchema,
   SERVER_ONLY_THREAD_SOURCES,
   SERVER_ONLY_TRACE_SOURCES,
   THREAD_MAPPINGS,
   TRACE_EXPANSIONS,
   TRACE_MAPPINGS,
+  type MappingState,
 } from "@langwatch/dataset-contract";
 import type { Named } from "@langwatch/module";
 /** Wire shapes for `/api/monitors`, distinct from domain schemas. */
@@ -273,3 +275,75 @@ export interface MonitorRestDeletedSchema extends Named<
 > {}
 export const monitorRestDeletedSchema: MonitorRestDeletedSchema =
   monitorRestDeletedSchemaDefinition;
+
+type MappedField = MappingState["mapping"][string];
+
+/**
+ * Whether new mappings send the judge anything the saved ones do not. No field at all is not less:
+ * the evaluator's own fields are read then, which can be the whole trace.
+ */
+export function mappingsReadMore({ before, after }: { before: unknown; after: unknown }): boolean {
+  const saved = fieldsOf(before);
+  const next = fieldsOf(after);
+  if (next.length === 0) return saved.length > 0;
+  return !eachHasItsOwn({ fields: next, saved });
+}
+
+/**
+ * Whether each field has a saved one of its own that covers it, in whatever order they are named:
+ * one that is taken moves on when it can, and the same text sent twice needs two.
+ */
+function eachHasItsOwn({
+  fields,
+  saved,
+}: {
+  fields: readonly MappedField[];
+  saved: readonly MappedField[];
+}): boolean {
+  const takenBy = new Map<number, MappedField>();
+  const place = (field: MappedField, tried: Set<number>): boolean =>
+    saved.some((wider, at) => {
+      if (tried.has(at) || !covers({ wider, field })) return false;
+      tried.add(at);
+      const holder = takenBy.get(at);
+      if (holder && !place(holder, tried)) return false;
+      takenBy.set(at, field);
+      return true;
+    });
+  return fields.every((field) => place(field, new Set()));
+}
+
+function fieldsOf(mappings: unknown): MappedField[] {
+  const parsed = mappingStateSchema.safeParse(mappings);
+  if (!parsed.success) return [];
+  return Object.values(parsed.data.mapping).filter(({ source }) => source !== "");
+}
+
+/** Whether a saved field already sends at least what the new one asks for. */
+function covers({ wider, field }: { wider: MappedField; field: MappedField }): boolean {
+  const isSameSource =
+    wider.source === field.source && (wider.type ?? "trace") === (field.type ?? "trace");
+  const isWithin = (["key", "subkey"] as const).every(
+    (part) => !wider[part] || wider[part] === field[part],
+  );
+  const isShorter = maxTokensOf(field) <= maxTokensOf(wider);
+  return isSameSource && isWithin && isShorter && picksWithin({ wider, field });
+}
+
+/** With none picked the reader sends a set of its own, so that covers only itself. */
+function picksWithin({ wider, field }: { wider: MappedField; field: MappedField }): boolean {
+  const picked = new Set<string>(selectedFieldsOf(wider));
+  const asked = selectedFieldsOf(field);
+  if (picked.size === 0 || asked.length === 0) return picked.size === asked.length;
+  return asked.every((name) => picked.has(name));
+}
+
+/** The fields a thread's traces send when none is picked are named, so they can be compared. */
+function selectedFieldsOf({ source, selectedFields = [] }: MappedField): readonly string[] {
+  if (source === "traces" && selectedFields.length === 0) return DEFAULT_TRACE_FIELDS;
+  return selectedFields;
+}
+
+function maxTokensOf(field: MappedField): number {
+  return ("maxTokens" in field ? field.maxTokens : undefined) ?? Infinity;
+}

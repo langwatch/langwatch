@@ -78,25 +78,6 @@ function problemsOf({
   };
 }
 
-function useSavedVersion({
-  projectId,
-  guardrail,
-  evaluators,
-}: {
-  projectId: string;
-  guardrail: EditableGuardrail | null;
-  evaluators: readonly GatewayGuardrailEvaluator[];
-}): GatewayGuardrailEvaluator | undefined {
-  const label = guardrail?.evaluatorLabel ?? null;
-  const evaluatorId = guardrail?.evaluatorId ?? "";
-  const atLabelQuery = api.gatewayGuardrails.evaluatorAtLabel.useQuery(
-    { projectId, evaluatorId, label },
-    // The label may have moved since it was last read, and what it runs decides the question.
-    { enabled: !!projectId && label !== null, refetchOnWindowFocus: false, staleTime: 0 },
-  );
-  return label === null ? evaluators.find(({ id }) => id === evaluatorId) : atLabelQuery.data;
-}
-
 /** The guardrail form: its values, the evaluator version they name and what is missing. */
 export function useGuardrailForm({
   projectId,
@@ -117,7 +98,6 @@ export function useGuardrailForm({
     { enabled: !!projectId && !!evaluatorId && label !== null, refetchOnWindowFocus: false },
   );
   const evaluators = evaluatorsQuery.data ?? [];
-  const savedVersion = useSavedVersion({ projectId, guardrail, evaluators });
   const evaluator = evaluators.find(({ id }) => id === evaluatorId);
   const version = label === null ? evaluator : atLabelQuery.data;
   const variables = values.variables ?? startingVariables({ version, values });
@@ -161,8 +141,6 @@ export function useGuardrailForm({
     evaluators,
     evaluator,
     version,
-    /** What the guardrail being edited runs today; undefined for a new one and until read. */
-    savedVersion,
     variables,
     problems: problemsOf({ values, version, variables, isCheckUnchanged }),
     isLoading: evaluatorsQuery.isLoading,

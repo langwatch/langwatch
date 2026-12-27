@@ -43,6 +43,8 @@ const JUDGES: Readonly<Record<string, Partial<JudgeDraft>>> = {
     query: { resultType: "score", column: "output", failOnMatch: true },
   },
   "PII detection": { engine: "pii" },
+  "an exact match": { engine: "exact_match" },
+  "text rules": { engine: "text_rules" },
   "topic clustering": { engine: "topics" },
 };
 

@@ -260,6 +260,9 @@
               "cli": [
                 "monitor list",
                 "monitor get",
+                "monitor results",
+                "monitor batches",
+                "monitor topics",
                 "monitor templates",
                 "monitor apply-template",
                 "monitor check-query",
@@ -270,6 +273,9 @@
               "hints": {
                 "monitor list": "langwatch monitor list -o json",
                 "monitor get": "langwatch monitor get <id> -o json",
+                "monitor results": "langwatch monitor results <id> --days 7 -o json",
+                "monitor batches": "langwatch monitor batches <id> -o json",
+                "monitor topics": "langwatch monitor topics <id> --days 7 -o json",
                 "monitor templates": "langwatch monitor templates -o json",
                 "monitor apply-template": "langwatch monitor apply-template <templateId>",
                 "monitor check-query": "langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id> -o json",
@@ -285,6 +291,7 @@
               "mcp": [
                 "platform_list_monitors",
                 "platform_get_monitor",
+                "platform_get_monitor_results",
                 "platform_list_monitor_templates",
                 "platform_apply_monitor_template",
                 "platform_check_monitor_query",

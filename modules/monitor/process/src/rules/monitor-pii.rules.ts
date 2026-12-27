@@ -7,18 +7,12 @@ import { PII_DETECTION_EVALUATOR, type Evaluator } from "@langwatch/evaluator-co
 import type { Monitor, MonitorUpdateInput } from "@langwatch/monitor-contract";
 import { nowInstant, toDate, type Instant } from "@langwatch/time";
 
-/** What a write that switches PII detection on, or confirms its price, stores. */
-export type PiiSwitch = { piiEnabledAt?: Instant; piiPriceConfirmedAt?: Instant };
+/** What a write that switches PII detection on stores. */
+export type PiiSwitch = { piiEnabledAt?: Instant };
 
-/** Those as columns, each absent when the write leaves it as stored. */
-export function piiSwitchOf({
-  piiEnabledAt,
-  piiPriceConfirmedAt,
-}: PiiSwitch): Partial<Pick<Monitor, "piiEnabledAt" | "piiPriceConfirmedAt">> {
-  return {
-    ...(piiEnabledAt ? { piiEnabledAt: toDate(piiEnabledAt) } : {}),
-    ...(piiPriceConfirmedAt ? { piiPriceConfirmedAt: toDate(piiPriceConfirmedAt) } : {}),
-  };
+/** That as a column, absent when the write leaves it as stored. */
+export function piiSwitchOf({ piiEnabledAt }: PiiSwitch): Partial<Pick<Monitor, "piiEnabledAt">> {
+  return piiEnabledAt ? { piiEnabledAt: toDate(piiEnabledAt) } : {};
 }
 
 /** The revision a switch-off writes: always after the one it read, also in the same millisecond. */
@@ -56,13 +50,12 @@ export function savesPiiDetectionNext({
   existing,
   isLatestPii,
 }: {
-  input: Pick<MonitorUpdateInput, "checkType" | "confirmsPiiPrice"> & { keepsCheckType?: true };
+  input: Pick<MonitorUpdateInput, "checkType"> & { keepsCheckType?: true };
   existing: Pick<Monitor, "checkType">;
   /** The latest version detects already, so none is still to be saved and the label decides. */
   isLatestPii: boolean;
 }): boolean {
   if (input.keepsCheckType || input.checkType !== PII_DETECTION_EVALUATOR) return false;
-  if (input.confirmsPiiPrice) return true;
   return !isLatestPii && existing.checkType !== PII_DETECTION_EVALUATOR;
 }
 

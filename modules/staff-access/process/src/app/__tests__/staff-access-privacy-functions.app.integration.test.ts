@@ -305,6 +305,8 @@ describe("the PII model scope ops functions", () => {
 
       expect(keptFree.output).toEqual({
         terms: "kept_free",
+        chargedBy: null,
+        chargedSince: null,
         monthlyMaximumNanoUsd: 2_350_000_000,
         usedNanoUsd: 2_400_000_000,
         pausedUntil: "2027-01-01T00:00:00.000Z",
@@ -328,6 +330,37 @@ describe("the PII model scope ops functions", () => {
       expect(w.state.audit.indexOf(write!)).toBeLessThan(asked[0]?.auditRowsBefore ?? 0);
     });
 
+    /** @scenario "privacy.set_pii_check_terms charges the approved organization, with or without an amount" */
+    it("charges ACME after the audit row and answers since when and by whom", async () => {
+      const w = world();
+      const call = await caller({ w, scopes: ["org:support"], name: CHECK_TERMS });
+
+      const charged = await call({ kind: "charged" });
+      const [write] = writesOf(w);
+      const upTo = await call({ kind: "charged", monthlyMaximumUsd: 25 });
+
+      expect(charged.output).toEqual({
+        terms: "charged",
+        chargedBy: "staff",
+        chargedSince: "2026-12-27T06:30:00.000Z",
+        monthlyMaximumNanoUsd: 100_000_000_000,
+        usedNanoUsd: 2_400_000_000,
+        pausedUntil: null,
+      });
+      expect(upTo.output).toMatchObject({ monthlyMaximumNanoUsd: 25_000_000_000 });
+      const asked = w.state.privacy.checkTerms;
+      const auditRowsBefore = expect.any(Number);
+      expect(asked).toEqual([
+        { organizationId: ACME.id, kind: "charged", auditRowsBefore },
+        { organizationId: ACME.id, kind: "charged", monthlyMaximumUsd: 25, auditRowsBefore },
+      ]);
+      expect(write).toMatchObject({
+        userId: OLIVIA,
+        metadata: { functionName: CHECK_TERMS, reason: expect.any(String) },
+      });
+      expect(w.state.audit.indexOf(write!)).toBeLessThan(asked[0]?.auditRowsBefore ?? 0);
+    });
+
     /** @scenario "privacy.set_pii_check_terms refuses an amount that does not go with the kind" */
     it("refuses an amount missing, zero or beside none, and an organization", async () => {
       const w = world();
@@ -337,6 +370,7 @@ describe("the PII model scope ops functions", () => {
         {},
         { kind: "kept_free" },
         { kind: "maximum", monthlyMaximumUsd: 0 },
+        { kind: "charged", monthlyMaximumUsd: 0 },
         { kind: "none", monthlyMaximumUsd: 5 },
         { kind: "none", organizationId: GLOBEX.id },
       ]) {

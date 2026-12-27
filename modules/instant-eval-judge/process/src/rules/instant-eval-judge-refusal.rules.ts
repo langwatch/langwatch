@@ -7,6 +7,7 @@
 import type {
   InstantEvalJudgeAnswer,
   InstantEvalJudgeRefusalCode,
+  InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
 
 import type { InstantEvalJudgePosted } from "../repositories/instant-eval-judge-hold.repository.ts";
@@ -23,6 +24,13 @@ export function instantEvalJudgeRefusalOf({
   return { outcome: "refused", code, message };
 }
 
+/** The skip an unmetered classify answers with: a refusal a retry can cure, or one it cannot. */
+export function instantEvalSkipReasonOf({ code }: InstantEvalJudgeRefusal): InstantEvalSkipReason {
+  const isRetryable =
+    code === "instant_eval_hosted_unreadable" || code === "instant_eval_project_unknown";
+  return isRetryable ? "classifier_provider_unavailable" : "classifier_not_configured";
+}
+
 /**
  * A call that may go on, under the organization its project belongs to, or its refusal. A capped
  * organization's admission carries what it has spent, which its call holds against.
@@ -34,5 +42,7 @@ export type InstantEvalJudgeAdmission =
       spentNanoUsd?: bigint;
       /** The posted total read before the spend, which a capped call's holds count from. */
       posted?: InstantEvalJudgePosted | undefined;
+      /** The organization is kept on the hosted classifier, so the call may not be routed. */
+      isClassifierOnly?: true;
     }>
   | InstantEvalJudgeRefusal;

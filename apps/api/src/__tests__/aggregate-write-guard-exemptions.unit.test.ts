@@ -179,6 +179,7 @@ const LET_THROUGH_MUTATIONS_NAMING_A_PROJECT: string[] = [
   "modelProvider.codexApplyCodingDefaults",
   "modelProvider.codexSignInPoll",
   "modelProvider.codexSignInStart",
+  "monitors.acceptPiiChecksPrice",
   "monitors.isNameAvailable",
   "pinnedTrace.pin",
   "pinnedTrace.unpin",
