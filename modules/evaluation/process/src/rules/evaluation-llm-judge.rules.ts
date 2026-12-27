@@ -261,6 +261,27 @@ function filledPrompt({
   );
 }
 
+/** Said first, so the filled copy in the user turn is not read as something to judge itself. */
+const FILLED_BELOW =
+  "You are the judge. The user's message repeats the instructions below with the content filled in: judge that content.";
+
+/**
+ * The prompt as the system turn repeats it: a name reads as a pointer to the user turn, the same on
+ * every run. Some models judged the bare `{{output}}` in place of the content.
+ */
+function pointedPrompt(prompt: string): string {
+  const pointed = prompt.replace(
+    PLACEHOLDER,
+    (_whole, name: string) => `the ${name.replace(/[_.]+/g, " ").trim()} below`,
+  );
+  return pointed === prompt ? prompt : `${FILLED_BELOW}\n\n${pointed}`;
+}
+
+/** Values that fill a system message, with the content fields the run does not carry as empty. */
+function systemValuesOf(values: Record<string, string>): Record<string, string> {
+  return { ...Object.fromEntries(CONTENT_KEYS.map((key) => [key, ""])), ...values };
+}
+
 function contextsTextOf(contexts: readonly string[]): string {
   return contexts.map((context, index) => `${index + 1}. ${context}`).join("\n");
 }
@@ -435,19 +456,18 @@ export type LlmJudgeRequest =
     }
   | LlmJudgeSkip;
 
-/** The system turn: the instructions, or a category judge's prompt alone (the task lists them). */
+/** The system turn: the prompt pointing at the content, and what the result type asks. */
 function systemOf({
   resultType,
   settings,
-  instructions,
 }: {
   resultType: EvaluatorJudgeResultType;
   settings: LlmJudgeSettings;
-  instructions: string;
 }): string {
-  if (resultType === "pass_fail") return `${instructions}\n\n${RESULT_FRAMING}`;
-  if (resultType === "category") return `${settings.prompt}${TOOL_CALL_SUFFIX}`;
-  return `${settings.prompt}${TOOL_CALL_SUFFIX}${scoreRangeLine(settings)}`;
+  const prompt = pointedPrompt(settings.prompt);
+  if (resultType === "pass_fail") return `${prompt}\n\n${RESULT_FRAMING}`;
+  if (resultType === "category") return `${prompt}${TOOL_CALL_SUFFIX}`;
+  return `${prompt}${TOOL_CALL_SUFFIX}${scoreRangeLine(settings)}`;
 }
 
 /** Every text the judge's template holds: its messages, or its prompt. */
@@ -507,7 +527,8 @@ function messagesSystemOf({
   settings: LlmJudgeSettings;
   values?: Record<string, string> | undefined;
 }): string {
-  const instructions = taskOf({ resultType, settings, values }).trim();
+  const filled = values ? systemValuesOf(values) : undefined;
+  const instructions = taskOf({ resultType, settings, values: filled }).trim();
   if (resultType === "pass_fail") return `${instructions}\n\n${RESULT_FRAMING}`.trim();
   if (resultType === "category") return `${instructions}${TOOL_CALL_SUFFIX}`;
   return instructions;
@@ -719,15 +740,13 @@ function requestBudgetOf({
 function unfilledSystemOf({
   resultType,
   settings,
-  instructions,
 }: {
   resultType: EvaluatorJudgeResultType;
   settings: LlmJudgeSettings;
-  instructions: string;
 }): string {
   return settings.messages
     ? messagesSystemOf({ resultType, settings })
-    : systemOf({ resultType, settings, instructions });
+    : systemOf({ resultType, settings });
 }
 
 /**
@@ -761,7 +780,7 @@ export function llmJudgeRequestOf({
   const data = llmJudgeSentDataOf({ settings, prompt: template, data: given });
   const refused = llmJudgeSettingsSkipOf({ settings, prompt: template, data: given });
   if (refused.kind === "skip") return refused;
-  const system = unfilledSystemOf({ resultType, settings, instructions });
+  const system = unfilledSystemOf({ resultType, settings });
   const budget = requestBudgetOf({ settings, mediaTokens: media?.tokens });
   const stableSections = stableOf({ data, stableVariables });
   const sectionNames = new Set(stableSections.map(({ name }) => name));
