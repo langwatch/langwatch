@@ -14,6 +14,8 @@ export interface LackingRows {
   readonly version: string;
   /** Conditions of the deletes the live server ran: a row that matches one does not come back. */
   readonly deleted: readonly string[];
+  /** The source's rows that can be lacking, as a condition; null where any of them can. */
+  readonly among: string | null;
   /** When a row expires, or null: the live server may have dropped it by then. */
   readonly expiresAt: string | null;
 }
@@ -39,7 +41,7 @@ export interface AddedRows {
  * key the target has as new or newer is not lacking: a merge there may have dropped this version.
  */
 export function lackingFrom({
-  lacking: { key, version, deleted, expiresAt },
+  lacking: { key, version, deleted, expiresAt, among },
   columns,
   tenantColumn,
   transport,
@@ -55,18 +57,27 @@ export function lackingFrom({
 }): string {
   const hash = hashOf(key);
   const within = `${withinOf(tenantColumn)} AND ${keys}`;
+  const rowsAmong = andAmong({ where: within, among });
+  const keyColumns = `(${key.join(", ")})`;
+  // By the key itself, which the live server has an index for; a hash of it reads every row.
+  const ofThem = `${keyColumns} GLOBAL IN (SELECT ${keyColumns} FROM ${transport.source} WHERE ${rowsAmong})`;
   const clauses = [
-    within,
+    rowsAmong,
     ...(expiresAt === null ? [] : [`${expiresAt} > now() + INTERVAL 1 DAY`]),
     ...deleted.map((condition) => `NOT ifNull((${condition}), 0)`),
   ];
   return `FROM (SELECT ${columns}, ${hash} AS late_key, ${version} AS late_version
       FROM ${transport.source} WHERE ${clauses.join(" AND ")}) AS late
     LEFT JOIN (SELECT ${hash} AS live_key, max(${version}) AS live_version
-      FROM ${transport.liveRead} WHERE ${within} GROUP BY live_key) AS live
+      FROM ${transport.liveRead} WHERE ${among === null ? within : `${within} AND ${ofThem}`}
+      GROUP BY live_key) AS live
     ON late.late_key = live.live_key
     WHERE live.live_key = 0 OR late.late_version > live.live_version
     SETTINGS join_use_nulls = 0`;
+}
+
+export function andAmong({ where, among }: { where: string; among: string | null }): string {
+  return among === null ? where : `${where} AND ${among}`;
 }
 
 /** Names one row by its key and its version, in the same way on both servers. */
