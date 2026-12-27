@@ -163,30 +163,41 @@ async function saveQuery({
   }
 }
 
-/** Writes the queries changed under Test it, in turn; false when one failed. */
+/** The judge a save writes, and the one it was last written with. */
+type JudgeToCheck = Readonly<{
+  /** Absent for an evaluator not saved yet, which no guardrail runs. */
+  id: string | undefined;
+  write: JudgeWrite;
+  from: JudgeWrite | undefined;
+  isJudgeChanged: boolean;
+}>;
+
+/** Writes the queries changed under Test it, in turn; false when one failed, or the judge is refused. */
 async function saveQueries({
   calls,
+  judge,
   queries,
   written,
   onWritten,
 }: {
   calls: SaveCalls;
+  judge: JudgeToCheck;
   queries: readonly SharedQuery[];
   written: Written["queries"];
   onWritten: (saved: Readonly<{ id: string; query: WrittenQuery }>) => void;
 }): Promise<boolean> {
+  if (queries.length === 0) return true;
+  if (!(await isJudgeAccepted({ calls, judge }))) return false;
   for (const query of queries) {
     const { id } = query.origin.monitor;
     const saved = await saveQuery({ calls, query, written: written[id] });
     if (!saved) return false;
     onWritten({ id, query: saved });
   }
-  if (queries.length > 0) {
-    await refreshOnlineEvaluationList({
-      list: calls.api.utils.monitors.getAllForProject,
-      projectId: calls.projectId,
-    });
-  }
+  await refreshOnlineEvaluationList({
+    list: calls.api.utils.monitors.getAllForProject,
+    projectId: calls.projectId,
+  });
   return true;
 }
 
@@ -231,20 +242,12 @@ const judgeFieldsOf = (write: JudgeWrite) => ({
 /** Whether the server would take the new judge: asked before the queries it reads are saved. */
 async function isJudgeAccepted({
   calls: { api, projectId, onFailed },
-  id,
-  write,
-  from,
-  isAsked,
+  judge: { id, write, from, isJudgeChanged },
 }: {
   calls: SaveCalls;
-  /** Absent for an evaluator not saved yet, which no guardrail runs. */
-  id: string | undefined;
-  write: JudgeWrite;
-  /** The judge as last written. */
-  from: JudgeWrite | undefined;
-  isAsked: boolean;
+  judge: JudgeToCheck;
 }): Promise<boolean> {
-  if (!isAsked || !id) return true;
+  if (!isJudgeChanged || !id) return true;
   try {
     const examples = sentExamplesOf(examplesChangeOf({ from, to: write }));
     await api.check.mutateAsync({ id, projectId, ...judgeFieldsOf(write), ...examples });
@@ -447,27 +450,18 @@ function useSaveEvaluator({
     return true;
   };
 
-  const saveChangedQueries = async ({
-    id,
-    write,
-    isJudgeChanged,
+  const saveChangedQueries = ({
     queries,
-  }: {
-    id: string | undefined;
-    write: JudgeWrite;
-    isJudgeChanged: boolean;
-    queries: readonly SharedQuery[];
-  }) => {
-    const isAsked = isJudgeChanged && queries.length > 0;
-    if (!(await isJudgeAccepted({ calls, id, write, from: written.write, isAsked }))) return false;
-    return saveQueries({
+    ...judge
+  }: Omit<JudgeToCheck, "from"> & { queries: readonly SharedQuery[] }) =>
+    saveQueries({
+      judge: { ...judge, from: written.write },
       calls,
       queries,
       written: written.queries,
       onWritten: ({ id, query }) =>
         setWritten((current) => ({ ...current, queries: { ...current.queries, [id]: query } })),
     });
-  };
   return { written, saveNew, saveExisting, saveChangedQueries };
 }
 
