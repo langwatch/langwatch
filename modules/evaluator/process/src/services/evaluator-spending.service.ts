@@ -52,6 +52,7 @@ export class EvaluatorSpendingService {
     const { type = evaluator.type, config = evaluator.config } = data;
     // Empty where the project records no engine, and then the save leaves the stored one.
     const saved = await this.options.engines.forSave({
+      evaluatorId: id,
       projectId,
       type,
       config,

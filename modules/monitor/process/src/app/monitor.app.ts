@@ -187,20 +187,22 @@ export class MonitorModule implements MonitorApi {
       queries: this.#queries,
       dependencies: this.#dependencies,
     });
+    const switches = MonitorParametersService.create({
+      evaluators: dependencies.evaluators,
+      featureFlags: dependencies.featureFlags,
+    });
     this.#spending = MonitorSpendingService.create({
       monitors: this.#monitors,
       saves: this.#saves,
       estimates: MonitorSpendingEstimateService.create({
         evaluators: dependencies.evaluators,
         estimates: channels.estimates,
-        switches: MonitorParametersService.create({
-          evaluators: dependencies.evaluators,
-          featureFlags: dependencies.featureFlags,
-        }),
+        switches,
       }),
       evaluators: dependencies.evaluators,
       featureFlags: dependencies.featureFlags,
       projects: dependencies.projects,
+      switches,
     });
     const holds = MonitorMoveHoldService.create({
       flags: dependencies.featureFlags,

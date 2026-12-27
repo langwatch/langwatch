@@ -106,6 +106,21 @@ Feature: Langy asks before it switches on something that spends
     And no card is shown
 
   @unit
+  Scenario: A change that cannot cost more runs while the limit cannot be read
+    Given it cannot be read whether the daily limit of an online evaluation that is on stops its runs
+    When Langy renames that online evaluation
+    Then the request runs
+    And no card is shown
+
+  @unit
+  Scenario: The settings recovery switch decides whose judge model a change is compared on
+    Given an online evaluation that is on names its own judge model
+    And its evaluator saved its model outside of its settings
+    When Langy changes the model of the online evaluation
+    Then a card is shown when operators switched the settings recovery off, since its own model runs
+    And while the recovery is on the change is refused with no card, since its own model never runs
+
+  @unit
   Scenario: The card promises no daily limit where the editor is off
     Given a project without the new online evaluation editor, where no daily limit stops a run
     And an online evaluation that is off with a saved daily limit of 5 USD
@@ -300,11 +315,19 @@ Feature: Langy asks before it switches on something that spends
   @unit
   Scenario: Raising the text limit of an evaluator that runs waits for a click
     Given an online evaluation that is on runs the evaluator "Angry judge", whose judge reads up to 2,048 tokens
-    When Langy raises that limit to 200,000 tokens, or removes it, which allows 128,000
+    When Langy raises that limit to 200,000 tokens, or removes it, which allows the 128,000 of an LLM judge
     Then the request is refused with langy_confirmation_required
     And a card asks "Raise the text limit of the judge from 2,048 to 200,000 tokens for evaluator "Angry judge"?"
     And a deploy label moved to a version with a higher limit, or such a version restored, is asked about too
     And a lower limit is saved with no card
+
+  @unit
+  Scenario: Raising the text limit of a check whose own default is lower waits for a click
+    Given a check that is on reads up to 2,048 tokens when no text limit is saved, as its catalogue entry says
+    When Langy saves a limit of 2,048 tokens, or removes that limit again
+    Then the requests run and no card is shown
+    When Langy raises the limit to 100,000 tokens
+    Then a card asks to raise the text limit of the judge from 2,048 to 100,000 tokens
 
   @unit
   Scenario: Another workflow version of an evaluator that runs waits for a click

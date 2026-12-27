@@ -65,7 +65,10 @@ export function mountMonitorRest(
 
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(repository),
-    evaluators: new FakeMonitorEvaluators(["evaluator-1", "evaluator-2"], options.evaluatorConfigs),
+    evaluators: new FakeMonitorEvaluators(
+      ["evaluator-1", "evaluator-2", ...Object.keys(options.evaluatorConfigs ?? {})],
+      options.evaluatorConfigs,
+    ),
     recoverySwitch,
     permissions: createApiFixture<AuthzApi>({
       hasProjectPermission: async () => options.permits ?? true,

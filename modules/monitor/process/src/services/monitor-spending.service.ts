@@ -13,10 +13,13 @@ import type {
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import {
+  capChange,
   spendingChangesOf,
   staysRunning,
   switchesOn,
+  touchesCap,
 } from "../rules/monitor-spending-change.rules.ts";
+import type { MonitorParametersService } from "./monitor-parameters.service.ts";
 import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "./monitor-query.service.ts";
 import type { MonitorSaveService } from "./monitor-save.service.ts";
 import type {
@@ -32,6 +35,7 @@ type MonitorSpendingServiceOptions = Readonly<{
   evaluators: Pick<EvaluatorApi, "findById" | "atLabelOrLatest">;
   featureFlags: Pick<FeatureFlagApi, "resolveEnabledState">;
   projects: Pick<ProjectApi, "findOrganizationId">;
+  switches: Pick<MonitorParametersService, "readRecoveryDisabled">;
 }>;
 
 /** What no estimate reads, so after a change of it the last estimate is no longer the price. */
@@ -111,25 +115,39 @@ export class MonitorSpendingService {
   }): Promise<MonitorSpendingPreview> {
     const after = monitorAfter({ monitor, changes });
     const starts = switchesOn({ monitor, changes });
-    const caps = {
-      before: await this.enforcedCapOf(monitor),
-      after: await this.enforcedCapOf(after),
-    };
     const isAsked = starts || staysRunning({ monitor, changes });
-    const raised = isAsked ? spendingChangesOf({ monitor, changes, caps }) : [];
+    const raised = isAsked ? await this.raisedBy({ monitor, changes, after }) : [];
     const isRepriced = raised.some(({ kind }) => NOT_ESTIMATED.has(kind));
     const costsMore = starts || raised.length > 0;
     return {
       name: monitor.name,
       starts,
       changes: starts ? [] : raised,
-      dailyCapUsd: caps.after,
+      // Read only for a card, so a change that shows none runs while the flag cannot be read.
+      dailyCapUsd: costsMore ? await this.enforcedCapOf(after) : null,
       estimated:
         costsMore && !isRepriced
           ? await this.options.estimates.lastEstimate({ monitor: after, by })
           : null,
       runsOn: costsMore ? { ...after, ...(await this.evaluatorAsItRuns(after)) } : null,
     };
+  }
+
+  /** What the patch raises on one that is on; the limit is read only when the patch can move it. */
+  private async raisedBy({
+    monitor,
+    changes,
+    after,
+  }: {
+    monitor: MonitorWithEvaluator;
+    changes: MonitorPatchInput["changes"];
+    after: ReturnType<typeof monitorAfter>;
+  }): Promise<MonitorSpendingChange[]> {
+    const recoveryDisabled = await this.options.switches.readRecoveryDisabled();
+    const others = spendingChangesOf({ monitor, changes, recoveryDisabled });
+    if (!touchesCap(changes)) return others;
+    const before = await this.enforcedCapOf(monitor);
+    return [...capChange({ before, after: await this.enforcedCapOf(after) }), ...others];
   }
 
   /** What decides the cost of a run of the evaluator, at the label it runs; empty without one. */

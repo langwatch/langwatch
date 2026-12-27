@@ -12,6 +12,7 @@ import { monitorPeriodConditionsOf, type MonitorWithEvaluator } from "@langwatch
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { FakeMonitorEvaluators } from "../../app/__tests__/monitor.fixture.ts";
 import { spendingChangesOf } from "../../rules/monitor-spending-change.rules.ts";
 import { errorCodeOf, mountMonitorRest, TEST_PROJECT } from "./monitor-rest.harness.ts";
 
@@ -122,6 +123,9 @@ const judge = {
   settings: { model: "openai/gpt-5-mini", prompt: "Is the customer angry? {{input}}" },
 };
 
+/** The same judge saved before its settings were nested, which only the recovery still reads. */
+const TOP_LEVEL_JUDGE = { evaluatorType: "langevals/llm_boolean", model: "openai/gpt-5-mini" };
+
 type ChangeCase = [what: string, body: Record<string, unknown>];
 type RaiseCase = [...ChangeCase, change: string, cost: string | undefined];
 type ConditionsCase = [what: string, kept: Record<string, unknown>[], change: string];
@@ -141,6 +145,7 @@ function mountRunning({
     analytics,
     evaluatorConfigs: {
       "evaluator-1": judge,
+      "evaluator-top-level": TOP_LEVEL_JUDGE,
       "evaluator-2": { ...judge, settings: { ...judge.settings, model: "openai/gpt-5.5" } },
     },
     estimates: { findCachedOnlineEvaluationCosts: estimates },
@@ -609,6 +614,57 @@ describe("given a Langy key that changes one that is on", () => {
     });
   });
 
+  /** @scenario "Raising the text limit of a check whose own default is lower waits for a click" */
+  it("counts a text limit left out as the default of its check", async () => {
+    const parameters = { model: "openai/gpt-5-mini" };
+    const own = { evaluatorId: null, evaluator: null, checkType: "ragas/faithfulness" };
+    const api = mountRunning({ seed: [{ ...on, ...own, parameters }] });
+    const path = `/api/monitors/${on.id}`;
+    const saveLimit = (max_tokens?: number) =>
+      api.patch(path, { parameters: { ...parameters, max_tokens } });
+
+    expect((await saveLimit(2048)).status).toBe(200);
+    expect((await saveLimit()).status).toBe(200);
+    expect(cards).toEqual([]);
+
+    expect((await saveLimit(100_000)).status).toBe(409);
+    expect(shown()[0]?.starts).toMatchObject({
+      change: "raise the text limit of the judge from 2,048 to 100,000 tokens",
+    });
+  });
+
+  /** @scenario "The settings recovery switch decides whose judge model a change is compared on" */
+  it.each([
+    { recoveryDisabled: true, code: "langy_confirmation_required", asked: 1 },
+    { recoveryDisabled: false, code: "monitor_parameters_unused", asked: 0 },
+  ])(
+    "answers $code to another model of its own with the recovery off: $recoveryDisabled",
+    async ({ recoveryDisabled, code, asked }) => {
+      const evaluatorId = "evaluator-top-level";
+      const evaluator = await new FakeMonitorEvaluators([evaluatorId], {
+        [evaluatorId]: TOP_LEVEL_JUDGE,
+      }).getById({ id: evaluatorId, projectId: on.projectId });
+      const api = mountRunning({ seed: [{ ...on, evaluatorId, evaluator }] });
+      api.recoverySwitch.recoveryDisabled = recoveryDisabled;
+
+      const answer = await api.patch(`/api/monitors/${on.id}`, {
+        parameters: { model: "openai/gpt-5.5" },
+      });
+
+      expect(await errorCodeOf(answer)).toBe(code);
+      expect(cards).toHaveLength(asked);
+    },
+  );
+
+  /** @scenario "A change that cannot cost more runs while the limit cannot be read" */
+  it("renames one that is on while it cannot be read whether the limit holds", async () => {
+    const api = mountRunning();
+    api.recoverySwitch.unreadable = true;
+
+    expect((await api.patch(RUNNING, { name: "Renamed" })).status).toBe(200);
+    expect(cards).toEqual([]);
+  });
+
   /** @scenario "A limit that cannot be read refuses the change" */
   it("refuses with no card when it cannot be read whether the limit holds", async () => {
     const api = mountRunning();
@@ -725,7 +781,7 @@ describe("given a Langy key that changes one that is on", () => {
     const change = spendingChangesOf({
       monitor: { ...running, matchPlan },
       changes: { mappings: { mapping: { spans: { source: "spans" } }, expansions: [] } },
-      caps: { before: 1, after: 1 },
+      recoveryDisabled: false,
     });
 
     expect(change).toEqual([]);

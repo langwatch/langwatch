@@ -82,9 +82,9 @@ async function mount({
   monitors: MonitorRunningEvaluator[];
   isLangy?: boolean;
   /** What the saved judge holds beside the smaller model, on a project that records it. */
-  judge?: { model?: string; decisionAsks?: DecisionAsks };
+  judge?: { model?: string; decisionAsks?: DecisionAsks; evaluatorType?: string };
 }) {
-  const { model = MINI, decisionAsks } = judge;
+  const { model = MINI, decisionAsks, evaluatorType = "langevals/llm_boolean" } = judge;
   const { app } = createEvaluatorTestApp({ running: monitors, editorFlag: model === DECISION });
   await app.create({
     id: "evaluator_1",
@@ -92,7 +92,7 @@ async function mount({
     name: "Angry judge",
     slug: "angry-judge",
     type: "evaluator",
-    config: judgeOn(model),
+    config: { ...judgeOn(model), evaluatorType },
     ...(decisionAsks ? { decisionAsks } : {}),
     caller: ADA,
   });
@@ -226,6 +226,23 @@ describe("given a Langy key that saves an evaluator", () => {
     expect((await put(EVALUATOR, { config: readingUpTo(200_000) })).status).toBe(409);
     expect(cards[0]?.starts).toMatchObject({
       change: "raise the text limit of the judge from 2,048 to 200,000 tokens",
+    });
+  });
+
+  /** @scenario "Raising the text limit of a check whose own default is lower waits for a click" */
+  it("counts a text limit left out as the default of its check", async () => {
+    const evaluatorType = "ragas/faithfulness";
+    const { put } = await mount({ monitors: [running(null)], judge: { evaluatorType } });
+    const saveLimit = (max_tokens?: number) =>
+      put(EVALUATOR, { config: { ...readingUpTo(max_tokens), evaluatorType } });
+
+    expect((await saveLimit(2048)).status).toBe(200);
+    expect((await saveLimit()).status).toBe(200);
+    expect(cards).toEqual([]);
+
+    expect((await saveLimit(100_000)).status).toBe(409);
+    expect(cards[0]?.starts).toMatchObject({
+      change: "raise the text limit of the judge from 2,048 to 100,000 tokens",
     });
   });
 

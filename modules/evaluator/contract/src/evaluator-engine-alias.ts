@@ -86,8 +86,17 @@ export function evaluatorModelsOf({ type, config }: EvaluatorLegacyFields): stri
   return [...new Set(models)];
 }
 
-/** The most tokens of text a judge reads when its settings leave `max_tokens` out. */
+/** The most tokens of text a judge reads when neither its settings nor the catalogue name any. */
 const UNSET_TEXT_LIMIT = 128_000;
+
+/** The text limit of an evaluator whose settings leave `max_tokens` out: the catalogue's own. */
+function unsetTextLimitOf(evaluatorType: unknown): number {
+  const [definition] =
+    typeof evaluatorType === "string" ? findEvaluatorDefinitions(evaluatorType) : [];
+  const settings: Readonly<Record<string, { default?: unknown }>> = definition?.settings ?? {};
+  const limit = settings.max_tokens?.default;
+  return typeof limit === "number" ? limit : UNSET_TEXT_LIMIT;
+}
 
 /** The settings of an evaluator that decide what one run of it can cost. */
 export type EvaluatorPaidSettings = Readonly<{
@@ -103,13 +112,13 @@ export function evaluatorPaidSettingsOf({
   type,
   config,
 }: EvaluatorLegacyFields): EvaluatorPaidSettings {
-  const { model, embeddings_model, max_tokens } =
-    type === "evaluator" ? runSettingsOf(recordOf(config)) : {};
+  const fields = type === "evaluator" ? recordOf(config) : {};
+  const { model, embeddings_model, max_tokens } = runSettingsOf(fields);
   const isLimit = typeof max_tokens === "number" && Number.isFinite(max_tokens) && max_tokens > 0;
   return {
     model: typeof model === "string" ? model : "",
     embeddingsModel: typeof embeddings_model === "string" ? embeddings_model : "",
-    textLimit: isLimit ? max_tokens : UNSET_TEXT_LIMIT,
+    textLimit: isLimit ? max_tokens : unsetTextLimitOf(fields.evaluatorType),
   };
 }
 

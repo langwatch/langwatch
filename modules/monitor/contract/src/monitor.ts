@@ -543,8 +543,14 @@ export function monitorModelsOf(monitor: MonitorSettingsRead): {
 }
 
 /** What each run of a monitor pays for, read as its run reads it. */
-export function monitorPaidSettingsOf(monitor: MonitorSettingsRead): EvaluatorPaidSettings {
-  return evaluatorPaidSettingsOf(runSettingsOf(monitor));
+export function monitorPaidSettingsOf({
+  checkType,
+  ...monitor
+}: MonitorSettingsRead & { checkType: string }): EvaluatorPaidSettings {
+  const { type, config: settings } = runSettingsOf(monitor);
+  const saved = settingsRecordSchema.safeParse(monitor.evaluator?.config).data;
+  const evaluatorType = saved?.evaluatorType ?? checkType;
+  return evaluatorPaidSettingsOf({ type, config: { evaluatorType, settings } });
 }
 
 /** The model a monitor is saved on, read as its run reads it. Empty when it names none. */

@@ -58,23 +58,20 @@ function runAfter({ monitor, changes }: { monitor: RunState; changes: Changes })
   };
 }
 
-/**
- * What the patch raises or replaces, as the card names it. A cap counts as it is enforced, so
- * `caps` are those the runs are really held to, before and after.
- */
+/** What the patch raises or replaces besides the daily limit, as the card names it. */
 export function spendingChangesOf({
   monitor,
   changes,
-  caps,
+  recoveryDisabled,
 }: {
   monitor: MonitorWithEvaluator;
   changes: Changes;
-  caps: Readonly<{ before: number | null; after: number | null }>;
+  /** The operator's switch, which decides whose settings a run reads. */
+  recoveryDisabled: boolean;
 }): MonitorSpendingChange[] {
   return [
-    ...capChange(caps),
     ...sampleChange({ monitor, changes }),
-    ...judgeChange({ monitor, changes }),
+    ...judgeChange({ monitor, changes, recoveryDisabled }),
     ...(changesQuery({ monitor, changes }) ? [{ kind: "query" as const }] : []),
     ...conditionsChange({ monitor, changes }),
     ...scheduleChange({ monitor, changes }),
@@ -109,7 +106,13 @@ function runModeChange({
   return [{ kind: "run_mode", to: executionMode }];
 }
 
-function capChange({
+/** Whether the patch can move the daily limit runs are held to: only some run modes have one. */
+export function touchesCap({ dailyCapUsd, executionMode }: Changes): boolean {
+  return dailyCapUsd !== undefined || executionMode !== undefined;
+}
+
+/** A higher limit, or none, by the ones the runs are really held to before and after. */
+export function capChange({
   before,
   after,
 }: {
@@ -137,9 +140,11 @@ function sampleChange({
 function judgeChange({
   monitor,
   changes,
+  recoveryDisabled,
 }: {
   monitor: MonitorWithEvaluator;
   changes: Changes;
+  recoveryDisabled: boolean;
 }): MonitorSpendingChange[] {
   const { evaluatorId, evaluatorLabel, checkType, parameters } = changes;
   const isAnother =
@@ -149,8 +154,8 @@ function judgeChange({
   if (isAnother) return [{ kind: "evaluator" }];
   if (parameters === undefined) return [];
 
-  const from = monitorPaidSettingsOf(monitor);
-  const to = monitorPaidSettingsOf({ evaluator: monitor.evaluator, parameters });
+  const from = monitorPaidSettingsOf({ ...monitor, recoveryDisabled });
+  const to = monitorPaidSettingsOf({ ...monitor, parameters, recoveryDisabled });
   const costsMore = paidSettingsChangeWords({ from, to }).length > 0;
   return costsMore ? [{ kind: "judge", from, to }] : [];
 }

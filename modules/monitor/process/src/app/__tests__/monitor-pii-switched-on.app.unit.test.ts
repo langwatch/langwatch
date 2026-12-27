@@ -241,7 +241,7 @@ describe("given an organization whose admin has not accepted the price of PII ch
       () => app.toggle({ ...target, enabled: true }),
       () => app.patch({ ...target, changes: { enabled: true } }),
       () => app.update({ ...creation({ enabled: true }), mappings: {}, id }),
-      () => app.previewCreate(creation()),
+      () => app.previewCreate(creation(), { askerId: null }),
     ];
     for (const write of writes) await expect(write()).rejects.toMatchObject(ADMIN_ONLY);
 
