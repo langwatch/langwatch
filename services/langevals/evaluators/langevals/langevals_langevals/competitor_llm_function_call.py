@@ -1,5 +1,6 @@
 import litellm
-from litellm import get_max_tokens, completion_cost
+from litellm.cost_calculator import completion_cost
+from langevals_core.token_budget import model_max_tokens
 from litellm import ModelResponse, Choices, Message
 from litellm.utils import trim_messages
 
@@ -60,7 +61,7 @@ class CompetitorLLMFunctionCallEvaluator(
 
     def evaluate(self, entry: CompetitorLLMFunctionCallEntry) -> SingleEvaluationResult:
         passed = True
-        vendor, model = self.settings.model.split("/")
+        vendor, model = self.settings.model.split("/", 1)
         content = ""
         content += entry.input if entry.input else ""
         content += "\n" + entry.output if entry.output else ""
@@ -81,13 +82,13 @@ class CompetitorLLMFunctionCallEvaluator(
                     {competitors}
 
                     Identify if the competitor was mentioned in the following message: {content}"""
-        max_tokens_retrieved = get_max_tokens(
-            "gpt-4-turbo" if litellm_model == "openai/gpt-4o" else litellm_model
+        max_tokens = min(
+            self.settings.max_tokens or DEFAULT_MAX_TOKENS,
+            model_max_tokens(
+                "gpt-4-turbo" if litellm_model == "openai/gpt-4o" else litellm_model,
+                default=DEFAULT_MAX_TOKENS,
+            ),
         )
-        if max_tokens_retrieved is None:
-            raise ValueError("Model not mapped yet, cannot retrieve max tokens.")
-        llm_max_tokens: int = int(max_tokens_retrieved)
-        max_tokens = min(self.settings.max_tokens or DEFAULT_MAX_TOKENS, llm_max_tokens)
         messages = [
             {
                 "role": "user",
