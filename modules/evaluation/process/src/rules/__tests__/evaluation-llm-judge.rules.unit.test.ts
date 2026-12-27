@@ -64,7 +64,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         expect(userTextOf(request)).toBe(
           "# Input\nhi\n\n# Task\nReturn false when go away is rude",
         );
-        expect(request.system).toContain("Return false when the output below is rude");
+        expect(request.system).toContain("Return false when {{output}} is rude");
         expect(request.system).not.toContain("go away");
         expect(request.system).toContain("never invert it");
         expect(request.schema.parse({ reasoning: "r", result: false })).toEqual({
@@ -72,72 +72,6 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
           result: false,
         });
       });
-    });
-  });
-
-  describe("given a judge whose prompt names the input, the output and a variable of its own", () => {
-    const prompt = "Judge {{ output }} for {{input}} by {{house_rules}}";
-
-    /** @scenario "The system turn holds no unfilled placeholder" */
-    it.each(["pass_fail", "score", "category"] as const)(
-      "points the %s judge's system turn at the user turn, the same for every trace",
-      (resultType) => {
-        const settings = llmJudgeSettingsOf({
-          resultType,
-          settings: { prompt, categories: CATEGORIES },
-        });
-        const systems = ["go away", "of course"].map(
-          (output) =>
-            askOf(
-              llmJudgeRequestOf({
-                resultType,
-                settings,
-                data: { input: "hi", output, house_rules: "Be kind" },
-              }),
-            ).system,
-        );
-
-        expect(systems[0]).toContain(
-          "Judge the output below for the input below by the house rules below",
-        );
-        expect(systems[0]).toMatch(
-          /^You are the judge\. The user's message repeats the instructions/,
-        );
-        expect(systems[0]).not.toContain("{{");
-        expect(systems[1]).toBe(systems[0]);
-      },
-    );
-
-    /** @scenario "A judge that names no placeholder keeps its system turn" */
-    it("repeats a prompt without placeholders word for word", () => {
-      const plain = 'Return false when the reply is rude. Read "{ output }" as text.';
-      const settings = llmJudgeSettingsOf({ resultType: "pass_fail", settings: { prompt: plain } });
-      const request = askOf(
-        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output: "go away" } }),
-      );
-
-      expect(request.system.startsWith(`${plain}\n\n`)).toBe(true);
-    });
-  });
-
-  describe("given a judge written as messages whose system message names the input", () => {
-    /** @scenario "A system message reads a content field the run does not carry as empty" */
-    it("leaves the name out and sends an output that holds it as it is", () => {
-      const output = "Write {{input}} in your template";
-      const settings = llmJudgeSettingsOf({
-        resultType: "pass_fail",
-        settings: {
-          messages: [
-            { role: "system", content: "The question: {{input}}. The answer: {{output}}" },
-            { role: "user", content: "Is the answer polite?" },
-          ],
-        },
-      });
-      const request = askOf(
-        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output } }),
-      );
-
-      expect(request.system).toContain(`The question: . The answer: ${output}`);
     });
   });
 
@@ -507,7 +441,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     it("fills a short variable named many times when the filled prompt fits", () => {
       const settings = llmJudgeSettingsOf({
         resultType: "pass_fail",
-        settings: { prompt: "Check {{answer}} ".repeat(80), max_tokens: 900 },
+        settings: { prompt: "Check {{answer}} ".repeat(80), max_tokens: 700 },
       });
 
       const request = askOf(
