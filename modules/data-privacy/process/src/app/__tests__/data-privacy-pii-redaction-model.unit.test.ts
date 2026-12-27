@@ -140,7 +140,11 @@ describe("given the PII redaction model wired into the module", () => {
           entitlements,
         },
         settings: { langevalsEndpoint: LANGEVALS },
-        channels: async () => ({ presidio, dlp: MemoryGoogleDlpChannel.create() }),
+        channels: async () => ({
+          presidio,
+          piiRedactionModel: MemoryPresidioChannel.create({ endpoint: undefined }),
+          dlp: MemoryGoogleDlpChannel.create(),
+        }),
       });
       return redactStrict(app);
     }
