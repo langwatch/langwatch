@@ -178,9 +178,7 @@ export class InstantEvalJudgeRouteRunService {
     const { primary, pairWith } = this.plan;
     const send = { questions, compared, isFirstTry: true };
     if (!pairWith) {
-      const later = instantEvalJudgeStepsOf(this.plan).slice(1);
-      const [next] = this.tries.findNext(later.map((step) => step.backend));
-      const leg = await this.ask({ ...send, backend: primary, next });
+      const leg = await this.ask({ ...send, backend: primary, next: this.secondStep });
       return { primary: leg, tried: this.tries.state };
     }
     const own = { ...send, backend: primary, skip: [pairWith] };
@@ -256,7 +254,14 @@ export class InstantEvalJudgeRouteRunService {
     const { primary } = this.plan;
     this.flags.push(`${primary}_failed:classifier_provider_unavailable`);
     const compared = instantEvalJudgeComparedOf({ plan: this.plan, questions });
-    return this.ask({ backend: primary, questions, compared, skip: [primary] });
+    const next = this.secondStep;
+    return this.ask({ backend: primary, questions, compared, skip: [primary], next });
+  }
+
+  /** The step asked after the first one, whose time a guardrail keeps for it. */
+  private get secondStep(): string | undefined {
+    const later = instantEvalJudgeStepsOf(this.plan).slice(1);
+    return this.tries.findNext(later.map((step) => step.backend))[0];
   }
 
   /** A pair's two legs; per question the surer answer by its kind's rule wins, primary on a tie. */

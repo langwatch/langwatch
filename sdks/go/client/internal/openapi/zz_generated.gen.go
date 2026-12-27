@@ -68065,6 +68065,9 @@ type GetApiMonitorsDefaults200JSONResponseBodyEvaluator0 struct {
 			Name        string  `json:"name"`
 		} `json:"categories,omitempty"`
 
+		// ExamplesBytes The size in bytes of the corrected examples the judge reads before each result; it adds to every call's cost.
+		ExamplesBytes *int `json:"examplesBytes,omitempty"`
+
 		// ExtraQuestions The questions a Decision model asks beside its verdict, each in its own words.
 		ExtraQuestions *[]GetApiMonitorsDefaults200JSONResponseBody_Evaluator_0_Engine_ExtraQuestions_Item `json:"extraQuestions,omitempty"`
 		Kind           GetApiMonitorsDefaults200JSONResponseBodyEvaluator0EngineKind                       `json:"kind"`
@@ -68294,6 +68297,9 @@ type PostApiMonitorsEstimateJSONBody struct {
 			Description *string `json:"description,omitempty"`
 			Name        string  `json:"name"`
 		} `json:"categories,omitempty"`
+
+		// ExamplesBytes The size in bytes of the corrected examples the judge reads before each result; it adds to every call's cost.
+		ExamplesBytes *int `json:"examplesBytes,omitempty"`
 
 		// ExtraQuestions The questions a Decision model asks beside its verdict, each in its own words.
 		ExtraQuestions *[]PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item `json:"extraQuestions,omitempty"`

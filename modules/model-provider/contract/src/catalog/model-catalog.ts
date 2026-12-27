@@ -42,6 +42,7 @@ const modelPricingSchemaDefinition = z
     imageOutputCostPerToken: z.number().optional(),
     audioCostPerToken: z.number().optional(),
     audioOutputCostPerToken: z.number().optional(),
+    audioCacheReadPerToken: z.number().optional(),
     internalReasoningCostPerToken: z.number().optional(),
     webSearchCostPerQuery: z.number().optional(),
     inputCostPerCharacter: z.number().optional(),
