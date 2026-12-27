@@ -675,6 +675,12 @@ Feature: The run dialog
     Then the parameter line holds tone=formal and no longer holds world
 
   @integration
+  Scenario: A saved run keeps its own values after the defaults were filled in
+    Given the run dialog with parameter overrides added on an agent that declares world with default calm
+    When a saved run against another agent that declares world with default stormy, holding world=calm, is picked
+    Then the parameter line holds world=calm as the saved run had it
+
+  @integration
   Scenario: Switching agents never changes a typed line
     Given the run dialog with parameter overrides added on an agent that declares world with default calm
     And world=stormy has been typed on the line

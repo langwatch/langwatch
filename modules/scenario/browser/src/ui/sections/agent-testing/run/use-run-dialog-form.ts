@@ -137,14 +137,22 @@ function rememberedParameters(subject: RunDialogSubject | null) {
 
 /** The state of the parameter block: its line, its rows and its secrets. */
 function useParameterFieldsState(remembered: ReturnType<typeof rememberedParameters>) {
-  const [parameterLine, setParameterLine] = useState(remembered.line);
+  const [parameterLine, setHeldParameterLine] = useState(remembered.line);
   // False while the line is the one the dialog wrote itself, from what the
   // subject remembers or from a stored configuration. Only a line the dialog
   // wrote may be shortened when the agent cannot read what is on it.
   const [parameterLineTyped, setParameterLineTyped] = useState(false);
   // The line the parameters chip wrote from the declared defaults; while the line is still that,
-  // it follows the defaults of whatever the run declares now.
+  // it follows the defaults of whatever the run declares now. Any other write lets go of it.
   const [defaultsLine, setDefaultsLine] = useState<string | null>(null);
+  const setParameterLine = (line: string) => {
+    setHeldParameterLine(line);
+    setDefaultsLine(null);
+  };
+  const fillParameterLineWithDefaults = (line: string) => {
+    setHeldParameterLine(line);
+    setDefaultsLine(line);
+  };
   // Null while the line is what the block holds: the rows are read off the
   // line until something is typed into one of them.
   const [parameterRows, setParameterRows] = useState<ParameterRow[] | null>(remembered.rows);
@@ -157,7 +165,7 @@ function useParameterFieldsState(remembered: ReturnType<typeof rememberedParamet
     parameterLineTyped,
     setParameterLineTyped,
     defaultsLine,
-    setDefaultsLine,
+    fillParameterLineWithDefaults,
     parameterRows,
     setParameterRows,
     rowsRequested,
@@ -601,14 +609,12 @@ function useParameterBlockToggle({
   fields: RunDialogFields;
   parameterDefinitions: DeclaredParameter[];
 }) {
-  const { setShowParams, setParameterLine, setDefaultsLine } = fields;
+  const { setShowParams, setParameterLine, fillParameterLineWithDefaults } = fields;
   const { setParameterRows, setRowsRequested, setSecretValues } = fields;
 
   /** Opens the overrides on the values the scenarios declare. */
   const showParameters = () => {
-    const line = formatParameterLine(parameterDefinitions);
-    setParameterLine(line);
-    setDefaultsLine(line);
+    fillParameterLineWithDefaults(formatParameterLine(parameterDefinitions));
     setParameterRows(null);
     setRowsRequested(false);
     setShowParams(true);

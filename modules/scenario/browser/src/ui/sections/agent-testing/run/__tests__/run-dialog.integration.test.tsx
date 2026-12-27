@@ -1582,6 +1582,44 @@ describe("<RunDialog/>", () => {
       expect(line).toHaveValue("world=stormy");
     });
 
+    /** @scenario "A saved run keeps its own values after the defaults were filled in" */
+    it("keeps a saved run's value even when it reads like the chip's line", async () => {
+      const stormyAgent = {
+        ...TONE_AGENT,
+        parameters: [{ name: "world", defaultValue: "stormy" }],
+      };
+      mockRunConfigurations.mockReturnValue({
+        data: [
+          configurationEntry({
+            planName: "Calm on the code agent",
+            targets: [{ type: "code", referenceId: stormyAgent.id }],
+            runParameters: { world: "calm" },
+          }),
+        ],
+        isLoading: false,
+      });
+      const user = userEvent.setup();
+      mockAgentsGetAll.mockReturnValue({ data: [WORLD_AGENT, stormyAgent] });
+      renderDialog(suiteSubject());
+      // The saved run seeds the dialog; start over on the first agent and its defaults.
+      await user.click(
+        await screen.findByRole("button", { name: "Remove the parameter overrides" }),
+      );
+      await user.click(screen.getByTestId(`run-dialog-agent-${WORLD_AGENT.id}`));
+      await user.click(screen.getByTestId("customize-chip-params"));
+      expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("world=calm");
+
+      await user.click(screen.getByTestId("run-dialog-name-caret"));
+      const list = await screen.findByTestId("run-dialog-name-options");
+      await user.click(within(list).getAllByRole("button")[0]!);
+
+      expect(screen.getByTestId(`run-dialog-agent-${stormyAgent.id}`)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("world=calm");
+    });
+
     /** @scenario "Switching agents never changes a typed line" */
     it("keeps a typed line as it was typed", async () => {
       const { user, line } = await openOnWorldAgent();
