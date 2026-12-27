@@ -91,6 +91,13 @@ Feature: A judge learns from the results people corrected
     Then it is refused, saying a judge holds at most 8, and the prompt is unchanged
     And a save that turns the 8 into another result type takes examples of that type
     And an example the changed judge cannot answer is refused
+    And a save whose type no judge is known for takes no example, and the judge is unchanged
+
+  @unit
+  Scenario: One correction named twice in a save is one example
+    When a person saves the judge with the same correction added twice
+    Then the judge holds one example of it
+    And it takes one of the 8 places
 
   @unit
   Scenario: Examples the judge can no longer answer are dropped

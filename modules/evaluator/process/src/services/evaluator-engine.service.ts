@@ -106,7 +106,12 @@ export class EvaluatorEngineService {
       change: examples,
     });
     const changed = withChangedExamples({ evaluatorId, stored, type, config, change });
-    return this.#engineOf({ ...saved, ...changed });
+    const recorded = await this.#engineOf({ ...saved, ...changed });
+    // A config no judge is read from clears the engine, and the examples added with it.
+    if (examples.add.length > 0 && !(recorded.engine && isJudgeEngine(recorded.engine))) {
+      throw new EvaluatorExamplesUnavailableError(evaluatorId);
+    }
+    return recorded;
   }
 
   async #engineOf(input: EngineSave): Promise<{ engine?: EvaluatorEngine | null }> {

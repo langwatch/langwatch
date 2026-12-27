@@ -342,6 +342,36 @@ describe("Feature: A judge learns from the results people corrected", () => {
         await save({ app, config: category(["polite", "rude"]), add: [labelled] });
         expect(await idsHeldBy(app)).toEqual(["labelled"]);
       });
+
+      /** @scenario A save past the limit, or with an answer the judge cannot give, is refused whole */
+      it("refuses an example with a type no judge is known for", async () => {
+        const added = example({ annotationId: "annotation-2" });
+        const app = await judgeHolding({
+          examples: [example()],
+          corrections: [annotationOf(added)],
+        });
+        const config = { ...boolean(NEW_PROMPT), evaluatorType: "langevals/unheard_of" };
+
+        await expect(save({ app, config, add: [added] })).rejects.toMatchObject({
+          code: "evaluator_examples_unavailable",
+        });
+        expect(await heldBy(app)).toEqual([example()]);
+      });
+
+      /** @scenario One correction named twice in a save is one example */
+      it("holds it once, in one of its places", async () => {
+        const twice = example({ annotationId: "annotation-twice" });
+        const app = await judgeHolding({
+          examples: numbered(JUDGE_EXAMPLES_MAX - 1),
+          corrections: [annotationOf(twice)],
+        });
+
+        await save({ app, add: [twice, twice] });
+
+        const ids = await idsHeldBy(app);
+        expect(ids).toHaveLength(JUDGE_EXAMPLES_MAX);
+        expect(ids.at(-1)).toBe("annotation-twice");
+      });
     });
 
     describe("when it is copied into another project and pushed again", () => {

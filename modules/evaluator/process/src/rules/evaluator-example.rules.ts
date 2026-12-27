@@ -43,10 +43,12 @@ export function changedExamplesOf({
   if (!add.every(({ expected }) => isJudgeAnswer({ expected, resultType, settings }))) {
     throw new EvaluatorExamplesUnavailableError(evaluatorId);
   }
+  // A judge holds a correction once: named twice in one save, the last answer counts.
+  const named = new Map(add.map((example) => [example.annotationId, keptExampleOf(example)]));
   // One it already holds as it is stays in its place, so no version is written for it.
-  const added = add
-    .map(keptExampleOf)
-    .filter((example) => !held.some((it) => saysTheSame({ a: it, b: example })));
+  const added = [...named.values()].filter(
+    (example) => !held.some((it) => saysTheSame({ a: it, b: example })),
+  );
   const gone = new Set([...remove, ...added.map(({ annotationId }) => annotationId)]);
   const { examples: kept = [] } = keptJudgeExamplesOf({ examples: held, resultType, settings });
   const others = kept.filter(({ annotationId }) => !gone.has(annotationId));
