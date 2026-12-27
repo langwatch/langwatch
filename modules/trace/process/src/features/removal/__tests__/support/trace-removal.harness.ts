@@ -7,7 +7,7 @@ import { createTenantId, defineAggregate, definePipeline, EventSchema } from "@l
 import { MemoryEventing } from "@langwatch/eventing/testing";
 import { traceMediaOverMemory } from "@langwatch/stored-object-process/testing";
 import {
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   isMarkedForOwner,
   TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
   traceErasureFailureReason,
@@ -105,8 +105,13 @@ export function traceRemovalHarness({ removals, requests, storage }: TraceRemova
         job,
         recovery,
         marking,
-        // The email has a suite of its own over the real user and notification modules.
-        notifications: { notifyRequester: async () => {} },
+        // The emails have a suite of their own over the real user and notification modules.
+        notifications: { notifyRequester: async () => {}, notifyFailed: async () => {} },
+        alerts: { recordFailure: () => {} },
+        priorEvents: async ({ tenantId, aggregateId, accepts }) => {
+          const query = { tenantId, aggregateType: "trace_erasure", aggregateId };
+          return (await eventing.eventsOf(query)).filter((event) => accepts(event));
+        },
       }),
     ).commands,
   );
@@ -127,7 +132,7 @@ export function traceRemovalHarness({ removals, requests, storage }: TraceRemova
       }
       faults.owners[owner] = failures - 1;
       const error = new Error(`${owner} refused the delete`);
-      if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
+      if (isErasureRetried({ error, deliveryAttempt })) throw error;
       await recordFact({
         type: TRACE_ERASURE_OWNER_FACTS[owner].failed,
         data: { ...base, traceIds, markedEventId, reason: traceErasureFailureReason(error) },

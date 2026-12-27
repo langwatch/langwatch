@@ -7,7 +7,7 @@ import type {
   MonitorToggleInput,
   MonitorUpdateInput,
 } from "@langwatch/monitor-contract";
-import { nowInstant } from "@langwatch/time";
+import { fromDate, nowInstant } from "@langwatch/time";
 
 import type { MonitorRepository } from "../repositories/monitor.repository.ts";
 import {
@@ -60,11 +60,16 @@ export class MonitorPiiSwitchService {
   }
 
   /** A save of PII detection that is on switches nothing on, unless it carries a yes. */
-  async onUpdate(input: MonitorUpdateInput & { keepsCheckType?: true }): Promise<PiiSwitch> {
+  async onUpdate(
+    input: MonitorUpdateInput &
+      Pick<Parameters<MonitorRepository["update"]>[0], "keepsCheckType" | "read">,
+  ): Promise<PiiSwitch> {
     const { projectId, evaluatorId } = input;
     if (input.enabled === false) return {};
     const existing = await this.deps.repository.findById(input);
     if (!existing || !(input.enabled ?? existing.enabled)) return {};
+    // A row that changed since it was read refuses this write, so it switches nothing on.
+    if (input.read && !input.read.revision.equals(fromDate(existing.updatedAt))) return {};
     const isOnAlready = existing.enabled && (await this.runsPii(existing));
     if (isOnAlready && !input.confirmsPiiPrice) return {};
     const evaluator = evaluatorId

@@ -200,6 +200,8 @@ export function createMonitorTestApp(
     estimates?: MonitorChannels["estimates"];
     /** Whether the plan includes PII detection; absent, it does. */
     piiAccess?: () => PiiEvaluationAccess;
+    /** Whether the organization's terms leave PII checks on in the move; absent, they do not. */
+    piiLeftOn?: DataPrivacyApi["isPiiCheckLeftOn"];
   }> = {},
 ): MonitorModule {
   const evaluators = input.evaluators ?? new FakeMonitorEvaluators();
@@ -249,6 +251,7 @@ export function createMonitorTestApp(
       modelProviders: input.modelProviders ?? createApiFixture<ModelProviderApi>(),
       privacy: createApiFixture<DataPrivacyApi>({
         getPiiEvaluationAccess: async () => input.piiAccess?.() ?? { kind: "available" },
+        isPiiCheckLeftOn: input.piiLeftOn ?? (async () => false),
       }),
     },
     resources: new ResourceScope(),

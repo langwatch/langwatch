@@ -15,6 +15,7 @@ import type {
   SignInSecurityPolicy,
   DocsPlaygroundPolicy,
   OrganizationCurrency,
+  PiiPriceAcceptances,
 } from "@langwatch/organization-contract";
 import type { Project } from "@langwatch/project-contract";
 import type { Instant } from "@langwatch/time";
@@ -223,6 +224,14 @@ export abstract class OrganizationRepository {
   abstract isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean>;
   /** First write wins: the moment and admin that accepted the price are kept. */
   abstract recordPiiRedactionModelAcceptance(input: {
+    organizationId: string;
+    userId: string;
+    at: Instant;
+  }): Promise<void>;
+  /** An unknown organization reads as accepted for nothing. */
+  abstract getPiiPriceAcceptances(input: { organizationId: string }): Promise<PiiPriceAcceptances>;
+  /** First write wins, as the acceptance for the whole organization, which it leaves alone. */
+  abstract recordPiiChecksPriceAcceptance(input: {
     organizationId: string;
     userId: string;
     at: Instant;

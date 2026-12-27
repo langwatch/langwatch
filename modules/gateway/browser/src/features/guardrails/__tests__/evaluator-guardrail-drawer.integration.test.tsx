@@ -107,6 +107,7 @@ const evaluator = (
 ): GatewayGuardrailEvaluator => ({
   slug: row.id,
   engineKind: "decision",
+  detectsPii: false,
   refusal: null,
   labels: [],
   fields: [

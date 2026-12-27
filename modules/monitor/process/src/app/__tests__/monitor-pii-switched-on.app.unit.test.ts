@@ -377,7 +377,10 @@ describe("given a server that cannot tell whether PII detection is paid for", ()
 
 describe("given PII detection that is on since before its price", () => {
   /** An app over one stored row, on without a date, as the release before the price left it. */
-  async function appWithOldRow({ experimentId = null }: { experimentId?: string | null } = {}) {
+  async function appWithOldRow({
+    experimentId = null,
+    piiAccess,
+  }: { experimentId?: string | null; piiAccess?: () => PiiEvaluationAccess } = {}) {
     const evaluators = new FakeMonitorEvaluators(["pii"], {
       pii: { evaluatorType: PII_TYPE, settings: {} },
     });
@@ -393,6 +396,7 @@ describe("given PII detection that is on since before its price", () => {
     const app = createMonitorTestApp({
       evaluators,
       repositories: createMonitorTestRepositories(repository),
+      ...(piiAccess ? { piiAccess } : {}),
     });
     const stored = () => app.getById({ id: row.id, projectId: PROJECT_ID });
     const switchOff = () =>
@@ -436,6 +440,26 @@ describe("given PII detection that is on since before its price", () => {
     });
 
     expect(update).toHaveBeenCalledTimes(2);
+    expect(await stored()).toMatchObject({ enabled: false, name: "Names and emails" });
+  });
+
+  /** @scenario "A save that read PII detection on does not undo the move's switch-off" */
+  it("asks for no plan when the move switches it off while that save is being checked", async () => {
+    const { app, repository, row, stored, switchOff } = await appWithOldRow({
+      piiAccess: () => NOT_PAID,
+    });
+    const find = repository.findById.bind(repository);
+    vi.spyOn(repository, "findById").mockImplementationOnce(async (input) => {
+      await switchOff();
+      return find(input);
+    });
+
+    await app.update({
+      ...creation({ enabled: true, name: "Names and emails" }),
+      mappings: {},
+      id: row.id,
+    });
+
     expect(await stored()).toMatchObject({ enabled: false, name: "Names and emails" });
   });
 

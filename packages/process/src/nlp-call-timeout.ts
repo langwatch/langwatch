@@ -15,3 +15,15 @@ export function nlpCallTimeoutHeaders({
 
   return { [NLP_CALL_TIMEOUT_HEADER]: String(Math.floor(timeoutMs)) };
 }
+
+/** Which code runs start first in the engine: one marked `background` lets the others pass. */
+export const NLP_RUN_PRIORITY_HEADER = "X-LangWatch-Run-Priority";
+
+/** The header for a run nobody waits for; none for any other, which an older engine never reads. */
+export function nlpRunPriorityHeaders({
+  isBackground,
+}: {
+  isBackground: boolean | undefined;
+}): Record<string, string> {
+  return isBackground ? { [NLP_RUN_PRIORITY_HEADER]: "background" } : {};
+}

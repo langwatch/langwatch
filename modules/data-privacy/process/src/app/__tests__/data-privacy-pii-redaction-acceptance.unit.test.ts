@@ -38,6 +38,7 @@ async function appFor({
   const reads: string[] = [];
   const recorded: { organizationId: string; userId: string }[] = [];
   const organizations = createApiFixture<OrganizationApi>({
+    getPiiPriceAcceptances: async () => ({ organizationAcceptedAt: null, checksAcceptedAt: null }),
     isPiiRedactionModelAccepted: async (input) => {
       reads.push(input.organizationId);
       return accepted;

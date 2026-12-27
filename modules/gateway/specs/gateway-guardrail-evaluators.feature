@@ -130,6 +130,62 @@ Feature: A gateway guardrail runs an evaluator at a label
       When the guardrail is edited or archived
       Then the change fails, the guardrail stays as it was and nothing is audited
 
+  Rule: The price of PII detection
+    PII detection is paid, so the app shows its price before a guardrail that names its evaluator
+    itself starts to run it, as the online evaluation editor does.
+
+    @unit
+    Scenario: A guardrail on PII detection needs the plan
+      Given a project whose plan does not include PII detection
+      When a guardrail is created on it, or one on another evaluator is moved to it
+      Then it is refused with "pii_model_plan_required"
+
+    @unit
+    Scenario: A guardrail on PII detection is saved when its plan is not known
+      Given a project whose plan cannot be read or whose price no admin accepted, or a server with no PII model
+      When a guardrail is created on PII detection
+      Then it is saved, and each of its checks asks again whether it is paid for
+
+    @unit
+    Scenario: The other edits of a PII guardrail ask nothing about its plan
+      Given a guardrail on PII detection in a project whose plan ended
+      When its name, direction or failure mode is edited
+      Then the edit is saved
+
+    @unit
+    Scenario: PII detection is read at the guardrail's label
+      Given an evaluator whose latest version is a decision judge and whose "production" detects PII
+      And a project whose plan does not include PII detection
+      Then a guardrail at "production" is refused and one at the latest version is saved
+      And moving only the label of the saved one to "production" is refused too
+
+    @unit
+    Scenario: A guardrail that detects PII already moves without its plan
+      Given a guardrail on PII detection in a project whose plan ended
+      When it is moved to another evaluator or label that detects PII too
+      Then the edit is saved
+
+    @integration
+    Scenario: The drawer shows the price before a guardrail starts PII detection
+      Given the editor flag is on
+      When a new guardrail on PII detection is saved, or one on another evaluator is moved to it
+      Then the price is asked before anything is written
+      And a yes saves the guardrail
+      And closing the question writes nothing and keeps the drawer open
+
+    @integration
+    Scenario: The drawer asks the price by the version at the label
+      Given an evaluator whose latest version is a decision judge and whose "production" detects PII
+      When a new guardrail at "production" is saved, or only the label of one is changed to it
+      Then the price is asked before anything is written
+
+    @integration
+    Scenario: The drawer asks no price for other edits
+      Given the editor flag is on
+      When a guardrail on a decision judge is saved, a PII guardrail is only renamed
+      Or one that detects PII already is moved to a version that does too
+      Then no price is asked
+
   Rule: Running it
 
     @unit

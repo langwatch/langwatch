@@ -399,6 +399,31 @@ describe("InstantEvalJudgeRouterService with an LLM standing in for a decision p
     ]);
   });
 
+  /** @scenario "A model that already answered a question is not asked it again" */
+  it("spends a guardrail's one retry on a model with a question left, not on one with none", async () => {
+    const table = tableOf(LLM_FIRST, {
+      "llm-a": { kind: "openai_responses", model: "llm-model-a", fallbacks: ["llm-d"] },
+      "llm-b": { kind: "openai_responses", model: "llm-model-b", fallbacks: ["llm-d", "llm-c"] },
+      "llm-c": { kind: "openai_responses", model: "llm-model-c" },
+      "llm-d": { kind: "openai_responses", model: "llm-model-d" },
+    });
+    // As at boot, when the deployment has no key for the entry's own two.
+    const off = (name: string) => ({ ...table.backends[name]!, enabled: false });
+    const { classify, asked } = harness({
+      table: {
+        ...table,
+        backends: { ...table.backends, "llm-a": off("llm-a"), "llm-b": off("llm-b") },
+      },
+      llm: ({ model }) =>
+        model === "llm-model-d" ? says({ verdict: true }, 60) : says({ verdict: false }),
+    });
+
+    const judgement = await classify([UPSET], undefined, true);
+
+    expect(judgement.verdicts).toEqual([{ questionId: "upset", probability: 0 }]);
+    expect(asked().map(({ model }) => model)).toEqual(["llm-model-d", "llm-model-c"]);
+  });
+
   /** @scenario "Only an LLM answer the router compares is asked how sure it is" */
   it("asks it for the one kind a shared decision send left out, and escalates that kind", async () => {
     const { classify, asked } = harness({
@@ -518,5 +543,77 @@ describe("InstantEvalJudgeRouterService with an LLM whose answer is compared wit
     const [alone] = await heldBy({ primary: "llm-a" });
 
     expect(compared).toBeGreaterThan(alone ?? Number.POSITIVE_INFINITY);
+  });
+});
+
+describe("InstantEvalJudgeRouterService when the first model fails for every question", () => {
+  const QUESTIONS = [UPSET, yesNo("late", "is the order late"), yesNo("lost", "is it lost")];
+  const LEFT_OVER = {
+    "llm-b": {
+      kind: "openai_responses",
+      model: "llm-model-b",
+      fallbacks: ["decision-a", "llm-c"],
+    },
+    "llm-c": { kind: "openai_responses", model: "llm-model-c" },
+  };
+  const entry = { primary: "decision-c", escalateTo: "llm-b", threshold: 0.6 };
+  const gated = gatedRouteTable({ backends: LEFT_OVER });
+
+  /** @scenario "What an escalation's fallback leaves out goes to the next one" */
+  it.each([
+    { plan: "a plan with a threshold", table: tableOf(entry, LEFT_OVER) },
+    {
+      plan: "a gated plan's easy branch",
+      table: instantEvalJudgeRouteTableSchema.parse({
+        ...gated,
+        backends: {
+          ...gated.backends,
+          "decision-c": { kind: "decisions", model: "decision-model-c" },
+        },
+        routes: {
+          ...gated.routes,
+          search: {
+            ...gated.routes.search,
+            all: {
+              ...gated.routes.search["all"],
+              balanced: { ...gated.routes.search["all"]!.balanced, primary: "decision-c" },
+            },
+          },
+        },
+      }),
+    },
+  ])("asks the next fallback what a decision model left out, on $plan", async ({ table }) => {
+    const { classify, asked, decisionsAsked } = harness({
+      table,
+      decisions: ({ model, ids }) =>
+        model === "decision-model-c"
+          ? DECISIONS_DOWN
+          : {
+              verdicts: [{ questionId: ids[0]!, probability: 0.95 }],
+              inputTokens: 10,
+              isTextTruncated: false,
+            },
+      llm: ({ model }) => (model === "llm-model-b" ? DOWN : says({ verdict: false })),
+    });
+
+    const judgement = await classify(QUESTIONS);
+
+    expect(judgement.verdicts).toEqual([
+      { questionId: "upset", probability: 0.95 },
+      { questionId: "late", probability: 0 },
+      { questionId: "lost", probability: 0 },
+    ]);
+    expect(judgement.routing).toMatchObject({
+      answeredBy: { "decision-a": 1, "llm-c": 2 },
+      escalated: 3,
+    });
+    expect(decisionsAsked().map(({ model, ids }) => [model, ids.length])).toEqual([
+      ["decision-model-c", 3],
+      ["decision-model-a", 3],
+    ]);
+    expect(asked().flatMap(({ model, id }) => (model === "llm-model-c" ? [id] : []))).toEqual([
+      "late",
+      "lost",
+    ]);
   });
 });

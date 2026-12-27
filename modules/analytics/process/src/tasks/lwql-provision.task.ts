@@ -89,7 +89,11 @@ import {
 import { type LwqlKeyMapMode } from "../rules/lwql-private-key-map-mode.rules.ts";
 import type { LangWatchQLNames } from "../services/langwatch-ql-access-model.service.ts";
 import type { LangWatchQLFilledJoin } from "../services/langwatch-ql-catalog-shapes.service.ts";
-import { LangWatchQLManagedServerGuardService } from "../services/langwatch-ql-managed-server-guard.service.ts";
+import { LangWatchQLManagedReaderService } from "../services/langwatch-ql-managed-reader.service.ts";
+import {
+  LangWatchQLManagedServerGuardService,
+  type ManagedServerStatements,
+} from "../services/langwatch-ql-managed-server-guard.service.ts";
 import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-sql-mode-cluster-guard.service.ts";
 import {
   assertRenderedPrivateServer,
@@ -105,6 +109,7 @@ import {
 
 const lwqlProvisioning = LangWatchQLProductionProvisioningService.create();
 const clusterGuard = LangWatchQLSqlModeClusterGuardService.create();
+const managedReader = LangWatchQLManagedReaderService.create();
 const managedGuard = LangWatchQLManagedServerGuardService.create();
 const selfProvisioning = LangWatchQLSelfProvisioningService.create();
 const removalsGrant = LangWatchQLRemovalsGrantService.create();
@@ -1723,6 +1728,17 @@ async function proveRenderedCollectionUsable({
   }
 }
 
+function managedStatementsOf(
+  repository: LangWatchQLProvisioningRepository,
+): ManagedServerStatements {
+  return {
+    queryRows: (sql) => repository.queryRows(sql),
+    command: async (sql) => {
+      await repository.runStatements({ statements: [sql], failureLevel: "warn" });
+    },
+  };
+}
+
 /**
  * Refuses a private server its access model would reach only in part, and says whether the app
  * functions reach every replica. A managed one refuses the system tables a self-run one is judged
@@ -1736,12 +1752,12 @@ async function guardPrivateServer({
   plan: LwqlConvergencePlan;
 }): Promise<{ includeAppFunctions: boolean }> {
   if (plan.serverKind === "managed") {
-    const statements = {
-      queryRows: (sql: string) => repository.queryRows(sql),
-      command: async (sql: string) => {
-        await repository.runStatements({ statements: [sql], failureLevel: "warn" });
-      },
-    };
+    const statements = managedStatementsOf(repository);
+    await managedReader.assertOnlyReader({
+      statements,
+      names: plan.names,
+      sourceDatabase: plan.sourceDatabase(),
+    });
     await managedGuard.assertUsersReplicate(statements);
     const includeAppFunctions = await managedGuard.functionsReplicate(statements);
     if (!includeAppFunctions) {
@@ -1783,6 +1799,7 @@ async function readerTermsOn({
     limits: { ...limits, maxThreads },
     hiddenSystemTables: hiddenSystemTablesOf({ renamed: renamed.map(({ name }) => String(name)) }),
     serverSettings: MANAGED_SERVER_QUERY_SETTINGS,
+    policiesNamedByReader: true,
   };
 }
 
@@ -1851,6 +1868,10 @@ export async function convergeLwqlPrivateRepository({
     granted,
     rerun: (only) => run(render({ only, traceRemovalsGranted: true })),
   });
+  if (plan.serverKind === "managed") {
+    const statements = managedStatementsOf(repository);
+    await managedReader.dropFormerPolicies({ statements, names, sourceDatabase });
+  }
 }
 
 /**

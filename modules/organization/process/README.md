@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:333`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:339`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -366,6 +366,22 @@ An admin's acceptance of that price (ADR-201); a second call keeps the first rec
 
 ```typescript
 recordPiiRedactionModelAcceptance(input: { organizationId: string; userId: string; }): Promise<void>;
+```
+
+#### `getPiiPriceAcceptances`
+
+When admins accepted the PII price, epoch ms: for the whole organization, for checks only.
+
+```typescript
+getPiiPriceAcceptances(input: { organizationId: string }): Promise<PiiPriceAcceptances>;
+```
+
+#### `recordPiiChecksPriceAcceptance`
+
+An admin's acceptance of the PII price for checks only; the first record is kept.
+
+```typescript
+recordPiiChecksPriceAcceptance(input: { organizationId: string; userId: string }): Promise<void>;
 ```
 
 #### `writeGuidedOnboardingState`
@@ -3231,10 +3247,10 @@ Declared at `src/eventing/sign-up-screening.pipeline.ts:103`. Events: `signUpScr
 
 | Kind   | Leaf                               | Environment variable                    | Declared at                                  |
 | ------ | ---------------------------------- | --------------------------------------- | -------------------------------------------- |
-| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:446`            |
-| secret | `internalSlackBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/organization.app.ts:447`            |
-| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:448`            |
-| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:449`            |
+| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:449`            |
+| secret | `internalSlackBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/organization.app.ts:450`            |
+| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:451`            |
+| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:452`            |
 | config | `slackApiBase`                     | `SLACK_API_BASE`                        | `../contract/src/organization.config.ts:30`  |
 | config | `signUp.mode`                      | `SIGN_UP_MODE`                          | `../contract/src/organization.config.ts:32`  |
 | config | `signUp.allowedDomains`            | `SIGN_UP_ALLOWED_DOMAINS`               | `../contract/src/organization.config.ts:33`  |

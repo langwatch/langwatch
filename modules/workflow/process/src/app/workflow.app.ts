@@ -783,6 +783,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     causalityDepth?: number;
     parentTrace?: { traceId: string; parentSpanId: string };
     timeoutMs?: number;
+    isBackground?: boolean;
     signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer> {
     return this.#infrastructure.studioSync.execute(input);
@@ -1556,6 +1557,8 @@ export type WorkflowNlpDispatchInput = {
   parentTrace?: { traceId: string; parentSpanId: string };
   /** A deadline for the whole call; absent, the longest the engine call can take. */
   timeoutMs?: number;
+  /** Nobody waits for the run, so its code starts after the runs somebody waits for. */
+  isBackground?: boolean;
   /** The caller's cancellation, which stops the engine call. */
   signal?: AbortSignal;
   /**
