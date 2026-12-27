@@ -15,23 +15,27 @@ export interface TraceFilterWhere {
 export const HIDDEN_ORIGINS_PARAM = "hiddenOrigins";
 export const HIDDEN_ORIGINS_FROM_PARAM = "hiddenOriginsFrom";
 export const HIDDEN_ORIGINS_TO_PARAM = "hiddenOriginsTo";
+/** The list reads' own name for the ids they are narrowed to, so a long list is sent once. */
+export const HIDDEN_ORIGINS_TRACE_IDS_PARAM = "traceIds";
 
 /** Slack around the window: the two tables file a trace under separately folded times. */
 export const HIDDEN_ORIGINS_WINDOW_MARGIN_MS = 24 * 60 * 60 * 1000;
 
 /**
- * The exclusion of the hidden origins, or nothing when none are hidden. Looked up by
- * `trace_analytics.Origin` (#10121), decided on each candidate's latest row: an origin can
- * change and older rows stay until a merge (#10163). Updated axis: no lower bound.
+ * The hidden origins' exclusion, if any: by `trace_analytics.Origin` (#10121) on each trace's
+ * latest row, as an origin can change and older rows stay until a merge (#10163). Updated axis:
+ * no lower bound. `traceIds`, the ids the read names, are then the only ones looked up.
  */
 export function findHiddenOriginConditions({
   hiddenOrigins,
   timeRange,
   dateField = "occurred",
+  traceIds = [],
 }: {
   hiddenOrigins: readonly string[];
   timeRange: { from: number; to: number };
   dateField?: TraceDateField;
+  traceIds?: readonly string[];
 }): TraceFilterWhere[] {
   if (hiddenOrigins.length === 0) return [];
 
@@ -44,6 +48,9 @@ export function findHiddenOriginConditions({
       ? [`OccurredAt >= fromUnixTimestamp64Milli({${HIDDEN_ORIGINS_FROM_PARAM}:Int64})`]
       : []),
     `OccurredAt <= fromUnixTimestamp64Milli({${HIDDEN_ORIGINS_TO_PARAM}:Int64})`,
+    ...(traceIds.length > 0
+      ? [`TraceId IN ({${HIDDEN_ORIGINS_TRACE_IDS_PARAM}:Array(String)})`]
+      : []),
   ];
   const isHidden = `if(Origin = '', '${DEFAULT_TRACE_ORIGIN}', Origin) IN ({${HIDDEN_ORIGINS_PARAM}:Array(String)})`;
   const key = "sipHash128(TenantId, TraceId)";
@@ -59,6 +66,7 @@ export function findHiddenOriginConditions({
         [HIDDEN_ORIGINS_PARAM]: [...hiddenOrigins],
         ...fromBound,
         [HIDDEN_ORIGINS_TO_PARAM]: timeRange.to + HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
+        ...(traceIds.length > 0 ? { [HIDDEN_ORIGINS_TRACE_IDS_PARAM]: [...traceIds] } : {}),
       },
     },
   ];

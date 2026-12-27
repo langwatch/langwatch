@@ -48,6 +48,7 @@ import type {
   UpsertEvaluationRunCommand,
 } from "./evaluation.commands.ts";
 import type {
+  EvaluationUsageCount,
   EvaluatorOutcomeCount,
   EvaluatorOutcomeCountQuery,
   EvaluatorProjectUsageList,
@@ -232,6 +233,11 @@ export interface EvaluationApi {
   countEvaluatorRunsByProject(
     input: EvaluatorProjectUsageQuery,
   ): Promise<EvaluatorProjectUsageList>;
+  /** The usage report's figures: online runs scheduled from `since`, failed and skipped apart. */
+  countUsage(input: {
+    projectIds: readonly string[];
+    since: number;
+  }): Promise<EvaluationUsageCount>;
 
   // The public evaluation doors: the evaluate paths reach the same capability
   // every other caller does.

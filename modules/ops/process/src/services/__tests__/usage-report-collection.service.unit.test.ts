@@ -5,7 +5,13 @@
  */
 import { USAGE_FIELDS } from "@langwatch/ops-contract";
 import { Temporal } from "@langwatch/time";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const log = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() }));
+vi.mock("@langwatch/observability", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createLogger: () => log,
+}));
 
 import {
   type UsageReportCollectInput,
@@ -26,9 +32,9 @@ const LICENSE: UsageReportCollectInput["license"] = {
 
 let state: UsageReportWorld;
 
-function collector() {
+function collector(peers = state.peers()) {
   return UsageReportCollectionService.create({
-    peers: state.peers(),
+    peers,
     deployment: () => ({
       version: "3.17.0",
       installMethod: "helm",
@@ -39,8 +45,8 @@ function collector() {
   });
 }
 
-function report(overrides: Partial<UsageReportCollectInput> = {}) {
-  return collector().collect({
+function report(overrides: Partial<UsageReportCollectInput> = {}, peers = state.peers()) {
+  return collector(peers).collect({
     organizationIds: ["org-1"],
     instanceId: INSTANCE_ID,
     firstSeenAt: undefined,
@@ -152,6 +158,7 @@ describe("given an install with the report switched fully on", () => {
         peers.instantEvals,
         peers.codingAgents,
         peers.gateway,
+        peers.evaluations,
       ];
       for (const owner of owners) {
         const original = owner.countUsage.bind(owner);
@@ -187,7 +194,8 @@ describe("given an install with the report switched fully on", () => {
         now: NOW,
       });
 
-      expect(asked).toBe(owners.length * 3);
+      // Three windows each; the online evaluations are asked over seven days alone.
+      expect(asked).toBe((owners.length - 1) * 3 + 1);
       expect(widest).toBe(1);
     });
 
@@ -452,6 +460,74 @@ describe("given an install whose ClickHouse owners each ask per project", () => 
 
       expect(mostInFlight).toBe(1);
       expect(payload).toMatchObject({ totalTraces: 2, gateway_requests: 2 });
+    });
+  });
+});
+
+describe("given an install whose online evaluations ran this week, one failing and one skipped", () => {
+  beforeEach(() => {
+    for (const row of [
+      { at: "2026-09-20T00:00:00Z", engine: "llm_judge", ended: "failed" },
+      { at: "2026-09-20T00:00:00Z", engine: "llm_judge", ended: "skipped" },
+      { at: "2026-09-19T00:00:00Z", engine: "llm_judge" },
+      { at: "2026-09-19T00:00:00Z", engine: "code" },
+      { at: "2026-09-01T00:00:00Z", engine: "llm_judge", ended: "failed" },
+    ] as const) {
+      state.rows.push({
+        ...row,
+        projectId: "project-1",
+        figure: "online_evaluations",
+        at: Date.parse(row.at),
+      });
+    }
+  });
+
+  describe("when the report is taken", () => {
+    /** @scenario "The report counts online evaluation runs and failures over seven days" */
+    it("carries the week's runs, failures and skips, in all and per engine", async () => {
+      expect(await report()).toMatchObject({
+        online_evaluation_runs_7d: 3,
+        online_evaluation_errors_7d: 1,
+        online_evaluations_skipped_7d: 1,
+        online_evaluations_by_engine_7d: {
+          llm_judge: { runs: 2, errors: 1, skipped: 1 },
+          code: { runs: 1, errors: 0, skipped: 0 },
+        },
+      });
+    });
+  });
+
+  describe("when their count fails", () => {
+    /** @scenario "A failed online evaluation count leaves only its own figures out" */
+    it("still takes the report, without the counts, and logs the error's name alone", async () => {
+      state.rows.push({
+        projectId: "project-1",
+        figure: "traces",
+        at: day("2026-09-20T00:00:00Z"),
+      });
+      const timedOut = new Error("Timeout exceeded: SELECT 'customer text'");
+      timedOut.name = "ClickHouseError";
+      log.warn.mockClear();
+
+      const payload = await report(
+        {},
+        { ...state.peers(), evaluations: { countUsage: () => Promise.reject(timedOut) } },
+      );
+
+      expect(payload).toMatchObject({ instance_id: INSTANCE_ID, totalTraces: 1, traces_7d: 1 });
+      expect(Object.keys(payload).filter((key) => key.startsWith("online_evaluation"))).toEqual([]);
+      expect(log.warn.mock.calls).toEqual([
+        [{ errorName: "ClickHouseError" }, expect.stringContaining("online evaluation counts")],
+      ]);
+    });
+  });
+
+  describe("when the customer switched the optional category off", () => {
+    /** @scenario "The online evaluation counts are part of the optional category" */
+    it("carries none of them", async () => {
+      const payload = await report({ switches: { optional: false, hostname: true } });
+
+      expect(Object.keys(payload).filter((key) => key.startsWith("online_evaluation"))).toEqual([]);
     });
   });
 });

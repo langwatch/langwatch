@@ -51,7 +51,7 @@ For development, demos and small teams.
 
 - LangWatch App: 1 replica, 250m/1 CPU, 1Gi/3Gi memory
 - LangWatch Workers: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
-- LangWatch NLP: 1 replica, 100m/500m CPU, 512Mi/1Gi memory
+- LangWatch NLP: 1 replica, 100m/1 CPU, 512Mi/1Gi memory
 - LangEvals: 1 replica, 100m/500m CPU, 768Mi/4Gi memory
 - AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
@@ -268,6 +268,7 @@ Exact match, basic rule, blocklist and format guardrails run on LangEvals and do
 
 - The limit is 8 for each CPU the replica may use, counting at least 2 CPUs. A replica with the chart's 1 CPU limit runs 16 at once.
 - To change it, set `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS` in `langwatch_nlp.extraEnvs`. Each process takes about 14 MB before the memory your code uses, so raise the memory limit with it.
+- One short run takes about 0.25 CPU seconds, nearly all of it to start Python. A replica completes about 2 runs a second with a 500m CPU limit, 3 with 1 CPU and 6 with 2 CPUs. Plan for half of that: a replica that receives runs as fast as it can complete them does not catch up after a burst. Your own code adds to it.
 - A run waits for at most half of its time limit, or half of the time its caller waits if that is shorter.
 - A queued online evaluation with a code evaluator, a workflow evaluator or an exact check that gets no turn is tried again after 5 seconds, until its retry window ends. Every other run ends with an error that asks to try again.
 - The limit is soft. Code with an open connection to the host and port of the configured `LANGWATCH_ENDPOINT` does not count towards it, so that code which calls a workflow does not hold back that workflow's own code. When the connection closes the code counts again, and a replica can run more processes than the limit until enough of them end.
