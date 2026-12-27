@@ -1,3 +1,4 @@
+import { DEFAULT_JUDGE, type JudgeDraft } from "@langwatch/monitor-contract/draft";
 /**
  * What an evaluator reads on its own page, from its prompt, its messages or its code.
  * @see modules/monitor/specs/evaluator-editor.feature
@@ -5,7 +6,6 @@
 import { describe, expect, it } from "vitest";
 
 import { evaluatorIssuesOf, variablesReadBy } from "../evaluator-variables.ts";
-import { DEFAULT_JUDGE, type JudgeDraft } from "../online-evaluation-judge.ts";
 
 const LLM: JudgeDraft = { ...DEFAULT_JUDGE, engine: "llm_judge", llmModel: "openai/gpt-6-luna" };
 const codeOf = (parameters: string) =>

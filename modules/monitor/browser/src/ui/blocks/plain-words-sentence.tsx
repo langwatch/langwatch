@@ -5,33 +5,31 @@
  */
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, Code, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import { Plus } from "lucide-react";
-import { Fragment, useId, useState, type ReactNode } from "react";
-
-import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
-import { useMonitorHost } from "../../model/monitor-host.ts";
-import { periodNounOf } from "../../model/online-evaluation-batch.ts";
 import {
   canHoldQueryResult,
-  missingQueryResultWords,
-} from "../../model/online-evaluation-deterministic.ts";
-import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
-import { NOTHING_LIT, type LitParts } from "../../model/online-evaluation-langy-edit.ts";
-import {
   conditionLabel,
-  conditionWords,
+  describeVariableSource,
+  type EditorLevel,
   isApplicationCondition,
+  missingQueryResultWords,
+  parseConditionWords,
+  periodNounOf,
+  type QueryParts,
+  type QueryVariable,
+  type SentenceReading,
   variableLabel,
-  variableSourceWords,
   withCondition,
   withoutCondition,
   withoutVariable,
   withSpanOutputVariable,
   withVariable,
-  type EditorLevel,
-  type QueryParts,
-  type QueryVariable,
-} from "../../model/online-evaluation-query-words.ts";
+} from "@langwatch/monitor-contract/draft";
+import { Plus } from "lucide-react";
+import { Fragment, useId, useState, type ReactNode } from "react";
+
+import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
+import { NOTHING_LIT, type LitParts } from "../../model/online-evaluation-langy-edit.ts";
 import {
   NO_PROJECT_FIELDS,
   variableMappingSourcesOf,
@@ -79,7 +77,7 @@ function VariableToken({
   isLit: boolean;
   label?: string;
 }) {
-  const sourceWords = variableSourceWords(variable, level);
+  const sourceWords = describeVariableSource(variable, level);
   return (
     <Popover.Root positioning={{ placement: "bottom-start" }} lazyMount unmountOnExit>
       <Popover.Trigger asChild disabled={disabled}>
@@ -206,7 +204,7 @@ function ConditionToken({
           type="button"
           data-lit={lit.conditions.has(condition.text) || undefined}
           data-testid={`plain-condition-${index}`}
-          title={conditionWords(condition) ? undefined : condition.text}
+          title={parseConditionWords(condition) ? undefined : condition.text}
         >
           {conditionLabel(condition, nameOf)}
         </SentenceToken>

@@ -21,11 +21,13 @@ httpx
 # Data modelling / validation, ubiquitous in user code.
 pydantic
 
-# What the format check reads SQL, markdown and a JSON Schema with (ADR-287). Pinned to the versions
-# langevals judged with, because another version can give another verdict.
+# What the format check reads SQL, markdown and a JSON Schema with, and what the context checks
+# compare texts with (ADR-287). Pinned to the versions langevals judged with, because another
+# version can give another verdict.
 sqlglot[rs]==28.9.0
 markdown==3.11.4
 jsonschema==4.26.0
+rapidfuzz==3.14.5
 
 # The LangWatch Python SDK, so code blocks can fetch prompts, datasets, and
 # emit traces. Pulls pydantic + httpx (already here) + otel + python-liquid;

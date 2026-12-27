@@ -1,4 +1,8 @@
-import type { ClickHouseQueryClient, IdBoundOptions } from "@langwatch/clickhouse-client";
+import {
+  type ClickHouseQueryClient,
+  COUNT_SETTINGS,
+  type IdBoundOptions,
+} from "@langwatch/clickhouse-client";
 import {
   type GatewaySpendDay,
   type GatewayUsageCount,
@@ -188,7 +192,8 @@ const utcDayStartMs = (day: string): number =>
 
 /** Each id once, in statement-sized groups. */
 function erasureChunks(ids: readonly string[]): string[][] {
-  const unique = [...new Set(ids)];
+  // In one order, so a retry asks for the same chunks and finds their mutations.
+  const unique = [...new Set(ids)].toSorted();
   return Array.from({ length: Math.ceil(unique.length / ERASURE_CHUNK) }, (_, index) =>
     unique.slice(index * ERASURE_CHUNK, (index + 1) * ERASURE_CHUNK),
   );
@@ -272,18 +277,19 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
     tenantId: string;
     gatewayRequestIds: readonly string[];
   }): Promise<void> {
-    const holding = await this.findRequestIdsHoldingCallerData({ tenantId, gatewayRequestIds });
-    for (const requestIds of erasureChunks(holding)) {
-      await this.erasure().command({
-        tenantId,
-        table: TABLE,
-        kind: "write",
-        sql:
-          `ALTER TABLE ${TABLE} UPDATE EndUserId = '', Metadata = '', Labels = [] ` +
-          "WHERE TenantId = {tenantId:String} " +
-          `AND GatewayRequestId IN {requestIds:Array(String)} AND ${HOLDS_CALLER_DATA}`,
-        params: { tenantId, requestIds },
-        settings: { mutations_sync: 2 },
+    for (const requestIds of erasureChunks(gatewayRequestIds)) {
+      await this.erasure().mutate({
+        mutations: [
+          {
+            tenantId,
+            table: TABLE,
+            change: "UPDATE EndUserId = '', Metadata = '', Labels = []",
+            where:
+              "TenantId = {tenantId:String} " +
+              `AND GatewayRequestId IN {requestIds:Array(String)} AND ${HOLDS_CALLER_DATA}`,
+            params: { tenantId, requestIds },
+          },
+        ],
       });
     }
   }
@@ -1288,6 +1294,8 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
             query,
             query_params: since === undefined ? { tenantId } : { tenantId, since },
             format: "JSONEachRow",
+            clickhouse_settings: COUNT_SETTINGS,
+            retryOnTimeout: false,
           });
           return usageRowsSchema.parse(await result.json())[0];
         };

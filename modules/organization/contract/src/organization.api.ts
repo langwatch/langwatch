@@ -170,6 +170,12 @@ export interface OrganizationCaller {
   readonly impersonatorId?: string | null;
 }
 
+/** When admins accepted the PII price, epoch ms: traces and checks alike, or checks only. */
+export type PiiPriceAcceptances = Readonly<{
+  organizationAcceptedAt: number | null;
+  checksAcceptedAt: number | null;
+}>;
+
 export type OrganizationRestMemberSummary = Readonly<{
   userId: string;
   organizationId: string;
@@ -588,6 +594,10 @@ export interface OrganizationApi {
     organizationId: string;
     userId: string;
   }): Promise<void>;
+  /** When admins accepted the PII price, epoch ms: for the whole organization, for checks only. */
+  getPiiPriceAcceptances(input: { organizationId: string }): Promise<PiiPriceAcceptances>;
+  /** An admin's acceptance of the PII price for checks only; the first record is kept. */
+  recordPiiChecksPriceAcceptance(input: { organizationId: string; userId: string }): Promise<void>;
   /** Replaces the record, leaving every other sign-up answer where it is. */
   writeGuidedOnboardingState(input: {
     organizationId: string;

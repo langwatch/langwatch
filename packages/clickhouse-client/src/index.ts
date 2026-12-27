@@ -65,6 +65,7 @@ export {
   ClickHouseVendorClientFactory,
   createVendorClientResiliencePolicy,
   createResilientVendorClient,
+  COUNT_SETTINGS,
   DEFAULT_CLICKHOUSE_SETTINGS,
   READ_BACK_FOLD_INSERT_SETTINGS,
   withClickHouseDefaultQuerySettings,
@@ -102,6 +103,11 @@ export {
   ClickHouseWritesHeldError,
   OrganizationMoveUnknownError,
 } from "./organizationMoveErrors.ts";
+export type { RequestedMutation, TrackedMutation } from "./mutationStatement.ts";
+export {
+  ClickHouseMutationFailedError,
+  ClickHouseMutationRunningError,
+} from "./trackedMutations.ts";
 export {
   isMoveFenceRefusal,
   isMoveNameOf,

@@ -118,6 +118,19 @@ export const monitorTestFields = {
 export const MONITOR_PAID_RUN_DESCRIPTION =
   "The judge calls are paid. If the call times out or the connection drops, do not call it again on your own: it may have run, and a second call is a new paid run. Tell the user and ask first.";
 
+export const monitorPreconditionsInputSchema = z.array(
+  z.object({
+    field: z.string().describe("A trace field, such as input or metadata.labels"),
+    rule: z.enum(["is", "contains", "not_contains", "matches_regex"]),
+    value: z.string().min(1).max(500),
+    key: z.string().optional().describe('The key of metadata.value to read, such as "plan"'),
+    subkey: z.string().optional(),
+  }),
+);
+
+export const MONITOR_PRECONDITIONS_DESCRIPTION =
+  'Judge a match only when it meets all of these conditions, such as { "field": "metadata.labels", "rule": "contains", "value": "vip" }. Fields: input, output, traces.origin, traces.error, metadata.user_id, metadata.thread_id, metadata.customer_id, metadata.labels, metadata.prompt_ids, metadata.value, spans.type, spans.model, topics.topics, events.event_type, annotations.hasAnnotation. Not read at level batch.';
+
 export const MONITOR_UPDATE_END_RULE_DESCRIPTION =
   "When a conversation counts as ended; it replaces the saved rule as a whole. Left out keeps the saved one, null clears it. Leaving level conversation clears it.";
 

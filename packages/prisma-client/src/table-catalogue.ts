@@ -59,6 +59,7 @@ export const prismaTableCatalogue = {
   "OrganizationInvite": "OrganizationInvite",
   "Monitor": "Monitor",
   "OnlineEvaluationBatchWindow": "OnlineEvaluationBatchWindow",
+  "EvaluationReviewBatch": "EvaluationReviewBatch",
   "OnlineEvaluationBackfill": "OnlineEvaluationBackfill",
   "Cost": "Cost",
   "Topic": "Topic",
@@ -834,6 +835,8 @@ export const prismaModelFieldCatalogue = {
     "instantEvalsEnabledByUserId",
     "piiRedactionModelAcceptedAt",
     "piiRedactionModelAcceptedByUserId",
+    "piiChecksPriceAcceptedAt",
+    "piiChecksPriceAcceptedByUserId",
     "connectLastSyncAt",
     "connectLastSyncError",
     "issuedLicenses",
@@ -1222,6 +1225,8 @@ export const prismaModelFieldCatalogue = {
     "systemCreated",
     "batchStartsAt",
     "evaluatorSince",
+    "piiEnabledAt",
+    "piiPriceConfirmedAt",
     "preconditionsAfterQuery"
   ],
   "OnlineEvaluationBatchWindow": [
@@ -1242,6 +1247,18 @@ export const prismaModelFieldCatalogue = {
     "lateAfterTraceId",
     "lateSinceAt",
     "byConversation"
+  ],
+  "EvaluationReviewBatch": [
+    "id",
+    "projectId",
+    "monitorId",
+    "evaluatorVersion",
+    "items",
+    "reviews",
+    "createdById",
+    "createdAt",
+    "closedAt",
+    "openMonitorId"
   ],
   "OnlineEvaluationBackfill": [
     "id",
@@ -1809,7 +1826,8 @@ export const prismaModelFieldCatalogue = {
     "expectedOutput",
     "anchorKind",
     "anchorId",
-    "anchorPath"
+    "anchorPath",
+    "correction"
   ],
   "ModelProvider": [
     "id",
@@ -4269,6 +4287,11 @@ export const prismaModelFieldCatalogue = {
     "endedByUserId",
     "keptFree",
     "capNoticedMonth",
+    "checksFreeMonthlyNanoUsd",
+    "checksMaximumNanoUsd",
+    "checksNoticedMonth",
+    "checksNoticedMaximumNanoUsd",
+    "checksNoticedCharged",
     "updatedAt"
   ]
 } as const;
@@ -4489,6 +4512,7 @@ export const prismaRelationCatalogue = {
     "evaluator": "Evaluator"
   },
   "OnlineEvaluationBatchWindow": {},
+  "EvaluationReviewBatch": {},
   "OnlineEvaluationBackfill": {},
   "Cost": {
     "project": "Project"

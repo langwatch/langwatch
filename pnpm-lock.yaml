@@ -4256,6 +4256,9 @@ importers:
       '@langwatch/coding-agent-contract':
         specifier: workspace:*
         version: link:../../../../modules/coding-agent/contract
+      '@langwatch/data-privacy-contract':
+        specifier: workspace:*
+        version: link:../../../../modules/data-privacy/contract
       '@langwatch/enterprise-billing-contract':
         specifier: workspace:*
         version: link:../../billing/contract
@@ -8821,6 +8824,9 @@ importers:
       '@langwatch/analytics-contract':
         specifier: workspace:*
         version: link:../../analytics/contract
+      '@langwatch/annotation-contract':
+        specifier: workspace:*
+        version: link:../../annotation/contract
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
@@ -8944,6 +8950,9 @@ importers:
       '@langwatch/upgrade':
         specifier: workspace:*
         version: link:../../../packages/upgrade
+      '@langwatch/user-contract':
+        specifier: workspace:*
+        version: link:../../user/contract
       '@langwatch/workflow-contract':
         specifier: workspace:*
         version: link:../../workflow/contract
@@ -9002,9 +9011,6 @@ importers:
       '@langwatch/trace-process':
         specifier: workspace:*
         version: link:../../trace/process
-      '@langwatch/user-contract':
-        specifier: workspace:*
-        version: link:../../user/contract
       '@opentelemetry/api':
         specifier: ~1.10.0
         version: 1.10.0
@@ -10094,6 +10100,9 @@ importers:
       '@langwatch/model-provider-contract':
         specifier: workspace:*
         version: link:../../model-provider/contract
+      '@langwatch/monitor-client':
+        specifier: workspace:*
+        version: link:../../monitor/client
       '@langwatch/onboarding-client':
         specifier: workspace:*
         version: link:../../onboarding/client
@@ -12414,6 +12423,9 @@ importers:
       '@langwatch/analytics-filters':
         specifier: workspace:*
         version: link:../../analytics/filters
+      '@langwatch/annotation-contract':
+        specifier: workspace:*
+        version: link:../../annotation/contract
       '@langwatch/api':
         specifier: workspace:*
         version: link:../../../packages/api
@@ -12435,6 +12447,9 @@ importers:
       '@langwatch/design-system':
         specifier: workspace:*
         version: link:../../../packages/design-system
+      '@langwatch/enterprise-billing-contract':
+        specifier: workspace:*
+        version: link:../../../enterprise/modules/billing/contract
       '@langwatch/entitlement-contract':
         specifier: workspace:*
         version: link:../../entitlement/contract
@@ -12453,6 +12468,9 @@ importers:
       '@langwatch/feature-flag-contract':
         specifier: workspace:*
         version: link:../../feature-flag/contract
+      '@langwatch/gateway-client':
+        specifier: workspace:*
+        version: link:../../gateway/client
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../packages/handled-error
@@ -12474,9 +12492,6 @@ importers:
       '@langwatch/prompt-client':
         specifier: workspace:*
         version: link:../../prompt/client
-      '@langwatch/redaction':
-        specifier: workspace:*
-        version: link:../../../packages/redaction
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
@@ -12584,9 +12599,18 @@ importers:
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module
+      '@langwatch/redaction':
+        specifier: workspace:*
+        version: link:../../../packages/redaction
+      '@langwatch/time':
+        specifier: workspace:*
+        version: link:../../../packages/time
       '@noble/hashes':
         specifier: 'catalog:'
         version: 2.4.0
+      diff:
+        specifier: 'catalog:'
+        version: 9.0.0
       zod:
         specifier: 'catalog:'
         version: 4.6.7
@@ -12612,6 +12636,9 @@ importers:
       '@langwatch/authz-contract':
         specifier: workspace:*
         version: link:../../authz/contract
+      '@langwatch/data-privacy-contract':
+        specifier: workspace:*
+        version: link:../../data-privacy/contract
       '@langwatch/evaluation-contract':
         specifier: workspace:*
         version: link:../../evaluation/contract
@@ -13622,6 +13649,9 @@ importers:
       '@langwatch/eventing':
         specifier: workspace:*
         version: link:../../../packages/eventing
+      '@langwatch/evaluation-contract':
+        specifier: workspace:*
+        version: link:../../evaluation/contract
       '@langwatch/experiment-contract':
         specifier: workspace:*
         version: link:../../experiment/contract
@@ -17174,6 +17204,9 @@ importers:
       '@langwatch/model-provider-contract':
         specifier: workspace:*
         version: link:../../model-provider/contract
+      '@langwatch/monitor-client':
+        specifier: workspace:*
+        version: link:../../monitor/client
       '@langwatch/observability':
         specifier: workspace:*
         version: link:../../../packages/observability

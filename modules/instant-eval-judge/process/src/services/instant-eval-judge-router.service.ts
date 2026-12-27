@@ -78,8 +78,9 @@ export class InstantEvalJudgeRouterService {
       if (!limit.aborted || input.signal?.aborted) throw error;
       const skipped = instantEvalSkipped("classifier_timed_out");
       if (!(error instanceof InstantEvalJudgeStoppedError)) return skipped;
-      const { inputTokens, outputTokens, costNanoUsd } = error;
-      return { ...skipped, inputTokens, outputTokens, costNanoUsd };
+      const { inputTokens, outputTokens, costNanoUsd, mayStillBeCharged } = error;
+      const late = mayStillBeCharged ? { mayStillBeCharged } : {};
+      return { ...skipped, inputTokens, outputTokens, costNanoUsd, ...late };
     }
   }
 
@@ -108,7 +109,7 @@ export class InstantEvalJudgeRouterService {
     input: RoutedClassification;
     groups: readonly { kind: InstantEvalQuestionKind; questions: readonly InstantEvalQuestion[] }[];
   }): Promise<InstantEvalJudgeKindPart>[] {
-    const { projectId, text, signal, route, scenario, costCeiling } = input;
+    const { projectId, text, signal, route, scenario, costCeiling, onLateSpend } = input;
     const { table } = this.deps;
     const plans = groups.map(({ kind, questions }) =>
       instantEvalJudgeRoutePlanOf({ route, text, questions, table, kind }),
@@ -122,6 +123,7 @@ export class InstantEvalJudgeRouterService {
         logger: this.logger,
         scenario,
         costCeiling,
+        onLateSpend,
       }),
     );
     const leads = instantEvalJudgeFirstSendLeadsOf({ plans, table });
@@ -178,7 +180,7 @@ export class InstantEvalJudgeRouterService {
     return instantEvalMergedJudgementOf({ questions, parts: [...done, ...skips] });
   }
 
-  /** The caller's stop, carrying what every part paid; the bare stop when nothing was paid. */
+  /** The caller's stop, carrying what every part paid; the bare stop when nothing was sent. */
   private stopped({
     settled,
     done,
@@ -196,13 +198,16 @@ export class InstantEvalJudgeRouterService {
     let inputTokens = 0;
     let outputTokens = 0;
     let costNanoUsd = 0;
+    let mayStillBeCharged: true | undefined;
     for (const paid of [...done.map((part) => part.judgement), ...stopped]) {
       inputTokens += paid.inputTokens;
       outputTokens += paid.outputTokens ?? 0;
       costNanoUsd += paid.costNanoUsd ?? 0;
+      mayStillBeCharged ||= paid.mayStillBeCharged;
     }
-    if (!isInstantEvalSpendBillable({ inputTokens, costNanoUsd })) return cause;
-    return new InstantEvalJudgeStoppedError({ inputTokens, outputTokens, costNanoUsd, cause });
+    const spent = { inputTokens, outputTokens, costNanoUsd, mayStillBeCharged };
+    if (!isInstantEvalSpendBillable(spent) && !mayStillBeCharged) return cause;
+    return new InstantEvalJudgeStoppedError({ ...spent, cause });
   }
 
   /** Today's classifier call, priced as routed; under a ceiling it holds its worst case first. */

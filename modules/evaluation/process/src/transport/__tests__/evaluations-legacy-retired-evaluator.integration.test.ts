@@ -5,6 +5,7 @@
  * @see modules/evaluator/specs/retired-evaluators.feature
  */
 import { AnalyticsApi } from "@langwatch/analytics-contract";
+import { AnnotationApi } from "@langwatch/annotation-contract";
 import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
@@ -29,6 +30,7 @@ import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { TraceApi } from "@langwatch/trace-contract";
+import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -95,6 +97,8 @@ async function doorOver({
     stores: memoryStores(),
     peers: [
       testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
+      testPeer({ token: AnnotationApi, instance: createApiFixture<AnnotationApi>() }),
+      testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({
         token: WorkflowApi,
         instance: createApiFixture<WorkflowApi>({ findEvaluatorWorkflows: async () => [] }),

@@ -76,6 +76,7 @@ export function spanReceived({
   traceId = id,
   createdAt,
   parentSpanId = null,
+  name = "llm-call",
   origin,
 }: Readonly<{
   id: string;
@@ -83,6 +84,7 @@ export function spanReceived({
   traceId?: string;
   createdAt: number;
   parentSpanId?: string | null;
+  name?: string;
   origin?: string;
 }>): ReplayEvent {
   return {
@@ -101,6 +103,7 @@ export function spanReceived({
         traceId,
         spanId: `${id}-span`,
         parentSpanId,
+        name,
         attributes: origin ? [originAttribute(origin)] : [],
       },
       resource: { attributes: [] },

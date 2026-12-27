@@ -44,6 +44,7 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
       anchorKind: parsed.anchorKind ?? null,
       anchorId: parsed.anchorId ?? null,
       anchorPath: parsed.anchorPath ?? null,
+      correction: parsed.correction ?? null,
       createdAt: now,
       updatedAt: now,
     });
@@ -75,6 +76,7 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
       scoreOptions: parsed.scoreOptions === undefined ? current.scoreOptions : parsed.scoreOptions,
       expectedOutput:
         parsed.expectedOutput === undefined ? current.expectedOutput : parsed.expectedOutput,
+      correction: parsed.correction === undefined ? current.correction : parsed.correction,
       updatedAt: toDate(nowInstant()),
     });
 

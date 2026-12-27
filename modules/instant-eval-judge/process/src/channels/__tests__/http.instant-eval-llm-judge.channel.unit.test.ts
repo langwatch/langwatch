@@ -13,10 +13,11 @@ import type {
   InstantEvalScoreQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import { MockAgent } from "undici";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HttpInstantEvalHostedDecisionsChannel } from "../http/http.instant-eval-hosted-decisions.channel.ts";
 import { HttpInstantEvalLlmJudgeChannel } from "../http/http.instant-eval-llm-judge.channel.ts";
+import type { InstantEvalLlmLateUsage } from "../instant-eval-llm-judge.channel.ts";
 
 const QUESTION: InstantEvalBooleanQuestion = {
   id: "upset",
@@ -163,7 +164,13 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
 
     const answer = await llm().judge(request("openai_responses"));
 
-    expect(answer).toEqual({ outcome: "skipped", reason, inputTokens: 0, outputTokens: 0 });
+    expect(answer).toEqual({
+      outcome: "skipped",
+      reason,
+      ...(status === 429 || status >= 500 ? { isRetryable: true } : {}),
+      inputTokens: 0,
+      outputTokens: 0,
+    });
   });
 
   it("skips an answer without an evaluation call as failed, keeping its billed tokens", async () => {
@@ -203,7 +210,7 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
     });
   });
 
-  /** @scenario "An LLM call that went out with no usage back keeps its hold on the ceiling" */
+  /** @scenario "A provider call that went out with no usage back keeps its hold on the ceiling" */
   it("marks a call past its timeout as usage unread, with no tokens", async () => {
     agent
       .get("https://eu.api.openai.com")
@@ -246,7 +253,70 @@ describe("HttpInstantEvalLlmJudgeChannel", () => {
     }
   });
 
-  /** @scenario "An LLM call that went out with no usage back keeps its hold on the ceiling" */
+  /** @scenario "A send given up on is left to finish and its tokens are reported late" */
+  it("throws the caller's stop when it lands in the middle of the answer", async () => {
+    const stop = new AbortController();
+    const server = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.write('{"output": [');
+      setTimeout(() => stop.abort(new DOMException("stopped", "AbortError")), 50);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      const channel = HttpInstantEvalLlmJudgeChannel.create({
+        keys: { openai_responses: "lw-openai" },
+        openAiOrigin: `http://127.0.0.1:${port}`,
+      });
+
+      const answer = channel.judge(request("openai_responses"), stop.signal);
+
+      await expect(answer).rejects.toMatchObject({ name: "AbortError" });
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  /** @scenario "A send given up on is left to finish and its tokens are reported late" */
+  it("reports the tokens of a call past its timeout once the answer lands", async () => {
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/responses", method: "POST" })
+      .reply(200, { usage: { input_tokens: 500, output_tokens: 900 } })
+      .delay(200);
+    const onLateUsage = vi.fn<InstantEvalLlmLateUsage>();
+
+    const answer = await llm().judge({
+      ...request("openai_responses"),
+      timeoutMs: 20,
+      onLateUsage,
+    });
+
+    expect(answer).toMatchObject({ outcome: "skipped", isUsageUnread: true });
+    expect(onLateUsage).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(onLateUsage).toHaveBeenCalledExactlyOnceWith({ inputTokens: 500, outputTokens: 900 }),
+    );
+  });
+
+  /** @scenario "An answer that reports no usage is billed from its size" */
+  it("counts an answer with no usage from the bytes sent and received", async () => {
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/responses", method: "POST" })
+      .reply(200, {
+        output: [{ type: "function_call", name: "evaluation", arguments: '{"result":true}' }],
+      });
+
+    const answer = await llm().judge(request("openai_responses"));
+
+    expect(answer).toMatchObject({ outcome: "answered", verdict: true });
+    expect(answer.inputTokens).toBeGreaterThan(100);
+    expect(answer.outputTokens).toBeGreaterThan(10);
+  });
+
+  /** @scenario "A provider call that went out with no usage back keeps its hold on the ceiling" */
   it("does not mark a refused call, which the provider answered, as usage unread", async () => {
     agent
       .get("https://eu.api.openai.com")
@@ -554,6 +624,7 @@ describe("HttpInstantEvalLlmJudgeChannel, given a score or category question", (
 });
 
 describe("HttpInstantEvalHostedDecisionsChannel", () => {
+  /** @scenario "A Decisions call on LangWatch's key caches only what it marks" */
   it("asks the Decisions API with LangWatch's key and keeps the billed input tokens", async () => {
     let authorization: unknown;
     let body: unknown;
@@ -584,6 +655,32 @@ describe("HttpInstantEvalHostedDecisionsChannel", () => {
     expect(authorization).toBe("Bearer lw-decisions");
     // The model is the table's, never a default the code holds.
     expect(body).toMatchObject({ model: "decision-model-a" });
+    expect(body).toMatchObject({ prompt_cache_options: { mode: "explicit" } });
+  });
+
+  /** @scenario "A backend sends a refused call once more when its table entry says so" */
+  it.each([
+    [429, true],
+    [503, true],
+    [400, undefined],
+  ])("says whether a %i may be sent again, sending it once itself", async (status, isRetryable) => {
+    agent
+      .get("https://eu.api.openai.com")
+      .intercept({ path: "/v1/decisions", method: "POST" })
+      .reply(status, { error: { message: "refused" } });
+    const channel = HttpInstantEvalHostedDecisionsChannel.create({
+      apiKey: "lw-decisions",
+      dispatcher: agent,
+    });
+
+    const answer = await channel.classify({
+      text: "user: late",
+      questions: [QUESTION],
+      model: "decision-model-a",
+    });
+
+    expect(answer.verdicts).toEqual([]);
+    expect(answer.isRetryable).toBe(isRetryable);
   });
 
   /** @scenario "A decision-model leg is billed for its output tokens too" */

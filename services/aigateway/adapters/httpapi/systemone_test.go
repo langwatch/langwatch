@@ -233,7 +233,7 @@ func TestSystemOne_ProviderErrorKeepsItsStatus(t *testing.T) {
 	assert.Empty(t, confirms, "a refused call is not confirmed spend")
 }
 
-// @scenario "A System One call on a key without a TypeSafe provider is refused"
+// @scenario "A System One call on a key without a TypeSafe or Azure provider is refused"
 func TestSystemOne_KeyWithoutTypeSafeIsRefused(t *testing.T) {
 	vendor := newSystemOneVendor(t, http.StatusOK, systemOneAnswer)
 	gw := newSystemOneGateway(t, systemOneSetup{creds: []domain.Credential{openAICred(map[string]string{"base_url": vendor.server.URL})}})
@@ -244,6 +244,7 @@ func TestSystemOne_KeyWithoutTypeSafeIsRefused(t *testing.T) {
 	assert.Less(t, rec.Code, 500, rec.Body.String())
 	assert.Equal(t, string(domain.ErrProviderNotBound), gjson.Get(rec.Body.String(), "error.type").String(), rec.Body.String())
 	assert.Contains(t, gjson.Get(rec.Body.String(), "error.message").String(), `"typesafe"`)
+	assert.Contains(t, gjson.Get(rec.Body.String(), "error.message").String(), `"azure"`)
 	_, _, _, hits := vendor.snapshot()
 	assert.Equal(t, 0, hits)
 }

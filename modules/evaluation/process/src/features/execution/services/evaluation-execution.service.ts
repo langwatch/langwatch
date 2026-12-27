@@ -479,8 +479,9 @@ export class EvaluationExecutionService {
     const guardrail = isGuardrail === true || guardrailDirection !== undefined;
     if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
     if (isExactCheckType(builtInType)) {
-      const exactCheck = { ...run, evaluatorType: builtInType, evaluator };
-      return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail });
+      const isQueued = params.monitor?.queued;
+      const exactCheck = { ...run, evaluatorType: builtInType, evaluator, isQueued };
+      return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail, guardrailDirection });
     }
     return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
   }

@@ -12,6 +12,15 @@ export interface MonitorSchedule {
   windowDays?: number;
 }
 
+/** One "Only when" condition; a match must meet all of them. */
+export interface MonitorPrecondition {
+  field: string;
+  rule: "is" | "contains" | "not_contains" | "matches_regex";
+  value: string;
+  key?: string;
+  subkey?: string;
+}
+
 /** The query fields of an online evaluation; absent where the project does not have them. */
 export interface MonitorQueryFields {
   query?: string | null;
@@ -31,7 +40,7 @@ export interface MonitorSummary extends MonitorQueryFields {
   sample: number;
   level: string;
   evaluatorId: string | null;
-  preconditions: unknown;
+  preconditions: MonitorPrecondition[] | null;
   parameters: unknown;
   mappings: unknown;
   threadIdleTimeout: number | null;
@@ -93,6 +102,8 @@ export type MonitorEstimate =
       matchedUnit?: "trace" | "conversation";
       calls: MonitorDailyFigure;
       costPerDayUsd: number | null;
+      /** How the cost was priced; absent from an older LangWatch. */
+      pricing?: { basis: string; detail?: string };
     }
   | { valid: false; issues: MonitorQueryIssue[] };
 
@@ -126,6 +137,7 @@ export async function estimateMonitor(body: {
   query: string;
   sample?: number;
   engine: MonitorEstimateEngine;
+  preconditions?: MonitorPrecondition[];
 }): Promise<MonitorEstimate> {
   return makeRequest("POST", "/api/v1/monitors/estimate", body) as Promise<MonitorEstimate>;
 }
@@ -370,6 +382,26 @@ export async function getMonitorTopics({
   return readOfMonitor({ id, read: "topics", params }) as Promise<MonitorTopics>;
 }
 
+/** The tool spans of the last 7 days, which a template judging one tool can be pointed at. */
+export async function listTemplateSpanNames(): Promise<{
+  names: { name: string; count: number }[];
+}> {
+  return makeRequest("GET", "/api/v1/monitors/template-span-names") as Promise<{
+    names: { name: string; count: number }[];
+  }>;
+}
+
+export async function applyMonitorTemplates(body: {
+  templates: { templateId: string; span?: string }[];
+  models?: { llmJudge?: string; decision?: string };
+}): Promise<{
+  created: { templateId: string; monitorId: string; evaluatorId: string; name: string }[];
+}> {
+  return makeRequest("POST", "/api/v1/monitors/templates/apply", body) as Promise<{
+    created: { templateId: string; monitorId: string; evaluatorId: string; name: string }[];
+  }>;
+}
+
 export async function listMonitors(): Promise<MonitorSummary[]> {
   return makeRequest("GET", "/api/v1/monitors") as Promise<MonitorSummary[]>;
 }
@@ -389,12 +421,14 @@ export async function createMonitor(
     sample?: number;
     evaluatorId?: string;
     level?: string;
+    enabled?: boolean;
+    preconditions?: MonitorPrecondition[];
     parameters?: Record<string, unknown>;
   },
 ): Promise<MonitorSummary> {
   return makeRequest("POST", "/api/v1/monitors", {
     ...data,
-    preconditions: [],
+    preconditions: data.preconditions ?? [],
     parameters: data.parameters ?? {},
   }) as Promise<MonitorSummary>;
 }
@@ -409,6 +443,7 @@ export async function updateMonitor(
     enabled?: boolean;
     executionMode?: string;
     sample?: number;
+    preconditions?: MonitorPrecondition[];
     parameters?: Record<string, unknown>;
   },
 ): Promise<MonitorSummary> {

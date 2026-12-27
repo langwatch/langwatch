@@ -103,6 +103,7 @@ function nurturing({
   const pipeline = buildNurturingPipeline({
     deliver: (input) => delivery.deliver(input),
     organizationMembers: async () => ["user-1"],
+    organizationAdmins: async () => ["user-1"],
     projectOrganization: async () => "org-1",
     guidedTurnFailed: async () => undefined,
     usageReportReceived: async () => undefined,

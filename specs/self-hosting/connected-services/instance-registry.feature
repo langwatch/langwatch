@@ -115,4 +115,12 @@ Feature: The registry of self-hosted installs
     When an operator opens an install
     Then the rungs it reached are shown with the day each was reached
     And the rungs it never reached are shown as never reached
+    And the rungs its last report did not carry are shown as not reported
     And the domains are shown with their counts
+
+  @unit
+  Scenario: The list never shows a number an install did not report as zero
+    Given an install whose last report lacks its users and its traces
+    When an operator opens the list
+    Then its users and its traces are shown as not reported
+    And the numbers the report did carry are shown

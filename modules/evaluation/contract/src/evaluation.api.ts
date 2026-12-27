@@ -15,6 +15,7 @@ import type {
   EvaluationCostRecord,
   EvaluationModelLookup,
   EvaluationMonitorSummary,
+  EvaluationGuardrailsLookup,
   EvaluationSlugLookup,
   EvaluationSlugMatch,
   GuardrailCheckInput,
@@ -47,6 +48,7 @@ import type {
   UpsertEvaluationRunCommand,
 } from "./evaluation.commands.ts";
 import type {
+  EvaluationUsageCount,
   EvaluatorOutcomeCount,
   EvaluatorOutcomeCountQuery,
   EvaluatorProjectUsageList,
@@ -54,6 +56,7 @@ import type {
   EvaluatorTypeUsage,
   EvaluatorVersionCoverageCount,
   EvaluatorTypeUsageQuery,
+  ProjectLastEvaluation,
 } from "./evaluation.ops.ts";
 import type {
   MonitorPerformanceForProjectInput,
@@ -285,6 +288,8 @@ export interface EvaluationApi {
   listOnlineEvaluationTopics(input: OnlineEvaluationTopicsInput): Promise<OnlineEvaluationTopics>;
   /** Online evaluator runs scheduled in `[since, until)` per project: counts and codes only. */
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]>;
+  /** Each project's newest run scheduled in `[since, until)`; one that ran none is left out. */
+  findLastEvaluations(input: EvaluatorOutcomeCountQuery): Promise<ProjectLastEvaluation[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, busiest first (ADR-202). */
   countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]>;
   /** Every tenant's runs in `[since, until)` per evaluator type, with and without a version. */
@@ -296,6 +301,11 @@ export interface EvaluationApi {
   countEvaluatorRunsByProject(
     input: EvaluatorProjectUsageQuery,
   ): Promise<EvaluatorProjectUsageList>;
+  /** The usage report's figures: online runs scheduled from `since`, failed and skipped apart. */
+  countUsage(input: {
+    projectIds: readonly string[];
+    since: number;
+  }): Promise<EvaluationUsageCount>;
 
   // The public evaluation doors: the evaluate paths reach the same capability
   // every other caller does.
@@ -318,6 +328,8 @@ export interface EvaluationApi {
   resolveSavedEvaluator(input: SavedEvaluatorLookup): Promise<SavedEvaluatorResolution>;
   /** One monitor by slug, or null. */
   findMonitorBySlug(input: EvaluationSlugLookup): Promise<EvaluationMonitorSummary | null>;
+  /** Whether a saved PII evaluator has guardrails and every one of them is switched off. */
+  isPiiGuardrailSwitchedOff(input: EvaluationGuardrailsLookup): Promise<boolean>;
   /** One dataset by slug, or null. */
   findDatasetBySlug(input: EvaluationSlugLookup): Promise<EvaluationSlugMatch | null>;
   /** The model the project's cascade resolves for one feature key, or null. */

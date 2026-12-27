@@ -71,6 +71,7 @@ function createInputOf({
   return {
     projectId,
     name: input.name,
+    ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
     checkType: input.checkType,
     executionMode: input.executionMode,
     preconditions: input.preconditions,
@@ -131,7 +132,7 @@ function enableSpends(call: "update" | "toggle"): RestSpendingConfirmation<Monit
       const { name, starts, dailyCapUsd } = await app.previewEnable({
         id,
         projectId,
-        // A toggle saves nothing else, so it has nothing to be refused for.
+        // A toggle saves nothing else, so only switching on can be refused.
         ...(call === "update" ? { changes: monitorRestUpdateInputSchema.parse(input) } : {}),
       });
       return starts ? { name, recordId: id, cost: dailyLimitSentence(dailyCapUsd) } : null;
@@ -311,7 +312,8 @@ export function createMonitorsRest(): Readonly<{
       .withStatus(201)
       .withDocs({
         tags: ["Monitors"],
-        description: "Create a new online evaluation monitor",
+        description:
+          "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused.",
       })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor }, project) =>

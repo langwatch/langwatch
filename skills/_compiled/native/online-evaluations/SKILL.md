@@ -3,7 +3,7 @@ name: online-evaluations
 user-prompt: "Set up online evaluations for my agent"
 description: Configure LangWatch online evaluations and guardrails for production traffic. Use when the user wants to score live traces or threads, monitor production quality, sample incoming traffic, or synchronously block unsafe requests and responses. Do not use for batch experiments.
 license: MIT
-compatibility: Works with Claude Code and similar AI assistants. The `langwatch` CLI is the only interface for platform operations and documentation.
+compatibility: Works with Claude Code and similar AI assistants. Platform operations go through the `langwatch` CLI, or the LangWatch MCP tools when they are connected.
 ---
 
 # Set Up Online Evaluations and Guardrails
@@ -74,6 +74,10 @@ Discover the installed CLI contract first:
 langwatch monitor create --help
 ```
 
+With the LangWatch MCP server connected and no CLI, the same steps are tools: `platform_create_evaluator`, `platform_check_monitor_query`, `platform_create_monitor`, `platform_update_monitor`, `run_query` and `platform_create_trigger`.
+
+A ready-made one may already fit. `langwatch monitor templates` lists them, and `langwatch monitor apply-template <templateId>` creates the evaluator and an online evaluation that runs at once. One that calls a model gets a daily cap of 1 USD. One that judges a tool needs `--span <toolName>`.
+
 An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
 1. **Level.** Use `trace` for per-interaction quality, `conversation` for multi-message outcomes such as whether the request was solved, and `batch` with `--schedule` for a periodic review.
@@ -86,6 +90,8 @@ An online evaluation has three parts: a level, a query that chooses what to judg
      --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
+   `langwatch/query` judges with the query alone and costs nothing. `--code check.py --input output` saves a Python check. A judge whose `model` is a decision model can answer more questions in the same call with `--decision-asks`.
+
 3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition. At `trace` and `conversation` level the online evaluation sets the period itself, so add no time condition:
 
    ```sql online-evaluation
@@ -94,22 +100,15 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    WHERE Origin IN ('', 'application') AND TraceCount > 3
    ```
 
-   Check it before saving. The answer names each issue and what to change, and about how much matched. Nothing matched means the condition is wrong or there is no such traffic: say which.
+   Check it before saving. The answer names each issue and what to change, about how much matched, and what judging it costs a day. Nothing matched means the condition is wrong or there is no such traffic: say which.
 
    ```bash
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
    ```
 
-4. **Try it.** `preview` lists the traces the query picks, at no cost. `test` judges them and answers each verdict and the cost. The judge calls are paid: ask the user for the amount before you pass `--limit-usd`, and never fill it in yourself.
+   To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
 
-   ```bash
-   langwatch monitor preview --level conversation --query-file query.sql --evaluator-id <id> --format json
-   langwatch monitor test --level conversation --query-file query.sql --evaluator-id <id> --limit-usd <usd> --format json
-   ```
-
-   Read the verdicts. When one is wrong, change the prompt or the query and say so. `totalCostUsd` is null when the cost cannot be read, as for a workflow or custom code evaluator: tell the user it is unknown, not zero, and that only `--limit` caps such a run. If the command times out or disconnects, do not run it again on your own: a second run is paid again.
-
-5. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
 
    ```bash
    langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
@@ -117,7 +116,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
 
    Tell the user what `scope` in the answer says it judges.
 
-6. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
 
    ```bash
    langwatch trigger create "Request not solved" --monitor-id <monitorId> \
@@ -137,6 +136,10 @@ langwatch monitor get <idOrSlugOrName> --format json
 ```
 
 The task is complete only when the created monitor appears with the intended evaluator, query, execution mode, level, sample rate, and enabled state. The API answers level `thread` for a conversation.
+
+## Change the Evaluator
+
+Each `langwatch evaluator update` that changes something saves a new version, and the online evaluation runs the latest one unless it names a label. Say what changed with `--commit-message`. `langwatch evaluator versions <id>` lists them and `langwatch evaluator restore <id> <version>` brings a whole old one back as the newest, or says it already is the same. Labels do not move by themselves.
 
 ## Add a Guardrail
 
@@ -167,17 +170,12 @@ Treat the snippet as a shape, not a substitute for the installed docs. Preserve 
 
 For an online evaluation:
 
-1. Send or reuse a representative traced interaction in the target project.
+1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Read a real result. A trace that names no origin is judged about five minutes after it arrives, a conversation once it ended, a batch on its schedule:
-
+3. Check every 15 seconds, for up to 3 minutes, until the result of that trace has the status `processed`. Without one, sampling or the query may have left the trace out: try up to 3 other interactions the query matches, then tell the user the evaluation is not verified yet. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
    ```bash
-   langwatch monitor results <monitorId> --latest --format json
+   langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
    ```
-
-   An empty list does not say why. The trace may still be waiting, sampling may have left it out, or the query may not match it. Read `sample` with `langwatch monitor get <monitorId>` and run `langwatch monitor check-query` before you name a cause.
-
-   The project needs the new online evaluations editor. Without it the command answers 403: confirm that a real result appears in Online Evaluations analytics instead.
 
 For a guardrail:
 
@@ -186,26 +184,11 @@ For a guardrail:
 3. Verify the blocked path does not reach the protected operation.
 4. Verify both outcomes are traced without exposing sensitive content.
 
-## Read the Results
-
-```bash
-langwatch monitor list --results --format json
-langwatch monitor results <monitorId> --days 7 --format json
-langwatch monitor results <monitorId> --failed --format json
-```
-
-`results` has the pass rate or score, the runs, the cost, each evaluator version, and `failureReasons`: the most frequent errors and skips. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
-
-`contentHidden` or `costHidden` in the answer means this API key may not see the text or the cost. Tell the user, and do not report a hidden cost as zero.
-
-If the LangWatch MCP server is connected, `platform_get_monitor_results` reads the same: `view` is `overview`, `latest`, `batches` or `topics`.
-
 ## Common Mistakes
 
 - Do not create a batch experiment from this skill.
 - Do not describe a synchronous guardrail as asynchronous monitoring.
 - Do not enable an expensive evaluator on all traffic without considering sampling and cost.
 - Do not save a query you have not checked with `langwatch monitor check-query`.
-- Do not repeat a `monitor test` or `monitor backtest` that failed or timed out without asking: each run is paid.
 - Do not create duplicate monitors without inspecting the project first.
 - Do not claim success after saving configuration. Verify a real monitor or guardrail behavior.

@@ -12,6 +12,7 @@ import {
   type InstantEvalPricing,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
+  type InstantEvalLateSpend,
   type InstantEvalQuestion,
   instantEvalTextBudget,
   isInstantEvalJudgeLlmKind,
@@ -19,7 +20,10 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 
 import { prepareInstantEvalText } from "./instant-eval-classifier-text.rules.ts";
-import { instantEvalLlmJudgePromptOf } from "./instant-eval-llm-judge-wire.rules.ts";
+import {
+  instantEvalLlmJudgePromptOf,
+  instantEvalLlmPromptJobOf,
+} from "./instant-eval-llm-judge-wire.rules.ts";
 import {
   instantEvalLlmContentBudgetTokensOf,
   instantEvalLlmJudgeMaxOutputTokensOf,
@@ -93,6 +97,14 @@ export function instantEvalJudgeSpendAfterCall({
   };
 }
 
+/** What one send cost whose usage came only after its call gave it up: a spend of its own. */
+export function instantEvalJudgeLateSpendOf(
+  send: Omit<Parameters<typeof instantEvalJudgeSpendAfterCall>[0], "spend">,
+): InstantEvalLateSpend {
+  const nothing = { inputTokens: 0, outputTokens: 0, costNanoUsd: 0 };
+  return instantEvalJudgeSpendAfterCall({ ...send, spend: nothing }).spend;
+}
+
 /**
  * The hosted classifier's cost for a call the router does not route: its routed price, else the
  * published rate, so every judgement a routed call returns carries a cost.
@@ -133,7 +145,7 @@ export const INSTANT_EVAL_JUDGE_DECISION_OUTPUT_TOKENS_PER_QUESTION = 256;
 
 /**
  * The most one send can cost us, in nano-USD: a token per byte of the text as its channel fits it,
- * at the dearer rate, plus an output cap. LLM and Decisions sends are per question, Jev's for all.
+ * at the dearer rate, plus an output cap. Only a jev send is one for all its questions.
  * Infinite for an unpriced backend, so a ceiling never sends it (ADR-190 decision 13).
  */
 export function instantEvalJudgeSendWorstCaseNanoUsd({
@@ -178,7 +190,7 @@ export function instantEvalJudgeSendWorstCaseNanoUsd({
       sumOf(
         questions.map((question) => {
           const { system, user, tool } = instantEvalLlmJudgePromptOf({
-            job,
+            job: instantEvalLlmPromptJobOf({ backend: config, job, kind: question.kind }),
             question,
             text: fitted,
             asksSureness: comparedIds?.has(question.id) === true,

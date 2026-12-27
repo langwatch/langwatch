@@ -3,15 +3,15 @@
  * sentence can say them, and how many items match now. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-edit-with-langy.feature
  */
+
 import {
   conditionLabel,
-  conditionWords,
   type EditorLevel,
+  parseConditionWords,
   type QueryCondition,
   type QueryParts,
   type QueryVariable,
-} from "./online-evaluation-query-words.ts";
-
+} from "@langwatch/monitor-contract/draft";
 /** The parts of the sentence to light: conditions by their text, variables by their name. */
 export type LitParts = Readonly<{
   conditions: ReadonlySet<string>;
@@ -43,7 +43,7 @@ export function litPartsOf({ before, after }: { before: QueryParts; after: Query
 export function saysInWords({ parts, lit }: { parts: QueryParts; lit: LitParts }): boolean {
   return parts.conditions
     .filter(({ text }) => lit.conditions.has(text))
-    .every((condition) => conditionWords(condition) !== undefined);
+    .every((condition) => parseConditionWords(condition) !== undefined);
 }
 
 /** A line for comparing: a comma after it, or being the first condition, does not change it. */
@@ -105,7 +105,7 @@ export function removedWordsOf({
   nameOf: (id: string) => string | undefined;
 }): string {
   const conditions = removed.conditions.map((condition) =>
-    conditionWords(condition) ? conditionLabel(condition, nameOf) : condition.text,
+    parseConditionWords(condition) ? conditionLabel(condition, nameOf) : condition.text,
   );
   return `Removed: ${[...conditions, ...removed.lines].join(", ")}`;
 }

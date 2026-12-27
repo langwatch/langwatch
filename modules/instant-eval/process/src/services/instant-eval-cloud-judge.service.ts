@@ -33,7 +33,7 @@ export class InstantEvalCloudJudgeService implements InstantEvalJudgeChannel {
 
   /** A routed request's route and cost ceiling go with it; the judge leaf routes it. */
   classify(
-    { projectId, text, questions, route, costCeiling }: InstantEvalClassifyRequest,
+    { projectId, text, questions, route, costCeiling, onLateSpend }: InstantEvalClassifyRequest,
     signal?: AbortSignal,
   ): Promise<InstantEvalJudgement> {
     return this.judges.classify({
@@ -43,6 +43,7 @@ export class InstantEvalCloudJudgeService implements InstantEvalJudgeChannel {
       ...(signal ? { signal } : {}),
       ...(route ? { route } : {}),
       ...(costCeiling ? { costCeiling } : {}),
+      ...(onLateSpend ? { onLateSpend } : {}),
     });
   }
 }

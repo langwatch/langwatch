@@ -120,7 +120,8 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
   counted all the same, and the amount, a spent budget or 50 errors in a row still stop the rest. If that trace spent the amount, its redelivery is refused: the call is
   charged and counted, and its result is lost.
 - A cost is missing from the spend only when the row itself cannot be written after the judge
-  answered: the database is away, or the worker dies in between. A failed write is logged with its cost.
+  answered: the database is away, or the worker dies in between. For a call that left no result, the
+  failed `addSpend` is logged with its cost. A failed `settle`, for a trace that has one, is not.
 - "Last ran" is the time a result was written, so a rebuild of the projection moves it. So does a
   topic move that fills in the results of past windows, as those carry the origin `backfill` too.
 - A backfill checks at most 5,000 traces a minute, so passing a million already judged ones takes

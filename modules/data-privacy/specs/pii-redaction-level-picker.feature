@@ -35,7 +35,7 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     When an admin opens the Data Privacy page for project "web-app"
     Then the organization PII level picker shows Essential selected
     And Essential reads "Included" and "Standard detection"
-    And Strict reads "LangWatch PII Redaction Model" with "$0.50 per 1M characters excl. VAT, pay as you go"
+    And Strict reads "LangWatch PII Redaction Model" with "$0.50 per 1M characters, pay as you go"
 
   @integration
   Scenario: The example follows the selected level
@@ -104,7 +104,8 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
   Scenario: The euro price is 0.85 of the dollar rate
     Given billing charges 500 nano-dollars per character for the PII redaction model
     When the organization's subscription is in euros
-    Then the page shows "€0.425 per 1M characters"
+    Then the page shows "€0.425 per 1M characters excl. VAT"
+    And only the euro price says "excl. VAT"
 
   @integration
   Scenario: Strict shows the euro price to an organization on a euro Growth subscription
@@ -115,12 +116,12 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     And turning Strict on asks at "€0.425 per 1M characters"
 
   @unit
-  Scenario: The price currency is the subscription's, read from its Growth plan
+  Scenario: The price currency is the subscription's, else the one detected for the reader
     Given the organization's active plan as billing answers it
-    When the plan is a euro Growth seat plan
-    Then the price is quoted in euros
-    And a dollar Growth plan, a free one, or one the reader may not read, quotes dollars
-    And until a plan answers, while it loads or when its read fails or answers nothing, no price is quoted at all
+    When the plan is a Growth seat plan
+    Then the price is quoted in that plan's currency
+    And a free plan, or one the reader may not read, quotes the currency the plans page detects
+    And until that is answered, while it loads or when its read fails or answers nothing, no price is quoted at all
     And a refresh that fails keeps the last answer's currency
 
   @unit @integration
@@ -128,7 +129,7 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     Given the organization's plan is a legacy tiered or an Enterprise one, whose name says no currency
     When the page asks billing what the organization is billed in
     Then the Strict card and the question before saving quote euros or dollars, as billing answers
-    And dollars are quoted when billing knows no currency
+    And the currency the plans page detects is quoted when billing knows none
     And no price is quoted while billing has not answered or its read failed
 
   @unit

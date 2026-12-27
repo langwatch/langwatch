@@ -5,7 +5,7 @@ import type { AggregateType } from "../domain/aggregateType.ts";
 import type { ParsingSchema } from "../domain/eventSchemas.ts";
 import type { TenantId } from "../domain/tenantId.ts";
 import type { Event, EventMetadataBase } from "../domain/types.ts";
-import type { DeduplicationStrategy } from "../queues/queue.types.ts";
+import type { DeduplicationStrategy, LimitedSlots } from "../queues/queue.types.ts";
 
 /**
  * A staged queue payload (ADR-069): a plain versioned job DTO a `stage` hook
@@ -76,6 +76,8 @@ export interface EventSubscriberOptions<E extends Event = Event> {
   coalesceMaxBatch?: number;
   /** A spent job blocks its group (the default) or is dead-lettered; order-tolerant lanes only. */
   onExhausted?: ExhaustedOutcome;
+  /** `"first"` for a reaction to what slow limited work produced; see {@link LimitedSlots}. */
+  limitedSlots?: LimitedSlots;
 }
 
 /**
@@ -138,7 +140,13 @@ interface PeerSubscriberDeclaration<Data extends ParsingSchema> {
    */
   options?: Pick<
     EventSubscriberOptions,
-    "delay" | "scoreFn" | "deduplication" | "groupKeyFn" | "coalesceMaxBatch" | "onExhausted"
+    | "delay"
+    | "scoreFn"
+    | "deduplication"
+    | "groupKeyFn"
+    | "coalesceMaxBatch"
+    | "onExhausted"
+    | "limitedSlots"
   > & {
     enqueue?: PeerSubscriberEnqueueOptions<Data>;
   };

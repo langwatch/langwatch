@@ -20,7 +20,7 @@ import type { ReactNode } from "react";
 import { monitorApi } from "../../behavior/monitor-api.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import { editReadingOf } from "../../model/online-evaluation-edit.ts";
-import { savedEvaluatorHref } from "../../model/online-evaluation-saved-evaluator.ts";
+import { savedEvaluatorHref } from "../../model/online-evaluation-evaluator-picker.ts";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { OnlineEvaluationEditor } from "./online-evaluation-editor.tsx";
 
