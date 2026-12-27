@@ -208,15 +208,17 @@ export class EvaluatorService {
       }
     }
 
-    const { failOn, decisionAsks, engineFrom, ...created } = input;
+    const { failOn, decisionAsks, examples, engineFrom, ...created } = input;
     const engine = engineFrom
       ? await this.options.engines?.forCopy({ projectId: input.projectId, source: engineFrom })
       : await this.options.engines?.forSave({
+          evaluatorId: input.id,
           projectId: input.projectId,
           type: parsed.data,
           config,
-          ...(failOn === undefined ? {} : { failOn }),
-          ...(decisionAsks === undefined ? {} : { decisionAsks }),
+          failOn,
+          decisionAsks,
+          examples,
         });
     return this.options.repository.create({
       ...created,
@@ -272,21 +274,23 @@ export class EvaluatorService {
     }
     const pin = this.workflowVersions.pinOnUpdate({ existing, data: input.data });
 
-    const { failOn, decisionAsks } = input;
-    const engine =
-      input.data.config !== undefined ||
-      input.data.type !== undefined ||
-      failOn !== undefined ||
-      decisionAsks !== undefined
-        ? await this.options.engines?.forSave({
-            projectId: input.projectId,
-            type: input.data.type ?? existing.type,
-            config: input.data.config ?? existing.config,
-            stored: existing.engine ?? null,
-            ...(failOn === undefined ? {} : { failOn }),
-            ...(decisionAsks === undefined ? {} : { decisionAsks }),
-          })
-        : undefined;
+    const { failOn, decisionAsks, examples } = input;
+    const { type, config } = input.data;
+    const isJudged = [type, config, failOn, decisionAsks, examples].some(
+      (field) => field !== undefined,
+    );
+    const engine = isJudged
+      ? await this.options.engines?.forSave({
+          evaluatorId: input.id,
+          projectId: input.projectId,
+          type: type ?? existing.type,
+          config: config ?? existing.config,
+          stored: existing.engine ?? null,
+          failOn,
+          decisionAsks,
+          examples,
+        })
+      : undefined;
     return this.options.repository.update({
       id: input.id,
       projectId: input.projectId,
@@ -375,16 +379,16 @@ export class EvaluatorService {
     return this.options.repository.findCopies({ evaluatorId: input.evaluatorId });
   }
 
+  /** Writes the `source` given, where a check already read it, and else reads it here. */
   async pushToCopies(input: {
     projectId: string;
     evaluatorId: string;
+    source?: CopyWrite["source"];
     copyIds?: string[];
     allowedProjectIds?: string[];
   }): Promise<{ pushedTo: number; selectedCopies: number }> {
-    const source = await this.getById({
-      id: input.evaluatorId,
-      projectId: input.projectId,
-    });
+    const source =
+      input.source ?? (await this.getById({ id: input.evaluatorId, projectId: input.projectId }));
     const copies = await this.options.repository.findCopies({
       evaluatorId: input.evaluatorId,
     });
@@ -410,15 +414,16 @@ export class EvaluatorService {
     return { pushedTo: writable.length, selectedCopies: selected.length };
   }
 
-  async syncFromSource(input: { projectId: string; evaluatorId: string }): Promise<{ ok: true }> {
+  async syncFromSource(input: {
+    projectId: string;
+    evaluatorId: string;
+    source?: CopyWrite["source"];
+  }): Promise<{ ok: true }> {
     const copy = await this.getById({
       id: input.evaluatorId,
       projectId: input.projectId,
     });
-    const { source } = await this.getCopySource({
-      projectId: input.projectId,
-      evaluatorId: input.evaluatorId,
-    });
+    const source = input.source ?? (await this.getCopySource(input)).source;
     await this.#writeFromSource({
       copy,
       source,

@@ -17,6 +17,9 @@ import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 import { resetStore, store, wrote } from "./online-evaluation-editor-api.fixture.ts";
 import { CODE_CASE, JUDGE, KEPT, saved } from "./online-evaluation-editor-moved.fixture.ts";
 
+vi.mock("@langwatch/gateway-client", () => ({
+  gatewayClient: { gatewayGuardrails: { list: { useQuery: () => ({ data: [] }) } } },
+}));
 vi.mock("../../../behavior/monitor-api.ts", async () =>
   (await import("./online-evaluation-editor-api.fixture.ts")).monitorApiModule(),
 );
@@ -142,7 +145,6 @@ describe("given Specialised model on a new evaluation", () => {
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("monitors.create")[0]).toMatchObject({
       evaluatorId: PERSONAL_DATA.id,
-      confirmsPiiPrice: true,
     });
     expect(wrote("evaluators.create")).toEqual([]);
   });
@@ -277,7 +279,6 @@ describe("given Specialised model on a new evaluation", () => {
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("monitors.create")[0]).toMatchObject({
       evaluatorLabel: "production",
-      confirmsPiiPrice: true,
     });
   });
 
@@ -339,7 +340,6 @@ describe("given a saved evaluation with a judge of its own", () => {
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
     expect(wrote("monitors.update")[0]).toMatchObject({
       evaluatorLabel: null,
-      confirmsPiiPrice: true,
     });
     expect(wrote("evaluators.update")).toEqual([]);
   });
@@ -493,6 +493,28 @@ describe("given an evaluation set up before online evaluations had a query", () 
     await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
     expect(wrote("evaluators.create")[0]).toMatchObject({
       config: { settings: stored.parameters },
+    });
+  });
+
+  /** @scenario "A judge that becomes a new evaluator keeps its examples" */
+  it("writes the example a deleted evaluator's judge held on the new evaluator", async () => {
+    const example = {
+      annotationId: "annotation_1",
+      variables: { output: "Sure, whatever." },
+      expected: { passed: false },
+      note: "",
+    };
+    const running = older({});
+    const evaluator = {
+      ...running.evaluator,
+      engine: { kind: "llm_judge", resultType: "pass_fail", examples: [example] },
+      archivedAt: "2026-12-01T09:00:00.000Z",
+    };
+    await openSaved({ ...running, evaluator });
+    await save();
+    await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      examples: { add: [example], remove: [] },
     });
   });
 

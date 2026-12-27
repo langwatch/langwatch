@@ -143,6 +143,7 @@ import {
   type GatewayUsageSummary,
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
+  type ListedGatewayGuardrail,
   type GatewayBudgetResource,
   type GatewayBudgetDetail,
   type GatewayBudgetScopeTarget,
@@ -421,6 +422,23 @@ type GatewayVirtualKeyOperations = Readonly<{
     /** Anything other than USER marks the key product-managed. */
     purpose?: "USER" | "LANGY" | "CONNECT";
   }): Promise<{ virtualKey: VirtualKeyWithScopes; secret: string }>;
+  /** The project a new key's traces go to, whose guardrails it runs. */
+  resolveNewTraceProject(input: {
+    organizationId: string;
+    scopes: GatewayVirtualKeyScope[];
+    traceProjectId?: string | null;
+  }): Promise<string>;
+  /** The same for a key after an edit. */
+  resolveNextTraceProject(input: {
+    existing: VirtualKeyWithScopes;
+    input: Readonly<{
+      id: string;
+      organizationId: string;
+      actorUserId: string;
+      scopes?: GatewayVirtualKeyScope[];
+      traceProjectId?: string | null;
+    }>;
+  }): Promise<string>;
   update(input: {
     id: string;
     organizationId: string;
@@ -872,7 +890,7 @@ type GatewayControlPlanePeers = Readonly<{
   /** The monitors a guardrail attachment names. */
   monitors: MonitorApi;
   /** Whether the organization's plan runs PII detection, for a guardrail that starts it. */
-  dataPrivacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
+  dataPrivacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess" | "getPiiCheckTerms">;
   /** The deployment's own providers, which a license's managed key dispatches on. */
   platformProviders: GatewayPlatformProviders;
   /** The stored provider row a judge's model runs on, which one-provider budgets name. */
@@ -2425,7 +2443,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return this.#dependencies.budgetDecisions.findAttachedGuardrails(input.evaluatorIds);
   }
 
-  listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]> {
+  listGuardrails(projectId: string): Promise<ListedGatewayGuardrail[]> {
     return this.#dependencies.budgetDecisions.guardrailList(projectId);
   }
 
@@ -2711,6 +2729,15 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     ...input
   }: GatewayVirtualKeyCreateInput &
     Readonly<{ revealOnce?: boolean }>): Promise<GatewayMintedVirtualKey> {
+    const after = input.config?.guardrailAttachments ?? [];
+    if (after.length > 0) {
+      const projectId = await this.#dependencies.virtualKeys.resolveNewTraceProject(input);
+      await this.#dependencies.budgetDecisions.guardrailsMayAttach({
+        projectId,
+        before: [],
+        after,
+      });
+    }
     const minted = await this.#dependencies.virtualKeys.create(input);
     if (!revealOnce) return minted;
     const reveals = this.#oneTimeReveals;
@@ -2727,8 +2754,30 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     return { ...minted, reveal: { revealId, preview } };
   }
 
-  updateVirtualKey(input: GatewayVirtualKeyUpdateInput): Promise<GatewayVirtualKeyRecord> {
+  async updateVirtualKey(input: GatewayVirtualKeyUpdateInput): Promise<GatewayVirtualKeyRecord> {
+    await this.#assertGuardrailsMayAttach(input);
     return this.#dependencies.virtualKeys.update(input);
+  }
+
+  /** Asks of what the edit adds to the guardrails the key runs, by a new trace project too. */
+  async #assertGuardrailsMayAttach(input: GatewayVirtualKeyUpdateInput): Promise<void> {
+    const { id, organizationId, config } = input;
+    const movesProject = input.traceProjectId !== undefined || input.scopes !== undefined;
+    if (!config?.guardrailAttachments && !movesProject) return;
+    const existing = await this.#dependencies.virtualKeys.findById(id, organizationId);
+    if (!existing) return;
+    const stored = parseVirtualKeyConfig(existing.config).guardrailAttachments;
+    const after = config?.guardrailAttachments ?? stored;
+    if (after.length === 0) return;
+    const projectId = await this.#dependencies.virtualKeys.resolveNextTraceProject({
+      existing,
+      input,
+    });
+    await this.#dependencies.budgetDecisions.guardrailsMayAttach({
+      projectId,
+      before: projectId === existing.traceProjectId ? stored : [],
+      after,
+    });
   }
 
   rotateVirtualKey(input: GatewayVirtualKeyRotateInput): Promise<GatewayMintedVirtualKey> {

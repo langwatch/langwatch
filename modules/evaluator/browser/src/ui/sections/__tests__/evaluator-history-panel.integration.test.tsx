@@ -3,9 +3,23 @@
  * Spec: modules/evaluator/specs/evaluator-versioning.feature
  */
 
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import type { PiiPriceQuestionProps } from "@langwatch/monitor-client";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@langwatch/browser-host/lent", () => ({
+  useLent: () =>
+    function PriceQuestion({ movedLabels, onConfirm, onClose }: PiiPriceQuestionProps) {
+      return (
+        <div data-testid="pii-price-question">
+          <p>{`${movedLabels?.evaluatorId}: ${movedLabels?.labels.join()}`}</p>
+          <button onClick={() => onConfirm({})}>Switch on</button>
+          <button onClick={onClose}>Not now</button>
+        </div>
+      );
+    },
+}));
 
 import { EvaluatorHistoryPanel } from "../evaluator-history-panel.tsx";
 import { renderWithEvaluatorHost } from "./testing.tsx";
@@ -26,7 +40,7 @@ const versions = vi.hoisted(() => {
     version,
     name: "Answer relevancy",
     type: "evaluator",
-    config: {},
+    config: {} as Record<string, unknown>,
     workflowId: null,
     commitMessage,
     authorId: ada.id,
@@ -81,6 +95,7 @@ vi.mock("@langwatch/evaluator-client", () => {
 afterEach(() => {
   cleanup();
   calls.versionsFailed = false;
+  for (const row of versions.versions) row.config = {};
 });
 
 describe("the evaluator history drawer", () => {
@@ -199,6 +214,70 @@ describe("the evaluator history drawer", () => {
     expect(alert.textContent).not.toContain("evaluator_version_not_found");
     expect(calls.invalidateVersions).toHaveBeenCalled();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  /** Moves production from v1 to v2 and presses Save. */
+  const moveProduction = async () => {
+    calls.assignLabel.mockClear();
+    renderWithEvaluatorHost(
+      <EvaluatorHistoryPanel evaluatorId="eval_1" evaluatorName="Answer relevancy" />,
+    );
+    await screen.findByTestId("evaluator-versions");
+    await userEvent.click(screen.getByRole("button", { name: "Deploy" }));
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(within(dialog).getAllByRole("combobox")[0]!);
+    await userEvent.click(await screen.findByRole("option", { name: /v2/ }));
+    await userEvent.click(screen.getByTestId("evaluator-deploy-save"));
+  };
+  const PII = { evaluatorType: "presidio/pii_detection" };
+
+  /** @scenario "Moving a deploy label to PII detection asks for the price" */
+  it("asks the price before a label moves to PII detection, and moves it on the yes", async () => {
+    versions.versions[0]!.config = PII;
+    await moveProduction();
+
+    expect(await screen.findByTestId("pii-price-question")).toHaveTextContent("eval_1: production");
+    expect(calls.assignLabel).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByText("Switch on"), { pointerEventsCheck: 0 });
+
+    await waitFor(() =>
+      expect(calls.assignLabel).toHaveBeenCalledWith(
+        expect.objectContaining({ label: "production", version: 2 }),
+      ),
+    );
+  });
+
+  /** @scenario "Moving a deploy label to PII detection asks for the price" */
+  it("moves no label and keeps the dialog open when the member says not now", async () => {
+    versions.versions[0]!.config = PII;
+    await moveProduction();
+    await userEvent.click(await screen.findByText("Not now"), { pointerEventsCheck: 0 });
+
+    expect(screen.queryByTestId("pii-price-question")).toBeNull();
+    expect(calls.assignLabel).not.toHaveBeenCalled();
+    expect(screen.getByTestId("evaluator-deploy-save")).toBeInTheDocument();
+  });
+
+  /** @scenario "Closing the deploy dialog drops a label move that is still asked about" */
+  it("moves no label once the deploy dialog is closed with the price still asked", async () => {
+    versions.versions[0]!.config = PII;
+    await moveProduction();
+    const question = await screen.findByTestId("pii-price-question");
+    const yes = within(question.parentElement!).getByText("Switch on");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel", hidden: true }));
+
+    await waitFor(() => expect(screen.queryByTestId("pii-price-question")).toBeNull());
+    fireEvent.click(yes);
+    expect(calls.assignLabel).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "Moving a deploy label to PII detection asks for the price" */
+  it("asks nothing when the label's version detects PII already", async () => {
+    for (const row of versions.versions) row.config = PII;
+    await moveProduction();
+
+    await waitFor(() => expect(calls.assignLabel).toHaveBeenCalledOnce());
+    expect(screen.queryByTestId("pii-price-question")).toBeNull();
   });
 
   /** @scenario "The evaluator drawer says when its versions fail to load" */

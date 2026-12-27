@@ -7,7 +7,7 @@
  */
 
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { cleanup, screen, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -21,6 +21,12 @@ const DAY_ONE = Date.UTC(2026, 11, 7, 23, 0);
 const { state, calls } = vi.hoisted(() => ({
   state: {
     monitor: null as Record<string, unknown> | null,
+    terms: { kind: "charged", pausedUntil: null } as {
+      kind: string;
+      monthlyMaximumNanoUsd?: number;
+      usedNanoUsd?: number;
+      pausedUntil: number | null;
+    },
     monitorError: null as unknown,
     weekLastRunAt: null as number | null,
     results: null as Record<string, unknown> | null,
@@ -45,6 +51,7 @@ const { state, calls } = vi.hoisted(() => ({
     piiRefetch: vi.fn(),
     resultsQuery: vi.fn(),
     toggle: vi.fn(),
+    accept: vi.fn(),
     written: vi.fn(),
     monitorRefetch: vi.fn(),
     resultsRefetch: vi.fn(),
@@ -60,11 +67,20 @@ type Written = {
 /** The slice of the monitor client the details page calls, and nothing more. */
 type DetailsClient = {
   useUtils: () => {
-    monitors: { getAllForProject: Written; getById: Written };
-    evaluations: { getOnlineEvaluationBackfill: { invalidate: () => void } };
+    monitors: {
+      getAllForProject: Written;
+      getById: Written;
+      getPiiCheckTerms: { invalidate: () => void; setData: () => void };
+    };
+    evaluations: {
+      getOnlineEvaluationBackfill: { invalidate: () => void };
+      availableEvaluators: { invalidate: () => void };
+    };
   };
   monitors: {
     getById: { useQuery: () => unknown };
+    getPiiCheckTerms: Query;
+    acceptPiiChecksPrice: { useMutation: () => unknown };
     toggle: {
       useMutation: (options: {
         onSuccess: (result: unknown, input: unknown) => void;
@@ -107,8 +123,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
             ],
           }),
           getById: writtenTo({ name: "getById", held: { id: "mon_judge", enabled: true } }),
+          getPiiCheckTerms: { invalidate: () => {}, setData: () => {} },
         },
-        evaluations: { getOnlineEvaluationBackfill: { invalidate: () => {} } },
+        evaluations: {
+          getOnlineEvaluationBackfill: { invalidate: () => {} },
+          availableEvaluators: { invalidate: () => {} },
+        },
       }),
       monitors: createApiFixture<DetailsClient["monitors"]>(
         {
@@ -119,6 +139,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
               isError: !!state.monitorError,
               refetch: calls.monitorRefetch,
             }),
+          },
+          getPiiCheckTerms: {
+            useQuery: (_input, options) => ({
+              data: options.enabled ? state.terms : undefined,
+              isError: false,
+            }),
+          },
+          acceptPiiChecksPrice: {
+            useMutation: () => ({ isPending: false, mutateAsync: async () => calls.accept() }),
           },
           toggle: {
             useMutation: (options) => ({
@@ -834,6 +863,8 @@ describe("given PII detection that is switched off", () => {
     });
     state.piiUnavailable = null;
     state.piiRead = "ready";
+    state.terms = { kind: "charged", pausedUntil: null };
+    calls.accept.mockReset();
   });
 
   const switchOn = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -854,7 +885,6 @@ describe("given PII detection that is switched off", () => {
       id: "mon_judge",
       projectId: "proj-1",
       enabled: true,
-      confirmsPiiPrice: true,
     });
   });
 
@@ -876,22 +906,46 @@ describe("given PII detection that is switched off", () => {
     expect(dialog).not.toHaveTextContent("This guardrail checks nothing");
   });
 
-  /** @scenario "PII detection that is on without a yes offers its price again" */
-  it("offers the price again on one that is on without a yes", async () => {
+  /** @scenario "PII detection that is on with no accepted price offers the price again" */
+  it("offers the price of one that is on, and an admin's yes accepts it", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     state.monitor = { ...state.monitor, enabled: true };
-    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+    state.terms = {
+      kind: "not_accepted",
+      monthlyMaximumNanoUsd: 100_000_000_000,
+      pausedUntil: null,
+    };
+    const grants = new Set(["evaluations:view", "evaluations:manage", "organization:manage"]);
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ grants }));
 
     await user.click(screen.getByTestId("pii-confirm-price"));
     const dialog = await screen.findByTestId("pii-price-dialog");
     await user.click(within(dialog).getByRole("button", { name: "Confirm price" }));
 
-    expect(calls.toggle).toHaveBeenCalledWith({
-      id: "mon_judge",
-      projectId: "proj-1",
-      enabled: true,
-      confirmsPiiPrice: true,
-    });
+    await waitFor(() => expect(calls.accept).toHaveBeenCalledOnce());
+    expect(calls.toggle).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "PII checks paused at the monthly maximum say until when" */
+  it.each([
+    { mode: "ON_MESSAGE", says: "Traces until then are not checked." },
+    {
+      mode: "AS_GUARDRAIL",
+      says: "Until then this guardrail checks nothing and lets everything through.",
+    },
+  ])("says when a $mode check starts again and what happens until then", ({ mode, says }) => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: mode };
+    state.terms = {
+      kind: "charged",
+      monthlyMaximumNanoUsd: 100_000_000_000,
+      usedNanoUsd: 100_400_000_000,
+      pausedUntil: Date.UTC(2027, 0, 1, 12),
+    };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("pii-maximum-reached")).toHaveTextContent(
+      `Your organization used $100.40 of its $100 monthly maximum for PII checks. They start again on 1 January. ${says}`,
+    );
   });
 
   /** @scenario "The dialog waits until the server says whether PII detection can run" */

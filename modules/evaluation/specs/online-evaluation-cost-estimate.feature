@@ -192,6 +192,13 @@ Feature: Cost strip for a draft online evaluation
       And the files leave less of the model's window for the text
 
     @unit
+    Scenario: The examples a judge reads are priced
+      Given a judge that holds examples of corrected results
+      When its cost is estimated
+      Then each call counts the bytes of the examples once, also over a conversation of many turns
+      And the bytes counted are never fewer than the call carries, for an LLM judge or a decision model
+
+    @unit
     Scenario: An LLM judge on an unknown model is not priced
       Given the draft is judged by an LLM judge on a model with no known price
       When the viewer asks for the estimate

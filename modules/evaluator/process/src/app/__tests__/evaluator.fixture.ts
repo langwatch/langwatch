@@ -2,6 +2,7 @@
  * Evaluator application with memory persistence and stub collaborators;
  * repository is real but in-memory.
  */
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
@@ -17,6 +18,7 @@ import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { vi } from "vitest";
 
+import type { EvaluatorChannels } from "../../channels/evaluator.channels.ts";
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
 import { EvaluatorModule, type EvaluatorGraph } from "../evaluator.app.ts";
 
@@ -87,6 +89,10 @@ export function createEvaluatorTestApp(
     privacy?: Partial<DataPrivacyApi>;
     /** The online evaluations that are on and run each evaluator; none unless given. */
     running?: readonly MonitorRunningEvaluator[];
+    /** The checks that run the project's evaluators; none unless the case names them. */
+    channels?: Partial<EvaluatorChannels>;
+    /** The corrections a save's examples are made from. */
+    corrections?: Partial<AnnotationApi>;
   }> = {},
 ): Readonly<{
   app: EvaluatorModule;
@@ -113,7 +119,15 @@ export function createEvaluatorTestApp(
   const app = EvaluatorModule.createWithGraph(
     {
       repositories: { evaluators: repository },
-      channels: { monitors: { findRunningByEvaluator: async () => [...(input.running ?? [])] } },
+      channels: {
+        corrections: createApiFixture<AnnotationApi>(input.corrections ?? {}),
+        monitors: {
+          list: async () => [],
+          findRunningByEvaluator: async () => [...(input.running ?? [])],
+        },
+        guardrails: { listGuardrails: async () => [] },
+        ...input.channels,
+      },
       dependencies: {
         permissions,
         auditLog:
@@ -139,6 +153,12 @@ export function createEvaluatorTestApp(
         }),
         privacy: createApiFixture<DataPrivacyApi>({
           getPiiEvaluationAccess: async () => ({ kind: "available" }),
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "licensed" },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: null,
+            pausedUntil: null,
+          }),
           ...input.privacy,
         }),
       },

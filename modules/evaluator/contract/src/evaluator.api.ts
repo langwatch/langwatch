@@ -12,7 +12,12 @@ import type {
   EvaluatorEngineMoveInput,
   EvaluatorEngineMoveReport,
 } from "./evaluator-engine-move.ts";
-import type { DecisionAsks, JudgeExample, JudgeExamplesHeld } from "./evaluator-engine.ts";
+import type {
+  DecisionAsks,
+  JudgeExample,
+  JudgeExamplesChange,
+  JudgeExamplesHeld,
+} from "./evaluator-engine.ts";
 import type { EvaluatorIdOrSlugInput, ResolvedEvaluatorExecution } from "./evaluator-execution.ts";
 import type { EvaluatorProposal, EvaluatorProposalInput } from "./evaluator-proposal.ts";
 import type { EvaluatorTemplate, EvaluatorTemplateRef } from "./evaluator-template.ts";
@@ -67,6 +72,8 @@ export type EvaluatorCreateInput = {
   failOn?: readonly string[] | null;
   /** A decision model judge's extra questions and reason codes (ADR-240). */
   decisionAsks?: DecisionAsks | null;
+  /** The examples the judge starts with (ADR-283); a copy takes none. */
+  examples?: JudgeExamplesChange;
   /** The shipped template this evaluator is made from (ADR-265); refused when none carries it. */
   template?: EvaluatorTemplateRef;
 };
@@ -84,6 +91,8 @@ export type EvaluatorUpdateInput = {
   failOn?: readonly string[] | null;
   /** A decision model judge's questions and reason codes (ADR-240); absent keeps, null clears. */
   decisionAsks?: DecisionAsks | null;
+  /** The examples added and removed (ADR-283); the others are kept while the judge can answer. */
+  examples?: JudgeExamplesChange;
 };
 
 /** What a change of an evaluator does to the online evaluations that are on, before it runs. */

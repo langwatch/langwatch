@@ -43,6 +43,7 @@ const BACKTESTED = {
 /** The monitor API the edit screen reads and writes, keeping every write in `store`. */
 export function monitorApiModule() {
   const invalidate = { invalidate: () => Promise.resolve() };
+  const NOTHING_HELD = { versions: [], labels: [], availableLabels: [] };
   const mutation = (procedure: string, answer: (input: Record<string, unknown>) => unknown) => ({
     useMutation: () => ({
       isPending: false,
@@ -66,7 +67,7 @@ export function monitorApiModule() {
         useUtils: (() => ({
           monitors: { getAllForProject: invalidate, getById: invalidate },
           evaluators: {
-            listVersions: invalidate,
+            listVersions: { ...invalidate, fetch: () => Promise.resolve(NOTHING_HELD) },
             getAll: invalidate,
             getCreationAllowance: invalidate,
             getById: {
@@ -102,6 +103,9 @@ export function monitorApiModule() {
                 ),
             },
             getById: { useQuery: () => answered(store.saved) },
+            getPiiCheckTerms: {
+              useQuery: () => answered({ kind: "charged", pausedUntil: null }),
+            },
             create: mutation("monitors.create", () => ({ id: "monitor_new" })),
             update: mutation("monitors.update", (input) => ({ id: input.id })),
           } as never,
@@ -131,6 +135,10 @@ export function monitorApiModule() {
             },
           } as never,
           "monitorApi.evaluators",
+        ),
+        evaluationReviews: createApiFixture(
+          { getCorrections: { useQuery: () => answered(undefined) } } as never,
+          "monitorApi.evaluationReviews",
         ),
         evaluations: createApiFixture(
           {

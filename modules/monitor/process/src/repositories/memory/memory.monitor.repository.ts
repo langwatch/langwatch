@@ -274,7 +274,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
           parameters: row.parameters,
           evaluatorLabel: row.evaluatorLabel ?? null,
           mappings: row.mappings ?? null,
-          piiPriceConfirmedAt: row.piiPriceConfirmedAt ?? null,
           workflowId: row.evaluator?.type === "workflow" ? row.evaluator.workflowId : null,
         }),
       );
@@ -327,7 +326,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
   async setEnabled(input: MonitorToggleInput & PiiSwitch): Promise<void> {
     const row = this.#require(input);
     Object.assign(row, {
-      enabled: input.enabled ?? row.enabled,
+      enabled: input.enabled,
       ...clearedWhenSwitched(input.enabled),
       ...piiSwitchOf(input),
     });
@@ -362,7 +361,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
       matchPlan?: MonitorMatchPlan | null;
       preconditionsAfterQuery?: true;
       piiEnabledAt?: Instant;
-      piiPriceConfirmedAt?: Instant;
     },
   ): Promise<Monitor> {
     const now = toDate(nowInstant());
@@ -410,7 +408,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
       batchStartsAt: null,
       evaluatorSince: null,
       piiEnabledAt: null,
-      piiPriceConfirmedAt: null,
       updatedById: input.createdById ?? null,
       createdAt: now,
       updatedAt: now,
@@ -467,7 +464,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
     row.checkType = input.checkType;
     if (input.switchOff) {
       const updatedAt = toDate(switchOffRevisionOf(input.revision));
-      Object.assign(row, { enabled: false, piiPriceConfirmedAt: null, updatedAt });
+      Object.assign(row, { enabled: false, updatedAt });
     }
     if (input.queryOnlyPreconditions) {
       row.preconditions = structuredClone(input.queryOnlyPreconditions);
@@ -503,7 +500,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
       piiEnabledAt?: Instant;
-      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -573,7 +569,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
       piiEnabledAt?: Instant;
-      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {

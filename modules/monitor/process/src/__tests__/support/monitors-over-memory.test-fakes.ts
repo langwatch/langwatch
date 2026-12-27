@@ -56,6 +56,12 @@ export function monitorsOverMemory({
       modelProviders: createApiFixture<ModelProviderApi>(),
       privacy: createApiFixture<DataPrivacyApi>({
         getPiiEvaluationAccess: async () => ({ kind: "available" }),
+        getPiiCheckTerms: async () => ({
+          terms: { kind: "charged", by: "checks_price", since: 0 },
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: 0,
+          pausedUntil: null,
+        }),
       }),
     },
     resources: new ResourceScope(),

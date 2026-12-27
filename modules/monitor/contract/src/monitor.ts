@@ -167,8 +167,6 @@ const monitorSchemaDefinition = z
     evaluatorSince: z.date().nullish(),
     /** When paid PII detection was last switched on; unset, the upgrade's move switches it off. */
     piiEnabledAt: z.date().nullish(),
-    /** When a member said yes to the PII price for this check in the app; unset, never. */
-    piiPriceConfirmedAt: z.date().nullish(),
     /**
      * Whether a query match still answers to the preconditions (ADR-274): set by the move and by a
      * write that names them. Unset, a match decides alone (ADR-239). Never written by a caller.
@@ -223,8 +221,6 @@ const enabledGuardrailMonitorSchemaDefinition = z
     evaluatorVersion: z.number().int().positive().nullish(),
     /** The judge engine whose failing answers decide `passed`; null when it marks none. */
     verdictEngine: evaluatorEngineSchema.nullish(),
-    /** When a member said yes to the PII price for this guardrail in the app; unset, never. */
-    piiPriceConfirmedAt: z.date().nullish(),
   })
   .strict();
 export interface EnabledGuardrailMonitorSchema extends Named<
@@ -276,8 +272,6 @@ const monitorCreateInputSchemaDefinition = z
     systemCreated: z.boolean().optional(),
     /** Where its first batch window starts; set only by a module caller (ADR-266). */
     batchStartsAt: z.date().optional(),
-    /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
-    confirmsPiiPrice: z.literal(true).optional(),
     ...monitorQueryWriteSchema.shape,
   })
   .strict();
@@ -307,8 +301,6 @@ const monitorUpdateInputSchemaDefinition = z
     evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
     /** The user writing the change, recorded as creator or last updater. */
     actorId: z.string().min(1).nullable().optional(),
-    /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
-    confirmsPiiPrice: z.literal(true).optional(),
     ...monitorQueryWriteSchema.shape,
   })
   .strict();
@@ -350,16 +342,9 @@ const monitorToggleInputSchemaDefinition = z
   .object({
     id: z.string().min(1),
     projectId: z.string().min(1),
-    /** Left out, a yes to the price is kept and an evaluation paused meanwhile stays paused. */
-    enabled: z.boolean().optional(),
-    /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
-    confirmsPiiPrice: z.literal(true).optional(),
+    enabled: z.boolean(),
   })
-  .strict()
-  .refine(({ enabled, confirmsPiiPrice }) => enabled !== undefined || confirmsPiiPrice, {
-    message: "Say whether to switch it on, or confirm the price",
-    path: ["enabled"],
-  });
+  .strict();
 export interface MonitorToggleInputSchema extends Named<
   typeof monitorToggleInputSchemaDefinition
 > {}
