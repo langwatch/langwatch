@@ -50,7 +50,9 @@ LangWatch reads a missing `LANGWATCH_NLP_SERVICE` as no NLP service. The Helm ch
 
 #### Go back to the old editor
 
-To go back, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the api and the workers and restart them. You can also turn it off for one organization or project with a targeting rule on the `release_online_evaluations_editor` flag, on the `/ops/feature-flags` page. Online evaluations with a query you wrote in the new editor stop judging while the flag is off. Topics that already moved stay on their online evaluation. While the flag is off, that evaluation finds no topics and the daily clustering does not run for the project. To bring the daily clustering back, disable the **Topics** evaluation.
+To go back, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the api and the workers and restart them. You can also turn it off for one organization or project with a targeting rule on the `release_online_evaluations_editor` flag, on the `/ops/feature-flags` page.
+
+Online evaluations with a query you wrote in the new editor stop judging while the flag is off. Topics that already moved stay on their online evaluation. While the flag is off, that evaluation finds no topics and the daily clustering does not run for the project. To bring the daily clustering back, disable the **Topics** evaluation.
 
 ### Give the NLP service enough CPU
 
