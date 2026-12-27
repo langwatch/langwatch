@@ -77,6 +77,15 @@ Feature: Evaluation service boundary
     And its outcome is counted apart from the other outcomes
 
   @unit
+  Scenario: Every request to langevals is counted by kind and evaluator
+    Given a process that sent no request to langevals yet reports 0 for each kind and evaluator
+    When an evaluation, a retry of it and a topic clustering page are sent
+    Then "langevals_requests" goes up by two for the evaluation under its evaluator
+    And by one for the topic clustering
+    And an evaluator type outside the catalogue is counted as "other"
+    And a request refused as too large, or skipped for want of an address, is not counted
+
+  @unit
   Scenario: The evaluator inventory names what this install and this project lack
     Given an organization that may not run PII detection
     When a caller lists the evaluators

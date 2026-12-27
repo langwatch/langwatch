@@ -378,6 +378,17 @@ describe("engineBadgeOf and levelNameOf", () => {
     expect(levelNameOf("thread")).toBe("Conversation");
     expect(levelNameOf("trace")).toBe("Trace");
   });
+
+  /** @scenario "The lists name an exact check as the editor does" */
+  it.each(["langevals/exact_match", "langevals/basic", "langwatch/query"])(
+    "names %s Exact checks",
+    (checkType) => {
+      expect(engineBadgeOf({ checkType, evaluator: null })).toMatchObject({
+        kind: "query",
+        name: "Exact checks",
+      });
+    },
+  );
 });
 
 describe("bucketLabelsOf on the night the clocks go back", () => {

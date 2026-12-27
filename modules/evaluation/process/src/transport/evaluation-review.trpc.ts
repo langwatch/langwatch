@@ -9,6 +9,7 @@ import {
   type AgreeWithResultInput,
   type CorrectedResult,
   type CorrectResultInput,
+  type EvaluationChecks,
   type EvaluationReviews,
   type EvaluationReviewsInput,
   evaluationReviewTrpc,
@@ -20,6 +21,7 @@ import {
   type ReviewExamplesHeld,
   type ReviewResult,
   type ReviewResultInput,
+  type SetRejudgeInput,
   type StartedReviewBatch,
 } from "@langwatch/evaluation-contract";
 import { moduleApi } from "@langwatch/module";
@@ -43,6 +45,10 @@ export interface EvaluationReviewBrowserApi {
     agree(input: AgreeWithResultInput, by: By): Promise<ReviewCounts>;
     finishBatch(input: ReviewBatchInput): Promise<ReviewCounts>;
   };
+  dailyChecks(): {
+    getChecks(input: EvaluationReviewsInput, by: By): Promise<EvaluationChecks>;
+    setRejudge(input: SetRejudgeInput, by: By): Promise<EvaluationChecks>;
+  };
 }
 
 export const EvaluationReviewBrowserApi = moduleApi<EvaluationReviewBrowserApi>()("evaluation");
@@ -51,17 +57,18 @@ export const evaluationReviewTrpcTransport: TrpcRouterDeclaration<
   EvaluationReviewBrowserApi,
   typeof evaluationReviewTrpc
 > = defineTrpcRouter(EvaluationReviewBrowserApi, evaluationReviewTrpc)
+  // `annotations:view` as well: a correction and its note are an annotation.
   .procedure("getResult")
-  .withPermission(["evaluations:view", "traces:view"])
+  .withPermission(["evaluations:view", "traces:view", "annotations:view"])
   .handle(({ app, input, actor }) => app.corrections().getResult(input, { id: actor.id }))
 
   .procedure("correct")
   .withPermission(["annotations:create", "evaluations:view"])
   .handle(({ app, input, actor }) => app.corrections().correct(input, { id: actor.id }))
 
-  // `traces:view` on top: the judged text is copied onto the judge.
+  // The judged text and the correction with its note are copied onto the judge.
   .procedure("addExample")
-  .withPermission(["evaluations:update", "traces:view"])
+  .withPermission(["evaluations:update", "traces:view", "annotations:view"])
   .handle(({ app, input, actor }) => app.corrections().addExample(input, { id: actor.id }))
 
   .procedure("removeExample")
@@ -88,4 +95,12 @@ export const evaluationReviewTrpcTransport: TrpcRouterDeclaration<
   .procedure("finishBatch")
   .withPermission("evaluations:update")
   .handle(({ app, input }) => app.reviewBatches().finishBatch(input))
+
+  .procedure("getChecks")
+  .withPermission("evaluations:view")
+  .handle(({ app, input, actor }) => app.dailyChecks().getChecks(input, { id: actor.id }))
+
+  .procedure("setRejudge")
+  .withPermission("evaluations:update")
+  .handle(({ app, input, actor }) => app.dailyChecks().setRejudge(input, { id: actor.id }))
   .build();

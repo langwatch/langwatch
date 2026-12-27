@@ -21,7 +21,6 @@ import {
   GUARDRAIL_FAILURE,
   GUARDRAIL_MOMENT,
   guardrailRefusalText,
-  startsPiiDetection,
 } from "../../model/guardrail-choices.ts";
 import { GuardrailEvaluatorFields } from "../blocks/guardrail-evaluator-fields.tsx";
 import { GuardrailVariablesFields } from "../blocks/guardrail-variables-fields.tsx";
@@ -55,11 +54,12 @@ export function EvaluatorGuardrailDrawer({
     virtualKeyId,
     onClose,
   });
-  const price = useGuardrailPiiPriceAsk({ projectId });
+  const price = useGuardrailPiiPriceAsk({ projectId, guardrail });
+  const isBusy = isSaving || price.isReading;
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isSaving || form.isReadingLabel || form.isLabelUnread) return;
+    if (isBusy || form.isReadingLabel || form.isLabelUnread) return;
     setIsAttempted(true);
     if (hasGuardrailProblems(problems)) return;
     const write = {
@@ -71,13 +71,8 @@ export function EvaluatorGuardrailDrawer({
       direction: values.direction,
       failureMode: values.failureMode,
     };
-    price.ask({
-      startsPii: startsPiiDetection({
-        guardrail,
-        savedVersion: form.savedVersion,
-        version,
-        choice: values,
-      }),
+    void price.ask({
+      choice: { evaluatorId: values.evaluatorId, label: values.label },
       run: () => void save(write),
     });
   };
@@ -92,17 +87,17 @@ export function EvaluatorGuardrailDrawer({
         onClose={onClose}
         size="md"
         title={guardrail ? "Edit guardrail" : "New guardrail"}
-        busy={isSaving}
+        busy={isBusy}
         loading={form.isLoading}
         error={form.loadError}
         footer={{
           cancel: { onClick: onClose },
-          busy: isSaving,
+          busy: isBusy,
           primaryAction: {
             label: primaryLabelOf({ guardrail, virtualKeyId }),
             type: "submit",
             form: formId,
-            loading: isSaving,
+            loading: isBusy,
             disabledReason: form.isReadingLabel ? "Reading the version at this label" : undefined,
             "data-testid": "gateway-guardrail-submit",
           },

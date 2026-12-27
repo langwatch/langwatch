@@ -4,6 +4,7 @@ import { defineProcessModule, type PublishedProcessModule } from "@langwatch/pro
 import { defineMigrationStep } from "@langwatch/upgrade/step";
 
 import { MonitorModule } from "./app/monitor.app.ts";
+import { monitorChannels } from "./channels/monitor-channels.registry.ts";
 import { monitorAutoPauseEventing } from "./eventing/monitor-auto-pause.pipeline.ts";
 import { monitorEvaluatorCleanupEventing } from "./eventing/monitor-evaluator-cleanup.pipeline.ts";
 import { monitorLifecycleEventing } from "./eventing/monitor-lifecycle.pipeline.ts";
@@ -17,6 +18,7 @@ export const monitorProcessModule: PublishedProcessModule<
   MonitorServerConfig
 > = defineProcessModule("monitor")
   .withRepositories(monitorRepositories)
+  .withChannels(monitorChannels)
   .withApi(MonitorModule)
   .withTransports(createMonitorsRest(), monitorTrpcTransport)
   .provideMiddlewareContext({ projectRequestContext: projectRequestContextOf })
@@ -32,7 +34,7 @@ export const monitorProcessModule: PublishedProcessModule<
       tenants: "organization",
       title: "Online evaluations move to LangWatch engines and queries",
       description:
-        "Moves each online evaluation's evaluator onto a LangWatch engine and gives each trace-level one, and each conversation-level one with a supported idle timeout, the query that judges the same items, its conditions still applied after the match. Each is kept on or off as it was, except PII detection, which is switched off until someone switches it on. PII detection stays on where someone switched it on since its price was shown, in a project held because its editor flag is off, and in an organization that finished this step before.",
+        "Moves each online evaluation's evaluator onto a LangWatch engine and gives each trace-level one, and each conversation-level one with a supported idle timeout, the query that judges the same items, its conditions still applied after the match. Each is kept on or off as it was, except PII detection, which is switched off until someone switches it on. PII detection stays on in an organization that pays for its checks or has them free, where someone switched it on since its price was shown, in a project held because its editor flag is off, in an organization that finished this step before, and on a self-hosted server that has the Enterprise licence and the PII model.",
       // An older image ignores kept conditions and leaves a stale query on a level edit (ADR-274).
       needsOldWritersGone: true,
       requiresOperatorConfirmation: false,

@@ -9,6 +9,7 @@ import {
   agreeWithResultInputSchema,
   correctedResultSchema,
   correctResultInputSchema,
+  evaluationChecksSchema,
   evaluationReviewsInputSchema,
   evaluationReviewsSchema,
   evaluatorCorrectionsInputSchema,
@@ -19,6 +20,7 @@ import {
   reviewExamplesHeldSchema,
   reviewResultInputSchema,
   reviewResultSchema,
+  setRejudgeInputSchema,
   startedReviewBatchSchema,
 } from "./evaluation-review.schemas.ts";
 
@@ -73,4 +75,14 @@ export const evaluationReviewTrpc = defineTrpcContract("evaluationReviews")
   .mutation("finishBatch")
   .withInput(reviewBatchInputSchema)
   .withOutput(reviewCountsSchema)
+
+  /** What the daily checks found: the users' thumbs down, and a stronger model where it is on. */
+  .query("getChecks")
+  .withInput(evaluationReviewsInputSchema)
+  .withOutput(evaluationChecksSchema)
+
+  /** Switches judging results again on or off; it stays off without a stronger model. */
+  .mutation("setRejudge")
+  .withInput(setRejudgeInputSchema)
+  .withOutput(evaluationChecksSchema)
   .build();

@@ -55,7 +55,7 @@ const piiChecksMaximumNoticedEventDataSchemaDefinition = z.object({
   month: z.string().regex(/^\d{4}-\d{2}$/),
   usedNanoUsd: z.number().int().nonnegative(),
   maximumNanoUsd: z.number().int().positive(),
-  /** Whether the organization pays for its checks. */
+  /** Whether a price is accepted or set for its checks, also while staff keep its model free. */
   charged: z.boolean(),
   /** Whether a PII guardrail ran this month: while paused, its texts pass unchecked. */
   guardrails: z.boolean(),

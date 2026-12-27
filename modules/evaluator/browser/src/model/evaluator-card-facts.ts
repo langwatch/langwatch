@@ -7,6 +7,7 @@ import {
   deriveEvaluatorEngine,
   judgeTextOf,
   PII_DETECTION_EVALUATOR,
+  PLAIN_CHECK_TYPES,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
   type EvaluatorEngine,
   type EvaluatorEngineKind,
@@ -26,6 +27,7 @@ export function cardEngineOf({ type, config, engine }: CardEvaluator): CardEngin
   if (type === "workflow") return "workflow";
   const evaluatorType = evaluatorTypeOf(config);
   if (evaluatorType === PII_DETECTION_EVALUATOR) return "pii";
+  if (evaluatorType && PLAIN_CHECK_TYPES.has(evaluatorType)) return "query";
   if (evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE) return "topics";
   if (engine) return engine.kind;
   const derived = deriveEvaluatorEngine({ type, config, isDecisionModel: () => false });

@@ -8,7 +8,7 @@ import type { AnalyticsApi, LangWatchQLRunCaller } from "@langwatch/analytics-co
 import type {
   OnlineEvaluationEstimate,
   OnlineEvaluationEstimateInput,
-  OnlineEvaluationEstimateReader,
+  OnlineEvaluationReader,
 } from "@langwatch/evaluation-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
@@ -16,6 +16,7 @@ import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { z } from "zod";
 
 import type { OnlineEvaluationEstimateCacheRepository } from "../../../repositories/online-evaluation-estimate-cache.repository.ts";
+import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
 import type { EvaluationDraftPreconditionService } from "../../execution/services/evaluation-draft-precondition.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import {
@@ -56,6 +57,7 @@ import {
 } from "../rules/online-evaluation-estimate.rules.ts";
 import { OnlineEvaluationEstimateCacheService } from "./online-evaluation-estimate-cache.service.ts";
 import { OnlineEvaluationEstimateConditionsService } from "./online-evaluation-estimate-conditions.service.ts";
+import { OnlineEvaluationEstimateLastPriceService } from "./online-evaluation-estimate-last-price.service.ts";
 import {
   OnlineEvaluationEstimatePricingService,
   type OnlineEvaluationEstimatePricingDeps,
@@ -70,14 +72,9 @@ const logger = createLogger("langwatch:evaluation:online-estimate");
 type Issue = Extract<OnlineEvaluationEstimate, { valid: false }>["issues"][number];
 
 type OnlineEvaluationEstimateDeps = Readonly<{
-  analytics: Pick<
-    AnalyticsApi,
-    | "resolveRunCaller"
-    | "resolveApiKeyRunCaller"
-    | "resolveApiKeyProtections"
-    | "executeLangWatchQLPass"
-    | "assertLangWatchQLWithinBounds"
-  >;
+  analytics: Pick<AnalyticsApi, "executeLangWatchQLPass" | "assertLangWatchQLWithinBounds">;
+  /** Who the counts run as: a member, or the key asking. */
+  readers: Pick<OnlineEvaluationReaderService, "queryCallerOf">;
   monitors: Pick<MonitorApi, "describeQuery">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
   /** Which matches the draft's kept conditions let through, as a live run decides it. */
@@ -120,11 +117,13 @@ export class OnlineEvaluationEstimateService {
 
   readonly #cache: OnlineEvaluationEstimateCacheService;
   readonly #conditions: OnlineEvaluationEstimateConditionsService;
+  readonly #lastPrices: OnlineEvaluationEstimateLastPriceService;
   readonly #pricing: OnlineEvaluationEstimatePricingService;
   readonly #reads: OnlineEvaluationEstimateReadService;
 
   private constructor(private readonly deps: OnlineEvaluationEstimateDeps) {
     this.#cache = OnlineEvaluationEstimateCacheService.create({ cache: deps.cache });
+    this.#lastPrices = OnlineEvaluationEstimateLastPriceService.create({ cache: this.#cache });
     this.#pricing = OnlineEvaluationEstimatePricingService.create(deps);
     this.#reads = OnlineEvaluationEstimateReadService.create({ analytics: deps.analytics });
     this.#conditions = OnlineEvaluationEstimateConditionsService.create({
@@ -137,7 +136,7 @@ export class OnlineEvaluationEstimateService {
   /** The draft's daily figures, or the issues that keep it from being counted. */
   async estimate(
     input: OnlineEvaluationEstimateInput,
-    by: OnlineEvaluationEstimateReader,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationEstimate> {
     const { projectId, level, query } = input;
     if (!(await this.deps.editorFlag.isOn(projectId))) {
@@ -150,30 +149,23 @@ export class OnlineEvaluationEstimateService {
       ...(level === "batch" ? { schedule: BATCH_DESCRIBE_SCHEDULE } : {}),
     });
     if (!described.valid) return { valid: false, issues: described.issues };
-    const caller = await this.#callerOf({ projectId, by });
+    const caller = await this.deps.readers.queryCallerOf({ projectId, by });
     try {
-      return await this.#estimatePlan({ input, plan: described.matchPlan, caller });
+      const estimate = await this.#estimatePlan({ input, plan: described.matchPlan, caller });
+      await this.#lastPrices.remember({ input, by, estimate });
+      return estimate;
     } catch (error) {
       if (!isStatementRefusal(error)) throw error;
       return { valid: false, issues: refusalIssuesOf(error) };
     }
   }
 
-  /** The project and what the asker may read of it: a member's grants, or the credential's. */
-  async #callerOf({
-    projectId,
-    by,
-  }: {
-    projectId: string;
-    by: OnlineEvaluationEstimateReader;
-  }): Promise<LangWatchQLRunCaller> {
-    const { analytics } = this.deps;
-    if ("id" in by) return analytics.resolveRunCaller({ userId: by.id, projectId });
-    const [project, protections] = await Promise.all([
-      analytics.resolveApiKeyRunCaller({ projectId }),
-      analytics.resolveApiKeyProtections({ projectId, credential: by.credential }),
-    ]);
-    return { project, protections };
+  /** What this asker was quoted for this exact draft in the last 5 minutes; counts nothing. */
+  async findLastPrices(
+    input: OnlineEvaluationEstimateInput,
+    by: Readonly<{ askerId: string }>,
+  ): Promise<{ costPerDayUsd: number; isAtLeast: boolean }[]> {
+    return this.#lastPrices.find({ input, askerId: by.askerId });
   }
 
   async #estimatePlan({

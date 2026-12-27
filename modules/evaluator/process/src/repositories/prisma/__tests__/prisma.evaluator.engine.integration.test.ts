@@ -160,19 +160,12 @@ describe.skipIf(!databaseUrl)("Feature: The engine an evaluator judges with", ()
     const config = judgeConfig("openai/gpt-6-luna");
     const plain = { kind: "llm_judge", resultType: "pass_fail" } as const;
     const failing = { ...plain, failOn: ["true"] };
-    await repository.create({
-      id,
-      projectId,
-      name: "Copy",
-      type: "evaluator",
-      config,
-      engine: plain,
-      author,
-    });
+    const copy = { id, projectId, name: "Copy", type: "evaluator", config } as const;
+    await repository.create({ ...copy, engine: plain, author });
 
-    await repository.updateNameAndConfig({ id, projectId, name: "Copy", config, engine: failing });
+    await repository.updateNameAndConfig({ ...copy, engine: failing });
     const pushed = await repository.findById({ id, projectId });
-    await repository.updateNameAndConfig({ id, projectId, name: "Copy", config, engine: null });
+    await repository.updateNameAndConfig({ ...copy, engine: null });
 
     expect(pushed?.engine).toEqual(failing);
     expect((await repository.findById({ id, projectId }))?.engine).toBeNull();
@@ -191,17 +184,10 @@ describe.skipIf(!databaseUrl)("Feature: The engine an evaluator judges with", ()
     const plain = { kind: "llm_judge", resultType: "pass_fail" } as const;
     const failsOnTrue = { ...plain, failOn: ["true"] };
     const failsOnFalse = { ...plain, failOn: ["false"] };
-    await repository.create({
-      id,
-      projectId,
-      name: "Concurrent",
-      type: "evaluator",
-      config,
-      engine: plain,
-      author,
-    });
+    const copy = { id, projectId, name: "Concurrent", type: "evaluator", config } as const;
+    await repository.create({ ...copy, engine: plain, author });
     const push = (engine: typeof failsOnTrue) =>
-      repository.updateNameAndConfig({ id, projectId, name: "Concurrent", config, engine });
+      repository.updateNameAndConfig({ ...copy, engine });
 
     await Promise.all([push(failsOnTrue), push(failsOnTrue)]);
     const sameEngine = await repository.findVersions({ projectId, evaluatorId: id });

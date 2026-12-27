@@ -12,6 +12,7 @@ import {
 } from "@langwatch/evaluation-contract";
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { Temporal } from "@langwatch/time";
+import { canReadEvaluationContent, type Protections } from "@langwatch/trace-contract";
 
 import type {
   FailureReason,
@@ -422,6 +423,17 @@ export function scoreHistogramOf(
       to: index === counts.length - 1 ? max : min + (index + 1) * width,
       count,
     })),
+  };
+}
+
+/** What the answer says it left out for a reader who may not see captured content or costs. */
+export function hiddenFieldsOf(protections: Protections): {
+  contentHidden?: true;
+  costHidden?: true;
+} {
+  return {
+    ...(canReadEvaluationContent(protections) ? {} : { contentHidden: true }),
+    ...(protections.canSeeCosts === true ? {} : { costHidden: true }),
   };
 }
 

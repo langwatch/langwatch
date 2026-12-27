@@ -10,11 +10,13 @@ import type { ReviewBatch } from "@langwatch/evaluation-contract";
 import { ClipboardCheck } from "lucide-react";
 import { useState } from "react";
 
+import { useOnlineEvaluationChecks } from "../../behavior/use-online-evaluation-checks.ts";
 import {
   useOnlineEvaluationReview,
   useReviewedResult,
 } from "../../behavior/use-online-evaluation-review.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { hasChecks } from "../../model/online-evaluation-checks.ts";
 import {
   exampleRowsOf,
   heldExamplesWordsOf,
@@ -27,6 +29,7 @@ import {
   type ReviewItem,
   reviewWordsOf,
 } from "../../model/online-evaluation-review.ts";
+import { AutomaticChecksCard } from "../blocks/online-evaluation-checks.tsx";
 import {
   AnswerBadge,
   EarlierReviewBatches,
@@ -89,6 +92,7 @@ export function OnlineEvaluationReview({
           canManage={canManage}
         />
       )}
+      <AutomaticChecks projectId={projectId} monitorId={monitorId} canManage={canManage} />
       {data.learns && (
         <ReviewExamplesCard
           examples={exampleRowsOf(data.examples)}
@@ -101,6 +105,37 @@ export function OnlineEvaluationReview({
       )}
       <EarlierReviewBatches batches={earlier} />
     </VStack>
+  );
+}
+
+function AutomaticChecks({
+  projectId,
+  monitorId,
+  canManage,
+}: {
+  projectId: string;
+  monitorId: string;
+  canManage: boolean;
+}) {
+  const { checks, setRejudge, isSwitching } = useOnlineEvaluationChecks({ projectId, monitorId });
+  return (
+    <>
+      {checks.isError && (
+        <HandledErrorAlert
+          error={checks.error}
+          fallbackTitle="Couldn't load the automatic checks"
+          onRetry={() => void checks.refetch()}
+        />
+      )}
+      {checks.data && hasChecks(checks.data) && (
+        <AutomaticChecksCard
+          checks={checks.data}
+          canManage={canManage}
+          isSwitching={isSwitching}
+          onSwitch={setRejudge}
+        />
+      )}
+    </>
   );
 }
 
@@ -179,8 +214,8 @@ function OpenedResult({
   const [isCorrecting, setIsCorrecting] = useState(false);
   const { evaluationId, traceId } = item;
   const reviewed = useReviewedResult({ projectId, evaluationId });
-  const { result } = reviewed;
-  const canReview = host.hasPermission("annotations:create");
+  const { result, canReadReview } = reviewed;
+  const canReview = canReadReview && host.hasPermission("annotations:create");
   const isCorrectedByOther = Boolean(result?.otherCorrection);
   const canAgree = canReview && canAgreeWith(item) && !isCorrectedByOther;
   // With their own correction beside it, saving that again is their review.

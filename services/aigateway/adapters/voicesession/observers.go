@@ -42,11 +42,20 @@ type Event struct {
 	// Transcriber is the transcription model a Realtime session now runs, by
 	// the vendor's own name. Empty when the event states none.
 	Transcriber string
+
+	// Totals is Google Live Interactions' running usage of the interaction.
+	Totals *InteractionTotals
+	// Started and Failed are the vendor taking the session and stating an
+	// error. Reconnect is the vendor asking the client for a new socket.
+	Started   bool
+	Failed    bool
+	Reconnect bool
 }
 
 // empty reports an event the supervisor has nothing to do with.
 func (e Event) empty() bool {
-	return e.Usage == nil && !e.HasSeconds && !e.Closed && e.Transcriber == ""
+	return e.Usage == nil && e.Totals == nil && !e.HasSeconds && e.Transcriber == "" &&
+		!e.Closed && !e.Started && !e.Failed && !e.Reconnect
 }
 
 // OpenAI Live server events the supervisor reads. Everything else is dropped.

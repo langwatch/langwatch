@@ -38,6 +38,7 @@ import {
   type EvaluatorPushToCopiesResult,
   type EvaluatorRelatedEntities,
   type EvaluatorServerConfig,
+  type EvaluatorSpendingPreview,
   type EvaluatorResultAugmentationInput,
   type EvaluatorSyncFromSourceResult,
   type EvaluatorType,
@@ -84,6 +85,7 @@ import {
 import type { EvaluatorRepositories } from "../repositories/evaluator.repositories.ts";
 import { assertNotRetired } from "../rules/evaluator-fields.rules.ts";
 import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
+import { checkWorkflowLink } from "../rules/evaluator-workflow-link.rules.ts";
 import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-data.rules.ts";
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
 import { EvaluatorCorrectionService } from "../services/evaluator-correction.service.ts";
@@ -94,14 +96,17 @@ import {
 } from "../services/evaluator-engine-move.service.ts";
 import { EvaluatorEngineService } from "../services/evaluator-engine.service.ts";
 import { EvaluatorExampleService } from "../services/evaluator-example.service.ts";
+import { EvaluatorGuardrailCheckService } from "../services/evaluator-guardrail-check.service.ts";
 import { EvaluatorHistoryService } from "../services/evaluator-history.service.ts";
 import {
   EvaluatorLifecycleFactsService,
   type EvaluatorLifecycleSenders,
 } from "../services/evaluator-lifecycle-facts.service.ts";
 import { EvaluatorLinkedRowsService } from "../services/evaluator-linked-rows.service.ts";
+import { EvaluatorPiiStartService } from "../services/evaluator-pii-start.service.ts";
 import { EvaluatorReplicationService } from "../services/evaluator-replication.service.ts";
 import { EvaluatorRestoreService } from "../services/evaluator-restore.service.ts";
+import { EvaluatorSpendingService } from "../services/evaluator-spending.service.ts";
 import { EvaluatorTemplateService } from "../services/evaluator-template.service.ts";
 import { EvaluatorVersionService } from "../services/evaluator-version.service.ts";
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
@@ -149,6 +154,8 @@ type EvaluatorSetup = FeatureSetup<
 type EvaluatorAppParts = Readonly<{
   evaluators: EvaluatorRuntimeService;
   versions: EvaluatorVersionService;
+  /** What a change moves the online evaluations that are on to, asked before it runs. */
+  spending: EvaluatorSpendingService;
   modelProviders: ModelProviderApi;
   permissions: AuthzApi;
   graph: EvaluatorGraph;
@@ -164,6 +171,8 @@ type EvaluatorAppParts = Readonly<{
   engineMoves: EvaluatorEngineMoveService;
   /** The corrected results a judge learns from. */
   examples: EvaluatorExampleService;
+  /** Asks for the accepted price where a write starts PII detection. */
+  piiStart: EvaluatorPiiStartService;
 }>;
 
 export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
@@ -186,7 +195,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     plans: EntitlementApi,
     /** Whether a project's saves record the evaluator engine (online evaluations editor). */
     flags: FeatureFlagApi,
-    /** Whether the PII model runs for a project, which the upgrade's PII evaluator move asks. */
+    /** Whether the PII model runs for a project, and whether its price is accepted. */
     privacy: DataPrivacyApi,
   };
 
@@ -221,6 +230,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       permissions: dependencies.permissions,
       auditLog: dependencies.auditLog,
     });
+    const guardrails = EvaluatorGuardrailCheckService.create(channels);
     const evaluators = EvaluatorRuntimeService.create({
       versions,
       repository: repositories.evaluators,
@@ -232,6 +242,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       codeExecution: EvaluatorCodeExecutionService.create({ workflows: dependencies.workflows }),
       generateId: (kind: string) => generate(kind).toString(),
       engines,
+      guardrails,
     });
 
     const creationCaps = EvaluatorCreationCapService.create({
@@ -245,6 +256,12 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return new EvaluatorModule({
       evaluators,
       versions,
+      spending: EvaluatorSpendingService.create({
+        evaluators,
+        versions,
+        engines,
+        monitors: channels.monitors,
+      }),
       creationCaps,
       modelProviders: dependencies.modelProviders,
       permissions: dependencies.permissions,
@@ -269,6 +286,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       restores: EvaluatorRestoreService.create({
         repository: repositories.evaluators,
         workflows: dependencies.workflows,
+        guardrails,
       }),
       engineMoves: EvaluatorEngineMoveService.create({
         repository: repositories.evaluators,
@@ -280,6 +298,12 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         isOpenAiKeySet,
       }),
       examples: EvaluatorExampleService.create({ repository: repositories.evaluators, engines }),
+      piiStart: EvaluatorPiiStartService.create({
+        repository: repositories.evaluators,
+        versions,
+        privacy: dependencies.privacy,
+        channels: setup.channels,
+      }),
     });
   }
 
@@ -417,20 +441,34 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
-  restoreVersion(
+  async restoreVersion(
     input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorVersionRestore> {
+    await this.#dependencies.piiStart.assertRestore(input);
     return this.#dependencies.restores.restoreVersion(input);
   }
 
+  async previewRestore(input: RestoreEvaluatorVersionInput): Promise<EvaluatorSpendingPreview> {
+    await this.#dependencies.piiStart.assertRestore(input);
+    await this.#dependencies.restores.assertRestorable(input);
+    return this.#dependencies.spending.previewRestore(input);
+  }
+
   /** Points a deploy label at one of the evaluator's versions. */
-  assignLabel(
+  async assignLabel(
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorLabel> {
+    await this.#dependencies.piiStart.assertLabelMove(input);
     return this.#dependencies.versions.assignLabel(input);
   }
 
-  removeLabel(input: RemoveEvaluatorLabelInput): Promise<void> {
+  async previewLabel(input: AssignEvaluatorLabelInput): Promise<EvaluatorSpendingPreview> {
+    await this.#dependencies.piiStart.assertLabelMove(input);
+    return this.#dependencies.spending.previewLabel(input);
+  }
+
+  async removeLabel(input: RemoveEvaluatorLabelInput): Promise<void> {
+    await this.#dependencies.piiStart.assertLabelMove({ ...input, version: null });
     return this.#dependencies.versions.removeLabel(input);
   }
 
@@ -691,7 +729,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     caller?: EvaluatorCaller;
   }): Promise<Evaluator> {
     const type = input.type ?? "evaluator";
-    assertWorkflowLink(type, input.workflowId);
+    const link = checkWorkflowLink({ type, workflowId: input.workflowId });
+    if (!link.isRight) throw new ValidationError(link.message, link.refusal);
     await this.#dependencies.creationCaps.assertCreationAllowed({ projectId: input.projectId });
     if (type !== "evaluator") {
       const created = await this.#createGuarded({
@@ -752,8 +791,28 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     if (input.data.type === "code" && input.data.config !== void 0) {
       assertCodeEvaluatorConfig(input.id, input.data.config);
     }
+    if (input.caller?.type !== "system") {
+      const { id: evaluatorId, projectId, data } = input;
+      await this.#dependencies.piiStart.assertNewVersion({ evaluatorId, projectId, next: data });
+    }
 
     return this.#dependencies.evaluators.update(input);
+  }
+
+  /** The PII price is left to the save, which may switch the check off before it asks. */
+  async checkUpdate(input: EvaluatorUpdateInput): Promise<void> {
+    if (input.data.type === "code" && input.data.config !== void 0) {
+      assertCodeEvaluatorConfig(input.id, input.data.config);
+    }
+
+    return this.#dependencies.evaluators.checkUpdate(input);
+  }
+
+  async previewUpdate(input: EvaluatorUpdateInput): Promise<EvaluatorSpendingPreview> {
+    const { id: evaluatorId, projectId, data } = input;
+    await this.#dependencies.piiStart.assertNewVersion({ evaluatorId, projectId, next: data });
+    await this.checkUpdate(input);
+    return this.#dependencies.spending.previewUpdate(input);
   }
 
   /** Pins a workflow evaluator to the version its workflow publishes now. */
@@ -889,10 +948,19 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       ? copies.filter((copy) => input.copyIds?.includes(copy.id))
       : copies;
     const writable = await this.#reachable(selected, input.actorId, "evaluations:manage");
+    const source = await this.#dependencies.evaluators.getById({
+      id: input.evaluatorId,
+      projectId: input.projectId,
+    });
+    for (const { id: evaluatorId, projectId } of writable) {
+      const next = { type: source.type, config: source.config, engine: source.engine };
+      await this.#dependencies.piiStart.assertNewVersion({ evaluatorId, projectId, next });
+    }
 
     return this.#dependencies.evaluators.pushToCopies({
       projectId: input.projectId,
       evaluatorId: input.evaluatorId,
+      source,
       ...(input.copyIds !== void 0 && { copyIds: input.copyIds }),
       allowedProjectIds: writable.map((copy) => copy.projectId),
     });
@@ -918,10 +986,16 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         denialReason: "no-grant",
       });
     }
+    await this.#dependencies.piiStart.assertNewVersion({
+      evaluatorId: input.evaluatorId,
+      projectId: input.projectId,
+      next: { type: source.type, config: source.config, engine: source.engine },
+    });
 
     return this.#dependencies.evaluators.syncFromSource({
       projectId: input.projectId,
       evaluatorId: input.evaluatorId,
+      source,
     });
   }
 
@@ -1056,23 +1130,6 @@ function usesDefaultModel(config: EvaluatorConfig): boolean {
   if (namesModel(config, "model")) return false;
   const model = declaredSettings(config).model;
   return model !== undefined && takesProjectModel(model);
-}
-
-/**
- * Only a workflow evaluator links a workflow, and it always does: an unlinked one would
- * fall back to native execution, and a linked code one would archive the workflow with it.
- */
-function assertWorkflowLink(type: EvaluatorType, workflowId: string | undefined): void {
-  if ((type === "workflow") === Boolean(workflowId)) return;
-
-  const message =
-    type === "workflow"
-      ? 'A "workflow" evaluator needs the workflowId of the workflow it wraps.'
-      : 'Only a "workflow" evaluator names a workflowId.';
-  throw new ValidationError(message, {
-    fault: "customer",
-    meta: { fieldErrors: { workflowId: [message] }, formErrors: [] },
-  });
 }
 
 /** Code evaluators carry their program on `config`; nothing else can run one. */

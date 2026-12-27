@@ -26,6 +26,7 @@ import {
   EvaluatorMissingFieldError,
   evaluateBodySchema,
   evaluateErrorSchema,
+  guardrailTimeoutFields,
   evaluateResponseSchema,
   deriveEvaluatorId,
   evaluationInputSchema,
@@ -140,9 +141,6 @@ const EVALUATE_MAX_BYTES = 30 * 1024 * 1024;
 
 const EVALUATION_REQUEST_ABORTED = "evaluation_request_aborted";
 
-/** How long a plain JSON caller waits: under the edge proxy's 100 s cut, so it gets a named 504. */
-const PLAIN_JSON_WAIT_MS = 95_000;
-
 const STOPPED_WAITING = Symbol("the plain JSON caller stopped waiting");
 
 /** A late verdict has nobody to resend it, so its publication is tried again after these waits. */
@@ -179,6 +177,9 @@ function answer(body: unknown, status: number): LegacyAnswer {
     body: JSON.stringify(body),
   };
 }
+
+/** The 504 envelope; a guardrail call's also carries the guardrail's `passed`. */
+const evaluateTimeoutSchema = apiErrorSchema.safeExtend(guardrailTimeoutFields);
 
 /** What every evaluate route documents; the three answer the same shapes. */
 const EVALUATE_RESPONSES = {
@@ -220,8 +221,8 @@ const EVALUATE_RESPONSES = {
   },
   504: {
     description:
-      "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade",
-    content: { [PRODUCES_JSON]: { schema: resolver(apiErrorSchema) } },
+      "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade. A guardrail call (the guardrails path, or `as_guardrail`) also carries `passed: false`, as any guardrail whose evaluator ran out of time; check the HTTP status before you read `passed`. Best effort: the same call sent again as plain JSON (a body with a declared size up to 1 MB, nested at most 100 levels) while that judge runs, or within 2 minutes of a verdict it reached, gets that verdict instead of a second judge; a resend still waiting when its own 95 seconds run out gets this 504 again. Sending it again with `Accept: text/event-stream` starts a new evaluation",
+    content: { [PRODUCES_JSON]: { schema: resolver(evaluateTimeoutSchema) } },
   },
 } as const;
 
@@ -315,22 +316,34 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     (
       { app, input: { evaluator, ...body }, scope, request, response, askFieldPermission },
       { principal },
-    ) =>
-      answerEvaluation({
+    ) => {
+      const asGuardrail = Boolean(body.as_guardrail);
+
+      return answerEvaluation({
         request,
         response,
+        guardrail: asGuardrail ? { evaluatorType: evaluator } : undefined,
+        call: {
+          app,
+          projectId: scope.id,
+          evaluatorSlug: evaluator,
+          asGuardrail: asGuardrail,
+          body,
+          askToReadThread: () => askFieldPermission("thread_id"),
+        },
         run: (wait) =>
           handleEvaluatorCall({
             app,
             body,
             projectId: scope.id,
             evaluatorSlug: evaluator,
-            asGuardrail: false,
+            asGuardrail,
             principal,
             askToReadThread: () => askFieldPermission("thread_id"),
             wait,
           }),
-      }),
+      });
+    },
   )
 
   .post(
@@ -370,22 +383,34 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     (
       { app, input: { evaluator, subpath, ...body }, scope, request, response, askFieldPermission },
       { principal },
-    ) =>
-      answerEvaluation({
+    ) => {
+      const asGuardrail = Boolean(body.as_guardrail);
+
+      return answerEvaluation({
         request,
         response,
+        guardrail: asGuardrail ? { evaluatorType: `${evaluator}/${subpath}` } : undefined,
+        call: {
+          app,
+          projectId: scope.id,
+          evaluatorSlug: `${evaluator}/${subpath}`,
+          asGuardrail: asGuardrail,
+          body,
+          askToReadThread: () => askFieldPermission("thread_id"),
+        },
         run: (wait) =>
           handleEvaluatorCall({
             app,
             body,
             projectId: scope.id,
             evaluatorSlug: `${evaluator}/${subpath}`,
-            asGuardrail: false,
+            asGuardrail,
             principal,
             askToReadThread: () => askFieldPermission("thread_id"),
             wait,
           }),
-      }),
+      });
+    },
   )
 
   .post("/api/guardrails/:evaluator/evaluate", "postApiGuardrailsByEvaluatorEvaluate")
@@ -411,7 +436,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     summary: "Run an evaluator as a guardrail",
     requestBody: { schema: guardrailInputSchema },
     description:
-      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that ran out of time, which answer `passed: false`. PII detection that is not paid for, or whose guardrails are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through unchecked. When you need a completed check, also read `status`.",
+      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after 95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through unchecked. When you need a completed check, also read `status`.",
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
@@ -423,6 +448,15 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
       answerEvaluation({
         request,
         response,
+        guardrail: { evaluatorType: evaluator },
+        call: {
+          app,
+          projectId: scope.id,
+          evaluatorSlug: evaluator,
+          asGuardrail: true,
+          body,
+          askToReadThread: () => askFieldPermission("thread_id"),
+        },
         run: (wait) =>
           handleEvaluatorCall({
             app,
@@ -475,6 +509,15 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
       answerEvaluation({
         request,
         response,
+        guardrail: { evaluatorType: `${evaluator}/${subpath}` },
+        call: {
+          app,
+          projectId: scope.id,
+          evaluatorSlug: `${evaluator}/${subpath}`,
+          asGuardrail: true,
+          body,
+          askToReadThread: () => askFieldPermission("thread_id"),
+        },
         run: (wait) =>
           handleEvaluatorCall({
             app,
@@ -501,14 +544,19 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
 async function answerEvaluation({
   request,
   response,
+  guardrail,
+  call,
   run,
 }: {
   request: Request;
   response: RestProtocolProducer<typeof EVALUATE_MEDIA_TYPES>;
+  /** The evaluator a guardrail call runs; absent on a plain evaluate call. */
+  guardrail: GuardrailOf | undefined;
+  call: PlainJsonCall;
   run: (wait: EvaluationWait) => Promise<LegacyAnswer>;
 }): Promise<RestAnswer<"protocol">> {
   if (!acceptsEventStream({ accept: request.headers.get("accept") })) {
-    return response.write(await withinPlainJsonWait({ signal: request.signal, run }));
+    return response.write(await withinPlainJsonWait({ request, call, guardrail, run }));
   }
 
   return response.events(
@@ -529,46 +577,75 @@ type EvaluationWait = Readonly<{
   judgeTimeLeftMs?: (() => number) | undefined;
 }>;
 
+/** Which plain JSON call this is: a resend after its 504 is answered by the judge still running. */
+type PlainJsonCall = Readonly<{
+  app: EvaluationApi;
+  projectId: string;
+  evaluatorSlug: string;
+  asGuardrail: boolean;
+  body: Record<string, unknown>;
+  askToReadThread: () => Promise<void>;
+}>;
+
 /**
- * The answer, or a 504 once the plain JSON wait is spent. The judge then keeps going on its own
- * signal, so the result already paid for is recorded once and never judged again.
+ * The answer, or a 504 once the plain JSON wait is spent; the judge then goes on, and a resend
+ * of the same call gets its verdict instead of a second judge.
  * @see modules/evaluation/specs/evaluate-door-failure-modes.feature
  */
 async function withinPlainJsonWait({
-  signal,
+  request,
+  call: { app, askToReadThread, ...call },
+  guardrail,
   run,
 }: {
-  signal: AbortSignal;
+  request: Request;
+  call: PlainJsonCall;
+  guardrail: GuardrailOf | undefined;
   run: (wait: EvaluationWait) => Promise<LegacyAnswer>;
 }): Promise<LegacyAnswer> {
-  const own = new AbortController();
-  const followCut = () => own.abort(signal.reason);
-  if (signal.aborted) followCut();
-  else signal.addEventListener("abort", followCut, { once: true });
-  let waiting = true;
-  const running = run({ signal: own.signal, callerWaiting: () => waiting });
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const spent = new Promise<typeof STOPPED_WAITING>((resolve) => {
-    timer = setTimeout(() => resolve(STOPPED_WAITING), PLAIN_JSON_WAIT_MS);
-  });
-
+  const declared = request.headers.get("content-length");
   try {
-    const settled = await Promise.race([running, spent]);
-    if (settled !== STOPPED_WAITING) return settled;
-  } finally {
-    clearTimeout(timer);
+    return await app.answerPlainJsonCall({
+      ...call,
+      bodyBytes: declared === null ? undefined : Number(declared),
+      signal: request.signal,
+      run,
+      // The stored verdict judged this same body: its caller may read the thread it names.
+      beforeReplay: () => (call.body.thread_id == null ? Promise.resolve() : askToReadThread()),
+      replay: (body) => ({ status: 200, mediaType: PRODUCES_JSON, body }),
+    });
+  } catch (error) {
+    if (!(error instanceof EvaluationResponseTimeoutError)) throw error;
+    // A resend whose caller left while it waited is a stopped request, not a timeout.
+    if (request.signal.aborted) {
+      return stoppedAnswer({ projectId: call.projectId, checkType: call.evaluatorSlug });
+    }
+    // Every guardrail 504 carries `passed`: the first call's and a resend's alike.
+    if (!guardrail) throw error;
+    return guardrailTimeoutAnswer({ timedOut: error, guardrail });
   }
+}
 
-  waiting = false;
-  signal.removeEventListener("abort", followCut);
-  void running.then(
-    (late) =>
-      logger.info({ status: late.status }, "evaluation finished after its caller stopped waiting"),
-    (error: unknown) =>
-      logger.error({ err: error }, "evaluation failed after its caller stopped waiting"),
-  );
+/** A guardrail answered by its evaluator id, as `{evaluator}` names it in the path. */
+type GuardrailOf = Readonly<{ evaluatorType: string }>;
 
-  throw new EvaluationResponseTimeoutError({ waitedMs: PLAIN_JSON_WAIT_MS });
+/** The timeout envelope plus `passed`, so a caller reading only `passed` sees no verdict. */
+function guardrailTimeoutAnswer({
+  timedOut,
+  guardrail: { evaluatorType },
+}: {
+  timedOut: EvaluationResponseTimeoutError;
+  guardrail: GuardrailOf;
+}): LegacyAnswer {
+  const { status, body } = canonicalErrorFor(timedOut, getOtelSpanContext() ?? {});
+  const passed = guardrailPassesWhenUnrun({
+    evaluatorType,
+    kind: "evaluator_timeout",
+    cause: "evaluator_timeout",
+  });
+  logger.warn({ evaluatorType, passed }, "guardrail answered 504 before its judge finished");
+
+  return answer({ ...body, passed }, status);
 }
 
 async function* settledEvaluation({

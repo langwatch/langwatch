@@ -272,6 +272,7 @@ function StatementEditorBody({
         rule,
         cadence,
         templates: trigger?.templates,
+        alertType: trigger?.alertType,
       }),
       {
         onSuccess: () => {

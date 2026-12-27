@@ -30,6 +30,7 @@ import { useOrganizationTeamProject } from "../../../behavior/gateway-session.ts
 import { useCloseGatewayDrawer } from "../../../behavior/use-close-gateway-drawer.ts";
 import { useGuardrailSaveFailure } from "../../../features/guardrails/behavior/use-save-guardrail.ts";
 import { EvaluatorGuardrailDrawer } from "../../../features/guardrails/ui/sections/evaluator-guardrail-drawer.tsx";
+import { PiiGuardrailsNotice } from "../../../features/guardrails/ui/sections/pii-guardrails-notice.tsx";
 import { useGatewayHost } from "../../../model/gateway-host.ts";
 import { Link } from "../../../ui/elements/gateway-link.tsx";
 import AiGatewayLayout from "../../../ui/sections/gateway-layout.tsx";
@@ -42,6 +43,7 @@ type GuardrailRow = {
   evaluatorId: string;
   evaluatorLabel?: string | null;
   usesMonitor?: boolean;
+  detectsPii?: boolean;
   direction: GatewayGuardrailDirection;
   failureMode: GatewayGuardrailFailureMode;
   archivedAt: string | Instant | null;
@@ -193,6 +195,7 @@ function GuardrailsPage() {
               evaluatorsHref={project?.slug ? `/${project.slug}/evaluators` : undefined}
             />
           )}
+          <PiiGuardrailsNotice projectId={projectId} rows={activeRows} />
           {showGuardrails && (
             <GuardrailsTable
               rows={activeRows}
