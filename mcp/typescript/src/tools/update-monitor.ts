@@ -2,6 +2,7 @@ import {
   getMonitor,
   updateMonitor,
   type MonitorEndRule,
+  type MonitorPrecondition,
   type MonitorSchedule,
   type MonitorSummary,
 } from "../langwatch-api-monitors.ts";
@@ -29,6 +30,7 @@ export type UpdateMonitorParams = {
   endRule?: MonitorEndRule | null;
   schedule?: MonitorSchedule | null;
   dailyCapUsd?: number | null;
+  preconditions?: MonitorPrecondition[];
 };
 
 /** Whether a conversation evaluation would be saved with a query and no end, so never judged. */
@@ -71,18 +73,33 @@ async function readSaved(id: string): Promise<{ saved?: MonitorSummary; refused?
     if (!isReadRefused(error)) throw error;
     return {
       refused:
-        "A change of level or query reads the saved monitor first, so the API key needs " +
+        "A change of level, query or preconditions reads the saved monitor first, so the API key needs " +
         "evaluations:view as well as evaluations:update. Nothing was changed.",
     };
   }
 }
 
+/** The saved monitor when the change depends on it, or why the change cannot be made. */
+async function readForUpdate(
+  params: UpdateMonitorParams,
+): Promise<{ saved?: MonitorSummary; refused?: string }> {
+  const { id, level, query, preconditions } = params;
+  const hasConditions = Boolean(preconditions?.length);
+  if (level === undefined && query === undefined && !hasConditions) return {};
+  const read = await readSaved(id);
+  if (hasConditions && (level ?? read.saved?.level) === "batch") {
+    return {
+      refused: "preconditions are not read at batch level. Put the condition in the query instead.",
+    };
+  }
+  return read;
+}
+
 /** Handles the platform_update_monitor MCP tool: only what is sent changes. */
 export async function handleUpdateMonitor(params: UpdateMonitorParams): Promise<MonitorToolResult> {
-  const { evaluatorId, level, query } = params;
-  const read = level !== undefined || query !== undefined ? await readSaved(params.id) : {};
-  if (read.refused) return monitorToolError(read.refused);
-  const { saved } = read;
+  const { evaluatorId, level } = params;
+  const { saved, refused } = await readForUpdate(params);
+  if (refused) return monitorToolError(refused);
   const needsEnd = saved !== undefined && needsEndRule(params, saved);
   const defaults =
     evaluatorId !== undefined || needsEnd

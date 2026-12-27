@@ -246,7 +246,6 @@ var (
 		"specs/features/suites/unified-sidebar-list-items.feature",
 		"specs/features/tag-management.feature",
 		"specs/features/trace-cli.feature",
-		"specs/features/trigger-cli.feature",
 		"specs/features/workflow-cli.feature",
 		"specs/home/onboarding-progress-ui.feature",
 		"specs/identity/one-decision-per-write.feature",
