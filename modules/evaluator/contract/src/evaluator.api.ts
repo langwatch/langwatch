@@ -35,6 +35,7 @@ import type {
 } from "./evaluator.schemas.ts";
 import type { Evaluator, EvaluatorConfig, EvaluatorWithFields } from "./evaluator.ts";
 import type { SingleEvaluationResult } from "./evaluators.catalogue.ts";
+import type { EvaluatorPromptTagCounts } from "./prompt-variables.ts";
 
 /** Which workflow version a workflow evaluator's run uses. */
 export type EvaluatorWorkflowRun =
@@ -113,6 +114,37 @@ export type EvaluatorModelCount = Readonly<{
   evaluators: number;
 }>;
 
+/**
+ * One evaluator saved on one model: at its latest version, or at the version a deploy label points
+ * to. `runsModelAtLabel` says whether a caller that pins a label, or none, runs the model.
+ */
+export type EvaluatorModelUse = Readonly<{
+  model: string;
+  projectId: string;
+  evaluatorId: string;
+  isLatest: boolean;
+  /** Labels whose version is on the model. */
+  labels: readonly string[];
+  /** The evaluator's other labels, whose versions are not. */
+  otherLabels: readonly string[];
+}>;
+
+export type EvaluatorPromptConditionsQuery = Readonly<{
+  afterEvaluatorId?: string;
+  limit?: number;
+}>;
+
+/** One saved judge whose prompt or messages hold `{% %}` tags. */
+export type EvaluatorPromptConditions = Readonly<{
+  projectId: string;
+  evaluatorId: string;
+  isArchived: boolean;
+  /** Tags in the latest version. */
+  latest: EvaluatorPromptTagCounts;
+  /** Older versions that hold each form. */
+  olderVersions: EvaluatorPromptTagCounts;
+}>;
+
 export interface EvaluatorApi {
   /** Runs a code evaluator's program in the process's own code sandbox. */
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
@@ -129,8 +161,18 @@ export interface EvaluatorApi {
 
   /** Unarchived evaluators saved on any of the models, across every project (staff reads). */
   countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
+  /**
+   * Evaluators saved on any of the models, across every project (staff reads). Archived ones are
+   * included, because an online evaluation or a guardrail still on one runs it.
+   */
+  findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]>;
   /** Workflow versions unarchived evaluators are pinned to, across every project (staff reads). */
   findPinnedWorkflowVersionIds(): Promise<string[]>;
+  /**
+   * Judges whose prompt or messages hold `{% %}` tags, in every project (staff reads), in the
+   * store's id order: every one, or the first `limit` after `afterEvaluatorId`.
+   */
+  findPromptConditions(input: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]>;
   /** Every evaluator in the project. */
   getAll(input: { projectId: string }): Promise<Evaluator[]>;
   /** Every evaluator in the project, with its computed input and output fields. */

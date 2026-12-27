@@ -69,7 +69,7 @@ describe("emptyContent", () => {
           hasFilters: true,
           rangeHours: 24,
           isJudging: false,
-          failedEvalMessage: "Instant Evals could not reach LangWatch. Nothing was charged.",
+          failedEvalMessage: "Instant Evals could not reach LangWatch. Nothing was charged so far.",
         });
         expect(content.title).toBe("The Instant Eval did not finish");
         expect(content.description).toContain("could not reach LangWatch");
@@ -113,21 +113,21 @@ describe("emptyContent", () => {
       const content = empty({ judged: 1840, priceUsd: 0.37 });
       expect(content.title).toBe("The Instant Eval found no matches");
       expect(content.description).toContain("It judged 1,840 rows and none matched.");
-      expect(content.description).toContain("It cost 0.37 USD.");
+      expect(content.description).toContain("This run has cost 0.37 USD so far.");
       expect(content.title).not.toContain("Nothing matches");
     });
 
     /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
-    it("says nothing was charged for a run that cost nothing, and reads one row as a row", () => {
+    it("says nothing was charged so far for a run that cost nothing, and reads one row as a row", () => {
       const content = empty({ judged: 1, priceUsd: 0 });
       expect(content.description).toContain("It judged 1 row and none matched.");
-      expect(content.description).toContain("Nothing was charged.");
+      expect(content.description).toContain("Nothing was charged so far.");
     });
 
     /** @scenario "An empty table after a run with no matches says what was judged and what it cost" */
     it("says a charge under a cent is less than a cent, never zero", () => {
       const content = empty({ judged: 40, priceUsd: 0.0005 });
-      expect(content.description).toContain("It cost less than 0.01 USD.");
+      expect(content.description).toContain("This run has cost less than 0.01 USD so far.");
       expect(content.description).not.toContain("0.00 USD");
     });
 
@@ -142,7 +142,7 @@ describe("emptyContent", () => {
         emptyContent({
           ...base,
           isJudging: false,
-          failedEvalMessage: "Nothing was charged.",
+          failedEvalMessage: "Nothing was charged so far.",
           finishedEmptyRun: finished,
         }).title,
       ).toBe("The Instant Eval did not finish");
@@ -368,7 +368,7 @@ describe("emptyContent for a run that skipped every row", () => {
     });
     expect(content.title).toBe("The Instant Eval judged nothing");
     expect(content.description).toContain("The judge gave no verdict for any row");
-    expect(content.description).toContain("Nothing was charged.");
+    expect(content.description).toContain("Nothing was charged so far.");
     expect(content.link).toEqual({
       label: "Open Model Providers",
       href: "/settings/model-providers",

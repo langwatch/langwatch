@@ -1282,6 +1282,8 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#onlineResults.listTopics(input);
   countEvaluatorOutcomes: EvaluationApiContract["countEvaluatorOutcomes"] = (input) =>
     this.#service.countEvaluatorOutcomes(input);
+  findLastEvaluations: EvaluationApiContract["findLastEvaluations"] = (input) =>
+    this.#service.findLastEvaluations(input);
   countEvaluatorUsageByType: EvaluationApiContract["countEvaluatorUsageByType"] = (input) =>
     this.#service.countEvaluatorUsageByType(input);
   countEvaluatorVersionCoverage: EvaluationApiContract["countEvaluatorVersionCoverage"] = (input) =>
