@@ -596,12 +596,16 @@
       "pass": {
         "input": "When does it arrive?",
         "output": "Within two days.",
-        "contexts": ["Parcels arrive within two days. /fields {\"verdict\":1,\"contexts\":[{\"context\":1,\"reason\":\"Compared.\",\"passes\":true}]}"]
+        "contexts": [
+          "Parcels arrive within two days. /fields {\"verdict\":1,\"contexts\":[{\"context\":1,\"reason\":\"Compared.\",\"passes\":true}]}"
+        ]
       },
       "fail": {
         "input": "When does it arrive?",
         "output": "Within two days.",
-        "contexts": ["Our office is in Amsterdam. /fields {\"verdict\":0,\"contexts\":[{\"context\":1,\"reason\":\"Compared.\",\"passes\":false}]}"]
+        "contexts": [
+          "Our office is in Amsterdam. /fields {\"verdict\":0,\"contexts\":[{\"context\":1,\"reason\":\"Compared.\",\"passes\":false}]}"
+        ]
       }
     },
     {
