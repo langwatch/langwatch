@@ -18564,6 +18564,66 @@ func (e GetApiEvaluatorsVersions200JSONResponseBodyDataType) Valid() bool {
 	}
 }
 
+// Defines values for PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0Kind.
+const (
+	PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0KindBoolean PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0Kind = "boolean"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0Kind enum.
+func (e PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0Kind) Valid() bool {
+	switch e {
+	case PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0KindBoolean:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1Kind.
+const (
+	PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1KindScore PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1Kind = "score"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1Kind enum.
+func (e PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1Kind) Valid() bool {
+	switch e {
+	case PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1KindScore:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2Kind.
+const (
+	PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2KindCategory PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2Kind = "category"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2Kind enum.
+func (e PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2Kind) Valid() bool {
+	switch e {
+	case PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2KindCategory:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0ReasonsAskWhen.
+const (
+	PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0ReasonsAskWhenFail PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0ReasonsAskWhen = "fail"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0ReasonsAskWhen enum.
+func (e PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0ReasonsAskWhen) Valid() bool {
+	switch e {
+	case PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0ReasonsAskWhenFail:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0Kind.
 const (
 	GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0KindBoolean GetApiEvaluatorsByIdOrSlug200JSONResponseBodyDecisionAsks0Questions0Kind = "boolean"
@@ -18731,13 +18791,13 @@ func (e PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0Questions2Kind) Vali
 
 // Defines values for PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen.
 const (
-	PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhenFail PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen = "fail"
+	Fail PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen = "fail"
 )
 
 // Valid indicates whether the value is a known member of the PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen enum.
 func (e PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhen) Valid() bool {
 	switch e {
-	case PutApiEvaluatorsById200JSONResponseBodyDecisionAsks0ReasonsAskWhenFail:
+	case Fail:
 		return true
 	default:
 		return false
@@ -29979,6 +30039,156 @@ func (e PostApiMonitorsEstimateJSONBodyLevel) Valid() bool {
 	case PostApiMonitorsEstimateJSONBodyLevelConversation:
 		return true
 	case PostApiMonitorsEstimateJSONBodyLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsEstimateJSONBodyPreconditionsField0.
+const (
+	AnnotationsHasAnnotation             PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "annotations.hasAnnotation"
+	EvaluationsEvaluatorId               PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id"
+	EvaluationsEvaluatorIdGuardrailsOnly PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.guardrails_only"
+	EvaluationsEvaluatorIdHasLabel       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_label"
+	EvaluationsEvaluatorIdHasPassed      PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_passed"
+	EvaluationsEvaluatorIdHasScore       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.evaluator_id.has_score"
+	EvaluationsLabel                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.label"
+	EvaluationsPassed                    PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.passed"
+	EvaluationsScore                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.score"
+	EvaluationsState                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "evaluations.state"
+	EventsEventDetailsKey                PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.event_details.key"
+	EventsEventType                      PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.event_type"
+	EventsMetricsKey                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.metrics.key"
+	EventsMetricsValue                   PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "events.metrics.value"
+	MetadataCustomerId                   PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.customer_id"
+	MetadataKey                          PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.key"
+	MetadataLabels                       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.labels"
+	MetadataPromptIds                    PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.prompt_ids"
+	MetadataThreadId                     PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.thread_id"
+	MetadataUserId                       PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.user_id"
+	MetadataValue                        PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "metadata.value"
+	SpansModel                           PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "spans.model"
+	SpansType                            PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "spans.type"
+	TopicsSubtopics                      PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "topics.subtopics"
+	TopicsTopics                         PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "topics.topics"
+	TracesError                          PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "traces.error"
+	TracesName                           PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "traces.name"
+	TracesOrigin                         PostApiMonitorsEstimateJSONBodyPreconditionsField0 = "traces.origin"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyPreconditionsField0 enum.
+func (e PostApiMonitorsEstimateJSONBodyPreconditionsField0) Valid() bool {
+	switch e {
+	case AnnotationsHasAnnotation:
+		return true
+	case EvaluationsEvaluatorId:
+		return true
+	case EvaluationsEvaluatorIdGuardrailsOnly:
+		return true
+	case EvaluationsEvaluatorIdHasLabel:
+		return true
+	case EvaluationsEvaluatorIdHasPassed:
+		return true
+	case EvaluationsEvaluatorIdHasScore:
+		return true
+	case EvaluationsLabel:
+		return true
+	case EvaluationsPassed:
+		return true
+	case EvaluationsScore:
+		return true
+	case EvaluationsState:
+		return true
+	case EventsEventDetailsKey:
+		return true
+	case EventsEventType:
+		return true
+	case EventsMetricsKey:
+		return true
+	case EventsMetricsValue:
+		return true
+	case MetadataCustomerId:
+		return true
+	case MetadataKey:
+		return true
+	case MetadataLabels:
+		return true
+	case MetadataPromptIds:
+		return true
+	case MetadataThreadId:
+		return true
+	case MetadataUserId:
+		return true
+	case MetadataValue:
+		return true
+	case SpansModel:
+		return true
+	case SpansType:
+		return true
+	case TopicsSubtopics:
+		return true
+	case TopicsTopics:
+		return true
+	case TracesError:
+		return true
+	case TracesName:
+		return true
+	case TracesOrigin:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsEstimateJSONBodyPreconditionsField1.
+const (
+	PostApiMonitorsEstimateJSONBodyPreconditionsField1Input PostApiMonitorsEstimateJSONBodyPreconditionsField1 = "input"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyPreconditionsField1 enum.
+func (e PostApiMonitorsEstimateJSONBodyPreconditionsField1) Valid() bool {
+	switch e {
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField1Input:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsEstimateJSONBodyPreconditionsField2.
+const (
+	PostApiMonitorsEstimateJSONBodyPreconditionsField2Output PostApiMonitorsEstimateJSONBodyPreconditionsField2 = "output"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyPreconditionsField2 enum.
+func (e PostApiMonitorsEstimateJSONBodyPreconditionsField2) Valid() bool {
+	switch e {
+	case PostApiMonitorsEstimateJSONBodyPreconditionsField2Output:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiMonitorsEstimateJSONBodyPreconditionsRule.
+const (
+	Contains     PostApiMonitorsEstimateJSONBodyPreconditionsRule = "contains"
+	Is           PostApiMonitorsEstimateJSONBodyPreconditionsRule = "is"
+	MatchesRegex PostApiMonitorsEstimateJSONBodyPreconditionsRule = "matches_regex"
+	NotContains  PostApiMonitorsEstimateJSONBodyPreconditionsRule = "not_contains"
+)
+
+// Valid indicates whether the value is a known member of the PostApiMonitorsEstimateJSONBodyPreconditionsRule enum.
+func (e PostApiMonitorsEstimateJSONBodyPreconditionsRule) Valid() bool {
+	switch e {
+	case Contains:
+		return true
+	case Is:
+		return true
+	case MatchesRegex:
+		return true
+	case NotContains:
 		return true
 	default:
 		return false
@@ -41783,13 +41993,13 @@ func (e PostApiScenarioEventsJSONBody2Messages2Parts7Type) Valid() bool {
 
 // Defines values for PostApiScenarioEventsJSONBody2Messages2Parts8Type.
 const (
-	Image PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
+	PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarioEventsJSONBody2Messages2Parts8Type enum.
 func (e PostApiScenarioEventsJSONBody2Messages2Parts8Type) Valid() bool {
 	switch e {
-	case Image:
+	case PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage:
 		return true
 	default:
 		return false
@@ -62623,6 +62833,115 @@ type GetApiEvaluatorsVersions200JSONResponseBodyDataAuthorKind string
 // GetApiEvaluatorsVersions200JSONResponseBodyDataType defines parameters for GetApiEvaluatorsVersions.
 type GetApiEvaluatorsVersions200JSONResponseBodyDataType string
 
+// PostApiEvaluatorsVersionRestoreJSONBody defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestoreJSONBody struct {
+	// CommitMessage A note kept on the version this saves. Left out, it says "Restored version N".
+	CommitMessage *string `json:"commitMessage,omitempty"`
+}
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0 defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0 struct {
+	Id   string  `json:"id"`
+	Name *string `json:"name"`
+}
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_CreatedBy defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_CreatedBy struct {
+	union json.RawMessage
+}
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0 defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0 struct {
+	Questions *[]PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item `json:"questions,omitempty"`
+	Reasons   *struct {
+		AskWhen PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0ReasonsAskWhen `json:"askWhen"`
+		Options []struct {
+			Description string `json:"description"`
+			Name        string `json:"name"`
+		} `json:"options"`
+	} `json:"reasons,omitempty"`
+}
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0 defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0 struct {
+	Id           string                                                                                 `json:"id"`
+	Instructions string                                                                                 `json:"instructions"`
+	Kind         PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0Kind `json:"kind"`
+}
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0Kind defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0Kind string
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1 defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1 struct {
+	Id           string                                                                                 `json:"id"`
+	Instructions string                                                                                 `json:"instructions"`
+	Kind         PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1Kind `json:"kind"`
+
+	// Range The lowest and highest score: 2 to 10 whole levels, such as 1 to 5.
+	Range struct {
+		Max int `json:"max"`
+		Min int `json:"min"`
+	} `json:"range"`
+}
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1Kind defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1Kind string
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2 defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2 struct {
+	Id           string                                                                                 `json:"id"`
+	Instructions string                                                                                 `json:"instructions"`
+	Kind         PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2Kind `json:"kind"`
+	Options      []struct {
+		Description string `json:"description"`
+		Name        string `json:"name"`
+	} `json:"options"`
+}
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2Kind defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2Kind string
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item struct {
+	union json.RawMessage
+}
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0ReasonsAskWhen defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0ReasonsAskWhen string
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks struct {
+	union json.RawMessage
+}
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0 defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0 = []string
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_FailOn defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_FailOn struct {
+	union json.RawMessage
+}
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0 defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0 struct {
+	Id   string  `json:"id"`
+	Name *string `json:"name"`
+}
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_UpdatedBy defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_UpdatedBy struct {
+	union json.RawMessage
+}
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0 defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0 = int
+
+// PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_Version defines parameters for PostApiEvaluatorsVersionRestore.
+type PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_Version struct {
+	union json.RawMessage
+}
+
 // GetApiEvaluatorsByIdOrSlugParams defines parameters for GetApiEvaluatorsByIdOrSlug.
 type GetApiEvaluatorsByIdOrSlugParams struct {
 	// Label A deploy label, for example production. Omit both to read the latest version.
@@ -66474,6 +66793,9 @@ type PostApiMonitorsJSONBody struct {
 	// DailyCapUsd The most the online evaluation spends in a UTC day; null for no cap.
 	DailyCapUsd *PostApiMonitorsJSONBody_DailyCapUsd `json:"dailyCapUsd,omitempty"`
 
+	// Enabled Send false to save it switched off, so nothing is judged until it is enabled.
+	Enabled *bool `json:"enabled,omitempty"`
+
 	// EndRule When a conversation ends, at level conversation. A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such as the endRule GET /api/v1/monitors/defaults?level=conversation answers.
 	EndRule     *PostApiMonitorsJSONBody_EndRule `json:"endRule,omitempty"`
 	EvaluatorId *string                          `json:"evaluatorId,omitempty"`
@@ -66927,9 +67249,16 @@ type PostApiMonitorsEstimateJSONBody struct {
 		// ResultType What a Decision model's verdict question answers; absent, pass or fail.
 		ResultType *PostApiMonitorsEstimateJSONBodyEngineResultType `json:"resultType,omitempty"`
 	} `json:"engine"`
-	Level  PostApiMonitorsEstimateJSONBodyLevel `json:"level"`
-	Query  string                               `json:"query"`
-	Sample *float32                             `json:"sample,omitempty"`
+	Level         PostApiMonitorsEstimateJSONBodyLevel `json:"level"`
+	Preconditions *[]struct {
+		Field  PostApiMonitorsEstimateJSONBody_Preconditions_Field `json:"field"`
+		Key    *string                                             `json:"key,omitempty"`
+		Rule   PostApiMonitorsEstimateJSONBodyPreconditionsRule    `json:"rule"`
+		Subkey *string                                             `json:"subkey,omitempty"`
+		Value  string                                              `json:"value"`
+	} `json:"preconditions,omitempty"`
+	Query  string   `json:"query"`
+	Sample *float32 `json:"sample,omitempty"`
 }
 
 // PostApiMonitorsEstimateJSONBodyEngineExtraQuestions0 defines parameters for PostApiMonitorsEstimate.
@@ -66985,6 +67314,23 @@ type PostApiMonitorsEstimateJSONBodyEngineResultType string
 
 // PostApiMonitorsEstimateJSONBodyLevel defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimateJSONBodyLevel string
+
+// PostApiMonitorsEstimateJSONBodyPreconditionsField0 defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyPreconditionsField0 string
+
+// PostApiMonitorsEstimateJSONBodyPreconditionsField1 defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyPreconditionsField1 string
+
+// PostApiMonitorsEstimateJSONBodyPreconditionsField2 defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyPreconditionsField2 string
+
+// PostApiMonitorsEstimateJSONBody_Preconditions_Field defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBody_Preconditions_Field struct {
+	union json.RawMessage
+}
+
+// PostApiMonitorsEstimateJSONBodyPreconditionsRule defines parameters for PostApiMonitorsEstimate.
+type PostApiMonitorsEstimateJSONBodyPreconditionsRule string
 
 // PostApiMonitorsEstimate200JSONResponseBody0 defines parameters for PostApiMonitorsEstimate.
 type PostApiMonitorsEstimate200JSONResponseBody0 struct {
@@ -77611,6 +77957,9 @@ type PostApiEvaluatorsJSONRequestBody PostApiEvaluatorsJSONBody
 
 // PutApiEvaluatorsLabelJSONRequestBody defines body for PutApiEvaluatorsLabel for application/json ContentType.
 type PutApiEvaluatorsLabelJSONRequestBody PutApiEvaluatorsLabelJSONBody
+
+// PostApiEvaluatorsVersionRestoreJSONRequestBody defines body for PostApiEvaluatorsVersionRestore for application/json ContentType.
+type PostApiEvaluatorsVersionRestoreJSONRequestBody PostApiEvaluatorsVersionRestoreJSONBody
 
 // PutApiEvaluatorsByIdJSONRequestBody defines body for PutApiEvaluatorsById for application/json ContentType.
 type PutApiEvaluatorsByIdJSONRequestBody PutApiEvaluatorsByIdJSONBody
@@ -126559,6 +126908,274 @@ func (t *GetApiEvaluatorsTemplates200JSONResponseBody_Judge) UnmarshalJSON(b []b
 	return err
 }
 
+// AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0 returns the union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_CreatedBy as a PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_CreatedBy) AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0() (PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0, error) {
+	var body PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0 overwrites any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_CreatedBy as the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_CreatedBy) FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0 performs a merge with any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_CreatedBy, using the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_CreatedBy) MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorCreatedBy0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_CreatedBy) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_CreatedBy) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0 returns the union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item as a PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item) AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0() (PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0, error) {
+	var body PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0 overwrites any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item as the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item) FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0 performs a merge with any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item, using the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item) MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1 returns the union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item as a PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item) AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1() (PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1, error) {
+	var body PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1 overwrites any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item as the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item) FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1 performs a merge with any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item, using the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item) MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2 returns the union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item as a PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item) AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2() (PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2, error) {
+	var body PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2 overwrites any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item as the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item) FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2 performs a merge with any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item, using the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item) MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0Questions2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks_0_Questions_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0 returns the union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks as a PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks) AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0() (PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0, error) {
+	var body PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0 overwrites any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks as the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks) FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0 performs a merge with any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks, using the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks) MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorDecisionAsks0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0 returns the union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_FailOn as a PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_FailOn) AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0() (PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0, error) {
+	var body PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0 overwrites any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_FailOn as the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_FailOn) FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0 performs a merge with any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_FailOn, using the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_FailOn) MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorFailOn0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_FailOn) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_FailOn) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0 returns the union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_UpdatedBy as a PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_UpdatedBy) AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0() (PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0, error) {
+	var body PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0 overwrites any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_UpdatedBy as the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_UpdatedBy) FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0 performs a merge with any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_UpdatedBy, using the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_UpdatedBy) MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorUpdatedBy0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_UpdatedBy) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_UpdatedBy) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0 returns the union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_Version as a PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_Version) AsPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0() (PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0, error) {
+	var body PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0 overwrites any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_Version as the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_Version) FromPostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0 performs a merge with any union data inside the PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_Version, using the provided PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_Version) MergePostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0(v PostApiEvaluatorsVersionRestore200JSONResponseBodyEvaluatorVersion0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_Version) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_Version) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0 returns the union data inside the GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy as a GetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0
 func (t GetApiEvaluatorsByIdOrSlug200JSONResponseBody_CreatedBy) AsGetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0() (GetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0, error) {
 	var body GetApiEvaluatorsByIdOrSlug200JSONResponseBodyCreatedBy0
@@ -132487,6 +133104,94 @@ func (t PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) MarshalJSON(
 }
 
 func (t *PostApiMonitorsEstimateJSONBody_Engine_ExtraQuestions_Item) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiMonitorsEstimateJSONBodyPreconditionsField0 returns the union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field as a PostApiMonitorsEstimateJSONBodyPreconditionsField0
+func (t PostApiMonitorsEstimateJSONBody_Preconditions_Field) AsPostApiMonitorsEstimateJSONBodyPreconditionsField0() (PostApiMonitorsEstimateJSONBodyPreconditionsField0, error) {
+	var body PostApiMonitorsEstimateJSONBodyPreconditionsField0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsEstimateJSONBodyPreconditionsField0 overwrites any union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field as the provided PostApiMonitorsEstimateJSONBodyPreconditionsField0
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) FromPostApiMonitorsEstimateJSONBodyPreconditionsField0(v PostApiMonitorsEstimateJSONBodyPreconditionsField0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsEstimateJSONBodyPreconditionsField0 performs a merge with any union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field, using the provided PostApiMonitorsEstimateJSONBodyPreconditionsField0
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) MergePostApiMonitorsEstimateJSONBodyPreconditionsField0(v PostApiMonitorsEstimateJSONBodyPreconditionsField0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsEstimateJSONBodyPreconditionsField1 returns the union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field as a PostApiMonitorsEstimateJSONBodyPreconditionsField1
+func (t PostApiMonitorsEstimateJSONBody_Preconditions_Field) AsPostApiMonitorsEstimateJSONBodyPreconditionsField1() (PostApiMonitorsEstimateJSONBodyPreconditionsField1, error) {
+	var body PostApiMonitorsEstimateJSONBodyPreconditionsField1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsEstimateJSONBodyPreconditionsField1 overwrites any union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field as the provided PostApiMonitorsEstimateJSONBodyPreconditionsField1
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) FromPostApiMonitorsEstimateJSONBodyPreconditionsField1(v PostApiMonitorsEstimateJSONBodyPreconditionsField1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsEstimateJSONBodyPreconditionsField1 performs a merge with any union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field, using the provided PostApiMonitorsEstimateJSONBodyPreconditionsField1
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) MergePostApiMonitorsEstimateJSONBodyPreconditionsField1(v PostApiMonitorsEstimateJSONBodyPreconditionsField1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiMonitorsEstimateJSONBodyPreconditionsField2 returns the union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field as a PostApiMonitorsEstimateJSONBodyPreconditionsField2
+func (t PostApiMonitorsEstimateJSONBody_Preconditions_Field) AsPostApiMonitorsEstimateJSONBodyPreconditionsField2() (PostApiMonitorsEstimateJSONBodyPreconditionsField2, error) {
+	var body PostApiMonitorsEstimateJSONBodyPreconditionsField2
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiMonitorsEstimateJSONBodyPreconditionsField2 overwrites any union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field as the provided PostApiMonitorsEstimateJSONBodyPreconditionsField2
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) FromPostApiMonitorsEstimateJSONBodyPreconditionsField2(v PostApiMonitorsEstimateJSONBodyPreconditionsField2) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiMonitorsEstimateJSONBodyPreconditionsField2 performs a merge with any union data inside the PostApiMonitorsEstimateJSONBody_Preconditions_Field, using the provided PostApiMonitorsEstimateJSONBodyPreconditionsField2
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) MergePostApiMonitorsEstimateJSONBodyPreconditionsField2(v PostApiMonitorsEstimateJSONBodyPreconditionsField2) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiMonitorsEstimateJSONBody_Preconditions_Field) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiMonitorsEstimateJSONBody_Preconditions_Field) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -161537,6 +162242,11 @@ type ClientInterface interface {
 	// GetApiEvaluatorsVersions request
 	GetApiEvaluatorsVersions(ctx context.Context, evaluatorId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PostApiEvaluatorsVersionRestoreWithBody request with any body
+	PostApiEvaluatorsVersionRestoreWithBody(ctx context.Context, evaluatorId string, version int, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostApiEvaluatorsVersionRestore(ctx context.Context, evaluatorId string, version int, body PostApiEvaluatorsVersionRestoreJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetApiEvaluatorsByIdOrSlug request
 	GetApiEvaluatorsByIdOrSlug(ctx context.Context, idOrSlug string, params *GetApiEvaluatorsByIdOrSlugParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -165733,6 +166443,30 @@ func (c *Client) PutApiEvaluatorsLabel(ctx context.Context, evaluatorId string, 
 
 func (c *Client) GetApiEvaluatorsVersions(ctx context.Context, evaluatorId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiEvaluatorsVersionsRequest(c.Server, evaluatorId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiEvaluatorsVersionRestoreWithBody(ctx context.Context, evaluatorId string, version int, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiEvaluatorsVersionRestoreRequestWithBody(c.Server, evaluatorId, version, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiEvaluatorsVersionRestore(ctx context.Context, evaluatorId string, version int, body PostApiEvaluatorsVersionRestoreJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiEvaluatorsVersionRestoreRequest(c.Server, evaluatorId, version, body)
 	if err != nil {
 		return nil, err
 	}
@@ -178911,6 +179645,60 @@ func NewGetApiEvaluatorsVersionsRequest(server string, evaluatorId string) (*htt
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewPostApiEvaluatorsVersionRestoreRequest calls the generic PostApiEvaluatorsVersionRestore builder with application/json body
+func NewPostApiEvaluatorsVersionRestoreRequest(server string, evaluatorId string, version int, body PostApiEvaluatorsVersionRestoreJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostApiEvaluatorsVersionRestoreRequestWithBody(server, evaluatorId, version, "application/json", bodyReader)
+}
+
+// NewPostApiEvaluatorsVersionRestoreRequestWithBody generates requests for PostApiEvaluatorsVersionRestore with any type of body
+func NewPostApiEvaluatorsVersionRestoreRequestWithBody(server string, evaluatorId string, version int, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "evaluatorId", evaluatorId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "version", version, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/evaluators/%s/versions/%s/restore", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -193191,6 +193979,11 @@ type ClientWithResponsesInterface interface {
 	// GetApiEvaluatorsVersionsWithResponse request
 	GetApiEvaluatorsVersionsWithResponse(ctx context.Context, evaluatorId string, reqEditors ...RequestEditorFn) (*GetApiEvaluatorsVersionsResponse, error)
 
+	// PostApiEvaluatorsVersionRestoreWithBodyWithResponse request with any body
+	PostApiEvaluatorsVersionRestoreWithBodyWithResponse(ctx context.Context, evaluatorId string, version int, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiEvaluatorsVersionRestoreResponse, error)
+
+	PostApiEvaluatorsVersionRestoreWithResponse(ctx context.Context, evaluatorId string, version int, body PostApiEvaluatorsVersionRestoreJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiEvaluatorsVersionRestoreResponse, error)
+
 	// GetApiEvaluatorsByIdOrSlugWithResponse request
 	GetApiEvaluatorsByIdOrSlugWithResponse(ctx context.Context, idOrSlug string, params *GetApiEvaluatorsByIdOrSlugParams, reqEditors ...RequestEditorFn) (*GetApiEvaluatorsByIdOrSlugResponse, error)
 
@@ -207393,6 +208186,98 @@ func (r GetApiEvaluatorsVersionsResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetApiEvaluatorsVersionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PostApiEvaluatorsVersionRestoreResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		// Evaluator The evaluator as it now stands, at its latest version.
+		Evaluator struct {
+			Config                *map[string]interface{} `json:"config"`
+			CopiedFromEvaluatorId *string                 `json:"copiedFromEvaluatorId"`
+			CreatedAt             time.Time               `json:"createdAt"`
+
+			// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
+			CreatedBy *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_CreatedBy `json:"createdBy"`
+
+			// DecisionAsks The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.
+			DecisionAsks *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks `json:"decisionAsks,omitempty"`
+
+			// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
+			FailOn *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_FailOn `json:"failOn,omitempty"`
+			Fields []struct {
+				Identifier string `json:"identifier"`
+				Optional   *bool  `json:"optional,omitempty"`
+				Type       string `json:"type"`
+			} `json:"fields"`
+			Id string `json:"id"`
+
+			// Labels The deploy labels the evaluator carries, such as production, and the version each points at.
+			Labels []struct {
+				Label   string `json:"label"`
+				Version int    `json:"version"`
+			} `json:"labels"`
+			Name         string `json:"name"`
+			OutputFields []struct {
+				Identifier string `json:"identifier"`
+				Optional   *bool  `json:"optional,omitempty"`
+				Type       string `json:"type"`
+			} `json:"outputFields"`
+			PlatformUrl string    `json:"platformUrl"`
+			ProjectId   string    `json:"projectId"`
+			Slug        *string   `json:"slug"`
+			Type        string    `json:"type"`
+			UpdatedAt   time.Time `json:"updatedAt"`
+
+			// UpdatedBy The user who changed the evaluator last. Null when an API key changed it.
+			UpdatedBy *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_UpdatedBy `json:"updatedBy"`
+
+			// Version The version this response shows: the latest, unless a label or a version was asked for.
+			Version      *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_Version `json:"version"`
+			WorkflowIcon *string                                                               `json:"workflowIcon,omitempty"`
+			WorkflowId   *string                                                               `json:"workflowId"`
+			WorkflowName *string                                                               `json:"workflowName,omitempty"`
+		} `json:"evaluator"`
+
+		// RestoredVersion The version number whose content is now the latest.
+		RestoredVersion int `json:"restoredVersion"`
+
+		// Saved False when the evaluator already was that version, so no new version was saved.
+		Saved bool `json:"saved"`
+	}
+	JSON400 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r PostApiEvaluatorsVersionRestoreResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostApiEvaluatorsVersionRestoreResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostApiEvaluatorsVersionRestoreResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -230374,6 +231259,23 @@ func (c *ClientWithResponses) GetApiEvaluatorsVersionsWithResponse(ctx context.C
 	return ParseGetApiEvaluatorsVersionsResponse(rsp)
 }
 
+// PostApiEvaluatorsVersionRestoreWithBodyWithResponse request with arbitrary body returning *PostApiEvaluatorsVersionRestoreResponse
+func (c *ClientWithResponses) PostApiEvaluatorsVersionRestoreWithBodyWithResponse(ctx context.Context, evaluatorId string, version int, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiEvaluatorsVersionRestoreResponse, error) {
+	rsp, err := c.PostApiEvaluatorsVersionRestoreWithBody(ctx, evaluatorId, version, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiEvaluatorsVersionRestoreResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostApiEvaluatorsVersionRestoreWithResponse(ctx context.Context, evaluatorId string, version int, body PostApiEvaluatorsVersionRestoreJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiEvaluatorsVersionRestoreResponse, error) {
+	rsp, err := c.PostApiEvaluatorsVersionRestore(ctx, evaluatorId, version, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiEvaluatorsVersionRestoreResponse(rsp)
+}
+
 // GetApiEvaluatorsByIdOrSlugWithResponse request returning *GetApiEvaluatorsByIdOrSlugResponse
 func (c *ClientWithResponses) GetApiEvaluatorsByIdOrSlugWithResponse(ctx context.Context, idOrSlug string, params *GetApiEvaluatorsByIdOrSlugParams, reqEditors ...RequestEditorFn) (*GetApiEvaluatorsByIdOrSlugResponse, error) {
 	rsp, err := c.GetApiEvaluatorsByIdOrSlug(ctx, idOrSlug, params, reqEditors...)
@@ -248597,6 +249499,106 @@ func ParseGetApiEvaluatorsVersionsResponse(rsp *http.Response) (*GetApiEvaluator
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePostApiEvaluatorsVersionRestoreResponse parses an HTTP response from a PostApiEvaluatorsVersionRestoreWithResponse call
+func ParsePostApiEvaluatorsVersionRestoreResponse(rsp *http.Response) (*PostApiEvaluatorsVersionRestoreResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostApiEvaluatorsVersionRestoreResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			// Evaluator The evaluator as it now stands, at its latest version.
+			Evaluator struct {
+				Config                *map[string]interface{} `json:"config"`
+				CopiedFromEvaluatorId *string                 `json:"copiedFromEvaluatorId"`
+				CreatedAt             time.Time               `json:"createdAt"`
+
+				// CreatedBy The user who created the evaluator. Null when an API key created it, or it predates creators being recorded.
+				CreatedBy *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_CreatedBy `json:"createdBy"`
+
+				// DecisionAsks The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.
+				DecisionAsks *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_DecisionAsks `json:"decisionAsks,omitempty"`
+
+				// FailOn The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.
+				FailOn *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_FailOn `json:"failOn,omitempty"`
+				Fields []struct {
+					Identifier string `json:"identifier"`
+					Optional   *bool  `json:"optional,omitempty"`
+					Type       string `json:"type"`
+				} `json:"fields"`
+				Id string `json:"id"`
+
+				// Labels The deploy labels the evaluator carries, such as production, and the version each points at.
+				Labels []struct {
+					Label   string `json:"label"`
+					Version int    `json:"version"`
+				} `json:"labels"`
+				Name         string `json:"name"`
+				OutputFields []struct {
+					Identifier string `json:"identifier"`
+					Optional   *bool  `json:"optional,omitempty"`
+					Type       string `json:"type"`
+				} `json:"outputFields"`
+				PlatformUrl string    `json:"platformUrl"`
+				ProjectId   string    `json:"projectId"`
+				Slug        *string   `json:"slug"`
+				Type        string    `json:"type"`
+				UpdatedAt   time.Time `json:"updatedAt"`
+
+				// UpdatedBy The user who changed the evaluator last. Null when an API key changed it.
+				UpdatedBy *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_UpdatedBy `json:"updatedBy"`
+
+				// Version The version this response shows: the latest, unless a label or a version was asked for.
+				Version      *PostApiEvaluatorsVersionRestore200JSONResponseBody_Evaluator_Version `json:"version"`
+				WorkflowIcon *string                                                               `json:"workflowIcon,omitempty"`
+				WorkflowId   *string                                                               `json:"workflowId"`
+				WorkflowName *string                                                               `json:"workflowName,omitempty"`
+			} `json:"evaluator"`
+
+			// RestoredVersion The version number whose content is now the latest.
+			RestoredVersion int `json:"restoredVersion"`
+
+			// Saved False when the evaluator already was that version, so no new version was saved.
+			Saved bool `json:"saved"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest struct {
