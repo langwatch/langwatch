@@ -3,6 +3,7 @@ import { createRecordingMeterProvider } from "@langwatch/observability/metrics/t
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createTenantId } from "../../domain/tenantId.ts";
+import { findCachedFoldState } from "../foldCache/foldCacheRead.ts";
 import type { FoldProjectionStore } from "../foldProjection.types.ts";
 import type { ProjectionStoreContext } from "../projectionStoreContext.ts";
 import { RedisCachedFoldStore } from "../redisCachedFoldStore.ts";
@@ -309,6 +310,55 @@ describe("RedisCachedFoldStore", () => {
         expect(cacheTotalCount("miss")).toBe(missesBefore + 1);
         expect(cacheTotalCount("fallback_error")).toBe(fallbacksBefore);
       });
+    });
+  });
+
+  describe("given an older state is cached and the newer one's cache write is rejected", () => {
+    const OLDER = { count: 1, UpdatedAt: 100 };
+    const NEWER = { count: 2, UpdatedAt: 200 };
+    const LATER = { count: 3, UpdatedAt: 300 };
+
+    async function storeNewerOver(redis: ReturnType<typeof createRedis>) {
+      const { store } = createStoreOver(redis, createInnerStore(NEWER));
+      await store.store(OLDER, CONTEXT);
+      redis.set.mockRejectedValueOnce(new Error("OOM"));
+      await store.store(NEWER, CONTEXT);
+      const readOutside = () =>
+        findCachedFoldState<TestState>({
+          redis: redis as never,
+          keyPrefix: "test_table",
+          tenantId: String(TENANT),
+          aggregateId: "agg-1",
+        });
+      return { store, readOutside };
+    }
+
+    /** @scenario a reader outside the fold is not given a state older than the row */
+    it("answers a reader outside the fold as not cached, and leaves the fold its entry", async () => {
+      const redis = createRedis();
+      const { store, readOutside } = await storeNewerOver(redis);
+
+      await expect(readOutside()).resolves.toEqual([]);
+      await expect(store.get("agg-1", CONTEXT)).resolves.toEqual({ kind: "folded", state: OLDER });
+      expect(redis.del).not.toHaveBeenCalled();
+    });
+
+    /** @scenario a reader outside the fold is not given a state older than the row */
+    it("answers that reader from the cache again once a later state is cached", async () => {
+      const { store, readOutside } = await storeNewerOver(createRedis());
+
+      await store.store(LATER, CONTEXT);
+
+      await expect(readOutside()).resolves.toEqual([LATER]);
+    });
+
+    /** @scenario a reader outside the fold is not given a state older than the row */
+    it("answers that reader from the cache again once a replay cached its row", async () => {
+      const { store, readOutside } = await storeNewerOver(createRedis());
+
+      await store.replayTier().store(LATER, CONTEXT);
+
+      await expect(readOutside()).resolves.toEqual([LATER]);
     });
   });
 
