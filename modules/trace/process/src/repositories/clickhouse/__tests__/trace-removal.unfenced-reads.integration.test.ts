@@ -232,17 +232,17 @@ describe.skipIf(!clickHouseConfigured)(
         expect(byTrace[KEPT]).toHaveLength(1);
       });
 
-      it("samples and counts only the kept trace for topic clustering", async () => {
-        const window = { windowStartMs: TODAY - DAY_MS };
-        const counts = await clustering.countTraces({
+      it("counts only the kept trace among the topic labels of its week", async () => {
+        const weeks = await clustering.countLabelsByWeek({
           tenantId: PROJECT,
-          recentSinceMs: TODAY - DAY_MS,
-          ...window,
+          windowStartMs: TODAY - DAY_MS,
+          windowEndMs: NOW + DAY_MS,
+          topicIds: [],
+          subtopicIds: [],
         });
-        const rows = await clustering.findPageRows({ tenantId: PROJECT, ...window });
 
-        expect(counts.total).toBe(1);
-        expect(rows.map((row) => row.traceId)).toEqual([KEPT]);
+        const counted = weeks.map((week) => week.resolved + week.dangling + week.unlabelled);
+        expect(counted.reduce((sum, count) => sum + count, 0)).toBe(1);
       });
 
       it("lists only the kept trace's agent among the agents seen", async () => {

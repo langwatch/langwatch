@@ -225,15 +225,9 @@ describe.skipIf(!databaseUrl)("Prisma topic model projection store", () => {
         id: expect.any(String),
         occurredAtMs: occurredAt,
       });
-      const index = await clustering.findTopicIndexRows(projectId);
-      expect(index.map((row) => row.id).toSorted()).toEqual(topics.map((t) => t.id).toSorted());
-      const roots = await clustering.findModelTopics(projectId);
-      expect(roots.map((row) => row.id).toSorted()).toEqual(
-        topics
-          .filter((t) => t.parentId === null)
-          .map((t) => t.id)
-          .toSorted(),
-      );
+      const rows = await clustering.findSeedTopicRows(projectId);
+      expect(rows.map((row) => row.id).toSorted()).toEqual(topics.map((t) => t.id).toSorted());
+      expect(rows.filter((row) => row.parentId === null)).toHaveLength(2);
     });
   });
 

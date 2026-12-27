@@ -86,7 +86,6 @@ import type {
   EvaluatorCatalogue,
 } from "./evaluation.responses.ts";
 import type { EvaluationExecutionResult, EvaluationRunData } from "./evaluation.ts";
-import type { TopicClusteringOutcome, TopicClusteringRequest } from "./langevals-clustering.ts";
 import type {
   OnlineEvaluationBackfill,
   OnlineEvaluationBackfillPreview,
@@ -279,8 +278,6 @@ export interface EvaluationApi {
     filters: Readonly<Record<string, unknown>>;
     evaluations: EvaluationRunData[];
   }): boolean;
-  /** One topic-clustering call to langevals, staging an oversized body; aborts with the signal. */
-  requestTopicClustering(input: TopicClusteringRequest): Promise<TopicClusteringOutcome>;
 }
 
 export const EvaluationApi = moduleApi<EvaluationApi>()("evaluation");

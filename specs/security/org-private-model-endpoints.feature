@@ -260,13 +260,6 @@ Feature: Private model endpoints for one organization
       And the call carries the provider's own parameters and Acme's envelope signed for "acme-prod"
 
     @unit
-    Scenario: Topic clustering's model calls to a bound hostname go through nlpgo
-      Given "acme-prod" clusters topics with a model on "https://llm.internal.acme.test/v1"
-      When a clustering page runs for "acme-prod"
-      Then the naming call goes to nlpgo's proxy with Acme's envelope
-      And an embeddings call to an unbound host goes straight to its provider
-
-    @unit
     Scenario: A langevals model call to an unbound host keeps its route
       When an evaluator for "acme-prod" calls a model on "https://api.example.com/v1"
       Then langevals calls "https://api.example.com/v1" with exactly the parameters it had before

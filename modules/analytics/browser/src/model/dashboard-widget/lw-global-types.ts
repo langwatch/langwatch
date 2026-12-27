@@ -153,6 +153,7 @@ type LwNavigableTarget =
   | "trace"
   | "scenarios"
   | "onlineEvaluations"
+  | "topicClusteringTemplate"
   | "annotations"
   | "gatewayVirtualKeys"
   | "codingSessions"

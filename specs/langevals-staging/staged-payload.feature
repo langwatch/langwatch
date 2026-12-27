@@ -1,10 +1,9 @@
 Feature: Auto S3 staging for large langevals payloads
 
   Background:
-    Topic clustering and evaluator calls serialize per-trace input and output
-    text into one HTTP POST to langevals. When langevals is fronted by API
-    Gateway / Lambda the request body is capped at 6 MB; large batches and
-    long-input evaluations hit 413 Request Too Long and fail the run.
+    Evaluator calls serialize per-trace input and output text into one HTTP
+    POST to langevals. When langevals is fronted by API Gateway / Lambda the
+    request body is capped at 6 MB; long-input evaluations hit 413 Request Too Long and fail the run.
 
     The control plane stages large payloads to S3 with a short-lived presigned
     GET URL and passes the URL to langevals via the X-Payload-S3-URL header.
@@ -20,10 +19,10 @@ Feature: Auto S3 staging for large langevals payloads
     And no X-Payload-S3-URL header is sent
 
   @unit
-  Scenario: Large topic clustering payload stages via presigned URL
-    Given the serialized batch clustering body is above the staging threshold
-    And the body is below the topic clustering hard cap
-    When the control plane calls the batch clustering endpoint
+  Scenario: Large evaluation payload stages via presigned URL
+    Given the serialized evaluation body is above the staging threshold
+    And the body is below the evaluator hard cap
+    When the control plane calls the evaluator endpoint
     Then the body is uploaded to S3 under the project's staging prefix
     And a GET presigned URL is generated with the configured TTL
     And the URL is sent via the X-Payload-S3-URL header
@@ -62,13 +61,6 @@ Feature: Auto S3 staging for large langevals payloads
     Then the call fails with a PayloadTooLargeError
     And no S3 upload happens
     And no HTTP call is made to langevals
-
-  @unit
-  Scenario: Topic clustering payload above the eval cap but below the clustering cap stages successfully
-    Given the serialized batch clustering body is above the evaluator cap but below the clustering cap
-    When the control plane calls the batch clustering endpoint
-    Then the body is staged via S3
-    And the call succeeds
 
   @unit
   Scenario: Self-hosted langevals never stages regardless of payload size

@@ -1,9 +1,7 @@
-import { Temporal, type Instant } from "@langwatch/time";
 import type { TopicClusteringRunHistoryEntry, Topic } from "@langwatch/topic-contract";
 import { describe, expect, it } from "vitest";
 import { ZodError } from "zod";
 
-import type { TopicClusteringScheduleReader } from "../../app/topic.app.ts";
 import type {
   TopicClusteringStatusRecord,
   TopicRepository,
@@ -68,16 +66,9 @@ class FakeTopicRepository implements TopicRepository {
   }
 }
 
-class FakeTopicSchedule implements TopicClusteringScheduleReader {
-  findNextWakeAt(): Promise<Instant | null> {
-    return Promise.resolve(Temporal.Instant.fromEpochMilliseconds(200));
-  }
-}
-
 describe("TopicService", () => {
   const service = TopicService.create({
     repository: new FakeTopicRepository(),
-    schedule: new FakeTopicSchedule(),
     now: () => 150,
   });
 
@@ -90,13 +81,32 @@ describe("TopicService", () => {
   });
 
   /** @scenario "read clustering status and history" */
-  it("derives in-flight status and preserves bounded history", async () => {
+  it("answers the last recorded run's status and the bounded history", async () => {
     const status = await service.getClusteringStatus({ projectId: "project-1" });
-    expect(status.isRunInFlight).toBe(true);
-    expect(status.nextRunAt).toBe(200);
+    expect(status).toMatchObject({ lastRequestedAt: 100, isInProgress: false });
     await expect(service.getClusteringRunHistory({ projectId: "project-1" })).resolves.toEqual([
       expect.objectContaining({ runId: "run-1", outcome: "completed" }),
     ]);
+  });
+});
+
+/** @scenario "The clustering status names an evaluation a member just added" */
+it.each([
+  { active: [], expected: "monitor_next" },
+  { active: ["monitor_active"], expected: "monitor_active" },
+])("names $expected in the status when $active is active", async ({ active, expected }) => {
+  const evaluationOf = (monitorId: string) => ({
+    projectId: "project-1",
+    monitorId,
+    evaluatorId: "evaluator",
+  });
+  const service = TopicService.create({
+    repository: new FakeTopicRepository(),
+    activeEvaluations: async () => active.map(evaluationOf),
+    nextEvaluations: async ({ hasTopics }) => (hasTopics ? [evaluationOf("monitor_next")] : []),
+  });
+  await expect(service.getClusteringStatus({ projectId: "project-1" })).resolves.toMatchObject({
+    topicsEvaluationId: expected,
   });
 });
 
@@ -138,7 +148,6 @@ describe("TopicService run history by page", () => {
   function serviceOver(repository: RetainedHistoryRepository, now = 150) {
     return TopicService.create({
       repository,
-      schedule: new FakeTopicSchedule(),
       now: () => now,
     });
   }

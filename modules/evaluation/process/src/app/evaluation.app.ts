@@ -112,7 +112,6 @@ import { AzureSafetyCredentialsService } from "../features/evaluators/services/a
 import { EvaluationSavedEvaluatorService } from "../features/evaluators/services/evaluation-saved-evaluator.service.ts";
 import { EvaluatorEnvironmentService } from "../features/evaluators/services/evaluator-environment.service.ts";
 import { EvaluatorModelEnvService } from "../features/evaluators/services/evaluator-model-env.service.ts";
-import { LangevalsClusteringService } from "../features/evaluators/services/langevals-clustering.service.ts";
 import { LangevalsEvaluatorService } from "../features/evaluators/services/langevals-evaluator.service.ts";
 import { LangevalsProviderSpendHandOffService } from "../features/evaluators/services/langevals-provider-spend-hand-off.service.ts";
 import { LangevalsProviderSpendService } from "../features/evaluators/services/langevals-provider-spend.service.ts";
@@ -400,7 +399,7 @@ type EvaluationProviderSpendLane = {
 /** The one process-owned Evaluation capability. */
 export class EvaluationModule implements EvaluationApiContract {
   static readonly contract = EvaluationApi;
-  /** `langevalsEndpoint`: where this deployment's evaluator and clustering service answers. */
+  /** `langevalsEndpoint`: where this deployment's evaluator service answers. */
   static readonly config = evaluationConfig;
   static readonly publicConfig = evaluationBrowserConfig.project;
   static readonly dependencies = {
@@ -463,7 +462,6 @@ export class EvaluationModule implements EvaluationApiContract {
   readonly #guardrails: EvaluationGuardrailCheckService;
   readonly #guardrailCalls: EvaluationGuardrailCallService;
   readonly #commands: EvaluationCommandDispatcherService | undefined;
-  readonly #clustering: LangevalsClusteringService;
   readonly #monitorTrend: MonitorTrendService;
   readonly #usage: OnlineEvaluationUsageService;
   readonly #estimates: OnlineEvaluationEstimateService;
@@ -491,7 +489,6 @@ export class EvaluationModule implements EvaluationApiContract {
     batchWindows,
     members,
     commands,
-    clustering,
     executionIntent,
     eventing,
     lifecycle,
@@ -509,7 +506,6 @@ export class EvaluationModule implements EvaluationApiContract {
     batchWindows: EvaluationRepositories["batchWindows"];
     members: EvaluationInfrastructure;
     commands: EvaluationCommandDispatcherService | undefined;
-    clustering: LangevalsClusteringService;
     executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
     eventing: EvaluationProcessingStoresAdapter;
     lifecycle: EvaluationLifecycleService | undefined;
@@ -592,7 +588,6 @@ export class EvaluationModule implements EvaluationApiContract {
       editorFlag,
     });
     this.#lifecycle = lifecycle;
-    this.#clustering = clustering;
     this.#executionIntent = executionIntent;
     this.#eventing = eventing;
     this.#erasedTraces = EvaluationErasedTraceService.create({ traces: dependencies.traces });
@@ -979,12 +974,6 @@ export class EvaluationModule implements EvaluationApiContract {
         pipeline: buildEvaluationProviderSpendPipeline({ ledger: providerSpend }),
         handOff: providerSpendHandOff,
       },
-      clustering: LangevalsClusteringService.create({
-        endpoint: config.langevalsEndpoint,
-        langevals,
-        staging,
-        spend: providerSpend,
-      }),
       executionIntent: EvaluationExecutionIntentService.create({
         monitors: dependencies.monitors,
         evaluators: dependencies.evaluators,
@@ -1093,7 +1082,6 @@ export class EvaluationModule implements EvaluationApiContract {
     dependents?: EvaluationDependentDispatchService;
     /** Absent where a suite composes none; a failed langevals usage write is then only logged. */
     providerSpend?: EvaluationProviderSpendLane;
-    clustering: LangevalsClusteringService;
     executionIntent: Pick<EvaluationExecutionIntentService, "execute">;
     eventing: EvaluationProcessingStoresAdapter;
   }): EvaluationModule {
@@ -1107,7 +1095,6 @@ export class EvaluationModule implements EvaluationApiContract {
       batch,
       dependents,
       providerSpend,
-      clustering,
       executionIntent,
       eventing,
     } = setup;
@@ -1136,7 +1123,6 @@ export class EvaluationModule implements EvaluationApiContract {
       batch,
       dependents,
       providerSpend,
-      clustering,
       executionIntent,
       eventing,
     });
@@ -1327,8 +1313,6 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#ledger.recordDatasetRow(input);
   matchesEvaluationFilters: EvaluationApiContract["matchesEvaluationFilters"] = (input) =>
     this.#filterMatching.matchesEvaluationFilters(input);
-  requestTopicClustering: EvaluationApiContract["requestTopicClustering"] = (input) =>
-    this.#clustering.request(input);
 
   async reportEvaluation(data: ReportEvaluationCommandData): Promise<void> {
     await this.#report.reportEvaluation(data);

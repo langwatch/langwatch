@@ -1,10 +1,7 @@
 import { moduleApi, type Named } from "@langwatch/module";
 import { z } from "zod";
 
-import {
-  TOPIC_CLUSTERING_RUN_HISTORY_LIMIT,
-  TOPIC_CLUSTERING_TRIGGER,
-} from "./topic-clustering.constants.ts";
+import { TOPIC_CLUSTERING_RUN_HISTORY_LIMIT } from "./topic-clustering.constants.ts";
 
 /*
  * Topic clustering for one online evaluation window (ADR-262).
@@ -118,20 +115,8 @@ const topicNamesInputSchemaDefinition = z
 export interface TopicNamesInputSchema extends Named<typeof topicNamesInputSchemaDefinition> {}
 export const topicNamesInputSchema: TopicNamesInputSchema = topicNamesInputSchemaDefinition;
 
-const topicClusteringRequestInputSchemaDefinition = topicProjectInputSchema.safeExtend({
-  occurredAt: z.number(),
-  trigger: z.enum([TOPIC_CLUSTERING_TRIGGER.MANUAL, TOPIC_CLUSTERING_TRIGGER.BOOTSTRAP]),
-  requestedByUserId: z.string().optional(),
-});
-export interface TopicClusteringRequestInputSchema extends Named<
-  typeof topicClusteringRequestInputSchemaDefinition
-> {}
-export const topicClusteringRequestInputSchema: TopicClusteringRequestInputSchema =
-  topicClusteringRequestInputSchemaDefinition;
-
 export type TopicProjectInput = z.infer<typeof topicProjectInputSchema>;
 export type TopicNamesInput = z.infer<typeof topicNamesInputSchema>;
-export type TopicClusteringRequestInput = z.infer<typeof topicClusteringRequestInputSchema>;
 
 const topicClusteringStatusSchemaDefinition = z
   .object({
@@ -147,8 +132,6 @@ const topicClusteringStatusSchemaDefinition = z
     lastRunTopicsCount: z.number().int().nonnegative(),
     lastRunSubtopicsCount: z.number().int().nonnegative(),
     isInProgress: z.boolean(),
-    isRunInFlight: z.boolean(),
-    nextRunAt: z.number().nullable(),
     /** The online evaluation the project's topics come from instead (ADR-266). */
     topicsEvaluationId: z.string().nullable(),
   })
@@ -228,26 +211,6 @@ export const topicClusteringRunHistoryPageSchema: TopicClusteringRunHistoryPageS
   topicClusteringRunHistoryPageSchemaDefinition;
 export type TopicClusteringRunHistoryPage = z.infer<typeof topicClusteringRunHistoryPageSchema>;
 
-/** What a manual clustering trigger did, which is not always "started a run". */
-const topicClusteringTriggerResultSchemaDefinition = z.union([
-  z.object({ started: z.literal(true) }).strict(),
-  z.object({ started: z.literal(false), reason: z.literal("already_running") }).strict(),
-  z
-    .object({
-      started: z.literal(false),
-      reason: z.literal("topics_from_evaluation"),
-      /** The online evaluation the project's topics come from. */
-      monitorId: z.string(),
-    })
-    .strict(),
-]);
-export interface TopicClusteringTriggerResultSchema extends Named<
-  typeof topicClusteringTriggerResultSchemaDefinition
-> {}
-export const topicClusteringTriggerResultSchema: TopicClusteringTriggerResultSchema =
-  topicClusteringTriggerResultSchemaDefinition;
-export type TopicClusteringTriggerResult = z.infer<typeof topicClusteringTriggerResultSchema>;
-
 /** The named topic and subtopic counts the trace filters render. */
 const namedTopicCountsSchemaDefinition = z.object({
   topicCounts: z.array(z.object({ id: z.string(), name: z.string(), count: z.number() })),
@@ -318,15 +281,13 @@ export interface TopicApi {
   getClusteringRunHistoryPage(
     input: TopicClusteringRunHistoryPageInput,
   ): Promise<TopicClusteringRunHistoryPage>;
-  /** Asks the project's clustering process for a run; ports main's `requestClustering`. */
-  requestClustering(input: TopicClusteringRequestInput): Promise<void>;
   /** Each asked project's topic health for a staff investigation, in the order asked. */
   findHealth(input: TopicHealthInput): Promise<TopicHealth[]>;
   /** Groups one online evaluation window's texts into its topics (ADR-262). */
   clusterWindow(
     input: TopicWindowClusteringInput & { signal?: TopicWindowSignal },
   ): Promise<TopicWindowClusteringResult>;
-  /** The project's default topic evaluation, once the move created one; none before (ADR-266). */
+  /** The project's default topic evaluation, moved or adopted; none before (ADR-266). */
   findDefaultEvaluations(input: TopicProjectInput): Promise<TopicDefaultEvaluation[]>;
 }
 

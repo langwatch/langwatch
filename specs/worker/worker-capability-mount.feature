@@ -30,26 +30,6 @@ Feature: The worker is the installed module list in the worker role
     Then the run is reported as an error filed under its setup cause, and nothing is thrown
     And the reason is carried so the customer can act on it
 
-  @unit
-  Scenario: Topic clustering names the provider it cannot use rather than inventing a model
-    Given the project's embeddings model names a provider that is missing
-    When a clustering page resolves its embeddings model
-    Then the resolution refuses naming that provider, with the model_not_configured code
-    And no topic is named with a provider the customer did not choose
-
-  @unit
-  Scenario: A disabled embeddings provider skips the run like a disabled clustering provider
-    Given the project's clustering or embeddings model names a provider that is disabled
-    When a clustering page runs
-    Then the run is skipped as not configured
-    And nothing is sent to the clustering service
-
-  @unit
-  Scenario: The clustering page posts its body directly
-    Given the deployment named an evaluator service endpoint
-    When a clustering page is sent
-    Then the page body is posted to that endpoint as JSON
-
   Rule: The tenancy graph is the booted module graph, or it is nothing
 
     Organizations, projects and permission reads are each a module's API. A
@@ -129,9 +109,3 @@ Feature: The worker is the installed module list in the worker role
       When both topic clustering and evaluation need a model provider
       Then both declare the model provider capability as their dependency
       And the graph serves one instance of it
-
-    @unit
-    Scenario: Topic clustering resolves its models through the composed gateway
-      Given a worker that composed a model gateway
-      When a clustering page resolves its clustering, embedding and execution models
-      Then every one of them is answered by that gateway under the clustering feature keys

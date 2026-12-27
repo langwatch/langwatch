@@ -6,7 +6,7 @@ The server half of [topic](../README.md). A project's conversation topics, and w
 
 ## Installation
 
-`defineProcessModule("topic").withRepositories(topicRepositories).withApi(TopicModule).withTransports(topicTrpcTransport).withEventing(topicClusteringEventing).withTasks(…).withMigrations(…)`, `src/topic.module.ts:11`.
+`defineProcessModule("topic").withRepositories(topicRepositories).withApi(TopicModule).withTransports(topicTrpcTransport).withEventing(topicClusteringEventing).withMigrations(…)`, `src/topic.module.ts:10`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The project's conversation topics, and what the last clustering run did.
 
-Peers call these through the token, declared at `../contract/src/topic.ts:312`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/topic.ts:275`; nothing else in this package is public.
 
 #### `getAll`
 
@@ -48,14 +48,6 @@ The same retained history a page at a time, newest first, beside the full read.
 getClusteringRunHistoryPage(input: TopicClusteringRunHistoryPageInput): Promise<TopicClusteringRunHistoryPage>;
 ```
 
-#### `requestClustering`
-
-Asks the project's clustering process for a run; ports main's `requestClustering`.
-
-```typescript
-requestClustering(input: TopicClusteringRequestInput): Promise<void>;
-```
-
 #### `findHealth`
 
 Each asked project's topic health for a staff investigation, in the order asked.
@@ -74,7 +66,7 @@ clusterWindow(input: TopicWindowClusteringInput & { signal?: TopicWindowSignal }
 
 #### `findDefaultEvaluations`
 
-The project's default topic evaluation, once the move created one; none before (ADR-266).
+The project's default topic evaluation, moved or adopted; none before (ADR-266).
 
 ```typescript
 findDefaultEvaluations(input: TopicProjectInput): Promise<TopicDefaultEvaluation[]>;
@@ -88,24 +80,23 @@ None: this module declares no REST family.
 
 ### `topics`
 
-Contract `../contract/src/topic.trpc.ts:27`, router `src/transport/topic.trpc.ts:33`.
+Contract `../contract/src/topic.trpc.ts:26`, router `src/transport/topic.trpc.ts:23`.
 
-| Procedure                            | Kind     | Gate                        | Input                                      | Output                                |
-| ------------------------------------ | -------- | --------------------------- | ------------------------------------------ | ------------------------------------- |
-| `topics.getAll`                      | query    | Permission `traces:view`    | `topicProjectScopeSchema`                  | inline                                |
-| `topics.getTopicCounts`              | query    | Permission `traces:view`    | `traceFilterInputSchema`                   | `namedTopicCountsSchema`              |
-| `topics.getClusteringStatus`         | query    | Permission `project:view`   | `topicProjectScopeSchema`                  | `topicClusteringStatusSchema`         |
-| `topics.getClusteringRunHistory`     | query    | Permission `project:view`   | `topicProjectScopeSchema`                  | inline                                |
-| `topics.getClusteringRunHistoryPage` | query    | Permission `project:view`   | `topicClusteringRunHistoryPageInputSchema` | `topicClusteringRunHistoryPageSchema` |
-| `topics.triggerTopicClustering`      | mutation | Permission `project:update` | `topicProjectScopeSchema`                  | `topicClusteringTriggerResultSchema`  |
+| Procedure                            | Kind  | Gate                      | Input                                      | Output                                |
+| ------------------------------------ | ----- | ------------------------- | ------------------------------------------ | ------------------------------------- |
+| `topics.getAll`                      | query | Permission `traces:view`  | `topicProjectScopeSchema`                  | inline                                |
+| `topics.getTopicCounts`              | query | Permission `traces:view`  | `traceFilterInputSchema`                   | `namedTopicCountsSchema`              |
+| `topics.getClusteringStatus`         | query | Permission `project:view` | `topicProjectScopeSchema`                  | `topicClusteringStatusSchema`         |
+| `topics.getClusteringRunHistory`     | query | Permission `project:view` | `topicProjectScopeSchema`                  | inline                                |
+| `topics.getClusteringRunHistoryPage` | query | Permission `project:view` | `topicClusteringRunHistoryPageInputSchema` | `topicClusteringRunHistoryPageSchema` |
 
 ```typescript
 // topics.getAll
-// Input: topicProjectScopeSchema, ../contract/src/topic.trpc.ts:25
+// Input: topicProjectScopeSchema, ../contract/src/topic.trpc.ts:24
 interface Input {
   projectId: string;
 }
-// Output: inline, ../contract/src/topic.trpc.ts:30
+// Output: inline, ../contract/src/topic.trpc.ts:29
 type Output = {
   id: string;
   name: string;
@@ -115,28 +106,24 @@ type Output = {
 
 // topics.getTopicCounts
 type Input = z.infer<typeof traceFilterInputSchema>; // ../../trace/contract/src/traces.trpc.ts:139
-type Output = z.infer<typeof namedTopicCountsSchema>; // ../contract/src/topic.ts:264
+type Output = z.infer<typeof namedTopicCountsSchema>; // ../contract/src/topic.ts:227
 
 // topics.getClusteringStatus
-type Input = z.infer<typeof topicProjectScopeSchema>; // ../contract/src/topic.trpc.ts:25
-type Output = z.infer<typeof topicClusteringStatusSchema>; // ../contract/src/topic.ts:160
+type Input = z.infer<typeof topicProjectScopeSchema>; // ../contract/src/topic.trpc.ts:24
+type Output = z.infer<typeof topicClusteringStatusSchema>; // ../contract/src/topic.ts:143
 
 // topics.getClusteringRunHistory
-type Input = z.infer<typeof topicProjectScopeSchema>; // ../contract/src/topic.trpc.ts:25
-// Output: topicClusteringRunHistoryEntrySchema.array() (inline, ../contract/src/topic.trpc.ts:43)
+type Input = z.infer<typeof topicProjectScopeSchema>; // ../contract/src/topic.trpc.ts:24
+// Output: topicClusteringRunHistoryEntrySchema.array() (inline, ../contract/src/topic.trpc.ts:42)
 
 // topics.getClusteringRunHistoryPage
-// Input: topicClusteringRunHistoryPageInputSchema, ../contract/src/topic.ts:203
+// Input: topicClusteringRunHistoryPageInputSchema, ../contract/src/topic.ts:186
 interface Input {
   projectId: string;
   cursor?: string;
   limit?: number;
 }
-type Output = z.infer<typeof topicClusteringRunHistoryPageSchema>; // ../contract/src/topic.ts:228
-
-// topics.triggerTopicClustering
-type Input = z.infer<typeof topicProjectScopeSchema>; // ../contract/src/topic.trpc.ts:25
-type Output = z.infer<typeof topicClusteringTriggerResultSchema>; // ../contract/src/topic.ts:248
+type Output = z.infer<typeof topicClusteringRunHistoryPageSchema>; // ../contract/src/topic.ts:211
 ```
 
 ## Sockets
@@ -147,32 +134,19 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `topic_clustering_processing` (aggregate `topic_clustering`)
 
-Declared at `src/eventing/topic-clustering-processing.pipeline.ts:94`. Events: `TopicClusteringRequestedEventSchema`, `TopicClusteringRunStartedEventSchema`, `TopicClusteringRunCompletedEventSchema`, `TopicClusteringRunFailedEventSchema`, `TopicClusteringTopicsRecordedEventSchema`.
+Declared at `src/eventing/topic-clustering-processing.pipeline.ts:80`. Events: `TopicClusteringRequestedEventSchema`, `TopicClusteringRunStartedEventSchema`, `TopicClusteringRunCompletedEventSchema`, `TopicClusteringRunFailedEventSchema`, `TopicClusteringTopicsRecordedEventSchema`.
 
 | Kind                | Name                                                                                           | Handles                                                                                                      | Declared at                                                |
 | ------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| command             | `requestClustering`                                                                            | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:118` |
-| command             | `recordClusteringRunStarted`                                                                   | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:119` |
-| command             | `recordClusteringRunCompleted`                                                                 | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:120` |
-| command             | `recordClusteringRunFailed`                                                                    | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:121` |
-| command             | `recordTopics`                                                                                 | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:122` |
-| process manager     | `topicClustering`                                                                              | intents `run` (outbox)                                                                                       | `src/eventing/topic-clustering-processing.pipeline.ts:132` |
-| process manager     | `topicClusteringSeed`                                                                          | every 1 h (`TOPIC_CLUSTERING_SEED_INTERVAL_MS = 60 * 60 * 1000`); intents `seedSchedules`, `seedTopicModels` | `src/eventing/topic-clustering-processing.pipeline.ts:133` |
-| peer subscriber     | `topicClusteringFirstTraceBootstrap`                                                           | `lw.trace.first_trace_recorded` from [trace](../../trace/README.md)                                          | `src/eventing/topic-clustering-processing.pipeline.ts:142` |
-| peer subscriber     | `topicClusteringTraceReceivedBootstrap`                                                        | `lw.trace.trace_received` from [trace](../../trace/README.md)                                                | `src/eventing/topic-clustering-processing.pipeline.ts:147` |
-| peer subscriber     | `topicDefaultEvaluationAssignment`                                                             | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)                                       | `src/eventing/topic-clustering-processing.pipeline.ts:153` |
-| Postgres projection | `≈ TopicClusteringRunStatusFoldProjection.create({ store: deps.topicClusteringRunStatusStore…` | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:107` |
-| Postgres projection | `≈ TopicClusteringRunHistoryFoldProjection.create({ store: deps.topicClusteringRunHistorySto…` | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:112` |
-| Postgres projection | `≈ TopicModelFoldProjection.create({ store: deps.topicModelStore })`                           | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:117` |
-| retention           | `≈ deps.retention`                                                                             | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:172` |
-
-### Tasks
-
-Run by the tasks process, before serve.
-
-| Task                   | Class                    | Declared at                                 |
-| ---------------------- | ------------------------ | ------------------------------------------- |
-| `topic-clustering-run` | `TopicClusteringRunTask` | `src/tasks/topic-clustering-run.task.ts:10` |
+| command             | `recordTopics`                                                                                 | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:104` |
+| process manager     | `topicClustering`                                                                              | intents `run`                                                                                                | `src/eventing/topic-clustering-processing.pipeline.ts:114` |
+| process manager     | `topicClusteringSeed`                                                                          | every 1 h (`TOPIC_CLUSTERING_SEED_INTERVAL_MS = 60 * 60 * 1000`); intents `seedSchedules`, `seedTopicModels` | `src/eventing/topic-clustering-processing.pipeline.ts:115` |
+| peer subscriber     | `topicDefaultEvaluationAssignment`                                                             | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)                                       | `src/eventing/topic-clustering-processing.pipeline.ts:125` |
+| Postgres projection | `≈ TopicClusteringRunStatusFoldProjection.create({ store: deps.topicClusteringRunStatusStore…` | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:93`  |
+| Postgres projection | `≈ TopicClusteringRunHistoryFoldProjection.create({ store: deps.topicClusteringRunHistorySto…` | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:98`  |
+| Postgres projection | `≈ TopicModelFoldProjection.create({ store: deps.topicModelStore })`                           | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:103` |
+| lane aliases        | `≈ RETIRED_LANES`                                                                              | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:144` |
+| retention           | `≈ deps.retention`                                                                             | –                                                                                                            | `src/eventing/topic-clustering-processing.pipeline.ts:145` |
 
 ## Configuration
 

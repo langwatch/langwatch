@@ -26,6 +26,14 @@ The bundled ClickHouse also hides the value of the LangWatchQL capability settin
 
 The bundled ClickHouse now holds a small write for at most 200 ms before it starts to store it, instead of 1 second, so workers finish jobs sooner. It stores more, smaller parts in return. To keep the earlier wait, set `clickhouse.asyncInsertBusyTimeoutMs: 1000`. See [How long a write waits](/self-hosting/configuration/sizing-and-scaling#how-long-a-write-waits).
 
+### The daily topic clustering is gone
+
+Topics now come only from a topic clustering [online evaluation](/features/topic-clustering). The daily run and its calls to LangEvals are removed.
+
+- Each project that has topics gets a **Topics** online evaluation after the upgrade, once every process runs the new version, also when you skip releases. Its topics, saved filters and charts keep working.
+- A project without topics gets none by itself. Add a topic clustering evaluation in **Settings → Topic Clustering**.
+- The evaluation groups topics through the NLP service (`langwatch_nlp`). Without that service, or with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0`, your projects get no evaluation and new traces get no topics. The topics your traces already have stay. Configure the service and leave the flag on to move them.
+
 ### Database privileges
 
 The upgrade keeps its ledger in its own Postgres schema, `<schema>_upgrade_ledger`, beside the installation's. The `DATABASE_URL` role needs `CREATE` on the database to create it, or you can create that schema beforehand, owned by the role. Without either, the api and the worker refuse to start and name the missing privilege.

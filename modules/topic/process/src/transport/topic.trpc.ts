@@ -5,24 +5,14 @@
 
 import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
 import { moduleApi } from "@langwatch/module";
-import {
-  topicTrpc,
-  type NamedTopicCounts,
-  type TopicApi,
-  type TopicClusteringTriggerResult,
-} from "@langwatch/topic-contract";
+import { topicTrpc, type NamedTopicCounts, type TopicApi } from "@langwatch/topic-contract";
 import type { traceFilterInputSchema } from "@langwatch/trace-contract";
 import type { z } from "zod";
 
-/** What the topic browser door reaches: the application, the manual trigger and the counts. */
+/** What the topic browser door reaches: the application and the counts. */
 export interface TopicBrowserApi {
   /** This module's own application, as the process composed it. */
   topics(): TopicApi;
-  /** Requests a clustering run for `by`, reporting a request that did not land. */
-  triggerTopicClustering(input: {
-    projectId: string;
-    by: Readonly<{ id: string }>;
-  }): Promise<TopicClusteringTriggerResult>;
   /** Trace's per-topic counts under the filter, named from the project's topics. */
   getTopicCounts(input: z.infer<typeof traceFilterInputSchema>): Promise<NamedTopicCounts>;
 }
@@ -54,12 +44,4 @@ export const topicTrpcTransport: TrpcRouterDeclaration<TopicBrowserApi, typeof t
     .procedure("getClusteringRunHistoryPage")
     .withPermission("project:view")
     .handle(async ({ app, input }) => app.topics().getClusteringRunHistoryPage(input))
-
-    .procedure("triggerTopicClustering")
-    .spends()
-    .refusedOnAggregate()
-    .withPermission("project:update")
-    .handle(({ app, input, actor }) =>
-      app.triggerTopicClustering({ projectId: input.projectId, by: actor }),
-    )
     .build();

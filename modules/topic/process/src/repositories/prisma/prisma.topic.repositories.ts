@@ -1,5 +1,3 @@
-import { PrismaProcessStore } from "@langwatch/eventing/server";
-
 import type { TopicRepositories } from "../topic.repositories.ts";
 import {
   type EvaluationTopicDatabase,
@@ -48,7 +46,6 @@ export class PostgresTopicRepositories {
     return {
       topics: PrismaTopicRepository.create({ prisma: members.prisma }),
       clustering: PrismaTopicClusteringRepository.create({ database: members.prisma }),
-      processStore: PrismaProcessStore.create({ database: members.prisma }),
       runStatus: PrismaTopicClusteringRunProjectionRepository.create({ database: members.prisma }),
       runHistory: PrismaTopicClusteringRunHistoryProjectionRepository.create({
         database: members.prisma,

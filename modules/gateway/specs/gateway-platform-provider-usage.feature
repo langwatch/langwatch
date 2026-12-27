@@ -34,19 +34,18 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     Then its result carries the usage of every call, summed per model
     And the platform writes it to the ledger keyed by the evaluation's idempotency key and model
 
+  # The daily clustering is gone; langevals still answers a release that rolled back to it.
   @unit
   Scenario: A topic clustering run reports the provider usage of its embeddings
-    Given a clustering request that embeds its traces and names its topics
+    Given a clustering request an earlier release sends to langevals
     When it answers
     Then the answer carries the embedding and naming usage, summed per model
-    And the platform writes it to the ledger as topic_clustering spend
 
   @unit
   Scenario: A retried topic clustering page reports its provider usage under the same request id
-    Given a clustering page of an outbox run that langevals answered
-    When the page is retried and langevals answers again
-    Then both reports carry the request id of that run and page
-    And the ledger keeps one row for it
+    Given a clustering page whose usage an earlier release reported twice under one request id
+    When the ledger stores both reports
+    Then the ledger keeps one row for it
 
   @unit
   Scenario: A ledger that cannot take the usage never fails the evaluation

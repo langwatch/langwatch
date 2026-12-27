@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The complete callable Evaluation capability shared by process peers.
 
-Peers call these through the token, declared at `../contract/src/evaluation.api.ts:106`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluation.api.ts:105`; nothing else in this package is public.
 
 #### `listEvaluators`
 
@@ -396,14 +396,6 @@ The evaluation half of a trigger's legacy filters against a trace's runs.
 
 ```typescript
 matchesEvaluationFilters(input: { filters: Readonly<Record<string, unknown>>; evaluations: EvaluationRunData[]; }): boolean;
-```
-
-#### `requestTopicClustering`
-
-One topic-clustering call to langevals, staging an oversized body; aborts with the signal.
-
-```typescript
-requestTopicClustering(input: TopicClusteringRequest): Promise<TopicClusteringOutcome>;
 ```
 
 ## REST transport
@@ -926,23 +918,22 @@ Run by the tasks process, before serve.
 
 ## Configuration
 
-| Kind   | Leaf                             | Environment variable                       | Declared at                               |
-| ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:442`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:443`           |
-| config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:46` |
-| config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:47` |
-| config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:48` |
-| config | `evaluationMaxPayloadBytes`      | `EVAL_MAX_PAYLOAD_BYTES`                   | `../contract/src/evaluation.config.ts:49` |
-| config | `topicClusteringMaxPayloadBytes` | `TOPIC_CLUSTERING_MAX_PAYLOAD_BYTES`       | `../contract/src/evaluation.config.ts:50` |
-| config | `inputsInlineMaxBytes`           | `LANGWATCH_EVAL_INPUTS_INLINE_MAX_BYTES`   | `../contract/src/evaluation.config.ts:54` |
-| config | `inputsHardCeilingBytes`         | `LANGWATCH_EVAL_INPUTS_HARD_CEILING_BYTES` | `../contract/src/evaluation.config.ts:58` |
-| config | `azureContentSafetyEndpoint`     | `AZURE_CONTENT_SAFETY_ENDPOINT`            | `../contract/src/evaluation.config.ts:62` |
-| config | `enablePresidio`                 | `LANGWATCH_ENABLE_PRESIDIO`                | `../contract/src/evaluation.config.ts:63` |
-| config | `evaluatorRetryWindowMinutes`    | `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | `../contract/src/evaluation.config.ts:67` |
-| config | `foldCacheTtlSeconds`            | `LANGWATCH_FOLD_CACHE_TTL_SECONDS`         | `../contract/src/evaluation.config.ts:71` |
-| config | `blockLocalHttpCalls`            | `BLOCK_LOCAL_HTTP_CALLS`                   | `../contract/src/evaluation.config.ts:73` |
-| config | `allowedProxyHosts`              | `ALLOWED_PROXY_HOSTS`                      | `../contract/src/evaluation.config.ts:74` |
-| config | `isSaas`                         | `IS_SAAS`                                  | `../contract/src/evaluation.config.ts:76` |
+| Kind   | Leaf                          | Environment variable                       | Declared at                               |
+| ------ | ----------------------------- | ------------------------------------------ | ----------------------------------------- |
+| secret | `openAi`                      | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:441`           |
+| secret | `azureContentSafety`          | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:442`           |
+| config | `langevalsEndpoint`           | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:46` |
+| config | `stagingThresholdBytes`       | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:47` |
+| config | `stagingTtlSeconds`           | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:48` |
+| config | `evaluationMaxPayloadBytes`   | `EVAL_MAX_PAYLOAD_BYTES`                   | `../contract/src/evaluation.config.ts:49` |
+| config | `inputsInlineMaxBytes`        | `LANGWATCH_EVAL_INPUTS_INLINE_MAX_BYTES`   | `../contract/src/evaluation.config.ts:50` |
+| config | `inputsHardCeilingBytes`      | `LANGWATCH_EVAL_INPUTS_HARD_CEILING_BYTES` | `../contract/src/evaluation.config.ts:54` |
+| config | `azureContentSafetyEndpoint`  | `AZURE_CONTENT_SAFETY_ENDPOINT`            | `../contract/src/evaluation.config.ts:58` |
+| config | `enablePresidio`              | `LANGWATCH_ENABLE_PRESIDIO`                | `../contract/src/evaluation.config.ts:59` |
+| config | `evaluatorRetryWindowMinutes` | `LANGWATCH_EVALUATOR_RETRY_WINDOW_MINUTES` | `../contract/src/evaluation.config.ts:63` |
+| config | `foldCacheTtlSeconds`         | `LANGWATCH_FOLD_CACHE_TTL_SECONDS`         | `../contract/src/evaluation.config.ts:67` |
+| config | `blockLocalHttpCalls`         | `BLOCK_LOCAL_HTTP_CALLS`                   | `../contract/src/evaluation.config.ts:69` |
+| config | `allowedProxyHosts`           | `ALLOWED_PROXY_HOSTS`                      | `../contract/src/evaluation.config.ts:70` |
+| config | `isSaas`                      | `IS_SAAS`                                  | `../contract/src/evaluation.config.ts:72` |
 
 <!-- readme:generated:end -->

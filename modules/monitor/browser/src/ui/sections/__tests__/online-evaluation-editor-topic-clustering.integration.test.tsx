@@ -163,10 +163,10 @@ beforeEach(() => {
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
 
-function renderNew() {
+function renderNew(query?: Readonly<Record<string, string>>) {
   return renderWithMonitorHost(
     <NewOnlineEvaluationScreen />,
-    new FakeMonitorHost({ grants: GRANTS, editorEnabled: true }),
+    new FakeMonitorHost({ grants: GRANTS, editorEnabled: true, ...(query ? { query } : {}) }),
   );
 }
 
@@ -184,6 +184,28 @@ async function pickLevel(label: "Batch" | "Trace") {
 function wrote(procedure: string) {
   return store.writes.filter((write) => write.procedure === procedure).map((write) => write.input);
 }
+
+describe("given the address names the topic clustering template", () => {
+  /** @scenario "The topic clustering template opens ready to save" */
+  it("saves a daily batch topic clustering evaluation without another choice", async () => {
+    renderNew({ template: "topic-clustering" });
+    await pause();
+
+    expect(screen.getByTestId("evaluation-title")).toHaveTextContent("Topics");
+    expect(screen.getByTestId("engine-topics")).toHaveAttribute("aria-pressed", "true");
+    await user().click(screen.getByTestId("save-evaluation"));
+    await pause();
+
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      config: { evaluatorType: "langwatch/topic_clustering", settings: {} },
+    });
+    const saved = wrote("monitors.create")[0];
+    expect(saved).toMatchObject({ name: "Topics", level: "batch" });
+    expect(saved?.query).toContain("CapturedInput AS input");
+    expect(saved?.schedule).toMatchObject({ cron: expect.stringMatching(/^\d+ \d+ \* \* \*$/) });
+  });
+});
 
 describe("given a new online evaluation", () => {
   describe("when it runs at batch level", () => {

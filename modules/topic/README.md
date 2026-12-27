@@ -11,20 +11,20 @@ A project's conversation topics, and what the last topic-clustering run did.
 | Classification | core (`modules/catalogue.json`)                                                           |
 | Subjects       | topic, topic-clustering                                                                   |
 | Halves         | [contract](contract) · [process](process/README.md) · [browser](browser)                  |
-| Api token      | `TopicApi` = `moduleApi<TopicApi>()("topic")`, `contract/src/topic.ts:333` (9 operations) |
-| Other token    | `TopicBrowserApi`, `process/src/transport/topic.trpc.ts:30`                               |
+| Api token      | `TopicApi` = `moduleApi<TopicApi>()("topic")`, `contract/src/topic.ts:294` (8 operations) |
+| Other token    | `TopicBrowserApi`, `process/src/transport/topic.trpc.ts:20`                               |
 | Installed by   | api, worker, tasks (process); ui (browser)                                                |
 
 ## What topic owns
 
-| Kind                           | Name                                                                                                             | Declared at                                                                |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| Postgres table                 | `Topic`                                                                                                          | `process/src/repositories/prisma/prisma.topic.repository.ts:27`            |
-| Postgres table                 | `TopicClusteringRunProjection`                                                                                   | `process/src/repositories/prisma/prisma.topic.repository.ts:27`            |
-| Postgres table                 | `TopicClusteringRunHistoryProjection`                                                                            | `process/src/repositories/prisma/prisma.topic.repository.ts:27`            |
-| Postgres, accessed not claimed | `Cost`, `EvaluationTopic`, `ProcessManagerInstance`, `Project`, `TopicDefaultEvaluation`, `TopicModelProjection` | `process/src/repositories/prisma/prisma.topic-clustering.repository.ts:18` |
-| Stores required                | prisma, redis                                                                                                    | `process/src/repositories/live/live.topic.repositories.ts:12`              |
-| Stores required                | prisma                                                                                                           | `process/src/repositories/prisma/prisma.topic.repositories.ts:43`          |
+| Kind                           | Name                                                                                   | Declared at                                                                |
+| ------------------------------ | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Postgres table                 | `Topic`                                                                                | `process/src/repositories/prisma/prisma.topic.repository.ts:27`            |
+| Postgres table                 | `TopicClusteringRunProjection`                                                         | `process/src/repositories/prisma/prisma.topic.repository.ts:27`            |
+| Postgres table                 | `TopicClusteringRunHistoryProjection`                                                  | `process/src/repositories/prisma/prisma.topic.repository.ts:27`            |
+| Postgres, accessed not claimed | `Cost`, `EvaluationTopic`, `Project`, `TopicDefaultEvaluation`, `TopicModelProjection` | `process/src/repositories/prisma/prisma.topic-clustering.repository.ts:15` |
+| Stores required                | prisma, redis                                                                          | `process/src/repositories/live/live.topic.repositories.ts:12`              |
+| Stores required                | prisma                                                                                 | `process/src/repositories/prisma/prisma.topic.repositories.ts:41`          |
 
 Anything else topic needs belongs to another module and is reached through its `*Api`.
 

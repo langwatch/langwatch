@@ -192,6 +192,7 @@ export const NAVIGABLE_TARGETS = [
   "trace",
   "scenarios",
   "onlineEvaluations",
+  "topicClusteringTemplate",
   "annotations",
   "gatewayVirtualKeys",
   "codingSessions",

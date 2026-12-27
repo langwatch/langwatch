@@ -513,7 +513,6 @@ var (
 		"specs/scenarios/scenario-infra-error-surfacing.feature",
 		"specs/skills/skills-testing.feature",
 		"specs/suites/suite-model-selection.feature",
-		"modules/topic/specs/event-sourced-scheduling.feature",
 		"specs/traces-v2/onboarding-empty-state.feature",
 		"specs/traces-v2/annotations.feature",
 		"specs/traces-v2/bulk-actions.feature",

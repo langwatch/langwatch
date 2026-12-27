@@ -24,7 +24,7 @@ const OLD_TASKS = {
   clearStalePendingSsoSetup: { run: ["clear-stale-pending-sso-setup"], passArgs: true },
   generateWebhookSignatureVectors: { run: ["webhook-signature-vectors"], passArgs: true },
   migrateCustomModels: { run: ["model-provider-migrate-custom-models"], passArgs: true },
-  runTopicClustering: { run: ["topic-clustering-run"], passArgs: true },
+  runTopicClustering: { gone: "topics come from a topic clustering online evaluation" },
   sendSlackAlert: { run: ["slack-alert"], passArgs: true },
   clickhouseMigrate: {
     run: ["upgrade"],

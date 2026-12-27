@@ -91,8 +91,7 @@ Go service (`services/nlpgo`, shipped as the `langwatch_nlp` image) for:
 
 - Optimization Studio workflow execution, synchronous and streamed
 - The prompt playground's model calls, proxied to the configured provider
-
-Topic clustering is not in this service: the Workers schedule it and send the clustering batches to LangEvals.
+- Topic clustering: the embeddings and topic names of a topic clustering online evaluation. The Workers run the evaluation and group the texts
 
 ### LangEvals (port 5562)
 
@@ -219,7 +218,7 @@ The pipeline produces three types of output:
 | Evaluations    | EvaluationCompleted            | Quality scores, monitors  |
 | ExperimentRuns | ExperimentResultRecorded       | Experiment result tables  |
 | Analytics      | All events                     | Dashboard aggregations    |
-| Topics         | TraceSummarised + clustering   | Conversation topic groups |
+| Topics         | Topic clustering evaluation    | Conversation topic groups |
 
 **Reactions**: side effects triggered during processing.
 
@@ -249,7 +248,7 @@ The pipeline produces three types of output:
 6. The Worker broadcasts the change. The App reads ClickHouse and pushes the update to connected browsers over SSE.
 7. After the hot-storage TTL, ClickHouse moves data to object storage.
 
-Periodic work (topic clustering, alert triggers, webhook delivery log pruning) is scheduled on the Workers. The chart ships no Kubernetes CronJobs; `cronjobs.jobs` stays empty unless you add your own.
+Periodic work (online evaluations that run on a schedule, alert triggers, webhook delivery log pruning) is scheduled on the Workers. The chart ships no Kubernetes CronJobs; `cronjobs.jobs` stays empty unless you add your own.
 
 ## Network Topology
 

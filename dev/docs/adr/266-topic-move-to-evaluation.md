@@ -192,6 +192,28 @@ daily clustering and langevals can be removed later (row 9.3).
     a fallback to `TopicId` for history before the switch, and a previous release that could not
     read any of it. The projection keeps one owned path and leaves every reader unchanged.
 
+11. **The daily clustering is gone.** The run, its schedule, the manual trigger, the clustering task
+    and the clustering calls to langevals are removed. This amends decision 10: a deleted or paused
+    evaluation leaves the project without new topics, and nothing brings the daily run back.
+    - **What an earlier release left drains.** A stored daily schedule ends at its next wake, a queued
+      clustering page is accepted without a run, and the pipeline's removed commands and trace
+      subscribers are acknowledged. The events stay readable: the topic model, the run status and the
+      run history are still projected from them, and the settings page lists the earlier runs. A
+      rollback is safe: the previous release schedules a project again on its next trace.
+    - **A member's own evaluation becomes the project's.** A project whose default evaluation is
+      missing, deleted or paused takes its topics from the next enabled topic clustering evaluation
+      that reports a result (`TopicDefaultEvaluation` then names it). It never happens to a project
+      that still waits for its move, so the move is not pre-empted, and never while the default
+      evaluation is enabled.
+    - **A project without topics gets none by itself.** The settings page and the topics widgets
+      offer the topic clustering template instead.
+    - **An installation may skip every release with the daily clustering.** The move needs nothing
+      this decision removes: it reads the `Topic` table, the traces' `TopicId` and the recorded
+      spend. A project the move holds (flag off, no NLP service) keeps its topics and gets no new ones.
+    - **When this can ship.** Once every project with topics has its evaluation or is held for a
+      named reason. The history may still be on its way for days: it is sent from the saved window
+      and position, and needs neither the daily run nor langevals.
+
 ## Rollback
 
 The previous release keeps serving. It ignores `TopicDefaultEvaluation`. The evaluator's engine is
@@ -236,6 +258,6 @@ its centroid, so the previous release's incremental clustering can use it.
   the evaluator itself into another engine bills too. The marked results still reach alerts, automations and dependent evaluations.
 - Old centroids were embedded from trace input text. Conversation-level items embed the whole
   transcript, so carried-over topics may match fewer conversations at first and new topics appear.
-- Nothing is deleted. `Topic`, `TopicId` and the daily clustering code remain until row 9.3.
+- No data is deleted: `Topic` and `TopicId` stay.
 - Each topic result costs one Postgres read of the move's row and the project's topics and one
   ClickHouse anchor read; a window holds at most 5,000 results a day per project.

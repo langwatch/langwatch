@@ -1,53 +1,48 @@
 ---
 title: Topic clustering
-description: Group your traces into topics and subtopics automatically, choose the model it uses, and run it on demand from Settings.
+description: Group what your users ask about into topics with an online evaluation, and use the topics to filter traces, build charts and trigger automations.
 ---
 
-Topic clustering reads the inputs of your traces and groups them into topics, each split into subtopics, so you can see what your users ask about without reading traces one by one. Each clustered trace carries its topic and subtopic, and you can filter on them in the Trace Explorer and in [automations](/features/automations) (`topics.topics` and `topics.subtopics`).
+Topic clustering reads the inputs of your traces and groups them into topics, so you can see what your users ask about without reading traces one by one. You can filter on the topic of a trace in the Trace Explorer and in [automations](/features/automations) (`topics.topics`), and group charts by it.
 
-## Set it up
+Topics come from an [online evaluation](/evaluations/online-evaluation/overview) of the topic clustering type. A project that already had topics gets one named **Topics** when LangWatch is upgraded. A new project gets no topics until you add one.
+
+## Add topic clustering to a project
 
 Topic clustering calls a model on your behalf, so it needs one:
 
 1. Add a [model provider](/platform/model-providers) for your project.
 2. In **Settings → Model Providers → Default Models**, choose the model and the embeddings model for topic clustering.
+3. In **Settings → Topic Clustering**, click **Add topic clustering**. The editor opens with an online evaluation that groups the inputs of your traces once a day.
+4. Save it.
 
-Until both are set, runs are skipped with "no topic clustering model is set up".
+You can change the schedule, the traces it reads and its daily spending limit in the editor, as with any other online evaluation. To see topics before you save, use **Test it** in the editor: it groups the traces of the latest window.
 
 ## When it runs
 
-Once a project receives traces, topic clustering is scheduled to run on its own, about once a day. A run does one of two things:
+The evaluation runs once a day by default. Each run reads the traces of its window, sorts them into the topics the evaluation already has and adds a topic when enough traces are about something new. Traces that fit no topic are labelled **Other**, and keep the topic they had, if any.
 
-- **Rebuild all topics** from your recent traces. A rebuild needs at least 10 traces with an input, and is not repeated for a few days after the last one (two to seven, depending on how many traces are already clustered), so the topics stay stable.
-- **Sort new traces into your existing topics**, once enough traces are clustered. This keeps the topics you have and assigns each new trace to one of them.
-
-A scheduled run with too few new traces, or too soon after the last rebuild, is recorded as skipped, with the reason.
+If you pause or delete the evaluation, new traces get no topics. The topics your traces already have stay. A project uses one topic clustering evaluation for its topics: when you delete or pause it, another enabled one takes over with its next results.
 
 ## The Topic Clustering settings page
 
-**Settings → Topic Clustering** (project admins only) shows:
+**Settings → Topic Clustering** (project admins only) links to the online evaluation your topics come from, or offers to add one. For a project the earlier daily clustering ran for, it also lists those runs and their outcomes.
 
-- **Schedule**: the outcome of the last run (completed, skipped, failed, running or interrupted), when it ran, and for a completed run how many traces it organised into how many topics and subtopics. A failed run caused by your model provider, such as rejected credentials or an exhausted quota, says what to fix.
-- **Manual topic clustering**: **Run topic clustering** starts a run now instead of waiting for the next scheduled one. It can take several minutes. If a run is already in progress, the page says so rather than starting a second one.
-- **Run history**: the recent runs and their outcomes.
+The topics can be read with [LangWatchQL](/api-reference/query/overview) (`topics` view).
 
-There is no public REST, CLI or MCP endpoint to start a run or change the schedule. The topics themselves can be read with [LangWatchQL](/api-reference/query/overview) (`topics` view) and used as trace filters.
+## Projects that had the daily clustering
 
-## Topics as an online evaluation
-
-Topic clustering is moving to an [online evaluation](/evaluations/online-evaluation/overview) named **Topics**. It runs once a day on your traces, or on your conversations when your traces of the last 30 days carry a conversation id.
+Earlier versions found topics with a daily run of their own, which no longer exists. When you upgrade, LangWatch creates the **Topics** online evaluation for each project that has topics. It runs once a day on your traces, or on your conversations when your traces of the last 30 days carry a conversation id.
 
 A single trace of the last 30 days with a conversation id is enough to pick conversations, and the evaluation's daily runs then read only traces that carry one: traces without a conversation id get no topic from those runs. That choice is made once, when the evaluation is created; traces that gain or lose a conversation id later do not change it.
 
-When the move reaches your project:
-
 - The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
 - Your topic names carry over, so later runs keep labelling similar traces with the same names. The names also survive a change of embeddings model: the next run with at least 10 texts embeds them again with the new model.
-- The topics of the last 30 days show up as results of the evaluation, written right after it is created. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
+- The topics of the last 30 days show up as results of the evaluation. LangWatch writes them in the background, which can take days on a large installation. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
 - Its daily spending limit is twice the most the daily clustering spent in one day over the last 90 days, and at least 1 USD. You can change it on the evaluation.
 
-Once the evaluation exists, the Trace Explorer, filters, analytics and the LangWatchQL `topics` view show the topics it finds. A topic name that carried over keeps its place in your filters and charts, and new topics appear next to it.
+A topic name that carried over keeps its place in your filters, automations and charts, and new topics appear next to it.
 
 Traces the evaluation does not label keep their topic and subtopic. Its first window can start shortly before it was created, so a trace from just before the move can get a new topic, and every trace the evaluation labels has no subtopic. On conversations, the topic is shown on the last trace of each conversation.
 
-The daily clustering stops for your project at the same moment. The topic clustering settings page then links to the **Topics** online evaluation instead of offering **Run topic clustering**. If you delete or disable that evaluation, the daily clustering starts again at its next scheduled run. Until the move reaches your project, the daily clustering keeps running as before. On self-hosted, the move waits until the `release_online_evaluations_editor` flag is on.
+On a self-hosted installation without the NLP service (`langwatch_nlp`), or with the `release_online_evaluations_editor` flag turned off, no evaluation is created and new traces get no topics. The topics your traces already have stay. Your projects move once the service is configured and the flag is on.

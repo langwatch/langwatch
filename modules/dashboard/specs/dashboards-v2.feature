@@ -277,6 +277,12 @@ Feature: Dashboards v2 polish and bring-your-own-AI
     And the widget runs that query only when its own queries return nothing
     # A trace field such as a conversation id is named by the query's completeness report instead
 
+  @unit
+  Scenario: A topics widget without topics offers the topic clustering template
+    Given a board with a widget that reads topics
+    When the project had no trace with a topic in the last 90 days
+    Then the widget's empty state has a button that opens a new topic clustering evaluation
+
   @unit @integration
   Scenario: AC13d Several empty widgets offer to ask Langy to set them up
     Given a board with Langy enabled and the member may start a conversation

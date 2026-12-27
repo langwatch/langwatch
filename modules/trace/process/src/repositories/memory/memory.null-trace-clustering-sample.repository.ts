@@ -1,8 +1,6 @@
 import {
   type TraceClusteringLabelWeekRow,
-  type TraceClusteringSampleCounts,
   TraceClusteringSampleRepository,
-  type TraceClusteringSampleRow,
   type TraceTopicAssignmentRow,
 } from "../../features/topic/repositories/trace-clustering-sample.repository.ts";
 
@@ -14,14 +12,6 @@ export class MemoryNullTraceClusteringSampleRepository extends TraceClusteringSa
 
   static create(): MemoryNullTraceClusteringSampleRepository {
     return new MemoryNullTraceClusteringSampleRepository();
-  }
-
-  async countTraces(): Promise<TraceClusteringSampleCounts> {
-    return { total: 0, recent: 0, assigned: 0 };
-  }
-
-  async findPageRows(): Promise<TraceClusteringSampleRow[]> {
-    return [];
   }
 
   async countLabelsByWeek(): Promise<TraceClusteringLabelWeekRow[]> {

@@ -156,6 +156,8 @@ const PAGE_PATHS: Readonly<
 > = {
   scenarios: (projectSlug) => `/${projectSlug}/simulations/scenarios`,
   onlineEvaluations: (projectSlug) => `/${projectSlug}/online-evaluations`,
+  topicClusteringTemplate: (projectSlug) =>
+    `/${projectSlug}/online-evaluations/new?template=topic-clustering`,
   annotations: (projectSlug) => `/${projectSlug}/annotations`,
   gatewayVirtualKeys: () => "/gateway/virtual-keys",
   codingSessions: (projectSlug) => `/${projectSlug}/sessions`,

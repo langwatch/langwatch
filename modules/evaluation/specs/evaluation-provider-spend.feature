@@ -1,6 +1,5 @@
 Feature: An evaluation's provider usage reaches the spend ledger even when the ledger fails
-  An evaluator or a topic clustering call that langevals runs on stored provider
-  credentials writes the usage langevals reports to the gateway spend ledger
+  An evaluator call that langevals runs on stored provider credentials writes the usage langevals reports to the gateway spend ledger
   (ADR-193). The provider has already answered and billed the call, so the
   evaluation never fails on a ledger error. A write that throws is handed to the
   worker, which retries it until it lands or ends dead in the outbox where an

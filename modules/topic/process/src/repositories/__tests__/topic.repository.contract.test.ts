@@ -4,7 +4,7 @@
  * reachable backend — the memory tier always, Postgres joining as a second
  * row when this package declares that datastore.
  */
-import { createTenantId, InMemoryProcessStore, type StoredProjection } from "@langwatch/eventing";
+import { createTenantId, type StoredProjection } from "@langwatch/eventing";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -15,8 +15,7 @@ import type { TopicRepositories } from "../topic.repositories.ts";
 const backends: readonly { name: string; create: () => TopicRepositories }[] = [
   {
     name: "memory",
-    create: () =>
-      MemoryTopicRepositories.create({ processStore: InMemoryProcessStore.createForTesting() }),
+    create: () => MemoryTopicRepositories.create(),
   },
 ];
 
@@ -52,29 +51,14 @@ function foldedModel(occurredAt: number): StoredProjection<TopicModelData> {
 }
 
 describe.each(backends)("given the $name topic backend", ({ create }) => {
-  describe("when the clustering ledger is read back", () => {
-    it("answers with nothing for a project no cost was recorded against", async () => {
+  describe("when a project has no topic and no recorded cost", () => {
+    it("answers with no topic rows and no spend", async () => {
       const repositories = create();
 
-      await expect(repositories.clustering.findModelTopics(PROJECT_ID)).resolves.toEqual([]);
-      await expect(repositories.clustering.findModelSubtopics(PROJECT_ID)).resolves.toEqual([]);
+      await expect(
+        repositories.clustering.findMaxDailyClusteringSpend({ projectId: PROJECT_ID, sinceMs: 0 }),
+      ).resolves.toBe(0);
       await expect(repositories.clustering.findSeedTopicRows(PROJECT_ID)).resolves.toEqual([]);
-    });
-
-    it("records a clustering cost without answering it as a topic row", async () => {
-      const repositories = create();
-
-      await repositories.clustering.recordClusteringCost({
-        projectId: PROJECT_ID,
-        amount: 0.42,
-        currency: "USD",
-        tracesCount: 120,
-        topicsCount: 8,
-        subtopicsCount: 24,
-        isIncremental: true,
-      });
-
-      await expect(repositories.clustering.findTopicIndexRows(PROJECT_ID)).resolves.toEqual([]);
     });
   });
 
@@ -82,7 +66,6 @@ describe.each(backends)("given the $name topic backend", ({ create }) => {
     it("answers that the project is absent rather than throwing", async () => {
       const repositories = create();
 
-      await expect(repositories.clustering.findProject("project-absent")).resolves.toBeNull();
       await expect(
         repositories.clustering.findTopicModelCursor("project-absent"),
       ).resolves.toBeNull();
@@ -96,14 +79,11 @@ describe.each(backends)("given the $name topic backend", ({ create }) => {
       ).resolves.toEqual([]);
     });
 
-    it("pages no projects when none hold topics or are eligible", async () => {
+    it("pages no projects when none hold topics", async () => {
       const repositories = create();
 
       await expect(
         repositories.clustering.findProjectsWithTopicsPage({ afterId: null, take: 10 }),
-      ).resolves.toEqual([]);
-      await expect(
-        repositories.clustering.findEligibleProjectsPage({ afterId: null, take: 10 }),
       ).resolves.toEqual([]);
     });
   });
@@ -122,30 +102,19 @@ describe.each(backends)("given the $name topic backend", ({ create }) => {
         id: expect.any(String),
         occurredAtMs: occurredAt,
       });
-      await expect(repositories.clustering.findTopicIndexRows(PROJECT_ID)).resolves.toEqual([
-        {
-          id: "topic-1",
-          parentId: null,
-          createdAt: Temporal.Instant.fromEpochMilliseconds(occurredAt - 5_000),
-        },
-        {
-          id: "sub-1",
-          parentId: "topic-1",
-          createdAt: Temporal.Instant.fromEpochMilliseconds(occurredAt),
-        },
-      ]);
-      const row = (id: string, parentId: string | null) => ({
+      const row = (id: string, parentId: string | null, createdAtMs: number) => ({
         id,
         name: `Topic ${id}`,
+        parentId,
+        embeddingsModel: "text-embedding-3-small",
         centroid: [0.25, -0.5],
         p95Distance: 0.4,
-        parentId,
+        automaticallyGenerated: true,
+        createdAt: Temporal.Instant.fromEpochMilliseconds(createdAtMs),
       });
-      await expect(repositories.clustering.findModelTopics(PROJECT_ID)).resolves.toEqual([
-        row("topic-1", null),
-      ]);
-      await expect(repositories.clustering.findModelSubtopics(PROJECT_ID)).resolves.toEqual([
-        row("sub-1", "topic-1"),
+      await expect(repositories.clustering.findSeedTopicRows(PROJECT_ID)).resolves.toEqual([
+        row("topic-1", null, occurredAt - 5_000),
+        row("sub-1", "topic-1", occurredAt),
       ]);
     });
 

@@ -15,6 +15,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import {
   ENGINE_CHOICES,
+  DEFAULT_JUDGE,
   type JudgeBase,
   type JudgeDraft,
   judgeDraftOfTemplate,
@@ -233,12 +234,32 @@ export type TemplateStart = Readonly<{
   origin: string;
   name: string;
   statement: string | undefined;
-  level: EvaluatorTemplate["level"] | undefined;
+  level: EvaluatorTemplate["level"] | "batch" | undefined;
   judge: JudgeDraft;
   /** Whether the template reads one tool span, so the editor offers the names to pick. */
   readsSpan: boolean;
   reuse?: Readonly<{ evaluatorId: string; base: JudgeBase }>;
 }>;
+
+/** The address that opens the topic clustering start; other pages link to it. */
+export const TOPIC_CLUSTERING_TEMPLATE_ID = "topic-clustering";
+
+/** Topic clustering, ready to save: a batch of traces, grouped by the project's topic models. */
+export const TOPIC_CLUSTERING_START: TemplateStart = {
+  ref: void 0,
+  origin: "From template: Topic clustering",
+  name: "Topics",
+  statement: [
+    "SELECT TraceId,",
+    "  CapturedInput AS input",
+    "FROM traces",
+    "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}",
+    "  AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}",
+  ].join("\n"),
+  level: "batch",
+  judge: { ...DEFAULT_JUDGE, engine: "topics" },
+  readsSpan: false,
+};
 
 export function templateStartOf({
   template,
