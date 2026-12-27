@@ -1,8 +1,14 @@
-Feature: A job failure from a full Redis is logged as an error
+Feature: A job failure from a full Redis is logged as an error and loses no job
   Under noeviction a Redis past maxmemory answers every write with "OOM command
   not allowed". A job whose send was refused that way retries like any other,
   but the cause stops every queue, so its failed attempt is logged at error
   level with the next step, not at warn.
+
+  A job never leaves the queue because a write was refused. A body over the
+  inline limit is a write of its own: when it is refused, the job is re-staged
+  with the body it already has. When the re-stage itself is refused, the worker
+  finishes nothing, and the group's claimed record brings the whole claim back
+  (claimed-job-recovery.feature).
 
   @unit
   Scenario: A queue write refused for memory is told apart from other failures
@@ -10,3 +16,19 @@ Feature: A job failure from a full Redis is logged as an error
     When the queue records the failed attempt
     Then the failure is recognised as Redis out of memory, also through a wrapped cause
     And an unrelated failure is not
+
+  @unit @integration
+  Scenario: A job whose new body cannot be written stays in the queue on the body it has
+    Given a claimed job whose body is over the inline limit
+    And a blob store that refuses writes
+    When its handler fails, or waits on other work
+    Then the job is re-staged with the body it was staged with
+    And its attempt, its overload retries and the start of its wait are carried on
+    And no job is counted as dropped
+
+  @unit
+  Scenario: A refused re-stage of a batch sibling leaves the whole claim for recovery
+    Given a claimed job with siblings drained into its batch
+    When Redis refuses to put a sibling back
+    Then the worker neither retries, blocks nor completes the claimed job
+    And the claimed record still holds every job of the claim
