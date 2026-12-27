@@ -24,6 +24,7 @@ import { useTestSuites } from "../../../../behavior/suites/use-test-suites.ts";
 import {
   formatParameterLine,
   formatStoredParameterLine,
+  lineWithMissingDefaults,
   toLineRunParameters,
 } from "../../../../model/agent-testing/run/parameter-line.ts";
 import {
@@ -353,9 +354,9 @@ function targetLabelOf({
 }
 
 /**
- * The block as the dialog shows it: a line the dialog wrote itself loses the plain overrides
- * nothing in the run declares, and a block holding remembered values alone folds away so the
- * chip offers it again. Only a line the dialog wrote may be shortened, never one typed.
+ * The block as shown: a line the dialog wrote drops what nothing in the run declares and gains
+ * the defaults it now declares, so a picked agent fills in its own; left empty, it folds away.
+ * Only a line the dialog wrote may change, never one typed.
  */
 function shownParameterBlock({
   fields,
@@ -374,10 +375,12 @@ function shownParameterBlock({
   if (!isLoaded || !showParams || isCompare || parameterLineTyped) {
     return { parameterLine, showParams };
   }
-  const shortened = lineWithoutUndeclared({ line: parameterLine, definitions });
-  const foldsAway =
-    shortened === "" && parameterLine !== "" && !rowsRequested && !hasDeclaredSecrets;
-  return { parameterLine: shortened, showParams: !foldsAway };
+  const shown = lineWithMissingDefaults({
+    line: lineWithoutUndeclared({ line: parameterLine, definitions }),
+    definitions,
+  });
+  const foldsAway = shown === "" && parameterLine !== "" && !rowsRequested && !hasDeclaredSecrets;
+  return { parameterLine: shown, showParams: !foldsAway };
 }
 
 /**

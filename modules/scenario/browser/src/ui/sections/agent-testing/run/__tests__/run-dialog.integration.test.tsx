@@ -1474,6 +1474,113 @@ describe("<RunDialog/>", () => {
     });
   });
 
+  describe("when the agent is picked after the parameters are added", () => {
+    /** The agent of one kind that declares world, defaulting to calm. */
+    const worldAgentOf = (type: "http" | "code" | "workflow" | "connector") => ({
+      id: `agent_${type}_world`,
+      name: `${type}-agent`,
+      type,
+      updatedAt: "2026-07-01T12:00:00.000Z",
+      config: {},
+      parameters: [{ name: "world", defaultValue: "calm", options: ["calm", "stormy"] }],
+    });
+    /** A scenario whose situation declares city inline, defaulting to Amsterdam. */
+    const inlineCityCase = () => {
+      const cases = casesDeclaring(null);
+      cases.data[0]!.situation = "The user lives in { city: Amsterdam }.";
+      return cases;
+    };
+
+    describe.each(["http", "code", "workflow", "connector"] as const)(
+      "given a %s agent that declares world",
+      (type) => {
+        const agent = worldAgentOf(type);
+
+        /** @scenario "Picking an agent fills in the defaults it declares" */
+        it("fills in its default beside the scenario's and the run carries both", async () => {
+          const user = userEvent.setup();
+          mockAgentsGetAll.mockReturnValue({ data: [ONLINE_AGENT, agent] });
+          mockScenariosGetAll.mockReturnValue(inlineCityCase());
+          renderDialog(suiteSubject());
+
+          await user.click(screen.getByTestId("customize-chip-params"));
+          const line = screen.getByTestId("run-dialog-parameter-line");
+          expect(line).toHaveValue("city=Amsterdam");
+
+          await user.click(screen.getByTestId(`run-dialog-agent-${agent.id}`));
+          expect(line).toHaveValue("city=Amsterdam, world=calm");
+
+          await user.click(screen.getByTestId("run-dialog-run"));
+          await waitFor(() => expect(mockSuitesRunPlan).toHaveBeenCalled());
+          expect(mockSuitesRunPlan.mock.calls[0]![0]).toMatchObject({
+            parameters: { city: "Amsterdam", world: "calm" },
+          });
+        });
+
+        /** @scenario "Picking an agent fills in the defaults it declares" */
+        it("suggests its parameter as declared by it", async () => {
+          const user = userEvent.setup();
+          mockAgentsGetAll.mockReturnValue({ data: [ONLINE_AGENT, agent] });
+          mockScenariosGetAll.mockReturnValue(inlineCityCase());
+          renderDialog(suiteSubject());
+
+          await user.click(screen.getByTestId("customize-chip-params"));
+          await user.click(screen.getByTestId(`run-dialog-agent-${agent.id}`));
+          const line = screen.getByTestId("run-dialog-parameter-line");
+          await user.clear(line);
+          await user.click(line);
+
+          const list = await screen.findByTestId("run-dialog-parameter-line-suggestions");
+          expect(within(list).getByTestId("parameter-suggestion-key-city")).toHaveTextContent(
+            "scenario",
+          );
+          expect(within(list).getByTestId("parameter-suggestion-key-world")).toHaveTextContent(
+            `${type}-agent`,
+          );
+        });
+      },
+    );
+
+    const WORLD_AGENT = worldAgentOf("http");
+    const TONE_AGENT = {
+      id: "agent_tone",
+      name: "tone-agent",
+      type: "code" as const,
+      updatedAt: "2026-07-01T12:00:00.000Z",
+      config: {},
+      parameters: [{ name: "tone", defaultValue: "formal" }],
+    };
+    const openOnWorldAgent = async () => {
+      const user = userEvent.setup();
+      mockAgentsGetAll.mockReturnValue({ data: [WORLD_AGENT, TONE_AGENT] });
+      renderDialog(suiteSubject({ initialTarget: { type: "http", id: WORLD_AGENT.id } }));
+      await user.click(screen.getByTestId("customize-chip-params"));
+      const line = screen.getByTestId("run-dialog-parameter-line");
+      expect(line).toHaveValue("world=calm");
+      return { user, line };
+    };
+
+    /** @scenario "Switching agents swaps the defaults the dialog filled in" */
+    it("swaps the filled-in defaults for the ones the new agent declares", async () => {
+      const { user, line } = await openOnWorldAgent();
+
+      await user.click(screen.getByTestId(`run-dialog-agent-${TONE_AGENT.id}`));
+
+      expect(line).toHaveValue("tone=formal");
+    });
+
+    /** @scenario "Switching agents never changes a typed line" */
+    it("keeps a typed line as it was typed", async () => {
+      const { user, line } = await openOnWorldAgent();
+      await user.clear(line);
+      await user.type(line, "world=stormy");
+
+      await user.click(screen.getByTestId(`run-dialog-agent-${TONE_AGENT.id}`));
+
+      expect(line).toHaveValue("world=stormy");
+    });
+  });
+
   describe("when a name nothing in the run declares is typed", () => {
     /** @scenario "A typed value nothing in the run declares is read back" */
     it("says so under the field, and keeps the value", async () => {

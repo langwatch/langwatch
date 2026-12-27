@@ -654,6 +654,34 @@ Feature: The run dialog
     Then the parameter line still holds them
 
   @integration
+  Scenario Outline: Picking an agent fills in the defaults it declares
+    Given the run dialog with parameter overrides added for a scenario that declares city with default Amsterdam
+    When the <kind> agent that declares world with default calm is picked
+    Then the parameter line holds city=Amsterdam and world=calm
+    And world is suggested as declared by that agent
+    And the run carries city=Amsterdam and world=calm
+
+    Examples:
+      | kind      |
+      | http      |
+      | code      |
+      | workflow  |
+      | connector |
+
+  @integration
+  Scenario: Switching agents swaps the defaults the dialog filled in
+    Given the run dialog with parameter overrides added on an agent that declares world with default calm
+    When another agent that declares tone with default formal is picked
+    Then the parameter line holds tone=formal and no longer holds world
+
+  @integration
+  Scenario: Switching agents never changes a typed line
+    Given the run dialog with parameter overrides added on an agent that declares world with default calm
+    And world=stormy has been typed on the line
+    When another agent that declares tone with default formal is picked
+    Then the parameter line still holds world=stormy as typed
+
+  @integration
   Scenario: A run refused because every scenario is archived says so in the dialog
     Given a test suite in which every scenario is archived
     When the run is confirmed

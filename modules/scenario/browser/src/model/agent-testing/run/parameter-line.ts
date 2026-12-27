@@ -68,6 +68,24 @@ export function formatParameterLine(definitions: readonly ScenarioParameterDefin
 }
 
 /**
+ * The line with the default of every declared parameter it does not name yet appended, so an
+ * agent picked after the line was written still fills in what it declares.
+ */
+export function lineWithMissingDefaults({
+  line,
+  definitions,
+}: {
+  line: string;
+  definitions: readonly ScenarioParameterDefinition[];
+}): string {
+  const named = new Set(parseParameterLine(line).map(([name]) => name));
+  const missing = formatParameterLine(
+    definitions.filter((definition) => !named.has(definition.name)),
+  );
+  return [line, missing].filter((part) => part !== "").join(", ");
+}
+
+/**
  * What the run sends: the line, plus whatever was typed into the secret fields.
  */
 export function toLineRunParameters({
