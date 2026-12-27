@@ -62,6 +62,8 @@ export interface JobLane<P> {
   coalesceMaxBytes?: number;
   /** A spent job blocks its group (absent) or is dead-lettered while the group drains on. */
   onExhausted?: ExhaustedOutcome;
+  /** A job that waits or retries keeps the group's other jobs behind it, as a refold must. */
+  keepsPlace?: boolean;
   /** Present when the lane's groups are limited. */
   limitedGroup?: LimitedGroup;
 }
@@ -90,6 +92,7 @@ export interface JobRegistryEntry {
   readonly route: (payload: unknown) => JobRouting;
   readonly preflightGroupKey?: (identity: { tenantId: string; aggregateId: string }) => string;
   readonly coalesceMaxBytes?: number;
+  readonly keepsPlace?: boolean;
   readonly limitedGroup?: LimitedGroup;
 }
 
@@ -173,6 +176,7 @@ export function sealJobLane<P>(
       }),
     preflightGroupKey: lane.preflightGroupKey,
     coalesceMaxBytes: lane.coalesceMaxBytes,
+    keepsPlace: lane.keepsPlace,
     limitedGroup: lane.limitedGroup,
   };
 }

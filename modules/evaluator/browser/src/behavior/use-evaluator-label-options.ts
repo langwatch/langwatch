@@ -12,6 +12,10 @@ export function useEvaluatorLabelOptions(input: {
   latestVersion: number | null;
   /** Undefined for no label, or one that points nowhere: either runs the newest version. */
   versionAt: (label: string | null | undefined) => LabelledEvaluatorVersion | undefined;
+  /** Whether what a label points at is not known, because it is being read or could not be. */
+  isUnread: boolean;
+  isReading: boolean;
+  readAgain: () => void;
 } {
   const { projectId, evaluatorId } = input;
   const query = evaluatorClient.evaluators.listVersions.useQuery(
@@ -25,5 +29,8 @@ export function useEvaluatorLabelOptions(input: {
       const at = query.data?.labels.find((row) => row.label === label);
       return at && query.data?.versions.find(({ version }) => version === at.version);
     },
+    isUnread: query.data === undefined,
+    isReading: query.isFetching,
+    readAgain: () => void query.refetch(),
   };
 }

@@ -20,7 +20,7 @@ import {
   markFoldCacheEntryStale,
 } from "./foldCache/foldCacheStaleEntries.ts";
 import type { FoldProjectionStore, FoldStateRead } from "./foldProjection.types.ts";
-import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
+import type { ErasedStateContext, ProjectionStoreContext } from "./projectionStoreContext.ts";
 
 const logger = createLogger("langwatch:event-sourcing:redis-cached-fold-store");
 
@@ -299,7 +299,7 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
    * Deletes the durable row, then the cached entry, so no later fold reads the deleted state back;
    * a store whose durable tier cannot delete refuses by name. A cache eviction failure throws.
    */
-  async delete(aggregateId: string, context: ProjectionStoreContext): Promise<void> {
+  async delete(aggregateId: string, context: ErasedStateContext): Promise<void> {
     if (!this.inner.delete) {
       throw new ConfigurationError(
         "RedisCachedFoldStore.delete",

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { type ExhaustedOutcome, sendPreparedInOrder } from "@langwatch/group-queue";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { nowEpochMs } from "@langwatch/time";
@@ -15,6 +17,7 @@ import type { CommandType } from "../../domain/commandType.ts";
 import { createTenantId } from "../../domain/tenantId.ts";
 import type { Event } from "../../domain/types.ts";
 import {
+  type AggregateRefold,
   type AggregateRefoldJob,
   aggregateRefoldJobSchema,
   type HistoryRebuildJob,
@@ -758,7 +761,7 @@ export class QueueManager<EventType extends Event = Event> {
       context: EventStoreReadContext<EventType>,
     ) => Promise<void>;
     /** Refolds one aggregate after an erasure; its job shares the aggregate's group. */
-    onRefold?: (projectionName: string, job: AggregateRefoldJob) => Promise<void>;
+    onRefold?: (projectionName: string, job: AggregateRefold) => Promise<void>;
     /** Rebuilds one aggregate old events were brought into, as a job in the aggregate's group. */
     onHistoryRebuild?: (
       projectionName: string,
@@ -942,14 +945,21 @@ export class QueueManager<EventType extends Event = Event> {
   }: {
     projectionName: string;
     jobPath: string;
-    onRefold: ((projectionName: string, job: AggregateRefoldJob) => Promise<void>) | undefined;
+    onRefold: ((projectionName: string, job: AggregateRefold) => Promise<void>) | undefined;
   }): void {
     if (!onRefold) return;
     const facade = this.createFacade<AggregateRefoldJob>("projectionRefold", projectionName, {
       ...this.aggregateJobRouting(jobPath),
       parse: (payload) => aggregateRefoldJobSchema.parse(payload),
       exemptFromBacklogBound: true,
-      process: (job) => onRefold(projectionName, job),
+      // A live fold that ran between the delete and the rebuild would store the erased state again.
+      keepsPlace: true,
+      process: (job, delivery) =>
+        onRefold(projectionName, {
+          ...job,
+          // Without an erasure's id the job is one of its own, the same on every delivery.
+          erasureId: job.erasureId ?? delivery?.jobId ?? randomUUID(),
+        }),
       spanAttributes: (job) => ({
         "projection.name": projectionName,
         "projection.refold": true,
