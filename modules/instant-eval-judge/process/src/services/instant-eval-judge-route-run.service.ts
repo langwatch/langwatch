@@ -14,7 +14,6 @@ import {
   type InstantEvalJudgeCostCeiling,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteGate,
-  type InstantEvalJudgeRouteStep,
   type InstantEvalJudgeRouteTable,
   type InstantEvalJudgement,
   type InstantEvalQuestion,
@@ -31,9 +30,7 @@ import {
   instantEvalJudgeComparedIdsOn,
   instantEvalJudgeComparedOf,
   instantEvalJudgeSurerLegOf,
-  instantEvalJudgeUnsureQuestionsOf,
   type InstantEvalJudgeCompared,
-  type InstantEvalJudgeStepLeg,
 } from "../rules/instant-eval-judge-compared.rules.ts";
 import {
   instantEvalJudgeLongestTextOf,
@@ -51,11 +48,12 @@ import {
 import { InstantEvalJudgeBackendSendService } from "./instant-eval-judge-backend-send.service.ts";
 import { InstantEvalJudgeCeilingSendService } from "./instant-eval-judge-ceiling-send.service.ts";
 import { InstantEvalJudgeGatedLegsService } from "./instant-eval-judge-gated-legs.service.ts";
-import {
-  InstantEvalJudgeGuardrailTriesService,
-  type InstantEvalJudgeAsk,
-} from "./instant-eval-judge-guardrail-tries.service.ts";
+import { InstantEvalJudgeGuardrailTriesService } from "./instant-eval-judge-guardrail-tries.service.ts";
 import { InstantEvalJudgeRouteSpendService } from "./instant-eval-judge-route-spend.service.ts";
+import {
+  InstantEvalJudgeStepLegsService,
+  type InstantEvalJudgeQuestionsAsk,
+} from "./instant-eval-judge-step-legs.service.ts";
 import type { InstantEvalScenarioLlmVerdictService } from "./instant-eval-scenario-llm-verdict.service.ts";
 
 export type InstantEvalJudgeRouteRunDeps = Readonly<{
@@ -205,7 +203,14 @@ export class InstantEvalJudgeRouteRunService {
     if (firstSend.pairWith)
       return this.pair({ questions, a: firstSend.primary, b: firstSend.pairWith });
     const first = await this.ownAnswer({ questions, first: firstSend.primary });
-    return this.passOnUnsure({ questions, first });
+    const { legs, last, escalated } = await InstantEvalJudgeStepLegsService.create({
+      plan: this.plan,
+      tries: this.tries,
+      flag: (flag) => this.flags.push(flag),
+      ask: (input) => this.ask(input),
+    }).askAfter({ questions, first });
+    if (last.outcome === "failed" && legs.length === 0) return this.nothingAnswered(last);
+    return this.result({ questions, legs, escalated });
   }
 
   /** A gated plan: its gate, then each question's branch alone (ADR-190 decision 11). */
@@ -254,86 +259,6 @@ export class InstantEvalJudgeRouteRunService {
     return this.ask({ backend: primary, questions, compared, skip: [primary] });
   }
 
-  /**
-   * The steps after the first: each is asked the questions whose latest answer is missing or under
-   * its own step's threshold, and its answer replaces that one. A step that fails or runs out of
-   * time leaves its questions to the next; when none answers one, its latest answer is kept.
-   */
-  private async passOnUnsure({
-    questions,
-    first,
-  }: {
-    questions: readonly InstantEvalQuestion[];
-    first: Leg;
-  }): Promise<InstantEvalJudgement> {
-    const steps = instantEvalJudgeStepsOf(this.plan);
-    const answered: InstantEvalJudgeStepLeg[] = [];
-    let last = first;
-    if (first.outcome === "answered") answered.push({ at: 0, leg: first });
-    for (let at = 1; at < steps.length; at++) {
-      const step = instantEvalJudgeUnsureQuestionsOf({ steps, at, questions, answered });
-      if (step.unsure.length === 0) continue;
-      const isAnswerKept = answered.length > 0;
-      if (!this.tries.isStepLeft({ at, isAnswerKept })) {
-        if (isAnswerKept) this.flags.push("escalation_skipped");
-        break;
-      }
-      last = await this.askStep({ steps, at, ...step, isAnswerKept });
-      if (last.outcome === "answered") answered.unshift({ at, leg: last });
-    }
-    if (last.outcome === "failed" && answered.length === 0) return this.nothingAnswered(last);
-    const later = answered.filter(({ at }) => at > 0);
-    const isPassedOn = ({ id }: InstantEvalQuestion) =>
-      later.some(({ leg }) => leg.answers.has(id));
-    const escalated = questions.filter(isPassedOn).length;
-    return this.result({ questions, legs: answered.map(({ leg }) => leg), escalated });
-  }
-
-  /**
-   * One later step on the questions left to it. Its fallbacks never ask another step, nor a backend
-   * what it answered; all but the last step are asked how sure they are.
-   */
-  private async askStep({
-    steps,
-    at,
-    unsure,
-    answeredBy,
-    isAnswerKept,
-  }: {
-    steps: readonly InstantEvalJudgeRouteStep[];
-    at: number;
-    unsure: readonly InstantEvalQuestion[];
-    answeredBy: ReadonlyMap<string, string>;
-    isAnswerKept: boolean;
-  }): Promise<Leg> {
-    const { backend } = steps[at]!;
-    const others = steps.map((step) => step.backend).filter((name) => name !== backend);
-    const hasAnsweredAll = (name: string) => unsure.every(({ id }) => answeredBy.get(id) === name);
-    const behind = steps.slice(at + 1).map((step) => step.backend);
-    const isMiddleStep = behind.length > 0;
-    if (at === 1 && !isAnswerKept) this.flags.push("primary_failed");
-    const leg = await this.ask({
-      backend,
-      questions: unsure,
-      skip: [...new Set([...others, ...[...answeredBy.values()].filter(hasAnsweredAll)])],
-      isFirstTry: this.tries.state === 0,
-      isAnswerKept,
-      ...(isAnswerKept ? { answeredBy } : {}),
-      ...(isMiddleStep
-        ? {
-            isMiddleStep,
-            next: this.tries.findNext(behind)[0],
-            compared: instantEvalJudgeComparedOf({ plan: this.plan, questions: unsure }),
-          }
-        : {}),
-    });
-    const answers = leg.outcome === "answered" ? leg.answers.size : 0;
-    if (!isMiddleStep && isAnswerKept && answers < unsure.length) {
-      this.flags.push("escalation_failed");
-    }
-    return leg;
-  }
-
   /** A pair's two legs; per question the surer answer by its kind's rule wins, primary on a tie. */
   private pair({
     questions,
@@ -360,13 +285,7 @@ export class InstantEvalJudgeRouteRunService {
     compared,
     answeredBy,
     ...ask
-  }: InstantEvalJudgeAsk & {
-    questions: readonly InstantEvalQuestion[];
-    /** The questions whose answers the run compares; the last step's are compared with nothing. */
-    compared?: InstantEvalJudgeCompared;
-    /** A later step's: the backend that already answered a question, not asked it again. */
-    answeredBy?: ReadonlyMap<string, string>;
-  }): Promise<Leg> {
+  }: InstantEvalJudgeQuestionsAsk): Promise<Leg> {
     const { backend } = ask;
     let last: Leg = { outcome: "failed", reason: "classifier_provider_unavailable" };
     let answered: InstantEvalJudgeAnsweredLeg | undefined;
