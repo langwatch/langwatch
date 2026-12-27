@@ -1,0 +1,53 @@
+# Every image of the chart and its subcharts from one private registry, with every optional workload on.
+# Rendered by tests/private-registry-images.sh; docs/self-hosting/deployment/docker-images.mdx lists the same values.
+images:
+  app: { repository: registry.example.com/mirror/langwatch }
+  langwatch_nlp: { repository: registry.example.com/mirror/langwatch_nlp }
+  langevals: { repository: registry.example.com/mirror/langevals }
+  pii_redaction_model: { repository: registry.example.com/mirror/pii-redaction-model }
+
+app:
+  migrations:
+    oldWritersGoneHook: true
+    oldWritersGoneHookImage: registry.example.com/mirror/k8s:1.34.9
+  storedObjects:
+    localFilesystem:
+      serializeUpgradesImage: registry.example.com/mirror/k8s:1.34.9
+
+piiRedactionModel:
+  enabled: true
+
+gateway:
+  image: { repository: registry.example.com/mirror/ai-gateway }
+
+langyagent:
+  image: { repository: registry.example.com/mirror/langyagent }
+
+clickhouse:
+  image: { repository: registry.example.com/mirror/clickhouse-serverless }
+  replicas: 3
+  objectStorage: { endpoint: "https://objects.example.com", bucket: backups, region: eu-central-1 }
+  backup: { enabled: true }
+  preflight:
+    enabled: true
+    image: registry.example.com/mirror/k8s:1.34.9
+
+postgresql:
+  image: { repository: registry.example.com/mirror/postgres }
+
+redis:
+  image: { repository: registry.example.com/mirror/redis }
+
+cronjobs:
+  enabled: true
+  image: { repository: registry.example.com/mirror/curl }
+  jobs:
+    probe: { schedule: "0 * * * *", endpoint: /api/health, enabled: true }
+
+prometheus:
+  chartManaged: true
+  server:
+    image: { repository: registry.example.com/mirror/prometheus }
+  configmapReload:
+    prometheus:
+      image: { repository: registry.example.com/mirror/prometheus-config-reloader }

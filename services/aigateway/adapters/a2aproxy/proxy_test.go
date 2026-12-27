@@ -493,10 +493,13 @@ func TestRootJSONRPCKeepsTheRegisteredPath(t *testing.T) {
 type failingEvaluator struct{ fakeEvaluator }
 
 func (failingEvaluator) EvaluatePre(context.Context, *domain.Bundle, *domain.Request) (domain.GuardrailVerdict, error) {
-	return domain.GuardrailVerdict{}, errors.New("guardrail check returned 502")
+	return domain.GuardrailVerdict{}, errors.New("guardrail check returned 502 for " + privateMarker)
 }
 
-// hopCause returns the error recorded on the ended hop span and the logged error for msg.
+// privateMarker is short on purpose: no length of private text is safe to log.
+const privateMarker = "zq7marka"
+
+// hopCause returns the error recorded on the ended hop span and the log line for msg.
 func hopCause(t *testing.T, f *fixture, logs *observer.ObservedLogs, msg string) (string, string) {
 	t.Helper()
 	ended := f.spans.Ended()
@@ -511,7 +514,7 @@ func hopCause(t *testing.T, f *fixture, logs *observer.ObservedLogs, msg string)
 	}
 	entries := logs.FilterMessage(msg).All()
 	require.Len(t, entries, 1, "one %s log line", msg)
-	return recorded, fmt.Sprint(entries[0].ContextMap()["error"])
+	return recorded, fmt.Sprint(entries[0].ContextMap())
 }
 
 // @scenario "a refusal caused by an error keeps the cause for the operator"
@@ -527,7 +530,8 @@ func TestScanUnavailableRecordsItsCause(t *testing.T) {
 	assert.NotContains(t, rec.Body.String(), "502", "the cause stays out of the caller's reply")
 	recorded, logged := hopCause(t, f, logs, "a2a_scan_unavailable")
 	assert.Contains(t, recorded, "guardrail check returned 502")
-	assert.Contains(t, logged, "guardrail check returned 502")
+	assert.Contains(t, logged, "*errors.errorString")
+	assert.NotContains(t, logged, privateMarker, "the span is in the caller's project, the log line is ours")
 }
 
 // @scenario "a refusal caused by an error keeps the cause for the operator"
@@ -558,9 +562,10 @@ func TestRecordedCauseLeavesOutTheUpstreamQuery(t *testing.T) {
 	_, reason, _ := rpcError(t, rec)
 	require.Equal(t, "a2a_upstream_unreachable", reason)
 	recorded, logged := hopCause(t, f, logs, "a2a_upstream_unreachable")
+	assert.Contains(t, recorded, gone.URL+"/a2a")
+	assert.NotContains(t, logged, gone.URL)
 	for _, cause := range []string{recorded, logged} {
 		assert.Contains(t, cause, "connection refused")
-		assert.Contains(t, cause, gone.URL+"/a2a")
 		assert.NotContains(t, cause, "s3cret")
 	}
 }

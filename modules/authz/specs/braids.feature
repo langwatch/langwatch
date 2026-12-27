@@ -522,6 +522,13 @@ Feature: Braids
       Then the answer is 2, and it is exact
 
     @unit
+    Scenario: Counting the people reads the project once, however many there are
+      Given an organisation with three members, and one with thirty
+      When the number of people who will see spans braided into a shared or a personal project is asked for
+      Then the project is read once in each
+      And a personal project counts its owner alone while overseer access is off, and the admin, who may look, too while it is on
+
+    @unit
     Scenario: In a large organisation the number of people is a floor
       Given an organisation with more active members than one count decides
       When the number of people who will see spans braided into one of its projects is asked for
@@ -540,7 +547,7 @@ Feature: Braids
       When ana, an organisation admin, asks where a braid from "specialists" may go
       Then "orchestrator" may be picked
       And "specialists" is refused as the braid's own project and "rollup" as an aggregate
-      And every asked project's team and organisation come from one read, not one per project
+      And projects are read in batches, so asking about more projects adds no more reads
 
     @unit
     Scenario: Projects whose traces the viewer cannot read are left out
@@ -579,6 +586,12 @@ Feature: Braids
       Given a live braid from "specialists" into "orchestrator"
       When sam opens an "orchestrator" trace holding "specialists" spans
       Then the braided spans viewed entry is filed under "orchestrator"
+
+    @unit
+    Scenario: Staff acting as a reader leave a row of their own
+      Given sam opened an "orchestrator" trace holding "specialists" spans
+      When two LangWatch staff members each open it acting as sam within five minutes
+      Then each has a braided spans viewed entry that names sam and that staff member
 
     @unit
     Scenario: A braided read whose audit cannot be written is refused

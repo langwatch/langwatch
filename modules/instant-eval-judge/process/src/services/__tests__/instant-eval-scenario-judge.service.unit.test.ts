@@ -12,11 +12,13 @@ import {
   type InstantEvalJudgeRouteTable,
   type InstantEvalJudgeSpendPricedEventData,
   instantEvalJudgeSpendPricedEventDataSchema,
+  instantEvalJudgeRouteTableSchema,
   instantEvalSkipped,
 } from "@langwatch/instant-eval-judge-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MemoryInstantEvalClassifierChannel } from "../../__tests__/support/instant-eval-classifier.test-fakes.ts";
 import {
@@ -43,6 +45,7 @@ import {
   MemoryInstantEvalJudgeUsageBillingRepository,
 } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeRouterService } from "../instant-eval-judge-router.service.ts";
+import type { InstantEvalJudgeSpendOutbox } from "../instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../instant-eval-judge.service.ts";
 import { InstantEvalScenarioJudgeService } from "../instant-eval-scenario-judge.service.ts";
 
@@ -87,6 +90,38 @@ const finishTest = (
   inputTokens: 2_000,
   outputTokens: 100,
 });
+
+/** The same call, also saying it is certain of every criterion it answers. */
+const finishTestSure = (
+  criteria: Readonly<Record<string, keyof typeof STATUS_OF>>,
+): InstantEvalLlmToolCallAnswer => {
+  const answer = finishTest(criteria);
+  if (answer.outcome !== "answered") return answer;
+  const probability = Object.fromEntries(Object.keys(criteria).map((key) => [key, 100]));
+  return { ...answer, input: { ...(answer.input as Record<string, unknown>), probability } };
+};
+
+/** Whether the call also asks how likely each criterion's answer is right. */
+const isAskedSureness = ({ tools }: Pick<InstantEvalLlmToolCallRequest, "tools">): boolean =>
+  tools.some((tool) =>
+    Object.hasOwn(tool.parameters.properties as Record<string, unknown>, "probability"),
+  );
+
+/** Holds the first decision request until `release`, and lets every later one through. */
+function heldFirst(): { beforeDecision: () => Promise<void>; release: () => void } {
+  let release: () => void = () => void 0;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let sent = 0;
+  return {
+    beforeDecision: async () => {
+      sent += 1;
+      if (sent === 1) await released;
+    },
+    release,
+  };
+}
 
 const LLM_DOWN: InstantEvalLlmToolCallAnswer = {
   outcome: "skipped",
@@ -209,6 +244,7 @@ function harness({
     recordSpendPriced: async (fact) => {
       recorded.push(instantEvalJudgeSpendPricedEventDataSchema.parse(fact));
     },
+    spendOutbox: createApiFixture<InstantEvalJudgeSpendOutbox>(),
     mintRequestId: () => `minted-${++minted}`,
     now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
     logger,
@@ -285,6 +321,190 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
       });
       expect(answer).not.toHaveProperty("reasoning");
       expect(llmJudge.calls).toHaveLength(0);
+    });
+  });
+
+  describe("when the primary is an LLM that escalates under a threshold", () => {
+    const base = syntheticScenarioRouteTable();
+    const entry = { primary: "llm-b", escalateTo: "llm-a", threshold: 0.6 };
+    const slot = { instant: entry, balanced: entry };
+    const table = instantEvalJudgeRouteTableSchema.parse({
+      ...base,
+      routes: { ...base.routes, scenario_judge: { short: slot, long: slot, arithmetic: slot } },
+    });
+
+    /** @scenario "Criteria routed to an LLM primary escalate on how sure the shared call says it is" */
+    it("keeps the sure criterion and reads the others from one escalated call", async () => {
+      const first = finishTest({ criterion_0: "true", criterion_1: "true", criterion_2: "true" });
+      const second = finishTest({
+        criterion_0: "false",
+        criterion_1: "false",
+        criterion_2: "false",
+      });
+      const { service, llmJudge, hostedDecisions } = harness({
+        table,
+        toolCall: ({ model }) =>
+          model === "llm-model-b" && first.outcome === "answered"
+            ? {
+                ...first,
+                input: {
+                  ...(first.input as Record<string, unknown>),
+                  probability: { criterion_0: 95, criterion_1: 70, criterion_2: "unsure" },
+                },
+              }
+            : second,
+      });
+      const call = scenarioJudgeCall();
+
+      const answer = await service.judge(call);
+
+      expect(answer).toMatchObject({
+        criteria: [
+          { key: "criterion_0", result: "met" },
+          { key: "criterion_1", result: "unmet" },
+          { key: "criterion_2", result: "unmet" },
+        ],
+      });
+      expect(hostedDecisions.requests).toHaveLength(0);
+      expect(llmJudge.calls.map(({ model }) => model)).toEqual(["llm-model-b", "llm-model-a"]);
+      const [asked, escalated] = llmJudge.calls;
+      const keys = call.criteria.map(({ key }) => key);
+      expect(asked?.system).toMatch(/^You are an LLM as a judge[^$]+\n\nLast, set `probability`/);
+      expect(asked?.tools[0]?.parameters).toMatchObject({
+        properties: { probability: { type: "object", required: keys } },
+        required: expect.arrayContaining(["probability"]),
+      });
+      expect(escalated?.system).toBe(call.llmCall.system);
+      expect(escalated?.tools).toEqual(call.llmCall.tools);
+    });
+
+    /** @scenario "A verdict tool's own field is never read as how sure the model is" */
+    it("escalates every criterion when the tool has a field of that name already", async () => {
+      const call = scenarioJudgeCall();
+      const tools = call.llmCall.tools.map((tool) => {
+        const properties = tool.parameters.properties as Record<string, unknown>;
+        const probability = { type: "object", description: "how likely the user is to come back" };
+        return {
+          ...tool,
+          parameters: { ...tool.parameters, properties: { ...properties, probability } },
+        };
+      });
+      const { service, llmJudge } = harness({
+        table,
+        toolCall: ({ model }) =>
+          model === "llm-model-b"
+            ? finishTestSure({ criterion_0: "true", criterion_1: "true", criterion_2: "true" })
+            : finishTest({ criterion_0: "false", criterion_1: "false", criterion_2: "false" }),
+      });
+
+      const answer = await service.judge({ ...call, llmCall: { ...call.llmCall, tools } });
+
+      expect(answer).toMatchObject({
+        criteria: call.criteria.map(({ key }) => ({ key, result: "unmet" })),
+      });
+      expect(llmJudge.calls.map(({ model }) => model)).toEqual(["llm-model-b", "llm-model-a"]);
+      expect(llmJudge.calls[0]?.system).toBe(call.llmCall.system);
+      expect(llmJudge.calls[0]?.tools).toEqual(tools);
+    });
+  });
+
+  describe("when one LLM is the fallback of the decision primary and of the escalation", () => {
+    /** @scenario "A backend that answered with its sureness is not sent the verdict call again" */
+    it("sends it the verdict call once, and keeps that call's reasoning", async () => {
+      const { service, llmJudge } = harness({
+        probabilities: { criterion_1: 0.6 },
+        table: syntheticScenarioRouteTable({
+          backends: {
+            "decision-a": { kind: "decisions", model: "decision-model-a", fallbacks: ["llm-b"] },
+            "llm-a": { kind: "openai_responses", model: "llm-model-a", fallbacks: ["llm-b"] },
+          },
+        }),
+        toolCall: ({ model }) =>
+          model === "llm-model-b"
+            ? finishTestSure({ criterion_0: "true", criterion_1: "false" })
+            : LLM_DOWN,
+      });
+      const { criteria } = scenarioJudgeCall();
+
+      const answer = await service.judge(scenarioJudgeCall({ criteria: criteria.slice(0, 2) }));
+
+      expect(answer).toMatchObject({
+        criteria: [
+          { key: "criterion_0", result: "met" },
+          { key: "criterion_1", result: "unmet" },
+        ],
+        reasoning: "the transcript settles it",
+      });
+      expect(llmJudge.calls.filter(({ model }) => model === "llm-model-b")).toHaveLength(1);
+    });
+
+    /** @scenario "A backend's reasoning is kept when only one of its two calls answered" */
+    it("keeps the reasoning of the plain call when the one asking its sureness failed", async () => {
+      const { beforeDecision, release } = heldFirst();
+      const { service, llmJudge } = harness({
+        probabilities: { criterion_1: 0.6 },
+        // The decision primary fails the first criterion only once the second one's call is sent.
+        beforeDecision,
+        table: syntheticScenarioRouteTable({
+          backends: {
+            "decision-a": { kind: "decisions", model: "decision-model-a", fallbacks: ["llm-b"] },
+            "llm-a": { kind: "openai_responses", model: "llm-model-a", fallbacks: ["llm-b"] },
+          },
+        }),
+        toolCall: (request) => {
+          if (request.model !== "llm-model-b") return LLM_DOWN;
+          release();
+          return isAskedSureness(request)
+            ? LLM_DOWN
+            : finishTest({ criterion_0: "true", criterion_1: "false" });
+        },
+      });
+      const { criteria } = scenarioJudgeCall();
+
+      const answer = await service.judge(scenarioJudgeCall({ criteria: criteria.slice(0, 2) }));
+
+      expect(
+        llmJudge.calls.filter(({ model }) => model === "llm-model-b").map(isAskedSureness),
+      ).toEqual([false, true]);
+      expect(answer).toMatchObject({
+        criteria: [
+          { key: "criterion_0", result: "met" },
+          { key: "criterion_1", result: "unmet" },
+        ],
+        reasoning: "the transcript settles it",
+      });
+    });
+  });
+
+  describe("when the LLM standing in for the decision primary is the escalation itself", () => {
+    /** @scenario "A stand-in that is the escalation is sent the judge's own verdict call once" */
+    it("sends one plain call for the stood-in criterion and the escalated one", async () => {
+      const { beforeDecision, release } = heldFirst();
+      const { service, llmJudge } = harness({
+        probabilities: { criterion_1: 0.6 },
+        beforeDecision,
+        table: syntheticScenarioRouteTable({
+          backends: {
+            "decision-a": { kind: "decisions", model: "decision-model-a", fallbacks: ["llm-a"] },
+          },
+        }),
+        toolCall: () => {
+          release();
+          return finishTest({ criterion_0: "true", criterion_1: "false" });
+        },
+      });
+      const { criteria } = scenarioJudgeCall();
+
+      const answer = await service.judge(scenarioJudgeCall({ criteria: criteria.slice(0, 2) }));
+
+      expect(llmJudge.calls.map(isAskedSureness)).toEqual([false]);
+      expect(answer).toMatchObject({
+        criteria: [
+          { key: "criterion_0", result: "met" },
+          { key: "criterion_1", result: "unmet" },
+        ],
+        reasoning: "the transcript settles it",
+      });
     });
   });
 
@@ -577,7 +797,7 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
       expect(recorded).toEqual([
         expect.objectContaining({
           model: "langwatch-judge-preview",
-          requestId: "instantevaljudge_run-1:verdict",
+          requestId: "minted-1",
           organizationId: ORGANIZATION_ID,
           projectId: PROJECT_ID,
           costNanoUsd,
@@ -590,6 +810,38 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
         inputTokens: 3 * DECISION_TOKENS,
         priceUsd: (costNanoUsd * INSTANT_EVAL_PRICING.markup) / 1e9,
       });
+    });
+  });
+
+  describe("when the decision requests answer after their time ran out", () => {
+    /** @scenario "A criterion's decision request that answers too late is still billed" */
+    it("records what each late answer cost on a row of its own", async () => {
+      let land: () => void = () => undefined;
+      const late = new Promise<void>((resolve) => (land = resolve));
+      const { service, recorded } = harness({
+        table: syntheticScenarioRouteTable({
+          backends: {
+            "decision-a": { kind: "decisions", model: "decision-model-a", timeoutMs: 20 },
+          },
+        }),
+        toolCall: () =>
+          finishTest({ criterion_0: "true", criterion_1: "true", criterion_2: "true" }),
+        beforeDecision: () => late,
+      });
+
+      const answer = await service.judge(scenarioJudgeCall());
+      const before = recorded.length;
+      land();
+
+      expect(answer).toMatchObject({ outcome: "judged" });
+      await vi.waitFor(() => expect(recorded).toHaveLength(before + 3));
+      for (const row of recorded.slice(before)) {
+        expect(row).toMatchObject({
+          model: "langwatch-judge-preview",
+          inputTokens: DECISION_TOKENS,
+          costNanoUsd: DECISION_TOKENS * 1_000,
+        });
+      }
     });
   });
 
@@ -787,6 +1039,25 @@ describe("given a scenario turn decision call", () => {
 
       expect(answer).toEqual({ outcome: "unavailable" });
       expect(llmJudge.calls).toHaveLength(0);
+    });
+  });
+});
+
+describe("given an LLM backend that sets a retry", () => {
+  describe("when the provider refuses the shared verdict call", () => {
+    /** @scenario "The shared verdict call is sent once to a backend that sets a retry" */
+    it("does not send it to that backend again", async () => {
+      const { service, llmJudge } = harness({
+        table: syntheticScenarioRouteTable({
+          backends: { "llm-a": { kind: "openai_responses", model: "llm-model-a", retries: 1 } },
+        }),
+        probabilities: { ...SURE, criterion_0: 0.6 },
+        toolCall: () => ({ ...LLM_DOWN, isRetryable: true }),
+      });
+
+      await service.judge(scenarioJudgeCall());
+
+      expect(llmJudge.calls).toHaveLength(1);
     });
   });
 });

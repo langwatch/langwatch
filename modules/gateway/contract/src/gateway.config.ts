@@ -52,6 +52,11 @@ export const gatewayConfig = Config.define((c) => ({
   configSealingPublicKey: c.env("LW_GATEWAY_CONFIG_SEALING_PUBLIC_KEY", z.string().optional()),
   /** Refuse v1-only signatures and unsealed secret-bearing asks (ADR-224 decision 9). */
   internalStrict: c.env("LW_GATEWAY_INTERNAL_STRICT", z.stringbool().default(false)),
+  /** LangWatch models runs per organisation and minute, as the gateway's limit (ADR-276 d8). */
+  modelsOrgRpm: c.env(
+    "LW_GATEWAY_MODELS_ORG_RPM",
+    z.coerce.number().int().nonnegative().default(600),
+  ),
 }));
 
 export type GatewayServerConfig = ConfigOf<typeof gatewayConfig>;

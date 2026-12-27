@@ -12,7 +12,8 @@ Feature: Addresses that name the wrong project
 
   A project I cannot open used to be swapped for mine without a word. It is now refused with
   the waiting dialog of modules/organization/specs/team-access-waiting.feature, which names the
-  project, whom to ask and offers Request access.
+  project, whom to ask and offers Request access. While overseer access is off, the
+  address of a personal project names nobody and offers no request (ADR-272).
 
   @unit
   Scenario: An address that names nothing draws the 404 inside the chrome

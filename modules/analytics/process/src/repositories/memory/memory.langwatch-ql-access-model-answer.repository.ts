@@ -1,5 +1,4 @@
 import {
-  LWQL_ACCESS_MODEL_ANSWER_TTL_MS,
   type LangWatchQLAccessModelAnswer,
   LangWatchQLAccessModelAnswerRepository,
 } from "../langwatch-ql-access-model-answer.repository.ts";
@@ -26,11 +25,13 @@ export class MemoryLangWatchQLAccessModelAnswerRepository extends LangWatchQLAcc
   recordAnswer({
     origin,
     answer,
+    ttlMs,
   }: {
     origin: string;
     answer: LangWatchQLAccessModelAnswer;
+    ttlMs: number;
   }): Promise<void> {
-    this.#held.set(origin, { answer, until: this.now() + LWQL_ACCESS_MODEL_ANSWER_TTL_MS });
+    this.#held.set(origin, { answer, until: this.now() + ttlMs });
     return Promise.resolve();
   }
 }

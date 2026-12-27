@@ -2,6 +2,7 @@ import type { Actor, RestCredentialPrincipal } from "@langwatch/authorization";
 import type {
   InstantEvalClassifierLimits,
   InstantEvalJudgement,
+  InstantEvalLateSpend,
   InstantEvalQuestion,
   InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
@@ -253,6 +254,8 @@ export interface InstantEvalApi {
     questions: readonly InstantEvalQuestion[];
     /** Aborts the judgement when the caller has gone, as a hosted call's request does. */
     signal?: AbortSignal;
+    /** Told what a send cost when its usage came only after the call gave it up. */
+    onLateSpend?: (spend: InstantEvalLateSpend) => void;
   }): Promise<InstantEvalJudgement>;
 
   /**
@@ -268,8 +271,14 @@ export interface InstantEvalApi {
    */
   getJudgeLimits(): InstantEvalClassifierLimits;
 
-  /** What judging these input tokens cost LangWatch and what the customer is charged, in USD. */
-  priceOf(input: { inputTokens: number }): { costUsd: number; priceUsd: number };
+  /**
+   * What a judgement cost LangWatch and what the customer is charged, in USD: its input tokens at
+   * the listed rate, or `costNanoUsd`, the summed cost of its calls, when it was routed.
+   */
+  priceOf(input: { inputTokens: number; costNanoUsd?: number }): {
+    costUsd: number;
+    priceUsd: number;
+  };
 
   /**
    * Main's hosted-call recorder: a Connect licence's judgements, billed to the calling key. It
@@ -283,6 +292,8 @@ export interface InstantEvalApi {
     costUsd: number;
     priceUsd: number;
     occurredAt: Instant;
+    /** The caller's id for this spend, the same on a retry, so it is billed once. */
+    batchId?: string;
   }): Promise<void>;
 
   /**

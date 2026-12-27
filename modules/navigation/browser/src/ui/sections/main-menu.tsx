@@ -15,6 +15,8 @@ import {
   type CodingAgentLinks,
   useCodingAgentLinks,
 } from "../../behavior/use-coding-agent-links.ts";
+import { useOtherPersonsProject } from "../../behavior/use-other-persons-project.ts";
+import { useIsProjectWithheld } from "../../behavior/use-personal-project-privacy.ts";
 import { useWorkflowsEntry } from "../../behavior/use-workflows-entry.ts";
 import { featureIcons } from "../../model/feature-icons.ts";
 import {
@@ -39,6 +41,25 @@ export const MainMenuSections = function MainMenuSections({
 }: {
   showExpanded: boolean;
 }) {
+  return useOtherPersonsProject() ? (
+    <OtherPersonsMenuSections showExpanded={showExpanded} />
+  ) : (
+    <ProjectMenuSections showExpanded={showExpanded} isWithheld={false} />
+  );
+};
+
+/** Somebody else's personal project: the menu asks for its data once it is known to be open. */
+function OtherPersonsMenuSections({ showExpanded }: { showExpanded: boolean }) {
+  return <ProjectMenuSections showExpanded={showExpanded} isWithheld={useIsProjectWithheld()} />;
+}
+
+function ProjectMenuSections({
+  showExpanded,
+  isWithheld,
+}: {
+  showExpanded: boolean;
+  isWithheld: boolean;
+}) {
   const host = useNavigationHost();
   const project = host.project();
   const navigation = projectNavigation(project?.kind);
@@ -48,7 +69,7 @@ export const MainMenuSections = function MainMenuSections({
   });
   const pendingItemsCount = navigationApi.annotation.getPendingItemsCount.useQuery(
     { projectId: project?.id ?? "" },
-    { enabled: !!project?.id && navigation.test },
+    { enabled: !!project?.id && navigation.test && !isWithheld },
   );
   const codingAgentLinks = useCodingAgentLinks();
   const analyticsEntry = useAnalyticsEntry();
@@ -77,14 +98,21 @@ export const MainMenuSections = function MainMenuSections({
         showOnlineEvaluations={navigation.onlineEvaluations}
       />
       {navigation.test && (
-        <TestSection {...sectionProps} pendingAnnotationCount={pendingItemsCount.data?.count} />
+        <TestSection
+          {...sectionProps}
+          pendingAnnotationCount={isWithheld ? undefined : pendingItemsCount.data?.count}
+        />
       )}
       {navigation.build && (
-        <BuildSection {...sectionProps} canSeeAutomations={host.hasPermission("triggers:view")} />
+        <BuildSection
+          {...sectionProps}
+          isWithheld={isWithheld}
+          canSeeAutomations={host.hasPermission("triggers:view")}
+        />
       )}
     </>
   );
-};
+}
 
 interface ProjectSectionProps {
   showExpanded: boolean;
@@ -259,9 +287,10 @@ function BuildSection({
   showExpanded,
   project,
   pathname,
+  isWithheld,
   canSeeAutomations,
-}: ProjectSectionProps & { canSeeAutomations: boolean }) {
-  const hasWorkflows = useWorkflowsEntry({ projectId: project?.id });
+}: ProjectSectionProps & { isWithheld: boolean; canSeeAutomations: boolean }) {
+  const hasWorkflows = useWorkflowsEntry({ projectId: project?.id, isWithheld });
   return (
     <SidebarSection
       id="library"

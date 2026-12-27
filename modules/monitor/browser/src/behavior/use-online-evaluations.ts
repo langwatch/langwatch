@@ -1,6 +1,9 @@
 import { isLegacyOnlineEvaluationWorkbenchState } from "@langwatch/experiment-contract";
 
+import { useMonitorHost } from "../model/monitor-host.ts";
+import { piiStatusOf } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
+import { useModelNotices } from "./use-model-notices.ts";
 
 /** The project's online evaluations, their seven-day performance and the legacy workbenches. */
 export function useOnlineEvaluations({
@@ -16,6 +19,7 @@ export function useOnlineEvaluations({
   canViewAnalytics: boolean;
   canViewExperiments: boolean;
 }) {
+  const isPriced = useMonitorHost().isPiiPriced();
   const monitors = monitorApi.monitors.getAllForProject.useQuery(
     { projectId: projectId ?? "" },
     { enabled: !!projectId },
@@ -34,6 +38,8 @@ export function useOnlineEvaluations({
       enabled: !!projectId && canManage && canViewExperiments && monitors.isSuccess,
     },
   );
+
+  const modelNotices = useModelNotices({ projectId, monitors: monitors.data });
 
   const performanceByMonitor = new Map(
     performance.data?.map((item) => [item.monitorId, item] as const) ?? [],
@@ -56,8 +62,11 @@ export function useOnlineEvaluations({
       checkType: monitor.checkType,
       enabled: monitor.enabled,
       autoPausedReason: monitor.enabled ? null : (monitor.autoPausedReason ?? null),
+      autoPausedCause: monitor.enabled ? null : (monitor.autoPausedCause ?? null),
       executionMode: monitor.executionMode,
+      piiStatus: piiStatusOf({ ...monitor, isPriced }),
       createdByName: monitor.createdBy?.name ?? null,
+      modelNotice: modelNotices.get(monitor.id),
       performance: performanceByMonitor.get(monitor.id),
       hasPerformanceError: performance.isError,
     })) ?? [];

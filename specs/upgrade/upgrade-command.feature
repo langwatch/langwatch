@@ -401,6 +401,22 @@ Feature: The upgrade command
     And any other ClickHouse error still fails the read
 
   @unit
+  Scenario: The upgrade's ClickHouse reads wait out a server with every query slot taken
+    Given ClickHouse refuses a read with code 202 because every query slot is taken
+    When the upgrade reads goose's history
+    Then it asks again after a growing pause until ClickHouse answers
+    And a shared server still busy after a minute fails the read with code 202
+    And a private target is asked again for five seconds at most
+
+  @integration
+  Scenario: A run that loses its lease while a busy ClickHouse is waited for seeds nothing
+    Given ClickHouse is too busy to answer the shared read of goose's history
+    And the upgrade lease is lost while that read waits
+    When the upgrade runs, on an empty ledger or on one already seeded
+    Then it ends "lease_lost" without asking ClickHouse again
+    And no step and no upgrade run is written, and the schema applier is never called
+
+  @unit
   Scenario: A private ClickHouse route with no database in its URL reads as unreadable
     Given a route "private:org_1" whose URL names no database
     When the upgrade reads each ClickHouse target's goose history

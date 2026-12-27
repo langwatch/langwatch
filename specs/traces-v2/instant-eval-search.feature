@@ -164,7 +164,7 @@ Feature: Instant Evals inside the Trace Explorer
       Then it reads "The Instant Eval found no matches", with the rows judged and the cost
       And rows the judge skipped or failed are not counted as judged
       And a charge under a cent reads "less than 0.01 USD", never zero
-      And a run that cost nothing says nothing was charged
+      And a run that cost nothing says nothing was charged so far, as a late answer may still be
       And a chip under NOT is not blamed, as it keeps the rows it matched none of
       And a run still judging, or one that failed, speaks first
 
@@ -417,7 +417,7 @@ Feature: Instant Evals inside the Trace Explorer
     Scenario: A run that fails on the server shows the failure instead of judging
       Given a run behind the query's eval chip that LangWatch could not reach
       When its status turns failed with nothing charged
-      Then the bar is replaced by "Instant Evals could not reach LangWatch. Nothing was charged."
+      Then the bar is replaced by "Instant Evals could not reach LangWatch. Nothing was charged so far."
       And it offers Retry
       And neither the bar nor the empty table says the run is still judging
 
@@ -442,14 +442,15 @@ Feature: Instant Evals inside the Trace Explorer
       Then it reads "<message>"
 
       Examples:
-        | code                               | charged  | message                                                                          |
-        | connect_unreachable                | 0        | Instant Evals could not reach LangWatch. Nothing was charged.                    |
-        | hosted_service_unavailable         | 0        | Instant Evals could not reach LangWatch. Nothing was charged.                    |
-        | connect_license_revoked            | 0        | This license is no longer active, so Instant Evals are off. Nothing was charged. |
-        | instant_eval_classifier_unavailable | 0       | The judge did not answer. Nothing was charged.                                   |
-        | instant_eval_stalled               | 0.02     | This Instant Eval stopped before it finished. Only the rows judged were charged. |
-        | instant_eval_decision_model_key_invalid | 0  | Your model provider refused the key for this Instant Evals model. Check it in Settings, Model Providers. Nothing was charged. |
-        | instant_eval_decision_model_not_found | 0    | Your model provider could not find the model set for Instant Evals. Check its name in Settings, Model Providers. Nothing was charged. |
+        | code                                    | charged | message                                                                                                                                      |
+        | connect_unreachable                     | 0       | Instant Evals could not reach LangWatch. Nothing was charged so far.                                                                         |
+        | hosted_service_unavailable              | 0       | Instant Evals could not reach LangWatch. Nothing was charged so far.                                                                         |
+        | connect_license_revoked                 | 0       | This license is no longer active, so Instant Evals are off. Nothing was charged so far.                                                      |
+        | instant_eval_classifier_unavailable     | 0       | The judge did not answer. Nothing was charged so far.                                                                                        |
+        | instant_eval_stalled                    | 0.02    | This Instant Eval stopped before it finished. This run has cost 0.02 USD so far.                                                             |
+        | instant_eval_decision_model_key_invalid | 0       | Your model provider refused the key for this Instant Evals model. Check it in Settings, Model Providers. Nothing was charged so far.         |
+        | instant_eval_decision_model_not_found   | 0       | Your model provider could not find the model set for Instant Evals. Check its name in Settings, Model Providers. Nothing was charged so far. |
+        | instant_eval_classifier_unavailable     | 0.004   | The judge did not answer. This run has cost less than 0.01 USD so far.                                                                       |
 
     @integration
     Scenario: Retry starts the same eval again

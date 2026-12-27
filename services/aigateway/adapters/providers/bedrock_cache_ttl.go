@@ -1,12 +1,11 @@
 package providers
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strconv"
 
-	bfbedrock "github.com/maximhq/bifrost/core/providers/bedrock"
-	bfutils "github.com/maximhq/bifrost/core/providers/utils"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -18,32 +17,46 @@ const hourCacheTTL = "1h"
 // claude-sonnet-4-20250514 has no minor.
 var claudeVersionPattern = regexp.MustCompile(`claude-(?:opus|sonnet|haiku)-(\d+)(?:-(\d)(?:\D|$))?`)
 
-// carryBedrockCacheTTL puts an hour-long cache_control TTL on the Converse body.
-// Bifrost v1.5.17 has no ttl on BedrockCachePoint (v1.14 does), so such a request
-// is converted here and sent raw; delete this on upgrade. Other requests stay on
-// Bifrost's conversion.
-func carryBedrockCacheTTL(bfCtx *bfschemas.BifrostContext, bfReq *bfschemas.BifrostResponsesRequest, anthropicBody []byte) error {
-	if bfReq.Provider != bfschemas.Bedrock || !bedrockModelTakesHourCache(bfReq.Model) {
+// withAcceptedCacheLifetimes removes the TTL from cache_control when the Bedrock
+// model takes none: Nova answers 400 even to the default "5m", and older Claude
+// models to "1h". Without one they cache for the default lifetime. The model is
+// the one the credential on ctx deploys under this name.
+func withAcceptedCacheLifetimes(ctx context.Context, target policyTarget, body []byte) ([]byte, error) {
+	if target.provider != bfschemas.Bedrock {
+		return body, nil
+	}
+	if converseModelFor(target.model, bedrockModelID(target.model, credentialFromContext(ctx))).cache.hour {
+		return body, nil
+	}
+	root := gjson.ParseBytes(body)
+	var err error
+	for _, field := range []string{"tools", "system", "messages", "input"} {
+		for _, path := range cacheLifetimePaths(root.Get(field), field) {
+			if body, err = sjson.DeleteBytes(body, path); err != nil {
+				return nil, fmt.Errorf("remove cache ttl: %w", err)
+			}
+		}
+	}
+	return body, nil
+}
+
+// cacheLifetimePaths lists where the items state a cache lifetime. Messages hold
+// parts, and tool results hold parts of their own, as content or as output.
+func cacheLifetimePaths(items gjson.Result, path string) []string {
+	if !items.IsArray() {
 		return nil
 	}
-	hourMarkers := countHourCacheMarkers(anthropicBody)
-	if hourMarkers == 0 {
-		return nil
+	var paths []string
+	for i, item := range items.Array() {
+		itemPath := path + "." + strconv.Itoa(i)
+		if item.Get("cache_control.ttl").Exists() {
+			paths = append(paths, itemPath+".cache_control.ttl")
+		}
+		for _, parts := range []string{"content", "output"} {
+			paths = append(paths, cacheLifetimePaths(item.Get(parts), itemPath+"."+parts)...)
+		}
 	}
-	converse, err := bfbedrock.ToBedrockResponsesRequest(bfCtx, bfReq)
-	if err != nil {
-		return fmt.Errorf("convert request for bedrock: %w", err)
-	}
-	body, err := bfutils.MarshalSorted(converse)
-	if err != nil {
-		return fmt.Errorf("encode bedrock request: %w", err)
-	}
-	if body, err = setHourCachePoints(body, hourMarkers); err != nil {
-		return fmt.Errorf("set bedrock cache ttl: %w", err)
-	}
-	bfReq.RawRequestBody = body
-	bfCtx.SetValue(bfschemas.BifrostContextKeyUseRawRequestBody, true)
-	return nil
+	return paths
 }
 
 // bedrockModelTakesHourCache reports whether Bedrock accepts an hour-long TTL on
@@ -60,55 +73,4 @@ func bedrockModelTakesHourCache(model string) bool {
 	}
 	minor, _ := strconv.Atoi(match[2])
 	return major > 4 || (major == 4 && minor >= 5)
-}
-
-// countHourCacheMarkers counts cache_control blocks that ask for an hour.
-func countHourCacheMarkers(body []byte) int {
-	count := 0
-	countIn := func(items gjson.Result) {
-		items.ForEach(func(_, item gjson.Result) bool {
-			if item.Get("cache_control.ttl").String() == hourCacheTTL {
-				count++
-			}
-			return true
-		})
-	}
-	root := gjson.ParseBytes(body)
-	countIn(root.Get("tools"))
-	countIn(root.Get("system"))
-	root.Get("messages").ForEach(func(_, msg gjson.Result) bool {
-		countIn(msg.Get("content"))
-		return true
-	})
-	return count
-}
-
-// setHourCachePoints marks the first count cache points, in prefix order, as
-// lasting an hour. The API requires longer TTLs ahead of shorter ones, so the
-// count alone says which points they are.
-func setHourCachePoints(body []byte, count int) ([]byte, error) {
-	var paths []string
-	collect := func(items gjson.Result, prefix string) {
-		items.ForEach(func(key, item gjson.Result) bool {
-			if item.Get("cachePoint").Exists() {
-				paths = append(paths, prefix+key.String()+".cachePoint.ttl")
-			}
-			return true
-		})
-	}
-	root := gjson.ParseBytes(body)
-	collect(root.Get("toolConfig.tools"), "toolConfig.tools.")
-	collect(root.Get("system"), "system.")
-	root.Get("messages").ForEach(func(index, msg gjson.Result) bool {
-		collect(msg.Get("content"), "messages."+strconv.FormatInt(index.Int(), 10)+".content.")
-		return true
-	})
-
-	var err error
-	for i := 0; i < count && i < len(paths); i++ {
-		if body, err = sjson.SetBytes(body, paths[i], hourCacheTTL); err != nil {
-			return nil, err
-		}
-	}
-	return body, nil
 }

@@ -5,8 +5,12 @@ import {
   type NurturingClaimRedis,
   RedisNurturingClaimRepository,
 } from "../redis/redis.nurturing-claim.repository.ts";
+import {
+  type NurturingEmailVerifiedSyncRedis,
+  RedisNurturingEmailVerifiedSyncRepository,
+} from "../redis/redis.nurturing-email-verified-sync.repository.ts";
 
-/** Nurturing's live stores: its milestones in Postgres, its delivery claims in Redis. */
+/** Nurturing's live stores: its milestones in Postgres, its claims and sync watermark in Redis. */
 export class LiveNurturingRepositories {
   static readonly requires = ["prisma", "redis"] as const;
   static readonly repositories = PostgresNurturingRepositories.repositories;
@@ -16,11 +20,12 @@ export class LiveNurturingRepositories {
     redis,
   }: Readonly<{
     prisma: Parameters<typeof PostgresNurturingRepositories.create>[0]["prisma"];
-    redis: NurturingClaimRedis;
+    redis: NurturingClaimRedis & NurturingEmailVerifiedSyncRedis;
   }>): NurturingRepositories {
     return {
       ...PostgresNurturingRepositories.create({ prisma }),
       claims: RedisNurturingClaimRepository.create({ redis }),
+      emailVerifiedSync: RedisNurturingEmailVerifiedSyncRepository.create({ redis }),
     };
   }
 }

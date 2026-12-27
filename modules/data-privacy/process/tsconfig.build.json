@@ -70,6 +70,9 @@
       "path": "../../../packages/group-queue/tsconfig.build.json"
     },
     {
+      "path": "../../gateway/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../feature-flag/contract/tsconfig.build.json"
     },
     {

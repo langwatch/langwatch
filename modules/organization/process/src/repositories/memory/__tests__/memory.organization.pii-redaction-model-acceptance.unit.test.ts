@@ -63,6 +63,27 @@ describe("MemoryOrganizationRepository PII redaction model acceptance", () => {
       expect(await repository.isPiiRedactionModelAccepted({ organizationId: "org_1" })).toBe(true);
     });
 
+    /** @scenario "The acceptance for checks is kept once" */
+    it("keeps the first acceptance for checks alone, apart from the organization's", async () => {
+      const { memory, repository } = seeded();
+
+      for (const [userId, at] of [
+        ["u_1", first],
+        ["u_2", later],
+      ] as const) {
+        await repository.recordPiiChecksPriceAcceptance({ organizationId: "org_1", userId, at });
+      }
+
+      expect(memory.organizations.get("org_1")?.piiChecksPriceAcceptedByUserId).toBe("u_1");
+      await expect(repository.getPiiPriceAcceptances({ organizationId: "org_1" })).resolves.toEqual(
+        {
+          organizationAcceptedAt: null,
+          checksAcceptedAt: first.epochMilliseconds,
+        },
+      );
+      expect(await repository.isPiiRedactionModelAccepted({ organizationId: "org_1" })).toBe(false);
+    });
+
     it("leaves the Instant Evals consent untouched", async () => {
       const { repository } = seeded();
 

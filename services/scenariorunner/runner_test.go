@@ -12,9 +12,12 @@ import (
 	"sync"
 	"testing"
 
+	scenario "github.com/langwatch/scenario/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	coltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zaptest/observer"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -72,6 +75,42 @@ func TestAgentTestTurnAnswersThroughTheFencedHTTPTarget(t *testing.T) {
 	assert.Equal(t, wantBody, gotBody, "the body template escapes values for a JSON string, byte for byte")
 	assert.Equal(t, "Bearer tok-123456789", gotAuth, "secret references resolve in headers")
 	assert.Empty(t, gotTraceparent, "an agent test turn runs outside a traced simulation")
+}
+
+// @scenario "A Go service states an error by its types and its length"
+func TestAFailedRunLogsNoneOfTheTargetsText(t *testing.T) {
+	const marker = "zq7marka"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte("no agent for " + marker))
+	}))
+	defer srv.Close()
+	for name, job := range map[string]string{
+		"a refused turn":            agentTestJob(srv.URL + "/chat"),
+		"a target it cannot reach":  agentTestJob("http://127.0.0.1:1/chat"),
+		"a job that does not parse": `{"kind":"` + marker + `"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var stdout, stderr bytes.Buffer
+			code := Run(context.Background(), baseEnv(openPolicy), IO{Stdin: strings.NewReader(job), Stdout: &stdout, Stderr: &stderr})
+
+			assert.Equal(t, 1, code)
+			assert.NotContains(t, stderr.String(), marker)
+			assert.Contains(t, stderr.String(), `"msg":"scenario execution failed","name":"langwatch:scenarios:child"`)
+			assert.Contains(t, stderr.String(), `"cause":"`)
+		})
+	}
+}
+
+// @scenario "A Go service states an error by its types and its length"
+func TestAFailedVerdictIsLoggedByTheLengthOfItsReasoning(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+
+	out := outcome(&scenario.ScenarioResult{Reasoning: "the agent said zq7marka"}, nil, zap.New(core))
+
+	assert.Equal(t, "the agent said zq7marka", out.Reasoning)
+	require.Len(t, logs.All(), 1)
+	assert.Equal(t, map[string]any{"reasoningLength": int64(23)}, logs.All()[0].ContextMap())
 }
 
 // @scenario "An HTTP target behind the fence is refused before any connection is made"

@@ -2,7 +2,7 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 /**
  * One studio run, dispatched to the engine and streamed back event by event.
  */
-import { createLogger } from "@langwatch/observability";
+import { createLogger, markForeignText } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import {
   type StudioClientEvent,
@@ -210,7 +210,7 @@ export class WorkflowStudioDispatchService {
     }
 
     if (frames === 0 && !(isAborted && (await isAborted()))) {
-      throw new Error(`Studio invalid response: ${buffered}`);
+      throw markForeignText(new Error(`Studio invalid response: ${buffered}`));
     }
   }
 
@@ -239,8 +239,10 @@ export class WorkflowStudioDispatchService {
       try {
         event = JSON.parse(frame.slice(6)) as StudioServerEvent;
       } catch (error) {
-        const message = (error as Error).message ?? "Failed to parse server event";
-        logger.error({ error, event: frame }, message);
+        logger.error(
+          { error, frameLength: frame.length },
+          "An event of the workflow engine could not be parsed",
+        );
 
         throw error;
       }

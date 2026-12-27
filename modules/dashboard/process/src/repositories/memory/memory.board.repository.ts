@@ -2,6 +2,7 @@ import {
   boardSchema,
   DashboardNotFoundError,
   DEFAULT_DASHBOARD_HOME_PRODUCT,
+  type DashboardDataFrom,
   type DashboardHomeProduct,
   type DashboardScope,
   type DashboardSidebarPlacement,
@@ -73,6 +74,7 @@ export class MemoryBoardRepository implements BoardRepository {
     homeProduct?: DashboardHomeProduct;
     myDashboardOfUserId?: string | null;
     organizationId?: string | null;
+    dataFrom?: DashboardDataFrom;
   }): Promise<BoardRecord> {
     const board = boardSchema.parse({
       ...input,

@@ -5,6 +5,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature
  */
 import {
+  findPreconditionRunProblems,
   PRECONDITION_FIELD_RULES,
   PRECONDITION_OFFERED_FIELDS,
   PRECONDITION_RULES,
@@ -12,24 +13,14 @@ import {
   type PreconditionRule,
 } from "@langwatch/analytics-contract";
 import { availableFilters, type FilterField } from "@langwatch/analytics-filters";
+import { QUERY_ONLY_PRECONDITION } from "@langwatch/monitor-contract";
+import {
+  NO_CONDITIONS,
+  type KeptCondition,
+  type KeptConditions,
+} from "@langwatch/monitor-contract/draft";
 
 import type { EditOrigin } from "./online-evaluation-edit.ts";
-
-/** One kept condition as the block edits it; key and subkey only when the field reads them. */
-export type KeptCondition = Readonly<{
-  field: string;
-  rule: string;
-  value: string;
-  key?: string;
-  subkey?: string;
-}>;
-
-/** What the block holds: the stored `{}` of older rows is kept as is and shows no block. */
-export type KeptConditions =
-  | Readonly<{ kind: "list"; conditions: readonly KeptCondition[] }>
-  | Readonly<{ kind: "stored"; value: Record<string, unknown> }>;
-
-const NO_CONDITIONS: KeptConditions = { kind: "list", conditions: [] };
 
 /** The conditions an edit starts with; a new evaluation starts, and saves, with none. */
 export function keptConditionsOf(origin: EditOrigin | undefined): KeptConditions {
@@ -37,11 +28,6 @@ export function keptConditionsOf(origin: EditOrigin | undefined): KeptConditions
   if (stored === undefined) return NO_CONDITIONS;
   if (Array.isArray(stored)) return { kind: "list", conditions: stored };
   return { kind: "stored", value: stored };
-}
-
-/** What a save writes back: the list as edited, or the stored value untouched. */
-export function sentConditionsOf(kept: KeptConditions): KeptCondition[] | Record<string, unknown> {
-  return kept.kind === "list" ? [...kept.conditions] : kept.value;
 }
 
 /**
@@ -61,11 +47,51 @@ export function conditionsApplyOf({
   return origin?.monitor.preconditionsAfterQuery === true ? "applied" : "not_yet";
 }
 
+/**
+ * Whether no run can read what is stored, so nothing is judged once the conditions apply: a value
+ * that is no list, or a list with an element no run can apply.
+ */
+export function areConditionsUnreadable(origin: EditOrigin): boolean {
+  const stored: unknown = origin.monitor.preconditions;
+  if (stored === null || stored === undefined) return false;
+  return !Array.isArray(stored) || findPreconditionRunProblems(stored).length > 0;
+}
+
+/** A kept condition the check of a live run can read. */
+export type CheckedCondition = KeptCondition &
+  Readonly<{ field: PreconditionField; rule: PreconditionRule }>;
+
+function isCheckable(condition: KeptCondition): condition is CheckedCondition {
+  return (
+    isPreconditionField(condition.field) &&
+    isPreconditionRule(condition.rule) &&
+    !isIncompleteCondition(condition)
+  );
+}
+
+/**
+ * The conditions a preview, a test, a backtest and the estimate check, as the saved evaluation
+ * will: none at batch, which judges all it matched. One still being written is left out. What no
+ * run can read, such as a stored `{}`, is sent as the condition no trace meets.
+ */
+export function checkedConditionsOf({
+  kept,
+  isBatch,
+  isUnreadable = kept.kind === "stored",
+}: {
+  kept: KeptConditions;
+  isBatch: boolean;
+  isUnreadable?: boolean;
+}): CheckedCondition[] | undefined {
+  if (isBatch) return undefined;
+  if (isUnreadable) return [{ ...QUERY_ONLY_PRECONDITION }];
+  const checked = kept.kind === "list" ? kept.conditions.filter(isCheckable) : [];
+  return checked.length === 0 ? undefined : checked;
+}
+
 /** Whether the editor shows the Only when block: only while a kept condition is left. */
-export function hasKeptConditions(
-  kept: KeptConditions,
-): kept is Extract<KeptConditions, { kind: "list" }> {
-  return kept.kind === "list" && kept.conditions.length > 0;
+export function hasKeptConditions(kept: KeptConditions): boolean {
+  return kept.kind === "stored" || kept.conditions.length > 0;
 }
 
 const RULE_LABELS: Readonly<Record<PreconditionRule, string>> = {
@@ -131,6 +157,13 @@ export function conditionKeyLabel(field: string): string | undefined {
   return keyFilter ? (filterOf(keyFilter)?.name ?? keyFilter) : undefined;
 }
 
+/** The condition as one line where it is only read, such as: Metadata channel is "web". */
+export function conditionWordsOf({ field, rule, value, key, subkey }: KeptCondition): string {
+  return [conditionFieldLabel(field), key, subkey, conditionRuleLabel(rule), `"${value}"`]
+    .filter((part) => part !== undefined && part !== "")
+    .join(" ");
+}
+
 /** The condition moved to another field: a rule that field offers, and no key it does not read. */
 export function withConditionField({
   condition,
@@ -147,14 +180,34 @@ export function withConditionField({
     : { ...condition, field, rule };
 }
 
-/** What stops the kept conditions from saving: a value, or a key the field reads, left empty. */
+/** Whether a kept condition reads a field the API no longer accepts, so it must go to save. */
+export function isRetiredConditionField(field: string): boolean {
+  return !(PRECONDITION_OFFERED_FIELDS as readonly string[]).includes(field);
+}
+
+/** The runtime reads the value and the key as written, so a single space is either. */
+function isIncompleteCondition({ field, value, key }: KeptCondition): boolean {
+  return value === "" || (conditionKeyLabel(field) !== undefined && !key);
+}
+
+/**
+ * What stops the kept conditions from saving: a field no longer offered, named, or a value or a
+ * key the field reads left empty.
+ */
 export function keptConditionsIssueOf(kept: KeptConditions): string | undefined {
   if (kept.kind !== "list") return undefined;
-  const isIncomplete = kept.conditions.some(
-    (condition) =>
-      // The runtime reads the value and the key as written, so a single space is either.
-      condition.value === "" ||
-      (conditionKeyLabel(condition.field) !== undefined && !condition.key),
-  );
+  const retired = [
+    ...new Set(
+      kept.conditions
+        .filter((condition) => isRetiredConditionField(condition.field))
+        .map((condition) => conditionFieldLabel(condition.field)),
+    ),
+  ];
+  if (retired.length > 0) {
+    const fields = retired.join(", ");
+    const those = retired.length > 1 ? "those conditions" : "that condition";
+    return `${fields} can no longer be used under Only when. Remove ${those} to save.`;
+  }
+  const isIncomplete = kept.conditions.some(isIncompleteCondition);
   return isIncomplete ? "Fill in every condition under Only when, or remove it." : undefined;
 }

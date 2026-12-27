@@ -10,7 +10,7 @@ import type {
   McpSessionRecordLookup,
   McpSessionRepository,
 } from "../repositories/mcp-session.repository.ts";
-import type { McpCallerLookup } from "./mcp-caller-auth.service.ts";
+import { ACCESS_TOKEN_PREFIX, type McpCallerLookup } from "./mcp-caller-auth.service.ts";
 
 const logger = createLogger("langwatch:mcp");
 
@@ -84,30 +84,40 @@ export class McpSessionService {
     };
   }
 
-  /** Runs `work` with the MCP server configured for this session's key. */
-  runAs<T>(apiKey: string, work: () => Promise<T>): Promise<T> {
+  /** Runs `work` with the MCP server configured for this session's key and project. */
+  runAs<T>(
+    { apiKey, projectId }: { apiKey: string; projectId: string | undefined },
+    work: () => Promise<T>,
+  ): Promise<T> {
     const baseConfig = getConfig();
     logger.debug(
       { hasApiKey: !!apiKey, endpoint: baseConfig.endpoint },
       "Running with session config",
     );
-    return runWithConfig({ ...baseConfig, apiKey, hosted: true }, work);
+    return runWithConfig({ ...baseConfig, apiKey, projectId, hosted: true }, work);
   }
 
-  /** A fresh MCP server for one session, with the composing process's extra tools installed. */
+  /**
+   * A fresh MCP server for one session, its tools chosen by the bearer's kind, never by whether
+   * the person behind an access token resolved: a signed-in person is capped at the project, and
+   * a token whose person did not resolve is offered no governance tool rather than a key's.
+   */
   async connectServer(input: {
     transport: Transport;
     apiKey: string;
     projectId: string;
     userId: string | undefined;
   }): Promise<void> {
-    const server = createMcpServer();
-    this.#collaborators.sessionTools?.registerMcpTools({
-      server,
-      projectId: input.projectId,
-      callerUserId: input.userId,
-    });
-    await this.runAs(input.apiKey, () => server.connect(input.transport));
+    const signedIn = input.apiKey.startsWith(ACCESS_TOKEN_PREFIX);
+    const server = createMcpServer({ caller: signedIn ? "person" : "projectKey" });
+    if (!signedIn || input.userId !== undefined) {
+      this.#collaborators.sessionTools?.registerMcpTools({
+        server,
+        projectId: input.projectId,
+        callerUserId: signedIn ? input.userId : undefined,
+      });
+    }
+    await this.runAs(input, () => server.connect(input.transport));
   }
 
   /**

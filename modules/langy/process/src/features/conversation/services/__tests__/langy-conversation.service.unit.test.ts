@@ -42,6 +42,7 @@ function makeRepo(
     findActiveOwnedIds: vi.fn(async () => []),
     getResumeState: vi.fn().mockRejectedValue(new LangyConversationNotFoundError("c1")),
     hasAdmittedTurn: vi.fn(async () => false),
+    findCurrentTurnId: vi.fn(async () => null),
     turnExists: vi.fn(async () => false),
     findTurnOutcomeRows: vi
       .fn()
@@ -685,14 +686,14 @@ describe("LangyConversationService", () => {
     });
   });
 
-  describe("when recordUserMessage is called", () => {
-    it("dispatches one RecordMessage command carrying the owner and parts", async () => {
+  describe("when recordSystemNotice is called", () => {
+    it("dispatches one system RecordMessage command with the user and parts", async () => {
       const recordMessage = vi.fn(async () => {});
       const svc = LangyConversationService.create({
         commands: makeCommands({ recordMessage }),
         repository: makeRepo(),
       });
-      await svc.recordUserMessage({
+      await svc.recordSystemNotice({
         projectId: "p1",
         conversationId: "c1",
         userId: "alice",
@@ -705,7 +706,7 @@ describe("LangyConversationService", () => {
           tenantId: "p1",
           conversationId: "c1",
           userId: "alice",
-          role: "user",
+          role: "system",
           title: "hi",
         }),
       );

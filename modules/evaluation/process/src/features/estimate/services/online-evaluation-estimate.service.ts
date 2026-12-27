@@ -4,32 +4,23 @@
  * by its window and LIMIT; answers are cached by the normalised WHERE.
  * @see dev/docs/adr/243-online-evaluation-cost-estimate.md
  */
-import type {
-  AnalyticsApi,
-  LangWatchQLPass,
-  LangWatchQLRunCaller,
-} from "@langwatch/analytics-contract";
+import type { AnalyticsApi, LangWatchQLRunCaller } from "@langwatch/analytics-contract";
 import type {
   OnlineEvaluationEstimate,
   OnlineEvaluationEstimateInput,
+  OnlineEvaluationEstimateReader,
 } from "@langwatch/evaluation-contract";
-import {
-  customRateAttributesOf,
-  type ModelCostRate,
-  type ModelProviderApi,
-  modelCostRatesOf,
-} from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { z } from "zod";
 
 import type { OnlineEvaluationEstimateCacheRepository } from "../../../repositories/online-evaluation-estimate-cache.repository.ts";
+import type { EvaluationDraftPreconditionService } from "../../execution/services/evaluation-draft-precondition.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import {
   engineReadsContent,
   estimateCallsOf,
-  priceEstimateCall,
   UNPRICED_CALL,
 } from "../rules/online-evaluation-estimate-pricing.rules.ts";
 import {
@@ -39,12 +30,12 @@ import {
 } from "../rules/online-evaluation-estimate-refusal.rules.ts";
 import {
   averageRowBytes,
+  averageRowMedia,
   BATCH_DESCRIBE_SCHEDULE,
   conversationTurnsStatement,
   countedConditions,
   estimateCountLevelOf,
   estimateViewOf,
-  type EstimateView,
   dailyOf,
   ESTIMATE_COUNT_TTL_SECONDS,
   ESTIMATE_DAILY_TRACE_LIMIT,
@@ -56,41 +47,45 @@ import {
   estimateWindow,
   lastDayWindow,
   matchStatement,
+  meetingConditions,
   protectionsFingerprint,
   sampleStatement,
   sizingStatement,
   trafficStatement,
   turnsPerConversation,
-  windowParameters,
 } from "../rules/online-evaluation-estimate.rules.ts";
+import { OnlineEvaluationEstimateCacheService } from "./online-evaluation-estimate-cache.service.ts";
+import { OnlineEvaluationEstimateConditionsService } from "./online-evaluation-estimate-conditions.service.ts";
+import {
+  OnlineEvaluationEstimatePricingService,
+  type OnlineEvaluationEstimatePricingDeps,
+} from "./online-evaluation-estimate-pricing.service.ts";
+import {
+  type EstimateRun,
+  OnlineEvaluationEstimateReadService,
+} from "./online-evaluation-estimate-read.service.ts";
 
 const logger = createLogger("langwatch:evaluation:online-estimate");
 
-type Level = OnlineEvaluationEstimateInput["level"];
 type Issue = Extract<OnlineEvaluationEstimate, { valid: false }>["issues"][number];
 
 type OnlineEvaluationEstimateDeps = Readonly<{
   analytics: Pick<
     AnalyticsApi,
-    "resolveRunCaller" | "executeLangWatchQLPass" | "assertLangWatchQLWithinBounds"
+    | "resolveRunCaller"
+    | "resolveApiKeyRunCaller"
+    | "resolveApiKeyProtections"
+    | "executeLangWatchQLPass"
+    | "assertLangWatchQLWithinBounds"
   >;
   monitors: Pick<MonitorApi, "describeQuery">;
-  modelProviders: Pick<ModelProviderApi, "estimateCost" | "listCosts">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
+  /** Which matches the draft's kept conditions let through, as a live run decides it. */
+  preconditions: Pick<EvaluationDraftPreconditionService, "pickInTime">;
   cache: OnlineEvaluationEstimateCacheRepository;
   now?: () => Instant;
-}>;
-
-/** One estimate's view of the work: who reads, the WHERE it counts, and when. */
-type EstimateRun = Readonly<{
-  caller: LangWatchQLRunCaller;
-  viewer: string;
-  projectId: string;
-  level: Level;
-  view: EstimateView;
-  conditions: readonly string[];
-  now: Instant;
-}>;
+}> &
+  OnlineEvaluationEstimatePricingDeps;
 
 const countedSchema = z.object({
   count: z.number().min(0),
@@ -105,24 +100,44 @@ const turnsSchema = z.object({ perConversation: z.number().min(1).nullable() });
 
 const sizedSchema = z.object({
   bytes: z.number().min(0),
+  /** The images and audio clips a sampled trace holds, on average. */
+  images: z.number().min(0),
+  clips: z.number().min(0),
   sizedFrom: z.enum(["sample", "default"]),
 });
 type Sized = z.infer<typeof sizedSchema>;
-const DEFAULT_SIZE: Sized = { bytes: ESTIMATE_DEFAULT_TEXT_BYTES, sizedFrom: "default" };
-/** How long a cache read or write may take before it counts as a miss. */
-const CACHE_DEADLINE_MS = 250;
+const DEFAULT_SIZE: Sized = {
+  bytes: ESTIMATE_DEFAULT_TEXT_BYTES,
+  images: 0,
+  clips: 0,
+  sizedFrom: "default",
+};
 
 export class OnlineEvaluationEstimateService {
   static create(deps: OnlineEvaluationEstimateDeps): OnlineEvaluationEstimateService {
     return new OnlineEvaluationEstimateService(deps);
   }
 
-  private constructor(private readonly deps: OnlineEvaluationEstimateDeps) {}
+  readonly #cache: OnlineEvaluationEstimateCacheService;
+  readonly #conditions: OnlineEvaluationEstimateConditionsService;
+  readonly #pricing: OnlineEvaluationEstimatePricingService;
+  readonly #reads: OnlineEvaluationEstimateReadService;
+
+  private constructor(private readonly deps: OnlineEvaluationEstimateDeps) {
+    this.#cache = OnlineEvaluationEstimateCacheService.create({ cache: deps.cache });
+    this.#pricing = OnlineEvaluationEstimatePricingService.create(deps);
+    this.#reads = OnlineEvaluationEstimateReadService.create({ analytics: deps.analytics });
+    this.#conditions = OnlineEvaluationEstimateConditionsService.create({
+      preconditions: deps.preconditions,
+      cache: this.#cache,
+      reads: this.#reads,
+    });
+  }
 
   /** The draft's daily figures, or the issues that keep it from being counted. */
   async estimate(
     input: OnlineEvaluationEstimateInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationEstimateReader,
   ): Promise<OnlineEvaluationEstimate> {
     const { projectId, level, query } = input;
     if (!(await this.deps.editorFlag.isOn(projectId))) {
@@ -135,13 +150,30 @@ export class OnlineEvaluationEstimateService {
       ...(level === "batch" ? { schedule: BATCH_DESCRIBE_SCHEDULE } : {}),
     });
     if (!described.valid) return { valid: false, issues: described.issues };
-    const caller = await this.deps.analytics.resolveRunCaller({ userId: by.id, projectId });
+    const caller = await this.#callerOf({ projectId, by });
     try {
       return await this.#estimatePlan({ input, plan: described.matchPlan, caller });
     } catch (error) {
       if (!isStatementRefusal(error)) throw error;
       return { valid: false, issues: refusalIssuesOf(error) };
     }
+  }
+
+  /** The project and what the asker may read of it: a member's grants, or the credential's. */
+  async #callerOf({
+    projectId,
+    by,
+  }: {
+    projectId: string;
+    by: OnlineEvaluationEstimateReader;
+  }): Promise<LangWatchQLRunCaller> {
+    const { analytics } = this.deps;
+    if ("id" in by) return analytics.resolveRunCaller({ userId: by.id, projectId });
+    const [project, protections] = await Promise.all([
+      analytics.resolveApiKeyRunCaller({ projectId }),
+      analytics.resolveApiKeyProtections({ projectId, credential: by.credential }),
+    ]);
+    return { project, protections };
   }
 
   async #estimatePlan({
@@ -158,6 +190,7 @@ export class OnlineEvaluationEstimateService {
       viewer: protectionsFingerprint(caller.protections),
       projectId: input.projectId,
       level: estimateCountLevelOf(input),
+      judgedLevel: input.level,
       view: estimateViewOf(input.query),
       conditions: countedConditions(plan.conditions),
       now: this.deps.now?.() ?? nowInstant(),
@@ -166,10 +199,14 @@ export class OnlineEvaluationEstimateService {
     const counted = await this.#matched({ run, tracesLastDay: traffic });
     const isCached = counted.cached;
     const { days } = counted.value;
-    const matched = dailyOf({
+    const matched = meetingConditions({
+      matched: dailyOf({ count: counted.value.count, limit: ESTIMATE_MATCH_COUNT_LIMIT, days }),
       count: counted.value.count,
-      limit: ESTIMATE_MATCH_COUNT_LIMIT,
-      days,
+      ...(await this.#conditions.countMet({
+        run,
+        counted: counted.value,
+        preconditions: input.preconditions,
+      })),
     });
     const calls = estimateCallsOf({ engine: input.engine, matched, sample: input.sample });
     const window = {
@@ -182,69 +219,32 @@ export class OnlineEvaluationEstimateService {
       isSized && run.level === "conversation"
         ? await this.#turnsPerConversation({ run, window, counted: counted.value })
         : 1;
-    const rates =
-      input.engine.kind === "llm_judge" && input.engine.model !== undefined
-        ? await this.#projectRates(run.projectId)
-        : [];
     const price =
       turns === null
         ? UNPRICED_CALL
-        : priceEstimateCall({
-            engine: input.engine,
+        : await this.#pricing.priceCall({
+            input,
             textBytes: Math.round((sized?.bytes ?? ESTIMATE_DEFAULT_TEXT_BYTES) * turns),
-            priceModelCall: (call) =>
-              rates === null ? null : this.#priceModelCall({ ...call, rates }),
+            media: { images: (sized?.images ?? 0) * turns, clips: (sized?.clips ?? 0) * turns },
           });
     return {
       valid: true,
       window: { days, start: counted.value.start, end: counted.value.end },
       traces: dailyOf({ count: traffic, limit: ESTIMATE_DAILY_TRACE_LIMIT, days: 1 }),
       matched,
+      matchedUnit: run.level === "conversation" ? "conversation" : "trace",
       calls,
       costPerCallUsd: price.costPerCallUsd,
       costPerDayUsd: price.costPerCallUsd === null ? null : price.costPerCallUsd * calls.perDay,
       pricing: {
         basis: price.basis,
+        ...(price.detail ? { detail: price.detail } : {}),
         tokensPerCall: price.tokensPerCall,
         sizedFrom: sized === null ? null : sized.sizedFrom,
       },
       countedAt: counted.value.countedAt,
       isCached,
     };
-  }
-
-  /** One call at the project's cost rule for the model, else the catalogue's (0: unknown). */
-  #priceModelCall({
-    model,
-    promptTokens,
-    completionTokens,
-    rates,
-  }: {
-    model: string;
-    promptTokens: number;
-    completionTokens: number;
-    rates: readonly ModelCostRate[];
-  }): number | null {
-    const attrs = customRateAttributesOf({ model, rates });
-    const providers = this.deps.modelProviders;
-    const cost = providers.estimateCost({ attrs, model, promptTokens, completionTokens });
-    return Object.keys(attrs).length > 0 || cost > 0 ? cost : null;
-  }
-
-  /**
-   * The project's cost rules, or null when they cannot be read: a rule may name the model, so
-   * the catalogue price could be wrong and the call is left unpriced, as the judge leaves it.
-   */
-  async #projectRates(projectId: string): Promise<ModelCostRate[] | null> {
-    try {
-      return modelCostRatesOf(await this.deps.modelProviders.listCosts({ projectId }));
-    } catch (error) {
-      logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
-        "Could not read the project's cost rules for the online evaluation estimate; unpriced",
-      );
-      return null;
-    }
   }
 
   /**
@@ -269,10 +269,10 @@ export class OnlineEvaluationEstimateService {
       counted.days,
       run.conditions,
     ]);
-    const cached = turnsSchema.safeParse(await this.#find(key));
+    const cached = turnsSchema.safeParse(await this.#cache.find(key));
     if (cached.success) return cached.data.perConversation;
     try {
-      const turns = await this.#count({
+      const turns = await this.#reads.count({
         run,
         sql: conversationTurnsStatement({ conditions: run.conditions, view: run.view }),
         window,
@@ -283,7 +283,7 @@ export class OnlineEvaluationEstimateService {
         conversations: Math.min(counted.count, ESTIMATE_MATCH_COUNT_LIMIT),
       });
       const perConversation = average.kind === "saturated" ? null : average.perConversation;
-      await this.#save({
+      await this.#cache.save({
         key,
         value: { perConversation },
         ttlSeconds: ESTIMATE_COUNT_TTL_SECONDS,
@@ -292,7 +292,7 @@ export class OnlineEvaluationEstimateService {
     } catch (error) {
       if (isRateLimited(error)) throw error;
       logger.info(
-        { projectId: run.projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId: run.projectId, error },
         "Could not count the turns of the matched conversations; sizing one trace a call",
       );
       return 1;
@@ -302,15 +302,15 @@ export class OnlineEvaluationEstimateService {
   /** Traces the project sent in the last day, counted at most one past the window limit. */
   async #traffic(run: EstimateRun): Promise<number> {
     const key = estimateCacheKey(["traffic", run.projectId, run.viewer]);
-    const cached = trafficSchema.safeParse(await this.#find(key));
+    const cached = trafficSchema.safeParse(await this.#cache.find(key));
     if (cached.success) return cached.data.count;
-    const count = await this.#count({
+    const count = await this.#reads.count({
       run,
       sql: trafficStatement(),
       window: lastDayWindow(run.now),
       limit: ESTIMATE_DAILY_TRACE_LIMIT + 1,
     });
-    await this.#save({ key, value: { count }, ttlSeconds: ESTIMATE_COUNT_TTL_SECONDS });
+    await this.#cache.save({ key, value: { count }, ttlSeconds: ESTIMATE_COUNT_TTL_SECONDS });
     return count;
   }
 
@@ -331,9 +331,9 @@ export class OnlineEvaluationEstimateService {
       window.days,
       run.conditions,
     ]);
-    const cached = countedSchema.safeParse(await this.#find(key));
+    const cached = countedSchema.safeParse(await this.#cache.find(key));
     if (cached.success) return { value: cached.data, cached: true };
-    const count = await this.#count({
+    const count = await this.#reads.count({
       run,
       sql: matchStatement({ conditions: run.conditions, level: run.level, view: run.view }),
       window,
@@ -346,7 +346,7 @@ export class OnlineEvaluationEstimateService {
       end: window.end.toString(),
       days: window.days,
     };
-    await this.#save({ key, value, ttlSeconds: ESTIMATE_COUNT_TTL_SECONDS });
+    await this.#cache.save({ key, value, ttlSeconds: ESTIMATE_COUNT_TTL_SECONDS });
     return { value, cached: false };
   }
 
@@ -365,19 +365,19 @@ export class OnlineEvaluationEstimateService {
   }): Promise<Sized> {
     const texts = variables.map((variable) => variable.text);
     const key = estimateCacheKey(["size", run.projectId, run.viewer, run.level, texts]);
-    const cached = sizedSchema.safeParse(await this.#find(key));
+    const cached = sizedSchema.safeParse(await this.#cache.find(key));
     if (cached.success) return cached.data;
     try {
       // A page pass hydrates no app function, so a variable that calls one is not measured.
       const sized = variables.some((variable) => variable.appFunction !== null)
         ? DEFAULT_SIZE
         : await this.#measure({ run, variables: texts, window });
-      await this.#save({ key, value: sized, ttlSeconds: ESTIMATE_SIZE_TTL_SECONDS });
+      await this.#cache.save({ key, value: sized, ttlSeconds: ESTIMATE_SIZE_TTL_SECONDS });
       return sized;
     } catch (error) {
       if (isRateLimited(error)) throw error;
       logger.info(
-        { projectId: run.projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId: run.projectId, error },
         "Could not read sampled matches for the online evaluation estimate; pricing the default size",
       );
       return DEFAULT_SIZE;
@@ -394,100 +394,24 @@ export class OnlineEvaluationEstimateService {
     variables: readonly string[];
     window: { start: Instant; end: Instant };
   }): Promise<Sized> {
-    const traceIds = await this.#sampleTraceIds({ run, window });
+    const traceIds = await this.#reads.firstTraceIds({
+      run,
+      sql: sampleStatement({ conditions: run.conditions, view: run.view }),
+      window,
+      limit: ESTIMATE_SAMPLE_ROWS,
+    });
     if (traceIds.length === 0) return DEFAULT_SIZE;
-    const result = await this.#pass({
+    const result = await this.#reads.pass({
       run,
       sql: sizingStatement({ conditions: run.conditions, variables, view: run.view }),
       window,
       pass: { kind: "page", traceIds },
     });
     const bytes = averageRowBytes(result.rows);
-    return bytes > 0 ? { bytes, sizedFrom: "sample" } : DEFAULT_SIZE;
+    const media = averageRowMedia(result.rows);
+    const isEmpty = bytes === 0 && media.images === 0 && media.clips === 0;
+    return isEmpty ? DEFAULT_SIZE : { bytes, ...media, sizedFrom: "sample" };
   }
-
-  /** The first trace ids of the draft's matches; ids are random, so the first are a fair sample. */
-  async #sampleTraceIds({
-    run,
-    window,
-  }: {
-    run: EstimateRun;
-    window: { start: Instant; end: Instant };
-  }): Promise<string[]> {
-    const result = await this.#pass({
-      run,
-      sql: sampleStatement({ conditions: run.conditions, view: run.view }),
-      window,
-      pass: { kind: "keys", keyColumns: [], limit: ESTIMATE_SAMPLE_ROWS },
-    });
-    return result.rows.flatMap((row) => (typeof row.TraceId === "string" ? [row.TraceId] : []));
-  }
-
-  async #count(input: {
-    run: EstimateRun;
-    sql: string;
-    window: { start: Instant; end: Instant };
-    limit: number;
-  }): Promise<number> {
-    const result = await this.#pass({ ...input, pass: { kind: "count", limit: input.limit } });
-    const total = result.rows[0]?.total;
-    const parsed = typeof total === "number" ? total : Number.parseInt(String(total), 10);
-    return Number.isFinite(parsed) ? parsed : 0;
-  }
-
-  /** One execution under the project LangWatchQL rate limit, binding batch periods (ADR-261). */
-  async #pass({
-    run,
-    sql,
-    window,
-    pass,
-  }: {
-    run: EstimateRun;
-    sql: string;
-    window: { start: Instant; end: Instant };
-    pass: LangWatchQLPass;
-  }) {
-    await this.deps.analytics.assertLangWatchQLWithinBounds({ projectId: run.projectId });
-    return this.deps.analytics.executeLangWatchQLPass({
-      project: run.caller.project,
-      protections: run.caller.protections,
-      sql,
-      parameters: windowParameters(window),
-      timeWindow: { start: window.start.toString(), end: window.end.toString() },
-      pass,
-      isInstantEvalsEnabled: false,
-    });
-  }
-
-  /** A cache that cannot be read in time is a miss: the estimate counts again, not fails. */
-  async #find(key: string): Promise<unknown> {
-    try {
-      return await withinDeadline(this.deps.cache.find({ key }));
-    } catch (error) {
-      logger.warn({ error }, "Could not read the online evaluation estimate cache; counting again");
-      return null;
-    }
-  }
-
-  async #save(input: { key: string; value: unknown; ttlSeconds: number }): Promise<void> {
-    try {
-      await withinDeadline(this.deps.cache.save(input));
-    } catch (error) {
-      logger.warn({ error }, "Could not write the online evaluation estimate cache");
-    }
-  }
-}
-
-/** The operation's answer, or a rejection once the deadline passes. */
-function withinDeadline<T>(operation: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(
-      () => reject(new Error("estimate cache did not answer in time")),
-      CACHE_DEADLINE_MS,
-    );
-  });
-  return Promise.race([operation, deadline]).finally(() => clearTimeout(timer));
 }
 
 const EDITOR_UNAVAILABLE: Issue = {

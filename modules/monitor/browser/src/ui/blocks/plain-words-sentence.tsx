@@ -1,36 +1,35 @@
 /**
- * The Plain words view: one sentence over the statement's parts. Each condition and variable is
+ * The Simple view: one sentence over the statement's parts. Each condition and variable is
  * a token that opens the same controls the Variables tab has; "Add condition" and "Add variable"
  * follow the sentence.
  */
 import { Popover } from "@langwatch/design-system/popover";
 import { Button, Code, HStack, Text, VStack } from "@langwatch/design-system/primitives";
-import { Plus } from "lucide-react";
-import { Fragment, useId, useState, type ReactNode } from "react";
-
-import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
-import { useMonitorHost } from "../../model/monitor-host.ts";
-import { periodNounOf } from "../../model/online-evaluation-batch.ts";
 import {
   canHoldQueryResult,
-  missingQueryResultWords,
-} from "../../model/online-evaluation-deterministic.ts";
-import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
-import {
   conditionLabel,
-  conditionWords,
+  describeVariableSource,
+  type EditorLevel,
   isApplicationCondition,
+  missingQueryResultWords,
+  parseConditionWords,
+  periodNounOf,
+  type QueryParts,
+  type QueryVariable,
+  type SentenceReading,
   variableLabel,
-  variableSourceWords,
   withCondition,
   withoutCondition,
   withoutVariable,
   withSpanOutputVariable,
   withVariable,
-  type EditorLevel,
-  type QueryParts,
-  type QueryVariable,
-} from "../../model/online-evaluation-query-words.ts";
+} from "@langwatch/monitor-contract/draft";
+import { Plus } from "lucide-react";
+import { Fragment, useId, useState, type ReactNode } from "react";
+
+import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
+import { useMonitorHost } from "../../model/monitor-host.ts";
+import { NOTHING_LIT, type LitParts } from "../../model/online-evaluation-langy-edit.ts";
 import {
   NO_PROJECT_FIELDS,
   variableMappingSourcesOf,
@@ -67,19 +66,26 @@ function VariableToken({
   disabled,
   onRemove,
   level,
+  isLit,
   label = variableLabel(variable, level),
 }: {
   variable: QueryVariable;
   disabled: boolean;
   onRemove: () => void;
   level: EditorLevel;
+  /** Whether Langy just added it. */
+  isLit: boolean;
   label?: string;
 }) {
-  const sourceWords = variableSourceWords(variable, level);
+  const sourceWords = describeVariableSource(variable, level);
   return (
     <Popover.Root positioning={{ placement: "bottom-start" }} lazyMount unmountOnExit>
       <Popover.Trigger asChild disabled={disabled}>
-        <SentenceToken type="button" data-testid={`plain-variable-${variable.name}`}>
+        <SentenceToken
+          type="button"
+          data-lit={isLit || undefined}
+          data-testid={`plain-variable-${variable.name}`}
+        >
           {label}
         </SentenceToken>
       </Popover.Trigger>
@@ -108,8 +114,7 @@ function VariableToken({
 }
 
 /**
- * The level token: "Every trace" or "Every ended conversation", opening the level settings. It
- * stays open when the statement is beyond words: changing the level rewrites the statement. The
+ * The level token: "Every trace" or "Every ended conversation", opening the level settings. The
  * click that closes it reaches nothing behind it, and it hides once its word scrolls away.
  */
 function LevelToken({
@@ -175,12 +180,14 @@ function ConditionToken({
   disabled,
   onChange,
   level,
+  lit,
 }: {
   parts: QueryParts;
   index: number;
   disabled: boolean;
   onChange: (parts: QueryParts) => void;
   level: EditorLevel;
+  lit: LitParts;
 }) {
   const { nameOf } = useUpstreamEvaluations();
   const condition = parts.conditions[index];
@@ -195,8 +202,9 @@ function ConditionToken({
       trigger={
         <SentenceToken
           type="button"
+          data-lit={lit.conditions.has(condition.text) || undefined}
           data-testid={`plain-condition-${index}`}
-          title={conditionWords(condition) ? undefined : condition.text}
+          title={parseConditionWords(condition) ? undefined : condition.text}
         >
           {conditionLabel(condition, nameOf)}
         </SentenceToken>
@@ -213,6 +221,7 @@ export function PlainWordsSentence({
   levelSettings = TRACE_LEVEL,
   projectFields = NO_PROJECT_FIELDS,
   reservedNames = [],
+  lit = NOTHING_LIT,
 }: {
   parts: QueryParts;
   isEditable: boolean;
@@ -225,6 +234,8 @@ export function PlainWordsSentence({
   projectFields?: ProjectFields;
   /** Names the judge already reads from the evaluation this one runs after. */
   reservedNames?: readonly string[];
+  /** What Langy just added, drawn apart from the rest. */
+  lit?: LitParts;
 }) {
   const disabled = !isEditable;
   const { level } = levelSettings;
@@ -246,6 +257,7 @@ export function PlainWordsSentence({
         disabled={disabled}
         onChange={onChange}
         level={level}
+        lit={lit}
       />
     ),
   }));
@@ -258,6 +270,7 @@ export function PlainWordsSentence({
       variable={variable}
       disabled={disabled}
       level={level}
+      isLit={lit.variables.has(variable.name)}
       onRemove={() => onChange(withoutVariable({ parts, index }))}
     />
   ));
@@ -308,6 +321,7 @@ export function PlainWordsSentence({
             label={column.expression}
             disabled={disabled}
             level={level}
+            isLit={lit.variables.has(column.name)}
             onRemove={() => onChange(withoutVariable({ parts, index: columnIndex }))}
           />
         </>

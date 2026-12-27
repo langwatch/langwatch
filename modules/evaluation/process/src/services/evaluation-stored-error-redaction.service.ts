@@ -2,10 +2,13 @@ import {
   redactStoredErrorTexts,
   type StoredErrorRedactionReport,
 } from "@langwatch/evaluation-contract";
+import { createLogger } from "@langwatch/observability";
 import type { TraceApi } from "@langwatch/trace-contract";
 
 import type { EvaluationStoredErrorRepository } from "../repositories/evaluation-stored-error.repository.ts";
 import { redactedEvaluationRun } from "../rules/evaluation-stored-error.rules.ts";
+
+const logger = createLogger("langwatch:evaluation:stored-error-redaction");
 
 /** Rewrites stored evaluation runs whose error texts still hold a key-shaped string. */
 export class EvaluationStoredErrorRedactionService {
@@ -29,12 +32,14 @@ export class EvaluationStoredErrorRedactionService {
     signal: AbortSignal;
     resumeFrom: unknown;
     save: (report: StoredErrorRedactionReport) => Promise<void>;
+    onlyTenantId?: string;
   }): Promise<StoredErrorRedactionReport> {
     return redactStoredErrorTexts({
       rows: this.storedErrors,
       findErasedTraceIds: ({ tenantId, traceIds }) =>
         this.traces.findErasedTraceIds({ projectId: tenantId, traceIds, strict: true }),
       redact: redactedEvaluationRun,
+      logKept: (kept) => logger.info(kept, "stored-error cleanup kept rows as they were"),
       ...params,
     });
   }

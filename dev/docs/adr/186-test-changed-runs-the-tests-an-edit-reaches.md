@@ -38,6 +38,9 @@ included. `dev/nx/import-graph.mjs` builds the graph and
   suite when its vitest config, or a file the config names, is reached.
   Packages with reached files run first, whole suites after. A reached test
   file no Vitest package owns is listed, not run.
+- A package whose same files passed in the last day, with nothing they read changed
+  since, can print that pass instead of running them again. ADR-150 (2026-12-24)
+  says which runs qualify.
 - A package whose row in the test reads table (`dev/nx/test-reads-plugin.mjs`,
   ADR-150) matches a changed file is listed, with the file. `--reads` runs its
   whole suite as well.

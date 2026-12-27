@@ -8,6 +8,7 @@ import {
   SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { vi } from "vitest";
 
@@ -21,6 +22,7 @@ import { instantEvalJudgeHeldPriceNanoUsdOf } from "../../rules/instant-eval-jud
 import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../../rules/instant-eval-judge-route-cost.rules.ts";
 import { InstantEvalJudgeFactsService } from "../../services/instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeRouterService } from "../../services/instant-eval-judge-router.service.ts";
+import type { InstantEvalJudgeSpendOutbox } from "../../services/instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../../services/instant-eval-judge.service.ts";
 import { MemoryInstantEvalClassifierChannel } from "./instant-eval-classifier.test-fakes.ts";
 import { ScriptedInstantEvalDecisionModelChannel } from "./instant-eval-decision-model.test-fakes.ts";
@@ -105,6 +107,7 @@ export function routedHoldHarness({
   usageBilled,
   searchCeilingNanoUsd = WORST_CASE_NANO,
   hasClassifier = true,
+  isDefaultRouted = false,
   holds,
   clock = { now: 0 },
   isSpendRowLate = false,
@@ -115,6 +118,8 @@ export function routedHoldHarness({
   /** Null is a call the leaf names no worst case for. */
   searchCeilingNanoUsd?: number | null;
   hasClassifier?: boolean;
+  /** A call that carries no route takes the search route, as where no hosted classifier is. */
+  isDefaultRouted?: boolean;
   holds?: (store: MemoryInstantEvalJudgeHoldRepository) => InstantEvalJudgeHoldRepository;
   clock?: { now: number };
   /** Leaves each priced fact unprojected until `landRows`, as a lagging spend pipeline does. */
@@ -176,12 +181,14 @@ export function routedHoldHarness({
     routePricing,
     limiter,
     isCloud: true,
+    defaultRoute: isDefaultRouted ? SEARCH_ROUTE : undefined,
     routedSearchCeilingNanoUsd: () => searchCeilingNanoUsd ?? undefined,
     recordSpendPriced: async (fact) => {
       unprojected.push(fact);
       charged.push(fact.priceNanoUsd);
       if (!isSpendRowLate) await landRows();
     },
+    spendOutbox: createApiFixture<InstantEvalJudgeSpendOutbox>(),
     mintRequestId: () => `minted-${++minted}`,
     now,
     logger,

@@ -6,9 +6,10 @@
 import { Readable } from "node:stream";
 
 import { ProjectMissingCredentialsError } from "@langwatch/api";
-import { createRestRuntime } from "@langwatch/api/rest";
+import { createRestRuntime, recordProjectCredential } from "@langwatch/api/rest";
 import { HandledError } from "@langwatch/handled-error";
 import {
+  FILE_VIEW_PERMISSIONS,
   StoredObjectNotFoundError,
   StoredObjectOwnerLookupUnavailableError,
 } from "@langwatch/stored-object-contract";
@@ -23,6 +24,7 @@ import {
 
 import type { StoredObjectFileStreamRead } from "../../rules/stored-object-file-access.rules.ts";
 import { storedObjectFileRest, type StoredObjectFileApi } from "../stored-object-file.rest.ts";
+import { PROJECT_KEY_ID, projectKeyFor } from "./project-key.fixture.ts";
 
 const OWNER_PROJECT = "project-owner";
 const OBJECT_ID = "stored-object-1";
@@ -271,6 +273,45 @@ describe("given the /api/files family", () => {
     });
   });
 
+  describe("when the project is a personal one closed to the key", () => {
+    const requester = { kind: "api_key", apiKeyId: PROJECT_KEY_ID, ownerUserId: "user-1" };
+
+    /** @scenario "PP10b A file asked for by its id follows the rule for the key" */
+    it("answers 403 before it looks for the file", async () => {
+      const read = vi.fn(async () => availableRead());
+      const isClosedTo = vi.fn(async () => true);
+      const api = mount({ read, isClosedTo });
+
+      const response = await api.fetch(`/api/files/${OBJECT_ID}`);
+
+      expect(response.status).toBe(403);
+      expect(read).not.toHaveBeenCalled();
+      expect(isClosedTo).toHaveBeenCalledWith({
+        requester,
+        projectId: OWNER_PROJECT,
+        permissions: FILE_VIEW_PERMISSIONS,
+      });
+    });
+
+    /** @scenario "PP10b A file asked for by its id follows the rule for the key" */
+    it("asks for the view the file itself needs, and serves none of it without", async () => {
+      const isClosedTo = vi.fn<StoredObjectFileGate["isClosedTo"]>(async ({ permissions }) =>
+        permissions.every((permission) => permission === "traces:view"),
+      );
+      const api = mount({ read: async () => traceContentRead(), isClosedTo });
+
+      const response = await api.fetch(`/api/files/${OBJECT_ID}`);
+
+      expect(response.status).toBe(403);
+      await expect(response.json()).resolves.toEqual({ error: "project_permission_denied" });
+      expect(isClosedTo).toHaveBeenLastCalledWith({
+        requester,
+        projectId: OWNER_PROJECT,
+        permissions: ["traces:view"],
+      });
+    });
+  });
+
   describe("when the caller presents a project API key and no session", () => {
     /** @scenario "GET /api/files/:id authenticates via API key header when no session cookie is present" */
     /** @scenario "An API key alone authenticates a byte endpoint" */
@@ -321,11 +362,13 @@ function mount(options: {
   owner?: () => Promise<{ projectId: string }>;
   isRecorded?: StoredObjectFileGate["isRecorded"];
   assertProjectPermission?: StoredObjectFileGate["assertProjectPermission"];
+  isClosedTo?: StoredObjectFileGate["isClosedTo"];
   rateLimit?: StoredObjectFileGate["countRead"];
 }) {
   const files = StoredObjectFileReadService.create({
     countRead: options.rateLimit ?? (async () => ({ allowed: true, resetAt: 0 })),
     assertProjectPermission: options.assertProjectPermission ?? (async () => undefined),
+    isClosedTo: options.isClosedTo ?? (async () => false),
     isRecorded: options.isRecorded ?? (async () => false),
     resolveOwner: options.owner ?? (async () => ({ projectId: OWNER_PROJECT })),
     readById: options.read ?? (async () => availableRead()),
@@ -341,6 +384,7 @@ function mount(options: {
       identify: ({ request }) => {
         const bearer = request.headers.get("authorization")?.replace("Bearer key-for:", "");
         if (!bearer) throw new ProjectMissingCredentialsError();
+        recordProjectCredential(request, projectKeyFor(bearer));
 
         return { actor: null, scope: { tier: "project", id: bearer } };
       },

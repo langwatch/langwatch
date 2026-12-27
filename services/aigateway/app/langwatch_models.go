@@ -9,6 +9,7 @@ import (
 	"github.com/bytedance/sonic"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -43,21 +44,36 @@ func IsLangWatchModelsCall(bundle *domain.Bundle, model string) bool {
 	return bundle.LangWatchModelsOnly || strings.HasPrefix(model, langWatchModelPrefix)
 }
 
-// ForwardsLangWatchModel reports whether an install sends this call to
-// LangWatch with its licence instead of asking its own models door: the key
-// holds the langwatch provider slot Connect's managed models adds, and the
-// model is one LangWatch serves itself (ADR-271 decision 7).
+// ForwardsLangWatchModel reports whether an install sends a call naming model,
+// by its full name or by the key's alias for it, to LangWatch with its licence
+// instead of asking its own models door (ADR-271 decision 7).
 func ForwardsLangWatchModel(bundle *domain.Bundle, model string) bool {
+	return forwardsLangWatchResolved(bundle, bundle.Config.ReadName(model))
+}
+
+// forwardsLangWatchResolved is that decision on the resolved model: the key
+// holds the langwatch provider slot Connect's managed models adds, and the
+// model is one LangWatch serves itself.
+func forwardsLangWatchResolved(bundle *domain.Bundle, resolved domain.ResolvedModel) bool {
 	if bundle.LangWatchModelsOnly || bundle.LicenseCredential() {
 		return false
 	}
-	bare, ok := strings.CutPrefix(model, langWatchModelPrefix)
-	if !ok || !domain.IsLangWatchOwnModel(bare) {
+	if resolved.ProviderID != domain.ProviderLangWatch || !domain.IsLangWatchOwnModel(resolved.ModelID) {
 		return false
 	}
 	return slices.ContainsFunc(bundle.Credentials, func(c domain.Credential) bool {
 		return c.ProviderID == domain.ProviderLangWatch
 	})
+}
+
+// refuseForwardedLangWatchRetry runs right after the model is resolved, so an
+// alias and the full name get the same refusal on every route that dispatches.
+func refuseForwardedLangWatchRetry(ctx context.Context, call *pipeline.Call) error {
+	resolved := call.Request.Resolved
+	if resolved == nil || !forwardsLangWatchResolved(call.Bundle, *resolved) {
+		return nil
+	}
+	return RefuseLangWatchModelsIdempotencyKey(ctx, IdempotencyKeyFrom(ctx))
 }
 
 // refuseLangWatchModelsKey stops a LangWatch key on a dispatch route. Its

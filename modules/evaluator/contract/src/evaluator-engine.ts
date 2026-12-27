@@ -45,36 +45,62 @@ export const DECISION_OTHER_REASON = "other";
 /** Question ids the run itself uses: the verdict question and the reason question. */
 export const DECISION_RESERVED_QUESTION_IDS = ["judge", "reason"] as const;
 
+const decisionOptionNameSchema = z.string().trim().max(64);
+const decisionOptionDescriptionSchema = z.string().max(500);
 const decisionOptionSchema = z.object({
-  name: z.string().trim().min(1).max(64),
-  description: z.string().max(500).default(""),
+  name: decisionOptionNameSchema.min(1),
+  description: decisionOptionDescriptionSchema.default(""),
 });
+/** The most answers a category question offers. */
+const DECISION_OPTIONS_MAX = 20;
+
+/** The most levels a score question offers, which is what the judge can answer on. */
+const DECISION_SCORE_LEVELS_MAX = 10;
+type DecisionScoreRange = Readonly<{ min: number; max: number }>;
+function isAskedOnLevels({ min, max }: DecisionScoreRange): boolean {
+  return max > min && max - min + 1 <= DECISION_SCORE_LEVELS_MAX;
+}
+/**
+ * The range a score question is asked on: its own, or ten levels when it names more than the judge
+ * answers on. A save refuses such a range; one already stored still opens and runs.
+ */
+export function askedScoreRangeOf({ min, max }: DecisionScoreRange): { min: number; max: number } {
+  return isAskedOnLevels({ min, max }) ? { min, max } : { min: 1, max: DECISION_SCORE_LEVELS_MAX };
+}
+const SCORE_RANGE_WORDS = `The lowest and highest score: 2 to ${DECISION_SCORE_LEVELS_MAX} whole levels, such as 1 to 5.`;
+const decisionScoreRangeSchema = z
+  .object({ min: z.number().int(), max: z.number().int() })
+  .describe(SCORE_RANGE_WORDS);
 const decisionQuestionIdSchema = z
   .string()
   .regex(/^[a-z][a-z0-9_]{0,39}$/, "A question id is lowercase letters, digits and underscores.");
 
+const decisionInstructionsSchema = z.string().trim().min(1).max(2000);
+const booleanQuestionSchema = z.object({
+  id: decisionQuestionIdSchema,
+  kind: z.literal("boolean"),
+  instructions: decisionInstructionsSchema,
+});
+const scoreQuestionSchema = z.object({
+  id: decisionQuestionIdSchema,
+  kind: z.literal("score"),
+  instructions: decisionInstructionsSchema,
+  range: decisionScoreRangeSchema,
+});
+const categoryQuestionSchema = z.object({
+  id: decisionQuestionIdSchema,
+  kind: z.literal("category"),
+  instructions: decisionInstructionsSchema,
+  options: z.array(decisionOptionSchema).min(2).max(DECISION_OPTIONS_MAX),
+});
 /**
  * A question a decision model judge asks in the same request as its verdict question. Its answer
  * is recorded in the details and never moves the verdict (ADR-240).
  */
 const decisionQuestionSchemaDefinition = z.discriminatedUnion("kind", [
-  z.object({
-    id: decisionQuestionIdSchema,
-    kind: z.literal("boolean"),
-    instructions: z.string().trim().min(1).max(2000),
-  }),
-  z.object({
-    id: decisionQuestionIdSchema,
-    kind: z.literal("score"),
-    instructions: z.string().trim().min(1).max(2000),
-    range: z.object({ min: z.number().int(), max: z.number().int() }),
-  }),
-  z.object({
-    id: decisionQuestionIdSchema,
-    kind: z.literal("category"),
-    instructions: z.string().trim().min(1).max(2000),
-    options: z.array(decisionOptionSchema).min(2).max(20),
-  }),
+  booleanQuestionSchema,
+  scoreQuestionSchema,
+  categoryQuestionSchema,
 ]);
 export interface DecisionQuestionSchema extends Named<typeof decisionQuestionSchemaDefinition> {}
 export const decisionQuestionSchema: DecisionQuestionSchema = decisionQuestionSchemaDefinition;
@@ -97,6 +123,81 @@ const decisionReasonsSchemaDefinition = z.object({
 export interface DecisionReasonsSchema extends Named<typeof decisionReasonsSchemaDefinition> {}
 export const decisionReasonsSchema: DecisionReasonsSchema = decisionReasonsSchemaDefinition;
 export type DecisionReasons = z.infer<typeof decisionReasonsSchema>;
+
+/** An answer of a judge still being written: within the saved limits, maybe with no name yet. */
+const draftOptionSchema = z
+  .object({
+    name: decisionOptionNameSchema,
+    description: decisionOptionDescriptionSchema.optional(),
+  })
+  .strict();
+const draftId = { id: true } as const;
+
+/** Whether each id is one of its own and none is one the run itself uses, and why not. */
+function questionIdsCheckOf(ids: readonly string[]): JudgeFailOnCheck {
+  const reserved = ids.filter((id) =>
+    (DECISION_RESERVED_QUESTION_IDS as readonly string[]).includes(id),
+  );
+  if (reserved.length > 0) {
+    return refused(`These question ids are reserved: ${reserved.join(", ")}.`);
+  }
+  if (new Set(ids).size !== ids.length) return refused("Each question needs its own id.");
+  return { kind: "allowed" };
+}
+
+/** The id a question of a draft is asked under: its own, else one from its place in the list. */
+export function draftQuestionIdOf({ id, at }: { id: string | undefined; at: number }): string {
+  return id ?? `question_${at + 1}`;
+}
+
+/**
+ * The extra questions of a judge still being written, as an estimate takes them: held to every
+ * saved limit, but a question may have no id yet and a category any number of answers up to it.
+ */
+const decisionDraftQuestionsSchemaDefinition = z
+  .array(
+    z.discriminatedUnion("kind", [
+      booleanQuestionSchema.partial(draftId).strict(),
+      z
+        .object({
+          ...scoreQuestionSchema.shape,
+          range: decisionScoreRangeSchema
+            .refine(
+              isAskedOnLevels,
+              `A question scores on 2 to ${DECISION_SCORE_LEVELS_MAX} whole levels.`,
+            )
+            .describe(SCORE_RANGE_WORDS),
+        })
+        .partial(draftId)
+        .strict(),
+      z
+        .object({
+          ...categoryQuestionSchema.shape,
+          options: z.array(draftOptionSchema).max(DECISION_OPTIONS_MAX),
+        })
+        .partial(draftId)
+        .strict(),
+    ]),
+  )
+  .max(DECISION_QUESTIONS_MAX)
+  .superRefine((questions, context) => {
+    const ids = questions.map(({ id }, at) => draftQuestionIdOf({ id, at }));
+    const check = questionIdsCheckOf(ids);
+    if (check.kind === "refused") context.addIssue({ code: "custom", message: check.message });
+  });
+export interface DecisionDraftQuestionsSchema extends Named<
+  typeof decisionDraftQuestionsSchemaDefinition
+> {}
+export const decisionDraftQuestionsSchema: DecisionDraftQuestionsSchema =
+  decisionDraftQuestionsSchemaDefinition;
+
+/** The reasons of a judge still being written, as an estimate takes them. */
+const decisionDraftReasonsSchemaDefinition = z.array(draftOptionSchema).max(DECISION_REASONS_MAX);
+export interface DecisionDraftReasonsSchema extends Named<
+  typeof decisionDraftReasonsSchemaDefinition
+> {}
+export const decisionDraftReasonsSchema: DecisionDraftReasonsSchema =
+  decisionDraftReasonsSchemaDefinition;
 
 /** The legacy type a deterministic evaluator's config names; also its monitor's check type. */
 export const QUERY_EVALUATOR_TYPE = "langwatch/query";
@@ -122,12 +223,104 @@ const queryEngineSchemaDefinition = z.object({
   failOnMatch: z.boolean().default(true),
 });
 
+/** A deterministic evaluator's settings as a REST write sends them: a misspelt key is refused. */
+const queryEvaluatorSettingsSchemaDefinition = queryEngineSchemaDefinition
+  .omit({ kind: true })
+  .strict();
+export interface QueryEvaluatorSettingsSchema extends Named<
+  typeof queryEvaluatorSettingsSchemaDefinition
+> {}
+export const queryEvaluatorSettingsSchema: QueryEvaluatorSettingsSchema =
+  queryEvaluatorSettingsSchemaDefinition;
+
+/** The most examples one judge carries (ADR-283); one more needs an old one removed first. */
+export const JUDGE_EXAMPLES_MAX = 8;
+/** The characters one example keeps of what was judged, shared between its variables. */
+export const JUDGE_EXAMPLE_TEXT_MAX = 4_000;
+/** The characters one example keeps of the person's note. */
+export const JUDGE_EXAMPLE_NOTE_MAX = 1_000;
+
+/** The answer a judge should have given: a verdict, a label or a score, by its result type. */
+const judgeExpectedAnswerSchemaDefinition = z.object({
+  passed: z.boolean().optional(),
+  label: z.string().min(1).optional(),
+  score: z.number().optional(),
+});
+export interface JudgeExpectedAnswerSchema extends Named<
+  typeof judgeExpectedAnswerSchemaDefinition
+> {}
+export const judgeExpectedAnswerSchema: JudgeExpectedAnswerSchema =
+  judgeExpectedAnswerSchemaDefinition;
+export type JudgeExpectedAnswer = z.infer<typeof judgeExpectedAnswerSchema>;
+
+const judgeExampleSchemaDefinition = z.object({
+  /** The correction the example was made from; a judge holds each one once. */
+  annotationId: z.string().min(1),
+  /** The evaluator's variables as they were judged, cut to the length an example keeps. */
+  variables: z.record(z.string(), z.string()),
+  expected: judgeExpectedAnswerSchema,
+  /** Why, in the words of the person who corrected it; empty when they gave none. */
+  note: z.string(),
+});
+export interface JudgeExampleSchema extends Named<typeof judgeExampleSchemaDefinition> {}
+export const judgeExampleSchema: JudgeExampleSchema = judgeExampleSchemaDefinition;
+export type JudgeExample = z.infer<typeof judgeExampleSchema>;
+
+/** The examples a judge holds after a change, and the version that holds them. */
+export type JudgeExamplesHeld = { examples: JudgeExample[]; version: number | null };
+
+/** A judge's stored examples; ones this release cannot read are left out, never the engine. */
+const judgeExamplesSchemaDefinition = z.array(judgeExampleSchema).optional().catch(undefined);
+export interface JudgeExamplesSchema extends Named<typeof judgeExamplesSchemaDefinition> {}
+export const judgeExamplesSchema: JudgeExamplesSchema = judgeExamplesSchemaDefinition;
+
+/** The lowest and highest score a judge gives. */
+export type JudgeScoreRange = { min: number; max: number };
+
+/** The range a score judge's settings name; an unset bound reads as the judge does, 0 or 1. */
+export function judgeScoreRangeOf(settings: unknown): JudgeScoreRange {
+  const { min, max } = recordOf(settings);
+  return { min: typeof min === "number" ? min : 0, max: typeof max === "number" ? max : 1 };
+}
+
+type JudgeAnswers = {
+  resultType: "pass_fail" | "score" | "category";
+  /** The judge's settings: a category judge's labels, a score judge's range. */
+  settings: unknown;
+};
+
+/** Whether a judge of this result type can give the expected answer. */
+export function isJudgeAnswer({
+  expected: { passed, label, score },
+  resultType,
+  settings,
+}: JudgeAnswers & { expected: JudgeExpectedAnswer }): boolean {
+  if (resultType === "pass_fail") return passed !== undefined;
+  if (resultType === "category") {
+    return label !== undefined && judgeCategoryNamesOf(settings).includes(label);
+  }
+  const { min, max } = judgeScoreRangeOf(settings);
+  return score !== undefined && score >= min && score <= max;
+}
+
+/** The examples whose answer the judge can still give, as `examples`; nothing when none is left. */
+export function keptJudgeExamplesOf({
+  examples = [],
+  ...judge
+}: JudgeAnswers & { examples: readonly JudgeExample[] | undefined }): {
+  examples?: JudgeExample[];
+} {
+  const kept = examples.filter(({ expected }) => isJudgeAnswer({ expected, ...judge }));
+  return kept.length > 0 ? { examples: kept } : {};
+}
+
 /** Unknown keys are dropped, not refused, so an older reader parses what a newer writer adds. */
 const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("llm_judge"),
     resultType: evaluatorJudgeResultTypeSchema,
     failOn: judgeFailOnSchema.optional(),
+    examples: judgeExamplesSchema,
   }),
   z.object({
     kind: z.literal("decision"),
@@ -135,6 +328,7 @@ const evaluatorEngineSchemaDefinition = z.discriminatedUnion("kind", [
     failOn: judgeFailOnSchema.optional(),
     questions: decisionQuestionsSchema.optional(),
     reasons: decisionReasonsSchema.optional(),
+    examples: judgeExamplesSchema,
   }),
   z.object({ kind: z.literal("agent"), resultType: evaluatorJudgeResultTypeSchema }),
   z.object({ kind: z.literal("code"), source: evaluatorCodeSourceSchema }),
@@ -179,6 +373,11 @@ export type EvaluatorJudgeEngine = Extract<EvaluatorEngine, { kind: "llm_judge" 
 
 export function isJudgeEngine(engine: EvaluatorEngine): engine is EvaluatorJudgeEngine {
   return engine.kind === "llm_judge" || engine.kind === "decision";
+}
+
+/** The corrected results a judge learns from; none for any engine but a judge. */
+export function judgeExamplesOf(engine: EvaluatorEngine | null | undefined): JudgeExample[] {
+  return engine && isJudgeEngine(engine) ? (engine.examples ?? []) : [];
 }
 
 /** The pass/fail judge's two answers, as `failOn` names them. */
@@ -336,13 +535,8 @@ export function decisionAsksCheckOf({
   questions?: readonly DecisionQuestion[] | undefined;
   reasons?: DecisionReasons | undefined;
 }): JudgeFailOnCheck {
-  const ids = (questions ?? []).map(({ id }) => id);
-  const reserved = ids.filter((id) =>
-    (DECISION_RESERVED_QUESTION_IDS as readonly string[]).includes(id),
-  );
-  if (reserved.length > 0)
-    return refused(`These question ids are reserved: ${reserved.join(", ")}.`);
-  if (new Set(ids).size !== ids.length) return refused("Each question needs its own id.");
+  const idsCheck = questionIdsCheckOf((questions ?? []).map(({ id }) => id));
+  if (isRefused(idsCheck)) return idsCheck;
   const questionRefusal = (questions ?? []).map(questionCheckOf).find(isRefused);
   if (questionRefusal) return questionRefusal;
   if (!reasons) return { kind: "allowed" };
@@ -363,9 +557,10 @@ function isRefused(check: JudgeFailOnCheck): boolean {
 
 function questionCheckOf(question: DecisionQuestion): JudgeFailOnCheck {
   if (question.kind === "score") {
-    const { min, max } = question.range;
-    if (max <= min || max - min + 1 > 10) {
-      return refused(`Question ${question.id} scores on 2 to 10 whole levels.`);
+    if (!isAskedOnLevels(question.range)) {
+      return refused(
+        `Question ${question.id} scores on 2 to ${DECISION_SCORE_LEVELS_MAX} whole levels.`,
+      );
     }
   }
   if (question.kind === "category") {

@@ -191,12 +191,13 @@ func TestPinnedDialerClosesTheFamilyThatConnectsSecond(t *testing.T) {
 	r := race{results: make(chan dialResult, 2)}
 	r.results <- dialResult{conn: winnerConn}
 	r.results <- dialResult{conn: lateConn, primary: true}
+	// Set before the race: a pipe whose other end has closed refuses a deadline.
+	require.NoError(t, latePeer.SetReadDeadline(time.Now().Add(2*time.Second)))
 
 	conn, err := r.winner()
 	require.NoError(t, err)
 	assert.Same(t, winnerConn, conn, "the first connection wins")
 
-	require.NoError(t, latePeer.SetReadDeadline(time.Now().Add(2*time.Second)))
 	_, err = latePeer.Read(make([]byte, 1))
 	require.ErrorIs(t, err, io.EOF, "the connection that lost the race is closed, not leaked")
 }

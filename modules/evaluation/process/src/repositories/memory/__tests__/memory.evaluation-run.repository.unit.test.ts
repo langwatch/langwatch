@@ -71,3 +71,16 @@ describe("given runs on a trace scheduled 2 and 20 days ago", () => {
     expect((await read(30)).map((run) => run.evaluationId).toSorted()).toEqual(["new", "old"]);
   });
 });
+
+describe("given a run stored with its inputs", () => {
+  it("leaves the inputs out of a trace read that asks for none", async () => {
+    const runs = MemoryEvaluationRunRepository.create();
+    const run = runScheduled({ evaluationId: "with-inputs", daysAgo: 1 });
+    await runs.upsert({ tenantId: TENANT, data: { ...run, inputs: { input: "hi" } } });
+    const read = { authorization: ownProof({ projectId: TENANT }), traceIds: [TRACE] };
+
+    expect((await runs.findTraceEvaluations(read))[0]?.inputs).toEqual({ input: "hi" });
+    const light = await runs.findTraceEvaluations({ ...read, withoutInputs: true });
+    expect(light[0]?.inputs).toBeNull();
+  });
+});

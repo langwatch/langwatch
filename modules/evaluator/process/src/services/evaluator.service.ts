@@ -5,10 +5,13 @@ import {
   evaluatorConfigSchema,
   evaluatorIdOrSlugInputSchema,
   evaluatorTypeSchema,
-  fieldType,
   getEvaluatorDefaultSettings,
   standardEvaluatorOutputFields,
   type Evaluator,
+  type EvaluatorModelCount,
+  type EvaluatorModelUse,
+  type EvaluatorPromptConditions,
+  type EvaluatorPromptConditionsQuery,
   type EvaluatorCreateInput,
   type EvaluatorField,
   type EvaluatorHistoryEntry,
@@ -31,12 +34,17 @@ import {
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
+import {
+  assertNotRetired,
+  builtInEvaluatorWithFields,
+  codeEvaluatorWithFields,
+} from "../rules/evaluator-fields.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
-import { EvaluatorCodeService } from "./evaluator-code.service.ts";
 import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import { EvaluatorExecutionService } from "./evaluator-execution.service.ts";
+import { EvaluatorFreshWriteService } from "./evaluator-fresh-write.service.ts";
 import type { EvaluatorHistoryService } from "./evaluator-history.service.ts";
-import { EvaluatorNativeService } from "./evaluator-native.service.ts";
+import { EvaluatorRunService } from "./evaluator-run.service.ts";
 import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
 import { EvaluatorWorkflowVersionService } from "./evaluator-workflow-version.service.ts";
 
@@ -60,63 +68,20 @@ export type EvaluatorServiceCreateInput = EvaluatorCreateInput & {
   engineFrom?: Evaluator;
 };
 
-function evaluatorResultFieldType(identifier: string): string {
-  if (identifier === "score") return "float";
-  if (identifier === "passed") return "bool";
+type CopyWrite = {
+  copy: Pick<Evaluator, "id" | "projectId">;
+  source: Evaluator;
+  commitMessage: string;
+};
 
-  return "str";
-}
-
-/** The evaluator runtime this module composes over its own repository. */
-function codeEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
-  const config = codeEvaluatorConfigSchema.safeParse(evaluator.config);
-
-  return {
-    ...evaluator,
-    fields: config.success ? config.data.inputs : [],
-    outputFields: config.success ? config.data.outputs : [...standardEvaluatorOutputFields],
-  };
-}
-
-function builtInEvaluatorWithFields(evaluator: Evaluator): EvaluatorWithFields {
-  const evaluatorConfig = evaluatorConfigSchema.safeParse(evaluator.config);
-  const evaluatorType =
-    evaluatorConfig.success && typeof evaluatorConfig.data.evaluatorType === "string"
-      ? evaluatorConfig.data.evaluatorType
-      : undefined;
-  const definition = evaluatorType
-    ? AVAILABLE_EVALUATORS[evaluatorType as keyof typeof AVAILABLE_EVALUATORS]
-    : undefined;
-  const fields: EvaluatorField[] = definition
-    ? [
-        ...definition.requiredFields.map((identifier) => ({
-          identifier,
-          type: fieldType(identifier),
-        })),
-        ...definition.optionalFields.map((identifier) => ({
-          identifier,
-          type: fieldType(identifier),
-          optional: true,
-        })),
-      ]
-    : [];
-  const outputFields = definition
-    ? Object.keys(definition.result).map((identifier) => ({
-        identifier,
-        type: evaluatorResultFieldType(identifier),
-      }))
-    : [...standardEvaluatorOutputFields];
-
-  return {
-    ...evaluator,
-    fields,
-    outputFields: outputFields.length ? outputFields : [...standardEvaluatorOutputFields],
-  };
+/** What a write that keeps part of the stored engine was made from, for the store to check. */
+function readOf({ config, engine }: Evaluator): Pick<Evaluator, "config" | "engine"> {
+  return { config, engine: engine ?? null };
 }
 
 export class EvaluatorService {
-  private readonly code: EvaluatorCodeService;
-  private readonly native = EvaluatorNativeService.create();
+  private readonly freshly = EvaluatorFreshWriteService.create();
+  private readonly runs: EvaluatorRunService;
   private readonly execution: EvaluatorExecutionService;
   private readonly workflowVersions: EvaluatorWorkflowVersionService;
 
@@ -125,21 +90,21 @@ export class EvaluatorService {
   }
 
   private constructor(private readonly options: EvaluatorServiceOptions) {
-    this.code = EvaluatorCodeService.create(options);
+    this.runs = EvaluatorRunService.create(options);
     this.execution = EvaluatorExecutionService.create(options);
     this.workflowVersions = EvaluatorWorkflowVersionService.create(options);
   }
 
   executeNative(input: NativeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
-    return this.native.execute(input);
+    return this.runs.executeNative(input);
   }
 
   augmentResult(input: EvaluatorResultAugmentationInput): SingleEvaluationResult {
-    return this.native.augment(input);
+    return this.runs.augment(input);
   }
 
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult> {
-    return this.code.execute(input);
+    return this.runs.executeCode(input);
   }
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator[]> {
@@ -167,9 +132,7 @@ export class EvaluatorService {
   }
 
   resolveForExecution(input: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution> {
-    const parsed = evaluatorIdOrSlugInputSchema.parse(input);
-
-    return this.execution.resolve(parsed);
+    return this.execution.resolve(evaluatorIdOrSlugInputSchema.parse(input));
   }
 
   async findBySlug(input: { slug: string; projectId: string }): Promise<Evaluator[]> {
@@ -193,6 +156,20 @@ export class EvaluatorService {
     return evaluator ? [evaluator] : [];
   }
 
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    return this.options.repository.countByModel(input);
+  }
+
+  findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
+    return this.options.repository.findModelUses(input);
+  }
+
+  findPromptConditions(
+    input: EvaluatorPromptConditionsQuery,
+  ): Promise<EvaluatorPromptConditions[]> {
+    return this.options.repository.findPromptConditions(input);
+  }
+
   getAll(input: { projectId: string }): Promise<Evaluator[]> {
     return this.options.repository.findAll(input);
   }
@@ -214,6 +191,8 @@ export class EvaluatorService {
     if (parsed.data === "code") {
       codeEvaluatorConfigSchema.parse(config);
     }
+    // A copy carries its source as it is, a check the upgrade has not moved yet included.
+    if (parsed.data === "evaluator" && !input.engineFrom) assertNotRetired(config);
 
     if (input.workflowId) {
       await this.options.workflows.assertInProject({
@@ -265,7 +244,11 @@ export class EvaluatorService {
     return this.create({ ...input, config });
   }
 
-  async update(input: EvaluatorUpdateInput): Promise<Evaluator> {
+  update(input: EvaluatorUpdateInput): Promise<Evaluator> {
+    return this.freshly.run(() => this.#updateOnce(input));
+  }
+
+  async #updateOnce(input: EvaluatorUpdateInput): Promise<Evaluator> {
     const existing = await this.getById({
       id: input.id,
       projectId: input.projectId,
@@ -312,6 +295,7 @@ export class EvaluatorService {
       author: evaluatorWriteAuthorOf(input.caller),
       ...(pin.kind === "write" ? { workflowVersionId: pin.workflowVersionId } : {}),
       ...engine,
+      ...(engine?.engine === undefined ? {} : { onRead: readOf(existing) }),
     });
   }
 
@@ -445,27 +429,24 @@ export class EvaluatorService {
   }
 
   /** Writes the source's name, config and engine onto one copy, as a push or a sync does. */
-  async #writeFromSource({
-    copy,
-    source,
-    commitMessage,
-  }: {
-    copy: Pick<Evaluator, "id" | "projectId">;
-    source: Evaluator;
-    commitMessage: string;
-  }): Promise<void> {
+  #writeFromSource(input: CopyWrite): Promise<void> {
+    return this.freshly.run(() => this.#writeFromSourceOnce(input));
+  }
+
+  async #writeFromSourceOnce({ copy, source, commitMessage }: CopyWrite): Promise<void> {
     const config = evaluatorConfigSchema.safeParse(source.config);
-    const engine = await this.options.engines?.forCopy({
-      projectId: copy.projectId,
-      source,
-    });
+    const { id, projectId } = copy;
+    const read = await this.options.repository.findById({ id, projectId });
+    const stored = read?.engine;
+    const engine = await this.options.engines?.forCopy({ projectId, source, stored });
     await this.options.repository.updateNameAndConfig({
-      id: copy.id,
-      projectId: copy.projectId,
+      id,
+      projectId,
       name: source.name,
       config: config.success ? config.data : {},
       commitMessage,
       ...engine,
+      ...(read && engine ? { onRead: readOf(read) } : {}),
     });
   }
 

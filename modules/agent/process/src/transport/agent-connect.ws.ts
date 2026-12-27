@@ -17,7 +17,8 @@ import { connectRefusalOf } from "../rules/agent-connect-refusal.rules.ts";
 
 export const CONNECT_PATH = "/api/v1/agents/connect";
 
-/** The door answers at upgrade; either way the socket opens, so a refusal is a refused frame. */
+/** The door answers at upgrade, and again while the socket is open (ADR-272, decision 5). Either
+ *  way the socket opens, so a refusal is a refused frame. */
 export function createAgentWebSocketProtocol(
   relayMaxPayloadMb?: number,
 ): WebSocketProtocol<AgentApi, typeof agentConnectHeadersSchema> {
@@ -45,6 +46,11 @@ export function createAgentWebSocketProtocol(
     ) =>
       app.acceptConnection(connection, {
         admitted: { ...middlewareContext, caller: connectCallerOf(caller.credential) },
+        findRefusal: async () => {
+          const failure = await caller.findRefusal();
+
+          return failure && protocolRefusalOf(failure);
+        },
       }),
     refuse: (app: AgentApi, connection: ProtocolConnection, failure: Error) =>
       app.acceptConnection(connection, { refused: protocolRefusalOf(failure) }),

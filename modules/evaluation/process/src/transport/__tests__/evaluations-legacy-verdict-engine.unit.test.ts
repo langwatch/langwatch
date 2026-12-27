@@ -4,14 +4,14 @@
  * the evaluator's failing answers decide `passed` there as they do online (ADR-238).
  * @see modules/evaluation/specs/online-evaluation-llm-judge.feature
  */
-import { createRestRuntime } from "@langwatch/api/rest";
+import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
 import type { EvaluationApi, RunEvaluatorInput } from "@langwatch/evaluation-contract";
 import type { EvaluatorEngine } from "@langwatch/evaluator-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
 const FAILS_ON_TRUE: EvaluatorEngine = {
@@ -24,6 +24,7 @@ function doorOver(app: EvaluationApi) {
   const rest = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
@@ -31,6 +32,9 @@ function doorOver(app: EvaluationApi) {
     },
   });
   const mounted = rest.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () => app,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });
@@ -47,6 +51,7 @@ function doorOver(app: EvaluationApi) {
 function appRecordingRuns(overrides: Partial<EvaluationApi>) {
   const runs: RunEvaluatorInput[] = [];
   const app = createApiFixture<EvaluationApi>({
+    guardrailCallsFailClosed: async () => false,
     findModelForFeature: async () => null,
     listCustomEvaluators: async () => [],
     reportEvaluation: async () => undefined,
@@ -179,7 +184,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
   });
 });
 
-describe("Feature: A guardrail run keeps LangWatch Instant on the single call", () => {
+describe("Feature: A guardrail run is marked for the judge", () => {
   const monitor = {
     id: "monitor-1",
     name: "Rude",
@@ -190,7 +195,7 @@ describe("Feature: A guardrail run keeps LangWatch Instant on the single call", 
   };
 
   describe("given a guardrail evaluate call", () => {
-    /** @scenario A guardrail on LangWatch Instant sends no route */
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
     it("hands the run the guardrail mark", async () => {
       const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
 
@@ -200,7 +205,7 @@ describe("Feature: A guardrail run keeps LangWatch Instant on the single call", 
       expect(runs[0]?.isGuardrail).toBe(true);
     });
 
-    /** @scenario A guardrail on LangWatch Instant sends no route */
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
     it("hands the run the mark when as_guardrail is set on the evaluate path", async () => {
       const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
 
@@ -211,7 +216,7 @@ describe("Feature: A guardrail run keeps LangWatch Instant on the single call", 
   });
 
   describe("given a plain evaluate call", () => {
-    /** @scenario A guardrail on LangWatch Instant sends no route */
+    /** @scenario "A guardrail sends the route of the same check run directly, marked as a guardrail" */
     it("hands the run no guardrail mark", async () => {
       const { app, runs } = appRecordingRuns({ findMonitorBySlug: async () => monitor });
 

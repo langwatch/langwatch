@@ -5,7 +5,7 @@
  * @see modules/evaluation/specs/online-evaluation-results.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
-import { createRestRuntime } from "@langwatch/api/rest";
+import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
 import { ClickHouseQueryClient, type QueryDriver, TenantGuard } from "@langwatch/clickhouse-client";
 import {
   EVALUATION_COMMAND_TYPES,
@@ -32,7 +32,7 @@ import { EvaluationRunClickHouseReadRepository } from "../../repositories/clickh
 import { EvaluationRunClickHouseWriteRepository } from "../../repositories/clickhouse/evaluation-run-write.repository.ts";
 import { ClickHouseOnlineEvaluationResultsRepository } from "../../repositories/clickhouse/online-evaluation-results.repository.ts";
 import { EvaluationCommandService } from "../../services/evaluation-command.service.ts";
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const clickHouseUrl =
   process.env.LANGWATCH_TEST_CLICKHOUSE_URL ??
@@ -50,6 +50,7 @@ const HOUR_MS = 60 * 60 * 1000;
 function doorOverTwoEvaluations() {
   const reported: ReportEvaluationCommandData[] = [];
   const app = createApiFixture<EvaluationApi>({
+    guardrailCallsFailClosed: async () => false,
     findModelForFeature: async () => null,
     listCustomEvaluators: async () => [],
     findMonitorBySlug: async ({ slug }) =>
@@ -73,6 +74,7 @@ function doorOverTwoEvaluations() {
   const rest = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: tenantId },
@@ -80,6 +82,9 @@ function doorOverTwoEvaluations() {
     },
   });
   const mounted = rest.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () => app,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });

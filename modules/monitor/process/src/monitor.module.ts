@@ -32,7 +32,7 @@ export const monitorProcessModule: PublishedProcessModule<
       tenants: "organization",
       title: "Online evaluations move to LangWatch engines and queries",
       description:
-        "Moves each online evaluation's evaluator onto a LangWatch engine and gives each trace-level one, and each conversation-level one with a supported idle timeout, the query that judges the same items, its conditions still applied after the match and kept on or off as it was.",
+        "Moves each online evaluation's evaluator onto a LangWatch engine and gives each trace-level one, and each conversation-level one with a supported idle timeout, the query that judges the same items, its conditions still applied after the match. Each is kept on or off as it was, except PII detection, which is switched off until someone switches it on. PII detection stays on where someone switched it on since its price was shown, in a project held because its editor flag is off, and in an organization that finished this step before.",
       // An older image ignores kept conditions and leaves a stale query on a level edit (ADR-274).
       needsOldWritersGone: true,
       requiresOperatorConfirmation: false,
@@ -41,5 +41,22 @@ export const monitorProcessModule: PublishedProcessModule<
       // An evaluator waiting on a licence, model or release settles its organization (ADR-274).
       migratedIsSteady: true,
       migrateTenant: (args) => app.moveTenantToQueries(args),
+    }),
+    // Its own id, so an organization that finished the engine move before still gets it (ADR-286).
+    defineMigrationStep({
+      id: "monitor:move-retired-evaluators",
+      kind: "tenant",
+      mode: "background",
+      tenants: "organization",
+      title: "Language detection checks move to a judge you can edit",
+      description:
+        "Gives each saved evaluator of a retired id, language detection first, one new version that asks a decision model the same question, with the language its own settings or its online evaluations name.",
+      // An older image can save the retired id again after the pass.
+      needsOldWritersGone: true,
+      requiresOperatorConfirmation: false,
+      runsAutomaticallyOnSelfHosted: true,
+      enrolledAutomatically: false,
+      migratedIsSteady: true,
+      migrateTenant: (args) => app.moveTenantRetiredEvaluators(args),
     }),
   ]);

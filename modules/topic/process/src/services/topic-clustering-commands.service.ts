@@ -39,7 +39,11 @@ type RunCompletedInput = RunStartedInput & {
   tracesProcessed: number;
   topicsCount: number;
   subtopicsCount: number;
-  skippedReason?: "recently_clustered" | "not_enough_traces" | "not_configured";
+  skippedReason?:
+    | "recently_clustered"
+    | "not_enough_traces"
+    | "not_configured"
+    | "organization_suspended";
   nextSearchAfter?: [number, string];
 };
 

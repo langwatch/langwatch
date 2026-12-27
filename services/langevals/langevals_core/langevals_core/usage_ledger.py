@@ -104,7 +104,9 @@ def quantities_of(response: Any) -> Optional[dict[str, int]]:
     cache_read = _int(_field(_field(usage, "prompt_tokens_details"), "cached_tokens")) or _int(
         _field(usage, "cache_read_input_tokens")
     )
-    cache_creation = _int(_field(usage, "cache_creation_input_tokens"))
+    cache_creation = _int(_field(usage, "cache_creation_input_tokens")) or _int(
+        _field(_field(usage, "prompt_tokens_details"), "cache_write_tokens")
+    )
     billable_input = prompt - cache_read - cache_creation
     return {
         # Counts that disagree with each other charge the whole prompt.

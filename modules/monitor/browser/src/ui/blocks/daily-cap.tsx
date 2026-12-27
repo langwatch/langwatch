@@ -14,6 +14,8 @@ export type DailyCapField = Readonly<{
   error?: string | undefined;
   /** The evaluator is a workflow, whose inner evaluators the cap does not count. */
   isWorkflow?: boolean | undefined;
+  /** The judge's model has no price, from a cost rule or the catalogue: its calls count as 0. */
+  isUnpriced?: boolean | undefined;
 }>;
 
 export function DailyCap({ cap }: { cap: DailyCapField }) {
@@ -42,6 +44,16 @@ export function DailyCap({ cap }: { cap: DailyCapField }) {
         <Field.ErrorText marginTop={0} whiteSpace="nowrap">
           {cap.error}
         </Field.ErrorText>
+      )}
+      {!cap.error && cap.isUnpriced && cap.value.trim() !== "" && (
+        <Field.HelperText
+          marginTop={0}
+          whiteSpace="nowrap"
+          color="fg.warning"
+          data-testid="daily-cap-unpriced"
+        >
+          This model has no price, so the cap can&apos;t count it
+        </Field.HelperText>
       )}
     </Field.Root>
   );

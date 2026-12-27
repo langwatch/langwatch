@@ -3,6 +3,7 @@ import {
   EVALUATION_REPORTED_EVENT_TYPE,
   evaluationCompletedEventDataSchema,
   evaluationReportedEventDataSchema,
+  isAuditEvaluationOrigin,
 } from "@langwatch/evaluation-contract";
 import {
   type AppendStore,
@@ -212,6 +213,8 @@ function buildTracePipeline(options: EventingTracePipelineAdapterOptions) {
       .withCommand("changeTraceName", commands.changeTraceNameCommand)
       .withCommand("recordEvaluationOutcome", EventingTraceEvaluationOutcomeAdapter, {
         coalesceMaxBatch: TRACE_CORRELATION_COALESCE_MAX_BATCH,
+        // Evaluation outcomes leave part of the project's slots to its new traces.
+        limitedSlots: "first",
       })
       // A deliberate exception to "a peer subscriber writes its own row": the outcome is a trace
       // fact the trace fold reacts to, ordered with the trace's own events (trace ADR-003).
@@ -223,6 +226,7 @@ function buildTracePipeline(options: EventingTracePipelineAdapterOptions) {
           passed: true,
           label: true,
         }),
+        options: { limitedSlots: "first" },
         handle: (data, context) =>
           evaluationOutcomes.recordCompleted({
             data,
@@ -245,22 +249,27 @@ function buildTracePipeline(options: EventingTracePipelineAdapterOptions) {
           status: true,
           passed: true,
           label: true,
+          origin: true,
         }),
         handleBatch: (items) =>
           evaluationOutcomes.recordReportedBatch(
-            items.map(({ data, context }) => ({
-              data,
-              context: {
-                tenantId: context.tenantId,
-                aggregateId: context.aggregateId,
-                occurredAt: context.occurredAt,
-                createdAt: context.createdAt,
-                eventId: context.eventId,
-              },
-            })),
+            // An audit judges a result again; the trace keeps the outcome it has.
+            items
+              .filter(({ data }) => !isAuditEvaluationOrigin(data.origin))
+              .map(({ data, context }) => ({
+                data,
+                context: {
+                  tenantId: context.tenantId,
+                  aggregateId: context.aggregateId,
+                  occurredAt: context.occurredAt,
+                  createdAt: context.createdAt,
+                  eventId: context.eventId,
+                },
+              })),
           ),
         options: {
           groupKeyFn: evaluationOutcomeGroupOf,
+          limitedSlots: "first",
           coalesceMaxBatch: TRACE_CORRELATION_COALESCE_MAX_BATCH,
         },
       })

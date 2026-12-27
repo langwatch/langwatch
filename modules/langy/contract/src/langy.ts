@@ -221,6 +221,8 @@ const langyWorkerCredentialsSchemaDefinition = z
     disabledSkillIds: z.array(z.string().min(1)).optional(),
     /** Whose authority `langwatchApiKey` carries: part of the worker's reuse signature. */
     langwatchKeyRole: z.enum(LANGY_WORKER_KEY_ROLES).optional(),
+    /** The API key that started the turn, which its session key names as parent (ADR-272). */
+    startedByApiKeyId: z.string().min(1).optional(),
   })
   .strict();
 export interface LangyWorkerCredentialsSchema extends Named<

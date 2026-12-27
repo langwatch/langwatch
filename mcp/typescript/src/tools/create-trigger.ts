@@ -37,7 +37,12 @@ export async function handleCreateTrigger(
     filters = parsed;
   }
   const trigger = await apiCreateTrigger({ ...params, filters });
-  const text = `Trigger "${trigger.name}" created (ID: ${trigger.id}, Kind: ${trigger.kind ?? "AUTOMATION"}, Action: ${trigger.action}).`;
+  const members = params.actionParams?.members;
+  const text = [
+    `Trigger "${trigger.name}" created (ID: ${trigger.id}, Kind: ${trigger.kind ?? "AUTOMATION"}, Action: ${trigger.action}).`,
+    ...(params.monitorId ? [`- Follows: online evaluation ${params.monitorId}`] : []),
+    ...(Array.isArray(members) ? [`- Emails: ${members.join(", ")}`] : []),
+  ].join("\n");
   return { content: [{ type: "text", text }] };
 }
 

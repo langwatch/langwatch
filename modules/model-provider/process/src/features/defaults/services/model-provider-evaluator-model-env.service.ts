@@ -7,9 +7,13 @@ import {
 
 import {
   getProjectModelProviders,
+  type LegacyModelProviderExecution,
   prepareEnvKeys,
 } from "../../../rules/legacy-model-provider.rules.ts";
 import { pickMaxTokensCeiling } from "../../../rules/max-tokens-ceiling.rules.ts";
+
+/** A refusal an evaluation files as "model not enabled" by this, never by its sentence. */
+const MODEL_NOT_ENABLED = { reason: "model_not_enabled" } as const;
 
 const GENERATION_PARAMS = [
   "temperature",
@@ -22,6 +26,7 @@ const GENERATION_PARAMS = [
 ] as const;
 
 type EvaluatorModelEnvInput = Parameters<ModelProviderApi["prepareEvaluatorModelEnv"]>[0];
+type EvaluatorModelInput = Parameters<ModelProviderApi["assertEvaluatorModelEnabled"]>[0];
 
 /**
  * The environment block an evaluator calls one model with (main's `setupModelEnv`), and the
@@ -62,34 +67,7 @@ export class ModelProviderEvaluatorModelEnvService {
     embeddings,
     settings,
   }: EvaluatorModelEnvInput): Promise<ModelProviderEvaluatorModelEnv> {
-    const modelProviders = await getProjectModelProviders(this.#modelProviders, projectId);
-    const provider = model.split("/")[0]!;
-    const modelProvider = modelProviders[provider];
-
-    if (!modelProvider) {
-      throw new EvaluatorConfigError(`Provider ${provider} is not configured`);
-    }
-    if (!modelProvider.enabled) {
-      throw new EvaluatorConfigError(`Provider ${provider} is not enabled`);
-    }
-
-    const modelName = model.split("/").slice(1).join("/");
-    const modelList = embeddings ? modelProvider.embeddingsModels : modelProvider.models;
-    const customModelList = embeddings
-      ? modelProvider.customEmbeddingsModels
-      : modelProvider.customModels;
-    const isCustomModel = customModelList?.some((entry) => entry.modelId === modelName);
-
-    if (modelList && modelList.length > 0 && !modelList.includes(modelName) && !isCustomModel) {
-      const served = await this.#isServedByAnyRow({ projectId, provider, model: modelName });
-      if (!served) {
-        throw new EvaluatorConfigError(
-          `Model ${modelName} is not in the ${
-            embeddings ? "embedding models" : "models"
-          } list for ${provider}, please select another model for running this evaluation`,
-        );
-      }
-    }
+    const modelProvider = await this.#providerServing({ projectId, model, embeddings });
 
     const prefix = embeddings ? "X_LITELLM_EMBEDDINGS_" : "X_LITELLM_";
     const call = await this.#modelProviders.prepareLangevalsExecution({ model, projectId });
@@ -118,6 +96,54 @@ export class ModelProviderEvaluatorModelEnvService {
       },
       headers: call.headers,
     };
+  }
+
+  /** Refuses a judge model the project's providers do not serve, as `prepare` refuses it. */
+  async assertEnabled({ projectId, model }: EvaluatorModelInput): Promise<void> {
+    await this.#providerServing({ projectId, model, embeddings: false });
+  }
+
+  /** The model's provider, or the config error an evaluation files as "model not enabled". */
+  async #providerServing({
+    projectId,
+    model,
+    embeddings,
+  }: EvaluatorModelInput & { embeddings: boolean }): Promise<LegacyModelProviderExecution> {
+    const modelProviders = await getProjectModelProviders(this.#modelProviders, projectId);
+    const provider = model.split("/")[0]!;
+    const modelProvider = modelProviders[provider];
+
+    if (!modelProvider) {
+      throw new EvaluatorConfigError(`Provider ${provider} is not configured`, {
+        meta: MODEL_NOT_ENABLED,
+      });
+    }
+    if (!modelProvider.enabled) {
+      throw new EvaluatorConfigError(`Provider ${provider} is not enabled`, {
+        meta: MODEL_NOT_ENABLED,
+      });
+    }
+
+    const modelName = model.split("/").slice(1).join("/");
+    const modelList = embeddings ? modelProvider.embeddingsModels : modelProvider.models;
+    const customModelList = embeddings
+      ? modelProvider.customEmbeddingsModels
+      : modelProvider.customModels;
+    const isCustomModel = customModelList?.some((entry) => entry.modelId === modelName);
+
+    if (modelList && modelList.length > 0 && !modelList.includes(modelName) && !isCustomModel) {
+      const served = await this.#isServedByAnyRow({ projectId, provider, model: modelName });
+      if (!served) {
+        throw new EvaluatorConfigError(
+          `Model ${modelName} is not in the ${
+            embeddings ? "embedding models" : "models"
+          } list for ${provider}, please select another model for running this evaluation`,
+          { meta: MODEL_NOT_ENABLED },
+        );
+      }
+    }
+
+    return modelProvider;
   }
 
   /** Only a row serving the model clears the list check; a failed lookup is the config error. */

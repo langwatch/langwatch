@@ -15,6 +15,7 @@ import {
   GRANT_SOURCE_BRAID,
   GrantValidationError,
   PlatformPermissionNotAssignableError,
+  RoleViewerRightFixedError,
   PLATFORM_OPERATOR_ROLE_ID,
   PLATFORM_TENANT_ID,
   type AuthzAttachSharedProjectGrantInput,
@@ -60,6 +61,7 @@ import {
   userIdsNeedingStamp,
   validateMembershipBootstrap,
 } from "../rules/membership-stamp-fence.rules.ts";
+import { carriesViewerRight } from "../rules/viewer-right.rules.ts";
 import type { AuthzGrantsCommandDispatcher } from "../services/authz-grants-command-dispatcher.service.ts";
 
 const logger = createLogger("langwatch:authz:ledger");
@@ -970,6 +972,7 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     refuseMintedOnlyPermissions(permissions);
     if (kind === "custom") {
       await this.refuseAddedPlatformPermissions({ organizationId, roleId, permissions });
+      await this.refuseMovedViewerRight({ organizationId, roleId, permissions });
     }
     // A caller's fixed time keeps a late retry of its fact older than any later define.
     const occurredAtMs = callerOccurredAtMs ?? this.now();
@@ -1090,6 +1093,25 @@ export class EventingAuthzLedgerAdapter implements AuthzCompatibilityLedger {
     const kept = new Set(storedPermissionsSchema.safeParse(found?.permissions).data ?? []);
     const added = platformOnly.filter((permission) => !kept.has(permission));
     if (added.length > 0) throw new PlatformPermissionNotAssignableError({ permissions: added });
+  }
+
+  /**
+   * A custom role carries the right to look inside personal projects from its creation, or never
+   * (ADR-272). A role not stored here is being created, or is an old row not imported yet: the
+   * role module compares that row before it asks for an edit.
+   */
+  private async refuseMovedViewerRight({
+    organizationId,
+    roleId,
+    permissions,
+  }: {
+    organizationId: string;
+    roleId: string;
+    permissions: readonly string[];
+  }): Promise<void> {
+    const found = await this.options.reads.findLiveRole({ roleId, organizationId });
+    if (!found || carriesViewerRight(found.permissions) === carriesViewerRight(permissions)) return;
+    throw new RoleViewerRightFixedError({ roleId });
   }
 
   /**

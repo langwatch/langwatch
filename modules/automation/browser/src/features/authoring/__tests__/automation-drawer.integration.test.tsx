@@ -11,7 +11,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AutomationToast } from "../../../behavior/automation-feedback.ts";
 import { AutomationHostProvider } from "../../../model/automation-host.ts";
 import { fakeAutomationHost } from "../../../testing.tsx";
-import { AutomationDrawer, RegisteredAutomationDrawer } from "../ui/sections/automation-drawer.tsx";
+import { RegisteredAutomationEditorDrawer } from "../../../ui/sections/automation-statement-drawer.tsx";
+import { AutomationDrawer } from "../ui/sections/automation-drawer.tsx";
 import { useAutomationStore } from "../ui/sections/automation-selectors.ts";
 import { INITIAL_DRAFT } from "../ui/sections/draft-model.ts";
 
@@ -536,7 +537,7 @@ describe("AutomationDrawer", () => {
     describe("when the author closes an untouched create", () => {
       it("closes the drawer its address names", async () => {
         const user = userEvent.setup();
-        render(<RegisteredAutomationDrawer />, { wrapper: Wrapper });
+        render(<RegisteredAutomationEditorDrawer />, { wrapper: Wrapper });
 
         await user.click(await screen.findByRole("button", { name: /close/i }));
 

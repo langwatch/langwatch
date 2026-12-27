@@ -1,4 +1,5 @@
 import type {
+  StoredErrorPage,
   StoredErrorRewrite,
   StoredErrorRows,
   StoredErrorRow,
@@ -26,14 +27,18 @@ export abstract class EvaluationStoredErrorRepository implements StoredErrorRows
     limit: number;
   }): Promise<string[]>;
 
+  abstract findWeeks(params: { tenantId: string; afterWeek: number }): Promise<number[]>;
+
   abstract findRowsWithSecretShapedErrors(params: {
     tenantId: string;
+    week: number;
     afterKey: string;
     limit: number;
-  }): Promise<EvaluationStoredErrorRow[]>;
+  }): Promise<StoredErrorPage<EvaluationStoredErrorRow>>;
 
   abstract rewriteErrorTexts(params: {
     tenantId: string;
+    week: number;
     row: EvaluationStoredErrorRow;
     signal: AbortSignal;
   }): Promise<StoredErrorRewrite>;

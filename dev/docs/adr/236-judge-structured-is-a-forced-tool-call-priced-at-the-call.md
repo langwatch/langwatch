@@ -51,6 +51,12 @@ timeoutMs, maxRetries?, temperature? })`, answering `{ object, model, usage, cos
 - **Metering.** The handle is the same metered handle every platform call uses, so the call
   reaches the spend ledger with no extra code.
 
+**Amended 2026-12-24.** `generateStructured` (scenario generation, the trace AI query) still asks
+for a JSON response format, except on Anthropic and Bedrock, where the gateway refuses it. There it
+uses an answer tool by the rule above: forced, or only asked for on the Claude models that refuse a
+forced one. A model that refuses the tool, or finishes without calling it, is asked once more for
+JSON in the system turn. `judgeStructured` has no such second attempt.
+
 ## Rationale / Trade-offs
 
 Extending `generateStructured` would change the answer shape for its callers and keep the

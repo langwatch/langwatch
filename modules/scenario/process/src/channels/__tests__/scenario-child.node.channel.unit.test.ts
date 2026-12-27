@@ -5,6 +5,7 @@
  */
 import { EventEmitter } from "events";
 
+import type * as observabilityModule from "@langwatch/observability";
 import {
   VOICE_NONCE_REGISTER_MESSAGE,
   type ChildProcessJobData,
@@ -14,6 +15,15 @@ import {
   JUDGE_TRACE_READ_RESULT_MESSAGE,
 } from "@langwatch/scenario-contract/judge-trace-child-messages";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const logWarn = vi.hoisted(() => vi.fn());
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const child = { info: vi.fn(), warn: logWarn, error: vi.fn(), debug: vi.fn() };
+  return {
+    ...(await importOriginal<typeof observabilityModule>()),
+    createLogger: () => ({ ...child, child: () => child }),
+  };
+});
 
 vi.mock("../scenario-child.spawn.channel.ts", () => ({
   ScenarioChildSpawn: {
@@ -309,6 +319,31 @@ describe("NodeScenarioChildChannel", () => {
         ),
       );
       expect(judgeTraces.projects).toEqual(["proj-1"]);
+    });
+
+    /** @scenario "A judge's trace request that fails is logged as an error" */
+    it("logs a read that fails by its error and answers 503", async () => {
+      const refused = new Error("the read failed");
+      const adapter = NodeScenarioChildChannel.create({ config: childConfig });
+      await adapter.start({
+        jobData: job(),
+        environment,
+        pool: poolWith(job()),
+        nonces: nonces(),
+        judgeTraces: () => ({
+          pin: async () => ({ ok: true }),
+          read: () => Promise.reject(refused),
+        }),
+      });
+      spawned[0]?.emit("message", {
+        type: JUDGE_TRACE_READ_MESSAGE,
+        requestId: "r1",
+        traceId: RUN_TRACE_ID,
+      });
+      await vi.waitFor(() => expect(childSend).toHaveBeenCalled());
+
+      expect(logWarn).toHaveBeenCalledWith({ error: refused }, "Judge trace request failed");
+      expect(childSend.mock.calls[0]?.[0]).toMatchObject({ status: 503 });
     });
 
     /** @scenario "A code target's run is unchanged" */

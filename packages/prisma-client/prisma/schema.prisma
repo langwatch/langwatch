@@ -1207,6 +1207,17 @@ model SeatRequest {
   @@index([userId])
 }
 
+/// An admin asked for overseer access to the organization's personal projects (modules/organization/
+/// specs/overseer-access-request.feature). One row per organization; it never turns access on.
+model OverseerAccessRequest {
+  organizationId    String    @id
+  requestedByUserId String
+  reason            String?
+  requestedAt       DateTime
+  /// When LangWatch staff were told; null while they were not.
+  staffNotifiedAt   DateTime?
+}
+
 /// Held by the one seat-taking write running on an organization (seat-requests.feature). A
 /// row past expiresAt is free to take; a holder deletes its own row when its write is done.
 model OrganizationSeatLease {
@@ -1215,6 +1226,50 @@ model OrganizationSeatLease {
   holder         String
   expiresAt      DateTime
   createdAt      DateTime @default(now())
+}
+
+/// An organization's move between ClickHouse servers, owned by process-stores: one row per
+/// organization that ever moved. Which server serves it is `Organization.privateClickHouseLabel`.
+/// Spec: specs/private-dataplane/clickhouse-live-switch.feature.
+model ClickHouseServerMove {
+  organizationId String   @id
+  /// The label of the staged route the organization moves to or back from.
+  label          String
+  /// Grows with every change, so a process reports exactly the state it follows.
+  number         Int
+  /// open | held
+  phase          String
+  /// When the hold began, and when any reader opens it again unless its driver renews it.
+  heldSince      DateTime?
+  heldUntil      DateTime?
+  /// The database of aliases its writes go through; null while no move is prepared.
+  writeDatabase  String?
+  /// On a managed server, which has no alias tables: the role its writes name instead.
+  writeRole      String?
+  /// The role its writes name once a hold ran out, while the user's default role is closed.
+  returnRole     String?
+  /// out | back: the way `copiedSince` was copied, kept when a move is undone; null once switched.
+  direction      String?
+  /// Why the state last changed, for the operator who reads it.
+  note           String?
+  /// Every row written before this is on the other server; null until a full copy ended.
+  copiedSince    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now())
+}
+
+/// What each serving process follows of a move, stamped by the database's clock. A process that
+/// serves (the upgrade ledger's roster) with no report here does not follow moves.
+model ClickHouseServerMoveReport {
+  organizationId String
+  /// The process id of the serving roster: `<host>:<pid>:<role>`.
+  processId      String
+  number         Int
+  /// Writes that started under an earlier number and still run.
+  earlierWrites  Int
+  reportedAt     DateTime @default(now())
+
+  @@id([organizationId, processId])
 }
 
 /// The mail log for seat requests and refused sign-ins: at most one row per organization,
@@ -1458,6 +1513,12 @@ model Organization {
   piiRedactionModelAcceptedAt DateTime?
   /// The admin who accepted it, so the record names a person.
   piiRedactionModelAcceptedByUserId String?
+  /// When an organization admin accepted the PII price for checks alone: PII
+  /// evaluators, guardrails and /v1/pii (ADR-201 decision 15). Traces keep
+  /// waiting for the acceptance above. Billing counts from the earlier one.
+  piiChecksPriceAcceptedAt DateTime?
+  /// The admin who accepted it.
+  piiChecksPriceAcceptedByUserId String?
   /// When the last license sync succeeded.
   connectLastSyncAt       DateTime?
   /// The code of the failure the last sync ended on, cleared on the next
@@ -2350,6 +2411,7 @@ model Monitor {
   updatedAt         DateTime                @default(now()) @updatedAt
   autoPausedAt      DateTime? // Set when the monitor paused itself because its evaluations mostly errored
   autoPausedReason  String? // Why it paused itself; cleared with autoPausedAt when enabled again
+  autoPausedCause   String? // The cause of the error it paused over; null when only its text says
   evaluatorLabel    String? // The evaluator's deploy label this monitor runs; null runs the latest
   createdById       String? // The user who created the monitor; null before creators were recorded
   updatedById       String? // The user who changed it last
@@ -2361,6 +2423,9 @@ model Monitor {
   matchPlan         Json? // Derived from query, level and endRule on every write
   systemCreated     Boolean                 @default(false) // Made by the system, not a member; its results are not billed (ADR-266)
   batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
+  evaluatorSince    DateTime? // Since when it runs the evaluator it runs now; null since it was made
+  piiEnabledAt      DateTime? // When paid PII detection was last switched on; null, the move switches it off
+  piiPriceConfirmedAt DateTime? // When a member said yes to its PII price in the app; the move clears it
   preconditionsAfterQuery Boolean @default(false) // A query match still answers to the preconditions (ADR-274); false keeps ADR-239
 
   @@unique([projectId, slug])
@@ -2376,7 +2441,7 @@ model OnlineEvaluationBatchWindow {
   monitorId   String
   periodStart DateTime
   periodEnd   DateTime
-  /// running, judged, capped, limited or failed
+  /// running, judged, capped, limited, failed or crashed
   status      String
   matched     Int       @default(0)
   sent        Int       @default(0)
@@ -2385,9 +2450,86 @@ model OnlineEvaluationBatchWindow {
   finishedAt  DateTime?
   /// When the batch clock recorded that the window's results settled (ADR-263)
   reportedAt  DateTime?
+  /// Its late traces are judged up to this time (ADR-261); null on an older release's window
+  lateReadAt  DateTime?
+  /// The late traces, or their conversations, that matched and sent already count (ADR-261)
+  lateItems   String[]  @default([])
+  /// The last trace a full read of its late traces reached, and when the read began (ADR-261)
+  lateAfterTraceId String?
+  lateSinceAt DateTime?
+  /// Whether its items are conversations; null on an older release's window: traces
+  byConversation Boolean?
 
   @@unique([projectId, monitorId, periodEnd])
   @@index([monitorId, periodEnd])
+}
+
+/// One batch of an online evaluation's results that people reviewed, and what each of them said
+/// (ADR-283). It holds ids and the answers given, never trace text.
+model EvaluationReviewBatch {
+  id               String    @id
+  projectId        String
+  monitorId        String
+  /// The evaluator version every result in the batch was judged with; null when it has none
+  evaluatorVersion Int?
+  /// [{ evaluationId, traceId, passed, score, label }]
+  items            Json
+  /// By evaluation id: { outcome, userId, annotationId, at }
+  reviews          Json      @default("{}")
+  createdById      String
+  createdAt        DateTime
+  closedAt         DateTime?
+  /// The monitor's id while the batch is open and null after, so only one is open at a time
+  openMonitorId    String?   @unique
+
+  @@index([projectId, monitorId, closedAt])
+}
+
+/// One backfill of an online evaluation over the traces a project already stores: where it stands,
+/// what it counted and spent, and how it ended (ADR-277).
+model OnlineEvaluationBackfill {
+  id               String    @id
+  projectId        String
+  monitorId        String
+  /// The evaluation while the backfill runs, null once it ended: one runs per evaluation at a time
+  runningMonitorId String?   @unique
+  /// The evaluator version that judges, null for an evaluation with no saved evaluator
+  evaluatorVersion Int?
+  /// The evaluation's updatedAt when the backfill started; an edit since stops it
+  monitorRevision  DateTime
+  fromAt           DateTime
+  toAt             DateTime
+  /// running, done or stopped
+  status           String
+  /// user, amount, budget, changed, errors, limit, not_enabled, off, removed or stalled
+  stopReason       String?
+  /// The budget that stopped it by name, or the last error after 50 in a row
+  stopDetail       String?
+  /// The last trace read, newest first; null before the first page
+  cursorAt         DateTime?
+  cursorTraceId    String?
+  /// Every page was read; it ends once the sent traces settled
+  readAll          Boolean   @default(false)
+  /// How many traces the preview said it would judge
+  expected         Int       @default(0)
+  checked          Int       @default(0)
+  matched          Int       @default(0)
+  alreadyJudged    Int       @default(0)
+  sent             Int       @default(0)
+  judged           Int       @default(0)
+  skipped          Int       @default(0)
+  failed           Int       @default(0)
+  errorStreak      Int       @default(0)
+  spentUsd         Float     @default(0)
+  /// The most it spends; null only for an evaluation that pays no judge
+  limitUsd         Float?
+  createdById      String?
+  createdAt        DateTime
+  /// When a page was read or a trace settled last
+  progressedAt     DateTime
+  finishedAt       DateTime?
+
+  @@index([projectId, monitorId, createdAt])
 }
 
 enum CostType {
@@ -2802,13 +2944,23 @@ model InsightProjection {
   actions                  Json?
   /// `{ body, header }` the card previews; NULL when there is none.
   draft                    Json?
+  /// person | team. A team insight is the project's, read by every reader, and its owner
+  /// column is NULL; every row folded before the column existed is "person".
+  audience                 String  @default("person")
+  /// `{ kind, ref }` of the Langy turn that filed it; NULL when that turn had none.
+  turnSource               Json?
+  /// `turnSource` as one exact-match text (kind, then ref sorted by key), so a lookup by
+  /// source is an index probe and not a JSON comparison. NULL with `turnSource`.
+  turnSourceKey            String?
 
   @@index([projectId, filedAt])
   @@index([projectId, ownerUserId, filedAt])
+  @@index([projectId, audience, filedAt])
+  @@index([projectId, turnSourceKey])
 }
 
-/// One reader's own state on one insight (seen, done, kept), folded from the same stream.
-/// An insight has one reader today, its owner; a later forward may add more.
+/// One reader's own state on one insight (seen, done, kept, postponed, acted), folded from the
+/// same stream: a personal insight's owner, or each member reading a team insight.
 model InsightReaderProjection {
   id                String @id
   projectId         String
@@ -2819,6 +2971,13 @@ model InsightReaderProjection {
   keptAt            Float?
   /// Out of the reader's Inbox until then; NULL when not postponed.
   postponedUntil    Float?
+  /// When they postponed it; NULL when not postponed.
+  postponedAt       Float?
+  /// Their last press or comment on the card: when, action | comment, and the action a
+  /// press named (NULL for a comment). NULL until they made one.
+  actedAt           Float?
+  actionKind        String?
+  actionId          String?
   createdAt         Float
   updatedAt         Float
   occurredAt        Float
@@ -3071,9 +3230,15 @@ model Trigger {
   // Why the platform paused this automation, and when. NULL means it was not
   // paused by the platform: `active = false` alone cannot distinguish an
   // automation a customer switched off from one runaway containment stopped,
-  // and resuming must clear both. Today the only value is "runaway_volume".
+  // and resuming must clear both: "runaway_volume", or "query_refused:" and what is hidden.
   pausedReason         String?
   pausedAt             DateTime?                 @db.Timestamptz(3)
+  // The first of the refusals in a row of `query` by the privacy settings; the next tick's one
+  // pauses it. NULL = the query was last read, or changed, or the automation switched, since.
+  queryRefusedAt       DateTime?                 @db.Timestamptz(3)
+  // Who last created or changed it: a user, or `svc_<project>` for a key with no user (ADR-272).
+  // A plain id, no relation. NULL = saved before this column; the audit log is asked instead.
+  savedById            String?
   message              String?
   deleted              Boolean                   @default(false)
   alertType            AlertType?
@@ -3466,14 +3631,16 @@ model Annotation {
   email          String?
   scoreOptions   Json?
   expectedOutput String?
-  // "span" | "field" | "message"; null = the trace as a whole
+  // "span" | "field" | "message" | "evaluation"; null = the trace as a whole
   anchorKind     String?
   // The element the comment names: a spanId for span and field anchors, the
-  // turn's traceId for a message anchor
+  // turn's traceId for a message anchor, the evaluation's id for an evaluation anchor
   anchorId       String?
   // What inside that element: "output", "params.temperature", or a message's
   // key; null = the whole element
   anchorPath     String?
+  // What an evaluation result should have been: { passed?, label?, score? } (ADR-283)
+  correction     Json?
 
   @@index([projectId])
   @@index([traceId])
@@ -3954,17 +4121,19 @@ model LangyPullRequest {
 
 /// Rebuildable operational message fact. One source event produces one row.
 model LangyMessageProjection {
-  id             String @id @default(nanoid())
+  id             String  @id @default(nanoid())
   projectId      String
-  ConversationId String @map("conversationId")
-  MessageId      String @map("messageId")
-  Role           String @map("role")
-  Parts          Json   @map("parts")
-  SourceEventId  String @map("sourceEventId")
-  OccurredAt     Float  @map("occurredAt")
-  AcceptedAt     Float  @map("acceptedAt")
-  CreatedAt      Float  @map("createdAt")
-  UpdatedAt      Float  @map("updatedAt")
+  ConversationId String  @map("conversationId")
+  MessageId      String  @map("messageId")
+  Role           String  @map("role")
+  Parts          Json    @map("parts")
+  /// Who sent the message; null for an answer, an import, or a row from before it was kept.
+  UserId         String? @map("userId")
+  SourceEventId  String  @map("sourceEventId")
+  OccurredAt     Float   @map("occurredAt")
+  AcceptedAt     Float   @map("acceptedAt")
+  CreatedAt      Float   @map("createdAt")
+  UpdatedAt      Float   @map("updatedAt")
 
   @@unique([projectId, ConversationId, MessageId])
   @@unique([projectId, SourceEventId])
@@ -5539,7 +5708,7 @@ model ApiKey {
   permissionMode  String        @default("all") // "all" | "readonly" | "restricted"
   userId          String?
   user            User?         @relation(fields: [userId], references: [id], onDelete: Restrict)
-  createdByUserId String? // null = self-created; set when admin creates for another user
+  createdByUserId String? // who made the key, or who else last rotated it; null on older keys
   organizationId  String
   organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   roleBindings    RoleBinding[]
@@ -6385,6 +6554,12 @@ model GatewayGuardrail {
   description String?
   evaluatorId String
   evaluator   Evaluator                   @relation("EvaluatorGatewayGuardrails", fields: [evaluatorId], references: [id], onDelete: Restrict)
+  /// The deploy label the evaluator runs at; null runs its latest version (ADR-285).
+  evaluatorLabel String?
+  /// Which part of the call each evaluator variable reads: { name: "input" | "output" }.
+  variables   Json?
+  /// Whether the evaluator's AS_GUARDRAIL monitor says what runs, as for every row before ADR-285.
+  usesMonitor Boolean                     @default(true)
   direction   GatewayGuardrailDirection
   failureMode GatewayGuardrailFailureMode @default(FAIL_CLOSED)
 
@@ -9178,6 +9353,7 @@ model PiiRedactionDailyOutcome {
 
 /// PII redaction model usage per UTC day, organization, use ("trace_masking", "evaluator") and
 /// outcome, owned by data-privacy: batches, texts, characters, model calls and held repeats.
+/// The free columns sum its unpriced calls: billable characters, and what they cost LangWatch.
 model PiiRedactionDailyUsage {
   day              DateTime @db.Date
   organizationId   String
@@ -9190,7 +9366,30 @@ model PiiRedactionDailyUsage {
   heldTexts        BigInt   @default(0)
   heldCalls        BigInt   @default(0)
   oversizedBatches Int      @default(0)
+  freeCharacters   BigInt   @default(0)
+  freeCostNanoUsd  BigInt   @default(0)
   updatedAt        DateTime @updatedAt
 
   @@id([day, organizationId, use, outcome])
+}
+
+/// An organization whose PII redaction model LangWatch pays for, owned by data-privacy: when one
+/// of its admins accepted paying instead, whether staff keep it free whatever its admins change,
+/// and the last month operators heard its cap was reached.
+model PiiModelFinancing {
+  organizationId  String    @id
+  endedAt         DateTime?
+  endedByUserId   String?
+  keptFree        Boolean   @default(false)
+  capNoticedMonth DateTime? @db.Date
+  /// Staff keep PII checks free up to this much a month at list price; null when not.
+  checksFreeMonthlyNanoUsd BigInt?
+  /// The monthly maximum staff set on PII checks; null for the default.
+  checksMaximumNanoUsd     BigInt?
+  /// The last maximum notice sent for checks, kept as capNoticedMonth is.
+  checksNoticedMonth       DateTime? @db.Date
+  /// The maximum that notice named, and whether the checks were paid for; another has its own.
+  checksNoticedMaximumNanoUsd BigInt?
+  checksNoticedCharged        Boolean?
+  updatedAt       DateTime  @updatedAt
 }

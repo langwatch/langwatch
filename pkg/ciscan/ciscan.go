@@ -145,9 +145,26 @@ type Job struct {
 	TimeoutMinutes any               `yaml:"timeout-minutes"`
 	Permissions    Permissions       `yaml:"permissions"`
 	Env            map[string]string `yaml:"env"`
+	Concurrency    yaml.Node         `yaml:"concurrency"`
 	// Services names the job's service containers; their settings are not modeled.
 	Services map[string]yaml.Node `yaml:"services"`
+	Strategy Strategy             `yaml:"strategy"`
+	Defaults Defaults             `yaml:"defaults"`
 	Steps    []Step               `yaml:"steps"`
+}
+
+// Strategy is a job's strategy block. The matrix is a mapping of lists and
+// expressions, or one expression, so it stays a yaml.Node.
+type Strategy struct {
+	Matrix yaml.Node `yaml:"matrix"`
+}
+
+// Defaults is a job's defaults block.
+type Defaults struct {
+	Run struct {
+		// WorkingDirectory is where a step runs that names no directory itself.
+		WorkingDirectory string `yaml:"working-directory"`
+	} `yaml:"run"`
 }
 
 // PullRequest is the `on.pull_request` trigger and the event types that fire

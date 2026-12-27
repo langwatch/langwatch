@@ -1,30 +1,37 @@
 /**
- * Whether a call of yes or no questions really routes with the search route, and the most its
- * sends can cost us. The caller sends the route only on `routed`, so a kept answer is never named
- * as a routed one when the deployed table sends every search slot to the hosted classifier.
+ * Whether a call really routes with the search route, and the most its sends can cost us. The
+ * caller sends the route only on `routed`, so a kept answer is never named as a routed one when
+ * the deployed table sends every search slot to the hosted classifier.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 
 import {
   INSTANT_EVAL_ROUTED_MAX_QUESTIONS,
   instantEvalJudgeEnabledFallbacksOf,
-  instantEvalJudgeEntryBackends,
-  INSTANT_EVAL_JUDGE_MODES,
+  instantEvalJudgeStepsOf,
   SEARCH_ROUTE,
   type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeRouteTable,
   type InstantEvalQuestion,
   type InstantEvalRoutedSearchCall,
+  type InstantEvalRoutedSearchCallInput,
 } from "@langwatch/instant-eval-judge-contract";
 
 import {
   instantEvalJudgeGateInputOf,
   instantEvalJudgeGateQuestionOf,
 } from "./instant-eval-judge-gate.rules.ts";
-import { instantEvalJudgeSendWorstCaseNanoUsd } from "./instant-eval-judge-route-cost.rules.ts";
+import {
+  instantEvalJudgeLongestTextOf,
+  instantEvalJudgeSendWorstCaseNanoUsd,
+} from "./instant-eval-judge-route-cost.rules.ts";
+import { instantEvalJudgeKindGroupsOf } from "./instant-eval-judge-route-merge.rules.ts";
 import {
   instantEvalJudgeRoutePlanOf,
   type InstantEvalJudgeRoutePlan,
+  isInstantEvalJudgeFirstSendCompared,
+  usableEntryOf,
 } from "./instant-eval-judge-route.rules.ts";
 
 const UNROUTED: InstantEvalRoutedSearchCall = { outcome: "unrouted" };
@@ -33,55 +40,92 @@ export function instantEvalJudgeSearchCallOf({
   table,
   pricing,
   isCloud,
+  hasHostedClassifier = true,
   text,
   questions,
-}: {
+  coverage = "yes_no",
+  route = SEARCH_ROUTE,
+}: InstantEvalRoutedSearchCallInput & {
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
   isCloud: boolean;
-  text: string;
-  questions: readonly InstantEvalQuestion[];
+  /** False where the table names none: a call left unrouted there would have no answer. */
+  hasHostedClassifier?: boolean;
+  /** The route a call already carries, whose own mode and token count choose the backends. */
+  route?: InstantEvalJudgeRouteRequest;
 }): InstantEvalRoutedSearchCall {
   if (!isCloud) return UNROUTED;
-  if (questions.length === 0 || questions.length > INSTANT_EVAL_ROUTED_MAX_QUESTIONS) {
-    return UNROUTED;
+  const isEveryCall = coverage === "every_call" || !hasHostedClassifier;
+  if (!isEveryCall && !isSmallYesNoCall(questions)) return UNROUTED;
+  // No group where nothing is asked, or where the table routes no slot for a kind that is.
+  const groups = instantEvalJudgeKindGroupsOf({ questions, table });
+  if (groups.length === 0) return UNROUTED;
+  let ceilingNanoUsd = 0;
+  let isAnyReachingAnLlm = false;
+  for (const { kind, questions: asked } of groups) {
+    const plan = instantEvalJudgeRoutePlanOf({ route, text, questions: asked, table, kind });
+    isAnyReachingAnLlm ||= isReachingAnLlm({ legs: plan, table });
+    ceilingNanoUsd += instantEvalJudgeSearchCeilingNanoUsd({
+      plan,
+      table,
+      pricing,
+      text,
+      questions: asked,
+    });
   }
-  if (!questions.every((question) => question.kind === "boolean")) return UNROUTED;
-  if (!isSearchReachingAnLlm({ table })) return UNROUTED;
-  const plan = instantEvalJudgeRoutePlanOf({ route: SEARCH_ROUTE, text, questions, table });
-  const ceilingNanoUsd = instantEvalJudgeSearchCeilingNanoUsd({
-    plan,
-    table,
-    pricing,
-    text,
-    questions,
-  });
-  if (!Number.isFinite(ceilingNanoUsd)) return UNROUTED;
-  return { outcome: "routed", ceilingNanoUsd };
+  // With no classifier the judge routes a call anyway, so one whose own backends are off is held
+  // as routed too: this text may be a probe whose length bucket is not the one the rows fall in.
+  const isRoutedAnyway = !hasHostedClassifier && isSearchReachingAnLlm({ table });
+  const isKept = isAnyReachingAnLlm || isRoutedAnyway;
+  if (!isKept || !Number.isFinite(ceilingNanoUsd)) return UNROUTED;
+  return {
+    outcome: "routed",
+    ceilingNanoUsd,
+    ...(hasHostedClassifier ? {} : { isOnlyAnswer: true }),
+    ...(pricing.searchCeiling ? { runCeiling: pricing.searchCeiling } : {}),
+  };
+}
+
+function isSmallYesNoCall(questions: readonly InstantEvalQuestion[]): boolean {
+  return (
+    questions.length <= INSTANT_EVAL_ROUTED_MAX_QUESTIONS &&
+    questions.every((question) => question.kind === "boolean")
+  );
 }
 
 /**
- * Whether any search slot, in a mode the route can reach, has a backend that is not the hosted
- * classifier. The route names no mode, so only modes up to the default one are ever used.
+ * Whether any search slot's entry, the one the router selects for the default mode, can be
+ * answered by a backend that is not the hosted classifier.
  */
-function isSearchReachingAnLlm({ table }: { table: InstantEvalJudgeRouteTable }): boolean {
-  const reachableModes = INSTANT_EVAL_JUDGE_MODES.slice(
-    0,
-    INSTANT_EVAL_JUDGE_MODES.indexOf(table.defaultMode.search) + 1,
-  );
-  return Object.values(table.routes.search).some((slot) =>
-    reachableModes.some((mode) => {
-      const entry = slot[mode];
-      if (!entry) return false;
-      return instantEvalJudgeEntryBackends(entry).some(
-        (name) =>
-          table.backends[name]?.enabled === true &&
-          [name, ...instantEvalJudgeEnabledFallbacksOf({ backend: name, table })].some(
-            (member) => table.backends[member]?.kind !== "jev",
-          ),
-      );
-    }),
-  );
+export function isSearchReachingAnLlm({ table }: { table: InstantEvalJudgeRouteTable }): boolean {
+  return Object.values(table.routes.search).some((slot) => {
+    const { entry } = usableEntryOf({ slot, requested: table.defaultMode.search, table });
+    return isReachingAnLlm({ legs: entry, table });
+  });
+}
+
+/**
+ * Whether a leg of the entry, or an enabled fallback of one, is switched on and is not the hosted
+ * classifier. A switched-off leg still passes to its fallbacks, then to the escalation, as the
+ * route run asks them; the gate only picks a branch and never answers.
+ */
+function isReachingAnLlm({
+  legs,
+  table,
+}: {
+  legs: Pick<
+    InstantEvalJudgeRoutePlan,
+    "primary" | "pairWith" | "escalateTo" | "threshold" | "steps"
+  >;
+  table: InstantEvalJudgeRouteTable;
+}): boolean {
+  return [legs.pairWith, ...instantEvalJudgeStepsOf(legs).map((step) => step.backend)]
+    .filter((name) => name !== undefined)
+    .flatMap((name) => [name, ...instantEvalJudgeEnabledFallbacksOf({ backend: name, table })])
+    .some((name) => {
+      const backend = table.backends[name];
+      return backend?.enabled === true && backend.kind !== "jev";
+    });
 }
 
 /**
@@ -103,16 +147,30 @@ function instantEvalJudgeSearchCeilingNanoUsd({
   questions: readonly InstantEvalQuestion[];
 }): number {
   const { job } = plan;
-  const longest = plan.text.length > plan.fullText.length ? plan.text : plan.fullText;
-  const worstCase = (backend: string, asked: readonly InstantEvalQuestion[], on = longest) =>
-    instantEvalJudgeSendWorstCaseNanoUsd({
-      backend,
-      table,
-      pricing,
-      job,
-      text: on,
-      questions: asked,
-    });
+  const longest = instantEvalJudgeLongestTextOf(plan);
+  // A switched-off backend sends nothing, so it holds nothing, as the route run reads it.
+  const worstCase = ({
+    backend,
+    asked = questions,
+    on = longest,
+    comparedIds,
+  }: {
+    backend: string;
+    asked?: readonly InstantEvalQuestion[];
+    on?: string;
+    comparedIds?: ReadonlySet<string> | undefined;
+  }) =>
+    table.backends[backend]?.enabled === false
+      ? 0
+      : instantEvalJudgeSendWorstCaseNanoUsd({
+          backend,
+          table,
+          pricing,
+          job,
+          text: on,
+          questions: asked,
+          comparedIds,
+        });
   const repeats = plan.gate ? 2 : 1;
   let total = 0;
   if (plan.gate) {
@@ -120,13 +178,21 @@ function instantEvalJudgeSearchCeilingNanoUsd({
     for (const question of questions) {
       const asked = instantEvalJudgeGateQuestionOf({ name: gate.question, id: question.id });
       const on = instantEvalJudgeGateInputOf({ job, task: question.instructions, text });
-      total += worstCase(gate.backend, [asked], on);
+      total += worstCase({ backend: gate.backend, asked: [asked], on });
     }
   }
-  for (const member of [plan.primary, plan.pairWith, plan.escalateTo]) {
+  // Every send but the last step's is compared, so only they carry the longer sureness prompt.
+  const allIds = isInstantEvalJudgeFirstSendCompared(plan)
+    ? new Set(questions.map(({ id }) => id))
+    : undefined;
+  const later = instantEvalJudgeStepsOf(plan)
+    .slice(1)
+    .map((step) => step.backend);
+  for (const member of [plan.primary, plan.pairWith, ...later]) {
     if (member === undefined) continue;
+    const comparedIds = member === later.at(-1) ? undefined : allIds;
     for (const backend of [member, ...(plan.fallbacks[member] ?? [])]) {
-      total += repeats * worstCase(backend, questions);
+      total += repeats * worstCase({ backend, comparedIds });
     }
   }
   return total;

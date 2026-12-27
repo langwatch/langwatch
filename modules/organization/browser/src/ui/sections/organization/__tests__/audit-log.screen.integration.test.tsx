@@ -250,6 +250,36 @@ describe("given an Enterprise organization with a mixed audit history", () => {
       expect(screen.getByText("Chrome 129 on macOS")).toBeInTheDocument();
     });
 
+    /** @scenario "PP45b The page and the CSV say why details are missing" */
+    it("says on the row and in its detail that a personal project's details are hidden", async () => {
+      state.auditLogs = [auditRow({ detailsHidden: true })];
+      state.totalCount = 1;
+      renderWithOrganizationHost(<AuditLogScreen />, planHost());
+
+      const entry = screen.getByTestId("audit-log-entry");
+      expect(within(entry).getByText("Details hidden")).toBeInTheDocument();
+      await userEvent.click(within(entry).getByRole("button", { name: "Details" }));
+
+      const detail = screen.getByTestId("audit-log-detail");
+      expect(
+        within(detail).getByText(
+          "This is a personal project. Its details, including any error, are shown only to its owner.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    /** @scenario "PP45b The page and the CSV say why details are missing" */
+    it("says nothing of the kind on a row whose details are shown", async () => {
+      state.auditLogs = [auditRow({ args: { name: "Support" } })];
+      state.totalCount = 1;
+      renderWithOrganizationHost(<AuditLogScreen />, planHost());
+
+      await userEvent.click(screen.getByRole("button", { name: "Details" }));
+
+      expect(screen.queryByText("Details hidden")).toBeNull();
+      expect(screen.queryByText(/This is a personal project/)).toBeNull();
+    });
+
     /** @scenario A change reads inline as its fields, old to new */
     it("summarises the change and the full diff in the detail it opens", async () => {
       state.auditLogs = [
@@ -281,6 +311,17 @@ describe("given an Enterprise organization with a mixed audit history", () => {
       expect(screen.queryByTestId("audit-log-error")).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole("button", { name: "Details" }));
       expect(screen.getByTestId("audit-log-error")).toHaveTextContent("FORBIDDEN: not allowed");
+    });
+
+    /** @scenario "PP45d A failed action still reads as failed" */
+    it("marks a row failed whose details, and so its error, are hidden", async () => {
+      state.auditLogs = [auditRow({ detailsHidden: true, hasFailed: true })];
+      state.totalCount = 1;
+      renderWithOrganizationHost(<AuditLogScreen />, planHost());
+
+      expect(within(screen.getByTestId("audit-log-entry")).getByText("Failed")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Details" }));
+      expect(screen.queryByTestId("audit-log-error")).not.toBeInTheDocument();
     });
 
     /** @scenario A burst of identical events by one actor reads as one row */

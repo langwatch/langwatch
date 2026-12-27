@@ -148,6 +148,7 @@ export class OrganizationGroupService {
       organizationId: parsed.organizationId,
       caller: parsed.caller,
       grants: bindings,
+      isForGroup: true,
     });
     const baseSlug = this.groupIdentities.slugify(parsed.name);
     const slug = await this.groups.nextAvailableSlug({
@@ -325,6 +326,7 @@ export class OrganizationGroupService {
       organizationId: parsed.organizationId,
       caller: parsed.caller,
       grants: parsed.grantsToCreate,
+      isForGroup: true,
     });
     const currentBindings = await this.bindings.readGroupBindings(parsed);
     const deletedIds = new Set(parsed.grantIdsToRevoke);

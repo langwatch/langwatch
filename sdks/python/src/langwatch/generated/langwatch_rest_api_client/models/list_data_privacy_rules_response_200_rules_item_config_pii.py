@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, TypeVar, cast
+from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
@@ -12,6 +12,12 @@ from ..models.list_data_privacy_rules_response_200_rules_item_config_pii_skip_ca
     ListDataPrivacyRulesResponse200RulesItemConfigPiiSkipCategoriesItem,
 )
 from ..types import UNSET, Unset
+
+if TYPE_CHECKING:
+    from ..models.list_data_privacy_rules_response_200_rules_item_config_pii_read_around import (
+        ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround,
+    )
+
 
 T = TypeVar("T", bound="ListDataPrivacyRulesResponse200RulesItemConfigPii")
 
@@ -25,6 +31,7 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPii:
         except_patterns (list[str] | Unset):
         fields (list[str] | Unset):
         skip_categories (list[ListDataPrivacyRulesResponse200RulesItemConfigPiiSkipCategoriesItem] | Unset):
+        read_around (ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround | Unset):
     """
 
     level: ListDataPrivacyRulesResponse200RulesItemConfigPiiLevel
@@ -32,6 +39,7 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPii:
     except_patterns: list[str] | Unset = UNSET
     fields: list[str] | Unset = UNSET
     skip_categories: list[ListDataPrivacyRulesResponse200RulesItemConfigPiiSkipCategoriesItem] | Unset = UNSET
+    read_around: ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         level = self.level.value
@@ -55,6 +63,10 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPii:
                 skip_categories_item = skip_categories_item_data.value
                 skip_categories.append(skip_categories_item)
 
+        read_around: dict[str, Any] | Unset = UNSET
+        if not isinstance(self.read_around, Unset):
+            read_around = self.read_around.to_dict()
+
         field_dict: dict[str, Any] = {}
 
         field_dict.update(
@@ -70,11 +82,17 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPii:
             field_dict["fields"] = fields
         if skip_categories is not UNSET:
             field_dict["skipCategories"] = skip_categories
+        if read_around is not UNSET:
+            field_dict["readAround"] = read_around
 
         return field_dict
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.list_data_privacy_rules_response_200_rules_item_config_pii_read_around import (
+            ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround,
+        )
+
         d = dict(src_dict)
         level = ListDataPrivacyRulesResponse200RulesItemConfigPiiLevel(d.pop("level"))
 
@@ -95,12 +113,20 @@ class ListDataPrivacyRulesResponse200RulesItemConfigPii:
 
                 skip_categories.append(skip_categories_item)
 
+        _read_around = d.pop("readAround", UNSET)
+        read_around: ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround | Unset
+        if isinstance(_read_around, Unset):
+            read_around = UNSET
+        else:
+            read_around = ListDataPrivacyRulesResponse200RulesItemConfigPiiReadAround.from_dict(_read_around)
+
         list_data_privacy_rules_response_200_rules_item_config_pii = cls(
             level=level,
             entities=entities,
             except_patterns=except_patterns,
             fields=fields,
             skip_categories=skip_categories,
+            read_around=read_around,
         )
 
         return list_data_privacy_rules_response_200_rules_item_config_pii

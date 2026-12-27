@@ -378,6 +378,17 @@ Feature: One ClickHouse client, reached one way, bounded where it can be seen
       And the read is not sent again without the read-only settings
       And the next read still carries readonly=2 and cancel_http_readonly_queries_on_client_close=1
 
+  # Text cut in the middle of an emoji holds half of a character pair. ClickHouse refuses the
+  # whole insert for it, and an async insert that does not wait never tells its caller. Its
+  # setting that keeps a bad escape still breaks the row when an escaped quote follows the half.
+  @unit
+  Scenario: Every routed insert replaces half of a character pair
+    Given rows whose text or keys, at any depth, hold half of a character pair
+    When the client inserts them into any table
+    Then each half is sent as the replacement character
+    And whole emoji and every other value are sent unchanged
+    And rows that hold no half are sent as they are, not copied
+
   @unit
   Scenario: ClickHouse is reached through a repository, from the application object
     Given a service needs data that lives in ClickHouse

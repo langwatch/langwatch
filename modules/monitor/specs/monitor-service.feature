@@ -24,6 +24,37 @@ Feature: Monitor service boundary
     When the repository stores both
     Then the first reads back disabled and the second reads back enabled
 
+  @integration
+  Scenario: The REST API creates a monitor switched off
+    When a monitor is created over REST with enabled false
+    Then it is answered and stored switched off
+    And one that leaves enabled out is stored switched on
+
+  @integration
+  Scenario: A check no run can use is refused by every save
+    Given a check type no evaluator has, and settings the evaluator's schema refuses
+    When a monitor is created or updated with either, in the editor or over REST
+    Then the save is refused, naming the check type or its settings
+    And nothing is written
+
+  @unit
+  Scenario: A new check type is held to the settings the monitor keeps
+    Given a stored monitor with settings of its evaluator
+    When a patch names another check type and no settings, and that type refuses the stored ones
+    Then the patch is refused, naming the settings, and nothing is written
+
+  @integration
+  Scenario: A move that keeps settings the new evaluator cannot use says how to fix it
+    Given a stored monitor whose settings do not fit another evaluator
+    When an update over REST moves it to that evaluator and names no parameters
+    Then it is refused with code "monitor_parameters_unused", which says to send empty parameters
+
+  @integration
+  Scenario: An older monitor whose check no run can use stays editable
+    Given a stored monitor whose check type no evaluator has any more
+    When an update over REST names neither its check type nor its parameters
+    Then the update is saved
+
   @unit
   Scenario: A module caller creates a monitor under the id it gives
     Given a create command from another module that names an id
@@ -158,10 +189,30 @@ Feature: Monitor service boundary
     And every stored backend answers the same refusal
 
   @unit
+  Scenario: A change made on a monitor as it stands keeps what it does not name
+    Given a member changed only the query of an online evaluation they had opened
+    When the change is sent with the time the evaluation was last changed when they opened it
+    Then the query is written and the name, sampling and judge settings stay as they were
+
+  @unit
+  Scenario: A change made on a monitor another member changed since is refused
+    Given another member saved the online evaluation after it was opened
+    When the change is sent with the time the evaluation was last changed when it was opened
+    Then it is refused as monitor_changed and the other member's save stays as it is
+    And a save that lands between the read and the write of the change refuses it too
+
+  @unit
   Scenario: A monitor's platform link is built on the process's public base URL
     Given a process whose deployment named a public base URL
     When the monitor app builds a monitor's platform link
     Then the link starts with that base URL, the project slug and the monitor path
+
+  @unit
+  Scenario: An evaluation moved to another evaluator says since when it runs it
+    Given an online evaluation that runs one evaluator
+    When a member moves it to another evaluator
+    Then it holds the time of the move
+    And renaming it, or saving it with the same evaluator, keeps that time
 
   @unit
   Scenario: A system-created evaluation a member repurposes is billed

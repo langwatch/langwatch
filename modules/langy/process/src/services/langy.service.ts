@@ -118,6 +118,11 @@ export class LangyService {
     return this.credentials.setEgressAllowlist({ projectId, allowlist });
   }
 
+  /** For a caller already bound to the conversation; asks nothing about a reader. */
+  findCurrentTurnId(input: { projectId: string; conversationId: string }): Promise<string | null> {
+    return this.conversations.findCurrentTurnId(input);
+  }
+
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<LangyUsageCount> {
     return this.conversations.countUsage(input);
   }
@@ -171,11 +176,11 @@ export class LangyService {
     return this.conversations.findTurn(input);
   }
 
-  /** Writes one line into the transcript without starting a turn (ADR-129). */
-  recordUserMessage(
-    input: Parameters<LangyConversationService["recordUserMessage"]>[0],
-  ): ReturnType<LangyConversationService["recordUserMessage"]> {
-    return this.conversations.recordUserMessage(input);
+  /** Writes one system notice into the transcript without starting a turn (ADR-129). */
+  recordSystemNotice(
+    input: Parameters<LangyConversationService["recordSystemNotice"]>[0],
+  ): ReturnType<LangyConversationService["recordSystemNotice"]> {
+    return this.conversations.recordSystemNotice(input);
   }
 
   /** Every card the developer's machine raised in one conversation (ADR-129). */

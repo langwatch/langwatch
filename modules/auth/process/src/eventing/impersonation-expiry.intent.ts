@@ -29,10 +29,7 @@ export function runImpersonationExpiry(deps: ImpersonationExpiryDeps): () => Pro
         before: startedAt - SWEEP_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "impersonation expiry outbox retention failed",
-      );
+      logger.warn({ error }, "impersonation expiry outbox retention failed");
     }
   };
 }

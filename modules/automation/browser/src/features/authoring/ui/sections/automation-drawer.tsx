@@ -39,7 +39,6 @@ import {
 } from "../../../../behavior/automation-feedback.ts";
 import {
   useAppBaseUrl,
-  useCloseAddressedDrawer,
   useOrganizationTeamProject,
 } from "../../../../behavior/automation-session.ts";
 import { useAutomation } from "../../../../behavior/use-automation-reads.ts";
@@ -214,12 +213,6 @@ export type UiAutomationDrawerProps = {
   initialFilterQuery?: string;
   onClose?: () => void;
 };
-
-/** The editor as the registry opens it by address, where nothing else supplies `onClose`. */
-export function RegisteredAutomationDrawer({ onClose, ...props }: UiAutomationDrawerProps) {
-  const close = useCloseAddressedDrawer();
-  return <AutomationDrawer {...props} onClose={onClose ?? close} />;
-}
 
 /**
  * Orchestrator for the staged automation authoring drawer (ADR-036): owns

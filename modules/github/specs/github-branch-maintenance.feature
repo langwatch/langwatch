@@ -23,6 +23,20 @@ Feature: GitHub branch linkage maintenance
     And no further re-check is scheduled for it
 
   @unit
+  Scenario: The sweep asks GitHub nothing for a suspended organization
+    Given a due branch of an organization whose only member is suspended
+    When the sweep re-checks the branches that are due
+    Then no request is made to GitHub
+    And the branch's next re-check is pushed out, so it does not hold up other organizations' branches
+
+  @unit
+  Scenario: The sweep waits when an organization's standing cannot be read
+    Given a due branch of an organization whose standing cannot be read
+    When the sweep re-checks the branches that are due
+    Then the pass fails so the outbox retries it, and no request is made to GitHub
+    And the branch stays due
+
+  @unit
   Scenario: The sweep reads a bounded page of branches demanded recently
     Given branch bookkeeping spanning every organization
     When the sweep asks which branches are due

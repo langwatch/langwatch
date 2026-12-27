@@ -5,6 +5,7 @@ import {
   createGatewayBudgetInputSchema,
   resetGatewayBudgetInputSchema,
   updateGatewayBudgetInputSchema,
+  type GatewayAttachedGuardrail,
   type GatewayBudgetCheckInput,
   type GatewayBudgetCheckResult,
   type GatewayBudgetDetail,
@@ -24,6 +25,7 @@ import {
   type GatewayCacheRuleResource,
   type GatewayConfigBundlePersistence,
   type GatewayConfigGuardrailAttachment,
+  type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
   type GatewayResolvedBudget,
   type ResetGatewayBudgetInput,
@@ -50,7 +52,10 @@ import {
 import { isGroupNotFound, isMemberNotFound } from "../rules/gateway-organization-peer.rules.ts";
 import { assertProjectInOrganization } from "../rules/gateway-project-scope.rules.ts";
 import type { GatewayCacheRuleService } from "./gateway-cache-rule.service.ts";
-import type { GatewayGuardrailService } from "./gateway-guardrail.service.ts";
+import type {
+  GatewayGuardrailBundle,
+  GatewayGuardrailService,
+} from "./gateway-guardrail.service.ts";
 
 export type { GatewayBudgetScopeReachInput } from "@langwatch/gateway-contract";
 
@@ -322,6 +327,10 @@ export class GatewayService {
     return this.cacheRules.archive(input);
   }
 
+  findAttachedGuardrails(evaluatorIds: readonly string[]): Promise<GatewayAttachedGuardrail[]> {
+    return this.guardrails.findAttached({ evaluatorIds });
+  }
+
   guardrailList(projectId: string): Promise<GatewayGuardrailResource[]> {
     return this.guardrails.list(projectId);
   }
@@ -331,6 +340,18 @@ export class GatewayService {
     projectId: string;
   }): Promise<GatewayGuardrailResource | null> {
     return this.guardrails.findById(input);
+  }
+
+  listGuardrailEvaluators(projectId: string): Promise<GatewayGuardrailEvaluator[]> {
+    return this.guardrails.listEvaluators(projectId);
+  }
+
+  getGuardrailEvaluator(input: {
+    projectId: string;
+    evaluatorId: string;
+    label: string | null;
+  }): Promise<GatewayGuardrailEvaluator> {
+    return this.guardrails.getEvaluator(input);
   }
 
   guardrailCreate(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
@@ -351,20 +372,14 @@ export class GatewayService {
     guardrailAttachments: GatewayConfigGuardrailAttachment[];
   }): Promise<GatewayConfigBundlePersistence> {
     const cacheRules = await this.cacheRules.listEnabledForOrganization(input.organizationId);
-    if (!input.traceProjectId) {
-      return { cacheRules, guardrails: [], attachments: [] };
-    }
+    return { cacheRules, ...(await this.guardrails.bundleFor(input)) };
+  }
 
-    const guardrails = await this.guardrails.listBundleEntries(input.traceProjectId);
-    const availableGuardrailIds = new Set(guardrails.map((guardrail) => guardrail.id));
-    const attachments = input.guardrailAttachments
-      .map((attachment) => ({
-        direction: attachment.direction,
-        guardrailIds: attachment.guardrailIds.filter((id) => availableGuardrailIds.has(id)),
-      }))
-      .filter((attachment) => attachment.guardrailIds.length > 0);
-
-    return { cacheRules, guardrails, attachments };
+  guardrailBundle(input: {
+    traceProjectId: string | null;
+    guardrailAttachments: readonly GatewayConfigGuardrailAttachment[];
+  }): Promise<GatewayGuardrailBundle> {
+    return this.guardrails.bundleFor(input);
   }
 
   /** A PRINCIPAL or GROUP scope must name a person or group of the budget's own organization. */

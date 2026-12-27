@@ -6,6 +6,7 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 
 import { TENANT_IDS_SETTING } from "../../identity/tenantSetting.ts";
+import { checkTenantScope } from "../../tenantGuard.ts";
 import { column, param, sql } from "../expression.ts";
 import { fn } from "../functions.ts";
 import { clickhouseRead } from "../read.ts";
@@ -208,7 +209,7 @@ describe("the typed read builder, for the shapes the repositories issue", () => 
     });
 
     /** @scenario "A DateTime64 column is a member of bound epoch milliseconds" */
-    it("compares a DateTime64 as epoch milliseconds against an array of them", () => {
+    it("compares a DateTime64 with an array of epoch milliseconds, converted", () => {
       const built = clickhouseRead({ scope: single })
         .from(summaries)
         .select({ TraceId: summaries.TraceId })
@@ -216,9 +217,11 @@ describe("the typed read builder, for the shapes the repositories issue", () => 
         .build();
       expect(built.sql).toBe(
         "SELECT TraceId FROM trace_summaries WHERE TenantId = {tenantId:String}" +
-          " AND toUnixTimestamp64Milli(toDateTime64(OccurredAt, 3)) IN ({v0:Array(Int64)})",
+          " AND OccurredAt IN (SELECT toDateTime64(fromUnixTimestamp64Milli(arrayJoin({v0:Array(Int64)})), 3))",
       );
       expect(built.params).toEqual({ tenantId: "proj_a", v0: [1000, 2000] });
+      const { sql: text, params } = built;
+      expect(checkTenantScope({ sql: text, params: { ...params }, tenantId: "proj_a" })).toBeNull();
     });
   });
 

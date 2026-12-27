@@ -33,7 +33,8 @@ function lastRunOf(state: LastRunColumns): InsightDailyRun["lastRun"] {
     at: lastRunAt,
     outcome: lastRunOutcome,
     reason: state.lastRunReason,
-    filedCount: state.lastRunFiled ?? 0,
+    // Every outcome writes a count but one that could not be known.
+    filedCount: state.lastRunFiled,
     renewedCount: state.lastRunRenewed ?? 0,
     conversationId: state.lastRunConversationId,
   };

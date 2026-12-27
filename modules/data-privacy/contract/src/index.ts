@@ -13,3 +13,6 @@ export * from "./data-privacy.rest.ts";
 export * from "./data-privacy.visibility.ts";
 export * from "./data-privacy.config.ts";
 export * from "./data-privacy.pii-calls.ts";
+export * from "./data-privacy.pii-financing.ts";
+export * from "./data-privacy.linear-pattern.ts";
+export * from "./data-privacy.pii-read-around.ts";

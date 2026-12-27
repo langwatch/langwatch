@@ -1,4 +1,5 @@
 import { organizationCredentialOfRequest } from "@langwatch/api/rest";
+import { ledgerActorFor } from "@langwatch/authorization";
 import type { AuthzApi, AuthzServerConfig } from "@langwatch/authz-contract";
 import { defineProcessModule, type PublishedProcessModule } from "@langwatch/process";
 import { defineMigrationStep } from "@langwatch/upgrade/step";
@@ -20,9 +21,7 @@ function organizationContextOf(credential: {
 }) {
   return {
     organizationId: credential.organizationId,
-    actor: credential.userId
-      ? { type: "user" as const, id: credential.userId }
-      : { type: "system" as const, id: null },
+    actor: ledgerActorFor({ ...credential, fallback: "managementApi" }),
     caller: { type: "apiKey" as const, id: credential.apiKeyId },
   };
 }
@@ -33,9 +32,8 @@ export const authzProcessModule: PublishedProcessModule<"authz", AuthzApi, Authz
     .withChannels(authzChannels)
     .withApi(AuthzModule)
     .withTransports(authzGrantRest, authzRoleBindingRest, authzTrpcTransport)
-    // The ledger row records the member behind the key, or the system where the
-    // key acts as nobody: a service key is not a person and must not be written
-    // into the trail as one.
+    // The ledger row records the member behind the key, or the key itself as a system actor
+    // where it acts as nobody: a service key must not be written into the trail as a person.
     // Escalation is bounded by the key itself, never by its owner's wider standing.
     .provideMiddlewareContext({
       roleBindingRestContext: (request) =>

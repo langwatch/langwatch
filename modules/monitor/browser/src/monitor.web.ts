@@ -1,16 +1,26 @@
 /**
- * What a browser installs when it installs monitor: the online-evaluations
- * screen a project runs over its live traces and threads, and the templates and
- * editor that write a new one (behind release_online_evaluations_editor).
+ * The online-evaluations screen a project runs over its live traces and threads, and the templates
+ * and editor that write a new one (behind release_online_evaluations_editor). It lends evaluator's
+ * screens the evaluator editor.
  */
 
 import { defineBrowserModule } from "@langwatch/browser";
 import { FrontendFlags } from "@langwatch/feature-flag-contract";
+import {
+  EvaluationCorrectionFormToken,
+  EvaluatorEditorPageToken,
+  PiiPriceQuestionToken,
+} from "@langwatch/monitor-client";
 
 export const monitorWeb = defineBrowserModule("monitor")
   .withHosts({
     requires: ["MonitorHostApi"],
     mounts: { MonitorHostApi: { load: () => import("./behavior/monitor-host-mount.tsx") } },
+  })
+  .lends(PiiPriceQuestionToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/pii-price-question.tsx")).PiiPriceQuestion,
+    }),
   })
   .withScreens({
     "pages/[project]/online-evaluations/[monitorId]": {
@@ -51,4 +61,16 @@ export const monitorWeb = defineBrowserModule("monitor")
       flags: [FrontendFlags.release_online_evaluations_editor],
       load: () => import("./ui/sections/edit-online-evaluation.screen.tsx"),
     },
+  })
+  /** The form that corrects one result, lent to the trace drawer's evaluation cards (§10.1). */
+  .lends(EvaluationCorrectionFormToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/evaluation-correction-form.tsx"))
+        .EvaluationCorrectionForm,
+    }),
+  })
+  .lends(EvaluatorEditorPageToken, {
+    load: async () => ({
+      default: (await import("./ui/sections/evaluator-editor-page.tsx")).EvaluatorEditorPage,
+    }),
   });

@@ -127,6 +127,7 @@ describe("ClickHouseManagedClientService", () => {
     });
     expect(metrics.incrementCount).toHaveBeenCalledWith({
       queryType: "SELECT",
+      target: "acme",
       outcome: "success",
     });
   });

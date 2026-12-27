@@ -402,6 +402,22 @@ const GEMINI_DECISION_GATEWAY_PRICE = {
   usdPerMillionInputTokens: 0.1,
   usdPerMillionOutputTokens: 0,
 };
+/**
+ * Decision models the AI gateway relays that no picker offers, priced for spend
+ * rating. `names` are what a call may name: the model, and the deployment names it usually gets.
+ */
+export const GATEWAY_ONLY_DECISION_MODELS: readonly Readonly<{
+  provider: string;
+  names: readonly string[];
+  gatewayPrice: NonNullable<DecisionModelEntry["gatewayPrice"]>;
+}>[] = [
+  {
+    provider: "azure",
+    names: ["Microsoft-Decision-1.1", "microsoft-decision-1.1", "decision-1.1"],
+    /** Azure's highest Data Zone price; a Global deployment costs 0.042. */
+    gatewayPrice: { usdPerMillionInputTokens: 0.05, usdPerMillionOutputTokens: 0 },
+  },
+];
 /** OpenRouter's Decisions route takes the System One body; it is still under `/api/alpha`. */
 const OPENROUTER_DECISIONS = "https://openrouter.ai/api/alpha/decisions";
 
@@ -613,6 +629,26 @@ export function isDecisionModelId(id: string): boolean {
 /** Whether a stored column value runs on the organization's own key. */
 export function isOwnDecisionModelId(id: string): boolean {
   return isDecisionModelId(id) && !isLangWatchDecisionModelId(id);
+}
+
+/**
+ * The decision model of a judge that names none (ADR-286): the one the project runs Instant Evals
+ * on, else LangWatch Instant on the hosted product, else the first model its own keys run, else
+ * LangWatch Instant, whose error says what to set up.
+ */
+export function defaultJudgeDecisionModelOf({
+  isSaas,
+  column,
+  available,
+}: {
+  isSaas: boolean;
+  /** What the project's Instant Evals run on. */
+  column: Readonly<{ kind: "langwatch" }> | Readonly<{ kind: string; model: string }>;
+  available: readonly { value: string }[];
+}): string {
+  if ("model" in column) return column.model;
+  const own = isSaas ? undefined : available.find(({ value }) => isOwnDecisionModelId(value));
+  return own?.value ?? LANGWATCH_WRITTEN_MODEL_ID;
 }
 
 /** Whether an id names one of LangWatch's hosted decision models, under any of its ids. */

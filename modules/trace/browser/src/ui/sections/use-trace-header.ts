@@ -5,6 +5,8 @@ import { traceApi } from "../../behavior/trace-api.ts";
 type UseTraceHeaderResult = {
   header: TraceHeader | undefined;
   isLoading: boolean;
+  isError: boolean;
+  retry: () => void;
 };
 
 /**
@@ -35,5 +37,10 @@ export function useTraceHeader({
     { enabled: enabled && projectId.length > 0 && traceId.length > 0 },
   );
 
-  return { header: query.data, isLoading: query.isLoading };
+  return {
+    header: query.data,
+    isLoading: query.isLoading,
+    isError: query.isError,
+    retry: () => void query.refetch(),
+  };
 }

@@ -150,9 +150,17 @@ Feature: Managed-Bedrock dispatch through a customer VPC endpoint
     Scenario: Text that could be base64 is read the way it was meant
       Given a file without a data URL, of a text type or of a type Converse does not know
       When its data is read
-      Then padded base64 of a readable text is decoded
+      Then base64 of a readable text is decoded
+      And data under 16 characters is decoded only when it ends in padding
       And any other data of a text type is sent as it was given, such as a word or a list of hashes
       And a file of an unknown type is sent as text only when it cannot be base64
+
+    @unit
+    Scenario: An Anthropic document is read as its source states
+      Given a chat or /v1/messages request with a short document whose source type is base64, and one whose source type is text
+      When the gateway sends it to Bedrock, with or without a private endpoint
+      Then the base64 is decoded, also when it holds text that is not ASCII
+      And the text is sent as it is, also when it looks like base64
 
     # Bedrock refuses a request that uses one document name twice, or that has
     # a user message with a document and no text.

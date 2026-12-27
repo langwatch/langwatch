@@ -116,6 +116,22 @@ describe("Feature: the drawer's save accepts a query", () => {
       expect(rig.store.triggers.size).toBe(0);
     });
 
+    /** @scenario "A query that reads cost is refused to a member who may not see cost" */
+    it("checks the query for the member who saves it", async () => {
+      const rig = followUpRig({ refusedSaver: "user-without-cost" });
+      const save = (id: string) =>
+        rig.authoring.save({
+          input: draft({ query: rowsQuery("mon-1"), monitorId: "mon-1" }),
+          author: { id },
+        });
+
+      expect(await refusal(save("user-without-cost"))).toMatchObject({
+        code: "trigger_query_invalid",
+      });
+      expect(rig.store.triggers.size).toBe(0);
+      await expect(save(AUTHOR.id)).resolves.toMatchObject({ query: rowsQuery("mon-1") });
+    });
+
     /** @scenario "A query that does not name the monitor is refused" */
     it("refuses a query on another evaluation", async () => {
       const rig = followUpRig();

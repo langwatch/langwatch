@@ -7,7 +7,7 @@ export interface InsightActionResponse {
   prompt: string;
 }
 
-/** One of the key owner's insights, as `GET /api/v1/insights` answers it. */
+/** One of the key owner's insights, or a team insight, as `/api/v1/insights` answers it. */
 export interface InsightResponse {
   id: string;
   title: string;
@@ -18,6 +18,8 @@ export interface InsightResponse {
   lwql: string | null;
   board: { id: string; name: string; widget: { id: string; name: string } | null } | null;
   filedVia: string;
+  /** "person" is the key owner's own; a server from before the team feed leaves it out. */
+  audience?: "person" | "team";
   actions: InsightActionResponse[];
   draft: { body: string; header: string | null } | null;
   filedAt: number;
@@ -38,4 +40,30 @@ export async function getInsight(insightId: string): Promise<InsightResponse> {
     "GET",
     `/api/v1/insights/${encodeURIComponent(insightId)}`,
   ) as Promise<InsightResponse>;
+}
+
+/** One member's opened, reacted and acted on a team insight; null until they did each. */
+export interface InsightReactionResponse {
+  userId: string;
+  openedAt: number | null;
+  reaction: "kept" | "done" | "postponed" | null;
+  reactedAt: number | null;
+  postponedUntil: number | null;
+  actedAt: number | null;
+  actionKind: "action" | "comment" | null;
+  actionId: string | null;
+}
+
+/** A team insight's reactions; a member who did nothing on it is not listed. */
+export interface InsightReactionsResponse {
+  insightId: string;
+  members: InsightReactionResponse[];
+}
+
+/** Any key with analytics:view reads them; a personal or another project's insight is a 404. */
+export async function getInsightReactions(insightId: string): Promise<InsightReactionsResponse> {
+  return makeRequest(
+    "GET",
+    `/api/v1/insights/${encodeURIComponent(insightId)}/reactions`,
+  ) as Promise<InsightReactionsResponse>;
 }

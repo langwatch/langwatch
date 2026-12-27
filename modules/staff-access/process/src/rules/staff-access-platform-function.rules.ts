@@ -5,6 +5,8 @@
  */
 import type { Instant } from "@langwatch/time";
 
+import { asKnownErrorType } from "../features/traces/rules/trace-vocabulary.rules.ts";
+
 const OTHER = "other";
 const PLAIN_WORD = /^[a-z][a-z0-9_-]{0,39}$/;
 const RELEASE = /^[0-9A-Za-z.+-]{1,64}$/;
@@ -42,12 +44,12 @@ export function imageTagOf(image: string): string {
   return IMAGE_TAG.test(tag) ? tag : OTHER;
 }
 
-/** A step's error text as a code: its leading snake_case code, a known shape, else "other". */
+/** A step's error text as the registered code it opens with, a known shape, else "other". */
 export function upgradeErrorCodeOf(lastError: string): string {
   const text = lastError.trim();
   if (text.startsWith("failed on ")) return "targets_failed";
   if (text.includes("declares no such step")) return "step_not_declared";
-  return LEADING_CODE.exec(text)?.[1] ?? OTHER;
+  return asKnownErrorType({ value: LEADING_CODE.exec(text)?.[1] ?? "" }) ?? OTHER;
 }
 
 export type UtcMonth = Readonly<{ key: string; since: number; until: number }>;

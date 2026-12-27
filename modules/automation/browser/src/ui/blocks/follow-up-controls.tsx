@@ -2,6 +2,7 @@
  * The pieces of the follow-up actions block: an action chip with its tick and grey summary, the
  * settings line under a ticked action, and the When and Grouped pickers. Props only, no reads.
  */
+import { VALUE_ALERT_DEFAULT_MIN_RESULTS } from "@langwatch/automation-contract";
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import {
   Box,
@@ -18,7 +19,6 @@ import {
   DEFAULT_FOLLOW_UP_CADENCE,
   DEFAULT_RATE_THRESHOLD_PERCENT,
   DEFAULT_RATE_WINDOW_MINUTES,
-  DEFAULT_SCORE_THRESHOLD,
   RATE_WINDOWS_MINUTES,
   type FollowUpWhen,
 } from "../../model/follow-up-statement.ts";
@@ -251,12 +251,21 @@ const BATCH_METRICS = [
 
 type BatchWhen = Extract<FollowUpWhen, { kind: "batch" }>;
 
+/** A batch metric as picked; the average score starts inside the judge's own range. */
+function batchWhenOf({ metric, scoreLine }: { metric: BatchWhen["metric"]; scoreLine: number }) {
+  return metric === "average_score"
+    ? { kind: "batch" as const, metric, threshold: scoreLine, isStartingLine: true }
+    : { kind: "batch" as const, metric, threshold: BATCH_METRIC_DEFAULTS[metric] };
+}
+
 /** When a batch alert fires: its metric, and the line for all but an early stop. */
 function BatchWhenFields({
   when,
+  scoreLine,
   onChange,
 }: {
   when: BatchWhen;
+  scoreLine: number;
   onChange: (when: FollowUpWhen) => void;
 }) {
   const isRate = when.metric === "pass_rate";
@@ -268,7 +277,7 @@ function BatchWhenFields({
         options={BATCH_METRICS}
         onChange={(picked) => {
           const metric = BATCH_METRICS.find((option) => option.value === picked)?.value;
-          if (metric) onChange({ kind: "batch", metric, threshold: BATCH_METRIC_DEFAULTS[metric] });
+          if (metric) onChange(batchWhenOf({ metric, scoreLine }));
         }}
       />
       {when.metric !== "stopped" && (
@@ -278,7 +287,7 @@ function BatchWhenFields({
             width="64px"
             value={when.threshold}
             normalise={(typed) => (isRate ? Math.min(100, Math.max(0, typed)) : typed)}
-            onChange={(threshold) => onChange({ ...when, threshold })}
+            onChange={(threshold) => onChange({ kind: "batch", metric: when.metric, threshold })}
           />
           {isRate && (
             <Text as="span" textStyle="xs" color="fg.muted">
@@ -300,7 +309,7 @@ const WHEN_KINDS = [
   { value: "score", label: "the average score drops" },
 ] as const;
 
-function whenOfKind(kind: string): FollowUpWhen {
+function whenOfKind({ kind, scoreLine }: { kind: string; scoreLine: number }): FollowUpWhen {
   if (kind === "rate") {
     return {
       kind: "rate",
@@ -311,8 +320,9 @@ function whenOfKind(kind: string): FollowUpWhen {
   if (kind === "score") {
     return {
       kind: "score",
-      threshold: DEFAULT_SCORE_THRESHOLD,
+      threshold: scoreLine,
       windowMinutes: DEFAULT_RATE_WINDOW_MINUTES,
+      isStartingLine: true,
     };
   }
   return { kind: "every_fail", cadence: DEFAULT_FOLLOW_UP_CADENCE };
@@ -332,7 +342,9 @@ function LineField({
         label="Average score line"
         width="56px"
         value={when.threshold}
-        onChange={(threshold) => onChange({ ...when, threshold })}
+        onChange={(threshold) =>
+          onChange({ kind: "score", threshold, windowMinutes: when.windowMinutes })
+        }
       />
     );
   }
@@ -375,6 +387,40 @@ function WindowedWhenFields({
         }))}
         onChange={(minutes) => onChange({ ...when, windowMinutes: Number(minutes) })}
       />
+      <Text as="span" textStyle="xs" color="fg.muted">
+        with at least {VALUE_ALERT_DEFAULT_MIN_RESULTS} results
+      </Text>
+    </HStack>
+  );
+}
+
+/** The score a fail is under, for an evaluation that answers with a score and no pass or fail. */
+export function FailLineField({
+  line,
+  onChange,
+}: {
+  line: number;
+  /** Left out for a member who cannot edit, who reads the line as text. */
+  onChange?: ((line: number) => void) | undefined;
+}) {
+  if (!onChange) {
+    return (
+      <Text flexBasis="100%" textStyle="xs" color="fg.muted" data-testid="follow-up-fail-line">
+        Counts as a fail below {line}
+      </Text>
+    );
+  }
+  return (
+    <HStack flexBasis="100%" gap={1.5} data-testid="follow-up-fail-line">
+      <Text as="span" textStyle="xs" color="fg.muted">
+        Counts as a fail below
+      </Text>
+      <NumberDraftInput
+        label="Counts as a fail below"
+        width="56px"
+        value={line}
+        onChange={onChange}
+      />
     </HStack>
   );
 }
@@ -382,19 +428,24 @@ function WindowedWhenFields({
 /** When the alert fires, and for every fail how its messages are grouped. */
 export function FollowUpWhenFields({
   when,
+  scoreLine,
   onChange,
 }: {
   when: FollowUpWhen;
+  /** Where an average score alert starts, inside the scores this evaluation answers with. */
+  scoreLine: number;
   onChange: (when: FollowUpWhen) => void;
 }) {
-  if (when.kind === "batch") return <BatchWhenFields when={when} onChange={onChange} />;
+  if (when.kind === "batch") {
+    return <BatchWhenFields when={when} scoreLine={scoreLine} onChange={onChange} />;
+  }
   return (
     <>
       <InlinePicker
         label="When"
         value={when.kind}
         options={WHEN_KINDS}
-        onChange={(kind) => onChange(whenOfKind(kind))}
+        onChange={(kind) => onChange(whenOfKind({ kind, scoreLine }))}
       />
       {when.kind === "every_fail" ? (
         <InlinePicker

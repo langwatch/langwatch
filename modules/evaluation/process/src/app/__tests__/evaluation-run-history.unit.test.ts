@@ -1,4 +1,5 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
+import { AnnotationApi } from "@langwatch/annotation-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import {
   ClickHouseColumns,
@@ -12,6 +13,7 @@ import { idIndexedClientDouble } from "@langwatch/clickhouse-client/testing";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
+import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi, type EvaluationRunData } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -26,9 +28,11 @@ import { memoryStores, type ObjectStorage } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
 import type { RedisConnection } from "@langwatch/redis-client";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowInstant } from "@langwatch/time";
 import { TraceApi } from "@langwatch/trace-contract";
+import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
@@ -108,7 +112,11 @@ describe("given a process that installs the evaluation module over its repositor
             token: NotificationService,
             instance: createApiFixture<NotificationService>(),
           }),
+          testPeer({ token: StoredObjectApi, instance: createApiFixture<StoredObjectApi>() }),
           testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
+          testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
+          testPeer({ token: AnnotationApi, instance: createApiFixture<AnnotationApi>() }),
+          testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
           testPeer({
             token: DataRetentionApi,
             instance: createApiFixture<DataRetentionApi>({

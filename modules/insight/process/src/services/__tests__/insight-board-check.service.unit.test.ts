@@ -56,8 +56,10 @@ const storedAs = (filed: Filed, overrides: Partial<InsightEntry> = {}): InsightE
   lwql: null,
   replay: null,
   source: null,
+  turnSource: filed.turnSource,
   board: filed.board,
   filedVia: "run",
+  audience: filed.audience,
   ownerUserId: filed.ownerUserId,
   filedByUserId: null,
   findingKey: filed.findingKey,
@@ -134,7 +136,8 @@ function harness({
     }),
     deadlineMs: 50,
   });
-  const check = ({
+  /** How many cards the check answers that the run filed. */
+  const check = async ({
     widgets = [widget("one")],
     hasReceivedTraces = true,
     readsOwnProjectOnly = true,
@@ -143,8 +146,8 @@ function harness({
     widgets?: Widget[];
     hasReceivedTraces?: boolean;
     readsOwnProjectOnly?: boolean;
-  } = {}) =>
-    service.check({
+  } = {}) => {
+    const filedIds = await service.check({
       run: RUN,
       gate: {
         ok: true,
@@ -158,6 +161,8 @@ function harness({
       mayFile: async () => true,
       ...overrides,
     });
+    return filedIds.length;
+  };
   return { check, ran, filed, attributeAsks };
 }
 
@@ -185,10 +190,35 @@ describe("given a widget whose query is broken", () => {
         draft: null,
         actions: [],
         filedVia: "run",
+        audience: "person",
         ownerUserId: "user-1",
         filedByUserId: null,
+        turnSource: null,
       }),
     ]);
+  });
+
+  /** @scenario "A query refused for something it lacks gets a card that says what to add" */
+  it("says what a refused query lacks, on the card's old key, so an open one stays alone", async () => {
+    const refused = new Refusal("lwql_not_permitted", "refused", {
+      httpStatus: 400,
+      meta: { violations: [{ code: "TIME_RANGE_REQUIRED" }] },
+    });
+    const first = harness({ failures: { "SELECT one": refused } });
+
+    expect(await first.check()).toBe(1);
+    expect(first.filed).toMatchObject([
+      {
+        findingKey: "board-check:widget:one:not-allowed",
+        body: expect.stringContaining("Its query needs a time range."),
+      },
+    ]);
+
+    const later = harness({
+      failures: { "SELECT one": refused },
+      entries: first.filed.map((one) => storedAs(one, { filedAt: SLOT - DAY_MS })),
+    });
+    expect(await later.check({ run: { ...RUN, runId: "run-2" } })).toBe(0);
   });
 
   /** @scenario "A widget whose query is broken gets a card that says why" */

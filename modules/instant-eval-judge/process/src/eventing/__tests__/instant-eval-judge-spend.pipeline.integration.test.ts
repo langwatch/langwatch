@@ -24,6 +24,7 @@ import {
   type PrismaQueryExecutor,
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { Temporal } from "@langwatch/time";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,6 +37,7 @@ import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/
 import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { PostgresInstantEvalJudgeRepositories } from "../../repositories/prisma/prisma.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeFactsService } from "../../services/instant-eval-judge-facts.service.ts";
+import type { InstantEvalJudgeSpendOutbox } from "../../services/instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../../services/instant-eval-judge.service.ts";
 import type { InstantEvalJudgeSpendPricedEvent } from "../instant-eval-judge-spend.commands.ts";
 import { buildInstantEvalJudgeSpendPipeline } from "../instant-eval-judge-spend.pipeline.ts";
@@ -92,6 +94,8 @@ function spendCases(backend: Backend): void {
     });
     const handled: string[] = [];
     const pipeline = buildInstantEvalJudgeSpendPipeline({
+      judge: createApiFixture<Pick<InstantEvalJudgeService, "recordKeptSpend">>(),
+      pruneRecorded: async () => void 0,
       facts: {
         recordSpend: async (input) => {
           const recorded = await facts.recordSpend(input);
@@ -157,6 +161,7 @@ function spendCases(backend: Backend): void {
       ...publicInstantEvalJudgeRouter({ classifier: undefined, limiter }),
       isCloud: true,
       recordSpendPriced: (fact) => registered.commands.recordSpendPriced.send(fact),
+      spendOutbox: createApiFixture<InstantEvalJudgeSpendOutbox>(),
       mintRequestId: () => "unused",
       now: () => Temporal.Instant.fromEpochMilliseconds(OCCURRED_AT),
       // A dollar per million tokens at no markup, so the prices come out round.

@@ -15,9 +15,12 @@ import {
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorsOfEvaluatorInput,
   MonitorNotFoundError,
   type MonitorEndRule,
   type MonitorMatchPlan,
+  type MonitorModelRunQuery,
+  type MonitorPromptConditionsQuery,
   type MonitorUsageCount,
   monitorEndRuleSchema,
   monitorEndsOnArrival,
@@ -32,7 +35,14 @@ import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
+import type {
+  MonitorModelRunRow,
+  MonitorOwnModelRow,
+} from "../../rules/monitor-model-count.rules.ts";
+import { piiSwitchOf, type PiiSwitch, switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
+import type { MonitorPromptRow } from "../../rules/monitor-prompt-conditions.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
+import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
 
 /** A write that named a row this project does not hold, said by name. */
@@ -56,6 +66,12 @@ const summarySelect = {
   endRule: true,
 } as const;
 
+/** The models a monitor's own settings name, nested or at their top level. */
+const OWN_MODELS = Prisma.sql`ARRAY[
+  m."parameters"->'settings'->>'model', m."parameters"->'settings'->>'embeddings_model',
+  m."parameters"->>'model', m."parameters"->>'embeddings_model'
+]`;
+
 const guardrailSelect = {
   id: true,
   evaluatorId: true,
@@ -63,11 +79,16 @@ const guardrailSelect = {
   parameters: true,
   evaluatorLabel: true,
   mappings: true,
+  piiPriceConfirmedAt: true,
   evaluator: { select: { type: true, workflowId: true } },
 } as const;
 
 /** Switching a monitor on or off by hand replaces a pause it recorded itself. */
-const NOT_AUTO_PAUSED = { autoPausedAt: null, autoPausedReason: null } as const;
+const NOT_AUTO_PAUSED = {
+  autoPausedAt: null,
+  autoPausedReason: null,
+  autoPausedCause: null,
+} as const;
 
 function clearedWhenSwitched(enabled: boolean | undefined) {
   return enabled === undefined ? {} : NOT_AUTO_PAUSED;
@@ -133,14 +154,6 @@ function queryColumns(input: {
   };
 }
 
-/** The marks a write sets: the system-created mark cleared, preconditions after the query set. */
-function writtenMarks(input: { systemCreated?: false; preconditionsAfterQuery?: true }) {
-  return {
-    ...(input.systemCreated === false ? { systemCreated: false } : {}),
-    ...(input.preconditionsAfterQuery ? { preconditionsAfterQuery: true } : {}),
-  };
-}
-
 /** The monitor delegate, plus the raw read the batch clock makes across projects. */
 export type PrismaMonitorDatabase = Pick<PrismaClient, "monitor" | "$queryRaw">;
 
@@ -185,6 +198,89 @@ export class PrismaMonitorRepository
     });
 
     return rows.map(mapMonitorWithEvaluator).toSorted(compareMonitorsForList);
+  }
+
+  async findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<Pick<Monitor, "id" | "name">[]> {
+    const { projectId, evaluatorId } = input;
+    return this.prisma.monitor.findMany({
+      where: { projectId, evaluatorId },
+      select: { id: true, name: true },
+      orderBy: { id: "asc" },
+    });
+  }
+
+  async findGuardrailsByEvaluator(
+    input: MonitorsOfEvaluatorInput,
+  ): Promise<MonitorWithEvaluator[]> {
+    const { projectId, evaluatorId } = input;
+    const rows = await this.prisma.monitor.findMany({
+      where: { projectId, evaluatorId, executionMode: "AS_GUARDRAIL" },
+      include: { evaluator: true },
+      orderBy: { id: "asc" },
+    });
+    return rows.map(mapMonitorWithEvaluator);
+  }
+
+  async findNamingModels({ models }: { models: readonly string[] }): Promise<MonitorOwnModelRow[]> {
+    return this.database.$queryRaw<MonitorOwnModelRow[]>`
+      SELECT m."projectId", m."evaluatorId", m."evaluatorLabel", m."parameters",
+        CASE WHEN e."id" IS NOT NULL
+          THEN jsonb_build_object('type', e."type", 'config', e."config") END AS "evaluator"
+      FROM "Monitor" m
+      LEFT JOIN "Evaluator" e ON e."id" = m."evaluatorId"
+      WHERE ${OWN_MODELS} && ${[...models]}::text[]
+      ${skipTenantCheck({
+        // Staff count every project's saved use of a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+  }
+
+  async findEnabledOnModels({
+    models,
+    evaluatorIds,
+  }: MonitorModelRunQuery): Promise<MonitorModelRunRow[]> {
+    return this.database.$queryRaw<MonitorModelRunRow[]>`
+      SELECT m."projectId", m."evaluatorId", m."evaluatorLabel", m."parameters",
+        m."executionMode"::text AS "executionMode",
+        CASE WHEN e."id" IS NOT NULL
+          THEN jsonb_build_object('type', e."type", 'config', e."config") END AS "evaluator"
+      FROM "Monitor" m
+      LEFT JOIN "Evaluator" e ON e."id" = m."evaluatorId"
+      WHERE m."enabled"
+        AND (m."executionMode" = 'ON_MESSAGE'
+          OR (m."executionMode" = 'AS_GUARDRAIL' AND m."level" <> 'batch'))
+        AND (
+          m."evaluatorId" = ANY(${[...evaluatorIds]}::text[])
+          OR ${OWN_MODELS} && ${[...models]}::text[]
+        )
+      ORDER BY m."createdAt", m."id"
+      ${skipTenantCheck({
+        // Staff read which projects run a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+  }
+
+  async findWithPromptTags({
+    afterMonitorId = "",
+    limit,
+  }: MonitorPromptConditionsQuery): Promise<MonitorPromptRow[]> {
+    return this.database.$queryRaw<MonitorPromptRow[]>`
+      SELECT m."id" AS "monitorId", m."projectId", m."enabled", m."checkType", m."parameters",
+        m."evaluatorId", m."evaluatorLabel",
+        CASE WHEN e."id" IS NOT NULL
+          THEN jsonb_build_object('id', e."id", 'type', e."type", 'config', e."config",
+            'engine', e."engine", 'workflowId', e."workflowId") END AS "evaluator"
+      FROM "Monitor" m
+      LEFT JOIN "Evaluator" e ON e."id" = m."evaluatorId"
+      WHERE m."id" > ${afterMonitorId} AND POSITION('{%' IN m."parameters"::text) > 0
+      ORDER BY m."id" ${limit === undefined ? Prisma.empty : Prisma.sql`LIMIT ${limit}`}
+      ${skipTenantCheck({
+        // Staff read which monitors hold a condition in a prompt of their own (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
   }
 
   /** Reads raw pages until `limit` schedules are readable: a skipped one never ends paging. */
@@ -328,11 +424,15 @@ export class PrismaMonitorRepository
     return row?.id;
   }
 
-  async setEnabled(input: MonitorToggleInput): Promise<void> {
+  async setEnabled(input: MonitorToggleInput & PiiSwitch): Promise<void> {
     await whenPresent(input.id, () =>
       this.prisma.monitor.update({
         where: { id: input.id, projectId: input.projectId },
-        data: { enabled: input.enabled, ...clearedWhenSwitched(input.enabled) },
+        data: {
+          enabled: input.enabled,
+          ...clearedWhenSwitched(input.enabled),
+          ...piiSwitchOf(input),
+        },
       }),
     );
   }
@@ -343,6 +443,7 @@ export class PrismaMonitorRepository
     revision: Instant;
     pausedAt: Instant;
     reason: string;
+    cause: string | null;
   }): Promise<boolean> {
     const { count } = await this.prisma.monitor.updateMany({
       where: {
@@ -355,6 +456,7 @@ export class PrismaMonitorRepository
         enabled: false,
         autoPausedAt: toDate(input.pausedAt),
         autoPausedReason: input.reason,
+        autoPausedCause: input.cause,
       },
     });
     return count === 1;
@@ -367,6 +469,8 @@ export class PrismaMonitorRepository
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       preconditionsAfterQuery?: true;
+      piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
     },
   ): Promise<Monitor> {
     const row = await this.prisma.monitor.create({
@@ -391,6 +495,7 @@ export class PrismaMonitorRepository
         systemCreated: input.systemCreated ?? false,
         batchStartsAt: input.batchStartsAt ?? null,
         preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
+        ...piiSwitchOf(input),
         ...queryColumns(input),
       },
     });
@@ -460,10 +565,12 @@ export class PrismaMonitorRepository
     }>;
     /** Preconditions for a row that keeps its own query, so the old path judges nothing for it. */
     queryOnlyPreconditions?: Monitor["preconditions"];
+    switchOff?: true;
   }): Promise<boolean> {
     const revision = toDate(input.revision);
     const { query, queryOnlyPreconditions } = input;
-    // Writing updatedAt as it stands keeps the move from reading as an edit of the monitor.
+    // Writing updatedAt as it stands keeps the move from reading as an edit of the monitor. A
+    // switch-off is one: a save that read the monitor on must not switch it on again.
     const { count } = await this.prisma.monitor.updateMany({
       where: {
         id: input.id,
@@ -475,7 +582,8 @@ export class PrismaMonitorRepository
       },
       data: {
         checkType: input.checkType,
-        updatedAt: revision,
+        updatedAt: input.switchOff ? toDate(switchOffRevisionOf(input.revision)) : revision,
+        ...(input.switchOff ? { enabled: false, piiPriceConfirmedAt: null } : {}),
         ...(queryOnlyPreconditions
           ? { preconditions: queryOnlyPreconditions as Prisma.InputJsonValue }
           : {}),
@@ -513,8 +621,11 @@ export class PrismaMonitorRepository
       matchPlan?: MonitorMatchPlan | null;
       cappedUntil?: null;
       systemCreated?: false;
+      evaluatorSince?: Instant;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
+      piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -541,7 +652,7 @@ export class PrismaMonitorRepository
             : {}),
           ...(input.evaluatorLabel !== undefined ? { evaluatorLabel: input.evaluatorLabel } : {}),
           ...(input.actorId !== undefined ? { updatedById: input.actorId } : {}),
-          ...writtenMarks(input),
+          ...markColumnsOf(input),
           ...queryColumns(input),
         },
       }),
@@ -576,6 +687,8 @@ export class PrismaMonitorRepository
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
+      piiEnabledAt?: Instant;
+      piiPriceConfirmedAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -592,6 +705,7 @@ export class PrismaMonitorRepository
       enabled: input.enabled,
       executionMode: input.executionMode,
       ...clearedWhenSwitched(input.enabled),
+      ...piiSwitchOf(input),
     };
 
     const where = { experimentId: input.experimentId, projectId: input.projectId };

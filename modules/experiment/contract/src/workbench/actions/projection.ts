@@ -1,4 +1,4 @@
-import { AVAILABLE_EVALUATORS, type EvaluatorTypes } from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
 
 import type { PersistedEvaluationsV3State } from "../../experiment-workbench-persistence.ts";
 import type { ComparisonEvaluatorConfig, EvaluationResults } from "../../experiment-workbench.ts";
@@ -247,7 +247,7 @@ const evaluatorName = (evaluator: ProjectableWorkbench["evaluators"][number]): s
   evaluator.localEvaluatorConfig?.name ??
   // A project's own evaluators carry a `custom/<id>` type the catalog has no
   // entry for, and fall through to the type itself.
-  AVAILABLE_EVALUATORS[evaluator.evaluatorType as EvaluatorTypes]?.name ??
+  findEvaluatorDefinitions(evaluator.evaluatorType)[0]?.name ??
   evaluator.evaluatorType;
 
 const projectComparison = ({

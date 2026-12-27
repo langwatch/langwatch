@@ -1,5 +1,12 @@
 import type { Authorize } from "@langwatch/api/access";
-import { type Actor, type AuthorizationInput, sealAuthorization } from "@langwatch/authorization";
+import type { RestDoor } from "@langwatch/api/rest";
+import {
+  type Actor,
+  type AuthorizationInput,
+  type AuthzPermission,
+  PermissionDeniedError,
+  sealAuthorization,
+} from "@langwatch/authorization";
 import { nowInstant } from "@langwatch/time";
 
 const TEST_ORGANIZATION_ID = "test-organization";
@@ -76,5 +83,34 @@ export function restTestAuthorization({
       }),
       checkScopeLineage: async () => ({ kind: "consistent" }),
     }),
+  };
+}
+
+/**
+ * The project door a mounted REST router runs behind in a test. A `credential: "project"` route's
+ * permission is asked by the door, not by `restTestAuthorization`, so this door asks every one
+ * the route names and refuses the first `permits` denies, as the real project door does.
+ */
+export function restTestProjectDoor({
+  actor,
+  projectId,
+  permits = () => true,
+}: {
+  actor: Actor | null;
+  projectId: string;
+  permits?: (permission: AuthzPermission) => boolean;
+}): RestDoor {
+  return {
+    authenticate: ({ permissions }) => {
+      const refused = permissions.find((permission) => !permits(permission));
+      if (refused !== undefined) {
+        throw new PermissionDeniedError({
+          permission: refused,
+          scope: { type: "project", id: projectId },
+          denialReason: "no-grant",
+        });
+      }
+      return { actor, scope: { tier: "project", id: projectId } };
+    },
   };
 }

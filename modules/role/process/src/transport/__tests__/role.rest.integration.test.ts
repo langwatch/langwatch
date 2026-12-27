@@ -3,6 +3,7 @@
  * `/api/v1/roles` on the real declaration over a real role application: the
  * grants ledger is a small stand-in that writes the rows a ledger would.
  * @see specs/rbac/roles-rest-api.feature
+ * @see specs/ai-gateway/governance/personal-project-privacy.feature
  */
 import {
   bindMiddlewareContext,
@@ -24,6 +25,7 @@ import { roleRest, roleRestContext } from "../role.rest.ts";
 const ORGANIZATION_ID = "org-1";
 const OTHER_ORGANIZATION_ID = "org-2";
 const CREDENTIAL = "organization-credential";
+const VIEWER_RIGHT = "personalProjects:view";
 
 /** A custom role as the ledger stores it: always with its definition moment. */
 type StoredRole = Role & { createdAt: Date; updatedAt: Date };
@@ -81,7 +83,7 @@ function world({
       listUserCreatedRoles: async ({ organizationId }) =>
         [...ledger.values()].filter((role) => role.organizationId === organizationId),
       listOrganizationBindings: async () => bindings,
-      findPermissionsBeyondCaller: async (input) =>
+      findPermissionsBeyondGiver: async (input) =>
         input.permissions.filter((permission) => callerLacks.includes(permission)),
     },
   });
@@ -341,6 +343,65 @@ describe("given the /api/v1/roles family", () => {
       expect(updated.status).toBe(200);
       expect(await fetched.json()).toMatchObject({ permissions: ["project:view"] });
     });
+
+    /** @scenario PP28f Editing a role never adds or removes the right */
+    it.each([
+      {
+        change: "adds",
+        before: ["traces:view"],
+        permissions: ["traces:view", VIEWER_RIGHT],
+      },
+      {
+        change: "removes",
+        before: ["traces:view", VIEWER_RIGHT],
+        permissions: ["traces:view"],
+      },
+    ])(
+      "refuses a set that $change the right to look inside personal projects, and writes nothing",
+      async ({ before, permissions }) => {
+        const { send, state, ledger } = world();
+        const role = stored({ id: "role-a", name: "Overseer", permissions: before });
+        state(role);
+
+        const response = await send("/api/v1/roles/role-a", {
+          method: "PATCH",
+          body: { permissions },
+        });
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({
+          code: "grant_validation_failed",
+          message:
+            "The right to look inside personal projects is set when a role is created. To change it, create a new role. To take the right from somebody, remove this role from them.",
+          meta: { roleId: "role-a", reason: "viewer-right-fixed" },
+        });
+        expect(ledger.get("role-a")).toBe(role);
+      },
+    );
+
+    /** @scenario PP28f Editing a role never adds or removes the right */
+    it.each([
+      {
+        what: "with",
+        before: ["traces:view", VIEWER_RIGHT],
+        permissions: ["datasets:view", VIEWER_RIGHT],
+      },
+      { what: "without", before: ["traces:view"], permissions: ["datasets:view"] },
+    ])(
+      "changes the other permissions of a role $what the right to look inside personal projects",
+      async ({ before, permissions }) => {
+        const { send, state, ledger } = world();
+        state(stored({ id: "role-a", name: "Overseer", permissions: before }));
+
+        const response = await send("/api/v1/roles/role-a", {
+          method: "PATCH",
+          body: { permissions },
+        });
+
+        expect(response.status).toBe(200);
+        expect(ledger.get("role-a")).toMatchObject({ permissions });
+      },
+    );
   });
 
   describe("when a role is deleted", () => {

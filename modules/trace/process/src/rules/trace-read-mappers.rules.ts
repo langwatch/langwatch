@@ -1,4 +1,8 @@
-import { type LogContentCategory, logContentKeys } from "@langwatch/coding-agent-contract";
+import {
+  type LogContentCategory,
+  logContentKeys,
+  normalizeEventName,
+} from "@langwatch/coding-agent-contract";
 /**
  * Shared mapping/redaction layer for both trace-view transports (authenticated
  * and anonymous). Single implementation ensures a redaction cannot drift between
@@ -27,6 +31,7 @@ import type {
   TraceHeader,
   TraceListItem,
   TraceLogRecordDto,
+  TraceMediaRef,
   TraceSummaryData,
   TruncatedAttribute,
 } from "@langwatch/trace-contract";
@@ -41,10 +46,31 @@ import {
 } from "@langwatch/trace-contract";
 
 import { protectByOwner } from "../features/braid/rules/braided-span-owner.rules.ts";
+import {
+  findSerializedMediaRefsShownIn,
+  mediaRefsShownIn,
+  storedFileUrlsIn,
+} from "../features/read/rules/trace-media-ref-redaction.rules.ts";
+import {
+  createSpanAttributeRedactor,
+  HIDDEN_METADATA_KEY,
+  mayReadAttributeKey,
+  shownTextsIn,
+  spanEventContentGate,
+} from "../features/read/rules/trace-read-redaction.rules.ts";
+import {
+  hideAttributeToolTurns,
+  hideToolTurns,
+  type TextPlace,
+} from "../features/read/rules/trace-tool-turn-redaction.rules.ts";
 import { readTruncatedAttributes } from "./trace-attribute-cap.rules.ts";
 import {
+  type CategoryProtections,
   createAttributeRedactor,
+  hiddenCategoryAudience,
   hiddenContentCategoryRules,
+  isKnownSafeAttribute,
+  redactedPlaceholder,
 } from "./trace-attribute-redaction.rules.ts";
 
 // ---------------------------------------------------------------------------
@@ -63,7 +89,11 @@ type TraceSpanDisplay = Readonly<{
  * content wherever it rides along inside `params` and events.
  */
 type TraceSpanProtection = Readonly<{
-  applySpanProtections(span: Span, protections: Protections, redactions: Set<string>): Span;
+  applySpanProtections(input: {
+    span: Span;
+    protections: Protections;
+    redactions: Set<string>;
+  }): Span;
   extractRedactionsFromAllSpanInputs(spans: Span[]): string[];
   extractRedactionsFromAllSpanOutputs(spans: Span[]): string[];
   redactObject<T>(object: T, redactions: Set<string>): T;
@@ -317,7 +347,8 @@ export function mapSpanDetailsByOwner({
     items: spans,
     reader: protections,
     owners,
-    protect: (group, groupProtections) => mapSpansToDetailDtos(group, groupProtections, ports),
+    protect: (group, groupProtections) =>
+      mapSpansToDetailDtos({ spans: group, protections: groupProtections, ports }),
   });
   return details.map((detail, index) => {
     const braid = braids[index];
@@ -336,27 +367,77 @@ export function protectSpans({
   spanProtection: TraceSpanProtection;
 }): Span[] {
   const redactions = buildSpanContentRedactions(spans, protections, spanProtection);
-  return spans.map((span) => spanProtection.applySpanProtections(span, protections, redactions));
+  return spans.map((span) =>
+    spanProtection.applySpanProtections({ span, protections, redactions }),
+  );
 }
 
 /**
- * Full per-span redaction pipeline: protections, DTO mapping, content redaction,
- * privacy annotations. Single shared implementation prevents drift. Per-span
- * events deliberately absent (ADR-057 follow-up).
+ * Spans after a read-time join (coding-agent log content), protected again: the caller protected
+ * the trace before the join, so content it adds must pass the same content rules. The plan window's
+ * preview is not cut again: neither from the added text nor twice from a field the join left alone.
  */
-export function mapSpansToDetailDtos(
-  spans: Span[],
-  protections: Protections,
-  ports: TraceReadMapperMembers,
-): SpanDetail[] {
+export function protectEnrichedSpans({
+  spans,
+  original,
+  protections,
+  spanProtection,
+}: {
+  spans: Span[];
+  original: Span[] | undefined;
+  protections: Protections;
+  spanProtection: TraceSpanProtection;
+}): Span[] {
+  if (spans === original) return spans;
+  const before = new Map((original ?? []).map((span) => [span.span_id, span]));
+  const reprotected = protectSpans({
+    spans,
+    protections: { ...protections, visibilityCutoffMs: null },
+    spanProtection,
+  });
+
+  return reprotected.map((protectedSpan, index) => {
+    const joined = spans[index]!;
+    const prior = before.get(joined.span_id);
+    if (prior === joined) return prior;
+    // A join that changes the type or params can make the span a tool call: protect it afresh.
+    if (!prior || joined.type !== prior.type || joined.params !== prior.params) {
+      return protectedSpan;
+    }
+
+    return {
+      ...protectedSpan,
+      input: joined.input === prior.input ? prior.input : protectedSpan.input,
+      output: joined.output === prior.output ? prior.output : protectedSpan.output,
+    } as Span;
+  });
+}
+
+/**
+ * Full per-span redaction pipeline: protections, DTO mapping, content redaction, privacy
+ * annotations. Per-span events deliberately absent (ADR-057 follow-up).
+ */
+export function mapSpansToDetailDtos({
+  spans,
+  protections,
+  ports,
+}: {
+  spans: Span[];
+  protections: Protections;
+  ports: TraceReadMapperMembers;
+}): SpanDetail[] {
   const redactions = buildSpanContentRedactions(spans, protections, ports.spanProtection);
   return spans.map((span) => {
     const detail = mapSpanToDetail(
-      ports.spanProtection.applySpanProtections(span, protections, redactions),
+      ports.spanProtection.applySpanProtections({ span, protections, redactions }),
       [],
       ports.spanDisplay,
     );
-    const redacted = redactV2Content(detail, protections, ports.contentPrivacy);
+    const redacted = redactSpanDetail({
+      detail,
+      protections,
+      contentPrivacy: ports.contentPrivacy,
+    });
     const detailParams = detail.params as Record<string, unknown> | null;
     redacted.contentPrivacy = buildContentPrivacy(
       protections,
@@ -406,7 +487,11 @@ function turnsHiddenForViewer(protections: V2Protections): {
   let stripToolCalls = false;
   const cats = protections.contentCategories;
   if (cats) {
-    if (!cats.system.canSee) roles.add("system");
+    if (!cats.system.canSee) {
+      roles.add("system");
+      // OpenAI's newer name for the system role.
+      roles.add("developer");
+    }
     if (!cats.tools.canSee) {
       roles.add("tool");
       roles.add("function");
@@ -442,17 +527,20 @@ export function canSearchCapturedContent(protections: V2Protections): boolean {
 }
 
 /**
- * Whether an attribute key holds a value the viewer may not read: a restricted custom attribute,
- * a hidden category's content key, or captured input/output (and its derived keys) when hidden.
+ * Whether an attribute key holds a value the viewer may not read: one the span reads or facets
+ * would hide, or captured input/output (and its derived keys) when hidden. A key read off a span
+ * event is judged as the event reads judge it.
  */
 export function hiddenAttributeKeyMatcher({
   protections,
   contentPrivacy,
   derivedPrefixes,
+  isEventAttribute = false,
 }: {
   protections: V2Protections;
   contentPrivacy: TraceContentPrivacy;
   derivedPrefixes: { input: string; output: string };
+  isEventAttribute?: boolean;
 }): (key: string) => boolean {
   const patterns = [
     ...(protections.hiddenAttributes ?? []),
@@ -468,9 +556,10 @@ export function hiddenAttributeKeyMatcher({
     patterns.push(`${derivedPrefixes[side]}*`);
     for (const key of contentPrivacy.contentKeyCatalog[side]) patterns.push(key, `${key}.*`);
   }
-  if (patterns.length === 0) return () => false;
   const matchers = compileAttributePatterns(patterns);
-  return (key) => matchesAnyAttributePattern(key, matchers);
+  return (key) =>
+    matchesAnyAttributePattern(key, matchers) ||
+    !mayReadAttributeKey({ key, isEventAttribute, protections });
 }
 
 /**
@@ -579,6 +668,31 @@ function dropRedactedMediaRefs<T extends RedactableV2Dto>(
 }
 
 /**
+ * Under a hidden tools category, the media refs the shown input and output do not hold. A V2 row
+ * carries no spans to prove where a ref came from, so any other ref fails closed.
+ */
+function dropToolMediaRefs(redacted: RedactableV2Dto): void {
+  const shownUrls = storedFileUrlsIn([redacted.input, redacted.output]);
+  for (const key of ["inputMediaRefs", "outputMediaRefs"] as const) {
+    if (!redacted[key]) continue;
+    const refs = mediaRefsShownIn({ refs: redacted[key] as TraceMediaRef[], shownUrls });
+    if (refs.length > 0) redacted[key] = refs;
+    else delete redacted[key];
+  }
+  if (!redacted.attributes) return;
+
+  const attributes = { ...redacted.attributes };
+  for (const key of [RESERVED_INPUT_MEDIA_REFS, RESERVED_OUTPUT_MEDIA_REFS]) {
+    const serialized = attributes[key];
+    if (serialized === undefined) continue;
+    const kept = findSerializedMediaRefsShownIn({ serialized, shownUrls });
+    if (kept === undefined) delete attributes[key];
+    else attributes[key] = kept;
+  }
+  redacted.attributes = attributes;
+}
+
+/**
  * Custom attribute rules with a restrict disposition, plus the attribute keys of every content
  * category hidden from the viewer: replace the matched attribute values (header attributes, span
  * params, span-event attributes) with the placeholder naming who can see them.
@@ -588,12 +702,21 @@ function redactHiddenAttributes<T extends RedactableV2Dto>({
   dto,
   protections,
   contentPrivacy,
+  isProtectedSpan,
 }: {
   redacted: T & V2RedactionFlags;
   dto: T;
   protections: V2Protections;
   contentPrivacy: TraceContentPrivacy;
+  isProtectedSpan: boolean;
 }): void {
+  // Span-detail events carry their own attribute records (list-item events
+  // do not, hence the localized cast instead of a constraint field).
+  const { events } = dto as { events?: { attributes?: Record<string, unknown> }[] };
+  const hasEventAttributes = events?.some((event) => event.attributes) === true;
+  const hasOpenParams = redacted.params != null && !isProtectedSpan;
+  if (!redacted.attributes && !hasOpenParams && !hasEventAttributes) return;
+
   const hidden = [
     ...(protections.hiddenAttributes ?? []),
     ...hiddenContentCategoryRules({
@@ -609,16 +732,12 @@ function redactHiddenAttributes<T extends RedactableV2Dto>({
   if (redacted.attributes) {
     redacted.attributes = redactor(redacted.attributes);
   }
-  if (redacted.params) {
+  if (hasOpenParams) {
     redacted.params = redactor(redacted.params);
   }
+  if (!hasEventAttributes) return;
 
-  // Span-detail events carry their own attribute records (list-item events
-  // do not, hence the localized cast instead of a constraint field).
-  const events = (dto as { events?: { attributes?: Record<string, unknown> }[] }).events;
-  if (!events?.some((event) => event.attributes)) return;
-
-  (redacted as Record<string, unknown>).events = events.map((event) =>
+  (redacted as Record<string, unknown>).events = events?.map((event) =>
     event.attributes ? { ...event, attributes: redactor(event.attributes) } : event,
   );
 }
@@ -664,6 +783,63 @@ export function redactV2Content<T extends RedactableV2Dto>(
   protections: V2Protections,
   contentPrivacy: TraceContentPrivacy,
 ): T & V2RedactionFlags {
+  return redactV2Dto({ dto, protections, contentPrivacy, isProtectedSpan: false });
+}
+
+/**
+ * An opened trace's header: {@link redactV2Content}, but its input or output stays where one of
+ * `shownSteps`, the trace's own spans as this viewer reads them, still shows the same text.
+ */
+export function redactTraceHeader({
+  header,
+  shownSteps,
+  protections,
+  contentPrivacy,
+}: {
+  header: TraceHeader;
+  shownSteps: readonly SpanDetail[];
+  protections: V2Protections;
+  contentPrivacy: TraceContentPrivacy;
+}): TraceHeader & V2RedactionFlags {
+  return redactV2Dto({
+    dto: header,
+    protections,
+    contentPrivacy,
+    isProtectedSpan: false,
+    shownSteps,
+  });
+}
+
+/** The detail of a span that came through the span protections: its events are left to gate. */
+export function redactSpanDetail({
+  detail,
+  protections,
+  contentPrivacy,
+}: {
+  detail: SpanDetail;
+  protections: V2Protections;
+  contentPrivacy: TraceContentPrivacy;
+}): SpanDetail & V2RedactionFlags {
+  return redactV2Dto({ dto: detail, protections, contentPrivacy, isProtectedSpan: true });
+}
+
+/**
+ * {@link redactV2Content}, told whether the DTO is a span the span protections already hid content
+ * in. Any other DTO shows a trace's text, which names no span it came from.
+ */
+function redactV2Dto<T extends RedactableV2Dto>({
+  dto,
+  protections,
+  contentPrivacy,
+  isProtectedSpan,
+  shownSteps = [],
+}: {
+  dto: T;
+  protections: V2Protections;
+  contentPrivacy: TraceContentPrivacy;
+  isProtectedSpan: boolean;
+  shownSteps?: readonly SpanDetail[];
+}): T & V2RedactionFlags {
   // A field is redacted only when there WAS content the viewer may not see, so a
   // genuinely empty input never renders the placeholder. The audience label
   // rides along so the drawer can say who it is visible to.
@@ -691,10 +867,104 @@ export function redactV2Content<T extends RedactableV2Dto>(
   };
 
   dropRedactedMediaRefs(redacted, { inputRedacted, outputRedacted });
-  redactHiddenAttributes({ redacted, dto, protections, contentPrivacy });
+  redactHiddenAttributes({ redacted, dto, protections, contentPrivacy, isProtectedSpan });
   stripHiddenTurnsFromCarriers({ redacted, roles, stripToolCalls, contentPrivacy });
+  const carriers = redacted as T & V2RedactionFlags & ContentCarriers;
+  if (carriers.events) carriers.events = carriers.events.map(spanEventContentGate({ protections }));
+  hideToolContentForViewer({ carriers, protections, isProtectedSpan, shownSteps });
 
   return redacted;
+}
+
+/** The fields of a V2 read content can ride in, beyond input, output, params and attributes. */
+type ContentCarriers = {
+  error?: unknown;
+  events?: { name?: string; attributes?: Record<string, unknown> }[];
+};
+
+/**
+ * Under a hidden tools category a trace's text and error read the audience placeholder, as they may
+ * be a tool call's; input or output one of `shownSteps` still shows stays. Attributes keep the
+ * known safe keys. A span was judged by its own protections, which know its type.
+ */
+function hideToolContentForViewer({
+  carriers,
+  protections,
+  isProtectedSpan,
+  shownSteps,
+}: {
+  carriers: RedactableV2Dto & V2RedactionFlags & ContentCarriers;
+  protections: V2Protections;
+  isProtectedSpan: boolean;
+  shownSteps: readonly SpanDetail[];
+}): void {
+  const audience = hiddenCategoryAudience({ protections, category: "tools" });
+  if (!audience.hidden) return;
+  if (!isProtectedSpan) {
+    const placeholder = redactedPlaceholder(audience.visibleTo);
+    const shownTexts = shownTextsIn(shownSteps.flatMap((step) => [step.input, step.output]));
+    for (const side of ["input", "output"] as const) {
+      const text = carriers[side];
+      if (text == null || shownTexts.has(text)) continue;
+      carriers[side] = placeholder;
+      carriers[`${side}Redacted`] = true;
+      carriers[`${side}VisibleTo`] = audience.visibleTo;
+    }
+    // A checked text proves nothing about the media beside it, so no ref stays with it.
+    dropRedactedMediaRefs(carriers, { inputRedacted: true, outputRedacted: true });
+    if (typeof carriers.error === "string" && carriers.error !== "") carriers.error = placeholder;
+    if (carriers.params) {
+      carriers.params = createSpanAttributeRedactor({ protections, showsMessages: false })(
+        carriers.params,
+      );
+    }
+    if (carriers.attributes) {
+      carriers.attributes = protectAttributes({ attributes: carriers.attributes, protections });
+    }
+  }
+  dropToolMediaRefs(carriers);
+}
+
+/**
+ * A trace's or a resource's attributes as this viewer may read them: the key rules, the known safe
+ * keys alone under a hidden tools category, and custom metadata then without its names.
+ */
+export function protectAttributes({
+  attributes,
+  protections,
+}: {
+  attributes: Record<string, string>;
+  protections: CategoryProtections & Pick<Protections, "hiddenAttributes">;
+}): Record<string, string> {
+  const redact = createSpanAttributeRedactor({ protections, showsMessages: false });
+  const redacted = redact(attributes);
+  const tools = hiddenCategoryAudience({ protections, category: "tools" });
+  if (!tools.hidden) return redacted;
+
+  return hideMetadataNames({
+    attributes: redacted,
+    placeholder: redactedPlaceholder(tools.visibleTo),
+  });
+}
+
+/** The prefixes of a metadata key a caller sent: on a trace, and on the collector's resource. */
+const METADATA_ATTRIBUTE_PREFIXES: readonly string[] = ["metadata.", "langwatch.metadata."];
+
+/** Attributes with every custom metadata name behind one entry, as the REST read does. */
+function hideMetadataNames({
+  attributes,
+  placeholder,
+}: {
+  attributes: Record<string, string>;
+  placeholder: string;
+}): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(attributes).map(([key, value]) => {
+      const prefix = METADATA_ATTRIBUTE_PREFIXES.find((candidate) => key.startsWith(candidate));
+
+      return prefix === undefined ? [key, value] : [`${prefix}${HIDDEN_METADATA_KEY}`, placeholder];
+    }),
+  );
 }
 
 /**
@@ -867,16 +1137,56 @@ type LogVisibility = Readonly<{
   canSeeCapturedOutput?: boolean | null;
   capturedInputVisibleTo?: string | null;
   capturedOutputVisibleTo?: string | null;
+  contentCategories?: Readonly<Partial<Record<ContentCategory, CategoryVisibility>>>;
+  hiddenAttributes?: { pattern: string; visibleTo: string }[];
 }>;
 
-/** Whether one content category is visible. An unknown category fails closed and needs both. */
-function canSeeCategory(category: LogContentCategory, protections: LogVisibility): boolean {
-  const canSeeInput = protections.canSeeCapturedInput === true;
-  const canSeeOutput = protections.canSeeCapturedOutput === true;
-  if (category === "input") return canSeeInput;
-  if (category === "output") return canSeeOutput;
+/** Protections without a tools entry show tool calls, as the span reads' category rules do. */
+function canSeeToolCalls(protections: LogVisibility): boolean {
+  return protections.contentCategories?.tools?.canSee ?? true;
+}
 
-  return canSeeInput && canSeeOutput;
+/**
+ * The gates each content category needs open. A tool call's arguments need input and its result
+ * output, each with tool calls, as on a tool-call span.
+ */
+const CATEGORY_GATES: Readonly<Record<LogContentCategory, readonly ContentCategory[]>> = {
+  input: ["input"],
+  output: ["output"],
+  tool_input: ["input", "tools"],
+  tool_output: ["output", "tools"],
+  both: ["input", "output"],
+  all: ["input", "output", "tools"],
+};
+
+/** Whether one content gate is open for this viewer. */
+function isGateOpen(gate: ContentCategory, protections: LogVisibility): boolean {
+  if (gate === "input") return protections.canSeeCapturedInput === true;
+  if (gate === "output") return protections.canSeeCapturedOutput === true;
+  return canSeeToolCalls(protections);
+}
+
+/** Whether one content category is visible: every gate it needs is open. */
+function canSeeCategory(category: LogContentCategory, protections: LogVisibility): boolean {
+  return CATEGORY_GATES[category].every((gate) => isGateOpen(gate, protections));
+}
+
+/**
+ * The category a derived attribute was computed from, empty for one that is not derived
+ * content; the derived tool calls are tool content.
+ */
+function findDerivedKeyCategories({
+  key,
+  derivedAttrPrefixes,
+}: {
+  key: string;
+  derivedAttrPrefixes: TraceDerivedAttrPrefixes;
+}): LogContentCategory[] {
+  if (key === `${derivedAttrPrefixes.output}tool_calls`) return ["tool_output"];
+  if (key.startsWith(derivedAttrPrefixes.input)) return ["input"];
+  if (key.startsWith(derivedAttrPrefixes.output)) return ["output"];
+
+  return [];
 }
 
 /** Ingest-stamped derived content, stripped behind the category it was computed from. */
@@ -885,21 +1195,15 @@ function findHiddenDerivedKeys(
   protections: LogVisibility,
   derivedAttrPrefixes: TraceDerivedAttrPrefixes,
 ): string[] {
-  return Object.keys(attributes).filter((key) => {
-    if (key.startsWith(derivedAttrPrefixes.input)) return protections.canSeeCapturedInput !== true;
-    if (key.startsWith(derivedAttrPrefixes.output)) {
-      return protections.canSeeCapturedOutput !== true;
-    }
-
-    return false;
-  });
+  return Object.keys(attributes).filter((key) =>
+    findDerivedKeyCategories({ key, derivedAttrPrefixes }).some(
+      (category) => !canSeeCategory(category, protections),
+    ),
+  );
 }
 
-/**
- * The audience label only means something when ONE category was withheld: a record that shed
- * both sides has no single audience to name.
- */
-function pickOnlyHiddenCategory(
+/** Every category a record withheld, across its keys, its body and its derived keys. */
+function collectHiddenCategories(
   input: Readonly<{
     hiddenKeys: readonly { category: LogContentCategory }[];
     hiddenDerivedKeys: readonly string[];
@@ -907,32 +1211,40 @@ function pickOnlyHiddenCategory(
     bodyCategory: LogContentCategory;
     derivedAttrPrefixes: TraceDerivedAttrPrefixes;
   }>,
-): LogContentCategory | null {
+): ReadonlySet<LogContentCategory> {
   const { hiddenDerivedKeys, derivedAttrPrefixes } = input;
-  const hidesDerivedInput = hiddenDerivedKeys.some((key) =>
-    key.startsWith(derivedAttrPrefixes.input),
-  );
-  const hidesDerivedOutput = hiddenDerivedKeys.some((key) =>
-    key.startsWith(derivedAttrPrefixes.output),
-  );
-  const hiddenCategories = new Set<LogContentCategory>([
+  return new Set<LogContentCategory>([
     ...input.hiddenKeys.map((entry) => entry.category),
     ...(input.shouldHideBody ? [input.bodyCategory] : []),
-    ...(hidesDerivedInput ? (["input"] as const) : []),
-    ...(hidesDerivedOutput ? (["output"] as const) : []),
+    ...hiddenDerivedKeys.flatMap((key) => findDerivedKeyCategories({ key, derivedAttrPrefixes })),
   ]);
-
-  return hiddenCategories.size === 1 ? ([...hiddenCategories][0] ?? null) : null;
 }
 
+/** The gates that withheld a category from this viewer. */
+function findClosedGates(
+  category: LogContentCategory,
+  protections: LogVisibility,
+): ContentCategory[] {
+  return CATEGORY_GATES[category].filter((gate) => !isGateOpen(gate, protections));
+}
+
+/**
+ * The audience label only means something when ONE restriction withheld everything the record
+ * shed: a record that shed content for two reasons has no single audience to name.
+ */
 function formatVisibleToLabel(
-  onlyHidden: LogContentCategory | null,
+  hidden: ReadonlySet<LogContentCategory>,
   protections: LogVisibility,
 ): string | null {
-  if (onlyHidden === "input") return protections.capturedInputVisibleTo ?? null;
-  if (onlyHidden === "output") return protections.capturedOutputVisibleTo ?? null;
+  const closed = [...hidden].map((category) => findClosedGates(category, protections));
+  if (closed.some((gates) => gates.length !== 1)) return null;
+  const reasons = new Set(closed.flat());
+  const [reason] = [...reasons];
+  if (reasons.size !== 1 || !reason) return null;
+  if (reason === "input") return protections.capturedInputVisibleTo ?? null;
+  if (reason === "output") return protections.capturedOutputVisibleTo ?? null;
 
-  return null;
+  return protections.contentCategories?.[reason]?.restrictVisibleTo ?? null;
 }
 
 /**
@@ -940,7 +1252,7 @@ function formatVisibleToLabel(
  * matches span endpoints. Metadata (event name, cost) passes through untouched.
  */
 export function redactTraceLogContent({
-  row,
+  row: capturedRow,
   protections,
   derivedAttrPrefixes,
 }: {
@@ -948,6 +1260,13 @@ export function redactTraceLogContent({
   protections: LogVisibility;
   derivedAttrPrefixes: TraceDerivedAttrPrefixes;
 }): TraceLogRecordDto {
+  const row = {
+    ...withLogToolContentHidden({ row: capturedRow, protections, derivedAttrPrefixes }),
+    resourceAttributes: protectAttributes({
+      attributes: capturedRow.resourceAttributes,
+      protections,
+    }),
+  };
   const eventName = row.attributes[LOG_EVENT_NAME_ATTR] ?? "";
 
   const contentKeys = logContentKeys(eventName);
@@ -963,7 +1282,7 @@ export function redactTraceLogContent({
   // content-of-record emitter puts the record's content there). It follows the
   // event's own `body` category, or fails closed when the event is unknown.
   const bodyCategory: LogContentCategory =
-    contentKeys.find((entry) => entry.key === "body")?.category ?? "both";
+    contentKeys.find((entry) => entry.key === "body")?.category ?? "all";
   const shouldHideBody =
     row.body.length > 0 && row.body !== eventName && !canSeeCategory(bodyCategory, protections);
 
@@ -975,7 +1294,7 @@ export function redactTraceLogContent({
   for (const entry of hiddenKeys) delete attributes[entry.key];
   for (const key of hiddenDerivedKeys) delete attributes[key];
 
-  const onlyHidden = pickOnlyHiddenCategory({
+  const hiddenCategories = collectHiddenCategories({
     hiddenKeys,
     hiddenDerivedKeys,
     shouldHideBody,
@@ -988,13 +1307,104 @@ export function redactTraceLogContent({
     body: shouldHideBody ? "" : row.body,
     attributes,
     bodyRedacted: true,
-    bodyVisibleTo: formatVisibleToLabel(onlyHidden, protections),
+    bodyVisibleTo: formatVisibleToLabel(hiddenCategories, protections),
+  };
+}
+
+/** The coding-agent events that report a model call, whose figures the agent counts itself. */
+const MODEL_CALL_EVENTS: ReadonlySet<string | null> = new Set(["api_request", "api_response"]);
+
+/** A model call's figures; on any other record a tool may have been the one to write them. */
+const MODEL_CALL_FIGURE_KEYS: ReadonlySet<string> = new Set([
+  "cost_usd",
+  "cost_usd_micros",
+  "ttft_ms",
+]);
+
+/** The keys LangWatch reads as a figure, so that text under one of them is not known safe. */
+const LOG_FIGURE_KEYS: ReadonlySet<string> = new Set([
+  ...MODEL_CALL_FIGURE_KEYS,
+  "duration_ms",
+  "input_tokens",
+  "output_tokens",
+  "cache_read_tokens",
+  "cache_creation_tokens",
+  "result_tokens",
+  "total_tokens",
+]);
+
+/** Whether a log value is a number, as itself or as text. */
+function isNumericLogValue(value: unknown): boolean {
+  const text = String(value).trim();
+
+  return text !== "" && Number.isFinite(Number(text));
+}
+
+/** Whether a log attribute stays readable while tool calls are hidden. */
+function isKnownSafeLogAttribute({
+  path,
+  value,
+  eventName,
+}: {
+  path: string;
+  value: unknown;
+  eventName: string;
+}): boolean {
+  if (path === LOG_EVENT_NAME_ATTR) return true;
+  if (LOG_FIGURE_KEYS.has(path) && !isNumericLogValue(value)) return false;
+  if (MODEL_CALL_FIGURE_KEYS.has(path)) return MODEL_CALL_EVENTS.has(normalizeEventName(eventName));
+
+  return isKnownSafeAttribute({ path, value });
+}
+
+/**
+ * A log record as a viewer who may not see tool calls reads it: the event's name, the known safe
+ * keys, and the plain text of the keys its event declares as input or output.
+ */
+function withLogToolContentHidden({
+  row,
+  protections,
+  derivedAttrPrefixes,
+}: {
+  row: TraceLogRecordDto;
+  protections: LogVisibility;
+  derivedAttrPrefixes: TraceDerivedAttrPrefixes;
+}): TraceLogRecordDto {
+  if (canSeeToolCalls(protections)) return row;
+  const placeholder = redactedPlaceholder(
+    protections.contentCategories?.tools?.restrictVisibleTo ?? "members of this project",
+  );
+  const eventName = row.attributes[LOG_EVENT_NAME_ATTR] ?? "";
+  const contentKeys = logContentKeys(eventName);
+  const placeOf = (key: string): TextPlace => {
+    const categories = [
+      ...contentKeys.filter((entry) => entry.key === key).map((entry) => entry.category),
+      ...findDerivedKeyCategories({ key, derivedAttrPrefixes }),
+    ];
+    return categories.some((category) => category === "input" || category === "output")
+      ? "value"
+      : "data";
+  };
+
+  return {
+    ...row,
+    body:
+      row.body === "" || row.body === eventName
+        ? row.body
+        : (hideToolTurns({ value: row.body, placeholder, place: placeOf("body") }) as string),
+    attributes: hideAttributeToolTurns({
+      attributes: row.attributes,
+      placeholder,
+      isVisible: (attribute) => isKnownSafeLogAttribute({ ...attribute, eventName }),
+      placeOf,
+    }),
   };
 }
 
 /**
- * Apply both visibility gates: plan teaser window and viewer permission. Pre-cutoff
- * records are gated as if no captured content were visible.
+ * Apply both visibility gates: plan teaser window and viewer permission. Pre-cutoff records are
+ * gated as if no captured content were visible, and still under the viewer's own category rules:
+ * an absent tools entry counts as visible.
  */
 export function gateTraceLogVisibility({
   row,
@@ -1003,20 +1413,21 @@ export function gateTraceLogVisibility({
   derivedAttrPrefixes,
 }: {
   row: TraceLogRecordDto;
-  protections: {
-    canSeeCapturedInput?: boolean | null;
-    canSeeCapturedOutput?: boolean | null;
-    capturedInputVisibleTo?: string | null;
-    capturedOutputVisibleTo?: string | null;
-  };
+  protections: LogVisibility;
   visibilityCutoffMs: number | null;
   derivedAttrPrefixes: TraceDerivedAttrPrefixes;
 }): TraceLogRecordDto {
   const isBeforeCutoff = visibilityCutoffMs !== null && row.timeUnixMs < visibilityCutoffMs;
+  const { contentCategories, hiddenAttributes } = protections;
   return redactTraceLogContent({
     row,
     protections: isBeforeCutoff
-      ? { canSeeCapturedInput: false, canSeeCapturedOutput: false }
+      ? {
+          canSeeCapturedInput: false,
+          canSeeCapturedOutput: false,
+          ...(contentCategories ? { contentCategories } : {}),
+          ...(hiddenAttributes ? { hiddenAttributes } : {}),
+        }
       : protections,
     derivedAttrPrefixes,
   });

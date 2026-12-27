@@ -7,7 +7,7 @@ Thank you for your interest in contributing to the LangWatch MCP Server! This gu
 ### Prerequisites
 
 - Node.js and pnpm
-- Python with uv package manager
+- [uv](https://docs.astral.sh/uv/) (only for the evaluation notebook)
 - Git
 
 ### Getting Started
@@ -36,11 +36,6 @@ Thank you for your interest in contributing to the LangWatch MCP Server! This gu
    - `LANGWATCH_API_KEY` - Your LangWatch project API key
    - `ANTHROPIC_API_KEY` - Your Anthropic API key for Claude Code integration
 
-4. **Install Python dependencies (for evaluation notebooks):**
-   ```bash
-   uv sync
-   ```
-
 ## Testing Approach
 
 This project follows the **[Agent Testing Pyramid](https://scenario.langwatch.ai/best-practices/the-agent-testing-pyramid/)** methodology, which provides a structured approach to testing AI agents across three layers:
@@ -64,9 +59,19 @@ End-to-end testing that validates the complete agent behavior in realistic scena
 For rapid iteration and component testing:
 
 ```bash
-# Open the evaluation notebook in VS Code/Cursor
-code tests/evaluations.ipynb
+# From mcp/typescript. uv downloads the Python packages the first time.
+uv run --no-project \
+  --with-editable ../../sdks/python \
+  --with jupyterlab \
+  --with "litellm>=1.112.9,!=1.113.*,!=1.114.0" \
+  --with "mcp[cli]>=2.2.0" \
+  --with pandas \
+  jupyter lab tests/evaluations.ipynb
 ```
+
+The excluded litellm versions have a critical advisory (GHSA-6g5v-v6mm-qqfv).
+
+Jupyter starts the notebook in `tests/`, but its paths are relative to `mcp/typescript`. Run `%cd ..` in a new first cell before the others.
 
 The notebook contains lightweight tests that directly test the MCP server with a "mocked" coding agent on single files. These are useful for:
 

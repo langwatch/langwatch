@@ -20,6 +20,7 @@ import {
   parsePrivateReaderPasswords,
   privateReaderOf,
 } from "../../rules/lwql-private-reader.rules.ts";
+import { LwqlManagedServerOtherReaderError } from "../../services/langwatch-ql-managed-reader.service.ts";
 import {
   LwqlPrivateDatabaseNotReplicatedError,
   LwqlPrivateReplicasUnreachableError,
@@ -127,7 +128,7 @@ function run({
   converge = async () => undefined,
   shared = SHARED_PLAN,
 }: {
-  endpoints: { organizationId?: string; url: string }[];
+  endpoints: { organizationId?: string; url: string; serverKind?: "managed" }[];
   keyPepper?: string | null;
   /** The reader password variables; by default each organisation has its own. */
   readerPasswords?: Record<string, string>;
@@ -337,7 +338,7 @@ describe("given a private ClickHouse whose admin lacks a grant", () => {
       },
     });
 
-    await expect(done).resolves.toBeUndefined();
+    await expect(done).resolves.toEqual(["org-other"]);
 
     expect(converged).toHaveBeenCalledTimes(2);
     const warning = logCalls.find((call) => call.level === "warn");
@@ -687,6 +688,29 @@ describe("given a private ClickHouse whose replicas its widest cluster does not 
   });
 });
 
+describe("given a managed private server whose database has another reader", () => {
+  /** @scenario "The upgrade says which reader to drop" */
+  it("warns naming the organisation, the database and the other reader", async () => {
+    const { done } = run({
+      endpoints: [{ organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" }],
+      converge: async () => {
+        throw new LwqlManagedServerOtherReaderError("acme_db", ["langwatch_lwql_0123456789ab"]);
+      },
+    });
+    await done;
+
+    const warnings = logCalls.filter((call) => call.level === "warn");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.fields).toEqual({
+      organizationId: "org-acme",
+      database: "acme_db",
+      readers: ["langwatch_lwql_0123456789ab"],
+    });
+    expect(String(warnings[0]?.message)).toContain("already has another reader; drop that user");
+    expect(policyChecks).toEqual([]);
+  });
+});
+
 describe("given a rendered access model and a private ClickHouse holding a SQL-created reader", () => {
   /** @scenario "In rendered mode a private ClickHouse holding a SQL-created reader is not converged" */
   it.each(["local_directory", "replicated", "custom_sql_store"])(
@@ -856,6 +880,9 @@ describe("given the plan for a private ClickHouse", () => {
       statement.startsWith("CREATE ROW POLICY"),
     );
     const guarded = policies.map((policy) => /ON (\S+)/.exec(policy)?.[1]);
+    // ADR-272: a policy admitting no row hides the reader's own query log.
+    expect(guarded).toContain("system.user_query_log");
+    const sourceGuarded = guarded.filter((table) => !table?.startsWith("system."));
     const expected = [
       ...LangWatchQLSelfProvisioningService.create().policedTables({
         names: PRIVATE_NAMES,
@@ -866,7 +893,9 @@ describe("given the plan for a private ClickHouse", () => {
 
     const byName = (a: string | undefined, b: string | undefined) =>
       (a ?? "").localeCompare(b ?? "");
-    expect([...new Set(guarded)].toSorted(byName)).toEqual([...new Set(expected)].toSorted(byName));
+    expect([...new Set(sourceGuarded)].toSorted(byName)).toEqual(
+      [...new Set(expected)].toSorted(byName),
+    );
     expect(new Set(guarded).size).toBe(guarded.length);
     for (const policy of policies) {
       expect(policy).toMatch(new RegExp(`TO ${PRIVATE_NAMES.restrictedUser}$`));
@@ -1004,5 +1033,34 @@ describe("given key map variables that name no organisation or one with no route
         variable: "LWQL_PRIVATE_KEY_MAP__<label>__org-unrouted",
       },
     ]);
+  });
+});
+
+describe("given a managed private server beside a self-run one, and a rendered shared access model", () => {
+  /**
+   * @scenario "A managed server's access model is written through SQL whatever the shared mode is"
+   * @scenario "The tenant setting is named per server"
+   */
+  it("plans SQL mode and the managed tenant setting for the managed server alone", async () => {
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      shared: { ...SHARED_PLAN, settings: { LWQL_ACCESS_MODEL_MODE: "rendered" } },
+    });
+    await done;
+
+    const [managed, selfRun] = converged.mock.calls.map(([plan]) => plan);
+    expect(managed).toMatchObject({
+      serverKind: "managed",
+      settings: { LWQL_ACCESS_MODEL_MODE: "sql" },
+      names: { tenantSetting: "SQL_api_key_hash" },
+    });
+    expect(selfRun).toMatchObject({
+      serverKind: "self-run",
+      settings: { LWQL_ACCESS_MODEL_MODE: "rendered" },
+      names: { tenantSetting: "custom_lwql_key_hash" },
+    });
   });
 });

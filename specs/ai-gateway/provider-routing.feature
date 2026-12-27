@@ -261,6 +261,12 @@ Feature: Model → provider routing via VK config
       And the resolved model decides which credential serves the request
 
     @unit
+    Scenario: A model name with no provider prefix goes to the virtual key's provider
+      Given a virtual key that resolved to one provider
+      When a chat, Messages, Responses or embeddings request names a model without a provider prefix
+      Then the request is sent to that provider with the model name unchanged
+
+    @unit
     Scenario: A Vertex credential that is not a service account key is refused before dispatch
       Given a key with a Vertex credential whose JSON is not a service account key
       When a request reaches the Vertex provider

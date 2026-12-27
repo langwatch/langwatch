@@ -32,8 +32,10 @@ type TopicsClient = {
   useUtils: () => unknown;
   monitors: { getById: { useQuery: () => unknown }; toggle: { useMutation: () => unknown } };
   experiments: { getAllByProjectId: Query };
+  plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
+    listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationBatches: Query;
     listOnlineEvaluationTopics: Query;
   };
@@ -122,6 +124,10 @@ function topicsRead({ withOutcome }: { withOutcome: boolean }) {
   };
 }
 
+vi.mock("../../../behavior/use-online-evaluation-backfill.ts", () => ({
+  useOnlineEvaluationBackfill: () => ({ state: { data: undefined }, start: {}, stop: {} }),
+}));
+
 vi.mock("../../../behavior/monitor-api.ts", () => ({
   monitorApi: createApiFixture<TopicsClient>(
     {
@@ -131,8 +137,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
         toggle: { useMutation: () => ({ mutate: vi.fn() }) },
       },
       experiments: { getAllByProjectId: { useQuery: () => answered([]) } },
+      plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
       evaluations: {
         getOnlineEvaluationResults: { useQuery: () => answered(RESULTS) },
+        listOnlineEvaluationSummaries: { useQuery: () => answered({ evaluations: [] }) },
         listOnlineEvaluationBatches: {
           useQuery: () => answered({ monitorId: "mon_topics", batches: [] }),
         },

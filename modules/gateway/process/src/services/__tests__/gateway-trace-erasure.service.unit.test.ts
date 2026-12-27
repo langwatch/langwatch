@@ -128,12 +128,13 @@ async function seeded({
 
   const eventing = MemoryEventing.create();
   const spendRows = MemoryGatewaySpendEventsRepository.create();
+  const evicted: string[] = [];
   const spendPipeline = eventing.runtime.register(
     EventingGatewaySpendAdapter.create({ spendEvents: spendRows }).buildProcessing(),
   );
   const spend = GatewaySpendErasureService.create({
     rows: spendRows,
-    foldCache: { evict: async () => {} },
+    foldCache: { evict: async ({ gatewayRequestIds }) => void evicted.push(...gatewayRequestIds) },
   });
   spend.bindSpendEvents(
     eventing.ownEventStore({
@@ -176,7 +177,7 @@ async function seeded({
       aggregateType: GATEWAY_TRACE_ERASURE_AGGREGATE_TYPE,
       aggregateId: "request-1",
     });
-  return { service, sessions, left, facts, charge, spend, spendRows, spent, spendEvents };
+  return { service, sessions, left, facts, charge, spend, spendRows, spent, spendEvents, evicted };
 }
 
 const erasedFact = {
@@ -325,6 +326,87 @@ describe("GatewayTraceErasureService", () => {
         spendRow({ requestId: "session-open.response-1", traceId: "" }),
       ]);
       expect(spendRows.latestRows().map((row) => row.costNanoUsd)).toEqual(before);
+    });
+  });
+
+  describe("when a sweep was cut short after the row of a closed call was cleared", () => {
+    /** @scenario A sweep that was cut short still evicts the cached spend of a closed call */
+    it("evicts the request's cached fold state on the next sweep", async () => {
+      const { service, sessions, charge, spend, spendRows, evicted } = await seeded();
+      await service.eraseMarkedTraces(delivery);
+      const closedAt = fromDate(new Date("2026-12-02T12:00:00.000Z"));
+      await charge({ requestId: "session-open", traceId: "" });
+      await sessions.close({
+        sessionId: "session-open",
+        projectId: "project-1",
+        closedAt,
+        closeReason: "post-call report",
+        settledCostNanoUsd: REQUEST_COST_NANO_USD,
+      });
+      await spendRows.clearCallerData({
+        tenantId: "project-1",
+        gatewayRequestIds: ["session-open"],
+      });
+      const now = () => closedAt.add({ minutes: 90 });
+
+      const swept = await GatewayRealtimeSessionErasureSweepService.create({
+        sessions,
+        spend,
+        now,
+      }).sweep();
+
+      expect(swept.cleared).toBe(0);
+      expect(evicted).toContain("session-open");
+    });
+  });
+
+  describe("when a sweep meets a project whose spend is still being deleted", () => {
+    /** @scenario A sweep goes on past a project whose spend is still being deleted */
+    it("clears the other projects, deletes old tombstones, then throws", async () => {
+      const running = Object.assign(new Error("still runs"), {
+        name: "ClickHouseMutationRunningError",
+        retryAfterMs: 15_000,
+      });
+      const refused = new Error("ClickHouse refused the delete");
+      const sweepOver = async (answers: Record<string, Error | undefined>) => {
+        const asked: string[] = [];
+        let deletes = 0;
+        const sweep = GatewayRealtimeSessionErasureSweepService.create({
+          sessions: {
+            findErasedSpendRecords: async () =>
+              Object.keys(answers).map((projectId) => ({
+                sessionId: `session-${projectId}`,
+                projectId,
+                gatewayRequestIds: [`session-${projectId}`],
+              })),
+            deleteErasedEndedBefore: async () => {
+              deletes += 1;
+              return 0;
+            },
+          },
+          spend: {
+            eraseRequests: async ({ tenantId }) => {
+              asked.push(tenantId);
+              const failure = answers[tenantId];
+              if (failure) throw failure;
+              return 1;
+            },
+          },
+        }).sweep();
+        const thrown = await sweep.then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+        return { asked, deletes, thrown };
+      };
+
+      expect(await sweepOver({ "project-1": running, "project-2": undefined })).toEqual({
+        asked: ["project-1", "project-2"],
+        deletes: 1,
+        thrown: running,
+      });
+      const { thrown } = await sweepOver({ "project-1": running, "project-2": refused });
+      expect(thrown).toBe(refused);
     });
   });
 

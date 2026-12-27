@@ -1,8 +1,8 @@
 /**
- * One insight as a feed card, behind `release_insight_actions`: verdict and one warning, title,
- * summary, the draft an action would send (editable before the click), Langy's buttons (first one
- * primary) and the fixed Comment / Postpone / Done row. Everything else sits in the ⋯ menu.
- * @see modules/insight/specs/insight-feed-card-actions.feature
+ * One insight as a feed card, behind `release_insight_actions`: verdict, title, summary, the draft
+ * an action would send, Langy's buttons and the fixed Comment / Postpone / Done row; the rest is
+ * in the ⋯ menu. A team card is marked, says who acted, and holds posts (`insightCardHolds`).
+ * @see modules/insight/specs/insight-feed-card-actions.feature and insight-team-feed.feature
  */
 
 import { Box, HStack, Text, VStack } from "@langwatch/design-system/primitives";
@@ -23,12 +23,14 @@ import {
   insightWhen,
   TONE_PRESENTATION,
 } from "../../model/insight-presentation.ts";
+import { insightCardHolds } from "../../model/insight-team-feed.ts";
 import { InsightCardActions, InsightCardNoticeLine } from "../blocks/insight-card-actions.tsx";
 import { InsightCardControls } from "../blocks/insight-card-controls.tsx";
 import { InsightCardMenu, type InsightCardMenuActions } from "../blocks/insight-card-menu.tsx";
 import type { InsightDensity } from "../blocks/insight-row.tsx";
 import { InsightBody } from "../elements/insight-body.tsx";
 import { InsightDraftPreview } from "../elements/insight-draft-preview.tsx";
+import { TeamCardLine, TeamMark } from "../elements/team-mark.tsx";
 import { ToneBadge } from "../elements/tone-badge.tsx";
 
 /** What a card does that moves it, handed down by the list so it lands after the card leaves. */
@@ -54,6 +56,7 @@ export function InsightFeedCard({
   now,
   actions,
   evidence,
+  actedCount = 0,
 }: {
   projectId: string;
   entry: InsightEntry;
@@ -64,6 +67,8 @@ export function InsightFeedCard({
   actions: InsightFeedCardActions;
   /** The replayed chart under the body, shown with the body. */
   evidence?: ReactNode;
+  /** On a team card: how many members pressed or commented on it. */
+  actedCount?: number;
 }) {
   const [open, setOpen] = useState(false);
   const toggle = density === "summary" ? () => setOpen((current) => !current) : undefined;
@@ -97,7 +102,13 @@ export function InsightFeedCard({
           toggle={toggle}
           evidence={evidence}
         />
-        <FeedCardFooter projectId={projectId} entry={entry} folder={folder} actions={actions} />
+        <FeedCardFooter
+          projectId={projectId}
+          entry={entry}
+          folder={folder}
+          actions={actions}
+          actedCount={actedCount}
+        />
       </VStack>
     </Box>
   );
@@ -130,6 +141,7 @@ function FeedCardHeader({
           {entry.topic}
         </Text>
       )}
+      {entry.audience === "team" && <TeamMark />}
       <HStack marginLeft="auto" gap={2} flexShrink={0}>
         {warning && (
           <Text textStyle="micro" fontWeight="medium" color={WARNING_COLOR[warning.tone]}>
@@ -198,16 +210,21 @@ function FeedCardFooter({
   entry,
   folder,
   actions,
+  actedCount,
 }: {
   projectId: string;
   entry: InsightEntry;
   folder: InsightFolder;
   actions: InsightFeedCardActions;
+  actedCount: number;
 }) {
   const host = useInsightHost();
   const card = useInsightCardActions({ projectId, insightId: entry.id });
   const draftEdit = useInsightDraftEdit(entry.draft);
-  const canTalkToLangy = host.hasPermission(LANGY_PERMISSION);
+  const holds = insightCardHolds({
+    audience: entry.audience,
+    canTalkToLangy: host.hasPermission(LANGY_PERMISSION),
+  });
   const showActions = folder !== "archived" && entry.actions.length > 0;
 
   const run = (action: InsightAction) =>
@@ -221,14 +238,14 @@ function FeedCardFooter({
         <InsightDraftPreview
           draft={entry.draft}
           body={draftEdit.body}
-          edit={showActions && canTalkToLangy ? draftEdit : undefined}
+          edit={showActions && holds.send === undefined ? draftEdit : undefined}
         />
       )}
       {showActions && (
         <InsightCardActions
           actions={entry.actions}
           runningActionId={card.runningActionId}
-          canAct={canTalkToLangy}
+          holds={holds}
           isEditingDraft={draftEdit.editing !== null}
           onRun={run}
         />
@@ -236,7 +253,12 @@ function FeedCardFooter({
       {card.notice && <InsightCardNoticeLine notice={card.notice} />}
       <InsightCardControls
         folder={folder}
-        canComment={canTalkToLangy}
+        lead={
+          entry.audience === "team" ? (
+            <TeamCardLine folder={folder} actedCount={actedCount} />
+          ) : undefined
+        }
+        commentHeldBy={holds.send}
         isCommenting={card.isCommenting}
         onComment={card.comment}
         onPostpone={actions.onPostpone}

@@ -1,7 +1,11 @@
 import { moduleApi } from "@langwatch/module";
 
 import type { MeProject, UserAvatarRestParams } from "./user-rest.schemas.ts";
-import type { UserSignInAccount } from "./user-sign-in-account.ts";
+import type {
+  UserEmailVerification,
+  UserEmailVerificationsInput,
+  UserSignInAccount,
+} from "./user-sign-in-account.ts";
 import type { UserBudgetIncreaseRequested, UserHomePagePickerState } from "./user.responses.ts";
 import type {
   UserCodeAccessPreference,
@@ -103,6 +107,12 @@ export interface UserApi {
    * flags and times only (ADR-202). Empty when there is none or the text is no address.
    */
   findSignInAccounts(input: Readonly<{ email: string }>): Promise<UserSignInAccount[]>;
+  /**
+   * A page of active accounts' address confirmation, by last change then id: strictly after
+   * `after`, changed at or before `upTo` (epoch ms), `userIds` narrowing it. Ties page by id, so a
+   * walk skips nobody. `limit` is clamped to 1..500.
+   */
+  listEmailVerifications(input: UserEmailVerificationsInput): Promise<UserEmailVerification[]>;
   /** Mints a directory account with no sign-in method of its own. */
   create(input: CreateUserInput): Promise<UserProfile>;
   /**

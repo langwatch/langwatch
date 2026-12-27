@@ -56,6 +56,12 @@ type MessageRowShared = {
   availableSources?: AvailableSource[];
   messageErrors?: string;
   hasMessagesError: boolean;
+  /** An error the caller found in the messages as a whole, drawn on each. */
+  hasError: boolean;
+  /** What the caller calls the messages; each textarea is named after it, its role and place. */
+  label: string | undefined;
+  /** The id of the caller's own error line. */
+  describedBy: string | undefined;
   getMessageError: (index: number, key: "role" | "content") => { message?: string } | undefined;
   onCreateVariable: (variable: Variable) => void;
   /** Callback when a variable mapping should be set */
@@ -124,13 +130,15 @@ function MessageContent({
           availableSources={shared.availableSources}
           value={controllerField.value ?? ""}
           onChange={controllerField.onChange}
-          hasError={!!shared.getMessageError(idx, "content")}
+          hasError={shared.hasError || !!shared.getMessageError(idx, "content")}
           onCreateVariable={shared.onCreateVariable}
           onSetVariableMapping={shared.onSetVariableMapping}
           showAddContextButton
           borderless={shared.borderless}
           fillHeight={fillHeight}
           role={role}
+          aria-label={shared.label && `${shared.label}, ${role} message ${idx + 1}`}
+          aria-describedby={shared.describedBy}
         />
       )}
     />
@@ -333,13 +341,13 @@ function MessagesModeList({
     <>
       {systemField && (
         <Box
-          paddingX={1}
+          paddingX={borderless ? 1 : 0}
           marginTop={2}
           paddingBottom={borderless ? 3 : 0}
           borderBottomWidth={borderless ? "1px" : 0}
           borderColor="border"
         >
-          <HStack width="full" paddingX={borderless ? 2 : 0} paddingBottom={borderless ? 2 : 0}>
+          <HStack width="full" paddingX={borderless ? 2 : 1} paddingBottom={borderless ? 2 : 0}>
             <MessageRoleLabel messageRole="system" />
           </HStack>
           <MessageRow
@@ -390,8 +398,20 @@ export function PromptMessagesField({
   otherNodesFields,
   availableSources,
   onSetVariableMapping,
+  fixedMode,
+  hasError = false,
+  label,
+  describedBy,
 }: {
   messageFields: MessageFieldArray;
+  /** Whether the caller, which shows the reason, found an error in the messages. */
+  hasError?: boolean;
+  /** Names the message textareas where the caller draws the field's label. */
+  label?: string | undefined;
+  /** The id of the line saying what is wrong with the messages. */
+  describedBy?: string | undefined;
+  /** A mode the caller switches; the field then draws no heading, the caller does. */
+  fixedMode?: PromptEditingMode;
   /** Available variables with their types */
   availableFields: Variable[];
   otherNodesFields: Record<string, string[]>;
@@ -400,7 +420,9 @@ export function PromptMessagesField({
   /** Callback when a variable mapping should be set */
   onSetVariableMapping?: (identifier: string, sourceId: string, field: string) => void;
 }) {
-  const { editingMode, systemIndex, handleModeChange } = useEditingMode(messageFields);
+  const derived = useEditingMode(messageFields);
+  const { systemIndex, handleModeChange } = derived;
+  const editingMode = fixedMode ?? derived.editingMode;
   const onCreateVariable = useCreateVariable();
   const errors = useMessageErrors();
 
@@ -412,6 +434,9 @@ export function PromptMessagesField({
     otherNodesFields,
     availableSources,
     ...errors,
+    hasError,
+    label,
+    describedBy,
     onCreateVariable,
     onSetVariableMapping,
     borderless,
@@ -425,13 +450,15 @@ export function PromptMessagesField({
       padding={0}
       {...(borderless && { height: "100%", display: "flex", flexDirection: "column" })}
     >
-      <HStack width="full" flexShrink={0} paddingX={borderless ? 3 : 1}>
-        <EditingModeTitle mode={editingMode} onChange={handleModeChange} />
-        <Spacer />
-        {editingMode === "messages" && (
-          <AddMessageButton onAdd={(role) => messageFields.append({ role, content: "" })} />
-        )}
-      </HStack>
+      {fixedMode === undefined && (
+        <HStack width="full" flexShrink={0} paddingX={borderless ? 3 : 1}>
+          <EditingModeTitle mode={editingMode} onChange={handleModeChange} />
+          <Spacer />
+          {editingMode === "messages" && (
+            <AddMessageButton onAdd={(role) => messageFields.append({ role, content: "" })} />
+          )}
+        </HStack>
+      )}
 
       <VStack gap={2} align="stretch" width="full" {...fillWhen(borderless)}>
         {editingMode === "prompt" ? (

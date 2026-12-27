@@ -220,6 +220,7 @@ describe("given the memory tier's database rows", () => {
         ConversationId: "conv_a",
         Role: "user" as const,
         Parts: [{ type: "text" as const, text: "hello" }],
+        UserId: null,
         SourceEventId: "evt_1",
         OccurredAt: 1,
         AcceptedAt: 1,
@@ -240,6 +241,49 @@ describe("given the memory tier's database rows", () => {
       });
 
       expect(messages.map((message) => message.id)).toEqual(["msg_1", "msg_2"]);
+    });
+
+    it("is read back with who sent it, and no one for Langy's answer", async () => {
+      const repositories = MemoryLangyRepositories.create();
+      const base = {
+        ConversationId: "conv_a",
+        Parts: [{ type: "text" as const, text: "hello" }],
+        OccurredAt: 1,
+        AcceptedAt: 1,
+        UpdatedAt: 1,
+      };
+      await repositories.messageStorage.append(
+        {
+          ...base,
+          MessageId: "msg_1",
+          Role: "user",
+          UserId: "user_2",
+          SourceEventId: "evt_1",
+          CreatedAt: 10,
+        },
+        contextFor("conv_a"),
+      );
+      await repositories.messageStorage.append(
+        {
+          ...base,
+          MessageId: "msg_2",
+          Role: "assistant",
+          UserId: null,
+          SourceEventId: "evt_2",
+          CreatedAt: 20,
+        },
+        contextFor("conv_a"),
+      );
+
+      const messages = await repositories.messages.findAllByConversation({
+        conversationId: "conv_a",
+        projectId: "proj_1",
+      });
+
+      expect(messages.map(({ id, userId }) => ({ id, userId }))).toEqual([
+        { id: "msg_1", userId: "user_2" },
+        { id: "msg_2", userId: null },
+      ]);
     });
   });
 });

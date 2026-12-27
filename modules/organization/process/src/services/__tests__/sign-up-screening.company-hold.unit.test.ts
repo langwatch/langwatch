@@ -247,6 +247,45 @@ describe("SignUpScreeningService for a company created or renamed", () => {
     });
   });
 
+  describe("when a sign-up the door never linked holds the founder by address", () => {
+    /** @scenario "A company check that frees an unlinked screening's hold records its accepted fact" */
+    it("records the unlinked screening accepted, in the screening's name, before the founder is freed", async () => {
+      await w.attempts.create({
+        row: {
+          screeningId: "scr_unlinked",
+          email: "sam.jones@acme.io",
+          name: null,
+          door: "email",
+          decision: "unsure",
+          decidedBy: "score",
+          signalIds: [],
+          underReview: true,
+          userId: null,
+          createdAt: START.subtract({ hours: 1 }),
+        },
+      });
+      const service = w.screening({ mode: "enforce", modelMode: "enforce" });
+
+      await service.screenCompany({ userId: "user_sam", companyName: "Northwind Traders" });
+
+      expect(w.companyAttempt()).toMatchObject({ decision: "allow", underReview: false });
+      expect(w.accepted).toEqual([
+        {
+          tenantId: "platform",
+          screeningId: "scr_unlinked",
+          userId: "user_sam",
+          operatorId: "sign_up_screening",
+          occurredAt: START.epochMilliseconds,
+        },
+      ]);
+      await expect(w.attempts.findState({ screeningId: "scr_unlinked" })).resolves.toMatchObject({
+        review: "accepted",
+      });
+      expect(w.reviews.rows.get("user_sam")).toMatchObject({ underReview: false, settledAt: null });
+      await expect(w.heldBy(service).findHeld({ userIds: ["user_sam"] })).resolves.toEqual([]);
+    });
+  });
+
   describe("when the decision model gives no answer about a company with no series", () => {
     /** @scenario "With no answer from the decision model, a company name is decided by the score's bands" */
     it("records the score's allow on the company door and does not hold the founder in enforce", async () => {

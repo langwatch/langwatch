@@ -960,6 +960,36 @@ app.kubernetes.io/instance: {{ .Release.Name }}
   value: {{ .Values.clickhouse.external.cluster | quote }}
 {{- end }}
 {{- end }}
+{{- /* The app reader (ADR-272 slice 4): its URLs come from the hook Secret, or the operator's. */}}
+{{- if and .Values.clickhouse.chartManaged .Values.clickhouse.appReader.enabled }}
+{{- $readerSecret := include "langwatch.clickhouse.appReaderSecret" . }}
+- name: CLICKHOUSE_READER_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ $readerSecret }}
+      key: CLICKHOUSE_READER_URL
+{{- if gt (float64 .Values.clickhouse.appReader.shadowSampleRate) 0.0 }}
+- name: CLICKHOUSE_ENFORCING_READER_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ $readerSecret }}
+      key: CLICKHOUSE_ENFORCING_READER_URL
+- name: CLICKHOUSE_SHADOW_SAMPLE_RATE
+  value: {{ .Values.clickhouse.appReader.shadowSampleRate | quote }}
+{{- end }}
+{{- end }}
+{{- /* The app writer (ADR-272 Decided 12): its URL comes from the hook Secret, or the operator's. */}}
+{{- if and .Values.clickhouse.chartManaged .Values.clickhouse.appWriter.enabled }}
+- name: CLICKHOUSE_WRITER_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "langwatch.clickhouse.appWriterSecret" . }}
+      key: CLICKHOUSE_WRITER_URL
+{{- end }}
+{{- if .Values.clickhouse.appReader.enforce }}
+- name: CLICKHOUSE_TENANCY_ENFORCE
+  value: "true"
+{{- end }}
 {{- $workerReplicas := 0 }}
 {{- if .Values.workers.enabled }}
   {{- $workerReplicas = int .Values.workers.replicaCount }}
@@ -1491,6 +1521,34 @@ LWQL_POSTGRES_READER_PASSWORD
   {{- printf "%s-lwql-passwords" (include "langwatch.fullname" .) -}}
 {{- end -}}
 
+{{/* The chart-owned app reader Secret (templates/clickhouse/app-reader-secret.yaml). */}}
+{{- define "langwatch.clickhouse.appReaderSecretName" -}}
+  {{- printf "%s-clickhouse-app-reader" (include "langwatch.fullname" .) -}}
+{{- end -}}
+
+{{/* The Secret the reader URLs are read from: the chart's hook Secret, or the operator's. */}}
+{{- define "langwatch.clickhouse.appReaderSecret" -}}
+{{- if include "langwatch.lwql.passwordsChartOwned" . -}}
+{{- include "langwatch.clickhouse.appReaderSecretName" . -}}
+{{- else -}}
+{{- include "langwatch.lwql.passwordSecret" . -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The chart-owned app writer Secret (templates/clickhouse/app-writer-secret.yaml). */}}
+{{- define "langwatch.clickhouse.appWriterSecretName" -}}
+  {{- printf "%s-clickhouse-app-writer" (include "langwatch.fullname" .) -}}
+{{- end -}}
+
+{{/* The Secret the writer URL is read from: the chart's hook Secret, or the operator's. */}}
+{{- define "langwatch.clickhouse.appWriterSecret" -}}
+{{- if include "langwatch.lwql.passwordsChartOwned" . -}}
+{{- include "langwatch.clickhouse.appWriterSecretName" . -}}
+{{- else -}}
+{{- include "langwatch.lwql.passwordSecret" . -}}
+{{- end -}}
+{{- end -}}
+
 {{/* ClickHouse: Password secret key */}}
 {{- define "langwatch.clickhouse.secretKey" -}}
   {{- .Values.clickhouse.auth.secretKeys.passwordKey | default "password" -}}
@@ -1555,7 +1613,7 @@ LWQL_POSTGRES_READER_PASSWORD
   per node core: eight on an 8-vCPU node, sixty-four on a 64-vCPU one.
 
   That matters because the pool is not cheap. Each worker lazily loads its OWN
-  copy of every local model it serves (PII detection, language detection), so
+  copy of every local model it serves (PII detection), so
   resident memory grows by roughly 2.1Gi per worker as traffic round-robins
   across the pool, until every worker holds every model. Measured on a 1-CPU
   container on an 8-vCPU node: 11Gi and still climbing, having OOM-killed at
@@ -2544,6 +2602,35 @@ envFrom:
 {{- if eq $override "" -}}{{- $bytes = divf $bytes 2.0 -}}{{- end -}}
 {{- printf "%d" (int64 (floor $bytes)) -}}
 {{- end -}}
+{{- end }}
+
+{{/* Whether langevals refuses private addresses. Its own setting wins; left
+     unset, it follows langwatch_nlp, whose extraEnvs entry beats its security
+     value, and an app that blocks them itself through app.extraEnvs. */}}
+{{- define "langwatch.langevals.blockLocalHTTPCalls" -}}
+{{- $own := .Values.langevals.security.blockLocalHTTPCalls -}}
+{{- $block := toString .Values.langwatch_nlp.security.blockLocalHTTPCalls -}}
+{{- if not (kindIs "invalid" $own) -}}
+{{- $block = toString $own -}}
+{{- else -}}
+{{- range .Values.langwatch_nlp.extraEnvs -}}
+{{- if eq .name "BLOCK_LOCAL_HTTP_CALLS" -}}{{- $block = ternary "false" "true" (eq (lower (toString .value)) "false") -}}{{- end -}}
+{{- end -}}
+{{- range .Values.app.extraEnvs -}}
+{{- if and (eq .name "BLOCK_LOCAL_HTTP_CALLS") (ne (lower (toString .value)) "false") -}}{{- $block = "true" -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- ternary "false" "true" (has $block (list "false" "" "<nil>")) -}}
+{{- end }}
+
+{{/* Private hosts langevals may reach while it blocks the rest: its own list
+     and langwatch_nlp's, or the entry in its extraEnvs, comma separated. */}}
+{{- define "langwatch.langevals.allowedProxyHosts" -}}
+{{- $nlp := .Values.langwatch_nlp.security.allowedProxyHosts | default list -}}
+{{- range .Values.langwatch_nlp.extraEnvs -}}
+{{- if and (eq .name "ALLOWED_PROXY_HOSTS") .value -}}{{- $nlp = splitList "," (toString .value) -}}{{- end -}}
+{{- end -}}
+{{- concat (.Values.langevals.security.allowedProxyHosts | default list) $nlp | uniq | join "," -}}
 {{- end }}
 
 {{/* The NLP service URL. The app calls it, and langevals derives the one engine

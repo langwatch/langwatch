@@ -54,10 +54,7 @@ export function runBlobCleanup(deps: BlobCleanupDeps) {
         before: startedAt - BLOB_CLEANUP_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "Blob cleanup outbox retention failed",
-      );
+      logger.warn({ error }, "Blob cleanup outbox retention failed");
     }
   };
 }

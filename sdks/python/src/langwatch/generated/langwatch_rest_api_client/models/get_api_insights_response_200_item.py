@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast
 
 from attrs import define as _attrs_define
 
+from ..models.get_api_insights_response_200_item_audience import GetApiInsightsResponse200ItemAudience
 from ..models.get_api_insights_response_200_item_filed_via import GetApiInsightsResponse200ItemFiledVia
 from ..models.get_api_insights_response_200_item_tone import GetApiInsightsResponse200ItemTone
 
@@ -14,6 +15,9 @@ if TYPE_CHECKING:
     from ..models.get_api_insights_response_200_item_draft_type_0 import GetApiInsightsResponse200ItemDraftType0
     from ..models.get_api_insights_response_200_item_replay_type_0 import GetApiInsightsResponse200ItemReplayType0
     from ..models.get_api_insights_response_200_item_source_type_0 import GetApiInsightsResponse200ItemSourceType0
+    from ..models.get_api_insights_response_200_item_turn_source_type_0_type_0 import (
+        GetApiInsightsResponse200ItemTurnSourceType0Type0,
+    )
 
 
 T = TypeVar("T", bound="GetApiInsightsResponse200Item")
@@ -32,8 +36,10 @@ class GetApiInsightsResponse200Item:
         lwql (None | str):
         replay (GetApiInsightsResponse200ItemReplayType0 | None):
         source (GetApiInsightsResponse200ItemSourceType0 | None):
+        turn_source (GetApiInsightsResponse200ItemTurnSourceType0Type0 | None):
         board (GetApiInsightsResponse200ItemBoardType0 | None):
         filed_via (GetApiInsightsResponse200ItemFiledVia):
+        audience (GetApiInsightsResponse200ItemAudience):
         owner_user_id (None | str):
         filed_by_user_id (None | str):
         finding_key (None | str):
@@ -56,8 +62,10 @@ class GetApiInsightsResponse200Item:
     lwql: None | str
     replay: GetApiInsightsResponse200ItemReplayType0 | None
     source: GetApiInsightsResponse200ItemSourceType0 | None
+    turn_source: GetApiInsightsResponse200ItemTurnSourceType0Type0 | None
     board: GetApiInsightsResponse200ItemBoardType0 | None
     filed_via: GetApiInsightsResponse200ItemFiledVia
+    audience: GetApiInsightsResponse200ItemAudience
     owner_user_id: None | str
     filed_by_user_id: None | str
     finding_key: None | str
@@ -75,6 +83,9 @@ class GetApiInsightsResponse200Item:
         from ..models.get_api_insights_response_200_item_draft_type_0 import GetApiInsightsResponse200ItemDraftType0
         from ..models.get_api_insights_response_200_item_replay_type_0 import GetApiInsightsResponse200ItemReplayType0
         from ..models.get_api_insights_response_200_item_source_type_0 import GetApiInsightsResponse200ItemSourceType0
+        from ..models.get_api_insights_response_200_item_turn_source_type_0_type_0 import (
+            GetApiInsightsResponse200ItemTurnSourceType0Type0,
+        )
 
         id = self.id
 
@@ -104,6 +115,12 @@ class GetApiInsightsResponse200Item:
         else:
             source = self.source
 
+        turn_source: dict[str, Any] | None
+        if isinstance(self.turn_source, GetApiInsightsResponse200ItemTurnSourceType0Type0):
+            turn_source = self.turn_source.to_dict()
+        else:
+            turn_source = self.turn_source
+
         board: dict[str, Any] | None
         if isinstance(self.board, GetApiInsightsResponse200ItemBoardType0):
             board = self.board.to_dict()
@@ -111,6 +128,8 @@ class GetApiInsightsResponse200Item:
             board = self.board
 
         filed_via = self.filed_via.value
+
+        audience = self.audience.value
 
         owner_user_id: None | str
         owner_user_id = self.owner_user_id
@@ -162,8 +181,10 @@ class GetApiInsightsResponse200Item:
                 "lwql": lwql,
                 "replay": replay,
                 "source": source,
+                "turnSource": turn_source,
                 "board": board,
                 "filedVia": filed_via,
+                "audience": audience,
                 "ownerUserId": owner_user_id,
                 "filedByUserId": filed_by_user_id,
                 "findingKey": finding_key,
@@ -187,6 +208,9 @@ class GetApiInsightsResponse200Item:
         from ..models.get_api_insights_response_200_item_draft_type_0 import GetApiInsightsResponse200ItemDraftType0
         from ..models.get_api_insights_response_200_item_replay_type_0 import GetApiInsightsResponse200ItemReplayType0
         from ..models.get_api_insights_response_200_item_source_type_0 import GetApiInsightsResponse200ItemSourceType0
+        from ..models.get_api_insights_response_200_item_turn_source_type_0_type_0 import (
+            GetApiInsightsResponse200ItemTurnSourceType0Type0,
+        )
 
         d = dict(src_dict)
         id = d.pop("id")
@@ -243,6 +267,21 @@ class GetApiInsightsResponse200Item:
 
         source = _parse_source(d.pop("source"))
 
+        def _parse_turn_source(data: object) -> GetApiInsightsResponse200ItemTurnSourceType0Type0 | None:
+            if data is None:
+                return data
+            try:
+                if not isinstance(data, dict):
+                    raise TypeError()
+                turn_source_type_0_type_0 = GetApiInsightsResponse200ItemTurnSourceType0Type0.from_dict(data)
+
+                return turn_source_type_0_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(GetApiInsightsResponse200ItemTurnSourceType0Type0 | None, data)
+
+        turn_source = _parse_turn_source(d.pop("turnSource"))
+
         def _parse_board(data: object) -> GetApiInsightsResponse200ItemBoardType0 | None:
             if data is None:
                 return data
@@ -259,6 +298,8 @@ class GetApiInsightsResponse200Item:
         board = _parse_board(d.pop("board"))
 
         filed_via = GetApiInsightsResponse200ItemFiledVia(d.pop("filedVia"))
+
+        audience = GetApiInsightsResponse200ItemAudience(d.pop("audience"))
 
         def _parse_owner_user_id(data: object) -> None | str:
             if data is None:
@@ -350,8 +391,10 @@ class GetApiInsightsResponse200Item:
             lwql=lwql,
             replay=replay,
             source=source,
+            turn_source=turn_source,
             board=board,
             filed_via=filed_via,
+            audience=audience,
             owner_user_id=owner_user_id,
             filed_by_user_id=filed_by_user_id,
             finding_key=finding_key,

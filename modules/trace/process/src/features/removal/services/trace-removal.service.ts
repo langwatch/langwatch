@@ -1,3 +1,4 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { generate } from "@langwatch/ksuid";
 import {
@@ -20,6 +21,7 @@ import {
 import type { TraceRemovalCommandsService } from "./trace-removal-commands.service.ts";
 
 type TraceRemovalServiceDeps = {
+  authz: Pick<AuthzApi, "authorizeContentPermission">;
   removals: TraceRemovalRepository;
   retention: Pick<DataRetentionApi, "getRetentionDays">;
   users: Pick<UserApi, "getProfiles">;
@@ -51,6 +53,7 @@ export class TraceRemovalService {
     traceIds: readonly string[];
     callerUserId: string;
   }): Promise<TraceArchiveResult> {
+    await this.assertSeesTraces({ projectId, callerUserId });
     const { removals, retention, commands } = this.deps;
     const latest = latestRemovalRows(await removals.findRows({ tenantId: projectId, traceIds }));
     const archivable = [...new Set(traceIds)].filter(
@@ -96,6 +99,7 @@ export class TraceRemovalService {
     traceIds: readonly string[];
     callerUserId: string;
   }): Promise<TraceRestoreResult> {
+    await this.assertSeesTraces({ projectId, callerUserId });
     const { removals, commands } = this.deps;
     const latest = latestRemovalRows(await removals.findRows({ tenantId: projectId, traceIds }));
     const deleted = [...latest.values()].filter((row) => row.state === "deleted");
@@ -113,6 +117,21 @@ export class TraceRemovalService {
       });
     }
     return { restored: restored.length };
+  }
+
+  /** Choosing traces takes seeing them, which `traces:delete` alone is not (ADR-272). */
+  private assertSeesTraces({
+    projectId,
+    callerUserId,
+  }: {
+    projectId: string;
+    callerUserId: string;
+  }): Promise<void> {
+    return this.deps.authz.authorizeContentPermission({
+      principal: { type: "user", id: callerUserId },
+      projectId,
+      permission: "traces:view",
+    });
   }
 
   async traceRemovalState({

@@ -5,8 +5,12 @@ import { normalizeEventName } from "./telemetry/coding-agent-normalization.ts";
 // event names (normalized) and per-key because different fields have different
 // privacy categories.
 
-/** The category a content key is gated behind. */
-export type LogContentCategory = "input" | "output" | "both";
+/**
+ * The category a content key is gated behind. `tool_input`/`tool_output` are a tool
+ * call's arguments and result: their own side plus tool calls, as on spans. `both`
+ * needs input and output; `all` needs tool calls too and is the fail-closed catch-all.
+ */
+export type LogContentCategory = "input" | "output" | "tool_input" | "tool_output" | "both" | "all";
 
 /** One content-bearing attribute and the visibility it follows. */
 export interface LogContentKey {
@@ -21,11 +25,14 @@ export interface LogContentKey {
 const BODY_ATTR = "body";
 
 /**
- * Free text an agent writes ABOUT the session (an error, a sub-agent's task,
- * a commit message). It routinely quotes prompt and reply together, so it
- * survives only for a viewer allowed BOTH, like evaluator `details`.
+ * Free text an agent writes ABOUT the session (an error). It routinely quotes
+ * prompt and reply together, so it survives only for a viewer allowed BOTH,
+ * like evaluator `details`.
  */
 const SESSION_FREE_TEXT: LogContentCategory = "both";
+
+/** Free text that can also quote a tool run (a tool's body, a sub-agent's task, a commit). */
+const TOOL_FREE_TEXT: LogContentCategory = "all";
 
 /**
  * Content keys per canonical event, in the order a reader probes them (`body`
@@ -57,19 +64,21 @@ const CONTENT_KEYS_BY_EVENT: Readonly<Record<string, readonly LogContentKey[]>> 
   // the arguments `tool_input` / `tool_parameters`, codex `arguments`,
   // gemini `function_args`; codex carries the result as `output`, grok as `tool_output`.
   tool_result: [
-    { key: "tool_input", category: "input" },
-    { key: "tool_parameters", category: "input" },
-    { key: "arguments", category: "input" },
-    { key: "function_args", category: "input" },
-    { key: "output", category: "output" },
-    { key: "tool_output", category: "output" },
-    { key: BODY_ATTR, category: SESSION_FREE_TEXT },
+    { key: "tool_input", category: "tool_input" },
+    { key: "tool_parameters", category: "tool_input" },
+    { key: "arguments", category: "tool_input" },
+    { key: "function_args", category: "tool_input" },
+    { key: "output", category: "tool_output" },
+    { key: "tool_output", category: "tool_output" },
+    // A failed run's `error` carries the tool's own stderr or message: its result.
+    { key: "error", category: "tool_output" },
+    { key: BODY_ATTR, category: TOOL_FREE_TEXT },
   ],
   // A tool the human was asked to approve: the arguments are the whole point.
   tool_decision: [
-    { key: "tool_parameters", category: "input" },
-    { key: "function_args", category: "input" },
-    { key: BODY_ATTR, category: SESSION_FREE_TEXT },
+    { key: "tool_parameters", category: "tool_input" },
+    { key: "function_args", category: "tool_input" },
+    { key: BODY_ATTR, category: TOOL_FREE_TEXT },
   ],
   session_error: [
     { key: "error", category: SESSION_FREE_TEXT },
@@ -80,12 +89,12 @@ const CONTENT_KEYS_BY_EVENT: Readonly<Record<string, readonly LogContentKey[]>> 
     { key: BODY_ATTR, category: SESSION_FREE_TEXT },
   ],
   subtask_invoked: [
-    { key: "description", category: SESSION_FREE_TEXT },
-    { key: BODY_ATTR, category: SESSION_FREE_TEXT },
+    { key: "description", category: TOOL_FREE_TEXT },
+    { key: BODY_ATTR, category: TOOL_FREE_TEXT },
   ],
   commit: [
-    { key: "message", category: SESSION_FREE_TEXT },
-    { key: BODY_ATTR, category: SESSION_FREE_TEXT },
+    { key: "message", category: TOOL_FREE_TEXT },
+    { key: BODY_ATTR, category: TOOL_FREE_TEXT },
   ],
 };
 
@@ -108,11 +117,11 @@ const ALL_CONTENT_KEYS: readonly string[] = [
 /**
  * The gate's fallback for an event in neither table: it withholds EVERY key,
  * not just `body`, since a new adapter could otherwise leak `prompt` or
- * `response_text` straight through untouched. Unknown side, so BOTH gate.
+ * `response_text` straight through untouched. Unknown side, so every category gates.
  */
 const UNKNOWN_EVENT_CONTENT_KEYS: readonly LogContentKey[] = ALL_CONTENT_KEYS.map((key) => ({
   key,
-  category: SESSION_FREE_TEXT,
+  category: TOOL_FREE_TEXT,
 }));
 
 /** The table entry for an event, or undefined when neither table places it. */

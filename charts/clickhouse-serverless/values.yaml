@@ -219,6 +219,11 @@ preflight:
   imagePullPolicy: IfNotPresent
   activeDeadlineSeconds: 60
 
+# Longest time, in milliseconds, ClickHouse holds a small write to store it
+# together with others. A LangWatch job waits for it. Higher means fewer, larger
+# parts and longer jobs.
+asyncInsertBusyTimeoutMs: 200
+
 # Advanced: override any computed value (applied last)
 env: {}
 

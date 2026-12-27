@@ -184,6 +184,11 @@ export class LangyConversationService {
     return this.reads.getAll(input);
   }
 
+  /** For a caller already bound to the conversation; asks nothing about a reader. */
+  findCurrentTurnId(input: { projectId: string; conversationId: string }): Promise<string | null> {
+    return this.repository.findCurrentTurnId(input);
+  }
+
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<LangyUsageCount> {
     return this.repository.countUsage(input);
   }
@@ -260,10 +265,10 @@ export class LangyConversationService {
     return this.lifecycle.findRunToken(input);
   }
 
-  recordUserMessage(
-    input: Parameters<LangyConversationTurnService["recordUserMessage"]>[0],
-  ): ReturnType<LangyConversationTurnService["recordUserMessage"]> {
-    return this.turns.recordUserMessage(input);
+  recordSystemNotice(
+    input: Parameters<LangyConversationTurnService["recordSystemNotice"]>[0],
+  ): ReturnType<LangyConversationTurnService["recordSystemNotice"]> {
+    return this.turns.recordSystemNotice(input);
   }
 
   acceptTurn(

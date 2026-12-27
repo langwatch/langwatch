@@ -344,24 +344,7 @@ func langWatchUsage(body []byte, status int) domain.Usage {
 	}
 	// Chat and embeddings answer prompt/completion tokens; System One and
 	// Decisions answer input/output tokens, as the hosted models door writes them.
-	in := int(usage.Get("prompt_tokens").Int())
-	if !usage.Get("prompt_tokens").Exists() {
-		in = int(usage.Get("input_tokens").Int())
-	}
-	out := int(usage.Get("completion_tokens").Int())
-	if !usage.Get("completion_tokens").Exists() {
-		out = int(usage.Get("output_tokens").Int())
-	}
-	total := int(usage.Get("total_tokens").Int())
-	if total == 0 {
-		total = in + out
-	}
-	return domain.Usage{
-		PromptTokens:     in,
-		CompletionTokens: out,
-		TotalTokens:      total,
-		CacheReadTokens:  int(usage.Get("prompt_tokens_details.cached_tokens").Int()),
-	}
+	return openAIUsage(usage)
 }
 
 // logLangWatchCall records what a forwarded call did. The model, the status

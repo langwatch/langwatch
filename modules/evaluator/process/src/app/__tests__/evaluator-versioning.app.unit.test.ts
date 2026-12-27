@@ -262,6 +262,39 @@ describe("the evaluator a monitor runs", () => {
     expect([evaluator.version, thresholdOf(evaluator)]).toEqual([1, 1]);
   });
 
+  /** @scenario "The variables of an evaluator are those of the version at the label" */
+  it("lists the variables the version at the label reads", async () => {
+    const { app } = setup({ canDeploy: true });
+    const reading = (...names: string[]) => ({
+      code: "class E:\n    def __call__(self, **data):\n        return {'passed': True}",
+      inputs: names.map((identifier) => ({ identifier, type: "str" })),
+      outputs: [{ identifier: "passed", type: "bool" }],
+    });
+    const scope = { projectId, caller: ada };
+    await app.create({
+      ...scope,
+      id: "evaluator_1",
+      name: "Code",
+      slug: "code",
+      type: "code",
+      config: reading("question"),
+    });
+    await app.update({
+      ...scope,
+      id: "evaluator_1",
+      data: { config: reading("question", "answer") },
+    });
+    const version = { evaluatorId: "evaluator_1", label: "production", version: 1 };
+    await app.assignLabel({ ...scope, ...version });
+    const namesAt = async (label: string | null) => {
+      const evaluator = await app.atLabelOrLatest({ evaluator: await rowOf(app), label });
+      return (await app.describeFields({ evaluator })).fields.map((field) => field.identifier);
+    };
+
+    expect(await namesAt("production")).toEqual(["question"]);
+    expect(await namesAt(null)).toEqual(["question", "answer"]);
+  });
+
   /** @scenario "A label that points nowhere runs and records the latest version" */
   it("numbers the evaluator at its latest version when the label is missing", async () => {
     const { app } = setup();

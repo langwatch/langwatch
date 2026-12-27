@@ -1,7 +1,7 @@
 /**
  * The server half of `insights.*`. Every procedure takes `analytics:view`; each that starts Langy
  * work (a daily run, a card's action or comment) takes `langy:create` too. Each answers for the
- * caller alone. Each write is refused on an aggregate, which is read only (ADR-177 decision 8).
+ * caller, or the team's feed and reactions. Each write is refused on an aggregate (ADR-177, 8).
  */
 import {
   defineMiddlewareContext,
@@ -31,6 +31,12 @@ export const insightTrpcTransport: TrpcRouterDeclaration<InsightApi, typeof insi
     .withPermission("analytics:view")
     .handle(({ app, input, actor }) =>
       app.findInsights({ projectId: input.projectId, userId: actor.id }),
+    )
+
+    .procedure("getTeam")
+    .withPermission("analytics:view")
+    .handle(({ app, input, actor }) =>
+      app.findTeamInsights({ projectId: input.projectId, userId: actor.id }),
     )
 
     .procedure("file")
@@ -76,6 +82,11 @@ export const insightTrpcTransport: TrpcRouterDeclaration<InsightApi, typeof insi
     .refusedOnAggregate()
     .withPermission("analytics:view")
     .handle(({ app, input, actor }) => app.postponeInsight({ ...input, userId: actor.id }))
+
+    // The team's reactions, asked about the team rather than for the caller's own inbox.
+    .procedure("getReactions")
+    .withPermission("analytics:view")
+    .handle(({ app, input }) => app.getReactions(input))
 
     .procedure("getBoardDailyRun")
     .withPermission("analytics:view")
