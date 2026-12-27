@@ -2,6 +2,7 @@ import type { ExhaustedOutcome } from "@langwatch/group-queue";
 
 import type { TenantId } from "../domain/tenantId.ts";
 import type { Event } from "../domain/types.ts";
+import type { LimitedSlots } from "../queues/queue.types.ts";
 import type { RetentionPolicy } from "../runtime.types.ts";
 import type { EnqueueDispatchOptions } from "../subscribers/eventSubscriber.types.ts";
 import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
@@ -82,6 +83,9 @@ export interface MapProjectionOptions<E extends Event = Event> {
 
   /** A spent map job blocks its group (the default) or is dead-lettered while it drains on. */
   onExhausted?: ExhaustedOutcome;
+
+  /** `"first"` for a map of what slow limited work produced; see {@link LimitedSlots}. */
+  limitedSlots?: LimitedSlots;
 
   /**
    * Skip duplicate deliveries with the same idempotencyKey. Fails open on
