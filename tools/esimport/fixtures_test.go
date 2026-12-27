@@ -82,6 +82,8 @@ type stored struct {
 	id        string
 	startedAt int64
 	source    string
+	// nameless documents hold no trace id, so their sort value is null.
+	nameless bool
 }
 
 func storedTrace(index int, startedAt time.Time) stored {
@@ -149,9 +151,11 @@ func (f *fakeElastic) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	hits := []any{}
 	for _, trace := range found {
-		hits = append(hits, object{
-			"_id": trace.id, "_source": json.RawMessage(trace.source), "sort": []any{trace.startedAt, trace.id},
-		})
+		sort := []any{trace.startedAt, trace.id}
+		if trace.nameless {
+			sort[1] = nil
+		}
+		hits = append(hits, object{"_id": trace.id, "_source": json.RawMessage(trace.source), "sort": sort})
 	}
 	_ = json.NewEncoder(w).Encode(object{"hits": object{"hits": hits}})
 }
@@ -183,7 +187,11 @@ func isAfter(trace stored, after []any) bool {
 	if len(after) == 0 {
 		return true
 	}
-	at, id := int64(after[0].(float64)), after[1].(string)
+	at := int64(after[0].(float64))
+	id, named := after[1].(string)
+	if !named {
+		return trace.startedAt > at
+	}
 	return trace.startedAt > at || (trace.startedAt == at && trace.id > id)
 }
 

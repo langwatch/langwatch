@@ -3,6 +3,7 @@
 package esimport
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,7 +11,9 @@ import (
 	"io"
 	"math"
 	"os"
+	"strings"
 	"time"
+	"unicode"
 )
 
 type importer struct {
@@ -26,10 +29,29 @@ type importer struct {
 	pace       *pace
 	// inARow are the traces that failed since the last one that was stored.
 	inARow []string
+	// named counts the reasons a dry run has printed, their numbers left out.
+	named map[string]int
 }
+
+// stopped is an import someone ended before it was done.
+type stopped struct{ again string }
+
+func (s stopped) Error() string    { return "stopped" + s.again }
+func (s stopped) Is(is error) bool { return is == context.Canceled }
 
 // Run carries out one import, a dry run or a count check.
 func Run(ctx context.Context, options Options, log io.Writer) (*Summary, error) {
+	summary, err := run(ctx, options, log)
+	if ctx.Err() == nil || !errors.Is(err, context.Canceled) {
+		return summary, err
+	}
+	if options.DryRun || options.CheckOnly {
+		return summary, stopped{}
+	}
+	return summary, stopped{again: ": run the same command again, it goes on from here"}
+}
+
+func run(ctx context.Context, options Options, log io.Writer) (*Summary, error) {
 	importer, err := open(ctx, options, log)
 	if err != nil {
 		return nil, err
@@ -89,7 +111,7 @@ func open(ctx context.Context, options Options, log io.Writer) (*importer, error
 		summary: &Summary{
 			Project: limits.ProjectID, DryRun: options.DryRun, Checkpoint: options.Checkpoint, checkpoint: checkpoint,
 		},
-		log: log, now: time.Now, started: time.Now(),
+		log: log, now: time.Now, started: time.Now(), named: map[string]int{},
 	}
 	out.pace = &pace{importer: out}
 	return out, nil
@@ -280,6 +302,7 @@ func (i *importer) note(items []*item, unreadable []string) error {
 
 func (i *importer) deliver(ctx context.Context, items []*item, lookFirst bool) error {
 	if i.options.DryRun {
+		i.sender.fitting(withStatus(items, ""))
 		return nil
 	}
 	ready := withStatus(items, "")
@@ -337,7 +360,7 @@ func (i *importer) tally(entry *item) error {
 		return nil
 	}
 	i.checkpoint.SkippedEvaluations += entry.skippedEvaluations
-	month := i.checkpoint.month(entry.startedAt)
+	month := i.checkpoint.month(cmp.Or(entry.startedAt, entry.source.startedAt))
 	switch entry.outcome.Status {
 	case statusImported, "":
 		month.Imported++
@@ -362,6 +385,16 @@ func (i *importer) counted(entry *item) bool {
 	return entry.startedAt >= time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).UnixMilli()
 }
 
+// mostNamed is how many traces a dry run prints for one reason.
+const mostNamed = 20
+
+func withoutDigits(r rune) rune {
+	if unicode.IsDigit(r) {
+		return -1
+	}
+	return r
+}
+
 type rejection struct {
 	TraceID string `json:"trace_id"`
 	Reason  string `json:"reason"`
@@ -372,7 +405,8 @@ func (i *importer) rejectedFile() string { return i.options.Checkpoint + ".rejec
 // reject writes a trace that stays behind to the list beside the checkpoint.
 func (i *importer) reject(traceID, reason string) error {
 	if i.options.DryRun {
-		if i.summary.NotImported++; i.summary.NotImported <= 20 {
+		kind := strings.Map(withoutDigits, reason)
+		if i.named[kind]++; i.named[kind] <= mostNamed {
 			_, _ = fmt.Fprintf(i.log, "would not be imported: %s: %s\n", traceID, reason)
 		}
 		return nil

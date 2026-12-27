@@ -1,6 +1,7 @@
 package esimport
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -256,15 +257,15 @@ type sourceTrace struct {
 	startedAt int64
 }
 
-// trace reads the id and the start off the sort values, which every hit has.
+// trace reads the id and the start off the sort values. A document without a trace id has its own.
 func (h hit) trace() sourceTrace {
 	decoded, _ := decodeJSON(h.Sort)
 	values := listOf(decoded)
-	if len(values) < 2 || textOf(values[1]) == "" {
+	if len(values) < 2 {
 		return sourceTrace{id: h.ID}
 	}
 	startedAt, _ := millisOf(values[0])
-	return sourceTrace{id: textOf(values[1]), startedAt: startedAt}
+	return sourceTrace{id: cmp.Or(textOf(values[1]), h.ID), startedAt: startedAt}
 }
 
 // list names the traces after a position without loading them.

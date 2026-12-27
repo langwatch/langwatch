@@ -68,17 +68,12 @@ func (s sender) parallel(count int, work func(index int) error) error {
 	return nil
 }
 
-// batches groups the items by number and size. An item too large for any request gets its
-// outcome here.
+// batches groups the items by number and size.
 func (s sender) batches(items []*item) [][]*item {
 	var out [][]*item
 	var current []*item
 	size := 0
-	for _, entry := range items {
-		if len(entry.encoded) > s.maxBytes {
-			entry.outcome = result{Status: statusRejected, Error: s.tooLarge(entry)}
-			continue
-		}
+	for _, entry := range s.fitting(items) {
 		if len(current) == s.batch || (len(current) > 0 && size+len(entry.encoded) > s.maxBytes) {
 			out, current, size = append(out, current), nil, 0
 		}
@@ -86,6 +81,19 @@ func (s sender) batches(items []*item) [][]*item {
 	}
 	if len(current) > 0 {
 		out = append(out, current)
+	}
+	return out
+}
+
+// fitting answers the items a request can hold, and gives the others their outcome.
+func (s sender) fitting(items []*item) []*item {
+	var out []*item
+	for _, entry := range items {
+		if len(entry.encoded) > s.maxBytes {
+			entry.outcome = result{Status: statusRejected, Error: s.tooLarge(entry)}
+			continue
+		}
+		out = append(out, entry)
 	}
 	return out
 }

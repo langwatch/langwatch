@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"net/http"
 	"os"
 	"strings"
@@ -113,6 +114,7 @@ func TestRunResumesWithoutSendingATraceTwice(t *testing.T) {
 
 	_, err := Run(ctx, options, t.Output())
 	require.ErrorIs(t, err, context.Canceled)
+	require.EqualError(t, err, "stopped: run the same command again, it goes on from here")
 	require.Less(t, target.held(), 20)
 	summary, err := Run(t.Context(), options, t.Output())
 
@@ -122,6 +124,64 @@ func TestRunResumesWithoutSendingATraceTwice(t *testing.T) {
 	for id, times := range seen {
 		assert.Equal(t, 1, times, id)
 	}
+}
+
+func TestDryRunNamesATraceTooLargeAfterManyOthers(t *testing.T) {
+	source, target, options := install(t, 40)
+	options.DryRun = true
+	for index := range 30 {
+		source.traces[index].source = fmt.Sprintf(`{"trace_id": "empty-%02d", "timestamps": {"started_at": 1}}`, index)
+	}
+	large := "Where is my order?" + strings.Repeat("x", 1<<20)
+	source.traces[35].source = strings.ReplaceAll(source.traces[35].source, "Where is my order?", large)
+	var log bytes.Buffer
+
+	summary, err := Run(t.Context(), options, &log)
+
+	require.NoError(t, err)
+	summary.total()
+	assert.Equal(t, 31, summary.NotImported)
+	assert.Equal(t, 20, strings.Count(log.String(), "the trace has no spans"))
+	assert.Contains(t, log.String(), "would not be imported: trace-0035: the trace is ")
+	assert.Contains(t, log.String(), "raise OTLP_TRACES_MAX_BODY_BYTES")
+	assert.Zero(t, target.requests)
+}
+
+func TestATraceThatStaysBehindCountsInItsOwnMonth(t *testing.T) {
+	source, _, options := install(t, 3)
+	last := &source.traces[2]
+	last.nameless, last.source = true, `{"timestamps": {"started_at": 1}}`
+	month := time.UnixMilli(last.startedAt).UTC().Format("2006-01")
+	notImported := func(summary *Summary) map[string]int {
+		summary.total()
+		out := map[string]int{}
+		for _, row := range summary.Months {
+			if row.NotImported > 0 {
+				out[row.Month] = row.NotImported
+			}
+		}
+		return out
+	}
+
+	checked, err := Run(t.Context(), options, t.Output())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{month: 1}, notImported(checked))
+
+	options.DryRun = true
+	dry, err := Run(t.Context(), options, t.Output())
+	require.NoError(t, err)
+	assert.Equal(t, map[string]int{month: 1}, notImported(dry))
+}
+
+func TestAStoppedDryRunPromisesNothing(t *testing.T) {
+	_, _, options := install(t, 3)
+	options.DryRun = true
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+
+	_, err := Run(ctx, options, t.Output())
+
+	require.EqualError(t, err, "stopped")
 }
 
 func TestRunSendsAgainWhatDidNotLand(t *testing.T) {
