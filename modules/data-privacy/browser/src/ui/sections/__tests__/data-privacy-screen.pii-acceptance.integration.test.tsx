@@ -33,9 +33,9 @@ const page = (options: Omit<Parameters<typeof renderScreen>[0], "screenElement">
 const BILLED =
   "Strict is billed from the next trace. Projects or teams with their own Strict rule keep it when the organization moves to Essential.";
 const ASKS_FIRST =
-  "Switching to the model asks an organization admin to accept its price first. The rule-based detector does not hide names in Japanese, Korean or Thai. The LangWatch PII Redaction Model finds more.";
+  "Switching to the model asks an organization admin to accept its price first. The rule-based detector looks for names in Latin, Cyrillic, Greek, Arabic, Hindi and Telugu script, and finds few in Chinese. It does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. The LangWatch PII Redaction Model finds more.";
 const STAYS_RULE_BASED =
-  "Strict stays rule-based, at no charge, until an organization admin accepts the model's price. The rule-based detector does not hide names in Japanese, Korean or Thai. The LangWatch PII Redaction Model finds more.";
+  "Strict stays rule-based, at no charge, until an organization admin accepts the model's price. The rule-based detector looks for names in Latin, Cyrillic, Greek, Arabic, Hindi and Telugu script, and finds few in Chinese. It does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. The LangWatch PII Redaction Model finds more.";
 
 /** The organization on Strict from before the model, its price never accepted. */
 const legacyStrict = (options: { canWriteOrganization?: boolean } = {}) =>

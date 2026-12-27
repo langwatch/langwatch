@@ -113,7 +113,7 @@ describe("given the deployment and the PII redaction model flags", () => {
         freeFlag,
         splitFlag = false,
       }: {
-        modelFlag: boolean;
+        modelFlag: boolean | undefined;
         freeFlag: boolean;
         splitFlag?: boolean;
       }) =>
@@ -127,7 +127,11 @@ describe("given the deployment and the PII redaction model flags", () => {
           currency: "USD",
           readPrice,
         });
-      expect(cloud({ modelFlag: false, freeFlag: true })).toBeNull();
+      expect(cloud({ modelFlag: undefined, freeFlag: true })).toBeNull();
+      expect(cloud({ modelFlag: false, freeFlag: true })).toEqual({
+        kind: "rule-based",
+        note: "cloud",
+      });
       expect(cloud({ modelFlag: true, freeFlag: false })).toEqual({
         kind: "model",
         free: false,

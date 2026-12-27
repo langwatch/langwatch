@@ -125,6 +125,56 @@ describe("given the PII redaction model wired into the module", () => {
     });
   });
 
+  describe("when an operator's way back to Presidio cannot be taken", () => {
+    async function redactedBy({
+      presidio,
+      isEnabled,
+    }: {
+      presidio: MemoryPresidioChannel;
+      isEnabled: FeatureFlagApi["isEnabled"];
+    }) {
+      const app = await createDataPrivacyTestApp({
+        dependencies: {
+          featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled }),
+          permissions,
+          entitlements,
+        },
+        settings: { langevalsEndpoint: LANGEVALS },
+        channels: async () => ({ presidio, dlp: MemoryGoogleDlpChannel.create() }),
+      });
+      return redactStrict(app);
+    }
+
+    /** @scenario "An operator can go back to Presidio" */
+    it("checks in the process when the flag cannot be read", async () => {
+      const presidio = presidioAnswering();
+
+      const redacted = await redactedBy({
+        presidio,
+        isEnabled: async (key) => {
+          if (key === PRESIDIO_FALLBACK_FLAG) throw new Error("flags unreachable");
+          return false;
+        },
+      });
+
+      expect(redacted).toBe("please call [PERSON]");
+      expect(sentBatches(presidio)).toEqual([]);
+    });
+
+    /** @scenario "An operator can go back to Presidio" */
+    it("checks in the process when the flag is on and no Presidio is set up", async () => {
+      const presidio = MemoryPresidioChannel.create();
+
+      const redacted = await redactedBy({
+        presidio,
+        isEnabled: async (key) => key === PRESIDIO_FALLBACK_FLAG,
+      });
+
+      expect(redacted).toBe("please call [PERSON]");
+      expect(sentBatches(presidio)).toEqual([]);
+    });
+  });
+
   describe("when the deployment names the model and has no key pepper", () => {
     /** @scenario "A deployment that calls the model and has no key pepper refuses to boot" */
     it("refuses to boot", async () => {

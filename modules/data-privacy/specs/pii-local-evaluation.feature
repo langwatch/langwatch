@@ -26,6 +26,15 @@ Feature: Checking an evaluator's text inside the process
     When names and email addresses are asked for
     Then the email address is the only finding
 
+  # A guardrail blocks the whole message for one wrong name, so a capital letter is not enough
+  # here. Trace redaction, which hides only the word, keeps the lower bar.
+  @unit
+  Scenario: An ordinary word with a capital is no finding
+    Given a question with a setting, a heading word or a German noun written with a capital
+    When the text is checked
+    Then the word is no finding, whatever stands before it
+    And a listed place, a street with its number and a name after "my name is" still are
+
   @unit
   Scenario: An entity the check cannot find is named in the answer
     Given an asked entity this check knows nothing of

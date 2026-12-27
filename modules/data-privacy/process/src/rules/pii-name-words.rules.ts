@@ -39,7 +39,11 @@ type WordLists = Readonly<{
 
 let loaded: WordLists | undefined;
 
-/** Unpacked at the first use: a process that checks no name holds no list. */
+/**
+ * The one state a rule holds. The lists are packed in the source, as they are several times larger
+ * unpacked. They are unpacked at the first use, so a process that checks no name holds none. The
+ * result depends on no input and never changes: each caller gets the same answer.
+ */
 function lists(): WordLists {
   loaded ??= readLists();
   return loaded;

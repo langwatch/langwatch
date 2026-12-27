@@ -16,6 +16,17 @@ function hidden(text: string): string {
   return out + text.slice(at);
 }
 
+/** Milliseconds to read 50,000 characters of one piece repeated, the best of three. */
+function quickestReadOf(piece: string): number {
+  const text = piece.repeat(Math.ceil(50_000 / piece.length)).slice(0, 50_000);
+  const times = [1, 2, 3].map(() => {
+    const start = performance.now();
+    localNamesIn({ text, segmenter });
+    return performance.now() - start;
+  });
+  return Math.min(...times);
+}
+
 describe("given a text checked for names and places in this process", () => {
   /** @scenario "Names and places in a sentence are hidden" */
   it.each([
@@ -39,6 +50,7 @@ describe("given a text checked for names and places in this process", () => {
     expect(hidden("my name is priya nair, can you change my delivery address?")).toBe(
       "my name is [PERSON], can you change my delivery address?",
     );
+    expect(hidden("my name is john smith")).toBe("my name is john smith");
   });
 
   /** @scenario "Ordinary words with a capital stay readable" */
@@ -59,10 +71,19 @@ describe("given a text checked for names and places in this process", () => {
     expect(hidden(text)).toBe('{"UserName": "[PERSON]", "City": "[LOCATION]", "Status": "Active"}');
   });
 
+  /** @scenario "The values of a JSON object are checked and its keys are kept" */
+  it.each([
+    '{"Prénom Julia": 1, "Julia Brandt": 2}',
+    '{"The full name of the person who placed the order Julia Brandt": 1}',
+  ])("keeps the keys of %s", (text) => {
+    expect(hidden(text)).toBe(text);
+  });
+
   /** @scenario "A Chinese name is found after words that announce it or before a title" */
   it("finds a Chinese name by the words around it", () => {
     expect(hidden("我叫王小明，我想退货。")).toBe("我叫[PERSON]，我想退货。");
     expect(hidden("李伟先生明天来。")).toBe("[PERSON]先生明天来。");
+    expect(hidden("我昨天见到了王小明。")).toBe("我昨天见到了王小明。");
   });
 
   /** @scenario "Names in Japanese, Korean and Thai are not looked for" */
@@ -72,6 +93,29 @@ describe("given a text checked for names and places in this process", () => {
       expect(localNamesIn({ text, segmenter })).toEqual([]);
     },
   );
+
+  /** @scenario "One mark or word repeated for a whole text is read as fast as any text" */
+  it.each([
+    ["backslashes", "\\"],
+    ["quotes", '"'],
+    ["escaped quotes", '\\"'],
+    ["spaces", " "],
+    ["digits", "7"],
+    ["one capital letter", "A"],
+    ["commas", ","],
+    ["a month", "May "],
+    ["a place of several words", "New York "],
+    ["words that join names", "Maria de la "],
+    ["house numbers", "12 1st "],
+    ["Chinese characters", "李"],
+    ["names joined by hyphens", "Julia-"],
+    ["small words joined by dots", "julia."],
+    ["JSON keys", '{"name":'],
+  ])("reads a text of nothing but %s without starting over", (_, piece) => {
+    const plain = quickestReadOf("Julia Brandt from Rotterdam called about her order. ");
+
+    expect(quickestReadOf(piece)).toBeLessThan(12 * plain);
+  });
 
   /** @scenario "Every finding covers the text it was read from" */
   it("finds the same name at each of its places in a long text", () => {

@@ -2,13 +2,22 @@
 
 Strict finds names and places in the process from the generated files below. Each one is built from public data. No customer data is in them.
 
-| File in `src/rules/` | What it holds | Built from |
-| --- | --- | --- |
-| `pii-ordinary-names.rules.ts` | Ordinary words that are also a first name or surname | OpenTaal, SCOWL, Wikidata |
-| `pii-name-words.generated.ts` | How often a word is a first name, surname, place or ordinary word, and the names of places | Wikidata, Tatoeba |
-| `pii-name-weights.generated.ts` | How much each clue around a word counts for a person or a place | Nemotron-PII, PII Masking OpenPII 1M, Hermes Function Calling |
+| File in `src/rules/`            | What it holds                                                                              | Built from                                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `pii-ordinary-names.rules.ts`   | Ordinary words that are also a first name or surname                                       | OpenTaal, SCOWL, Wikidata                                     |
+| `pii-name-words.generated.ts`   | How often a word is a first name, surname, place or ordinary word, and the names of places | Wikidata, Tatoeba                                             |
+| `pii-name-weights.generated.ts` | How much each clue around a word counts for a person or a place                            | Nemotron-PII, PII Masking OpenPII 1M, Hermes Function Calling |
 
 The word lists hold single words and place names, and counts of them. The weights hold short clues, such as the word before a name, and numbers. None of the files holds a sentence of the data it was built from. All of them are modified versions of their sources.
+
+## How the generated files were made
+
+The two `*.generated.ts` files were built once, on 27 December 2026, from the data as published that day. The scripts and the downloaded data are not in this repository.
+
+- `pii-name-words.generated.ts`: each word of a Wikidata first name, surname or place gets five digits. The first three grow with the number of people who bear the name or live there. The last two come from counts of Tatoeba sentences: how often the word is written in small letters, and how often with a capital in the middle of a sentence. Words with the same digits share one line. The lines are packed with brotli and written as base64.
+- `pii-name-weights.generated.ts`: a logistic regression over the clues around each word, fitted on a part of the labelled texts of the three data sets below, and rounded. The rest was kept to measure it.
+
+To change one word, unpack the list as `pii-name-words.rules.ts` does, edit its line and pack it again.
 
 ## Wikidata
 

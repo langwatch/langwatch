@@ -9,7 +9,12 @@ import { NAME_WEIGHTS } from "./pii-name-weights.generated.ts";
 import { uncasedNamesIn } from "./pii-uncased-names.rules.ts";
 import { chineseNamesIn } from "./pii-unspaced-names.rules.ts";
 
-export type LocalName = TextRange & Readonly<{ entity: "PERSON" | "LOCATION" }>;
+export type LocalName = TextRange &
+  Readonly<{
+    entity: "PERSON" | "LOCATION";
+    /** Whether a list, a cue, an address or a high score says so, not a capital letter alone. */
+    isSure: boolean;
+  }>;
 
 /** For and against a word being a person, and being a place; above zero it is one. */
 type Score = Readonly<{ entity: LocalName["entity"]; value: number }>;
@@ -28,6 +33,18 @@ const BESIDE = /^(?: |-|\. ?)$/;
 /** What joins two found words into one name: "van der", "aan den", an initial's dot. */
 const JOINS =
   /^(?: |-|\. ?|['’]| - | (?:van|de|der|den|von|da|do|dos|das|di|del|della|dei|la|le|las|los|les|van der|van den|van de|de la|de los|du|bin|ibn|al|el|ten|ter|of|og|en|y|e|i|aan den|aan de|am|an der|sur|sous|the|of the) |-(?:de|le|la|les|sur|sous|en|am|an der|de la|du)-)$/;
+
+/** How ordinary a word is from which a list that holds it is not enough: "Nice", "Will". */
+const EVERYDAY = 2;
+
+/** The score that is enough for a word no list knows; German writes every noun with a capital. */
+const SURE_ALONE: Readonly<Record<LocalName["entity"], number>> = { PERSON: 2, LOCATION: 3 };
+
+/** Evidence that says a word is a name or a place, whatever the lists know of it. */
+const SAYS_SO: Readonly<Record<LocalName["entity"], RegExp>> = {
+  PERSON: /^(?:(?:run )?cue \S+ (?:named|title|greeting)|key person .*)$/,
+  LOCATION: /^(?:phrase [12]|region true|street next |key place )/,
+};
 
 const HOUSE_NUMBER_BEFORE =
   /(?<![\p{L}\d.,/:-])\d{1,5}[A-Za-z]?(?: \d{1,3}(?:st|nd|rd|th))?(?: [NSEW]\.?)? $/u;
@@ -51,12 +68,13 @@ export function localNamesIn({
     return isTitled ? { ...score, entity: "PERSON" as const } : score;
   });
   const found = foundWords({ text, words, scores });
-  const names = joinedNames({ text, words, found }).map((name) =>
+  const names = joinedNames({ text, words, found, scores }).map((name) =>
     name.entity === "LOCATION" ? withHouseNumber({ text, name }) : name,
   );
   const chinese = chineseNamesIn({ text, segmenter }).map((range) => ({
     ...range,
     entity: "PERSON" as const,
+    isSure: true,
   }));
   return [...names, ...uncasedNamesIn(text), ...chinese].toSorted((a, b) => a.start - b.start);
 }
@@ -144,26 +162,57 @@ function isGivenNameAfterComma({
   );
 }
 
+/** A listed name that is no everyday word, one a cue or a JSON key names, or a high score. */
+function isSureOf({
+  word: { token, evidence },
+  entity,
+  score,
+}: {
+  word: WordEvidence;
+  entity: LocalName["entity"];
+  score: number;
+}): boolean {
+  if (evidence.some((piece) => SAYS_SO[entity].test(piece))) return true;
+  const { given, surname, place, ordinary } = token.facts;
+  if (token.cue === "term" || token.cue === "calendar") return false;
+  if (entity === "LOCATION" && place >= Math.max(ordinary, EVERYDAY)) return true;
+  if (ordinary >= EVERYDAY) return false;
+  return given + surname + place > 0 || (token.word.length > 1 && score > SURE_ALONE[entity]);
+}
+
 function joinedNames({
   text,
   words,
   found,
+  scores,
 }: {
   text: string;
   words: readonly WordEvidence[];
   found: readonly (LocalName["entity"] | undefined)[];
+  scores: readonly Score[];
 }): LocalName[] {
   const names: LocalName[] = [];
+  let surest = 0;
   let lastAt = -1;
-  words.forEach(({ token: { start, end } }, at) => {
+  words.forEach((word, at) => {
+    const { start, end } = word.token;
     const entity = found[at];
     if (!entity) return;
+    const score = scores[at]?.value ?? 0;
+    const isSure = isSureOf({ word, entity, score });
     const last = names.at(-1);
     const isJoined = !!last && JOINS.test(text.slice(last.end, start));
     if (last && isJoined && (lastAt === at - 1 || last.entity === entity)) {
-      names[names.length - 1] = { ...last, end };
+      names[names.length - 1] = {
+        ...last,
+        entity: score > surest ? entity : last.entity,
+        end,
+        isSure: last.isSure || isSure,
+      };
+      surest = Math.max(surest, score);
     } else {
-      names.push({ entity, start, end });
+      names.push({ entity, start, end, isSure });
+      surest = score;
     }
     lastAt = at;
   });
@@ -173,9 +222,15 @@ function joinedNames({
 /** "12 High Street" and "Hoofdstraat 12": the number of a house goes with its street. */
 function withHouseNumber({ text, name }: { text: string; name: LocalName }): LocalName {
   const from = Math.max(0, name.start - HOUSE_NUMBER_REACH);
+  const words = text.slice(name.start, name.end);
   const before = HOUSE_NUMBER_BEFORE.exec(text.slice(from, name.start));
-  if (before) return { ...name, start: name.start - before[0].length };
-  if (!STREET_ENDING.test(text.slice(name.start, name.end))) return name;
+  if (before) {
+    // "7 names" is no address, "7 High Street" and "7 Hoofdstraat" are.
+    const isAddress = / /.test(words) || STREET_ENDING.test(words);
+    const start = name.start - before[0].length;
+    return { ...name, start, isSure: name.isSure || isAddress };
+  }
+  if (!STREET_ENDING.test(words)) return name;
   const after = HOUSE_NUMBER_AFTER.exec(text.slice(name.end, name.end + 8));
-  return after ? { ...name, end: name.end + after[0].length } : name;
+  return after ? { ...name, end: name.end + after[0].length, isSure: true } : name;
 }

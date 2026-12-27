@@ -75,7 +75,7 @@ async function namesOutside({
 }): Promise<PresidioFinding[]> {
   if (![...NAME_AND_PLACE_ENTITIES].some((entity) => asked.has(entity))) return [];
   const patternsAt = overlappingIn(patterns);
-  return (await namesInTurns({ text, segmenter })).filter(
+  return (await namesInTurns({ text, segmenter, isSureOnly: true })).filter(
     (name) =>
       asked.has(name.entity_type) &&
       !patternsAt(name).some(({ start, end }) => start < name.end && end > name.start),

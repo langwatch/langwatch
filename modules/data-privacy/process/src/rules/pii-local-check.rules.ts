@@ -24,6 +24,7 @@ import {
   NAME_AND_PLACE_ENTITIES,
   type PresidioFinding,
   presidioEntitiesFor,
+  windowEndOf,
 } from "./pii-analysis.rules.ts";
 import { readEscapedCharacters } from "./pii-escaped-letters.rules.ts";
 import { localNamesIn } from "./pii-local-names.rules.ts";
@@ -103,12 +104,14 @@ async function likelyFindingsIn({
 }
 
 /** Characters read for names before the event loop gets a turn. */
-const NAME_SLICE = 50_000;
+export const NAME_SLICE = 50_000;
 
-/** The names and places of a text as sent, a long one read in slices that end between lines. */
+/** The names and places of a text as sent, a long one read in slices cut where no name is. */
 export function namesInTurns(input: {
   text: string;
   segmenter: Intl.Segmenter;
+  /** Leaves out what only a capital letter speaks for. */
+  isSureOnly?: boolean;
 }): Promise<PresidioFinding[]> {
   return inTurns(namesBySlice(input));
 }
@@ -116,35 +119,26 @@ export function namesInTurns(input: {
 function* namesBySlice({
   text,
   segmenter,
-}: {
-  text: string;
-  segmenter: Intl.Segmenter;
-}): ScanSteps<PresidioFinding[]> {
+  isSureOnly = false,
+}: Parameters<typeof namesInTurns>[0]): ScanSteps<PresidioFinding[]> {
   const read = readEscapedCharacters(readEscapedLineBreaks(text));
   const found: PresidioFinding[] = [];
   for (let from = 0; from < read.text.length;) {
     if (from > 0) yield;
-    const until = sliceEndOf({ text: read.text, from });
-    for (const { entity, start, end } of localNamesIn({
+    const limit = from + NAME_SLICE;
+    const until =
+      limit < read.text.length ? windowEndOf({ text: read.text, limit }) : read.text.length;
+    for (const { entity, start, end, isSure } of localNamesIn({
       text: read.text.slice(from, until),
       segmenter,
     })) {
+      if (isSureOnly && !isSure) continue;
       const range = read.sourceOf({ start: from + start, end: from + end });
       found.push({ entity_type: entity, ...range, score: 1 });
     }
     from = until;
   }
   return found;
-}
-
-/** Where a slice ends: after its last line break, else its last space, else at its full length. */
-function sliceEndOf({ text, from }: { text: string; from: number }): number {
-  const full = from + NAME_SLICE;
-  if (full >= text.length) return text.length;
-  const at = [text.lastIndexOf("\n", full - 1), text.lastIndexOf(" ", full - 1)].find(
-    (cut) => cut >= from + NAME_SLICE / 2,
-  );
-  return at === undefined ? full : at + 1;
 }
 
 /** The text with its findings and the identifiers only the analyzer knew masked, markers kept. */

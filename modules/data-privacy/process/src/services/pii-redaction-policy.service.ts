@@ -105,8 +105,6 @@ export interface OtlpSpanPiiRedactionServiceDependencies {
   featureFlags?: FeatureFlagApi;
   /** Reads around a rule's patterns; without it a batch under such a rule is refused. */
   readAround?: Pick<PiiReadAroundRedactionService, "clear" | "count">;
-  /** Whether this deployment has Presidio; taken as true when absent. */
-  hasPresidio?: () => Promise<boolean>;
 }
 
 /**
@@ -272,9 +270,9 @@ export class PiiRedactionPolicyService {
   private constructor(private readonly deps: OtlpSpanPiiRedactionServiceDependencies) {}
 
   /**
-   * One batch, by whichever method the options name: Presidio, or Google DLP when they say so or
-   * Presidio fails. A rule that redacts around patterns reaches neither, and a deployment without
-   * the model or Presidio checks the texts in this process.
+   * One batch: by the PII redaction model where the organization is routed to it, or by Presidio
+   * and then Google DLP where an operator went back to them. This process checks every other text,
+   * and every text of a rule that redacts around patterns.
    */
   async clearBatch(
     items: readonly PiiAnalysisItem[],
@@ -471,9 +469,8 @@ export class PiiRedactionPolicyService {
       : false;
     if (piiRedactionLevel === "DISABLED") return { kind: "skip_redaction", leavesNames: false };
     if (disabled) {
-      const asked = asksForNames({ level: piiRedactionLevel, entities });
-      const hasPresidio = (await this.deps.hasPresidio?.()) ?? true;
-      return { kind: "skip_redaction", leavesNames: asked && !hasPresidio };
+      const leavesNames = asksForNames({ level: piiRedactionLevel, entities });
+      return { kind: "skip_redaction", leavesNames };
     }
 
     return {

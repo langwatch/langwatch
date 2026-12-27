@@ -90,13 +90,13 @@ export const FEATURE_FLAGS = [
     legacyEnvVar: "LANGWATCH_DISABLE_CAUSALITY_LOOP_GUARD",
   },
   // Strict PII kill switch. The native secrets and essential PII floor always
-  // runs; this only sheds the strict pass (the PII model, Presidio as fallback).
+  // runs; this only sheds the strict pass (the PII model, or the check in the process).
   {
     key: "ops_pii_strict_redaction_disabled",
     scope: "SYSTEM",
     defaultValue: false,
     description:
-      "Skips the strict PII redaction pass that calls the PII model, or Presidio as its fallback. The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed that load.",
+      "Skips the strict PII redaction pass: the PII model, or the check inside the LangWatch process where the model does not run. The native secrets and essential PII redaction in the ingestion pipeline are unaffected. Emergency operator override to shed that load.",
     family: "Collector",
     legacyEnvVar: "OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED",
     legacyStoredKey: "ops_pii_strict_presidio_redaction_disabled",

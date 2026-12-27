@@ -613,7 +613,7 @@ describe("PiiRedactionModelService", () => {
 
   describe("given a self-hosted deployment that names the model, with its flag forced on", () => {
     describe("when the organization's active plan is not Enterprise", () => {
-      /** @scenario "A self-hosted organization without an Enterprise licence keeps the Presidio path" */
+      /** @scenario "A self-hosted organization without an Enterprise licence keeps the fallback path" */
       it("sends the batch to Presidio, counts it not_licensed and prices nothing", async () => {
         const { analysis, presidio, memoryModel, sent, fallbacks, priced } = setup({
           selfHosted: true,
@@ -663,7 +663,7 @@ describe("PiiRedactionModelService", () => {
     });
 
     describe("when the organization's Enterprise licence has expired", () => {
-      /** @scenario "A self-hosted organization whose Enterprise licence expired keeps the Presidio path" */
+      /** @scenario "A self-hosted organization whose Enterprise licence expired keeps the fallback path" */
       it("sends the batch to Presidio and counts it not_licensed", async () => {
         // Entitlement answers a lapsed licence with the free baseline plan (its
         // "An expired license resolves the baseline plan" scenario).
@@ -775,7 +775,7 @@ describe("PiiRedactionModelService", () => {
 
   describe("given LangWatch Cloud and an organization on the model flag, not on the free list", () => {
     describe("when no organization admin accepted the model's price", () => {
-      /** @scenario "A Strict organization that never accepted the price stays on Presidio, unbilled" */
+      /** @scenario "A Strict organization that never accepted the price stays on the fallback, unbilled" */
       it("sends the batch to Presidio, counts it not_accepted and prices nothing", async () => {
         const { analysis, presidio, memoryModel, sent, fallbacks, priced } = setup({
           accepted: false,
@@ -791,7 +791,7 @@ describe("PiiRedactionModelService", () => {
         expect(priced).toEqual([]);
       });
 
-      /** @scenario "A Strict organization that never accepted the price stays on Presidio, unbilled" */
+      /** @scenario "A Strict organization that never accepted the price stays on the fallback, unbilled" */
       it("logs the organization once a minute, not once per batch", async () => {
         vi.useFakeTimers();
         try {
@@ -914,7 +914,7 @@ describe("PiiRedactionModelService", () => {
       expect(priced).toEqual([]);
     });
 
-    /** @scenario "A batch whose free list cannot be read goes to Presidio and is priced for nobody" */
+    /** @scenario "A batch whose free list cannot be read goes to the fallback and is priced for nobody" */
     it("sends the batch to Presidio as a routing error when the free list cannot be read", async () => {
       const { analysis, presidio, memoryModel, sent, fallbacks, priced } = setup({
         freeFails: true,
@@ -1602,7 +1602,7 @@ describe("PiiRedactionModelService", () => {
   });
 
   describe("when the model fails for an allowlisted organization", () => {
-    /** @scenario "A model failure falls back to Presidio, never to unredacted text" */
+    /** @scenario "A model failure sends the batch to the fallback, never to unredacted text" */
     it("sends the batch to Presidio when the model refuses", async () => {
       const { analysis, presidio, memoryModel, sent } = setup();
       presidio.answerWith(anonymized("call <PERSON>"));
@@ -1613,7 +1613,7 @@ describe("PiiRedactionModelService", () => {
       expect(cleared).toEqual(["call [PERSON]"]);
     });
 
-    /** @scenario "A model failure falls back to Presidio, never to unredacted text" */
+    /** @scenario "A model failure sends the batch to the fallback, never to unredacted text" */
     it("sends the batch to Presidio when the model runs out of time", async () => {
       const { analysis, presidio } = setup({ model: hangingModel, modelTimeoutMs: 5 });
       presidio.answerWith(anonymized("call <PERSON>"));
@@ -1759,7 +1759,7 @@ describe("PiiRedactionModelService", () => {
       });
     });
 
-    /** @scenario "A model failure falls back to Presidio, never to unredacted text" */
+    /** @scenario "A model failure sends the batch to the fallback, never to unredacted text" */
     it("sends the batch to Presidio when the flag cannot be read", async () => {
       const { analysis, presidio, memoryModel, sent } = setup({ flagFails: true });
       presidio.answerWith(anonymized("call <PERSON>"));
@@ -1768,7 +1768,7 @@ describe("PiiRedactionModelService", () => {
       expect(sent(memoryModel)).toHaveLength(0);
     });
 
-    /** @scenario "A model failure falls back to Presidio, never to unredacted text" */
+    /** @scenario "A model failure sends the batch to the fallback, never to unredacted text" */
     it("reaches the Google DLP fallback when Presidio fails too", async () => {
       const { analysis, dlp, presidio, memoryModel, sent } = setup();
       dlp.answerWith([{ start: 5, end: 8, quote: "Ana", infoType: "PERSON_NAME" }]);
@@ -1810,7 +1810,7 @@ describe("PiiRedactionModelService", () => {
   });
 
   describe("given an allowlisted organization and a long batch", () => {
-    /** @scenario "A long batch skips the model and goes to Presidio" */
+    /** @scenario "A long batch skips the model and goes to the fallback" */
     it("sends a batch over 8,000 characters to Presidio and nothing to the model", async () => {
       const { analysis, presidio, memoryModel, sent } = setup();
       presidio.answerWith({
@@ -2138,7 +2138,7 @@ describe("PiiRedactionModelService", () => {
       expect(fallbacks).toEqual(["timeout", "timeout", "timeout", "error"]);
     });
 
-    /** @scenario "A model call that fails is tried once more before the batch goes to Presidio" */
+    /** @scenario "A model call that fails is tried once more before the batch goes to the fallback" */
     it.each([
       // Only the third timeout in a row is retried, as the probe of the cool-down it opened.
       {
@@ -2172,7 +2172,7 @@ describe("PiiRedactionModelService", () => {
       },
     );
 
-    /** @scenario "A model call that fails is tried once more before the batch goes to Presidio" */
+    /** @scenario "A model call that fails is tried once more before the batch goes to the fallback" */
     it("counts a batch whose retry fails too by its first failure, logging the retry's apart", async () => {
       const { analysis, fallbacks, usage } = setupWith([
         { kind: "hang" },

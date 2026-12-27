@@ -123,11 +123,12 @@ Feature: Redacting personal data out of a span at ingestion
     And with the flag off, unreadable, or no Presidio set up, the process checks the batch
 
   @unit
-  Scenario: Strict analysis switched off marks the span where there is no Presidio
-    Given a deployment without Presidio whose switch for strict analysis is off
+  Scenario: Strict analysis switched off marks the span
+    Given a deployment whose switch for strict analysis is off, Presidio set up or not
     When a process redacts a strict span
     Then no service and no check in the process reads it
     And the span carries the marker, as its names were stored as sent
+    And an essential span, which was never asked for names, carries none
     And the marker replaces one the sender put there that is not text
 
   @unit
@@ -352,8 +353,8 @@ Feature: Redacting personal data out of a span at ingestion
 
   # The PII redaction model: a second analysis service on Presidio's own
   # exchange, for allowlisted organizations only. It never weakens today's path:
-  # anything other than a clean answer goes to the check in the process. Where a scenario below
-  # says Presidio answers, that check does, unless an operator went back to Presidio, then Google DLP.
+  # anything other than a clean answer goes to the fallback. "The fallback" below is the check in
+  # the process, or, where an operator went back to Presidio, Presidio and then Google DLP.
 
   @unit
   Scenario: An allowlisted organization's strict analysis goes to the PII redaction model
@@ -369,8 +370,8 @@ Feature: Redacting personal data out of a span at ingestion
     When a batch whose request level is STRICT is analysed
     Then the model answers it when the project's resolved policy is strict, for spans and log records alike
     And the model answers it when the resolved policy is essential, which the STRICT request raises to strict
-    And Presidio answers it when the resolved policy is custom, even with every analysis-service entity selected
-    And Presidio answers it when the project's policy could not be loaded
+    And the fallback answers it when the resolved policy is custom, even with every analysis-service entity selected
+    And the fallback answers it when the project's policy could not be loaded
     And in both of those cases the model is not called
     And for a custom policy the flag is not read and nothing is counted
     And a policy that could not be loaded is counted with the reason level_unresolved, only when the project has the model flag on
@@ -386,14 +387,14 @@ Feature: Redacting personal data out of a span at ingestion
 
   # Self-hosted, the model comes with the Enterprise licence and has no usage price. Routing
   # follows the organization's active plan. Unlike SSO, an expired licence does not keep the
-  # model: entitlement resolves it to the baseline plan, so the batch stays on Presidio.
+  # model: entitlement resolves it to the baseline plan, so the batch stays on the fallback.
 
   @unit
-  Scenario: A self-hosted organization without an Enterprise licence keeps the Presidio path
+  Scenario: A self-hosted organization without an Enterprise licence keeps the fallback path
     Given a self-hosted deployment that names the PII redaction model, with its flag forced on
     And the organization's active plan is not Enterprise
     When a strict batch is analysed
-    Then Presidio answers it and the model is not called
+    Then the fallback answers it and the model is not called
     And the batch is counted with the reason not_licensed
     And the organization logs one usage line a minute at most, not one per batch
     And nothing is priced
@@ -406,11 +407,11 @@ Feature: Redacting personal data out of a span at ingestion
     Then the model answers it and Presidio is not called
 
   @unit
-  Scenario: A self-hosted organization whose Enterprise licence expired keeps the Presidio path
+  Scenario: A self-hosted organization whose Enterprise licence expired keeps the fallback path
     Given a self-hosted deployment that names the PII redaction model, with its flag forced on
     And the organization's Enterprise licence has expired, so its active plan is the baseline plan
     When a strict batch is analysed
-    Then Presidio answers it and the model is not called
+    Then the fallback answers it and the model is not called
     And the batch is counted with the reason not_licensed
 
   @unit
@@ -418,7 +419,7 @@ Feature: Redacting personal data out of a span at ingestion
     Given a self-hosted deployment that names the PII redaction model, with its flag forced on
     When several strict batches of one organization are analysed within a minute
     Then the organization's plan is read once
-    And a plan that cannot be read sends the batch to Presidio with the reason routing_error
+    And a plan that cannot be read sends the batch to the fallback with the reason routing_error
 
   @unit
   Scenario: LangWatch Cloud routes the model without reading the plan
@@ -434,12 +435,12 @@ Feature: Redacting personal data out of a span at ingestion
   # was set. The free list needs no acceptance, and self-hosted never reads either.
 
   @unit
-  Scenario: A Strict organization that never accepted the price stays on Presidio, unbilled
+  Scenario: A Strict organization that never accepted the price stays on the fallback, unbilled
     Given a LangWatch Cloud deployment that names the PII redaction model
     And the organization is allowlisted for it, not on the free list, with no recorded acceptance of its price
     And a price it confirmed before this change left no acceptance on record
     When a strict batch is analysed
-    Then Presidio answers it and the model is not called
+    Then the fallback answers it and the model is not called
     And the batch is counted with the reason not_accepted
     And the organization logs one usage line a minute at most, not one per batch
     And nothing is priced
@@ -470,7 +471,7 @@ Feature: Redacting personal data out of a span at ingestion
     Given a LangWatch Cloud organization with the model flag on
     When several strict batches of the organization are analysed within a minute
     Then its free-list entry and its acceptance are each read once
-    And a free list or an acceptance that cannot be read sends the batch to Presidio with the reason routing_error, priced for nobody
+    And a free list or an acceptance that cannot be read sends the batch to the fallback with the reason routing_error, priced for nobody
 
   @unit
   Scenario: A free-list change during a model call never prices that call
@@ -480,18 +481,18 @@ Feature: Redacting personal data out of a span at ingestion
     And the free list is not read again to price it
 
   @unit
-  Scenario: A model failure falls back to Presidio, never to unredacted text
+  Scenario: A model failure sends the batch to the fallback, never to unredacted text
     Given an organization allowlisted for the PII redaction model
     When the model refuses, runs out of time, or its routing cannot be decided
-    Then the batch is sent to Presidio
-    And when Presidio fails too, the Google DLP fallback is reached as today
+    Then the batch is sent to the fallback
+    And when an operator went back to Presidio and it fails too, the Google DLP fallback is reached as today
 
   @unit
   Scenario: A slow model call is aborted at 50 seconds
     Given an organization allowlisted for the PII redaction model
     When the model has not answered after 50 seconds
     Then the model invoke is aborted, not just left running in the background
-    And the batch is sent to Presidio, which gets its own full 60 second timeout
+    And the batch is sent to the fallback, where Presidio gets its own full 60 second timeout
     And a batch of 8,000 characters or less that is not throttled and that neither answers reaches Google DLP after 110 seconds, or 160 when its timeout opened the breaker and was retried
     And a throttled one adds up to two minutes of waits and the time of each refused call
 
@@ -503,11 +504,11 @@ Feature: Redacting personal data out of a span at ingestion
     And a request that has not answered 60 seconds after it started is stopped, no other is sent, and the batch goes on to the Google DLP fallback
 
   @unit
-  Scenario: A model call that fails is tried once more before the batch goes to Presidio
+  Scenario: A model call that fails is tried once more before the batch goes to the fallback
     Given an organization allowlisted for the PII redaction model
     When the one call of a batch of 8,000 characters or less is refused, or is the third timeout in a row
     Then the model is tried once more with a fresh 50 second budget
-    But a timeout before the third in a row is not tried again, so the batch goes to Presidio as timeout
+    But a timeout before the third in a row is not tried again, so the batch goes to the fallback as timeout
     And a batch the retry answers is priced once and its usage line records retried
     And the retry is the breaker's probe when the failure opened it, so its answer closes the breaker again
     And when the retry fails too, the batch is counted and logged by the first failure's reason
@@ -518,10 +519,10 @@ Feature: Redacting personal data out of a span at ingestion
     Given many single calls of short batches in flight in this process
     When they all time out
     Then only the call whose timeout, the third in a row, opened the breaker is tried once more, as its probe
-    And every other call goes to Presidio with its own failure's reason, without a retry
+    And every other call goes to the fallback with its own failure's reason, without a retry
 
   # ADR-207 v9: a throttle says the model is full right now, not that it is down. It comes back at
-  # once, so a short redaction batch waits and is sent again instead of going to Presidio.
+  # once, so a short redaction batch waits and is sent again instead of going to the fallback.
 
   @unit
   Scenario: A throttled short batch waits and is sent again until the model answers it
@@ -539,10 +540,10 @@ Feature: Redacting personal data out of a span at ingestion
     Then it is sent to the model at once
 
   @unit
-  Scenario: A short batch throttled for two minutes goes to Presidio as throttled
+  Scenario: A short batch throttled for two minutes goes to the fallback as throttled
     Given the model throttles every call
     When a short batch has waited two minutes in all between its calls
-    Then it is sent once more, and then goes to Presidio with the reason throttled
+    Then it is sent once more, and then goes to the fallback with the reason throttled
     And the next short batch still goes to the model
 
   @unit
@@ -557,27 +558,27 @@ Feature: Redacting personal data out of a span at ingestion
     Given the call of a short batch was throttled
     When it is sent again and is refused, or times out for the third time in a row
     Then it is tried once more
-    And when that try times out or is refused too, the batch goes to Presidio with the reason throttled and the last failure as retryOutcome
+    And when that try times out or is refused too, the batch goes to the fallback with the reason throttled and the last failure as retryOutcome
 
   @unit
-  Scenario: A throttled short batch that finds the breaker open after its wait goes to Presidio
+  Scenario: A throttled short batch that finds the breaker open after its wait goes to the fallback
     Given the call of a short batch was throttled and the batch is waiting
     When other calls time out and open the breaker before the wait ends
-    Then the batch is not sent again and goes to Presidio with the reason throttled
+    Then the batch is not sent again and goes to the fallback with the reason throttled
 
   @unit
   Scenario: A throttle on the try after a cool-down neither closes the breaker nor starts a cool-down
     Given the one minute cool-down has passed and one short batch tries the model
     When that try is throttled
     Then the next short batch tries the model alone, without a new cool-down
-    And while that one runs, every other goes to Presidio with the reason breaker_open
+    And while that one runs, every other goes to the fallback with the reason breaker_open
     And the throttled batch waits before it asks again
 
   @unit
   Scenario: A throttle on the retry after a timeout keeps the cool-down as the timeout opened it
     Given a short batch timed out, the third timeout in a row, which opened the breaker, and its retry is throttled
     When the batch has waited and is sent again as the same probe
-    Then every other short batch goes to Presidio with the reason breaker_open until then
+    Then every other short batch goes to the fallback with the reason breaker_open until then
     And no other batch tries the model while that send runs, even past the cool-down
     And its answer closes the breaker
     But when it is never answered, another batch tries the model a minute after the timeout
@@ -588,9 +589,9 @@ Feature: Redacting personal data out of a span at ingestion
     And together they ask for more calls than its concurrency, so it throttles the rest
     And the model has room for each short batch before its two minutes of waits are used up
     When they run until every batch is cleared
-    Then the model answers every short batch and none goes to Presidio
+    Then the model answers every short batch and none goes to the fallback
     And each short batch is priced once
-    And a long span goes to Presidio for its throttles only at its 15 minutes, never sooner
+    And a long span goes to the fallback for its throttles only at its 15 minutes, never sooner
     And one goes sooner only when it is shed as busy before any call, as the spans before it leave it no time
 
   @unit
@@ -599,13 +600,13 @@ Feature: Redacting personal data out of a span at ingestion
     And a burst of long spans asks for more calls than its concurrency, so it throttles the rest
     And the model has room for each short batch before its two minutes of waits are used up
     When the model could clear them all within 15 minutes
-    Then the model answers every long span and every short batch, and none goes to Presidio
+    Then the model answers every long span and every short batch, and none goes to the fallback
     And each one is priced once
 
   @unit
   Scenario: A batch that is too long, unplaceable or met by an open breaker is not retried
     Given an organization allowlisted for the PII redaction model
-    When a batch goes to Presidio as too_long or unplaceable, or a short one as breaker_open
+    When a batch goes to the fallback as too_long or unplaceable, or a short one as breaker_open
     Then the model is not tried again for it
     And the try after a one minute cool-down is not retried when it times out or is refused
 
@@ -613,11 +614,11 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: A model that times out three times in a row is skipped for a minute
     Given an organization allowlisted for the PII redaction model
     When model calls in this process time out three times in a row, with no answer between them
-    Then for the next minute every routed batch of 8,000 characters or less with lines still to send goes straight to Presidio without calling the model
+    Then for the next minute every routed batch of 8,000 characters or less with lines still to send goes straight to the fallback without calling the model
     And each such batch logs its usage line and is counted with the reason breaker_open
-    And a timeout before the third goes to Presidio as timeout without a retry and does not skip the model
+    And a timeout before the third goes to the fallback as timeout without a retry and does not skip the model
     And an answer after one or two timeouts starts the count again
-    And after a minute one batch tries the model while the others still go to Presidio
+    And after a minute one batch tries the model while the others still go to the fallback
     And when that try answers, every batch goes to the model again
     And when that try times out too, the model is skipped for another minute
     And a throttle, a refusal or a bad answer does not skip the model
@@ -628,13 +629,13 @@ Feature: Redacting personal data out of a span at ingestion
     Given the model is skipped for a minute after three timeouts in a row
     And every line of a batch has a kept answer
     When that batch is cleared
-    Then it is cleared from the kept answers as held, with no call to the model or to Presidio
+    Then it is cleared from the kept answers as held, with no call to the model or to the fallback
 
   @unit
   Scenario: A deployment that names no model behaves exactly as today
     Given PII_REDACTION_MODEL_ENDPOINT is not set
     When a strict batch is analysed
-    Then Presidio answers it
+    Then the fallback answers it
     And neither the flag nor the project's organization is read
     And a span redacted through the whole module sends no request to any model
 
@@ -647,10 +648,10 @@ Feature: Redacting personal data out of a span at ingestion
     And a missing prelude, a non-2xx status, a function error or a truncated answer is refused
 
   @unit
-  Scenario: A long batch skips the model and goes to Presidio
+  Scenario: A long batch skips the model and goes to the fallback
     Given an organization allowlisted for the PII redaction model, with splitting off
     When a strict batch holds more than 8,000 characters in all its texts
-    Then Presidio answers it and the model is not called
+    Then the fallback answers it and the model is not called
     And a batch of many short texts counts the same as one long text
     And its usage line records the outcome too_long
 
@@ -779,7 +780,7 @@ Feature: Redacting personal data out of a span at ingestion
     And a text spared from name and place findings has no name added, masked or counted
 
   @unit
-  Scenario: No length sends a batch to Presidio where splitting is on
+  Scenario: No length sends a batch to the fallback where splitting is on
     Given an organization allowlisted for the PII redaction model, with splitting on
     When a strict batch holds the 1,000,000 characters a record may send at most
     Then every character of it reaches the model and every planted value is masked
@@ -793,10 +794,10 @@ Feature: Redacting personal data out of a span at ingestion
     And a text of only whitespace beside other texts in a split batch is not sent, but the span is priced on all its characters
 
   @regression
-  Scenario: A piece the model could reshape sends the whole span to Presidio
+  Scenario: A piece the model could reshape sends the whole span to the fallback
     Given a split batch
     When one of its pieces holds a backslash and reads as JSON on its own, NaN and Infinity included
-    Then Presidio answers the whole batch and no piece's findings are used
+    Then the fallback answers the whole batch and no piece's findings are used
     And a piece is never cut to start or end on a character the model trims, U+0085 included
 
   @regression
@@ -814,7 +815,7 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: The whole span passes the size limits before held texts are left out
     Given the model's answers for some of a span's texts are kept
     When the whole span is over 8,000 characters with splitting off
-    Then the span goes to Presidio and is priced for nobody, as it would with nothing held
+    Then the span goes to the fallback and is priced for nobody, as it would with nothing held
     And a span whose every text is held is priced on all its characters with no model call
     And so is a span whose only text not held is whitespace
 
@@ -834,9 +835,9 @@ Feature: Redacting personal data out of a span at ingestion
     And the model's escapes are left as they are in the stored text
 
   @unit
-  Scenario: A piece whose findings do not rebuild the model's own masked piece sends the whole span to Presidio
+  Scenario: A piece whose findings do not rebuild the model's own masked piece sends the whole span to the fallback
     Given a split batch whose piece the model answers with findings that do not rebuild its own masked text
-    Then Presidio answers the whole batch
+    Then the fallback answers the whole batch
     And a piece with an emoji before a name still places the name's mask on the name
 
   @unit
@@ -863,20 +864,20 @@ Feature: Redacting personal data out of a span at ingestion
     Given a split batch whose piece is throttled between its other failures
     When the piece times out or is refused twice and is then answered
     Then the batch is answered by the model
-    But when it times out or is refused a third time, the batch goes to Presidio
+    But when it times out or is refused a third time, the batch goes to the fallback
 
   @unit
-  Scenario: A long batch still throttled at its 15 minutes goes to Presidio as throttled
+  Scenario: A long batch still throttled at its 15 minutes goes to the fallback as throttled
     Given a model that throttles every split call
     When the 15 minutes of a split batch pass
-    Then Presidio answers the whole batch and nothing is priced
+    Then the fallback answers the whole batch and nothing is priced
     And its usage line records the outcome throttled, also when the split breaker holds the throttled piece or it queues for a slot
 
   @unit
-  Scenario: A piece that fails three times sends the whole span to Presidio and nothing is stored unmasked
+  Scenario: A piece that fails three times sends the whole span to the fallback and nothing is stored unmasked
     Given a split batch with other calls in flight
     When one piece times out or is refused on its third try
-    Then Presidio's answer for the whole batch is returned without waiting for the other calls
+    Then the fallback's answer for the whole batch is returned without waiting for the other calls
     And no answer of the other calls is used
     And its usage line records the piece's first failure as the outcome and its last as retryOutcome
     And a call the model refuses (not configured, a result missing or failed) counts as failed
@@ -889,10 +890,10 @@ Feature: Redacting personal data out of a span at ingestion
     And its usage line records the outcome ok and the wait is counted once
 
   @unit
-  Scenario: A long batch that gets no split slot within 15 minutes goes to Presidio as busy
+  Scenario: A long batch that gets no split slot within 15 minutes goes to the fallback as busy
     Given a process whose split slots are all taken by other spans
     When a split batch arrives and no slot is freed within 15 minutes
-    Then Presidio answers it and the model is sent nothing
+    Then the fallback answers it and the model is sent nothing
     And its usage line records the outcome busy
     And it no longer waits for a slot
 
@@ -937,10 +938,10 @@ Feature: Redacting personal data out of a span at ingestion
     And each short span is either answered within its own 15 minutes or shed as busy with the detail backlog before any call
 
   @unit
-  Scenario: A long span that cannot finish behind the spans before it goes to Presidio before any call
+  Scenario: A long span that cannot finish behind the spans before it goes to the fallback before any call
     Given split spans waiting for the slots that take nearly all of a span's 15 minutes at 2.5 ms a character
     When a long span arrives that cannot finish in what is left of its own 15 minutes
-    Then Presidio answers it at once and the model is sent none of its calls
+    Then the fallback answers it at once and the model is sent none of its calls
     And it is counted and logged as busy with the detail backlog, and nothing is priced
     And a span that can still finish is admitted beside it
 
@@ -962,7 +963,7 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: One organization's spans leave each other organization on the slots its spans and a reserve
     Given other organizations have split spans on the process's slots, running or waiting
     When one organization's next split span would leave one that holds less no room to catch up with it: what each holds and a reserve of up to 100,000 characters as sent, the reserves together at most half the backlog
-    Then that span goes to Presidio as busy with the detail backlog, before any call
+    Then that span goes to the fallback as busy with the detail backlog, before any call
     But a span that leaves them their room is admitted whenever it fits the backlog, however far past an even share
     And an organization with no span on the slots may admit one span past its room when it fits the backlog
     And with no other organization's span on the slots, one organization may use the whole backlog
@@ -983,14 +984,14 @@ Feature: Redacting personal data out of a span at ingestion
     Given a long span admitted behind an older one, on a model slower than 2.5 ms a character
     When its first turn comes
     And the span can no longer finish within what is left of its 15 minutes
-    Then it goes to Presidio as busy with the detail backlog before any call
+    Then it goes to the fallback as busy with the detail backlog before any call
     But a span that sent a call runs on to its own deadline
 
   @unit
-  Scenario: A split span gets 15 minutes for its waits and calls, then goes to Presidio
+  Scenario: A split span gets 15 minutes for its waits and calls, then goes to the fallback
     Given a split batch whose calls do not all answer within 15 minutes of its arrival
     When the 15 minutes pass
-    Then its calls still in flight are aborted and Presidio answers the whole batch
+    Then its calls still in flight are aborted and the fallback answers the whole batch
     And its usage line records the outcome timeout
 
   @unit
@@ -1014,14 +1015,14 @@ Feature: Redacting personal data out of a span at ingestion
     Then it sends nothing and holds no slot until the minute has passed
     And then one of its calls goes out as the probe, and once it is answered the others follow at once
     And the model answers the batch, so Presidio is not called
-    And a batch still waiting for the breaker at its 15 minutes, none of its pieces throttled, goes to Presidio as breaker_open
+    And a batch still waiting for the breaker at its 15 minutes, none of its pieces throttled, goes to the fallback as breaker_open
 
   @unit
   Scenario: The split breaker tries a model that is down at most once a minute
     Given a process with long spans, and a model that answers nothing for ten minutes
     When the split breaker has opened
     Then one split call at most goes to the model each minute while the outage lasts
-    And a span whose piece timed out three times goes to Presidio as timeout
+    And a span whose piece timed out three times goes to the fallback as timeout
     And once the model answers again, it answers the spans still waiting and the new ones
 
   @unit
@@ -1037,24 +1038,24 @@ Feature: Redacting personal data out of a span at ingestion
   Scenario: Long spans of mixed sizes arriving together are all answered by the model
     Given a model that takes 2.5 ms a character, throttles 2% of its calls and never answers 0.5%
     When long spans of 10,000 to 1,000,000 characters arrive together on one process, beside a stream of short batches
-    Then the model answers every one within its 15 minutes and Presidio answers none
+    Then the model answers every one within its 15 minutes and the fallback answers none
     And spans arriving for an hour at 2,700 characters a second are all answered by the model
 
   @unit
-  Scenario: A process given more long text than it can clear sends the rest to Presidio early
+  Scenario: A process given more long text than it can clear sends the rest to the fallback early
     Given the same model
     When long spans arrive for an hour at 5,000 characters a second on one process
-    Then the spans it cannot clear within their 15 minutes go to Presidio, each counted
+    Then the spans it cannot clear within their 15 minutes go to the fallback, each counted
     And most of them as busy with the detail backlog, before any call
     And the few that still run out of time as timeout, or throttled where a piece was throttled and not sent again yet
 
   @unit
-  Scenario: A burst of long spans finishes oldest first, and only the tail goes to Presidio
+  Scenario: A burst of long spans finishes oldest first, and only the tail goes to the fallback
     Given the same model
     When 20 spans of 300,000 characters and one of 1,000,000 arrive at once on one process
     And, on another process, 29 spans of 100,000 characters arrive at once and one more ten minutes later
     Then the model answers most of them, the oldest first, within their 15 minutes
-    And those it cannot clear go to Presidio as busy with the detail backlog, having cost little model time
+    And those it cannot clear go to the fallback as busy with the detail backlog, having cost little model time
 
   @unit
   Scenario: A spared text in a split span keeps its names and places but still masks an IBAN they overlap
@@ -1072,9 +1073,9 @@ Feature: Redacting personal data out of a span at ingestion
     Given an organization allowlisted for the PII redaction model
     When the model is reached over HTTP, or the organization's release_pii_redaction_model_split_enabled flag is off
     And a strict batch of 8,001 characters arrives
-    Then Presidio answers it as today, with the outcome too_long
+    Then the fallback answers it as today, with the outcome too_long
     When the flag cannot be read
-    Then Presidio answers it as routing_error, with one warning, and nothing is priced
+    Then the fallback answers it as routing_error, with one warning, and nothing is priced
     When the model is reached as a Lambda function and the flag is on
     Then the batch is split
 
@@ -1110,7 +1111,7 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: A fallback says which refusal it was and how large its batch was
     Given an organization allowlisted for the PII redaction model
-    When a routed batch falls back to Presidio
+    When a routed batch goes to the fallback
     Then the fallback counter labels it with one of four batch sizes: up to 8,000 characters, to 32,000, to 110,000, or more
     And an error is labelled function_error, http_4xx, http_5xx, result_error, malformed, network or other, on the counter and its usage line
     And a 200 answer that is not JSON is malformed, over HTTP and from the Lambda alike

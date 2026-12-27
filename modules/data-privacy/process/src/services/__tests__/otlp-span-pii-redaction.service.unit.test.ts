@@ -120,7 +120,6 @@ function serviceWith(options: {
   nativePolicyEnforced?: boolean;
   maxAttributeLength?: number;
   isSwitchedOff?: boolean;
-  hasPresidio?: boolean;
 }): OtlpSpanPiiRedactionService {
   return OtlpSpanPiiRedactionService.create({
     transport: options.transport,
@@ -129,7 +128,6 @@ function serviceWith(options: {
     piiRedactionMaxAttributeLength: options.maxAttributeLength ?? 250_000,
     dataPrivacy: dataPrivacyReturning(options.policy ?? resolvedPolicy()),
     featureFlags: flagsSaying(options.isSwitchedOff ?? false),
-    hasPresidio: async () => options.hasPresidio ?? true,
   });
 }
 
@@ -513,19 +511,18 @@ describe("given no policy can be resolved for the span", () => {
 describe("given strict analysis is switched off", () => {
   const strict = resolvedPolicy({ pii: { level: "strict", entities: [], exceptPatterns: [] } });
 
-  /** @scenario "Strict analysis switched off marks the span where there is no Presidio" */
+  /** @scenario "Strict analysis switched off marks the span" */
   it.each([
-    [false, "strict"],
-    [true, undefined],
-  ])("with Presidio set up: %s, stores the name with the marker %s", async (hasPresidio, mark) => {
+    [strict, "strict"],
+    [resolvedPolicy({ pii: { level: "essential", entities: [], exceptPatterns: [] } }), undefined],
+  ])("under the rule %j, stores the name with the marker %s", async (policy, mark) => {
     const transport = new FakePiiAnalysis();
     const span = spanWith([{ key: "langwatch.input", value: { stringValue: "Ana Silva" } }]);
 
     await serviceWith({
       transport,
       isSwitchedOff: true,
-      hasPresidio,
-      policy: strict,
+      policy,
     }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
 
     expect(transport.presidioCalls).toEqual([]);
@@ -533,7 +530,7 @@ describe("given strict analysis is switched off", () => {
     expect(attributeValue(span, PRIVACY_PII_INCOMPLETE_MARKER_ATTR)).toBe(mark);
   });
 
-  /** @scenario "Strict analysis switched off marks the span where there is no Presidio" */
+  /** @scenario "Strict analysis switched off marks the span" */
   it("replaces a marker the sender put there that is not text", async () => {
     const span = spanWith([{ key: "langwatch.input", value: { stringValue: "Ana Silva" } }]);
     span.attributes.push({ key: PRIVACY_PII_INCOMPLETE_MARKER_ATTR, value: { boolValue: false } });
@@ -541,7 +538,6 @@ describe("given strict analysis is switched off", () => {
     await serviceWith({
       transport: new FakePiiAnalysis(),
       isSwitchedOff: true,
-      hasPresidio: false,
       policy: strict,
     }).redactSpan({ span, resource: null, piiRedactionLevel: "ESSENTIAL", tenantId: TENANT });
 

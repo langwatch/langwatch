@@ -33,6 +33,8 @@ Feature: Redacting personal data from traces
     When a trace is ingested whose input contains a person's name
     Then the stored input still contains the name
 
+  # "The analysis service" is the PII redaction model where the organization is routed to it, or
+  # Presidio where an operator went back to it. Every other trace is checked in the process.
   @integration
   Scenario: Strict level redacts names using the analysis service
     Given the resolved PII level for "web-app" is strict

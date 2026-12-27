@@ -1,0 +1,71 @@
+/** Spec: modules/data-privacy/specs/pii-local-names.feature */
+import { describe, expect, it } from "vitest";
+
+import { localNamesIn } from "../pii-local-names.rules.ts";
+
+const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
+
+function foundIn(text: string): string[] {
+  return localNamesIn({ text, segmenter }).map(({ start, end }) => text.slice(start, end));
+}
+
+const IDENTIFIERS = {
+  "model ids": `claude-sonnet-4-5 claude-opus-4-1-20250805 claude-3-5-sonnet-20241022 claude-3-haiku
+    claude-haiku-5-5 anthropic/claude-sonnet-4 anthropic.claude-3-5-sonnet-20240620-v1:0
+    gemini-2.5-flash google/gemma-3-27b-it mistral-large-latest ministral-8b-2410 mistral-nemo
+    codestral-latest devstral-small-2505 magistral-medium pixtral-12b mixtral-8x7b-instruct
+    llama-3.3-70b-versatile meta-llama/Llama-3.3-70B-Instruct Meta-Llama-3-8B llama3.1:8b
+    jamba-1.5-large ai21/jamba-large nova-pro amazon.nova-lite-v1:0 sonar-pro perplexity/sonar
+    command-r-plus gpt-4o gpt-5-nano o3-mini text-embedding-3-small whisper-1 Qwen/Qwen3-235B-A22B
+    deepseek-r1-distill-llama-70b grok-4-fast kimi-k2 glm-4.6 phi-4 granite-3.1-8b-instruct
+    hermes-3-llama-3.1-405b voyage-3-large flux-1.1-pro veo-3 aura-asteria-en florence-2
+    albert-xxl facebook/bart-large-cnn sentence-transformers/all-MiniLM-L6-v2 opus haiku`,
+  "setting keys and enum values": `max_tokens temperature top_p tool_choice response_format
+    cache_read_input_tokens end_turn gen_ai.request.model service.name host.name os.type
+    net.peer.name db.system SUCCESS IN_PROGRESS STATUS_CODE_OK SPAN_KIND_CLIENT assistant user`,
+  "tools and functions": `get_weather getUserName searchFlights create-ticket sendEmail
+    str_replace_editor TodoWrite ExitPlanMode mcp__github__create_issue athena-query jasmine
+    langchain.schema.runnable.RunnableSequence ai.streamText.doStream RunnableLambda`,
+  "packages, hosts and paths": `@langchain/core @ai-sdk/openai crewai pydantic-ai llama-index
+    next.js react-dom marshmallow api.openai.com eu-west-1.compute.amazonaws.com paris-region
+    prod-frankfurt-1 frankfurt-prod my-app.vercel.app /home/user/project/src/index.ts
+    /Users/runner/work/app/main.py src/components/Header.tsx tests/unit/test_carmen.py
+    victoria-metrics s3://bucket/key.json C:\\Users\\Admin`,
+};
+
+/** Each identifier where a trace holds one, beside words that announce a name. */
+const PLACES: ((id: string) => string)[] = [
+  (id) => `{"model":"${id}","max_tokens":1024,"messages":[{"role":"user","content":"Hello"}]}`,
+  (id) => `{\\"model\\":\\"${id}\\",\\"max_tokens\\":10}`,
+  (id) => `{"type":"function","function":{"name":"${id}","description":"Looks up an order"}}`,
+  (id) => `{"${id}":true,"temperature":0.2}`,
+  (id) => `{"provider":"openai","id":"${id}","status":"active"}`,
+  (id) => `Calling ${id} with the input.`,
+  (id) => `model='${id}', max_retries=2`,
+  (id) => `MODEL=${id}\nMAX=3`,
+];
+
+describe("given the identifiers a trace holds", () => {
+  /** @scenario "Identifiers are kept" */
+  it.each(Object.entries(IDENTIFIERS))("keeps %s wherever they stand", (_, ids) => {
+    const changed = ids
+      .split(/\s+/)
+      .flatMap((id) => PLACES.map((place) => place(id)))
+      .filter((text) => foundIn(text).length > 0);
+
+    expect(changed).toEqual([]);
+  });
+
+  /** @scenario "Identifiers are kept" */
+  it("still finds the name in the message beside a model id", () => {
+    const text = `{"model":"claude-sonnet-4-5","max_tokens":1024,"messages":[{"role":"user","content":"Hi, I am Julia Brandt"}]}`;
+
+    expect(foundIn(text)).toEqual(["Julia Brandt"]);
+  });
+
+  /** @scenario "Identifiers are kept" */
+  it("still finds a name with a hyphen and a name in small letters under its own key", () => {
+    expect(foundIn("I spoke with Jean-Pierre Laurent today.")).toEqual(["Jean-Pierre Laurent"]);
+    expect(foundIn('{"customer_name": "julia"}')).toEqual(["julia"]);
+  });
+});

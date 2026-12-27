@@ -153,7 +153,7 @@ describe("OtlpSpanPiiRedactionService packing a span's listed values", () => {
   });
 
   describe("when the model answers the packed text with offsets that do not place", () => {
-    /** @scenario "A packed answer that does not place goes to Presidio" */
+    /** @scenario "A packed answer that does not place goes to the fallback" */
     it("clears the whole batch with Presidio and stores no value raw", async () => {
       const { process, redact } = spanRedaction({
         planted: [person("Maria Jansen")],

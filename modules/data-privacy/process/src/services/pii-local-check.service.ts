@@ -1,3 +1,5 @@
+import { setImmediate as nextTurn } from "node:timers/promises";
+
 import {
   PII_MODEL_MAX_TEXT_CHARACTERS,
   type PiiLevel,
@@ -8,7 +10,7 @@ import {
 import { compilePiiExceptPatterns } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
-import { asksForNames, locallyMaskedText } from "../rules/pii-local-check.rules.ts";
+import { asksForNames, locallyMaskedText, NAME_SLICE } from "../rules/pii-local-check.rules.ts";
 import { locallyEvaluated } from "../rules/pii-local-evaluation.rules.ts";
 import { batchCharactersOf } from "../rules/pii-redaction-model.rules.ts";
 
@@ -29,6 +31,7 @@ export class PiiLocalCheckService {
 
   private constructor() {}
 
+  /** A long text and many short ones alike give the event loop a turn every 50,000 characters. */
   async clear({
     items,
     options,
@@ -51,7 +54,13 @@ export class PiiLocalCheckService {
     const hasNativeFloor = options.effectivePiiLevel !== undefined;
     const mayHoldNames = options.levelUnresolved === true && !asksForNames(scope);
     const texts: (string | null)[] = [];
+    let readSinceTurn = 0;
     for (const item of items) {
+      if (readSinceTurn >= NAME_SLICE) {
+        await nextTurn();
+        readSinceTurn = 0;
+      }
+      readSinceTurn += item.text.length;
       const masked = await locallyMaskedText({
         item,
         scope,

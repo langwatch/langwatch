@@ -75,14 +75,19 @@ export function strictFallbackNote({ split, free = false }: { split: boolean; fr
     ? `${note} ${STRICT_SPLIT_NOTE}.`
     : `${note} ${STRICT_SPLIT_NOTE} and billed once on its own characters; the overlap between parts is free.`;
 }
-/** What the rule-based detector leaves in the text, said wherever Strict runs on it. */
-export const RULE_BASED_LIMIT_NOTE = `The rule-based detector does not hide names in Japanese, Korean or Thai. The ${PII_REDACTION_MODEL_NAME} finds more.`;
+/** What the rule-based detector leaves in the text; alone at Custom, which no model reads. */
+export const RULE_BASED_LIMIT =
+  "The rule-based detector looks for names in Latin, Cyrillic, Greek, Arabic, Hindi and Telugu script, and finds few in Chinese. It does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai.";
+/** The same where the page knows Strict runs on it and the model could take over. */
+export const RULE_BASED_LIMIT_NOTE = `${RULE_BASED_LIMIT} The ${PII_REDACTION_MODEL_NAME} finds more.`;
 const STRICT_RULE_BASED = `Strict here uses the rule-based detector. ${RULE_BASED_LIMIT_NOTE}`;
 
 /** Self-hosted Strict without the model: why, and what to do. Never names LangWatch Cloud. */
 export const STRICT_RULE_BASED_NOTES = {
   "turn-on": `${STRICT_RULE_BASED} Your Enterprise license includes the ${PII_REDACTION_MODEL_NAME}: ask whoever runs your deployment to turn it on.`,
   licence: STRICT_RULE_BASED,
+  /** Cloud, for an organization the model is not offered to. */
+  cloud: `Strict here uses the rule-based detector. ${RULE_BASED_LIMIT}`,
 } as const;
 export type StrictRuleBasedNote = keyof typeof STRICT_RULE_BASED_NOTES;
 
@@ -136,9 +141,9 @@ export type PiiRedactionModelOffer =
   | null;
 
 /**
- * The Strict offer: on Cloud the flag gates the model and the free list prices it. Self-hosted it
- * comes with the Enterprise license, never priced: licensed with the flag, the model; licensed
- * without it, ask for it; unlicensed, the advert; a plan unanswered or unreadable, nothing.
+ * The Strict offer: on Cloud the flag gates the model and the free list prices it; with no flag,
+ * the rule-based note. Self-hosted it comes with the Enterprise license, never priced: licensed with the flag,
+ * the model; licensed without it, ask for it; unlicensed, the advert; a plan unread, nothing.
  */
 export function piiRedactionModelOfferOf({
   isSaaS,
@@ -166,7 +171,8 @@ export function piiRedactionModelOfferOf({
   readPrice: () => Promise<void>;
 }): PiiRedactionModelOffer {
   if (isSaaS) {
-    if (modelFlag !== true) return null;
+    if (modelFlag === undefined) return null;
+    if (!modelFlag) return { kind: "rule-based", note: "cloud" };
     if (freeFlag) {
       const free = { kind: "model", free: true, split: splitFlag, licensed: false } as const;
       return stoppedUntil ? { ...free, stoppedUntil } : free;
