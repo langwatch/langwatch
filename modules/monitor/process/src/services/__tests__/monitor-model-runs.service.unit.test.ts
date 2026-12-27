@@ -5,7 +5,10 @@ import { describe, expect, it } from "vitest";
 
 import { FakeMonitorEvaluators } from "../../app/__tests__/monitor.fixture.ts";
 import type { MonitorRepository } from "../../repositories/monitor.repository.ts";
-import type { MonitorModelRunRow } from "../../rules/monitor-model-count.rules.ts";
+import {
+  countMonitorsByOwnModel,
+  type MonitorModelRunRow,
+} from "../../rules/monitor-model-count.rules.ts";
 import { MonitorService } from "../monitor.service.ts";
 
 const OWN = "openai/gpt-5.4-nano";
@@ -31,7 +34,10 @@ function serviceOver({
   const evaluators = new FakeMonitorEvaluators();
   evaluators.labelled.evaluator_1 = { production: atLabel };
   return MonitorService.create({
-    repository: createApiFixture<MonitorRepository>({ findEnabledOnModels: async () => [row] }),
+    repository: createApiFixture<MonitorRepository>({
+      findEnabledOnModels: async () => [row],
+      countByOwnModel: async (input) => countMonitorsByOwnModel({ rows: [row], ...input }),
+    }),
     evaluators,
     featureFlags: createApiFixture<FeatureFlagApi>({
       isEnabled: async (flag) =>
@@ -74,6 +80,22 @@ describe("which model a monitor pinned to a deploy label runs", () => {
         { isOnOwnSettings: true, ownModels: [OWN] },
       ]);
     });
+
+    /** @scenario "The settings recovery switch decides whether a monitor counts on a model of its own" */
+    it.each([
+      { isRecoveryDisabled: false, counted: [] },
+      {
+        isRecoveryDisabled: true,
+        counted: [{ model: OWN, projectId: "project_1", monitors: 1 }],
+      },
+    ])(
+      "counts the monitor's own model as the switch says: $isRecoveryDisabled",
+      async ({ isRecoveryDisabled, counted }) => {
+        const service = serviceOver({ row, isRecoveryDisabled });
+
+        await expect(service.countByOwnModel({ models: [OWN] })).resolves.toEqual(counted);
+      },
+    );
 
     /** @scenario "The settings recovery switch decides whose model a monitor runs" */
     it("runs settings the evaluator saves in their own place whatever the switch says", async () => {

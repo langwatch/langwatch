@@ -68,6 +68,12 @@ const summarySelect = {
   endRule: true,
 } as const;
 
+/** The models a monitor's own settings name, nested or at their top level. */
+const OWN_MODELS = Prisma.sql`ARRAY[
+  m."parameters"->'settings'->>'model', m."parameters"->'settings'->>'embeddings_model',
+  m."parameters"->>'model', m."parameters"->>'embeddings_model'
+]`;
+
 const guardrailSelect = {
   id: true,
   evaluatorId: true,
@@ -219,21 +225,26 @@ export class PrismaMonitorRepository
     return rows.map(mapMonitorWithEvaluator);
   }
 
-  async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
+  async countByOwnModel({
+    models,
+    recoveryDisabled,
+  }: {
+    models: readonly string[];
+    recoveryDisabled: boolean;
+  }): Promise<MonitorModelCount[]> {
     const rows = await this.database.$queryRaw<MonitorModelRow[]>`
       SELECT m."projectId", m."parameters",
         CASE WHEN e."id" IS NOT NULL
           THEN jsonb_build_object('type', e."type", 'config', e."config") END AS "evaluator"
       FROM "Monitor" m
       LEFT JOIN "Evaluator" e ON e."id" = m."evaluatorId"
-      WHERE ARRAY[m."parameters"->>'model', m."parameters"->>'embeddings_model']
-        && ${[...models]}::text[]
+      WHERE ${OWN_MODELS} && ${[...models]}::text[]
       ${skipTenantCheck({
         // Staff count every project's saved use of a model its provider shuts down (ADR-202)
         SKIP_TENANT_CHECK: true,
       })}
     `;
-    return countMonitorsByOwnModel({ rows, models });
+    return countMonitorsByOwnModel({ rows, models, recoveryDisabled });
   }
 
   async findEnabledOnModels({
@@ -252,8 +263,7 @@ export class PrismaMonitorRepository
           OR (m."executionMode" = 'AS_GUARDRAIL' AND m."level" <> 'batch'))
         AND (
           m."evaluatorId" = ANY(${[...evaluatorIds]}::text[])
-          OR ARRAY[m."parameters"->>'model', m."parameters"->>'embeddings_model']
-            && ${[...models]}::text[]
+          OR ${OWN_MODELS} && ${[...models]}::text[]
         )
       ORDER BY m."createdAt", m."id"
       ${skipTenantCheck({

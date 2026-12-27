@@ -9,13 +9,15 @@ import {
 export function countMonitorsByOwnModel({
   rows,
   models,
+  recoveryDisabled,
 }: {
   rows: readonly (MonitorModelSettings & { projectId: string })[];
   models: readonly string[];
+  recoveryDisabled: boolean;
 }): MonitorModelCount[] {
   const counts = new Map<string, MonitorModelCount>();
   for (const row of rows) {
-    const { models: named, isOwn } = monitorModelsOf(row);
+    const { models: named, isOwn } = monitorModelsOf({ ...row, recoveryDisabled });
     for (const model of named.filter((name) => isOwn && models.includes(name))) {
       const { projectId } = row;
       const key = `${model} ${projectId}`;
@@ -23,6 +25,21 @@ export function countMonitorsByOwnModel({
     }
   }
   return [...counts.values()];
+}
+
+/** Whether a monitor's own settings name one of the models, nested or at their top level. */
+export function namesOwnModel({
+  parameters,
+  models,
+}: {
+  parameters: unknown;
+  models: readonly string[];
+}): boolean {
+  const own: Record<string, unknown> = { ...Object(parameters) };
+  const nested: Record<string, unknown> = { ...Object(own.settings) };
+  return [own.model, own.embeddings_model, nested.model, nested.embeddings_model].some(
+    (model) => typeof model === "string" && models.includes(model),
+  );
 }
 
 /** A monitor with its settings, and its saved evaluator's, that say which model it runs. */

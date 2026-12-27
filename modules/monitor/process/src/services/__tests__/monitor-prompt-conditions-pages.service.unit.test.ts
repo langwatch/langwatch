@@ -22,13 +22,13 @@ const ROWS: MonitorPromptRow[] = RUNS_OWN_PROMPT.map((runsOwnPrompt, index) => (
   evaluator: runsOwnPrompt ? null : { id: "evaluator_1", type: "evaluator", config: SAVED },
 }));
 
-function serviceOverRows() {
+function serviceOverRows(rows = ROWS) {
   const starts: (string | undefined)[] = [];
   const service = MonitorService.create({
     repository: createApiFixture<MonitorRepository>({
       findWithPromptTags: async ({ afterMonitorId, limit }) => {
         starts.push(afterMonitorId);
-        return ROWS.filter(({ monitorId }) => monitorId > (afterMonitorId ?? "")).slice(0, limit);
+        return rows.filter(({ monitorId }) => monitorId > (afterMonitorId ?? "")).slice(0, limit);
       },
     }),
     evaluators: new FakeMonitorEvaluators(),
@@ -54,5 +54,15 @@ describe("the pages of monitors with tags in a prompt of their own", () => {
 
     expect(found.map(({ monitorId }) => monitorId)).toEqual(monitorIds);
     expect(starts).toEqual(readFrom);
+  });
+
+  /** @scenario "Every monitor with tags is answered however many there are" */
+  it("answers more monitors than one call takes arguments", async () => {
+    const rows = ROWS.filter(({ evaluatorId }) => evaluatorId === null).slice(0, 1);
+    const many = Array.from({ length: 200_000 }, () => rows).flat();
+
+    await expect(serviceOverRows(many).service.findPromptConditions({})).resolves.toHaveLength(
+      many.length,
+    );
   });
 });

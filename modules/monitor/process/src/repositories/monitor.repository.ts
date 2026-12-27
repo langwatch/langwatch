@@ -164,7 +164,10 @@ export interface MonitorRepository {
   /** The usage report's count; the caller never passes an empty project list. */
   countUsage(input: { projectIds: readonly string[]; since?: number }): Promise<MonitorUsageCount>;
   /** Monitors that run one of the models from their own settings, not a saved evaluator's. */
-  countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
+  countByOwnModel(input: {
+    models: readonly string[];
+    recoveryDisabled: boolean;
+  }): Promise<MonitorModelCount[]>;
   /** Enabled evaluations and guardrails naming the models or the evaluators, oldest first. */
   findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRunRow[]>;
   /** Monitors with a `{%` in their own settings, enabled or not, by id. */

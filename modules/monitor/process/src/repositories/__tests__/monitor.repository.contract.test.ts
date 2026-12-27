@@ -230,9 +230,26 @@ function contractCases(backend: Backend): void {
         await repository.create({ ...creation({ evaluatorId }), parameters: { model } });
       }
 
-      await expect(repository.countByOwnModel({ models: [model] })).resolves.toEqual([
-        { model, projectId: backend.projectId(), monitors: 2 },
-      ]);
+      await expect(
+        repository.countByOwnModel({ models: [model], recoveryDisabled: false }),
+      ).resolves.toEqual([{ model, projectId: backend.projectId(), monitors: 2 }]);
+    });
+
+    /** @scenario "A model under a monitor's nested settings is counted and found like one at the top" */
+    it.each(["model", "embeddings_model"])("reads %s under the nested settings", async (name) => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const models = [model];
+      const { evaluatorId: _saved, ...withoutEvaluator } = creation();
+      await repository.create({ ...withoutEvaluator, parameters: { settings: { [name]: model } } });
+
+      await expect(
+        repository.countByOwnModel({ models, recoveryDisabled: false }),
+      ).resolves.toEqual([{ model, projectId: backend.projectId(), monitors: 1 }]);
+      const rows = await repository.findEnabledOnModels({ models, evaluatorIds: [] });
+      expect(
+        rows.map((row) => monitorModelRunOf({ row, models, recoveryDisabled: false })),
+      ).toMatchObject([{ isOnOwnSettings: true, ownModels: models }]);
     });
   });
 
