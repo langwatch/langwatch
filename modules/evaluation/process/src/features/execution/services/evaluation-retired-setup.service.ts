@@ -5,7 +5,6 @@
  */
 import { AZURE_SAFETY_NOT_CONFIGURED_MESSAGE } from "@langwatch/evaluation-contract";
 import {
-  type EvaluatorTypes,
   readRetiredEvaluator,
   retiredEvaluatorDefinitions,
   type SingleEvaluationResult,
@@ -59,7 +58,7 @@ export class EvaluationRetiredSetupService {
     if (this.deps.isSaas && evaluatorType === "openai/moderation") return false;
     const { env } = await this.deps.modelEnvResolver.resolveForEvaluator({
       projectId,
-      evaluatorType: evaluatorType as EvaluatorTypes,
+      evaluatorType,
       evaluator,
     });
     return evaluator.envVars.every((name) => Boolean(env[name]));

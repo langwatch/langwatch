@@ -11,7 +11,7 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
-import { AZURE_SAFETY_PROVIDER } from "../../__tests__/support/azure-safety-provider.fixture.ts";
+import { executionProviders } from "../../__tests__/support/evaluator-over-memory.test-fakes.ts";
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
 import { EvaluatorEngineMoveService } from "../evaluator-engine-move.service.ts";
 
@@ -67,8 +67,7 @@ export function setup({
       resolveDecisionModel: async () => column,
       listDecisionModelsForProject: async () =>
         decisionModels.map((value) => ({ value, label: value })),
-      getExecutionProviders: async () =>
-        azureSafety ? { azure_safety: AZURE_SAFETY_PROVIDER } : {},
+      getExecutionProviders: async () => executionProviders({ azureSafety }),
       resolveModelForFeature: async ({ projectId: askedFor, featureKey }) => {
         const role = "DEFAULT" as const;
         const displayName = "New evaluator model";

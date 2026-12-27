@@ -352,6 +352,20 @@ describe("EvaluatorEngineMoveService", () => {
     });
 
     /** @scenario "A check that never judged is not switched on by the move" */
+    it("says that it never judged before it says that its online evaluations differ", async () => {
+      const { service, create } = setup();
+      await create({ id: "safety", config: { evaluatorType: "azure/content_safety" } });
+
+      const { items } = await service.moveToEngines({
+        projectId,
+        dryRun: false,
+        monitorParameters: { safety: [{ severity_threshold: 1 }, { severity_threshold: 6 }] },
+      });
+
+      expect(items[0]).toMatchObject({ outcome: "left", reason: "never_judged" });
+    });
+
+    /** @scenario "A check that never judged is not switched on by the move" */
     it.each([
       { type: "azure/content_safety", install: {}, moves: false },
       { type: "azure/content_safety", install: { azureSafety: true, isSaas: true }, moves: true },

@@ -7,7 +7,7 @@
 import { LANGUAGE_DETECTION } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
-import { harness, monitorRow, ORGANIZATION, PII, PROJECT } from "./monitor-move.fixture.ts";
+import { CALLER, harness, monitorRow, ORGANIZATION, PII, PROJECT } from "./monitor-move.fixture.ts";
 
 const FRENCH = { check_for: "output_matches_language", expected_language: "FR" };
 const retired = (settings: Record<string, unknown> = {}) => ({
@@ -113,6 +113,31 @@ describe("the step that moves retired evaluators", () => {
         enabled: false,
       });
       expect(await step(installed)).toMatchObject({ report: { switchedOff: [] } });
+    });
+
+    /** @scenario "A check that never judged is not switched on by the move" */
+    it("keeps one on that is pinned to an older version which judges", async () => {
+      const pinned = { evaluatorId: "azure", evaluatorLabel: "production" };
+      const installed = await harness({
+        seed: [
+          monitorRow({ id: "latest", evaluatorId: "azure", checkType: "azure/jailbreak" }),
+          monitorRow({ id: "pinned", ...pinned, checkType: "azure/jailbreak" }),
+        ],
+        evaluators: { azure: { evaluatorType: "azure/jailbreak", settings: {} } },
+      });
+      await installed.real.assignLabel({
+        projectId: PROJECT,
+        evaluatorId: "azure",
+        label: "production",
+        version: 1,
+        caller: CALLER,
+      });
+
+      expect(await step(installed)).toMatchObject({ report: { switchedOff: ["latest"] } });
+      expect(await installed.stored("pinned")).toMatchObject({
+        checkType: "langevals/llm_boolean",
+        enabled: true,
+      });
     });
 
     /** @scenario "A check that never judged is not switched on by the move" */

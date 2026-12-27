@@ -17,7 +17,8 @@ Feature: Migrate satisfaction score to sentiment evaluator
     that asks how the person feels replaces it.
 
     This is a breaking change - existing customers lose the automatic satisfaction score.
-    They can re-enable it with an LLM judge, such as the "User frustration" template.
+    An LLM judge, such as the "User frustration" template, can pass or fail a conversation in its
+    place. It gives no satisfaction score.
 
   @unit @unimplemented
   Scenario: Sentiment evaluator computes sentiment from input text

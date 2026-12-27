@@ -66,6 +66,36 @@ describe("the checks of a retired service", () => {
   });
 
   /** @scenario "Each check of a retired service asks what its settings said" */
+  it.each([
+    [
+      "azure/content_safety",
+      { categories: { Hate: false, Sexual: false, Violence: false, SelfHarm: false } },
+    ],
+    ["azure/content_safety", { severity_threshold: 7 }],
+    ["langevals/competitor_llm_function_call", { competitors: [] }],
+  ])("asks %s with %j a question that nothing fails", (evaluatorType, settings) => {
+    expect(promptOf(evaluatorType, settings)).toContain("Always answer false");
+  });
+
+  /** @scenario "Each check of a retired service asks what its settings said" */
+  it("still fails the highest severity on the scale of eight levels", () => {
+    const settings = { severity_threshold: 7, output_type: "EightSeverityLevels" };
+
+    expect(promptOf("azure/content_safety", settings)).toContain("Only severe cases count");
+  });
+
+  /** @scenario "Each check of a retired service asks what its settings said" */
+  it("offers two labels where no topic is allowed, and says that every message fails", () => {
+    const { settings, engine } = judgeOf("langevals/off_topic", { allowed_topics: [] });
+
+    expect(settings.categories).toEqual([
+      { name: "allowed", description: "Never the answer, because no topic is allowed" },
+      { name: "other", description: "Every message, because no topic is allowed" },
+    ]);
+    expect(engine.failOn).toEqual(["other"]);
+  });
+
+  /** @scenario "Each check of a retired service asks what its settings said" */
   it("offers each allowed topic once, and other, which fails", () => {
     const allowed_topics = [
       { topic: "billing", description: "Invoices" },
@@ -109,9 +139,11 @@ describe("the checks of a retired service", () => {
 
   /** @scenario "Each check of a retired service asks what its settings said" */
   it("keeps the prompt answer match was saved with, and fails on false", () => {
-    const { settings, engine } = judgeOf("langevals/llm_answer_match", { prompt: "Same city?" });
+    const { settings, engine } = judgeOf("langevals/llm_answer_match", {
+      prompt: "Same city, and no {{input}}?",
+    });
 
-    expect(settings.prompt).toMatch(/^Same city\?\n/);
+    expect(settings.prompt).toMatch(/^Same city, and no \{ \{input\} \}\?\n/);
     expect(engine.failOn).toEqual(["false"]);
   });
 

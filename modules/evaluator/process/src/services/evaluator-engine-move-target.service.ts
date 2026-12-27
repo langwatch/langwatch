@@ -1,6 +1,7 @@
 import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import {
   readEvaluatorEngine,
+  readRetiredEvaluator,
   type Evaluator,
   type EvaluatorConfig,
   type EvaluatorEngine,
@@ -126,6 +127,7 @@ export class EvaluatorEngineMoveTargetService {
     latest: EvaluatorVersionRecord | undefined;
     reads: ProjectReads;
   }): Promise<MoveTarget> {
+    if (await this.#neverJudged({ plan, reads })) return { kind: "left", reason: "never_judged" };
     if (plan.kind === "left") return { kind: "left", reason: plan.reason };
     if (plan.kind === "retired") return this.#judgeTarget({ plan, reads });
     const reading = readEvaluatorEngine({
@@ -158,6 +160,14 @@ export class EvaluatorEngineMoveTargetService {
     };
   }
 
+  /** Whether the service a retired id needs is not set up, whatever its settings say. */
+  async #neverJudged({ plan, reads }: { plan: CandidatePlan; reads: ProjectReads }) {
+    const { evaluatorType } = plan;
+    const reading = readRetiredEvaluator({ evaluatorType, settings: undefined });
+    if (reading.kind !== "retired" || !reading.neededService) return false;
+    return !(await reads.isSetUp(reading.neededService));
+  }
+
   /** The judge a retired evaluator's id and settings mean, saved as a new evaluator of it is. */
   async #judgeTarget({
     plan,
@@ -166,9 +176,6 @@ export class EvaluatorEngineMoveTargetService {
     plan: Extract<RetiredEvaluatorReading, { kind: "retired" }>;
     reads: ProjectReads;
   }): Promise<MoveTarget> {
-    if (plan.neededService && !(await reads.isSetUp(plan.neededService))) {
-      return { kind: "left", reason: "never_judged" };
-    }
     const asked = await reads.judgeModel();
     if (asked.kind === "none") return { kind: "left", reason: "judge_model_unavailable" };
     const { evaluatorType, settings, engine } = plan.judgeOn(asked);

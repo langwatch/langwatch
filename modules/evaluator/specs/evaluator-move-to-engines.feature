@@ -93,6 +93,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     When the move runs
     Then the evaluator is left with reason "never_judged" and nothing is written
     And its online evaluations are switched off
+    And one pinned to an older version that judges stays on
     And with the keys there it moves like the others, and its online evaluations stay as they were
     And the organization is finalized
 

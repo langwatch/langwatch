@@ -31,7 +31,7 @@ export interface EvaluatorsSchema extends Named<typeof evaluatorsSchemaDefinitio
 export const evaluatorsSchema: EvaluatorsSchema = evaluatorsSchemaDefinition;
 export type Evaluators = z.infer<typeof evaluatorsSchema>;
 export type EvaluatorTypes = keyof Evaluators;
-export type { EvaluatorDefinition, EvaluatorCategory };
+export type { EvaluatorDefinition, EvaluatorCategory, RetiredEvaluatorService };
 
 const nativeEvaluatorDefinitions = {
   [API_KEYS_AND_SECRETS_DETECTION]: {

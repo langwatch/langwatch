@@ -41,7 +41,9 @@ const evaluatorCategoryMap: Record<EvaluatorTypes, EvaluatorPickerCategory> = {
   "ragas/context_recall": "ignored",
 };
 
+/** What the picker reads of an evaluator's catalogue entry, which holds more fields. */
 export type EvaluatorAvailability = {
+  [field: string]: unknown;
   /** `upgrade`: a paid plan enables it, so the card links to the plans page; `link`: elsewhere. */
   unavailable?: {
     reason: string;

@@ -41,6 +41,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
     When the judge is read from the table
     Then content safety and moderation ask about the categories that are switched on
     And off topic offers each allowed topic and "other", and "other" fails
+    And settings under which nothing could fail, or everything did, keep that result
     And the competitor checks name the company and its competitors
     And similarity fails a text that breaks its rule, whichever way the rule goes
     And answer match keeps the prompt it was saved with

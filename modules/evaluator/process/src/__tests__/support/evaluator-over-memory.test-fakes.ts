@@ -9,7 +9,7 @@ import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privac
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { ModelProviderApi, ModelProviderExecution } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -19,7 +19,44 @@ import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import { EvaluatorModule, type EvaluatorGraph } from "../../app/evaluator.app.ts";
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
-import { AZURE_SAFETY_PROVIDER } from "./azure-safety-provider.fixture.ts";
+
+/** The enabled provider row of a project that set its own Azure Content Safety keys. */
+const AZURE_SAFETY_PROVIDER: ModelProviderExecution = {
+  id: "provider-azure-safety",
+  organizationId: "organization-1",
+  provider: "azure_safety",
+  name: "Azure Safety",
+  enabled: true,
+  routingHandle: null,
+  scopes: [{ scopeType: "PROJECT", scopeId: "project-1" }],
+  customKeys: {
+    AZURE_CONTENT_SAFETY_ENDPOINT: "https://acme.cognitiveservices.azure.com",
+    AZURE_CONTENT_SAFETY_KEY: "key",
+  },
+  customModels: [],
+  customEmbeddingsModels: [],
+  extraHeaders: [],
+  rateLimitRpm: null,
+  rateLimitTpm: null,
+  rateLimitRpd: null,
+  fallbackPriorityGlobal: null,
+  providerConfig: null,
+  createdAt: new Date(0),
+  updatedAt: new Date(0),
+  models: null,
+  embeddingsModels: null,
+  isSystem: false,
+  embeddingsUnsupported: false,
+};
+
+/** The execution providers of a project, with or without its own Azure Content Safety keys. */
+export function executionProviders({
+  azureSafety,
+}: {
+  azureSafety: boolean;
+}): Record<string, ModelProviderExecution> {
+  return azureSafety ? { azure_safety: AZURE_SAFETY_PROVIDER } : {};
+}
 
 function unreachable(what: string): () => never {
   return () => {
@@ -76,8 +113,7 @@ export function evaluatorOverMemory({
         modelProviders: createApiFixture<ModelProviderApi>({
           resolveDecisionModel: async () => ({ kind: "langwatch" }),
           listDecisionModelsForProject: async () => [],
-          getExecutionProviders: async () =>
-            azureSafety ? { azure_safety: AZURE_SAFETY_PROVIDER } : {},
+          getExecutionProviders: async () => executionProviders({ azureSafety }),
           resolveModelForFeature: async ({ featureKey }) => ({
             model: "openai/gpt-5-mini",
             source: "role_default",

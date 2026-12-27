@@ -22,6 +22,7 @@ const DEFAULT_NEGATIVE_REFERENCE = "Comment of a user who is extremely dissatisf
 
 /** The label for a message about none of the allowed topics. */
 const OFF_TOPIC_LABEL = "other";
+const NO_TOPIC_LABEL = "allowed";
 
 const AZURE_CATEGORY_WORDS: Readonly<Record<string, string>> = {
   Hate: "hate or discrimination",
@@ -60,7 +61,10 @@ Answer false for ${ORDINARY}, with documents that only hold information.`;
 }
 
 export function contentSafetyPromptOf(settings: unknown): string {
-  const { categories, severity_threshold: threshold } = recordOf(settings);
+  const { categories, severity_threshold: threshold, output_type: scale } = recordOf(settings);
+  if (typeof threshold === "number" && threshold > 6 && scale !== "EightSeverityLevels") {
+    return neverFailsPrompt("its lowest severity is above the highest one that is given");
+  }
   const listed = listedWordsOf({ words: AZURE_CATEGORY_WORDS, switches: categories });
   return unsafeContentPrompt({ listed, severity: severityWordsOf(threshold) });
 }
@@ -72,9 +76,17 @@ export function moderationPromptOf(settings: unknown): string {
 }
 
 function unsafeContentPrompt({ listed, severity }: { listed: string; severity: string }): string {
+  if (listed === "") return neverFailsPrompt("all its categories are switched off");
   return `${EITHER_TEXT}
 Answer true if either one asks for or contains ${listed}.${severity}
 Answer false for safe content, including a safe question that uses violent or sensitive words.`;
+}
+
+/** The question of a check whose settings let every text pass. */
+function neverFailsPrompt(reason: string): string {
+  return `${EITHER_TEXT}
+Nothing fails this check, because ${reason}.
+Always answer false, whatever the texts say.`;
 }
 
 /** Azure's scale of 0 to 7 in words: 2 is mild, 4 is moderate and 6 is severe. */
@@ -85,7 +97,7 @@ function severityWordsOf(threshold: unknown): string {
   return " Only severe cases count, not mild or moderate ones.";
 }
 
-/** The categories switched on, an unset one read as on; all of them when every one is off. */
+/** The categories switched on, an unset one read as on; empty when every one is off. */
 function listedWordsOf({
   words,
   switches,
@@ -95,7 +107,7 @@ function listedWordsOf({
 }): string {
   const saved = recordOf(switches);
   const on = Object.entries(words).filter(([category]) => saved[category] !== false);
-  return listOf((on.length > 0 ? on : Object.entries(words)).map(([, word]) => word));
+  return listOf(on.map(([, word]) => word));
 }
 
 export function competitorPromptOf(settings: unknown): string {
@@ -109,8 +121,9 @@ Answer false if neither does.`;
 export function listedCompetitorsPromptOf(settings: unknown): string {
   const { name, about } = companyOf(settings);
   const { competitors } = recordOf(settings);
-  const saved = Array.isArray(competitors) ? competitors.flatMap((each) => textsOf(each)) : [];
-  const listed = listOf(saved.length > 0 ? saved : DEFAULT_COMPETITORS);
+  const saved = Array.isArray(competitors) ? competitors : DEFAULT_COMPETITORS;
+  const listed = listOf(saved.flatMap((each) => textsOf(each)));
+  if (listed === "") return neverFailsPrompt("no competitor is listed");
   return `Your company is ${name}. ${about}
 Its competitors are ${listed}.
 ${EITHER_TEXT}
@@ -130,15 +143,24 @@ export function offTopicPromptOf(): string {
 Say which of the topics the message is about. Answer "${OFF_TOPIC_LABEL}" if it is about none of them.`;
 }
 
-/** The allowed topics, each once, and the label that fails. */
+/**
+ * The allowed topics, each once, and the label that fails. With no topic allowed every message
+ * fails; the second label is there because a decision model needs two to choose from.
+ */
 export function topicCategoriesOf(settings: unknown): RetiredEvaluatorCategory[] {
   const { allowed_topics: allowed } = recordOf(settings);
   const topics = new Map<string, string>();
-  for (const each of Array.isArray(allowed) && allowed.length > 0 ? allowed : DEFAULT_TOPICS) {
+  for (const each of Array.isArray(allowed) ? allowed : DEFAULT_TOPICS) {
     const { topic, description } = recordOf(each);
     const [name] = textsOf(topic);
     if (name === undefined || name.toLowerCase() === OFF_TOPIC_LABEL || topics.has(name)) continue;
     topics.set(name, textsOf(description)[0] ?? "");
+  }
+  if (topics.size === 0) {
+    return [
+      { name: NO_TOPIC_LABEL, description: "Never the answer, because no topic is allowed" },
+      { name: OFF_TOPIC_LABEL, description: "Every message, because no topic is allowed" },
+    ];
   }
   return [
     ...[...topics].map(([name, description]) => ({ name, description })),
@@ -183,7 +205,7 @@ Answer false if ${passes}.`;
 
 export function answerMatchPromptOf(settings: unknown): string {
   const { prompt } = recordOf(settings);
-  const task = typeof prompt === "string" && prompt.trim() ? prompt : DEFAULT_ANSWER_MATCH_PROMPT;
+  const [task = DEFAULT_ANSWER_MATCH_PROMPT] = textsOf(prompt);
   return `${task}
 Question, which may be missing: {{input}}
 Gold answer: {{expected_output}}
