@@ -3714,7 +3714,11 @@ ORDER BY StartTime DESC`;
   });
 
   describe("when a save changes the query's judge", () => {
-    const written = () => store.writes.map((write) => write.procedure);
+    /** What was written, in order; checkUpdate only asks. */
+    const written = () =>
+      store.writes
+        .map((write) => write.procedure)
+        .filter((procedure) => procedure !== "evaluators.checkUpdate");
     const PRODUCTION = {
       versions: [],
       labels: [{ label: "production", version: 2 }],
