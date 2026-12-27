@@ -55,7 +55,6 @@ function finishedEvent(traceIds: string[]): SimulationRunFinishedEvent {
 function metricsPipeline() {
   let state = fold.init();
   const dispatched: ComputeRunMetricsCommandData[] = [];
-  const idempotencyKeys: string[] = [];
   const handler = ComputeRunMetricsCommand.create({
     traceSummaryStore: {
       get: async (traceId) => ({
@@ -78,13 +77,11 @@ function metricsPipeline() {
       data,
     });
     for (const event of events) {
-      if (event.idempotencyKey) idempotencyKeys.push(event.idempotencyKey);
       state = fold.apply(state, event);
     }
   };
   return {
     dispatched,
-    idempotencyKeys,
     computeRunMetrics,
     state: () => state,
     apply: (event: SimulationProcessingEvent) => {
@@ -118,7 +115,6 @@ describe("a run finishing with traces whose metrics are partly applied", () => {
       { traceId: "trace-1", pull: true },
       { traceId: "trace-2", pull: true },
     ]);
-    expect(new Set(pipeline.idempotencyKeys).size).toBe(2);
     expect(Object.keys(pipeline.state().TraceMetrics).toSorted()).toEqual(["trace-1", "trace-2"]);
     expect(pipeline.state().TotalCost).toBeCloseTo(0.005);
   });

@@ -1,7 +1,7 @@
 /** A score judge's range; it records its score and never fails a run (ADR-238). */
 import { HStack, Input, Text } from "@langwatch/design-system/primitives";
+import type { JudgeDraft } from "@langwatch/monitor-contract/draft";
 
-import type { JudgeDraft } from "../../model/online-evaluation-judge.ts";
 import { FieldGroup } from "../elements/field-group.tsx";
 
 export function ScoreRange({

@@ -1,10 +1,10 @@
+import { DEFAULT_QUERY_PARTS } from "@langwatch/monitor-contract/draft";
 /**
  * The Variables rows on the shared mapping picker: mappings, expressions and renames.
  * @see modules/monitor/specs/online-evaluation-editor-what-to-evaluate.feature
  */
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_QUERY_PARTS } from "../online-evaluation-query-words.ts";
 import {
   expressionOfMapping,
   partsFromRowNames,

@@ -1,3 +1,4 @@
+import { DEFAULT_JUDGE, type JudgeDraft } from "@langwatch/monitor-contract/draft";
 /**
  * When saving an evaluation asks for the price of PII detection.
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
@@ -10,7 +11,6 @@ import {
   type EditOrigin,
   type SavedMonitor,
 } from "../online-evaluation-edit.ts";
-import { DEFAULT_JUDGE, type JudgeDraft } from "../online-evaluation-judge.ts";
 
 const PII: JudgeDraft = { ...DEFAULT_JUDGE, engine: "pii" };
 const PICKED: JudgeDraft = {

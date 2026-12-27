@@ -19,7 +19,7 @@ import {
   CONVERSATION_DEFAULT_PROMPTS,
   DEFAULT_JUDGE,
   DEFAULT_PROMPTS,
-  estimateEngineOf,
+  deriveEstimateEngine,
   isSameJudge,
   judgeIssuesOf,
   judgeOfEvaluator,
@@ -465,7 +465,7 @@ describe("given a draft to save", () => {
       kind: "boolean" as const,
       instructions: "Did it ask for the order?",
     }));
-    const engine = estimateEngineOf({
+    const engine = deriveEstimateEngine({
       ...DEFAULT_JUDGE,
       engine: "decision",
       questions,
@@ -522,7 +522,7 @@ describe("given a Decision model draft the cost strip prices", () => {
     },
   ])("names the questions of $name", ({ draft, asks }) => {
     const { prompt } = DECISION;
-    const engine = estimateEngineOf({ ...DECISION, ...draft });
+    const engine = deriveEstimateEngine({ ...DECISION, ...draft });
 
     expect(engine).toEqual({ kind: "decision", prompt, ...asks });
     expect(onlineEvaluationEstimateEngineSchema.validate(engine)).toBe(true);
@@ -541,7 +541,7 @@ describe("given a Decision model draft the cost strip prices", () => {
       engine: { kind: "decision", resultType: "pass_fail", questions: [wide] },
     });
     if (reading.kind !== "editable") throw new Error(reading.reason);
-    const engine = estimateEngineOf(reading.judge);
+    const engine = deriveEstimateEngine(reading.judge);
 
     expect(reading.judge.questions).toEqual([wide]);
     expect(engine?.extraQuestions).toEqual([{ ...score, range: { min: 1, max: 10 } }]);
@@ -555,7 +555,7 @@ describe("given a Decision model draft the cost strip prices", () => {
         name: `${name}_${index}`,
         description: "d".repeat(500),
       }));
-    const engine = estimateEngineOf({
+    const engine = deriveEstimateEngine({
       ...DECISION,
       resultType: "category",
       prompt: "p".repeat(100_000),
@@ -584,13 +584,13 @@ describe("given a Decision model draft the cost strip prices", () => {
     },
     { name: "two written questions", questions: [yesNo, { ...yesNo, id: "q3" }], count: 3 },
   ])("counts $count question(s) for $name", ({ questions, count }) => {
-    expect(estimateEngineOf({ ...DECISION, questions })).toMatchObject({ questions: count });
+    expect(deriveEstimateEngine({ ...DECISION, questions })).toMatchObject({ questions: count });
   });
 
   /** @scenario "The estimate counts every question a save asks, up to the most it keeps" */
   it("counts the verdict, the most extra questions and a reason", () => {
     const questions = [1, 2, 3, 4].map((n) => ({ ...yesNo, id: `q${n}` }));
-    const engine = estimateEngineOf({ ...DECISION, questions, reasons: ["rude"] });
+    const engine = deriveEstimateEngine({ ...DECISION, questions, reasons: ["rude"] });
 
     expect(engine).toMatchObject({ questions: 6, extraQuestions: questions });
     expect(engine?.reasons).toHaveLength(1);
@@ -598,7 +598,7 @@ describe("given a Decision model draft the cost strip prices", () => {
 
   /** @scenario "The estimate is told each question a save asks, in its own words" */
   it("names no questions for an LLM judge", () => {
-    expect(Object.keys(estimateEngineOf(LLM) ?? {}).toSorted()).toEqual([
+    expect(Object.keys(deriveEstimateEngine(LLM) ?? {}).toSorted()).toEqual([
       "kind",
       "model",
       "prompt",

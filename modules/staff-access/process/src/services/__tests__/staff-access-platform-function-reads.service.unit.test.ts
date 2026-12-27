@@ -61,7 +61,9 @@ function readsOver({
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
+    evaluators: createApiFixture({}),
     modelShutdowns: createApiFixture({}),
+    modelShutdownProjects: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
 }
@@ -114,7 +116,9 @@ function retentionStore({ count }: { count: number }) {
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
+    evaluators: createApiFixture({}),
     modelShutdowns: createApiFixture({}),
+    modelShutdownProjects: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
   return {
@@ -209,7 +213,7 @@ function typeStore({
         return [{ id: `user_${organizationId}` }] as never;
       },
     }),
-    monitors: createApiFixture<Pick<MonitorApi, "list">>({
+    monitors: createApiFixture<Pick<MonitorApi, "list" | "findPromptConditions">>({
       list: async ({ projectId }) => {
         read.projects.push(`monitors:${projectId}`);
         if (monitorType === undefined) return [];
@@ -237,7 +241,9 @@ function typeStore({
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
+    evaluators: createApiFixture({}),
     modelShutdowns: createApiFixture({}),
+    modelShutdownProjects: createApiFixture({}),
     lease: createApiFixture({}),
   }).reads;
   return { reads, read };

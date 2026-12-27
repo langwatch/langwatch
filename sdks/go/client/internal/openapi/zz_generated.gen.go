@@ -215398,7 +215398,7 @@ type ListInstantEvalRunsResponse struct {
 			// Parameters The values the statement's parameters were filled with.
 			Parameters map[string]ListInstantEvalRuns200JSONResponseBody_Runs_Parameters_AdditionalProperties `json:"parameters"`
 
-			// PriceUsd What the judging costs you, in United States dollars.
+			// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
 			PriceUsd float32 `json:"priceUsd"`
 
 			// Progress Rows judged so far.
@@ -215504,7 +215504,7 @@ type CreateInstantEvalRunResponse struct {
 		// Parameters The values the statement's parameters were filled with.
 		Parameters map[string]CreateInstantEvalRun202JSONResponseBody_Parameters_AdditionalProperties `json:"parameters"`
 
-		// PriceUsd What the judging costs you, in United States dollars.
+		// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
 		PriceUsd float32 `json:"priceUsd"`
 
 		// Progress Rows judged so far.
@@ -215663,7 +215663,7 @@ type GetInstantEvalRunResponse struct {
 		// Parameters The values the statement's parameters were filled with.
 		Parameters map[string]GetInstantEvalRun200JSONResponseBody_Parameters_AdditionalProperties `json:"parameters"`
 
-		// PriceUsd What the judging costs you, in United States dollars.
+		// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
 		PriceUsd float32 `json:"priceUsd"`
 
 		// Progress Rows judged so far.
@@ -215768,7 +215768,7 @@ type CancelInstantEvalRunResponse struct {
 		// Parameters The values the statement's parameters were filled with.
 		Parameters map[string]CancelInstantEvalRun200JSONResponseBody_Parameters_AdditionalProperties `json:"parameters"`
 
-		// PriceUsd What the judging costs you, in United States dollars.
+		// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
 		PriceUsd float32 `json:"priceUsd"`
 
 		// Progress Rows judged so far.
@@ -257567,7 +257567,7 @@ func ParseListInstantEvalRunsResponse(rsp *http.Response) (*ListInstantEvalRunsR
 				// Parameters The values the statement's parameters were filled with.
 				Parameters map[string]ListInstantEvalRuns200JSONResponseBody_Runs_Parameters_AdditionalProperties `json:"parameters"`
 
-				// PriceUsd What the judging costs you, in United States dollars.
+				// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
 				PriceUsd float32 `json:"priceUsd"`
 
 				// Progress Rows judged so far.
@@ -257669,7 +257669,7 @@ func ParseCreateInstantEvalRunResponse(rsp *http.Response) (*CreateInstantEvalRu
 			// Parameters The values the statement's parameters were filled with.
 			Parameters map[string]CreateInstantEvalRun202JSONResponseBody_Parameters_AdditionalProperties `json:"parameters"`
 
-			// PriceUsd What the judging costs you, in United States dollars.
+			// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
 			PriceUsd float32 `json:"priceUsd"`
 
 			// Progress Rows judged so far.
@@ -257820,7 +257820,7 @@ func ParseGetInstantEvalRunResponse(rsp *http.Response) (*GetInstantEvalRunRespo
 			// Parameters The values the statement's parameters were filled with.
 			Parameters map[string]GetInstantEvalRun200JSONResponseBody_Parameters_AdditionalProperties `json:"parameters"`
 
-			// PriceUsd What the judging costs you, in United States dollars.
+			// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
 			PriceUsd float32 `json:"priceUsd"`
 
 			// Progress Rows judged so far.
@@ -257921,7 +257921,7 @@ func ParseCancelInstantEvalRunResponse(rsp *http.Response) (*CancelInstantEvalRu
 			// Parameters The values the statement's parameters were filled with.
 			Parameters map[string]CancelInstantEvalRun200JSONResponseBody_Parameters_AdditionalProperties `json:"parameters"`
 
-			// PriceUsd What the judging costs you, in United States dollars.
+			// PriceUsd What you have been charged for this run so far, in United States dollars. The rows judged are charged when the run ends. A failed attempt or a late model answer is added when it is charged, which can be after the run ends; if adding it fails, it is billed but missing here.
 			PriceUsd float32 `json:"priceUsd"`
 
 			// Progress Rows judged so far.
