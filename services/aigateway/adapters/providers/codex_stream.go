@@ -49,15 +49,19 @@ func (it *codexStreamIterator) Next(ctx context.Context) bool {
 		frame.Write(line)
 		if err != nil {
 			// The final frame may end at EOF without a trailing blank line.
-			if frame.Len() > 0 {
-				it.emit(frame.Bytes())
+			tail := frame.Bytes()
+			if !it.finished && !sseEnds(tail) {
+				tail = cutTail(tail)
+			}
+			if len(tail) > 0 {
+				it.emit(tail)
 			}
 			it.err = err
 			if errors.Is(err, io.EOF) {
 				it.err = endedEarly(ctx, it.finished)
 			}
 			it.close()
-			return frame.Len() > 0
+			return len(tail) > 0
 		}
 		// A blank line terminates one SSE frame.
 		if len(bytes.TrimRight(line, "\r\n")) == 0 && frame.Len() > len(line) {

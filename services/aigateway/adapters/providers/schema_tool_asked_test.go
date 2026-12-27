@@ -199,7 +199,7 @@ func TestResponsesStream_OrdinaryBedrockClosingHalfway(t *testing.T) {
 	for it.Next(ctx) {
 		last = string(it.Chunk())
 	}
-	assert.Equal(t, errStreamEndedEarly, it.Err())
+	assert.Equal(t, streamEndedEarly(), it.Err())
 	assert.NotContains(t, last, "response.completed")
 }
 
@@ -392,11 +392,11 @@ func TestAskedSchema_StreamCutHalfway(t *testing.T) {
 			chat, responses := askedRequests(`,"stream":true`)
 			frames := append([]converseFrame{frameStart}, tc.frames...)
 			got, err := readChat(ctx, t, askedStreamOf(ctx, t, chat, frames))
-			assert.Equal(t, errStreamEndedEarly, err, "no finish reason: the answer is not whole")
+			assert.Equal(t, streamEndedEarly(), err, "no finish reason: the answer is not whole")
 			assert.Equal(t, chatAnswer{text: tc.text, calls: tc.calls}, got, "the words that came still reach the caller")
 
 			text, err := readText(ctx, t, askedStreamOf(ctx, t, responses, frames))
-			assert.Equal(t, errStreamEndedEarly, err)
+			assert.Equal(t, streamEndedEarly(), err)
 			assert.Equal(t, tc.text, text)
 		})
 	}

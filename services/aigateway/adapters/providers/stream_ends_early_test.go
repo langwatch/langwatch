@@ -260,7 +260,7 @@ func TestCodexStream_EndsWithAnErrorWithoutItsFinalEvent(t *testing.T) {
 				require.NoError(t, err)
 				return
 			}
-			require.ErrorIs(t, err, errStreamEndedEarly)
+			require.Equal(t, streamEndedEarly(), err)
 		})
 	}
 }
@@ -289,7 +289,7 @@ func TestLangWatchStream_EndsWithAnErrorWithoutItsFinalFrame(t *testing.T) {
 				require.NoError(t, err)
 				return
 			}
-			require.ErrorIs(t, err, errStreamEndedEarly)
+			require.Equal(t, streamEndedEarly(), err)
 		})
 	}
 }
@@ -309,7 +309,9 @@ func TestPassthroughStream_GeminiNativeEndIsNotJudged(t *testing.T) {
 	it, err := newLocalRouter(t).DispatchStream(context.Background(), req, lane.at(provider.URL))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = it.Close() })
-	assert.NotErrorIs(t, drainRaw(t, it), errStreamEndedEarly)
+	if err := drainRaw(t, it); err != nil {
+		assert.NotContains(t, err.Error(), streamEndedEarlyMessage)
+	}
 }
 
 // A chat provider on /v1/messages that ends with a finish reason bifrost has no
@@ -347,4 +349,97 @@ func TestSSEEnds_OnlyAWholeDataLineIsAnEnd(t *testing.T) {
 	} {
 		assert.Equal(t, ends, sseEnds([]byte(raw)), raw)
 	}
+}
+
+// Dispatch stamps the request's provider and model onto the error it returns,
+// so two calls must never share one error value.
+func TestStreamEndErrors_AreNewForEveryCall(t *testing.T) {
+	var opened []*domain.UpstreamError
+	for _, lane := range []earlyEndLane{earlyEndLanes()["OpenAI"], earlyEndLanes()["Anthropic"]} {
+		provider := earlyEndProvider(t, streamEmpty)
+		_, err := newLocalRouter(t).DispatchStream(context.Background(), lane.request(domain.RequestTypeResponses), lane.at(provider.URL))
+		var upstream *domain.UpstreamError
+		require.ErrorAs(t, err, &upstream)
+		assert.Equal(t, streamEmptyMessage, upstream.Message)
+		opened = append(opened, upstream)
+	}
+	opened[0].Provider, opened[0].Model = "openai", "gpt-5-mini"
+	assert.Empty(t, opened[1].Provider, "stamping one call's error must not reach another's")
+	assert.Empty(t, opened[1].Model)
+
+	first, second := endedEarly(context.Background(), false), endedEarly(context.Background(), false)
+	assert.NotSame(t, first, second)
+}
+
+// One event's data may span several data lines; SSE joins them.
+func TestSSEEnds_JoinsTheDataLinesOfOneEvent(t *testing.T) {
+	assert.True(t, sseEnds([]byte("data: {\"type\":\"response.completed\",\ndata: \"response\":{\"status\":\"completed\"}}\n\n")))
+	assert.False(t, sseEnds([]byte("data: {\"type\":\"response.completed\",\n\ndata: \"response\":{}}\n\n")), "two events, neither whole")
+}
+
+// The bytes a raw lane read last before a cut are dropped when an event in
+// them was cut, and closed by a blank line when whole, so the error event the
+// writer adds next is never glued onto them.
+func TestCutTail_DropsACutEventAndClosesAWholeOne(t *testing.T) {
+	for frame, want := range map[string]string{
+		`data: {"type":"response.completed","response":`:           "",
+		`data: {"type":"response.output_text.delta","delta":"hi"}`: "data: {\"type\":\"response.output_text.delta\",\"delta\":\"hi\"}\n\n",
+		"data: {\"choices\":[]}\n\n":                               "data: {\"choices\":[]}\n\n",
+		"event: message_start\n":                                   "",
+	} {
+		assert.Equal(t, want, string(cutTail([]byte(frame))), frame)
+	}
+}
+
+// @scenario "A stream the provider cuts off halfway ends with an error"
+func TestRawLanes_ErrorEventIsNotGluedToACutFrame(t *testing.T) {
+	t.Run("LangWatch", func(t *testing.T) {
+		far := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"he\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\"ll"))
+		}))
+		t.Cleanup(far.Close)
+		router := langWatchTestRouter(zap.NewNop())
+		router.langWatchClient = far.Client()
+		it, err := router.dispatchLangWatchStream(context.Background(), langWatchChatCall(far.URL+"/v1"))
+		require.NoError(t, err)
+		var sent strings.Builder
+		for it.Next(context.Background()) {
+			sent.Write(it.Chunk())
+		}
+		require.Equal(t, streamEndedEarly(), it.Err())
+		assert.Equal(t, "data: {\"choices\":[{\"delta\":{\"content\":\"he\"}}]}\n\n", sent.String(), "the cut event is dropped")
+	})
+	t.Run("codex", func(t *testing.T) {
+		backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte(`data: {"type":"response.output_text.delta","delta":"hi"}`))
+		}))
+		t.Cleanup(backend.Close)
+		it, err := codexTestRouter(backend.URL, nil).dispatchCodexStream(context.Background(), codexRequest(`{"model":"m","input":[]}`), "openai_codex/gpt-5.6-terra", codexCredential())
+		require.NoError(t, err)
+		var sent strings.Builder
+		for it.Next(context.Background()) {
+			sent.Write(it.Chunk())
+		}
+		require.Equal(t, streamEndedEarly(), it.Err())
+		assert.True(t, strings.HasSuffix(sent.String(), "\n\n"), "a whole event ends with its blank line: %q", sent.String())
+	})
+	t.Run("Anthropic passthrough", func(t *testing.T) {
+		lane := earlyEndLanes()["Anthropic"]
+		provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte(namedSSE(`{"type":"message_start","message":{"id":"m","type":"message","role":"assistant","content":[],"usage":{"input_tokens":20,"output_tokens":1}}}`) + "event: content_block_delta\ndata: {\"type\":\"content_block_de"))
+		}))
+		t.Cleanup(provider.Close)
+		it, err := newLocalRouter(t).DispatchStream(context.Background(), lane.request(domain.RequestTypeMessages), lane.at(provider.URL))
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = it.Close() })
+		var sent strings.Builder
+		for it.Next(context.Background()) {
+			sent.Write(it.Chunk())
+		}
+		require.Equal(t, streamEndedEarly(), it.Err())
+		assert.True(t, strings.HasSuffix(sent.String(), "\n\n"), "the cut event is closed before the error: %q", sent.String())
+	})
 }

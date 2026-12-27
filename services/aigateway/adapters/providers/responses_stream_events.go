@@ -64,7 +64,7 @@ func (it *translatedResponsesIterator) nextChunk(ctx context.Context) *bfschemas
 			it.queue = it.completeAll(it.chat.take(chunk.BifrostChatResponse))
 		case madeUpFinal(chunk.BifrostResponsesStreamResponse, finalCheck{wantsUsage: it.wantsUsage, stopless: true, gemini: it.gemini, wrote: len(it.events.output) > 0}):
 			it.queue = it.completeAll(it.asked.release())
-			it.err, it.done = errStreamEndedEarly, true
+			it.err, it.done = streamEndedEarly(), true
 		case chunk.BifrostResponsesStreamResponse != nil:
 			it.queue = it.completeAll(it.asked.take(chunk.BifrostResponsesStreamResponse))
 		default:

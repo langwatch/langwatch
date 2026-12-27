@@ -175,7 +175,7 @@ func anthropicEndedEarly(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return anthropicUpstreamError(errStreamEndedEarly.StatusCode, errStreamEndedEarly.Message)
+	return anthropicUpstreamError(http.StatusBadGateway, streamEndedEarlyMessage)
 }
 
 // consume converts one Bifrost Responses stream event into framed Anthropic
@@ -207,7 +207,7 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 	}
 
 	if madeUpFinal(resp, finalCheck{wantsUsage: it.wantsUsage, stopless: it.gemini, gemini: it.gemini, wrote: it.framer.nextDense > 0}) {
-		it.endEarly(anthropicUpstreamError(errStreamEndedEarly.StatusCode, errStreamEndedEarly.Message))
+		it.endEarly(anthropicUpstreamError(http.StatusBadGateway, streamEndedEarlyMessage))
 		return
 	}
 	// Terminal events the vendored converter has no case for. Left to it they

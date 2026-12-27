@@ -41,6 +41,9 @@ func (it *langWatchStreamIterator) Next(ctx context.Context) bool {
 	}
 
 	frame, err := it.readFrame()
+	if err != nil && !it.finished && !sseEnds(frame) {
+		frame = cutTail(frame)
+	}
 	if len(frame) > 0 {
 		it.emit(frame)
 	}

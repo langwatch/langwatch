@@ -2623,6 +2623,12 @@ func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
 			}
 			it.done = true
 			it.err = endedEarly(ctx, it.finished)
+			// A raw stream cut inside an event gets the blank line that closes
+			// it, so the error event written next is read as its own.
+			if it.err != nil && it.judgeRaw && len(it.usageTail) > 0 {
+				it.usageTail, it.current = nil, []byte("\n\n")
+				return true
+			}
 			return false
 		}
 		return it.take(chunk)

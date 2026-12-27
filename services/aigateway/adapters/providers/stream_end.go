@@ -16,11 +16,16 @@ import (
 // an error, so the caller and the spend record never read it as whole.
 // Spec: specs/ai-gateway/streaming.feature
 
-var errStreamEndedEarly = &domain.UpstreamError{StatusCode: http.StatusBadGateway, Message: "the provider's stream ended before its final event"}
+const (
+	streamEndedEarlyMessage = "the provider's stream ended before its final event"
+	streamEmptyMessage      = "the provider closed the stream before its first event"
+)
 
-const errStreamEmptyMessage = "the provider closed the stream before its first event"
-
-var errStreamEmpty = &domain.UpstreamError{StatusCode: http.StatusBadGateway, Message: errStreamEmptyMessage}
+// streamEndedEarly is a new error per call: dispatch stamps the provider and
+// model of the request onto the error it returns.
+func streamEndedEarly() *domain.UpstreamError {
+	return &domain.UpstreamError{StatusCode: http.StatusBadGateway, Message: streamEndedEarlyMessage}
+}
 
 // endedEarly is the error of a stream that closed: none once its final event
 // arrived, the caller's own when the caller left.
@@ -31,7 +36,7 @@ func endedEarly(ctx context.Context, finished bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	return errStreamEndedEarly
+	return streamEndedEarly()
 }
 
 // emptyStream refuses the stream bifrost opens with no channel and no error,
@@ -42,7 +47,7 @@ func emptyStream(ch chan *bfschemas.BifrostStreamChunk) error {
 	if ch != nil {
 		return nil
 	}
-	return errStreamEmpty
+	return &domain.UpstreamError{StatusCode: http.StatusBadGateway, Message: streamEmptyMessage}
 }
 
 // emptyMessagesStream is emptyStream in Anthropic's shape, for /v1/messages.
@@ -50,7 +55,7 @@ func emptyMessagesStream(ch chan *bfschemas.BifrostStreamChunk) error {
 	if ch != nil {
 		return nil
 	}
-	return anthropicUpstreamError(http.StatusBadGateway, errStreamEmptyMessage)
+	return anthropicUpstreamError(http.StatusBadGateway, streamEmptyMessage)
 }
 
 // finalResponsesEvents end an answer in the Responses dialect.
@@ -82,28 +87,63 @@ func chunkEnds(chunk *bfschemas.BifrostStreamChunk) bool {
 	return false
 }
 
-// sseEnds reports whether raw SSE bytes hold a final event: a `data: [DONE]`
-// line, or a whole data object whose type ends its dialect. Only a line that
-// starts with `data:` counts, and a frame cut midway is not an end.
-func sseEnds(raw []byte) bool {
-	for _, line := range bytes.Split(raw, []byte("\n")) {
-		payload, ok := bytes.CutPrefix(bytes.TrimRight(line, "\r"), []byte("data:"))
-		if !ok {
-			continue
+var sseDone = []byte("[DONE]")
+
+// sseEventData splits raw SSE bytes into events and returns each event's data,
+// its `data:` lines joined, as SSE joins them. Other lines are not data, so an
+// answer quoting `data: [DONE]` inside a payload is not read as one.
+func sseEventData(raw []byte) [][]byte {
+	raw = bytes.ReplaceAll(raw, []byte("\r\n"), []byte("\n"))
+	var out [][]byte
+	for _, event := range bytes.Split(raw, []byte("\n\n")) {
+		var lines [][]byte
+		for _, line := range bytes.Split(event, []byte("\n")) {
+			if value, ok := bytes.CutPrefix(line, []byte("data:")); ok {
+				lines = append(lines, bytes.TrimPrefix(value, []byte(" ")))
+			}
 		}
-		payload = bytes.TrimSpace(payload)
-		if bytes.Equal(payload, []byte("[DONE]")) {
+		if len(lines) > 0 {
+			out = append(out, bytes.TrimSpace(bytes.Join(lines, []byte("\n"))))
+		}
+	}
+	return out
+}
+
+// sseEnds reports whether raw SSE bytes hold a final event: `[DONE]`, or a whole
+// data object whose type ends its dialect. A frame cut midway is not an end.
+func sseEnds(raw []byte) bool {
+	for _, data := range sseEventData(raw) {
+		if bytes.Equal(data, sseDone) {
 			return true
 		}
-		if !gjson.ValidBytes(payload) {
+		if !gjson.ValidBytes(data) {
 			continue
 		}
-		kind := gjson.GetBytes(payload, "type").String()
+		kind := gjson.GetBytes(data, "type").String()
 		if finalResponsesEvents[kind] || finalWireEvents[kind] {
 			return true
 		}
 	}
 	return false
+}
+
+// cutTail is what a raw lane forwards of the bytes it read last on a stream
+// that ends with an error: nothing when an event in them was cut, else the
+// events closed by a blank line, so the error event that follows stays apart.
+func cutTail(frame []byte) []byte {
+	events := sseEventData(frame)
+	if len(events) == 0 {
+		return nil
+	}
+	for _, data := range events {
+		if !bytes.Equal(data, sseDone) && !gjson.ValidBytes(data) {
+			return nil
+		}
+	}
+	if bytes.HasSuffix(bytes.ReplaceAll(frame, []byte("\r\n"), []byte("\n")), []byte("\n\n")) {
+		return frame
+	}
+	return append(bytes.TrimRight(frame, "\r\n"), "\n\n"...)
 }
 
 // madeUpFinal reports the final event bifrost makes up when a provider closes its

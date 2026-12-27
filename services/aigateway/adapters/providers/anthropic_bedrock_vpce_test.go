@@ -165,7 +165,7 @@ func TestMessagesTranslatedStream_BedrockVPCE_DispatchesThroughPrivateEndpoint(t
 	assert.Contains(t, captured.path, "converse-stream")
 
 	assert.NotContains(t, eventTypes(events), "message_stop", "an empty stream is not an answer")
-	require.ErrorContains(t, streamErr, errStreamEndedEarly.Message)
+	require.ErrorContains(t, streamErr, streamEndedEarlyMessage)
 }
 
 // Claude Code's thinking request must survive onto the private endpoint. The
