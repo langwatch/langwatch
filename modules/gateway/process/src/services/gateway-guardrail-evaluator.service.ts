@@ -13,7 +13,6 @@ import {
   type GatewayGuardrailResource,
   GatewayGuardrailEngineNotAllowedError,
   GatewayGuardrailEvaluatorInvalidError,
-  type GatewayGuardrailResource,
   readGatewayGuardrailRefusal,
   gatewayGuardrailVariableProblems,
   type GatewayGuardrailVariables,
