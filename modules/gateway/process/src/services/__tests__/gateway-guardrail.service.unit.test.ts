@@ -676,10 +676,11 @@ describe("GatewayGuardrailService", () => {
       { name: "code it maps", after: codeTaking("output", "question"), isStopped: false },
       { name: "an LLM judge", after: llmJudge, isStopped: false },
     ])("answers $name with $isStopped for one on a monitor", async ({ after, isStopped }) => {
-      for (const mappings of [
+      const shapes: EnabledGuardrailMonitor["mappings"][] = [
         { mapping: { question: { source: "input" } }, expansions: [] },
         { question: "trace.input" },
-      ]) {
+      ];
+      for (const mappings of shapes) {
         const { catalogue, named } = await onMonitor({
           check: { versions: [textCheck] },
           monitor: { mappings },
