@@ -4,7 +4,13 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { acceptQuery, editJudge, setName, writeQuery } from "../online-evaluation-draft-edits.ts";
+import {
+  acceptQuery,
+  editJudge,
+  setLevel,
+  setName,
+  writeQuery,
+} from "../online-evaluation-draft-edits.ts";
 import { openedDraftOf, shownJudgeOf } from "../online-evaluation-draft-fields.ts";
 import type { DraftField, EditorDraft } from "../online-evaluation-draft.ts";
 import { DEFAULT_JUDGE, withPrompt, type JudgeDraft } from "../online-evaluation-judge.ts";
@@ -12,6 +18,7 @@ import {
   editAsLangy,
   keepLangyChanges,
   langyChangesOf,
+  langyQueryChangesOf,
   undoLangyChanges,
 } from "../online-evaluation-langy-changes.ts";
 
@@ -111,6 +118,18 @@ describe("undoing what Langy wrote", () => {
       query: "SELECT turns FROM conversations",
     });
     expect(litOf(draft)).toEqual([]);
+    expect(Object.keys(langyQueryChangesOf(typed))).toEqual([]);
+  });
+
+  it("takes back a level written alone, over a query the words cannot carry", () => {
+    const query = "SELECT TraceId FROM traces GROUP BY TraceId";
+    const start = writeQuery({ draft: opened(), query });
+    const shown = { parts: { conditions: [], variables: [] }, isEditableInWords: false };
+    const written = asLangy(start, (draft) => setLevel({ draft, choice: "conversation", shown }));
+    expect(written.what).toMatchObject({ level: "conversation", query });
+    expect(Object.keys(langyQueryChangesOf(written))).toEqual(["level"]);
+
+    expect(undo(written, ["level", "query"]).what).toEqual(start.what);
   });
 });
 
