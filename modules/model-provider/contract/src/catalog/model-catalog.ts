@@ -303,7 +303,7 @@ export function isPickableCatalogModel(modelId: string): boolean {
  */
 export function isChatSurfaceCatalogModel(modelId: string): boolean {
   if (/deep-research/.test(modelId)) return false;
-  const entry = llmModels.models[servedModelIdOf(modelId)];
+  const [entry] = findModelById(modelId);
   if (!entry) return true;
   const output = entry.modality.split("->")[1] ?? "";
   if (output.includes("audio")) return false;

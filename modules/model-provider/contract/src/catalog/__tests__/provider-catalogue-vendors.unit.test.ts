@@ -14,6 +14,7 @@ import {
   getAllModels,
   getPickableProviderModelOptions,
   getProviderModelOptions,
+  isChatSurfaceCatalogModel,
   pickModelMetadata,
   pickServedModelMetadata,
   servedModelIdOf,
@@ -29,6 +30,33 @@ const offered = ({
 }): { value: string; isCustom?: boolean }[] =>
   modelSelectionFrom({ providers, options: allModelOptions, mode, featureKey: undefined })
     .selectOptions;
+
+/** Checked against the providers' own model lists; a catalogue sync changing them fails here. */
+const REVIEWED_MISTRAL_CHAT = [
+  "codestral-2508",
+  "devstral-2512",
+  "ministral-14b-2512",
+  "ministral-3b-2512",
+  "ministral-8b-2512",
+  "mistral-5-flash",
+  "mistral-5-nano",
+  "mistral-large-2407",
+  "mistral-large-2512",
+  "mistral-large-4-0",
+  "mistral-medium-3-5",
+  "mistral-small-2603",
+  "pixtral-large-2502",
+];
+const REVIEWED_EMBEDDINGS = [
+  "codestral-embed-2505",
+  "mistral-embed-2312",
+  "voyage-3.5",
+  "voyage-3.5-lite",
+  "voyage-4",
+  "voyage-4-large",
+  "voyage-4-lite",
+  "voyage-code-4",
+];
 
 const valuesOf = (options: { value: string }[]): string[] => options.map(({ value }) => value);
 
@@ -133,6 +161,29 @@ describe("provider catalogue vendors", () => {
 
       expect(options).toHaveLength(1);
       expect(options[0]?.isCustom).toBe(true);
+    });
+  });
+
+  describe("when a chat picker judges an id by its catalogue entry", () => {
+    /** @scenario A chat picker reads a mapped provider's entry and no other provider's */
+    it("finds mistral/ ids under mistralai and leaves Azure deployment names alone", () => {
+      expect(isChatSurfaceCatalogModel("openai/gpt-audio")).toBe(false);
+      expect(isChatSurfaceCatalogModel("azure/gpt-audio")).toBe(true);
+      expect(isChatSurfaceCatalogModel("mistral/mistral-5-nano")).toBe(true);
+    });
+  });
+
+  describe("when the catalogue is synced again", () => {
+    /** @scenario The models Mistral and Voyage pickers offer are a reviewed set */
+    it("offers exactly the reviewed Mistral and Voyage ids", () => {
+      const chat = valuesOf(getPickableProviderModelOptions("mistral", "chat"));
+      const embeddings = [
+        ...valuesOf(getPickableProviderModelOptions("mistral", "embedding")),
+        ...valuesOf(getPickableProviderModelOptions("voyage", "embedding")),
+      ];
+
+      expect(chat.toSorted()).toEqual(REVIEWED_MISTRAL_CHAT);
+      expect(embeddings.toSorted()).toEqual(REVIEWED_EMBEDDINGS);
     });
   });
 

@@ -53,6 +53,24 @@ Feature: A provider lists the catalogue models filed under its vendor's id
     And it does not offer "voyage/voyage-multimodal-3.5", which the embeddings endpoint refuses
 
   @unit
+  Scenario: The models Mistral and Voyage pickers offer are a reviewed set
+    Given the catalogue as synced
+    When the Mistral and Voyage pickers' catalogue models are listed
+    Then they are exactly the ids checked against the providers' own model lists
+
+  @unit
+  Scenario: A chat picker reads a mapped provider's entry and no other provider's
+    Given "openai/gpt-audio" answers in audio
+    When a chat picker judges "azure/gpt-audio" and "mistral/mistral-5-nano"
+    Then both are offered, and "openai/gpt-audio" is not
+
+  @unit
+  Scenario: A Mistral connection test pings a model Mistral's own API serves
+    Given a Mistral provider with no custom models
+    When the connection test picks a model to ping
+    Then it is a catalogue model Mistral serves, never an aggregator name
+
+  @unit
   Scenario: A custom model with a catalogue model's id is offered once
     Given an enabled Mistral provider with "mistral-5-nano" saved as a custom model
     When a chat model picker is opened
