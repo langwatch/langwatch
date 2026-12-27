@@ -24117,6 +24117,15 @@ openapi: "POST /api/v1/evaluators/{evaluatorId}/versions/{version}/restore"
 
 ---
 
+# FILE: ./api-reference/evaluators-config/test-an-evaluator-on-rows-you-send.mdx
+
+---
+title: "Test an evaluator on rows you send"
+openapi: "POST /api/v1/evaluators/test"
+---
+
+---
+
 # FILE: ./api-reference/evaluators-config/update-evaluators.mdx
 
 ---
@@ -29498,6 +29507,15 @@ openapi: "POST /api/v1/triggers/{triggerId}/enable"
 ---
 title: "Send a test fire"
 openapi: "POST /api/v1/triggers/{triggerId}/test-fire"
+---
+
+---
+
+# FILE: ./api-reference/triggers/check-an-automation-s-query.mdx
+
+---
+title: "Check an automation's query"
+openapi: "POST /api/v1/triggers/check-query"
 ---
 
 ---

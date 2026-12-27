@@ -18507,6 +18507,42 @@ func (e GetApiEvaluatorsTemplates200JSONResponseBodyUseCases) Valid() bool {
 	}
 }
 
+// Defines values for PostApiEvaluatorsTest200JSONResponseBodyContentHidden.
+const (
+	PostApiEvaluatorsTest200JSONResponseBodyContentHiddenTrue PostApiEvaluatorsTest200JSONResponseBodyContentHidden = true
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluatorsTest200JSONResponseBodyContentHidden enum.
+func (e PostApiEvaluatorsTest200JSONResponseBodyContentHidden) Valid() bool {
+	switch e {
+	case PostApiEvaluatorsTest200JSONResponseBodyContentHiddenTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiEvaluatorsTest200JSONResponseBodyRowsStatus.
+const (
+	PostApiEvaluatorsTest200JSONResponseBodyRowsStatusError     PostApiEvaluatorsTest200JSONResponseBodyRowsStatus = "error"
+	PostApiEvaluatorsTest200JSONResponseBodyRowsStatusProcessed PostApiEvaluatorsTest200JSONResponseBodyRowsStatus = "processed"
+	PostApiEvaluatorsTest200JSONResponseBodyRowsStatusSkipped   PostApiEvaluatorsTest200JSONResponseBodyRowsStatus = "skipped"
+)
+
+// Valid indicates whether the value is a known member of the PostApiEvaluatorsTest200JSONResponseBodyRowsStatus enum.
+func (e PostApiEvaluatorsTest200JSONResponseBodyRowsStatus) Valid() bool {
+	switch e {
+	case PostApiEvaluatorsTest200JSONResponseBodyRowsStatusError:
+		return true
+	case PostApiEvaluatorsTest200JSONResponseBodyRowsStatusProcessed:
+		return true
+	case PostApiEvaluatorsTest200JSONResponseBodyRowsStatusSkipped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DeleteApiEvaluatorsLabel200JSONResponseBodyRemoved.
 const (
 	DeleteApiEvaluatorsLabel200JSONResponseBodyRemovedTrue DeleteApiEvaluatorsLabel200JSONResponseBodyRemoved = true
@@ -31628,25 +31664,25 @@ func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0Reads) Valid() bool {
 
 // Defines values for PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource.
 const (
-	ConversationId PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "conversation_id"
-	TraceDigest    PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_digest"
-	TraceId        PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_id"
-	TraceInput     PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_input"
-	TraceOutput    PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_output"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceConversationId PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "conversation_id"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest    PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_digest"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceId        PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_id"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceInput     PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_input"
+	PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput    PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource = "trace_output"
 )
 
 // Valid indicates whether the value is a known member of the PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource enum.
 func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSource) Valid() bool {
 	switch e {
-	case ConversationId:
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceConversationId:
 		return true
-	case TraceDigest:
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceDigest:
 		return true
-	case TraceId:
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceId:
 		return true
-	case TraceInput:
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceInput:
 		return true
-	case TraceOutput:
+	case PatchApiMonitorsById200JSONResponseBodyMatchPlan0VariablesSourceTraceOutput:
 		return true
 	default:
 		return false
@@ -46769,13 +46805,13 @@ func (e PostApiTracesSearchJSONBodyFormat) Valid() bool {
 
 // Defines values for PostApiTracesSearchJSONBodyFrom.
 const (
-	Traces PostApiTracesSearchJSONBodyFrom = "traces"
+	PostApiTracesSearchJSONBodyFromTraces PostApiTracesSearchJSONBodyFrom = "traces"
 )
 
 // Valid indicates whether the value is a known member of the PostApiTracesSearchJSONBodyFrom enum.
 func (e PostApiTracesSearchJSONBodyFrom) Valid() bool {
 	switch e {
-	case Traces:
+	case PostApiTracesSearchJSONBodyFromTraces:
 		return true
 	default:
 		return false
@@ -49194,6 +49230,90 @@ func (e PostApiTriggers201JSONResponseBodyValueAlert0Operator) Valid() bool {
 	}
 }
 
+// Defines values for PostApiTriggersCheckQuery200JSONResponseBody0Kind.
+const (
+	PostApiTriggersCheckQuery200JSONResponseBody0KindALERT      PostApiTriggersCheckQuery200JSONResponseBody0Kind = "ALERT"
+	PostApiTriggersCheckQuery200JSONResponseBody0KindAUTOMATION PostApiTriggersCheckQuery200JSONResponseBody0Kind = "AUTOMATION"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersCheckQuery200JSONResponseBody0Kind enum.
+func (e PostApiTriggersCheckQuery200JSONResponseBody0Kind) Valid() bool {
+	switch e {
+	case PostApiTriggersCheckQuery200JSONResponseBody0KindALERT:
+		return true
+	case PostApiTriggersCheckQuery200JSONResponseBody0KindAUTOMATION:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0.
+const (
+	PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0TraceId PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 = "trace_id"
+	PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0Value   PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 = "value"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 enum.
+func (e PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0) Valid() bool {
+	switch e {
+	case PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0TraceId:
+		return true
+	case PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0Value:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersCheckQuery200JSONResponseBody0Subject.
+const (
+	PostApiTriggersCheckQuery200JSONResponseBody0SubjectEvaluations PostApiTriggersCheckQuery200JSONResponseBody0Subject = "evaluations"
+	PostApiTriggersCheckQuery200JSONResponseBody0SubjectTraces      PostApiTriggersCheckQuery200JSONResponseBody0Subject = "traces"
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersCheckQuery200JSONResponseBody0Subject enum.
+func (e PostApiTriggersCheckQuery200JSONResponseBody0Subject) Valid() bool {
+	switch e {
+	case PostApiTriggersCheckQuery200JSONResponseBody0SubjectEvaluations:
+		return true
+	case PostApiTriggersCheckQuery200JSONResponseBody0SubjectTraces:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersCheckQuery200JSONResponseBody0Valid.
+const (
+	PostApiTriggersCheckQuery200JSONResponseBody0ValidTrue PostApiTriggersCheckQuery200JSONResponseBody0Valid = true
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersCheckQuery200JSONResponseBody0Valid enum.
+func (e PostApiTriggersCheckQuery200JSONResponseBody0Valid) Valid() bool {
+	switch e {
+	case PostApiTriggersCheckQuery200JSONResponseBody0ValidTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PostApiTriggersCheckQuery200JSONResponseBody1Valid.
+const (
+	False PostApiTriggersCheckQuery200JSONResponseBody1Valid = false
+)
+
+// Valid indicates whether the value is a known member of the PostApiTriggersCheckQuery200JSONResponseBody1Valid enum.
+func (e PostApiTriggersCheckQuery200JSONResponseBody1Valid) Valid() bool {
+	switch e {
+	case False:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiTriggersById200JSONResponseBodyAction.
 const (
 	GetApiTriggersById200JSONResponseBodyActionADDLABEL             GetApiTriggersById200JSONResponseBodyAction = "ADD_LABEL"
@@ -50618,19 +50738,19 @@ func (e PostApiTriggersByIdEnable200JSONResponseBodyGraphAlert0TimePeriod5) Vali
 
 // Defines values for PostApiTriggersByIdEnable200JSONResponseBodyKind.
 const (
-	PostApiTriggersByIdEnable200JSONResponseBodyKindALERT      PostApiTriggersByIdEnable200JSONResponseBodyKind = "ALERT"
-	PostApiTriggersByIdEnable200JSONResponseBodyKindAUTOMATION PostApiTriggersByIdEnable200JSONResponseBodyKind = "AUTOMATION"
-	PostApiTriggersByIdEnable200JSONResponseBodyKindREPORT     PostApiTriggersByIdEnable200JSONResponseBodyKind = "REPORT"
+	ALERT      PostApiTriggersByIdEnable200JSONResponseBodyKind = "ALERT"
+	AUTOMATION PostApiTriggersByIdEnable200JSONResponseBodyKind = "AUTOMATION"
+	REPORT     PostApiTriggersByIdEnable200JSONResponseBodyKind = "REPORT"
 )
 
 // Valid indicates whether the value is a known member of the PostApiTriggersByIdEnable200JSONResponseBodyKind enum.
 func (e PostApiTriggersByIdEnable200JSONResponseBodyKind) Valid() bool {
 	switch e {
-	case PostApiTriggersByIdEnable200JSONResponseBodyKindALERT:
+	case ALERT:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyKindAUTOMATION:
+	case AUTOMATION:
 		return true
-	case PostApiTriggersByIdEnable200JSONResponseBodyKindREPORT:
+	case REPORT:
 		return true
 	default:
 		return false
@@ -51266,22 +51386,22 @@ func (e PatchApiWebhooksV1EndpointsById200JSONResponseBodyData1Status) Valid() b
 
 // Defines values for GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome.
 const (
-	Pending   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "pending"
-	Retryable GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "retryable"
-	Success   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "success"
-	Terminal  GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "terminal"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomePending   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "pending"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeRetryable GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "retryable"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeSuccess   GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "success"
+	GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeTerminal  GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome = "terminal"
 )
 
 // Valid indicates whether the value is a known member of the GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome enum.
 func (e GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcome) Valid() bool {
 	switch e {
-	case Pending:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomePending:
 		return true
-	case Retryable:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeRetryable:
 		return true
-	case Success:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeSuccess:
 		return true
-	case Terminal:
+	case GetApiWebhooksV1EndpointsByIdDeliveries200JSONResponseBodyDataOutcomeTerminal:
 		return true
 	default:
 		return false
@@ -63720,6 +63840,51 @@ type GetApiEvaluatorsTemplates200JSONResponseBodySpanKind string
 
 // GetApiEvaluatorsTemplates200JSONResponseBodyUseCases defines parameters for GetApiEvaluatorsTemplates.
 type GetApiEvaluatorsTemplates200JSONResponseBodyUseCases string
+
+// PostApiEvaluatorsTestJSONBody defines parameters for PostApiEvaluatorsTest.
+type PostApiEvaluatorsTestJSONBody struct {
+	// Evaluator An evaluator that is not saved, in place of evaluatorId.
+	Evaluator *struct {
+		// EvaluatorType A built-in evaluator, e.g. langevals/llm_boolean.
+		EvaluatorType string `json:"evaluatorType"`
+
+		// Settings Its settings, such as model and prompt.
+		Settings *map[string]interface{} `json:"settings,omitempty"`
+	} `json:"evaluator,omitempty"`
+
+	// EvaluatorId A saved evaluator.
+	EvaluatorId *string `json:"evaluatorId,omitempty"`
+
+	// EvaluatorLabel The evaluator's deploy label to run. Default: its latest version.
+	EvaluatorLabel *string `json:"evaluatorLabel,omitempty"`
+
+	// EvaluatorVersion The evaluator's version to run, in place of a label.
+	EvaluatorVersion *int `json:"evaluatorVersion,omitempty"`
+
+	// LimitUsd The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.
+	LimitUsd *float32 `json:"limitUsd,omitempty"`
+
+	// Rows The rows to judge, 1 to 50.
+	Rows []struct {
+		// Expected The answer you expect, such as true, false, a label or a score.
+		Expected *string `json:"expected,omitempty"`
+
+		// Id Names the row in the answer. Default: its place, from 1.
+		Id *string `json:"id,omitempty"`
+
+		// TraceId The trace the row came from: an LLM judge also gets the files of that trace.
+		TraceId *string `json:"traceId,omitempty"`
+
+		// Variables What the evaluator reads, by name, e.g. {"input":"...","output":"..."}.
+		Variables map[string]interface{} `json:"variables"`
+	} `json:"rows"`
+}
+
+// PostApiEvaluatorsTest200JSONResponseBodyContentHidden defines parameters for PostApiEvaluatorsTest.
+type PostApiEvaluatorsTest200JSONResponseBodyContentHidden bool
+
+// PostApiEvaluatorsTest200JSONResponseBodyRowsStatus defines parameters for PostApiEvaluatorsTest.
+type PostApiEvaluatorsTest200JSONResponseBodyRowsStatus string
 
 // DeleteApiEvaluatorsLabel200JSONResponseBodyRemoved defines parameters for DeleteApiEvaluatorsLabel.
 type DeleteApiEvaluatorsLabel200JSONResponseBodyRemoved bool
@@ -77792,6 +77957,96 @@ type PostApiTriggers201JSONResponseBody_ValueAlert struct {
 	union json.RawMessage
 }
 
+// PostApiTriggersCheckQueryJSONBody defines parameters for PostApiTriggersCheckQuery.
+type PostApiTriggersCheckQueryJSONBody struct {
+	// MonitorId The online evaluation it follows up on: the query must name it by EvaluatorId.
+	MonitorId *string `json:"monitorId,omitempty"`
+
+	// Query The LangWatchQL statement to check, as `query` takes it when an automation is created.
+	Query string `json:"query"`
+}
+
+// PostApiTriggersCheckQuery200JSONResponseBody0 defines parameters for PostApiTriggersCheckQuery.
+type PostApiTriggersCheckQuery200JSONResponseBody0 struct {
+	// Kind AUTOMATION fires for each match; ALERT compares the one value the query reads.
+	Kind PostApiTriggersCheckQuery200JSONResponseBody0Kind `json:"kind"`
+
+	// Matches What it matched in the last 7 days; null when it lists no traces.
+	Matches *PostApiTriggersCheckQuery200JSONResponseBody_0_Matches `json:"matches"`
+
+	// MatchesUnavailable Why it lists no traces: `value` for an alert on one value, `trace_id` when it does not select TraceId.
+	MatchesUnavailable *PostApiTriggersCheckQuery200JSONResponseBody_0_MatchesUnavailable `json:"matchesUnavailable"`
+
+	// Selections What the query selects.
+	Selections []struct {
+		Alias *string `json:"alias"`
+		Text  string  `json:"text"`
+	} `json:"selections"`
+
+	// Subject What the query reads.
+	Subject PostApiTriggersCheckQuery200JSONResponseBody0Subject `json:"subject"`
+	Valid   PostApiTriggersCheckQuery200JSONResponseBody0Valid   `json:"valid"`
+}
+
+// PostApiTriggersCheckQuery200JSONResponseBody0Kind defines parameters for PostApiTriggersCheckQuery.
+type PostApiTriggersCheckQuery200JSONResponseBody0Kind string
+
+// PostApiTriggersCheckQuery200JSONResponseBody0Matches0 defines parameters for PostApiTriggersCheckQuery.
+type PostApiTriggersCheckQuery200JSONResponseBody0Matches0 struct {
+	// From The start of the time read, 7 days back, in ISO 8601.
+	From string `json:"from"`
+
+	// HasMore Whether more traces matched.
+	HasMore bool `json:"hasMore"`
+
+	// To The end of the time read, in ISO 8601.
+	To string `json:"to"`
+
+	// TraceIds The newest matched traces, 5 at most.
+	TraceIds []string `json:"traceIds"`
+}
+
+// PostApiTriggersCheckQuery200JSONResponseBody_0_Matches defines parameters for PostApiTriggersCheckQuery.
+type PostApiTriggersCheckQuery200JSONResponseBody_0_Matches struct {
+	union json.RawMessage
+}
+
+// PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 defines parameters for PostApiTriggersCheckQuery.
+type PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 string
+
+// PostApiTriggersCheckQuery200JSONResponseBody_0_MatchesUnavailable defines parameters for PostApiTriggersCheckQuery.
+type PostApiTriggersCheckQuery200JSONResponseBody_0_MatchesUnavailable struct {
+	union json.RawMessage
+}
+
+// PostApiTriggersCheckQuery200JSONResponseBody0Subject defines parameters for PostApiTriggersCheckQuery.
+type PostApiTriggersCheckQuery200JSONResponseBody0Subject string
+
+// PostApiTriggersCheckQuery200JSONResponseBody0Valid defines parameters for PostApiTriggersCheckQuery.
+type PostApiTriggersCheckQuery200JSONResponseBody0Valid bool
+
+// PostApiTriggersCheckQuery200JSONResponseBody1 defines parameters for PostApiTriggersCheckQuery.
+type PostApiTriggersCheckQuery200JSONResponseBody1 struct {
+	// Issues Why a save would refuse it.
+	Issues []struct {
+		At *struct {
+			Column float32 `json:"column"`
+			Line   float32 `json:"line"`
+		} `json:"at,omitempty"`
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	} `json:"issues"`
+	Valid PostApiTriggersCheckQuery200JSONResponseBody1Valid `json:"valid"`
+}
+
+// PostApiTriggersCheckQuery200JSONResponseBody1Valid defines parameters for PostApiTriggersCheckQuery.
+type PostApiTriggersCheckQuery200JSONResponseBody1Valid bool
+
+// PostApiTriggersCheckQuery200JSONResponseBody defines parameters for PostApiTriggersCheckQuery.
+type PostApiTriggersCheckQuery200JSONResponseBody struct {
+	union json.RawMessage
+}
+
 // GetApiTriggersById200JSONResponseBodyAction defines parameters for GetApiTriggersById.
 type GetApiTriggersById200JSONResponseBodyAction string
 
@@ -79334,6 +79589,9 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONRequestBody PostApiEvalua
 // PostApiEvaluatorsJSONRequestBody defines body for PostApiEvaluators for application/json ContentType.
 type PostApiEvaluatorsJSONRequestBody PostApiEvaluatorsJSONBody
 
+// PostApiEvaluatorsTestJSONRequestBody defines body for PostApiEvaluatorsTest for application/json ContentType.
+type PostApiEvaluatorsTestJSONRequestBody PostApiEvaluatorsTestJSONBody
+
 // PutApiEvaluatorsLabelJSONRequestBody defines body for PutApiEvaluatorsLabel for application/json ContentType.
 type PutApiEvaluatorsLabelJSONRequestBody PutApiEvaluatorsLabelJSONBody
 
@@ -79690,6 +79948,9 @@ type PostApiTriggerSlackJSONRequestBody PostApiTriggerSlackJSONBody
 
 // PostApiTriggersJSONRequestBody defines body for PostApiTriggers for application/json ContentType.
 type PostApiTriggersJSONRequestBody PostApiTriggersJSONBody
+
+// PostApiTriggersCheckQueryJSONRequestBody defines body for PostApiTriggersCheckQuery for application/json ContentType.
+type PostApiTriggersCheckQueryJSONRequestBody PostApiTriggersCheckQueryJSONBody
 
 // PatchApiTriggersByIdJSONRequestBody defines body for PatchApiTriggersById for application/json ContentType.
 type PatchApiTriggersByIdJSONRequestBody PatchApiTriggersByIdJSONBody
@@ -161115,6 +161376,140 @@ func (t *PostApiTriggers201JSONResponseBody_ValueAlert) UnmarshalJSON(b []byte) 
 	return err
 }
 
+// AsPostApiTriggersCheckQuery200JSONResponseBody0Matches0 returns the union data inside the PostApiTriggersCheckQuery200JSONResponseBody_0_Matches as a PostApiTriggersCheckQuery200JSONResponseBody0Matches0
+func (t PostApiTriggersCheckQuery200JSONResponseBody_0_Matches) AsPostApiTriggersCheckQuery200JSONResponseBody0Matches0() (PostApiTriggersCheckQuery200JSONResponseBody0Matches0, error) {
+	var body PostApiTriggersCheckQuery200JSONResponseBody0Matches0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersCheckQuery200JSONResponseBody0Matches0 overwrites any union data inside the PostApiTriggersCheckQuery200JSONResponseBody_0_Matches as the provided PostApiTriggersCheckQuery200JSONResponseBody0Matches0
+func (t *PostApiTriggersCheckQuery200JSONResponseBody_0_Matches) FromPostApiTriggersCheckQuery200JSONResponseBody0Matches0(v PostApiTriggersCheckQuery200JSONResponseBody0Matches0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersCheckQuery200JSONResponseBody0Matches0 performs a merge with any union data inside the PostApiTriggersCheckQuery200JSONResponseBody_0_Matches, using the provided PostApiTriggersCheckQuery200JSONResponseBody0Matches0
+func (t *PostApiTriggersCheckQuery200JSONResponseBody_0_Matches) MergePostApiTriggersCheckQuery200JSONResponseBody0Matches0(v PostApiTriggersCheckQuery200JSONResponseBody0Matches0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiTriggersCheckQuery200JSONResponseBody_0_Matches) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiTriggersCheckQuery200JSONResponseBody_0_Matches) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 returns the union data inside the PostApiTriggersCheckQuery200JSONResponseBody_0_MatchesUnavailable as a PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0
+func (t PostApiTriggersCheckQuery200JSONResponseBody_0_MatchesUnavailable) AsPostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0() (PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0, error) {
+	var body PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 overwrites any union data inside the PostApiTriggersCheckQuery200JSONResponseBody_0_MatchesUnavailable as the provided PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0
+func (t *PostApiTriggersCheckQuery200JSONResponseBody_0_MatchesUnavailable) FromPostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0(v PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0 performs a merge with any union data inside the PostApiTriggersCheckQuery200JSONResponseBody_0_MatchesUnavailable, using the provided PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0
+func (t *PostApiTriggersCheckQuery200JSONResponseBody_0_MatchesUnavailable) MergePostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0(v PostApiTriggersCheckQuery200JSONResponseBody0MatchesUnavailable0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiTriggersCheckQuery200JSONResponseBody_0_MatchesUnavailable) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiTriggersCheckQuery200JSONResponseBody_0_MatchesUnavailable) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsPostApiTriggersCheckQuery200JSONResponseBody0 returns the union data inside the PostApiTriggersCheckQuery200JSONResponseBody as a PostApiTriggersCheckQuery200JSONResponseBody0
+func (t PostApiTriggersCheckQuery200JSONResponseBody) AsPostApiTriggersCheckQuery200JSONResponseBody0() (PostApiTriggersCheckQuery200JSONResponseBody0, error) {
+	var body PostApiTriggersCheckQuery200JSONResponseBody0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersCheckQuery200JSONResponseBody0 overwrites any union data inside the PostApiTriggersCheckQuery200JSONResponseBody as the provided PostApiTriggersCheckQuery200JSONResponseBody0
+func (t *PostApiTriggersCheckQuery200JSONResponseBody) FromPostApiTriggersCheckQuery200JSONResponseBody0(v PostApiTriggersCheckQuery200JSONResponseBody0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersCheckQuery200JSONResponseBody0 performs a merge with any union data inside the PostApiTriggersCheckQuery200JSONResponseBody, using the provided PostApiTriggersCheckQuery200JSONResponseBody0
+func (t *PostApiTriggersCheckQuery200JSONResponseBody) MergePostApiTriggersCheckQuery200JSONResponseBody0(v PostApiTriggersCheckQuery200JSONResponseBody0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsPostApiTriggersCheckQuery200JSONResponseBody1 returns the union data inside the PostApiTriggersCheckQuery200JSONResponseBody as a PostApiTriggersCheckQuery200JSONResponseBody1
+func (t PostApiTriggersCheckQuery200JSONResponseBody) AsPostApiTriggersCheckQuery200JSONResponseBody1() (PostApiTriggersCheckQuery200JSONResponseBody1, error) {
+	var body PostApiTriggersCheckQuery200JSONResponseBody1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromPostApiTriggersCheckQuery200JSONResponseBody1 overwrites any union data inside the PostApiTriggersCheckQuery200JSONResponseBody as the provided PostApiTriggersCheckQuery200JSONResponseBody1
+func (t *PostApiTriggersCheckQuery200JSONResponseBody) FromPostApiTriggersCheckQuery200JSONResponseBody1(v PostApiTriggersCheckQuery200JSONResponseBody1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergePostApiTriggersCheckQuery200JSONResponseBody1 performs a merge with any union data inside the PostApiTriggersCheckQuery200JSONResponseBody, using the provided PostApiTriggersCheckQuery200JSONResponseBody1
+func (t *PostApiTriggersCheckQuery200JSONResponseBody) MergePostApiTriggersCheckQuery200JSONResponseBody1(v PostApiTriggersCheckQuery200JSONResponseBody1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t PostApiTriggersCheckQuery200JSONResponseBody) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *PostApiTriggersCheckQuery200JSONResponseBody) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsGetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0 returns the union data inside the GetApiTriggersById200JSONResponseBody_GraphAlert_0_TimePeriod as a GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0
 func (t GetApiTriggersById200JSONResponseBody_GraphAlert_0_TimePeriod) AsGetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0() (GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0, error) {
 	var body GetApiTriggersById200JSONResponseBodyGraphAlert0TimePeriod0
@@ -164216,6 +164611,11 @@ type ClientInterface interface {
 	// GetApiEvaluatorsTemplates request
 	GetApiEvaluatorsTemplates(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// PostApiEvaluatorsTestWithBody request with any body
+	PostApiEvaluatorsTestWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostApiEvaluatorsTest(ctx context.Context, body PostApiEvaluatorsTestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DeleteApiEvaluatorsLabel request
 	DeleteApiEvaluatorsLabel(ctx context.Context, evaluatorId string, label string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -165317,6 +165717,11 @@ type ClientInterface interface {
 	PostApiTriggersWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	PostApiTriggers(ctx context.Context, body PostApiTriggersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PostApiTriggersCheckQueryWithBody request with any body
+	PostApiTriggersCheckQueryWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	PostApiTriggersCheckQuery(ctx context.Context, body PostApiTriggersCheckQueryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteApiTriggersById request
 	DeleteApiTriggersById(ctx context.Context, triggerId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -168415,6 +168820,30 @@ func (c *Client) PostApiEvaluators(ctx context.Context, body PostApiEvaluatorsJS
 
 func (c *Client) GetApiEvaluatorsTemplates(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetApiEvaluatorsTemplatesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiEvaluatorsTestWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiEvaluatorsTestRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiEvaluatorsTest(ctx context.Context, body PostApiEvaluatorsTestJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiEvaluatorsTestRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -173299,6 +173728,30 @@ func (c *Client) PostApiTriggersWithBody(ctx context.Context, contentType string
 
 func (c *Client) PostApiTriggers(ctx context.Context, body PostApiTriggersJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPostApiTriggersRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiTriggersCheckQueryWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiTriggersCheckQueryRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PostApiTriggersCheckQuery(ctx context.Context, body PostApiTriggersCheckQueryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPostApiTriggersCheckQueryRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -181692,6 +182145,46 @@ func NewGetApiEvaluatorsTemplatesRequest(server string) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewPostApiEvaluatorsTestRequest calls the generic PostApiEvaluatorsTest builder with application/json body
+func NewPostApiEvaluatorsTestRequest(server string, body PostApiEvaluatorsTestJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostApiEvaluatorsTestRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPostApiEvaluatorsTestRequestWithBody generates requests for PostApiEvaluatorsTest with any type of body
+func NewPostApiEvaluatorsTestRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/evaluators/test")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -194734,6 +195227,46 @@ func NewPostApiTriggersRequestWithBody(server string, contentType string, body i
 	return req, nil
 }
 
+// NewPostApiTriggersCheckQueryRequest calls the generic PostApiTriggersCheckQuery builder with application/json body
+func NewPostApiTriggersCheckQueryRequest(server string, body PostApiTriggersCheckQueryJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPostApiTriggersCheckQueryRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewPostApiTriggersCheckQueryRequestWithBody generates requests for PostApiTriggersCheckQuery with any type of body
+func NewPostApiTriggersCheckQueryRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/triggers/check-query")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewDeleteApiTriggersByIdRequest generates requests for DeleteApiTriggersById
 func NewDeleteApiTriggersByIdRequest(server string, triggerId string) (*http.Request, error) {
 	var err error
@@ -196722,6 +197255,11 @@ type ClientWithResponsesInterface interface {
 	// GetApiEvaluatorsTemplatesWithResponse request
 	GetApiEvaluatorsTemplatesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetApiEvaluatorsTemplatesResponse, error)
 
+	// PostApiEvaluatorsTestWithBodyWithResponse request with any body
+	PostApiEvaluatorsTestWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiEvaluatorsTestResponse, error)
+
+	PostApiEvaluatorsTestWithResponse(ctx context.Context, body PostApiEvaluatorsTestJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiEvaluatorsTestResponse, error)
+
 	// DeleteApiEvaluatorsLabelWithResponse request
 	DeleteApiEvaluatorsLabelWithResponse(ctx context.Context, evaluatorId string, label string, reqEditors ...RequestEditorFn) (*DeleteApiEvaluatorsLabelResponse, error)
 
@@ -197823,6 +198361,11 @@ type ClientWithResponsesInterface interface {
 	PostApiTriggersWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiTriggersResponse, error)
 
 	PostApiTriggersWithResponse(ctx context.Context, body PostApiTriggersJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiTriggersResponse, error)
+
+	// PostApiTriggersCheckQueryWithBodyWithResponse request with any body
+	PostApiTriggersCheckQueryWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiTriggersCheckQueryResponse, error)
+
+	PostApiTriggersCheckQueryWithResponse(ctx context.Context, body PostApiTriggersCheckQueryJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiTriggersCheckQueryResponse, error)
 
 	// DeleteApiTriggersByIdWithResponse request
 	DeleteApiTriggersByIdWithResponse(ctx context.Context, triggerId string, reqEditors ...RequestEditorFn) (*DeleteApiTriggersByIdResponse, error)
@@ -210836,6 +211379,86 @@ func (r GetApiEvaluatorsTemplatesResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetApiEvaluatorsTemplatesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PostApiEvaluatorsTestResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		Agreement struct {
+			Compared int `json:"compared"`
+			Matched  int `json:"matched"`
+		} `json:"agreement"`
+
+		// ContentHidden true when the project hides captured content from this key.
+		ContentHidden *PostApiEvaluatorsTest200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+
+		// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+		HasLateCosts bool `json:"hasLateCosts"`
+
+		// JudgeCalls How many judge calls were started.
+		JudgeCalls int `json:"judgeCalls"`
+
+		// LimitUsd The spending limit that was sent; null for an evaluator that costs nothing.
+		LimitUsd *float32 `json:"limitUsd"`
+		Rows     []struct {
+			Agrees    *bool                                              `json:"agrees"`
+			CostUsd   *float32                                           `json:"costUsd"`
+			Details   *string                                            `json:"details"`
+			Expected  *string                                            `json:"expected"`
+			Label     *string                                            `json:"label"`
+			Passed    *bool                                              `json:"passed"`
+			RowId     string                                             `json:"rowId"`
+			Score     *float32                                           `json:"score"`
+			Status    PostApiEvaluatorsTest200JSONResponseBodyRowsStatus `json:"status"`
+			Variables map[string]interface{}                             `json:"variables"`
+		} `json:"rows"`
+
+		// StoppedAtLimit Whether rows were left unjudged, as skipped, because of limitUsd.
+		StoppedAtLimit bool `json:"stoppedAtLimit"`
+
+		// TotalCostUsd What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them.
+		TotalCostUsd *float32 `json:"totalCostUsd"`
+
+		// UnknownCostCalls Calls that may have cost money and answered no cost. They are not in totalCostUsd.
+		UnknownCostCalls int `json:"unknownCostCalls"`
+	}
+	JSON402 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON403 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+	JSON404 *struct {
+		Error   string  `json:"error"`
+		Message *string `json:"message,omitempty"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r PostApiEvaluatorsTestResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostApiEvaluatorsTestResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostApiEvaluatorsTestResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -231251,6 +231874,36 @@ func (r PostApiTriggersResponse) ContentType() string {
 	return ""
 }
 
+type PostApiTriggersCheckQueryResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *PostApiTriggersCheckQuery200JSONResponseBody
+}
+
+// Status returns HTTPResponse.Status
+func (r PostApiTriggersCheckQueryResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PostApiTriggersCheckQueryResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PostApiTriggersCheckQueryResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type DeleteApiTriggersByIdResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -234707,6 +235360,23 @@ func (c *ClientWithResponses) GetApiEvaluatorsTemplatesWithResponse(ctx context.
 		return nil, err
 	}
 	return ParseGetApiEvaluatorsTemplatesResponse(rsp)
+}
+
+// PostApiEvaluatorsTestWithBodyWithResponse request with arbitrary body returning *PostApiEvaluatorsTestResponse
+func (c *ClientWithResponses) PostApiEvaluatorsTestWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiEvaluatorsTestResponse, error) {
+	rsp, err := c.PostApiEvaluatorsTestWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiEvaluatorsTestResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostApiEvaluatorsTestWithResponse(ctx context.Context, body PostApiEvaluatorsTestJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiEvaluatorsTestResponse, error) {
+	rsp, err := c.PostApiEvaluatorsTest(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiEvaluatorsTestResponse(rsp)
 }
 
 // DeleteApiEvaluatorsLabelWithResponse request returning *DeleteApiEvaluatorsLabelResponse
@@ -238251,6 +238921,23 @@ func (c *ClientWithResponses) PostApiTriggersWithResponse(ctx context.Context, b
 		return nil, err
 	}
 	return ParsePostApiTriggersResponse(rsp)
+}
+
+// PostApiTriggersCheckQueryWithBodyWithResponse request with arbitrary body returning *PostApiTriggersCheckQueryResponse
+func (c *ClientWithResponses) PostApiTriggersCheckQueryWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PostApiTriggersCheckQueryResponse, error) {
+	rsp, err := c.PostApiTriggersCheckQueryWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiTriggersCheckQueryResponse(rsp)
+}
+
+func (c *ClientWithResponses) PostApiTriggersCheckQueryWithResponse(ctx context.Context, body PostApiTriggersCheckQueryJSONRequestBody, reqEditors ...RequestEditorFn) (*PostApiTriggersCheckQueryResponse, error) {
+	rsp, err := c.PostApiTriggersCheckQuery(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePostApiTriggersCheckQueryResponse(rsp)
 }
 
 // DeleteApiTriggersByIdWithResponse request returning *DeleteApiTriggersByIdResponse
@@ -252956,6 +253643,100 @@ func ParseGetApiEvaluatorsTemplatesResponse(rsp *http.Response) (*GetApiEvaluato
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePostApiEvaluatorsTestResponse parses an HTTP response from a PostApiEvaluatorsTestWithResponse call
+func ParsePostApiEvaluatorsTestResponse(rsp *http.Response) (*PostApiEvaluatorsTestResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostApiEvaluatorsTestResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			Agreement struct {
+				Compared int `json:"compared"`
+				Matched  int `json:"matched"`
+			} `json:"agreement"`
+
+			// ContentHidden true when the project hides captured content from this key.
+			ContentHidden *PostApiEvaluatorsTest200JSONResponseBodyContentHidden `json:"contentHidden,omitempty"`
+
+			// HasLateCosts Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes.
+			HasLateCosts bool `json:"hasLateCosts"`
+
+			// JudgeCalls How many judge calls were started.
+			JudgeCalls int `json:"judgeCalls"`
+
+			// LimitUsd The spending limit that was sent; null for an evaluator that costs nothing.
+			LimitUsd *float32 `json:"limitUsd"`
+			Rows     []struct {
+				Agrees    *bool                                              `json:"agrees"`
+				CostUsd   *float32                                           `json:"costUsd"`
+				Details   *string                                            `json:"details"`
+				Expected  *string                                            `json:"expected"`
+				Label     *string                                            `json:"label"`
+				Passed    *bool                                              `json:"passed"`
+				RowId     string                                             `json:"rowId"`
+				Score     *float32                                           `json:"score"`
+				Status    PostApiEvaluatorsTest200JSONResponseBodyRowsStatus `json:"status"`
+				Variables map[string]interface{}                             `json:"variables"`
+			} `json:"rows"`
+
+			// StoppedAtLimit Whether rows were left unjudged, as skipped, because of limitUsd.
+			StoppedAtLimit bool `json:"stoppedAtLimit"`
+
+			// TotalCostUsd What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them.
+			TotalCostUsd *float32 `json:"totalCostUsd"`
+
+			// UnknownCostCalls Calls that may have cost money and answered no cost. They are not in totalCostUsd.
+			UnknownCostCalls int `json:"unknownCostCalls"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 402:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON402 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest struct {
+			Error   string  `json:"error"`
+			Message *string `json:"message,omitempty"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
 
 	}
 
@@ -275042,6 +275823,32 @@ func ParsePostApiTriggersResponse(rsp *http.Response) (*PostApiTriggersResponse,
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePostApiTriggersCheckQueryResponse parses an HTTP response from a PostApiTriggersCheckQueryWithResponse call
+func ParsePostApiTriggersCheckQueryResponse(rsp *http.Response) (*PostApiTriggersCheckQueryResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PostApiTriggersCheckQueryResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest PostApiTriggersCheckQuery200JSONResponseBody
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 

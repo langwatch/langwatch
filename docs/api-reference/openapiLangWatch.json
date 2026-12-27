@@ -29539,6 +29539,235 @@
         ]
       }
     },
+    "/api/v1/triggers/check-query": {
+      "post": {
+        "operationId": "postApiTriggersCheckQuery",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "valid": {
+                          "type": "boolean",
+                          "const": true
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "AUTOMATION",
+                            "ALERT"
+                          ],
+                          "description": "AUTOMATION fires for each match; ALERT compares the one value the query reads."
+                        },
+                        "subject": {
+                          "type": "string",
+                          "enum": [
+                            "traces",
+                            "evaluations"
+                          ],
+                          "description": "What the query reads."
+                        },
+                        "selections": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "text": {
+                                "type": "string"
+                              },
+                              "alias": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "text",
+                              "alias"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "What the query selects."
+                        },
+                        "matches": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "from": {
+                                  "type": "string",
+                                  "description": "The start of the time read, 7 days back, in ISO 8601."
+                                },
+                                "to": {
+                                  "type": "string",
+                                  "description": "The end of the time read, in ISO 8601."
+                                },
+                                "traceIds": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  },
+                                  "description": "The newest matched traces, 5 at most."
+                                },
+                                "hasMore": {
+                                  "type": "boolean",
+                                  "description": "Whether more traces matched."
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to",
+                                "traceIds",
+                                "hasMore"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "What it matched in the last 7 days; null when it lists no traces."
+                        },
+                        "matchesUnavailable": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "value",
+                                "trace_id"
+                              ]
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "Why it lists no traces: `value` for an alert on one value, `trace_id` when it does not select TraceId."
+                        }
+                      },
+                      "required": [
+                        "valid",
+                        "kind",
+                        "subject",
+                        "selections",
+                        "matches",
+                        "matchesUnavailable"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "valid": {
+                          "type": "boolean",
+                          "const": false
+                        },
+                        "issues": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "code": {
+                                "type": "string"
+                              },
+                              "message": {
+                                "type": "string"
+                              },
+                              "at": {
+                                "type": "object",
+                                "properties": {
+                                  "line": {
+                                    "type": "number"
+                                  },
+                                  "column": {
+                                    "type": "number"
+                                  }
+                                },
+                                "required": [
+                                  "line",
+                                  "column"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            "required": [
+                              "code",
+                              "message"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "Why a save would refuse it."
+                        }
+                      },
+                      "required": [
+                        "valid",
+                        "issues"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "valid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "description": "Check a query before an automation is saved with it: whether a save would accept it, what it reads, and the ids of the newest 5 traces it matched in the last 7 days. A query a save would refuse answers 200 with `valid: false` and its issues. No trace content is returned, nothing is saved and no automation fires. It runs as the API key and counts against the project's LangWatchQL rate limit.",
+        "summary": "Check an automation's query",
+        "tags": [
+          "Triggers"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "triggers:view",
+            "traces:view"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 20000,
+                    "description": "The LangWatchQL statement to check, as `query` takes it when an automation is created."
+                  },
+                  "monitorId": {
+                    "description": "The online evaluation it follows up on: the query must name it by EvaluatorId.",
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/triggers/{triggerId}/enable": {
       "post": {
         "operationId": "postApiTriggersByIdEnable",
@@ -62836,6 +63065,366 @@
                 "required": [
                   "datasetId",
                   "columns"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/evaluators/test": {
+      "post": {
+        "operationId": "postApiEvaluatorsTest",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "rowId": {
+                            "type": "string"
+                          },
+                          "variables": {
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {}
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "processed",
+                              "skipped",
+                              "error"
+                            ]
+                          },
+                          "passed": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          },
+                          "score": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "label": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "details": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "costUsd": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "expected": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "agrees": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "rowId",
+                          "variables",
+                          "status",
+                          "passed",
+                          "score",
+                          "label",
+                          "details",
+                          "costUsd",
+                          "expected",
+                          "agrees"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "agreement": {
+                      "type": "object",
+                      "properties": {
+                        "matched": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "compared": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "matched",
+                        "compared"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "totalCostUsd": {
+                      "description": "What the calls that answered cost, in USD. null when no call's cost could be read; with some unread, unknownCostCalls counts them.",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "hasLateCosts": {
+                      "type": "boolean",
+                      "description": "Whether a call was still running when the 60 seconds of the request ended. Its cost is recorded once it finishes."
+                    },
+                    "limitUsd": {
+                      "description": "The spending limit that was sent; null for an evaluator that costs nothing.",
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "judgeCalls": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "How many judge calls were started."
+                    },
+                    "unknownCostCalls": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991,
+                      "description": "Calls that may have cost money and answered no cost. They are not in totalCostUsd."
+                    },
+                    "stoppedAtLimit": {
+                      "type": "boolean",
+                      "description": "Whether rows were left unjudged, as skipped, because of limitUsd."
+                    },
+                    "contentHidden": {
+                      "description": "true when the project hides captured content from this key.",
+                      "type": "boolean",
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "rows",
+                    "agreement",
+                    "totalCostUsd",
+                    "hasLateCosts",
+                    "limitUsd",
+                    "judgeCalls",
+                    "unknownCostCalls",
+                    "stoppedAtLimit"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Response 402",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "description": "Run a saved evaluator, at its latest version, a label or a version, or one that is not saved, on up to 50 rows, and compare each answer with the expected one. Judge calls are paid, so an evaluator that can cost money needs `limitUsd`; the answer says what the run cost. Costs LangWatch cannot read, such as a workflow's, are counted in `unknownCostCalls` and the limit cannot stop them. Nothing is saved as an evaluation result. Sending the request again judges and pays again, so do not retry it blindly after a lost connection.",
+        "summary": "Test an evaluator on rows you send",
+        "tags": [
+          "Evaluators"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:manage",
+            "traces:view",
+            "cost:view"
+          ]
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "evaluatorId": {
+                    "description": "A saved evaluator.",
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "evaluatorLabel": {
+                    "description": "The evaluator's deploy label to run. Default: its latest version.",
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "evaluatorVersion": {
+                    "description": "The evaluator's version to run, in place of a label.",
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "evaluator": {
+                    "description": "An evaluator that is not saved, in place of evaluatorId.",
+                    "type": "object",
+                    "properties": {
+                      "evaluatorType": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "A built-in evaluator, e.g. langevals/llm_boolean."
+                      },
+                      "settings": {
+                        "default": {},
+                        "description": "Its settings, such as model and prompt.",
+                        "type": "object",
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "additionalProperties": {}
+                      }
+                    },
+                    "required": [
+                      "evaluatorType"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "rows": {
+                    "minItems": 1,
+                    "maxItems": 50,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "description": "Names the row in the answer. Default: its place, from 1.",
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        },
+                        "variables": {
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "additionalProperties": {},
+                          "description": "What the evaluator reads, by name, e.g. {\"input\":\"...\",\"output\":\"...\"}."
+                        },
+                        "expected": {
+                          "description": "The answer you expect, such as true, false, a label or a score.",
+                          "type": "string"
+                        },
+                        "traceId": {
+                          "description": "The trace the row came from: an LLM judge also gets the files of that trace.",
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 200
+                        }
+                      },
+                      "required": [
+                        "variables"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "The rows to judge, 1 to 50."
+                  },
+                  "limitUsd": {
+                    "description": "The most this request may spend, in USD. Needed for every evaluator that can cost money. No judge call starts once the calls made and running could pass it. It cannot stop calls whose cost LangWatch cannot read, such as a workflow's or custom code's: there the number of rows is the only cap.",
+                    "type": "number",
+                    "exclusiveMinimum": 0,
+                    "maximum": 1000
+                  }
+                },
+                "required": [
+                  "rows"
                 ],
                 "additionalProperties": false
               }

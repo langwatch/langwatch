@@ -106,9 +106,20 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
    ```
 
-   To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
+   To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+4. **Try it.** `preview` lists the traces the query picks, at no cost. `test` judges them and answers each verdict and the cost. The judge calls are paid: ask the user for the amount before you pass `--limit-usd`, and never fill it in yourself.
+
+   ```bash
+   langwatch monitor preview --level conversation --query-file query.sql --evaluator-id <id> --format json
+   langwatch monitor test --level conversation --query-file query.sql --evaluator-id <id> --limit-usd <usd> --format json
+   ```
+
+   To try the judge on examples the user gives you, before there is a query, send them as rows: `langwatch evaluator test <id> --row '{"variables":{"input":"..."},"expected":"true"}' --limit-usd <usd> --format json`.
+
+   Read the verdicts. When one is wrong, change the prompt or the query and say so. `totalCostUsd` is null when the cost cannot be read, as for a workflow or custom code evaluator: tell the user it is unknown, not zero, and that only `--limit` caps such a run. If the command times out or disconnects, do not run it again on your own: a second run is paid again.
+
+5. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
 
    ```bash
    langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
@@ -116,7 +127,7 @@ An online evaluation has three parts: a level, a query that chooses what to judg
 
    Tell the user what `scope` in the answer says it judges.
 
-5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+6. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
 
    ```bash
    langwatch trigger create "Request not solved" --monitor-id <monitorId> \
@@ -213,5 +224,6 @@ If the LangWatch MCP server is connected, `platform_get_monitor_results` reads t
 - Do not describe a synchronous guardrail as asynchronous monitoring.
 - Do not enable an expensive evaluator on all traffic without considering sampling and cost.
 - Do not save a query you have not checked with `langwatch monitor check-query`.
+- Do not repeat a `monitor test`, `monitor backtest` or `evaluator test` that failed or timed out without asking: each run is paid.
 - Do not create duplicate monitors without inspecting the project first.
 - Do not claim success after saving configuration. Verify a real monitor or guardrail behavior.
