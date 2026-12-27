@@ -175,6 +175,7 @@ describe("ragasJudgesOf", () => {
 
       expect(settings.score_from_list).toBe("coverage_and_brevity");
       expect(promptVariablesOf(settings.prompt)).toEqual(["contexts", "output"]);
+      expect(settings.prompt).toContain("take its main subjects");
     });
   });
 

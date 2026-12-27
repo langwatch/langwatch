@@ -175,6 +175,7 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     Given a "ragas/summarization_score" evaluator
     When its judge is read
     Then it lists questions the source answers with yes, and reads the source and the summary
+    And a source with no names, dates or amounts is asked about its main subjects
 
   @unit
   Scenario: A list is scored by the formula RAGAS uses

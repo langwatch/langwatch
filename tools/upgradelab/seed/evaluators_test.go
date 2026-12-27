@@ -82,26 +82,34 @@ func productEvaluators(t *testing.T) map[string]*productEvaluator {
 // retiredEvaluators reads RetiredEvaluatorListFile and RetiredEvaluatorListFiles, the types a saved evaluator can still name.
 func retiredEvaluators(t *testing.T) map[string]*productEvaluator {
 	t.Helper()
-	lines := sourceLines(t, RetiredEvaluatorListFile)
 	root := filepath.Join("..", "..", "..")
 	files, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(RetiredEvaluatorListFiles)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range files {
+	retired := map[string]*productEvaluator{}
+	for _, file := range append(files, filepath.Join(root, filepath.FromSlash(RetiredEvaluatorListFile))) {
 		path, err := filepath.Rel(root, file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		lines = append(lines, sourceLines(t, filepath.ToSlash(path))...)
+		listed := retiredEvaluatorsIn(sourceLines(t, filepath.ToSlash(path)))
+		if len(listed) == 0 {
+			t.Fatalf("read no retired evaluator from %s: its shape changed", path)
+		}
+		maps.Copy(retired, listed)
 	}
+	return retired
+}
+
+func retiredEvaluatorsIn(lines []string) map[string]*productEvaluator {
 	types := map[string]string{}
 	for _, line := range lines {
 		if match := retiredTypeID.FindStringSubmatch(line); match != nil {
 			types[match[1]] = match[2]
 		}
 	}
-	retired := readEvaluators(lines, func(line string) (string, bool) {
+	return readEvaluators(lines, func(line string) (string, bool) {
 		match := retiredEntry.FindStringSubmatch(line)
 		if match == nil {
 			return "", false
@@ -109,10 +117,6 @@ func retiredEvaluators(t *testing.T) map[string]*productEvaluator {
 		name, known := types[match[1]]
 		return name, known
 	})
-	if len(retired) == 0 {
-		t.Fatalf("read no retired evaluator from %s: its shape changed", RetiredEvaluatorListFile)
-	}
-	return retired
 }
 
 // @scenario "Every evaluator type the product lists or has retired has a case"
