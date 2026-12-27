@@ -53,7 +53,9 @@ describe("given the CLI's UI-action door", () => {
     /** @scenario "A project the UI-action rollout has not reached answers a bare 404" */
     it("answers dark to both the listing and the dispatch", async () => {
       const dark = door({ caller: { dark: true } });
-      await expect(dark.list({ actor: null, projectId: PROJECT.id })).resolves.toEqual({
+      await expect(
+        dark.list({ actor: null, projectId: PROJECT.id, credential: SCOPED_KEY }),
+      ).resolves.toEqual({
         dark: true,
       });
       await expect(dark.dispatch(dispatch({ conversationId: "c", kind: "x.y" }))).resolves.toEqual({
@@ -84,7 +86,11 @@ describe("given the CLI's UI-action door", () => {
 
   describe("when it lists the catalogue", () => {
     it("lists every page family's kinds with their permission", async () => {
-      const listed = await door({}).list({ actor: null, projectId: PROJECT.id });
+      const listed = await door({}).list({
+        actor: null,
+        projectId: PROJECT.id,
+        credential: SCOPED_KEY,
+      });
       if (listed.dark) throw new Error("the rollout is open in this test");
       expect(listed.actions.map((action) => action.kind)).toContain("workbench.duplicateTarget");
       expect(listed.actions.some((action) => action.kind.startsWith("explorer."))).toBe(true);

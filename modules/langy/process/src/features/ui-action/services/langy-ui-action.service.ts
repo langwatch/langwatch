@@ -75,6 +75,8 @@ export type UiActionBackendRunner = (args: {
   definition: LangyUiActionDefinition;
   payload: unknown;
   experimentSlug?: string;
+  /** The saved document stays as it is: only the member's own open tab may change anything. */
+  ownTabOnly?: boolean;
 }) => Promise<unknown>;
 
 /** The one slice of the conversation service dispatch needs. */
@@ -125,6 +127,7 @@ export class LangyUiActionService {
    * Dispatch one action to the page attached to `conversationId`'s active turn and block until its
    * result arrives, the claim window lapses, or the execute budget runs out. Throws typed errors
    * for every refusal; the caller (the route) has already enforced the action's permission ceiling.
+   * `onlyTurnId` is a team turn's: another turn may be another member's, whose page is not touched.
    */
   async dispatch({
     projectId,
@@ -133,6 +136,7 @@ export class LangyUiActionService {
     kind,
     payload,
     experimentSlug,
+    onlyTurnId,
   }: {
     projectId: string;
     userId: string;
@@ -140,6 +144,7 @@ export class LangyUiActionService {
     kind: string;
     payload: unknown;
     experimentSlug?: string;
+    onlyTurnId?: string;
   }): Promise<UiActionOutcome> {
     const conversation = await this.conversations.getById({
       id: conversationId,
@@ -153,7 +158,7 @@ export class LangyUiActionService {
     }
 
     const turnId = conversation.currentTurnId;
-    if (!turnId) {
+    if (!turnId || (onlyTurnId && onlyTurnId !== turnId)) {
       throw new LangyUiTurnInactiveError();
     }
 
@@ -194,6 +199,7 @@ export class LangyUiActionService {
       definition,
       payload: parsed.data,
       experimentSlug,
+      ownTabOnly: onlyTurnId !== undefined,
     });
   }
 
@@ -205,6 +211,7 @@ export class LangyUiActionService {
     definition,
     payload,
     experimentSlug,
+    ownTabOnly,
     remainingMs,
   }: {
     actionId: string;
@@ -214,6 +221,7 @@ export class LangyUiActionService {
     definition: LangyUiActionDefinition;
     payload: unknown;
     experimentSlug?: string;
+    ownTabOnly: boolean;
     /** What is left of the ceiling once the claim window is spent. */
     remainingMs: number;
   }): Promise<UiActionOutcome> {
@@ -232,7 +240,15 @@ export class LangyUiActionService {
     let result: unknown;
     try {
       result = await Promise.race([
-        this.backendRunner({ projectId, userId, kind, definition, payload, experimentSlug }),
+        this.backendRunner({
+          projectId,
+          userId,
+          kind,
+          definition,
+          payload,
+          experimentSlug,
+          ownTabOnly,
+        }),
         deadline,
       ]);
     } finally {
@@ -263,6 +279,7 @@ export class LangyUiActionService {
     definition,
     payload,
     experimentSlug,
+    ownTabOnly,
   }: {
     actionId: string;
     projectId: string;
@@ -271,6 +288,7 @@ export class LangyUiActionService {
     definition: LangyUiActionDefinition;
     payload: unknown;
     experimentSlug?: string;
+    ownTabOnly: boolean;
   }): Promise<UiActionOutcome> {
     const wait = this.uiActions.openResultWait();
     // What is left of the ceiling once the claim window is spent. Both the
@@ -320,6 +338,7 @@ export class LangyUiActionService {
           definition,
           payload,
           experimentSlug,
+          ownTabOnly,
           remainingMs,
         });
       }

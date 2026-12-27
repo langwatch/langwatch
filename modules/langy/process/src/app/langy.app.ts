@@ -168,6 +168,7 @@ import { LangyTurnSettlementWaiterService } from "../features/turn/services/lang
 import type { LangyTurnLocalWork } from "../features/turn/services/langy-turn-shared.service.ts";
 import { LangyTurnsBoundsService } from "../features/turn/services/langy-turns-bounds.service.ts";
 import { LangyUnattendedTurnService } from "../features/turn/services/langy-unattended-turn.service.ts";
+import { LangyTeamTurnMemberService } from "../features/ui-action/services/langy-team-turn-member.service.ts";
 import { LangyUiActionBackendService } from "../features/ui-action/services/langy-ui-action-backend.service.ts";
 import { LangyUiActionCatalogService } from "../features/ui-action/services/langy-ui-action-catalog.service.ts";
 import { LangyUiActionDoorService } from "../features/ui-action/services/langy-ui-action-door.service.ts";
@@ -348,11 +349,6 @@ export class LangyModule implements LangyApiContract {
       projects: setup.dependencies.projects,
       modelProviders: setup.dependencies.modelProviders,
     });
-    const callers = LangyRestCallerService.create({
-      featureFlags: setup.dependencies.featureFlags,
-      actors: setup.dependencies.users,
-      projects: setup.dependencies.projects,
-    });
     const buffer = setup.repositories.tokenBuffer.open();
     const confirmationAnswers = LangyConfirmationAnswersService.create({
       confirmations: setup.repositories.deleteConfirmations,
@@ -384,6 +380,16 @@ export class LangyModule implements LangyApiContract {
       ...composition,
       commands,
       events: setup.repositories.conversationEvents,
+    });
+    const callers = LangyRestCallerService.create({
+      featureFlags: setup.dependencies.featureFlags,
+      actors: setup.dependencies.users,
+      projects: setup.dependencies.projects,
+      teamTurns: LangyTeamTurnMemberService.create({
+        bindings: setup.repositories.deleteConfirmations,
+        handoffs: setup.repositories.turnHandoff,
+        conversations: langy,
+      }),
     });
     const deleteConfirmations = LangyDeleteConfirmationService.create({
       confirmations: setup.repositories.deleteConfirmations,
@@ -779,7 +785,7 @@ export class LangyModule implements LangyApiContract {
   }
 
   listUiActions(
-    input: langyContractModule.LangyKeyCaller,
+    input: langyContractModule.LangyUiActionsListInput,
   ): Promise<langyContractModule.LangyUiActionsListed> {
     return this.dependencies.uiActionDoor.list(input);
   }
