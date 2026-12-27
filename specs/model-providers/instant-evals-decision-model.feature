@@ -191,6 +191,16 @@ Feature: Instant Evals decision model column in Default models
     And "Inception Mercury Decide" is not offered
 
   @unit
+  Scenario: A check chooses no model that may not answer where the provider is set up
+    Given the flag is on for the organization
+    And the project's OpenAI row names an address other than api.openai.com
+    And the project's Azure OpenAI row names no deployment for a decision model
+    When the project's pickable decision models are listed
+    Then the Decisions API models are offered, marked as only for a pick by a person
+    And a check that names no model asks the project's normal evaluator model instead
+    And none of its texts is sent to api.openai.com
+
+  @unit
   Scenario: A provider is asked for once however many of its models the catalogue holds
     Given the flag is on for the organization
     And the project has an enabled Perplexity row with a key
