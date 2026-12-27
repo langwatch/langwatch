@@ -38,6 +38,7 @@
     "@langwatch/evaluator-contract": "workspace:*",
     "@langwatch/experiment-contract": "workspace:*",
     "@langwatch/feature-flag-contract": "workspace:*",
+    "@langwatch/gateway-client": "workspace:*",
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/langy-client": "workspace:*",
     "@langwatch/model-provider-client": "workspace:*",
