@@ -17,6 +17,7 @@ import {
   INSTANT_EVAL_CLASSIFIER_LIMITS,
   InstantEvalClassifierUnavailableError,
   InstantEvalFreeBudgetExhaustedError,
+  InstantEvalJudgeStoppedError,
   instantEvalCostUsd,
   instantEvalSkipped,
   NANO_USD_PER_USD,
@@ -39,7 +40,9 @@ import {
 import { handleInstantEvalPageJudged } from "../../eventing/instant-eval-processing-evolution.process.ts";
 import type { InstantEvalCancellationRepository } from "../../repositories/instant-eval-cancellation.repository.ts";
 import type { InstantEvalJudgmentRecord } from "../../repositories/instant-eval-judgments.repository.ts";
+import type { InstantEvalPageAttemptsRepository } from "../../repositories/instant-eval-page-attempts.repository.ts";
 import { MemoryEvalResultsRepository } from "../../repositories/memory/memory.eval-results.repository.ts";
+import { MemoryInstantEvalPageAttemptsRepository } from "../../repositories/memory/memory.instant-eval-page-attempts.repository.ts";
 import { MemoryInstantEvalRunRepository } from "../../repositories/memory/memory.instant-eval-run.repository.ts";
 import {
   INSTANT_EVAL_CANCEL_POLL_MS,
@@ -52,6 +55,7 @@ import type {
 import { EvalResultsRecallService } from "../eval-results-recall.service.ts";
 import type { InstantEvalTextSource } from "../instant-eval-estimate.service.ts";
 import { InstantEvalJudgePageService } from "../instant-eval-judge-page.service.ts";
+import type { InstantEvalJudgedSpendService } from "../instant-eval-judged-spend.service.ts";
 import type { InstantEvalRowSourceService } from "../instant-eval-row-source.service.ts";
 import { InstantEvalRunContextService } from "../instant-eval-run-context.service.ts";
 
@@ -208,12 +212,14 @@ async function judging({
   answer = async () => judged(0.9),
   questions = [QUESTION],
   cancellation = new ScriptedCancellation(),
+  pageAttempts = MemoryInstantEvalPageAttemptsRepository.create(),
   concurrency = 4,
   now = () => AT.epochMilliseconds,
   assertWithinBudget = async () => undefined,
   assertWithinGatewayBudget = async () => undefined,
   onInsert,
   runCostUsd = 0,
+  runPriceUsd = 0,
   results,
   isOwnDecisionModel = true,
   isReachableOwnDecisionModel = isOwnDecisionModel,
@@ -224,6 +230,8 @@ async function judging({
   rows: readonly Record<string, unknown>[];
   answer?: Answer;
   cancellation?: ScriptedCancellation;
+  /** What failed attempts used up of the ceiling. */
+  pageAttempts?: InstantEvalPageAttemptsRepository;
   questions?: readonly (typeof QUESTION)[];
   concurrency?: number;
   now?: () => number;
@@ -232,6 +240,8 @@ async function judging({
   onInsert?: () => void;
   /** The running row's routed cost so far; zero on an unrouted run, as on main. */
   runCostUsd?: number;
+  /** What was already billed beside the run, on spend rows of its own. */
+  runPriceUsd?: number;
   results?: EvalResultsRecallService;
   /** Whether the project judges on its own decision model rather than LangWatch's. */
   isOwnDecisionModel?: boolean;
@@ -243,6 +253,8 @@ async function judging({
   };
 }): Promise<{
   service: InstantEvalJudgePageService;
+  /** What was billed beside the run's own spend. */
+  beside: Parameters<InstantEvalJudgedSpendService["recordBeside"]>[0][];
   judge: ScriptedJudge;
   judgments: CapturedJudgments;
   texts: ScriptedTexts;
@@ -261,11 +273,13 @@ async function judging({
       })),
       tokens: 0,
       costUsd: runCostUsd,
+      priceUsd: runPriceUsd,
     }),
   );
   const judge = new ScriptedJudge(answer);
   const judgments = new CapturedJudgments(onInsert);
   const texts = new ScriptedTexts(rows);
+  const beside: Parameters<InstantEvalJudgedSpendService["recordBeside"]>[0][] = [];
 
   return {
     service: InstantEvalJudgePageService.create({
@@ -282,6 +296,7 @@ async function judging({
       judge,
       judgments,
       cancellation,
+      pageAttempts,
       budget: { assertWithinBudget },
       gatewayBudget: { assertWithinGatewayBudget },
       ownModels: {
@@ -292,7 +307,13 @@ async function judging({
       now,
       ...(results ? { results } : {}),
       routing,
+      spend: {
+        recordBeside: async (input) => {
+          beside.push(input);
+        },
+      },
     }),
+    beside,
     judge,
     judgments,
     texts,
@@ -703,6 +724,64 @@ describe("given a judge that loses more than half the page", () => {
       await expect(service.judgePage(INPUT)).rejects.toThrow(/lost \d+% of its judgements/);
       expect(judgments.written).toEqual([]);
     });
+
+    /** @scenario "A routed page that was judged and then failed bills what it spent beside the run" */
+    it("bills the judgements it paid for beside the run", async () => {
+      const { service, beside } = await judging({
+        keyPage: { keys: [rowKey("t1"), rowKey("t2"), rowKey("t3")], hasMore: false },
+        rows: ["t1", "t2", "t3"].map((TraceId) => ({ TraceId, annoyed: `text of ${TraceId}` })),
+        answer: async ({ index }) => {
+          if (index === 0) return { ...judged(0.9), costNanoUsd: 5_000 };
+
+          throw new Error("the judge is down");
+        },
+      });
+
+      await expect(service.judgePage(INPUT)).rejects.toThrow(/lost \d+% of its judgements/);
+      expect(beside).toEqual([
+        {
+          projectId: PROJECT_ID,
+          runId: RUN_ID,
+          spent: expect.objectContaining({ inputTokens: 100, costNanoUsd: 5_000 }),
+        },
+      ]);
+    });
+
+    /** @scenario "A routed page that was judged and then failed bills what it spent beside the run" */
+    it("bills what was paid when the judging itself threw", async () => {
+      const { service, beside } = await judging({
+        keyPage: { keys: [rowKey("t1")], hasMore: false },
+        rows: [{ TraceId: "t1", annoyed: "one" }],
+        answer: async () => {
+          throw new InstantEvalJudgeStoppedError({
+            inputTokens: 40,
+            costNanoUsd: 900,
+            cause: new Error("the provider went away"),
+          });
+        },
+      });
+
+      await expect(service.judgePage(INPUT)).rejects.toThrow(/stopped by its caller/);
+
+      expect(beside.map(({ spent }) => spent.costNanoUsd)).toEqual([900]);
+    });
+
+    /** @scenario "A send given up on while judging a run or a query is billed beside it" */
+    it("bills a send given up on beside the run once its usage is known", async () => {
+      const spent = { inputTokens: 40, outputTokens: 2, costNanoUsd: 900 };
+      const { service, beside } = await judging({
+        keyPage: { keys: [rowKey("t1")], hasMore: false },
+        rows: [{ TraceId: "t1", annoyed: "one" }],
+        answer: async ({ request }) => {
+          request.onLateSpend?.(spent);
+          return judged(0.9);
+        },
+      });
+
+      await service.judgePage(INPUT);
+
+      expect(beside).toEqual([{ projectId: PROJECT_ID, runId: RUN_ID, spent }]);
+    });
   });
 });
 
@@ -844,6 +923,30 @@ describe("given a routed run whose cost so far came with no input tokens", () =>
 
       // $0.002 of routed cost at the 1.3 markup.
       expect(checked).toEqual([0.0026]);
+    });
+  });
+});
+
+describe("given a run with a failed attempt already billed beside it", () => {
+  describe("when the next page checks the budget", () => {
+    /** @scenario "What is billed beside a run is added to the run's price" */
+    it("leaves out what its own spend row already counts", async () => {
+      const checked: number[] = [];
+      const { service } = await judging({
+        keyPage: { keys: [], hasMore: false },
+        rows: [],
+        runCostUsd: 0.003,
+        runPriceUsd: 0.0013,
+        assertWithinBudget: async ({ inFlightUsd }) => {
+          checked.push(inFlightUsd ?? 0);
+          return undefined;
+        },
+      });
+
+      await service.judgePage(INPUT);
+
+      // Of 0.003 USD, 0.001 was billed beside it: 0.002 at the 1.3 markup is left to count.
+      expect(checked[0]).toBeCloseTo(0.0026, 12);
     });
   });
 });
@@ -1300,17 +1403,28 @@ describe("given a whole routed run driven page by page against its ceiling", () 
     return { ...judged(0.9), costNanoUsd: PAID_NANO_USD };
   };
 
-  async function drive({ onInsert }: { onInsert?: () => void } = {}) {
-    const { service, judge } = await judging({
+  async function drive({
+    onInsert,
+    routedRead: routedSearchCall = routedRead,
+    pageAttempts,
+  }: {
+    onInsert?: () => void;
+    routedRead?: InstantEvalJudgeApi["routedSearchCall"];
+    pageAttempts?: InstantEvalPageAttemptsRepository;
+  } = {}) {
+    const { service, judge, beside } = await judging({
       keySource: new PagedKeys(keys),
       rows,
       isOwnDecisionModel: false,
-      routing: { routedSearchCall: routedRead },
+      routing: { routedSearchCall },
       answer: payingAnswer,
       concurrency: 1,
       ...(onInsert ? { onInsert } : {}),
+      ...(pageAttempts ? { pageAttempts } : {}),
     });
-    return { service, judge };
+    const besideNanoUsd = () =>
+      beside.reduce((sum, { spent }) => sum + (spent.costNanoUsd ?? 0), 0);
+    return { service, judge, besideNanoUsd };
   }
 
   /** @scenario "A routed run never charges more than its hold, whatever the judge would spend" */
@@ -1429,13 +1543,115 @@ describe("given a whole routed run driven page by page against its ceiling", () 
     const input = {
       ...INPUT,
       pageSize: 2,
-      routed: { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: 0 },
+      routed: { ceilingNanoUsd: 2 * CEILING_NANO_USD, spentNanoUsd: 0 },
     };
 
     await expect(service.judgePage(input)).rejects.toThrow(/unreachable/);
     const retried = await service.judgePage(input);
 
     expect(retried.costNanoUsd).toBe(2 * PAID_NANO_USD);
+  });
+
+  /** Fails the writes of the first `count` attempts, so each was judged and paid for in vain. */
+  function failingWrites(count: number) {
+    let attempts = 0;
+    return () => {
+      attempts += 1;
+      if (attempts <= count) throw new Error("the judgements table is unreachable");
+    };
+  }
+
+  /** @scenario "Failed attempts at a routed page count on the run's ceiling" */
+  it("judges a page again under what its failed attempts left, on it and on every later page", async () => {
+    const { service, besideNanoUsd } = await drive({ onInsert: failingWrites(2) });
+    const input = {
+      ...INPUT,
+      pageSize: 2,
+      routed: { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: 0 },
+    };
+
+    await expect(service.judgePage(input)).rejects.toThrow(/unreachable/);
+    await expect(service.judgePage(input)).rejects.toThrow(/unreachable/);
+    const third = await service.judgePage(input);
+    const next = await service.judgePage({
+      ...input,
+      page: INPUT.page + 1,
+      afterTraceId: third.cursor,
+      afterSpanId: third.cursorSpanId,
+      routed: { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: third.costNanoUsd },
+    });
+
+    expect(besideNanoUsd()).toBeGreaterThan(0);
+    expect(besideNanoUsd() + third.costNanoUsd + next.costNanoUsd).toBeLessThanOrEqual(
+      CEILING_NANO_USD,
+    );
+    expect(third).toMatchObject({ costNanoUsd: 0, skipped: 2 });
+    expect(next).toMatchObject({ costNanoUsd: 0, skipped: 2 });
+  });
+
+  /** @scenario "A failed attempt is kept on the ceiling before it is billed" */
+  it("keeps a failed attempt on the ceiling before its charge is written", async () => {
+    const billedWhenKept: number[] = [];
+    const pageAttempts: InstantEvalPageAttemptsRepository = {
+      add: async () => void billedWhenKept.push(besideNanoUsd()),
+      findByRun: async () => [],
+    };
+    const { service, besideNanoUsd } = await drive({ onInsert: failingWrites(1), pageAttempts });
+
+    const routed = { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: 0 };
+    await expect(service.judgePage({ ...INPUT, pageSize: 2, routed })).rejects.toThrow(
+      /unreachable/,
+    );
+
+    expect(billedWhenKept).toEqual([0]);
+    expect(besideNanoUsd()).toBe(2 * PAID_NANO_USD);
+  });
+
+  /** @scenario "Failed attempts at a page held to its shown price count on that page alone" */
+  it("holds an unrouted page's attempts to its shown price together, and no other page", async () => {
+    const spent: { runId: string; page: number; usedNanoUsd: number }[] = [];
+    const pageAttempts: InstantEvalPageAttemptsRepository = {
+      add: async (attempt) => void spent.push(attempt),
+      findByRun: async () => [{ page: INPUT.page + 1, usedNanoUsd: 10 * CEILING_NANO_USD }],
+    };
+    const asked = await judging({
+      keySource: new PagedKeys(keys),
+      rows,
+      isOwnDecisionModel: false,
+      routing: {
+        routedSearchCall: async () =>
+          ({ outcome: "routed", ceilingNanoUsd: 1, isOnlyAnswer: true }) as const,
+      },
+      pageAttempts,
+    });
+
+    await asked.service.judgePage({ ...INPUT, pageSize: 1 });
+    await asked.service.judgePage({ ...INPUT, page: INPUT.page + 1, pageSize: 1 });
+
+    const [own, other] = asked.judge.requests;
+    expect(await own?.costCeiling?.hold(1)).toBe(true);
+    expect(await other?.costCeiling?.hold(1)).toBe(false);
+    expect(spent).toEqual([]);
+  });
+
+  /** @scenario "A failed page whose spend could not be kept is not judged again" */
+  it("refuses the retry when what the attempt spent could not be kept", async () => {
+    const pageAttempts: InstantEvalPageAttemptsRepository = {
+      add: async () => {
+        throw new Error("redis is unreachable");
+      },
+      findByRun: async () => [],
+    };
+    const { service, besideNanoUsd } = await drive({ onInsert: failingWrites(1), pageAttempts });
+
+    const failure = service.judgePage({
+      ...INPUT,
+      pageSize: 2,
+      routed: { ceilingNanoUsd: CEILING_NANO_USD, spentNanoUsd: 0 },
+    });
+
+    await expect(failure).rejects.toMatchObject({ retryable: false });
+    expect(besideNanoUsd()).toBe(2 * PAID_NANO_USD);
   });
 
   /** @scenario "A routed run keeps the decision it was created with" */

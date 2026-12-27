@@ -47,6 +47,9 @@ const inWords = (draft: EditorDraft) => ({
   isEditableInWords: draft.what.words !== undefined,
 });
 
+/** What is edited, the edit, and the fields it marks. */
+type EditCase = [what: string, edit: (draft: EditorDraft) => EditorDraft, fields: string[]];
+
 describe("an edit of the draft", () => {
   /** @scenario "Each edit of the draft marks the fields it changed" */
   it("marks what it changed at a new revision", () => {
@@ -61,7 +64,7 @@ describe("an edit of the draft", () => {
   });
 
   /** @scenario "Each edit of the draft marks the fields it changed" */
-  it.each<[string, (draft: EditorDraft) => EditorDraft, string[]]>([
+  it.each<EditCase>([
     ["the name", (draft) => setName({ draft, name: "Refunds" }), ["name"]],
     ["the sample", (draft) => setSample({ draft, sample: 0.5 }), ["sample"]],
     ["the daily cap", (draft) => setDailyCap({ draft, dailyCap: "7" }), ["dailyCapUsd"]],

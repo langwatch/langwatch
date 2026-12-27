@@ -9,21 +9,35 @@ import {
   type Evaluator,
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
+import { pMapLimited } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   enabledGuardrailMonitorSchema,
   MonitorParametersUnusedError,
   monitorSettingsSchema,
   type EnabledGuardrailMonitor,
+  type MonitorModelRun,
+  type MonitorPromptConditions,
   type MonitorPatchInput,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
+import { type MonitorModelRunRow, monitorModelRunOf } from "../rules/monitor-model-count.rules.ts";
+import {
+  findMonitorPromptConditions,
+  type MonitorPromptRow,
+} from "../rules/monitor-prompt-conditions.rules.ts";
+
 type MonitorParametersOptions = Readonly<{
   evaluators: Pick<EvaluatorApi, "getById" | "findById" | "atLabelOrLatest">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
 }>;
+
+/** Labelled evaluators one staff read looks up at once. */
+const LABEL_READS_IN_FLIGHT = 8;
+
+type LabelledRow = Pick<MonitorModelRunRow, "evaluatorId" | "evaluatorLabel" | "projectId">;
 
 const logger = createLogger("langwatch:monitor:parameters");
 
@@ -87,6 +101,47 @@ export class MonitorParametersService {
     if (source === "monitor-parameters" || isDeepStrictEqual(settings, parameters)) return;
 
     throw new MonitorParametersUnusedError(evaluator.id);
+  }
+
+  /** Which models each monitor runs. A pinned label's version says whose settings apply. */
+  async modelRunsOf(input: {
+    rows: readonly MonitorModelRunRow[];
+    models: readonly string[];
+  }): Promise<MonitorModelRun[]> {
+    const { rows, models } = input;
+    if (rows.length === 0) return [];
+    const recoveryDisabled = await this.readRecoveryDisabled();
+    const labelled = await this.atTheirLabels(rows);
+    return labelled.map((row) => monitorModelRunOf({ row, models, recoveryDisabled }));
+  }
+
+  /** The tags in the judge prompts monitors run from their own settings. */
+  async promptConditionsOf(rows: readonly MonitorPromptRow[]): Promise<MonitorPromptConditions[]> {
+    if (rows.length === 0) return [];
+    const recoveryDisabled = await this.readRecoveryDisabled();
+    const labelled = await this.atTheirLabels(rows);
+    return labelled.flatMap((row) => findMonitorPromptConditions({ row, recoveryDisabled }));
+  }
+
+  /** Each row with its evaluator at the pinned label, read once per evaluator and label. */
+  private async atTheirLabels<Row extends LabelledRow>(rows: readonly Row[]): Promise<Row[]> {
+    const pinned = new Map(rows.map((row) => [pinKeyOf(row), row]));
+    const evaluators = new Map<string, Evaluator>();
+    await pMapLimited({
+      items: [...pinned],
+      concurrency: LABEL_READS_IN_FLIGHT,
+      fn: async ([key, { evaluatorId, evaluatorLabel: label, projectId }]) => {
+        if (evaluatorId === null || label === null) return;
+        const evaluator = await this.options.evaluators.findById({ id: evaluatorId, projectId });
+        if (!evaluator) return;
+        const atLabel = await this.options.evaluators.atLabelOrLatest({ evaluator, label });
+        evaluators.set(key, atLabel);
+      },
+    });
+    return rows.map((row) => {
+      const evaluator = evaluators.get(pinKeyOf(row));
+      return evaluator ? { ...row, evaluator } : row;
+    });
   }
 
   /** Each guardrail with the version it runs: its label's, else the latest. */
@@ -180,4 +235,8 @@ export class MonitorParametersService {
       return false;
     }
   }
+}
+
+function pinKeyOf({ projectId, evaluatorId, evaluatorLabel }: LabelledRow): string {
+  return JSON.stringify([projectId, evaluatorId, evaluatorLabel]);
 }

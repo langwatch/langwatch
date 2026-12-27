@@ -86,6 +86,18 @@ export function evaluatorModelsOf({ type, config }: EvaluatorLegacyFields): stri
   return [...new Set(models)];
 }
 
+/** Whether an evaluator runs the model at a label; an unknown label, or none, runs the latest. */
+export function runsModelAtLabel({
+  use,
+  label,
+}: {
+  use: Readonly<{ isLatest: boolean; labels: readonly string[]; otherLabels: readonly string[] }>;
+  label: string | null;
+}): boolean {
+  if (label !== null && use.labels.includes(label)) return true;
+  return use.isLatest && (label === null || !use.otherLabels.includes(label));
+}
+
 /**
  * The engine an evaluator's legacy fields name. An LLM judge whose model is a decision model is
  * the decision engine; the caller says which models are (the model-provider catalogue owns it).

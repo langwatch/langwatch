@@ -15,6 +15,7 @@ import {
   MonitorPerformanceRepository,
   type EvaluatorOutcomeRow,
   type EvaluatorOutcomeRowQuery,
+  type ProjectLastRunRow,
   type EvaluatorProjectUsageRow,
   type EvaluatorProjectUsageRowQuery,
   type EvaluatorTypeUsageRow,
@@ -451,6 +452,42 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
         lastErrorAt: lastErrorAt > 0 ? lastErrorAt : null,
       };
     });
+  }
+
+  /** Reads two columns over the range and keeps no run, so revisions need no folding. */
+  async findLastRunRows(
+    input: Omit<EvaluatorOutcomeRowQuery, "limitPerTenant">,
+  ): Promise<ProjectLastRunRow[]> {
+    const tenantIds = [...new Set(input.tenantIds)];
+    const [firstTenantId] = tenantIds;
+    if (firstTenantId === undefined || input.until <= input.since) return [];
+    for (const tenantId of tenantIds) {
+      EventUtils.validateTenantId(
+        { tenantId },
+        "ClickHouseMonitorPerformanceRepository.findLastRunRows",
+      );
+    }
+    const client = await this.options.resolveClient(firstTenantId);
+    const result = await client.query({
+      query: `
+  SELECT TenantId, toUnixTimestamp64Milli(max(ScheduledAt)) AS LastRunAt
+  FROM evaluation_runs
+  WHERE TenantId IN ({tenantIds:Array(String)})
+    AND ScheduledAt >= {since:DateTime64(3)}
+    AND ScheduledAt < {until:DateTime64(3)}
+  GROUP BY TenantId
+`,
+      query_params: {
+        tenantIds,
+        since: clickHouseMomentOf(input.since),
+        until: clickHouseMomentOf(input.until),
+      },
+      format: "JSONEachRow",
+      clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+      tenantIds,
+    });
+    const rows = await result.json<{ TenantId: string; LastRunAt: string | number }>();
+    return rows.map((row) => ({ tenantId: row.TenantId, lastRunAt: Number(row.LastRunAt) }));
   }
 
   /** Every placement holding `evaluation_runs` read once; a tenant's rows live on one of them. */

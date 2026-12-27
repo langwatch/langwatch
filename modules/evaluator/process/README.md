@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:116`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:148`; nothing else in this package is public.
 
 #### `executeCode`
 
@@ -54,12 +54,28 @@ Unarchived evaluators saved on any of the models, across every project (staff re
 countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
 ```
 
+#### `findModelUses`
+
+Evaluators saved on any of the models, across every project (staff reads). Archived ones are included, because an online evaluation or a guardrail still on one runs it.
+
+```typescript
+findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]>;
+```
+
 #### `findPinnedWorkflowVersionIds`
 
 Workflow versions unarchived evaluators are pinned to, across every project (staff reads).
 
 ```typescript
 findPinnedWorkflowVersionIds(): Promise<string[]>;
+```
+
+#### `findPromptConditions`
+
+Judges whose prompt or messages hold `{% %}` tags, in every project (staff reads), in the store's id order: every one, or the first `limit` after `afterEvaluatorId`.
+
+```typescript
+findPromptConditions(input: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]>;
 ```
 
 #### `getAll`

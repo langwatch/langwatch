@@ -41,6 +41,8 @@ export type EvaluatorOutcomeRowQuery = {
   limitPerTenant: number;
 };
 
+export type ProjectLastRunRow = { tenantId: string; lastRunAt: number };
+
 /** A read over several projects stopped at its time or memory limit; a smaller set may answer. */
 export class EvaluatorOutcomeReadOverLimitError extends Error {
   constructor({ tenantCount, cause }: { tenantCount: number; cause: unknown }) {
@@ -113,6 +115,10 @@ export abstract class MonitorPerformanceRepository {
    * code; refuses with {@link EvaluatorOutcomeReadOverLimitError} when a set is too large.
    */
   abstract findOutcomeRows(input: EvaluatorOutcomeRowQuery): Promise<EvaluatorOutcomeRow[]>;
+  /** When each project's newest run in `[since, until)` was scheduled; none for one without. */
+  abstract findLastRunRows(
+    input: Omit<EvaluatorOutcomeRowQuery, "limitPerTenant">,
+  ): Promise<ProjectLastRunRow[]>;
   /** Every tenant's runs scheduled in `[since, until)` at their latest revision, per type. */
   abstract findTypeUsageRows(input: EvaluatorTypeUsageRowQuery): Promise<EvaluatorTypeUsageRow[]>;
   /**

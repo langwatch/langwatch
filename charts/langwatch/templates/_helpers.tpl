@@ -2604,6 +2604,35 @@ envFrom:
 {{- end -}}
 {{- end }}
 
+{{/* Whether langevals refuses private addresses. Its own setting wins; left
+     unset, it follows langwatch_nlp, whose extraEnvs entry beats its security
+     value, and an app that blocks them itself through app.extraEnvs. */}}
+{{- define "langwatch.langevals.blockLocalHTTPCalls" -}}
+{{- $own := .Values.langevals.security.blockLocalHTTPCalls -}}
+{{- $block := toString .Values.langwatch_nlp.security.blockLocalHTTPCalls -}}
+{{- if not (kindIs "invalid" $own) -}}
+{{- $block = toString $own -}}
+{{- else -}}
+{{- range .Values.langwatch_nlp.extraEnvs -}}
+{{- if eq .name "BLOCK_LOCAL_HTTP_CALLS" -}}{{- $block = ternary "false" "true" (eq (lower (toString .value)) "false") -}}{{- end -}}
+{{- end -}}
+{{- range .Values.app.extraEnvs -}}
+{{- if and (eq .name "BLOCK_LOCAL_HTTP_CALLS") (ne (lower (toString .value)) "false") -}}{{- $block = "true" -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- ternary "false" "true" (has $block (list "false" "" "<nil>")) -}}
+{{- end }}
+
+{{/* Private hosts langevals may reach while it blocks the rest: its own list
+     and langwatch_nlp's, or the entry in its extraEnvs, comma separated. */}}
+{{- define "langwatch.langevals.allowedProxyHosts" -}}
+{{- $nlp := .Values.langwatch_nlp.security.allowedProxyHosts | default list -}}
+{{- range .Values.langwatch_nlp.extraEnvs -}}
+{{- if and (eq .name "ALLOWED_PROXY_HOSTS") .value -}}{{- $nlp = splitList "," (toString .value) -}}{{- end -}}
+{{- end -}}
+{{- concat (.Values.langevals.security.allowedProxyHosts | default list) $nlp | uniq | join "," -}}
+{{- end }}
+
 {{/* The NLP service URL. The app calls it, and langevals derives the one engine
      proxy it may route a call through from it (ADR-203), so both read this. */}}
 {{- define "langwatch.nlpServiceUrl" -}}

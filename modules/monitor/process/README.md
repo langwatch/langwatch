@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`MonitorApi`)
 
-Peers call these through the token, declared at `../contract/src/monitor.api.ts:65`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/monitor.api.ts:99`; nothing else in this package is public.
 
 #### `list`
 
@@ -288,6 +288,22 @@ Monitors with no saved evaluator whose own settings name a model, in every proje
 
 ```typescript
 countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]>;
+```
+
+#### `findEnabledOnModels`
+
+Enabled monitors on the models or the evaluators, in every project, oldest first (staff).
+
+```typescript
+findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]>;
+```
+
+#### `findPromptConditions`
+
+Monitors whose own judge prompt holds `{% %}` tags, in every project, by id (staff).
+
+```typescript
+findPromptConditions(input: MonitorPromptConditionsQuery): Promise<MonitorPromptConditions[]>;
 ```
 
 ## REST transport

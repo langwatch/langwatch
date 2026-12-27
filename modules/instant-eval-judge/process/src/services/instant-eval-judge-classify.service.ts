@@ -76,6 +76,7 @@ export class InstantEvalJudgeClassifyService {
     media,
     route = this.deps.defaultRoute,
     costCeiling,
+    onLateSpend,
     requestKey,
     countsTowardBreaker,
     onlineEvaluation,
@@ -112,6 +113,7 @@ export class InstantEvalJudgeClassifyService {
         route,
         ...(signal ? { signal } : {}),
         ...(costCeiling ? { costCeiling } : {}),
+        ...(onLateSpend ? { onLateSpend } : {}),
       });
     }
     if (!classifier) return instantEvalSkipped("classifier_not_configured");

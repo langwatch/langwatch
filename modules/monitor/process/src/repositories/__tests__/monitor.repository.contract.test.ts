@@ -22,6 +22,7 @@ import { fromDate, type Instant, Temporal, toDate } from "@langwatch/time";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { FakeMonitorEvaluators, FakeRecoverySwitch } from "../../app/__tests__/monitor.fixture.ts";
+import { monitorModelRunOf } from "../../rules/monitor-model-count.rules.ts";
 import { MonitorService } from "../../services/monitor.service.ts";
 import { MemoryMonitorRepository } from "../memory/memory.monitor.repository.ts";
 import type { MonitorRead, MonitorRepository } from "../monitor.repository.ts";
@@ -232,6 +233,99 @@ function contractCases(backend: Backend): void {
       await expect(repository.countByOwnModel({ models: [model] })).resolves.toEqual([
         { model, projectId: backend.projectId(), monitors: 2 },
       ]);
+    });
+  });
+
+  describe("when staff read what runs by itself on a model", () => {
+    /** @scenario "What runs by itself on a model is read across every project" */
+    it("answers the enabled ones on the model or the evaluator, and says which are guardrails", async () => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const { evaluatorId: _saved, ...withoutEvaluator } = creation();
+      const evaluatorId = backend.judgeId();
+      await repository.create({ ...withoutEvaluator, parameters: { model } });
+      await repository.create({ ...creation({ evaluatorId }), evaluatorLabel: "production" });
+      await repository.create(creation({ evaluatorId, executionMode: "AS_GUARDRAIL" }));
+      await repository.create(creation({ evaluatorId, executionMode: "MANUALLY" }));
+      await repository.create({ ...creation({ evaluatorId }), enabled: false });
+      await repository.create({
+        ...creation({ evaluatorId, executionMode: "AS_GUARDRAIL" }),
+        level: "batch",
+      });
+
+      const rows = await repository.findEnabledOnModels({
+        models: [model],
+        evaluatorIds: [evaluatorId],
+      });
+      const found = rows.map((row) =>
+        monitorModelRunOf({ row, models: [model], recoveryDisabled: false }),
+      );
+
+      const projectId = backend.projectId();
+      const unlabelled = {
+        projectId,
+        evaluatorId,
+        evaluatorLabel: null,
+        isOnOwnSettings: false,
+        ownModels: [],
+      };
+      expect(found).toHaveLength(3);
+      expect(found).toEqual(
+        expect.arrayContaining([
+          {
+            ...unlabelled,
+            evaluatorId: null,
+            isGuardrail: false,
+            isOnOwnSettings: true,
+            ownModels: [model],
+          },
+          { ...unlabelled, evaluatorLabel: "production", isGuardrail: false },
+          { ...unlabelled, isGuardrail: true },
+        ]),
+      );
+    });
+  });
+
+  describe("when staff read which monitors hold tags in their own settings", () => {
+    /** @scenario "Monitors with tags in their own settings are read across every project" */
+    it("answers the enabled and the disabled ones with their saved evaluator", async () => {
+      const repository = backend.repository();
+      const { evaluatorId: _saved, ...withoutEvaluator } = creation();
+      const evaluatorId = backend.judgeId();
+      const prompt = "{% if input %}Asked{% endif %}";
+      const alone = await repository.create({ ...withoutEvaluator, parameters: { prompt } });
+      const paused = await repository.create({
+        ...creation({ evaluatorId }),
+        enabled: false,
+        parameters: { prompt },
+      });
+      await repository.create({ ...creation(), parameters: { prompt: "Is it right?" } });
+
+      const found = (await repository.findWithPromptTags({})).filter(
+        ({ projectId }) => projectId === backend.projectId(),
+      );
+
+      const { projectId, checkType } = alone;
+      const own = { projectId, checkType, parameters: { prompt }, evaluatorLabel: null };
+      expect(found).toHaveLength(2);
+      expect(found).toEqual(
+        expect.arrayContaining([
+          { ...own, monitorId: alone.id, enabled: true, evaluatorId: null, evaluator: null },
+          {
+            ...own,
+            monitorId: paused.id,
+            enabled: false,
+            evaluatorId,
+            evaluator: expect.objectContaining({ id: evaluatorId, type: "evaluator" }),
+          },
+        ]),
+      );
+      const [first = "", second] = [alone.id, paused.id].toSorted((a, b) => (a < b ? -1 : 1));
+      const next = await repository.findWithPromptTags({ afterMonitorId: first, limit: 1 });
+      const ids = found.map(({ monitorId }) => monitorId);
+      expect(ids).toEqual([first, second]);
+      expect(next).toHaveLength(1);
+      expect(next.every(({ monitorId }) => monitorId > first)).toBe(true);
     });
   });
 

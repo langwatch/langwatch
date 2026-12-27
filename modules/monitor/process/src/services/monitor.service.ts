@@ -25,6 +25,10 @@ import {
   type MonitorExperimentUpsertInput,
   type MonitorIdInput,
   type MonitorMatchPlan,
+  type MonitorModelRun,
+  type MonitorModelRunQuery,
+  type MonitorPromptConditions,
+  type MonitorPromptConditionsQuery,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
   type MonitorReplicationInput,
@@ -136,6 +140,31 @@ export class MonitorService {
   async findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]> {
     const monitors = await this.options.repository.findBySlug(input);
     return Promise.all(monitors.map((monitor) => this.readable(monitor)));
+  }
+
+  /** What runs by itself on the models. */
+  async findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]> {
+    const rows = await this.options.repository.findEnabledOnModels(input);
+    return this.parameters.modelRunsOf({ rows, models: input.models });
+  }
+
+  /** Reads on until `limit` monitors run their own prompt: one that does not never ends paging. */
+  async findPromptConditions({
+    afterMonitorId,
+    limit = Number.POSITIVE_INFINITY,
+  }: MonitorPromptConditionsQuery): Promise<MonitorPromptConditions[]> {
+    const found: MonitorPromptConditions[] = [];
+    let after = afterMonitorId;
+    while (found.length < limit) {
+      const rows = await this.options.repository.findWithPromptTags({
+        afterMonitorId: after,
+        limit: Number.isFinite(limit) ? limit : undefined,
+      });
+      found.push(...(await this.parameters.promptConditionsOf(rows)));
+      after = rows.at(-1)?.monitorId;
+      if (rows.length < limit) break;
+    }
+    return found.slice(0, limit);
   }
 
   /** The monitor as it runs: its evaluator at the pinned label, else the latest, numbered. */

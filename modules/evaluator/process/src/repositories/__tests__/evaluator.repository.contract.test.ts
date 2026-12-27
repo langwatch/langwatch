@@ -98,6 +98,182 @@ function contractCases(backend: Backend): void {
       );
     });
 
+    /** @scenario "What runs by itself on a model is read across every project" */
+    it("names each evaluator on the model with the labels that run it and those that do not", async () => {
+      const repository = backend.repository();
+      const model = `openai/${randomUUID()}`;
+      const onModel = (suffix: string, projectId = backend.projectId()) =>
+        create({
+          id: backend.id(suffix),
+          projectId,
+          name: suffix,
+          config: { evaluatorType: "langevals/llm_boolean", settings: { model } },
+        });
+      const elsewhere = await onModel("use-elsewhere", backend.otherProjectId());
+      const labelled = await onModel("use-labelled");
+      const move = (settings: { model: string }) =>
+        repository.update({
+          id: labelled.id,
+          projectId: backend.projectId(),
+          data: { config: { settings } },
+        });
+      const versionIds = async () =>
+        (
+          await repository.findVersions({
+            projectId: backend.projectId(),
+            evaluatorId: labelled.id,
+          })
+        ).map((version) => version.id);
+      const label = async (name: string, versionId: string | undefined) =>
+        repository.assignLabel({
+          projectId: backend.projectId(),
+          evaluatorId: labelled.id,
+          label: name,
+          versionId: versionId ?? "",
+          actorId: null,
+        });
+      const [first] = await versionIds();
+      await label("production", first);
+      await move({ model: "openai/gpt-6-luna" });
+      const [second] = (await versionIds()).filter((versionId) => versionId !== first);
+      await label("staging", second);
+      const archived = await onModel("use-archived");
+      const [archivedVersion] = await repository.findVersions({
+        projectId: backend.projectId(),
+        evaluatorId: archived.id,
+      });
+      await repository.assignLabel({
+        projectId: backend.projectId(),
+        evaluatorId: archived.id,
+        label: "production",
+        versionId: archivedVersion?.id ?? "",
+        actorId: null,
+      });
+      await repository.archive({ id: archived.id, projectId: backend.projectId() });
+
+      const uses = await repository.findModelUses({ models: [model] });
+
+      expect(uses).toHaveLength(3);
+      expect(uses).toEqual(
+        expect.arrayContaining([
+          {
+            model,
+            projectId: backend.projectId(),
+            evaluatorId: labelled.id,
+            isLatest: false,
+            labels: ["production"],
+            otherLabels: ["staging"],
+          },
+          {
+            model,
+            projectId: backend.otherProjectId(),
+            evaluatorId: elsewhere.id,
+            isLatest: true,
+            labels: [],
+            otherLabels: [],
+          },
+          // An archived evaluator runs its row whatever the label, so its labels are not answered.
+          {
+            model,
+            projectId: backend.projectId(),
+            evaluatorId: archived.id,
+            isLatest: true,
+            labels: [],
+            otherLabels: [],
+          },
+        ]),
+      );
+    });
+
+    /** @scenario "Saved judges with tags are found across every project, by version" */
+    it("finds the judges with tags in their latest or an older version, and no other check", async () => {
+      const repository = backend.repository();
+      const closed = "{% if input %}Asked {{input}}{% endif %}";
+      const judge = (suffix: string, settings: Record<string, unknown>, projectId?: string) =>
+        create({
+          id: backend.id(suffix),
+          name: suffix,
+          config: { evaluatorType: "langevals/llm_boolean", settings },
+          ...(projectId === undefined ? {} : { projectId }),
+        });
+      const save = (id: string, prompt: string) =>
+        repository.update({
+          id,
+          projectId: backend.projectId(),
+          data: { config: { evaluatorType: "langevals/llm_boolean", settings: { prompt } } },
+        });
+      const edited = await judge("tags-edited", { prompt: closed });
+      await save(edited.id, closed + "{% for a in b %}{% endfor %}");
+      await save(edited.id, "{% if input %}Asked");
+      const elsewhere = await judge(
+        "tags-messages",
+        { messages: [{ role: "system", content: closed + closed }] },
+        backend.otherProjectId(),
+      );
+      const archived = await judge("tags-archived", { prompt: closed });
+      await repository.archive({ id: archived.id, projectId: backend.projectId() });
+      await judge("tags-none", { prompt: "Is {{output}} right?" });
+      await create({
+        id: backend.id("tags-other-check"),
+        name: "tags-other-check",
+        config: { evaluatorType: "langevals/exact_match", settings: { prompt: closed } },
+      });
+
+      const found = (await repository.findPromptConditions({})).filter(({ projectId }) =>
+        [backend.projectId(), backend.otherProjectId()].includes(projectId),
+      );
+
+      const none = { closedConditions: 0, unclosedConditions: 0, otherTags: 0 };
+      expect(found).toHaveLength(3);
+      expect(found).toEqual(
+        expect.arrayContaining([
+          {
+            projectId: backend.projectId(),
+            evaluatorId: edited.id,
+            isArchived: false,
+            latest: { ...none, unclosedConditions: 1 },
+            olderVersions: { ...none, closedConditions: 2, otherTags: 1 },
+          },
+          {
+            projectId: backend.otherProjectId(),
+            evaluatorId: elsewhere.id,
+            isArchived: false,
+            latest: { ...none, closedConditions: 2 },
+            olderVersions: none,
+          },
+          {
+            projectId: backend.projectId(),
+            evaluatorId: archived.id,
+            isArchived: true,
+            latest: { ...none, closedConditions: 1 },
+            olderVersions: none,
+          },
+        ]),
+      );
+    });
+
+    /** @scenario "Saved judges with tags are read from one evaluator on, up to a limit" */
+    it("reads the judges after an evaluator, up to a limit", async () => {
+      const repository = backend.repository();
+      const ids = ["tags-page-1", "tags-page-2", "tags-page-3"].map((suffix) => backend.id(suffix));
+      for (const id of ids) {
+        const settings = { prompt: "{% if input %}Asked{% endif %}" };
+        const config = { evaluatorType: "langevals/llm_boolean", settings };
+        await create({ id, name: id, config });
+      }
+      const read = async (query: { afterEvaluatorId?: string; limit?: number }) =>
+        (await repository.findPromptConditions(query)).map(({ evaluatorId }) => evaluatorId);
+      const all = await read({});
+      const [first = "", ...others] = all.filter((id) => ids.includes(id));
+
+      const rest = await read({ afterEvaluatorId: first });
+
+      expect(others).toHaveLength(2);
+      expect(rest).not.toContain(first);
+      expect(rest.filter((id) => ids.includes(id))).toEqual(others);
+      await expect(read({ afterEvaluatorId: first, limit: 1 })).resolves.toHaveLength(1);
+    });
+
     /** @scenario "Saved models are counted across every project from what still runs" */
     it("names the workflow versions evaluators and labelled versions are pinned to", async () => {
       const repository = backend.repository();

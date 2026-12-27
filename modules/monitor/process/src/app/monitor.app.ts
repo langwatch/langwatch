@@ -44,6 +44,10 @@ import {
   type MonitorWithEvaluator,
   type MonitorsOfEvaluatorInput,
   type MonitorModelCount,
+  type MonitorModelRun,
+  type MonitorModelRunQuery,
+  type MonitorPromptConditions,
+  type MonitorPromptConditionsQuery,
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
   type MonitorBatchSchedule,
@@ -513,6 +517,14 @@ export class MonitorModule implements MonitorApi {
 
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]> {
     return this.#usage.countByOwnModel(input);
+  }
+
+  findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]> {
+    return this.#monitors.findEnabledOnModels(input);
+  }
+
+  findPromptConditions(input: MonitorPromptConditionsQuery): Promise<MonitorPromptConditions[]> {
+    return this.#monitors.findPromptConditions(input);
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

@@ -9,13 +9,20 @@ import {
   type EvaluatorCopy,
   type EvaluatorEngine,
   type EvaluatorModelCount,
+  type EvaluatorModelUse,
+  type EvaluatorPromptConditions,
+  type EvaluatorPromptConditionsQuery,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 
 import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
-import { countEvaluatorsByModel } from "../../rules/evaluator-model-count.rules.ts";
+import {
+  countEvaluatorsByModel,
+  findEvaluatorModelUses,
+} from "../../rules/evaluator-model-count.rules.ts";
+import { findEvaluatorPromptConditions } from "../../rules/evaluator-prompt-conditions.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
 import {
@@ -122,6 +129,41 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       ...this.#labelledVersionsOf(row.id).map(({ type, config }) => ({ ...row, type, config })),
     ]);
     return countEvaluatorsByModel({ rows, models });
+  }
+
+  async findModelUses({ models }: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
+    const rows = [...this.#rows.values()].flatMap((row) => [
+      { ...row, label: null },
+      ...this.#labels
+        .filter((label) => label.evaluatorId === row.id && !row.archivedAt)
+        .flatMap(({ label, versionId }) =>
+          this.#versions
+            .filter((version) => version.id === versionId)
+            .map(({ type, config }) => ({ ...row, type, config, label })),
+        ),
+    ]);
+    return findEvaluatorModelUses({ rows, models });
+  }
+
+  async findPromptConditions({
+    afterEvaluatorId = "",
+    limit,
+  }: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]> {
+    const after = [...this.#rows.values()].filter(({ id }) => id > afterEvaluatorId);
+    const sorted = after.toSorted((a, b) => (a.id < b.id ? -1 : 1));
+    const rows = sorted.flatMap((row) => {
+      const { id, projectId } = row;
+      const saved = { id, projectId, isArchived: Boolean(row.archivedAt) };
+      const versions = this.#versions.filter((version) => version.evaluatorId === id);
+      const last = Math.max(...versions.map(({ version }) => version));
+      return [
+        { ...saved, isLatest: true, type: row.type, config: row.config, engine: row.engine },
+        ...versions
+          .filter(({ version }) => version < last)
+          .map(({ type, config, engine }) => ({ ...saved, isLatest: false, type, config, engine })),
+      ];
+    });
+    return findEvaluatorPromptConditions({ rows }).slice(0, limit);
   }
 
   async findPinnedWorkflowVersionIds(): Promise<string[]> {

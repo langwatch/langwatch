@@ -82,6 +82,10 @@ class RecordingCommands implements InstantEvalOutcomeCommands {
     return undefined;
   }
 
+  async recordSpendBesideBilled(): Promise<unknown> {
+    throw new Error("no intent records spend beside a run; the spend service does");
+  }
+
   async recordPageFailed(args: Record<string, unknown>): Promise<unknown> {
     if (this.failsWith) throw this.failsWith;
     this.pageFailures.push(args);
