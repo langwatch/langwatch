@@ -10,6 +10,7 @@ import {
   type CommandHandler,
   createTenantId,
   defineCommandSchema,
+  historyLane,
 } from "@langwatch/eventing";
 
 import type { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
@@ -55,7 +56,8 @@ export class ImportEvaluationsCommand implements CommandHandler<
   }
 
   static getGroupKey(payload: ImportEvaluationsCommandData): string {
-    return `import:${payload.occurredAt % IMPORT_LANES}`;
+    const firstId = payload.evaluations[0]?.evaluationId ?? payload.batchId;
+    return historyLane({ firstId, lanes: IMPORT_LANES });
   }
 
   async handle(command: Command<ImportEvaluationsCommandData>): Promise<EvaluationReportedEvent[]> {

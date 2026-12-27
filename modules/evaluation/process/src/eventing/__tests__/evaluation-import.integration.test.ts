@@ -5,6 +5,7 @@
  * @see modules/evaluation/specs/evaluation-import.feature
  */
 import { randomUUID } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import type { ClickHouseClient } from "@clickhouse/client";
 import { vendorQueryClient } from "@langwatch/clickhouse-client/testing";
@@ -250,6 +251,47 @@ describe.skipIf(!enabled)("given the finished evaluations of old traces", () => 
       },
       120_000,
     );
+  });
+
+  describe("when they are sent twice before the first job runs", () => {
+    /** @scenario "Evaluations sent twice at once count once" */
+    it("adds no row for the second job", async () => {
+      const { tenantId, dispatcher, queue, held } = worker();
+      const evaluations = evaluationsOf(tenantId);
+
+      await dispatcher.importEvaluations({ projectId: tenantId, evaluations });
+      await sleep(2);
+      await dispatcher.importEvaluations({ projectId: tenantId, evaluations });
+      expect(queue.stagedCount).toBe(2);
+      await queue.drain({ rounds: 3 });
+
+      expect(queue.failures).toEqual([]);
+      expect(await held()).toEqual(await reportedOneByOne());
+    }, 120_000);
+  });
+
+  describe("when each is a week older than the next", () => {
+    /** @scenario "Evaluations of many weeks are all stored" */
+    it("cuts the commands to what ClickHouse takes in one insert", async () => {
+      const { tenantId, dispatcher, queue, held } = worker();
+      const [first] = evaluationsOf(tenantId);
+
+      await dispatcher.importEvaluations({
+        projectId: tenantId,
+        evaluations: Array.from({ length: 200 }, (_, week) => ({
+          ...first!,
+          evaluationId: `evaluation-${week}`,
+          occurredAt: OLD - week * 7 * DAY_MS,
+        })),
+      });
+      expect(queue.stagedCount).toBe(4);
+      await queue.drain();
+
+      expect(queue.failures).toEqual([]);
+      const rows = await held();
+      expect(rows.analytics).toHaveLength(200);
+      expect(rows.runs).toHaveLength(200);
+    }, 120_000);
   });
 
   describe("when one is of a trace deleted forever", () => {

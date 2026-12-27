@@ -131,7 +131,16 @@ function heldStore<State>(store: FoldProjectionStore<State>): FoldProjectionStor
 }
 
 /** The import door over the real pipeline, for one project. */
-function importer({ client, tenant }: { client: ClickHouseClient; tenant: string }) {
+function importer({
+  client,
+  tenant,
+  keptDays = retention.traces,
+}: {
+  client: ClickHouseClient;
+  tenant: string;
+  keptDays?: number;
+}) {
+  const kept = { ...retention, traces: keptDays };
   const resolveClient = traceResolverFor(client);
   const storage = { resolveClient, clickhouse: authorizedClickHouseFor(client) };
   const analyticsProjection = TraceAnalyticsClickHouseRepository.create(storage);
@@ -168,7 +177,7 @@ function importer({ client, tenant }: { client: ClickHouseClient; tenant: string
         }),
       }),
       dataRetention: createApiFixture<DataRetentionApi>({
-        getResolvedForProject: async () => retention,
+        getResolvedForProject: async () => kept,
         getPlatformDefaultRetentionDays: () => 49,
       }),
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
@@ -234,7 +243,7 @@ function importer({ client, tenant }: { client: ClickHouseClient; tenant: string
       importEvaluations: async ({ evaluations }) => void together.push(...evaluations),
       hasTraces: async () => true,
       assertWithinAllowance: async () => undefined,
-      retention: { getResolvedForProject: async () => retention },
+      retention: { getResolvedForProject: async () => kept },
       logger: { info: () => undefined, error: () => undefined },
       now: () => at,
     }).importTraces({ projectId: tenant, traces });
@@ -263,8 +272,15 @@ function importer({ client, tenant }: { client: ClickHouseClient; tenant: string
   };
 }
 
-function traceOf({ id, index }: { id: string; index: number }): Job {
-  const at = OLD + index * 1_000;
+function traceOf({
+  id,
+  index,
+  at = OLD + index * 1_000,
+}: {
+  id: string;
+  index: number;
+  at?: number;
+}): Job {
   const span = (name: string, rest: Job) => ({
     trace_id: id,
     span_id: `${id}-${name}`,
@@ -475,6 +491,73 @@ describe.skipIf(!testClickHouseConfigured())("given old traces with evaluations 
 
       expect(seen.refused).toBe(1);
       expect(await rowsOf({ client, tenant })).toEqual(await liveRowsOf(batch(4)));
+    });
+  });
+
+  describe("when a batch with a known trace is refused once and the job runs again", () => {
+    /** @scenario "A retry counts the new span of a known trace once" */
+    it.each(["stored_spans", "trace_analytics_rollup"])(
+      "leaves each row once when %s was refused",
+      async (table) => {
+        const [known, ...others] = batch(4);
+        const cut = { ...known, spans: (known!.spans as Job[]).slice(0, 1) };
+        const live = tenantOf();
+        for (const traces of [[cut], [known!, ...others]]) {
+          const door = importer({ client, tenant: live });
+          await door.sendLive(traces);
+          await door.drain();
+          await door.reportEvaluations();
+          await door.drain();
+        }
+        const tenant = tenantOf();
+        const before = importer({ client, tenant });
+        await before.sendHistory([cut]);
+        await before.drain();
+        const { refusing, seen } = refusingOnce({ client, table });
+        const door = importer({ client: refusing, tenant });
+
+        await door.sendHistory([known!, ...others]);
+        await door.drain({ failOnce: true });
+
+        expect(seen.refused).toBe(1);
+        expect(await rowsOf({ client, tenant })).toEqual(await rowsOf({ client, tenant: live }));
+      },
+    );
+  });
+
+  describe("when the same traces are sent twice before the first job runs", () => {
+    /** @scenario "Old traces sent twice at once count once" */
+    it("adds nothing for the second job", async () => {
+      const tenant = tenantOf();
+      const doors = [importer({ client, tenant }), importer({ client, tenant })];
+
+      for (const door of doors) await door.sendHistory(batch(3));
+      for (const door of doors) await door.drain();
+
+      expect(await rowsOf({ client, tenant })).toEqual(await liveRowsOf(batch(3)));
+    });
+  });
+
+  describe("when each is a week older than the next", () => {
+    /** @scenario "Old traces of many weeks are all stored" */
+    it("cuts the commands to what ClickHouse takes in one insert", async () => {
+      const tenant = tenantOf();
+      const door = importer({ client, tenant, keptDays: 2_000 });
+
+      await door.sendHistory(
+        Array.from({ length: 200 }, (_, index) =>
+          traceOf({ id: `trace-${index}`, index, at: OLD - index * 7 * DAY_MS }),
+        ),
+      );
+      await door.drain();
+
+      expect(door.ran()).toEqual(Array.from({ length: 4 }, () => "command/importTraces"));
+      const rows = await rowsOf({ client, tenant });
+      expect(rows.trace_summaries).toHaveLength(200);
+      expect(rows.trace_analytics).toHaveLength(200);
+      expect(rows.trace_evaluation_analytics).toHaveLength(200);
+      expect(rows.stored_spans).toHaveLength(600);
+      expect(rows.trace_analytics_rollup).toHaveLength(600);
     });
   });
 

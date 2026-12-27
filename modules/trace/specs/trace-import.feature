@@ -89,6 +89,19 @@ Feature: Old traces of a self-hosted install come in through an import door
     And no trace is split between two commands
 
   @unit
+  Scenario: Old traces of many weeks travel in several commands
+    Given 120 old traces, each a week older than the next
+    When they are handed to the pipeline
+    Then no command holds traces of more than 50 different weeks
+
+  @unit
+  Scenario: A trace no command can carry goes span by span
+    Given a trace of more than 16 million characters, or one whose spans cover more than 50 weeks
+    When it is handed to the pipeline beside a small one
+    Then its spans and its outcomes are recorded on their own
+    And the small one travels whole
+
+  @unit
   Scenario: A trace with a span recorded elsewhere goes span by span
     Given an old trace with a span another request already holds
     When it is handed to the pipeline beside a trace that is all new
@@ -237,3 +250,22 @@ Feature: Old traces of a self-hosted install come in through an import door
     Given an imported span of a trace that started a minute ago and failed
     When its events reach evaluation, automation and the failed-trace fact
     Then no online evaluation, alert, automation or failed-trace fact follows
+
+  @integration
+  Scenario: A retry counts the new span of a known trace once
+    Given a stored trace that got a new span, and three new traces, in one import
+    And one table refuses the first insert
+    When its job runs again
+    Then every table holds what an import that was never refused leaves there
+
+  @unit @integration
+  Scenario: Old traces sent twice at once count once
+    Given the same old traces sent again before the first job ran
+    When both jobs run
+    Then they run one after the other, and the second one adds nothing
+
+  @integration
+  Scenario: Old traces of many weeks are all stored
+    Given 200 old traces, each a week older than the next
+    When they are imported in one request
+    Then every table holds all of them

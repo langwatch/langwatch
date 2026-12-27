@@ -3,6 +3,7 @@ import {
   type CommandHandler,
   createTenantId,
   defineCommandSchema,
+  historyLane,
 } from "@langwatch/eventing";
 import {
   type EvaluationOutcomeRecordedEvent,
@@ -15,7 +16,6 @@ import {
   type SpanReceivedEvent,
 } from "@langwatch/trace-contract";
 
-import { shardIndexFor } from "../features/ingestion/rules/trace-command-shard.rules.ts";
 import type { EventingRecordSpanAdapter } from "./record-span.commands.ts";
 import type { EventingTraceEvaluationOutcomeAdapter } from "./trace-evaluation-outcome.commands.ts";
 
@@ -52,7 +52,8 @@ export class ImportTracesCommand implements CommandHandler<
   }
 
   static getGroupKey(payload: ImportTracesCommandData): string {
-    return `import:${shardIndexFor(payload.batchId, IMPORT_LANES)}`;
+    const firstId = payload.spans[0]?.span.traceId ?? payload.batchId;
+    return historyLane({ firstId, lanes: IMPORT_LANES });
   }
 
   static getSpanAttributes(

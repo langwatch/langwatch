@@ -28,3 +28,21 @@ Feature: The evaluations of old traces come in together
     When they are cut into commands
     Then each command holds at most 1,000 evaluations and about 4 million characters
     And every evaluation is in one command, in the order given
+
+  @unit
+  Scenario: Evaluations of many weeks are sent in several commands
+    Given 120 evaluations, each a week older than the next
+    When they are cut into commands
+    Then no command covers more than 50 different weeks
+
+  @integration
+  Scenario: Evaluations of many weeks are all stored
+    Given 200 evaluations, each a week older than the next
+    When they are imported together
+    Then every one of them has its run and its analytics
+
+  @unit @integration
+  Scenario: Evaluations sent twice at once count once
+    Given the same evaluations sent again before the first job ran
+    When both jobs run
+    Then they run one after the other, and the second one adds nothing

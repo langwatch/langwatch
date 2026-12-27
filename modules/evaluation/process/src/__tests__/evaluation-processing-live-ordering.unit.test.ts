@@ -248,7 +248,7 @@ describe("evaluation processing live FIFO", () => {
     now.mockRestore();
   });
 
-  it("opts every evaluation-processing command into aggregate serialization", () => {
+  it("opts every command of one evaluation into aggregate serialization", () => {
     const pipeline = createEvaluationProcessingPipeline({
       evalRunStore: foldStore<EvaluationRunData>(),
       evaluationAnalyticsStore: foldStore<EvaluationAnalyticsData>(),
@@ -271,6 +271,8 @@ describe("evaluation processing live FIFO", () => {
       ["startEvaluation", true],
       ["completeEvaluation", true],
       ["reportEvaluation", true],
+      // Its batches wait on lanes of their own, drawn from what they bring in (ADR-289).
+      ["importEvaluations", undefined],
     ]);
   });
 });

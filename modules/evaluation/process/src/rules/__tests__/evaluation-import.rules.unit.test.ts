@@ -2,6 +2,7 @@
 import type { ReportEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { describe, expect, it } from "vitest";
 
+import { ImportEvaluationsCommand } from "../../eventing/evaluation-import.commands.ts";
 import { evaluationImportBatches } from "../evaluation-import.rules.ts";
 
 const evaluations = (count: number, details = ""): ReportEvaluationCommandData[] =>
@@ -28,6 +29,36 @@ describe("given more evaluations than one command carries", () => {
       expect(evaluationImportBatches(many).flat()).toEqual(many);
       expect(evaluationImportBatches(long).map((batch) => batch.length)).toEqual([2, 1]);
       expect(evaluationImportBatches([])).toEqual([]);
+    });
+
+    /** @scenario "Evaluations of many weeks are sent in several commands" */
+    it("lets none cover more than fifty weeks", () => {
+      const weekly = evaluations(120).map((evaluation, week) => ({
+        ...evaluation,
+        occurredAt: evaluation.occurredAt - week * 7 * 24 * 60 * 60 * 1000,
+      }));
+
+      expect(evaluationImportBatches(weekly).map((batch) => batch.length)).toEqual([50, 50, 20]);
+      expect(evaluationImportBatches(weekly).flat()).toEqual(weekly);
+    });
+  });
+});
+
+describe("given the same evaluations sent twice", () => {
+  describe("when their commands are queued", () => {
+    /** @scenario "Evaluations sent twice at once count once" */
+    it("puts both on one lane, whenever each was sent", () => {
+      const laneOf = (first: string, occurredAt: number) =>
+        ImportEvaluationsCommand.getGroupKey({
+          tenantId: "project-1",
+          batchId: `${first}-${occurredAt}`,
+          occurredAt,
+          evaluations: evaluations(1).map((each) => ({ ...each, evaluationId: first })),
+        });
+      const ids = Array.from({ length: 20 }, (_, index) => `evaluation-${index}`);
+
+      expect(ids.map((id) => laneOf(id, 1))).toEqual(ids.map((id) => laneOf(id, 2)));
+      expect(new Set(ids.map((id) => laneOf(id, 1))).size).toBeGreaterThan(1);
     });
   });
 });

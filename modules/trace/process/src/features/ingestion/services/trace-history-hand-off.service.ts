@@ -1,8 +1,13 @@
+import { fitsHistoryWeeks, historyBatches } from "@langwatch/eventing";
 import type {
   ImportTracesCommandData,
   RecordEvaluationOutcomeCommandData,
   RecordSpanCommandData,
 } from "@langwatch/trace-contract";
+import {
+  convertUnixNanoToUnixMs,
+  normalizeOtlpUnixNano,
+} from "@langwatch/trace-contract/otlp-decoding";
 
 import type { TraceProcessingCommandsService } from "../../../services/trace-processing-commands.service.ts";
 import type {
@@ -15,6 +20,8 @@ import type {
 /** What one import command holds at most: enough to share its inserts, little enough to queue. */
 const TRACES_PER_COMMAND = 200;
 const CHARACTERS_PER_COMMAND = 8_000_000;
+/** A longer trace goes span by span: a character takes up to three bytes. */
+const CHARACTERS_OF_ONE_TRACE = 16_000_000;
 
 /** An old trace with every span it has, and the outcomes its evaluations leave on it. */
 export type HistoryTrace = Readonly<{
@@ -44,8 +51,8 @@ type ClaimedTrace = {
 };
 
 /**
- * Hands old traces to the pipeline many at a time, each whole. A trace with a span held or
- * recorded elsewhere goes span by span instead, as live ones do (ADR-289).
+ * Hands old traces to the pipeline many at a time, each whole. One with a span held or recorded
+ * elsewhere, or that no command can carry, goes span by span as live ones do (ADR-289).
  */
 export class TraceHistoryHandOffService {
   static create(dependencies: HistoryHandOffDependencies): TraceHistoryHandOffService {
@@ -71,12 +78,15 @@ export class TraceHistoryHandOffService {
   }): Promise<RecordSpanOutcome[]> {
     const outcomes: RecordSpanOutcome[] = [];
     const claimed = claimedTraces({ data, byId });
-    const isWhole = ({ trace, spans }: ClaimedTrace) => spans.length === trace.spans.length;
-    for (const batch of commandBatches(claimed.filter(isWhole))) {
+    const [whole, partial]: [ClaimedTrace[], ClaimedTrace[]] = [[], []];
+    for (const each of claimed) {
+      const isWhole = each.spans.length === each.trace.spans.length && isCarried(each);
+      (isWhole ? whole : partial).push(each);
+    }
+    for (const batch of commandBatches(whole)) {
       const answer = await this.sendBatch(batch);
       for (const { position } of batch.flatMap(({ spans }) => spans)) outcomes[position] = answer;
     }
-    const partial = claimed.filter((each) => !isWhole(each));
     if (partial.length > 0) await this.sendSpanBySpan({ partial, outcomes });
     return outcomes;
   }
@@ -141,22 +151,28 @@ function claimedTraces({
   return [...claimed.values()];
 }
 
-/** The traces in order, cut where a command would grow past either bound; none is split. */
+/** The traces in order, cut where a command would grow past a bound; none is split. */
 function commandBatches(traces: readonly ClaimedTrace[]): ClaimedTrace[][] {
-  const batches: ClaimedTrace[][] = [];
-  let batch: ClaimedTrace[] = [];
-  let characters = 0;
-  for (const trace of traces) {
-    const size = JSON.stringify(trace.spans).length;
-    const isFull = batch.length >= TRACES_PER_COMMAND || characters + size > CHARACTERS_PER_COMMAND;
-    if (batch.length > 0 && isFull) {
-      batches.push(batch);
-      batch = [];
-      characters = 0;
-    }
-    batch.push(trace);
-    characters += size;
-  }
-  if (batch.length > 0) batches.push(batch);
-  return batches;
+  return historyBatches({
+    items: traces,
+    maxItems: TRACES_PER_COMMAND,
+    maxCharacters: CHARACTERS_PER_COMMAND,
+    charactersOf,
+    timesMsOf: startTimesMs,
+  });
+}
+
+/** Whether one command can carry the trace: the queue refuses a job over 50 MiB (ADR-289). */
+function isCarried(trace: ClaimedTrace): boolean {
+  return charactersOf(trace) <= CHARACTERS_OF_ONE_TRACE && fitsHistoryWeeks(startTimesMs(trace));
+}
+
+function charactersOf({ spans }: ClaimedTrace): number {
+  return JSON.stringify(spans).length;
+}
+
+function startTimesMs({ spans }: ClaimedTrace): number[] {
+  return spans.map(({ data }) =>
+    convertUnixNanoToUnixMs(normalizeOtlpUnixNano(data.span.startTimeUnixNano)),
+  );
 }

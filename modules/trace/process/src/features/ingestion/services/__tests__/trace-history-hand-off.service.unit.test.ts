@@ -7,6 +7,7 @@ import type {
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { ImportTracesCommand } from "../../../../eventing/trace-import.commands.ts";
 import {
   type HistoryTrace,
   TraceHistoryHandOffService,
@@ -14,13 +15,30 @@ import {
 
 const NOW = 1_700_000_000_000;
 
-function traceOf({ id, spans = 2, name = "span" }: { id: string; spans?: number; name?: string }) {
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+function traceOf({
+  id,
+  spans = 2,
+  name = "span",
+  startedAt = () => NOW,
+}: {
+  id: string;
+  spans?: number;
+  name?: string;
+  startedAt?: (span: number) => number;
+}) {
   const outcome = { traceId: id, evaluationId: `${id}-eval` };
   return {
     traceId: id,
     spans: Array.from({ length: spans }, (_, index) => ({
       tenantId: "project-1",
-      span: { traceId: id, spanId: `${id}-${index}`, name } as OtlpSpan,
+      span: {
+        traceId: id,
+        spanId: `${id}-${index}`,
+        name,
+        startTimeUnixNano: `${startedAt(index)}000000`,
+      } as OtlpSpan,
       resource: null,
       instrumentationScope: null,
       piiRedactionLevel: "ESSENTIAL",
@@ -92,6 +110,51 @@ describe("given old traces to hand to the pipeline", () => {
       await service.ingest(["a", "b", "c"].map((id) => traceOf({ id, name: long })));
 
       expect(imported.map(tracesOf)).toEqual([["a", "b"], ["c"]]);
+    });
+
+    /** @scenario "Old traces of many weeks travel in several commands" */
+    it("cuts them between traces, by the weeks they started in", async () => {
+      const { service, imported, tracesOf } = handOff();
+      const traces = Array.from({ length: 120 }, (_, week) =>
+        traceOf({ id: `t${week}`, startedAt: () => NOW - week * WEEK_MS }),
+      );
+
+      await service.ingest(traces);
+
+      expect(imported.map((command) => tracesOf(command).length)).toEqual([50, 50, 20]);
+      expect(imported.flatMap(tracesOf)).toEqual(traces.map(({ traceId }) => traceId));
+    });
+
+    /** @scenario "Old traces sent twice at once count once" */
+    it("puts the same traces on the same lane, and others on others", async () => {
+      const { service, imported } = handOff();
+      const ids = Array.from({ length: 20 }, (_, index) => `t${index}`);
+
+      for (const id of [...ids, ...ids]) await service.ingest([traceOf({ id })]);
+
+      const lanes = imported.map((command) => ImportTracesCommand.getGroupKey(command));
+      expect(lanes.slice(20)).toEqual(lanes.slice(0, 20));
+      expect(new Set(lanes).size).toBeGreaterThan(1);
+    });
+  });
+
+  describe("when no command can carry one of them", () => {
+    const tooLarge = traceOf({ id: "odd", name: "x".repeat(8_100_000) });
+    const tooLong = traceOf({ id: "odd", spans: 51, startedAt: (span) => NOW - span * WEEK_MS });
+
+    /** @scenario "A trace no command can carry goes span by span" */
+    it.each([
+      ["its size", tooLarge],
+      ["the weeks it covers", tooLong],
+    ])("records that one span by span, for %s", async (_, odd) => {
+      const { service, imported, recorded, outcomes, tracesOf } = handOff();
+
+      const answers = await service.ingest([odd, traceOf({ id: "new" })]);
+
+      expect(imported.map(tracesOf)).toEqual([["new"]]);
+      expect(recorded).toHaveLength(odd.spans.length);
+      expect(outcomes.map(({ traceId }) => traceId)).toEqual(["odd"]);
+      expect(new Set(answers.map(({ status }) => status))).toEqual(new Set(["collected"]));
     });
   });
 
