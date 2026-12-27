@@ -158,7 +158,7 @@ export function CostStrip({
     <HStack
       data-testid="cost-strip"
       gap={4}
-      flexWrap={{ base: "wrap", xl: "nowrap" }}
+      flexWrap="wrap"
       minHeight="56px"
       paddingLeft={6}
       // Clears the Ask Langy pill the shell pins to the bottom right corner.
@@ -215,8 +215,8 @@ export function CostStrip({
         gap={1.5}
         color="fg.muted"
         minWidth={0}
-        // Below xl the note takes its own line, so it is read whole, not cut.
-        flex={{ base: "1 1 100%", xl: 1 }}
+        // Takes its own line where little room is left, as beside Langy's panel.
+        flex="1 1 240px"
         alignItems="flex-start"
       >
         <Clock size={12} aria-hidden style={{ flexShrink: 0, marginTop: 3 }} />

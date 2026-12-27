@@ -277,6 +277,13 @@ Feature: Langy drives the open page through typed UI actions
     Then that tab navigates and claims the action
 
   @unit
+  Scenario: The card for an action on the open page links nowhere else
+    Given the user's open page carried out an action
+    When Langy's result card renders
+    Then the card names the action
+    And it offers no link, as the user is already on the page that changed
+
+  @unit
   Scenario: The worker env carries the conversation id for the UI channel
     Given a worker is spawned for a conversation
     Then its environment names that conversation for the CLI's ui call
