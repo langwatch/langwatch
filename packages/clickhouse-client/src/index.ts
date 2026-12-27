@@ -65,6 +65,7 @@ export {
   ClickHouseVendorClientFactory,
   createVendorClientResiliencePolicy,
   createResilientVendorClient,
+  COUNT_SETTINGS,
   DEFAULT_CLICKHOUSE_SETTINGS,
   READ_BACK_FOLD_INSERT_SETTINGS,
   withClickHouseDefaultQuerySettings,

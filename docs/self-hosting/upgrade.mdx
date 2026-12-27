@@ -444,7 +444,7 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 This applies only with `clickhouse.cold.enabled: true`, which is off by default. New data used to go straight to S3. It now stays on the local disk until it is older than `clickhouse.cold.defaultTtlDays` (49 days by default), and then moves to S3. Data already on S3 stays there.
 
-Before you upgrade, grow the `data` PersistentVolumeClaim of each ClickHouse pod so it holds that many days. See [Storage sizing](/self-hosting/configuration/sizing-and-scaling#storage-sizing) for how much that is.
+Before you upgrade, grow the `data` PersistentVolumeClaim of each ClickHouse pod so it holds that many days. See [Storage sizing](/self-hosting/configuration/storage-sizing) for how much that is.
 
 If the disk can't grow, make ClickHouse move its largest parts to S3 early. With `0.2` it does so once less than 20% of the disk is free:
 

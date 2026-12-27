@@ -7655,6 +7655,55 @@ from .post_api_evaluators_response_200_fields_item import PostApiEvaluatorsRespo
 from .post_api_evaluators_response_200_labels_item import PostApiEvaluatorsResponse200LabelsItem
 from .post_api_evaluators_response_200_output_fields_item import PostApiEvaluatorsResponse200OutputFieldsItem
 from .post_api_evaluators_response_200_updated_by_type_0 import PostApiEvaluatorsResponse200UpdatedByType0
+from .post_api_evaluators_version_restore_body import PostApiEvaluatorsVersionRestoreBody
+from .post_api_evaluators_version_restore_response_200 import PostApiEvaluatorsVersionRestoreResponse200
+from .post_api_evaluators_version_restore_response_200_evaluator import (
+    PostApiEvaluatorsVersionRestoreResponse200Evaluator,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_config_type_0 import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorConfigType0,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_created_by_type_0 import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorCreatedByType0,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_decision_asks_type_0 import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_decision_asks_type_0_questions_item_type_0 import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0QuestionsItemType0,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_decision_asks_type_0_questions_item_type_1 import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0QuestionsItemType1,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_decision_asks_type_0_questions_item_type_1_range import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0QuestionsItemType1Range,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_decision_asks_type_0_questions_item_type_2 import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0QuestionsItemType2,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_decision_asks_type_0_questions_item_type_2_options_item import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0QuestionsItemType2OptionsItem,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_decision_asks_type_0_reasons import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0Reasons,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_decision_asks_type_0_reasons_options_item import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0ReasonsOptionsItem,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_fields_item import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorFieldsItem,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_labels_item import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorLabelsItem,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_output_fields_item import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorOutputFieldsItem,
+)
+from .post_api_evaluators_version_restore_response_200_evaluator_updated_by_type_0 import (
+    PostApiEvaluatorsVersionRestoreResponse200EvaluatorUpdatedByType0,
+)
+from .post_api_evaluators_version_restore_response_400 import PostApiEvaluatorsVersionRestoreResponse400
+from .post_api_evaluators_version_restore_response_404 import PostApiEvaluatorsVersionRestoreResponse404
 from .post_api_events_track_body import PostApiEventsTrackBody
 from .post_api_events_track_body_event_details import PostApiEventsTrackBodyEventDetails
 from .post_api_events_track_body_metrics import PostApiEventsTrackBodyMetrics
@@ -9359,6 +9408,11 @@ from .post_api_monitors_estimate_body_engine_range import PostApiMonitorsEstimat
 from .post_api_monitors_estimate_body_engine_reasons_item import PostApiMonitorsEstimateBodyEngineReasonsItem
 from .post_api_monitors_estimate_body_engine_result_type import PostApiMonitorsEstimateBodyEngineResultType
 from .post_api_monitors_estimate_body_level import PostApiMonitorsEstimateBodyLevel
+from .post_api_monitors_estimate_body_preconditions_item import PostApiMonitorsEstimateBodyPreconditionsItem
+from .post_api_monitors_estimate_body_preconditions_item_field_type_0 import (
+    PostApiMonitorsEstimateBodyPreconditionsItemFieldType0,
+)
+from .post_api_monitors_estimate_body_preconditions_item_rule import PostApiMonitorsEstimateBodyPreconditionsItemRule
 from .post_api_monitors_estimate_response_200_type_0 import PostApiMonitorsEstimateResponse200Type0
 from .post_api_monitors_estimate_response_200_type_0_calls import PostApiMonitorsEstimateResponse200Type0Calls
 from .post_api_monitors_estimate_response_200_type_0_matched import PostApiMonitorsEstimateResponse200Type0Matched
@@ -16949,6 +17003,25 @@ __all__ = (
     "PostApiEvaluatorsResponse200LabelsItem",
     "PostApiEvaluatorsResponse200OutputFieldsItem",
     "PostApiEvaluatorsResponse200UpdatedByType0",
+    "PostApiEvaluatorsVersionRestoreBody",
+    "PostApiEvaluatorsVersionRestoreResponse200",
+    "PostApiEvaluatorsVersionRestoreResponse200Evaluator",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorConfigType0",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorCreatedByType0",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0QuestionsItemType0",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0QuestionsItemType1",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0QuestionsItemType1Range",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0QuestionsItemType2",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0QuestionsItemType2OptionsItem",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0Reasons",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorDecisionAsksType0ReasonsOptionsItem",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorFieldsItem",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorLabelsItem",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorOutputFieldsItem",
+    "PostApiEvaluatorsVersionRestoreResponse200EvaluatorUpdatedByType0",
+    "PostApiEvaluatorsVersionRestoreResponse400",
+    "PostApiEvaluatorsVersionRestoreResponse404",
     "PostApiEventsTrackBody",
     "PostApiEventsTrackBodyEventDetails",
     "PostApiEventsTrackBodyMetrics",
@@ -17749,6 +17822,9 @@ __all__ = (
     "PostApiMonitorsEstimateBodyEngineReasonsItem",
     "PostApiMonitorsEstimateBodyEngineResultType",
     "PostApiMonitorsEstimateBodyLevel",
+    "PostApiMonitorsEstimateBodyPreconditionsItem",
+    "PostApiMonitorsEstimateBodyPreconditionsItemFieldType0",
+    "PostApiMonitorsEstimateBodyPreconditionsItemRule",
     "PostApiMonitorsEstimateResponse200Type0",
     "PostApiMonitorsEstimateResponse200Type0Calls",
     "PostApiMonitorsEstimateResponse200Type0Matched",

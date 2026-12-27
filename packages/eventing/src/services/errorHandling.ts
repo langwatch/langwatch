@@ -309,6 +309,31 @@ export class FoldStateNotVisibleError extends RecoverableError {
 }
 
 /**
+ * Redis refused a fold's new cached state while the older entry is still there. The job runs again
+ * from that entry, which lists the events it holds, so the batch is counted once; completing it
+ * instead would let the next batch continue from a state without it.
+ */
+export class FoldCacheWriteRefusedError extends RecoverableError {
+  override readonly name = "FoldCacheWriteRefusedError";
+
+  constructor({
+    keyPrefix,
+    aggregateId,
+    cause,
+  }: {
+    keyPrefix: string;
+    aggregateId: string;
+    cause: unknown;
+  }) {
+    super(
+      `Redis refused the cached state of fold ${keyPrefix} for aggregate ${aggregateId}, whose older entry is still cached; the batch runs again from that entry`,
+      { keyPrefix, aggregateId },
+      cause,
+    );
+  }
+}
+
+/**
  * Error thrown when validation fails (invalid data, missing fields, etc.). `reason` is a sentence
  * of ours that quotes no payload: what refused the payload is the `cause`, logged by its facts.
  */

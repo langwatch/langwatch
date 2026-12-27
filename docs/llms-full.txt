@@ -24108,6 +24108,15 @@ Manage evaluator configurations for your project. Create, update, and organize e
 
 ---
 
+# FILE: ./api-reference/evaluators-config/restore-an-evaluator-version.mdx
+
+---
+title: "Restore an evaluator version"
+openapi: "POST /api/v1/evaluators/{evaluatorId}/versions/{version}/restore"
+---
+
+---
+
 # FILE: ./api-reference/evaluators-config/update-evaluators.mdx
 
 ---
@@ -44167,17 +44176,20 @@ Guardrails add latency. For time-sensitive applications:
 ---
 title: "Set up online evaluations from the CLI or MCP"
 sidebarTitle: CLI and MCP
-description: Create, check and change an online evaluation with a query and a level from the LangWatch CLI or from a coding agent over MCP, then add the alert.
+description: Create, check, price and change an online evaluation from the LangWatch CLI or from your own coding agent over MCP, then read the results and add the alert.
 ---
 
 An online evaluation has a query that chooses what to judge, a level that says what one judged item is, and a saved evaluator. The CLI and the MCP server set all three, so a coding agent can do it without the screen.
 
 | Step | CLI | MCP tool |
 |------|-----|----------|
+| Turn on a ready-made one | `langwatch monitor templates`, `langwatch monitor apply-template` | `platform_list_monitor_templates`, `platform_apply_monitor_template` |
 | Create the evaluator | `langwatch evaluator create` | `platform_create_evaluator` |
-| Check the query | `langwatch monitor check-query` | `platform_check_monitor_query` |
+| Check the query and its cost | `langwatch monitor check-query` | `platform_check_monitor_query` |
 | Create the online evaluation | `langwatch monitor create` | `platform_create_monitor` |
-| Change it | `langwatch monitor update` | `platform_update_monitor` |
+| Change it, switch it on or off | `langwatch monitor update` | `platform_update_monitor` |
+| Read the results | `langwatch query run` | `run_query` |
+| Change the evaluator, go back to a version | `langwatch evaluator update`, `langwatch evaluator restore` | `platform_update_evaluator`, `platform_restore_evaluator_version` |
 | Add the alert | `langwatch trigger create` | `platform_create_trigger` |
 
 ## Judge conversations, step by step
@@ -44212,11 +44224,27 @@ langwatch monitor check-query --level conversation \
 The answer has the variables the query gives the evaluator, about how many conversations matched a day over the last days, and what judging them costs. It has counts and issues, never trace content, and does not save the evaluation.
 </Step>
 
-<Step title="Create it">
+<Step title="Look at what it matches">
+Run the query yourself with a `LIMIT` to read a few of the traces it picks. The end rule, the conditions of `--only-when` and a batch's window are not part of the query, so they are not applied here.
+
+```bash
+(cat conversations.sql; echo "LIMIT 5") > sample.sql
+langwatch query run --sql-file sample.sql
+```
+</Step>
+
+<Step title="Create it switched off">
 ```bash
 langwatch monitor create "Request solved" --level conversation \
   --query-file conversations.sql --evaluator-id <evaluatorId> \
-  --sample 0.5 --daily-cap 5
+  --sample 0.5 --daily-cap 5 --disabled
+```
+</Step>
+
+<Step title="Switch it on">
+```bash
+langwatch monitor get <monitorId>
+langwatch monitor update <monitorId> --enabled true
 ```
 </Step>
 
@@ -44235,6 +44263,31 @@ langwatch trigger create "Request not solved" \
 A trace that names no origin is judged about five minutes after it arrives, once LangWatch counts it as application traffic.
 
 Over MCP the same fields are `level`, `query`, `evaluatorId`, `sample` and `dailyCapUsd` on `platform_create_monitor`, and `monitorId`, `query`, `action` and `actionParams` on `platform_create_trigger`.
+
+## Start from a template
+
+`langwatch monitor templates` lists the ready-made online evaluations. A template saves its own evaluator and online evaluation, which runs at once on every match. A template that calls a model gets a daily cap of 1 USD. One that judges with the query alone is free of charge and has no cap.
+
+```bash
+langwatch monitor apply-template task-resolved
+langwatch monitor apply-template required-tool-called --span search_orders
+```
+
+A template that judges one tool needs `--span`. The list ends with the tool spans your project sent in the last 7 days.
+
+## Judge only when a condition holds
+
+`--only-when` (`preconditions` over MCP) adds conditions a match must also meet, all of them. Pass the same ones to `check-query` and the count and the cost include them.
+
+```bash
+langwatch monitor check-query --evaluator-id <evaluatorId> \
+  --only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'
+
+langwatch monitor update <monitorId> \
+  --only-when '[{"field":"metadata.value","key":"plan","rule":"is","value":"pro"}]'
+```
+
+The rules are `is`, `contains`, `not_contains` and `matches_regex`. `--only-when none` removes the conditions. A batch does not read them: put the condition in its query.
 
 ## Levels
 
@@ -44303,6 +44356,20 @@ A create through the [REST API](/api-reference/monitors/overview) never adds a q
 | Sort into categories | `langevals/llm_category` | `model`, `prompt`, `categories` |
 | Judge with the query alone, with no model | `langwatch/query` | `resultType`, `column`, `failOnMatch` |
 
+A judge runs on an LLM or on a decision model, whichever `model` names. A judge on a decision model can answer up to 4 more questions in the same call, and pick a reason when it fails:
+
+```bash
+langwatch evaluator update <evaluatorId> --decision-asks '{
+  "questions": [
+    { "id": "tone", "kind": "boolean", "instructions": "Is the reply polite?" },
+    { "id": "effort", "kind": "score", "range": { "min": 1, "max": 5 }, "instructions": "How much effort did the user need?" }
+  ],
+  "reasons": { "options": [{ "name": "wrong_order", "description": "Changed the wrong order" }], "askWhen": "fail" }
+}'
+```
+
+For a check in Python, use `langwatch evaluator create "No card numbers" --code check.py --input output`.
+
 `--fail-on` (`failOn` over MCP) sets the answers that count as a fail, for example `--fail-on rude,dismissive` on a category judge. `langwatch evaluator types` lists the rest.
 
 ## Change an online evaluation
@@ -44317,7 +44384,29 @@ langwatch monitor update <monitorId> --enabled false
 
 There is one addition. A new query on a conversation that has no end rule and no idle timeout also gets the default end rule, because a conversation that never ends is never judged. The REST API does not add it: send `endRule` with the query.
 
-A change of query or level, or one CLI flag of a schedule or end rule, reads the saved evaluation first. The API key then needs `evaluations:view` as well as `evaluations:update`.
+A change of query, level or conditions, or one CLI flag of a schedule or end rule, reads the saved evaluation first. The API key then needs `evaluations:view` as well as `evaluations:update`.
+
+## Change the evaluator, and go back
+
+Each update that changes something saves a new version. An online evaluation runs the latest one, or the version a label points at.
+
+```bash
+langwatch evaluator update <evaluatorId> --settings '{"model":"openai/gpt-6-luna","prompt":"..."}' \
+  --commit-message "Shorter prompt"
+langwatch evaluator versions <evaluatorId>
+langwatch evaluator restore <evaluatorId> 2
+langwatch evaluator deploy <evaluatorId> production --version 2
+```
+
+`restore` brings the whole old version back as the newest one: name, settings, failing answers, extra questions, and the workflow of a workflow evaluator. When the evaluator already is that version, no new version is saved and the answer says so. A restore does not move a label.
+
+## Read the results
+
+Results are in `evaluations`. `EvaluatorId` holds the id of the monitor:
+
+```bash
+langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' LIMIT 20"
+```
 
 ## When a query is refused
 
@@ -81295,6 +81384,52 @@ queryable; gated surfaces re-gate.
 
 ---
 
+# FILE: ./self-hosting/configuration/background-work.mdx
+
+---
+title: Background work and a busy PostgreSQL
+description: "Make LangWatch's background work give way while PostgreSQL is busy: the settings, the metrics and what they affect"
+---
+
+Workers and the app share one PostgreSQL. Each worker times a small test query to see when the database is busy. By default it only measures, and holds no background work back.
+
+## Make background work give way
+
+Set `OUTBOX_DATABASE_PRESSURE_GATE` to `enforce` to make background work give way. Each worker then runs less background work at once while the test query is slow, pauses if it stays slow, and picks up again as the database calms.
+
+When there is no room for more work and no piece has started for 30 seconds, a worker may still start one more piece, as soon as one of its queues is free to run it.
+
+Look at [the metrics](#metrics) first, and check that requests improve after you turn it on: the test query can miss some kinds of load. One slow test query is enough to slow background work for a few seconds.
+
+Background work here means the follow-up steps LangWatch's process managers queue in PostgreSQL. Trace ingestion, other queue jobs and the retry of failed hand-offs between them are not slowed.
+
+The test query uses one extra database connection per worker, or two for a moment when it replaces one that stopped answering. With the setting `off` it uses none.
+
+## Settings
+
+Two settings in `workers.extraEnvs` control this:
+
+| Setting                             | Default   | What it does                                                                                           |
+| ----------------------------------- | --------- | ------------------------------------------------------------------------------------------------------ |
+| `OUTBOX_DATABASE_PRESSURE_GATE`     | `observe` | `observe` measures and counts without holding anything back; `enforce` slows background work while the database is busy; `off` turns it off |
+| `OUTBOX_DATABASE_PRESSURE_FLOOR_MS` | `2`       | How slow the test query must be, in milliseconds, before the database can count as busy |
+
+## Metrics
+
+Three metrics show what each worker sees. With `observe` they are estimates of what `enforce` would do, based on the work that ran while no work was held back:
+
+- `es_process_outbox_pressure_limit`: how much background work may run at once (`0` while paused)
+- `es_process_outbox_pressure_paused_seconds_total`: how long background work has been paused
+- `es_process_outbox_pressure_held_total`: how often background work was held back. The `held` label says whether it was one piece of work (`intent`) or a check for new work (`drain`); a `drain` can count when no work was waiting
+
+## Stop a statement that runs too long
+
+To stop any single statement from a worker running too long, add `statement_timeout` in milliseconds to that role's `DATABASE_URL`, for example `?statement_timeout=30000`.
+
+See [Sizing & Scaling](/self-hosting/configuration/sizing-and-scaling#what-to-scale-first) for what to scale when PostgreSQL stays busy.
+
+---
+
 # FILE: ./self-hosting/configuration/backups.mdx
 
 ---
@@ -81499,7 +81634,7 @@ The name to restore is the path after `Disk('backups', ...)`. Replace `default` 
 
 ## ClickHouse Cold Storage
 
-Cold storage is separate from backups, and optional. It moves older data from local disk to S3. It is off by default, and we recommend leaving it off: S3 requests usually cost more than the disk it frees, and older data is slower to query. [Give ClickHouse a larger local disk](/self-hosting/configuration/sizing-and-scaling#clickhouse-cold-storage-s3-optional) instead.
+Cold storage is separate from backups, and optional. It moves older data from local disk to S3. It is off by default, and we recommend leaving it off: S3 requests usually cost more than the disk it frees, and older data is slower to query. [Give ClickHouse a larger local disk](/self-hosting/configuration/storage-sizing#clickhouse-cold-storage-s3-optional) instead.
 
 ### How It Works
 
@@ -83176,7 +83311,7 @@ How much trace data each profile can take. Each profile accepts spans faster tha
 - Per day, per month and disk follow the processing rate, which is what the install keeps up with all day.
 - Treat these as ceilings and plan to run at about 70% of them. Long prompts and completions lower them.
 - Per day and per month assume the same rate around the clock. Size for your busiest hour.
-- Disk is an estimate at about 4.7 KB per span, before free space for merges; short texts take less. `size-prod.yaml` gives ClickHouse 100Gi, which fills in about 9 hours at full rate: give it more storage. See [Storage sizing](#storage-sizing).
+- Disk is an estimate at about 4.7 KB per span, before free space for merges; short texts take less. `size-prod.yaml` gives ClickHouse 100Gi, which fills in about 9 hours at full rate: give it more storage. See [Storage sizing](/self-hosting/configuration/storage-sizing).
 - `size-minimal.yaml` and `size-dev.yaml` give Redis more memory than their rate needs, which leaves room for queued jobs when the workers fall behind. Keep at least the limit the profile ships.
 - `size-minimal.yaml` is held back by ClickHouse memory. Setting `clickhouse.memory` to 2Gi roughly doubles its processing rate.
 
@@ -83278,32 +83413,7 @@ LIMIT 10
 
 ### Background work and a busy PostgreSQL
 
-Workers and the app share one PostgreSQL. Each worker times a small test query to see when the database is busy. By default it only measures, and holds no background work back.
-
-Set `OUTBOX_DATABASE_PRESSURE_GATE` to `enforce` to make background work give way. Each worker then runs less background work at once while the test query is slow, pauses if it stays slow, and picks up again as the database calms.
-
-When there is no room for more work and no piece has started for 30 seconds, a worker may still start one more piece, as soon as one of its queues is free to run it.
-
-Look at the metrics below first, and check that requests improve after you turn it on: the test query can miss some kinds of load. One slow test query is enough to slow background work for a few seconds.
-
-Background work here means the follow-up steps LangWatch's process managers queue in PostgreSQL. Trace ingestion, other queue jobs and the retry of failed hand-offs between them are not slowed.
-
-The test query uses one extra database connection per worker, or two for a moment when it replaces one that stopped answering. With the setting `off` it uses none.
-
-Two settings in `workers.extraEnvs` control this:
-
-| Setting                             | Default   | What it does                                                                                           |
-| ----------------------------------- | --------- | ------------------------------------------------------------------------------------------------------ |
-| `OUTBOX_DATABASE_PRESSURE_GATE`     | `observe` | `observe` measures and counts without holding anything back; `enforce` slows background work while the database is busy; `off` turns it off |
-| `OUTBOX_DATABASE_PRESSURE_FLOOR_MS` | `2`       | How slow the test query must be, in milliseconds, before the database can count as busy |
-
-Three metrics show what each worker sees. With `observe` they are estimates of what `enforce` would do, based on the work that ran while no work was held back:
-
-- `es_process_outbox_pressure_limit`: how much background work may run at once (`0` while paused)
-- `es_process_outbox_pressure_paused_seconds_total`: how long background work has been paused
-- `es_process_outbox_pressure_held_total`: how often background work was held back. The `held` label says whether it was one piece of work (`intent`) or a check for new work (`drain`); a `drain` can count when no work was waiting
-
-To stop any single statement from a worker running too long, add `statement_timeout` in milliseconds to that role's `DATABASE_URL`, for example `?statement_timeout=30000`.
+Workers can slow their background work down while PostgreSQL is busy. By default they only measure. See [Background work and a busy PostgreSQL](/self-hosting/configuration/background-work) for the settings and the metrics.
 
 ## Scaling Guidelines
 
@@ -83316,7 +83426,7 @@ To stop any single statement from a worker running too long, add `statement_time
 | Trace ingestion is slow, each worker near one core | LangWatch Workers | Increase `workers.replicaCount` (about 350 spans per second each) |
 | One project falls behind while others keep up       | LangWatch Workers  | Raise `LANGWATCH_DISPATCH_TENANT_CAP` in `workers.extraEnvs` (default `50`) |
 | UI is slow, many concurrent users                   | LangWatch App      | Increase `app.replicaCount`                                          |
-| Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](#background-work-and-a-busy-postgresql) |
+| Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](/self-hosting/configuration/background-work) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Traces wait while the workers' CPU is low           | ClickHouse         | Check `clickhouse.asyncInsertBusyTimeoutMs`; see [How long a write waits](#how-long-a-write-waits) |
 | Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
@@ -83330,10 +83440,13 @@ Everything that runs Python code starts a Python process in the NLP service: cod
 
 Exact match evaluations and basic rules without a regular expression run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, and many rules on a long text. Guardrails with a regex rule, blocklist, format or context check on streamed chunks run on LangEvals and do not count here.
 
-- The limit is 8 for each CPU the replica may use, counting at least 2 CPUs. A replica with the chart's 1 CPU limit runs 16 at once.
+- The limit is 4 for each CPU of the container's CPU limit, and at least 2. A replica with the chart's 1 CPU limit runs 4 at once, and one with 2 CPUs runs 8. Without a CPU limit, and on AWS Lambda, it is 8 for each CPU the service may use (`GOMAXPROCS`), counting at least 2 CPUs, so never below 16.
+- A short run is nearly all CPU, so a higher limit does not complete more of them and makes each one slower. With 1 CPU and 360 traces to evaluate at once, a code check called over the API took 1.7 s (slowest 5%: 2.4 s) at 4 runs at once, and 3.5 s (4.4 s) at 8. On an idle service it took 0.3 s.
+- If your code spends most of its time waiting for other services, raise the limit. For code that waits 1 second, a 1 CPU service completed about 3 runs a second at 4 at once and 6 at 8 or more.
 - To change it, set `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS` in `langwatch_nlp.extraEnvs`. Each process takes about 14 MB before the memory your code uses, so raise the memory limit with it.
 - One short run takes about 0.25 CPU seconds, nearly all of it to start Python. A replica completes about 2 runs a second with a 500m CPU limit, 3 with 1 CPU and 6 with 2 CPUs. Plan for half of that: a replica that receives runs as fast as it can complete them does not catch up after a burst. Your own code adds to it.
 - A run waits for at most half of its time limit, or half of the time its caller waits if that is shorter.
+- A run somebody waits for, such as a guardrail or a call to the evaluate API, starts before queued online evaluations. After 3 of them in a row, one queued evaluation starts, so the queue always advances. If a queued evaluation runs a workflow, an evaluator or an agent that calls another one through LangWatch, the code of that second call starts with the runs somebody waits for.
 - A queued online evaluation with a code evaluator, a workflow evaluator or an exact check that gets no turn is tried again after 5 seconds, until its retry window ends. A gateway guardrail that gets no turn answers a `503` the caller can send again, or lets the request through if you set it to fail open. Every other run ends with an error that asks to try again.
 - The limit is soft. Code with an open connection to the host and port of the configured `LANGWATCH_ENDPOINT` does not count towards it, so that code which calls a workflow does not hold back that workflow's own code. When the connection closes the code counts again, and a replica can run more processes than the limit until enough of them end.
 
@@ -83380,62 +83493,7 @@ spec:
 
 ## Storage Sizing
 
-### ClickHouse hot storage
-
-Disk use depends on how many spans a trace has and how long its inputs and outputs are. These are compressed sizes on one replica, for the tables that hold traces, spans and their events:
-
-| Spans per trace | GB per million traces, short texts | GB per million traces, average | Disk to provision, average |
-| --- | --- | --- | --- |
-| 1 | ~3 | ~6 | ~9 GB |
-| 3 | ~7 | ~16 | ~22 GB |
-| 6 | ~12 | ~30 | ~42 GB |
-| 10 | ~19 | ~48 | ~69 GB |
-| 20 | ~37 | ~95 | ~136 GB |
-| 50 | ~91 | ~236 | ~338 GB |
-
-- The average is about 1.4 KB per trace plus 4.7 KB per span, measured across all kinds of traffic, coding agents included. Short texts take about 1.8 KB per span. Long prompts, long tool results and retrieved documents can take 10 KB per span or more.
-- "Disk to provision" leaves 30% of the volume free. ClickHouse writes a merged copy before it deletes the originals, so a full disk stops merges and then inserts.
-- Each replica stores all the data. With `clickhouse.replicas: 3`, provision this size three times.
-- An online evaluation that runs on every trace adds at least 1 GB per million runs, more when it reads long inputs.
-- Not included: log records and metrics, which coding agents also send, stored files, and ClickHouse's own system logs.
-
-Multiply by the traces you keep. For 1 million traces a month at the average size, one replica needs:
-
-| Spans per trace | Disk, 90 days | Disk, 1 year | Disk, 5 years |
-| --- | --- | --- | --- |
-| 3 | ~65 GB | ~270 GB | ~1.3 TB |
-| 6 | ~125 GB | ~510 GB | ~2.5 TB |
-| 10 | ~210 GB | ~830 GB | ~4.1 TB |
-| 20 | ~400 GB | ~1.6 TB | ~8.2 TB |
-
-Set the size with `clickhouse.storage.size` when you install. On a running install, grow the `data` PersistentVolumeClaim of each ClickHouse pod: Kubernetes refuses a new size through the chart, and the storage class must allow volume expansion.
-
-### ClickHouse cold storage (S3, optional)
-
-Cold storage moves older data to S3. It is off by default, and we recommend leaving it off: it usually costs more than it saves. Give ClickHouse a larger local disk instead.
-
-- S3 charges for every request. ClickHouse rewrites whole parts on S3 when it merges them and when rows in them expire, and those requests can cost far more than storing the data.
-- Every replica writes its own copy to S3, so 3 replicas store the cold data three times and pay for the requests three times.
-- Queries without a date range read the old data from S3, which is much slower than local disk.
-
-If you still want it, set `clickhouse.cold.enabled: true`, plus `clickhouse.objectStorage.bucket` and its `region` or `endpoint`. Data older than `clickhouse.cold.defaultTtlDays` (49) then moves to S3. Keep it a multiple of 7, to match ClickHouse's weekly partitions, and size the local disk for the days before the move.
-
-<Warning>
-  Decide before the first start. ClickHouse refuses to switch an existing table to the cold storage policy. It also can't start once `clickhouse.cold.enabled` goes back to `false`, because the tables still use that policy. To stop moving data by age, raise `clickhouse.cold.defaultTtlDays` to `9999` instead.
-  Raise or remove any `CLICKHOUSE_COLD_STORAGE_<TABLE>_TTL_DAYS` you set too, since it takes precedence, then check the result with `SHOW CREATE TABLE`.
-
-  Keep the bucket: data already on S3 stays there, and new data still goes there when the local disk is full.
-</Warning>
-
-### PostgreSQL
-
-- Grows slowly: metadata only (users, projects, configurations)
-- 10-20 GB is sufficient for the size profiles on this page
-
-### Redis
-
-- Minimal storage: job queue, cache and sessions
-- 1-5 GB is sufficient
+See [Storage Sizing](/self-hosting/configuration/storage-sizing) for the ClickHouse disk to provision per million traces, S3 cold storage, PostgreSQL and Redis.
 
 ## Redis or Valkey
 
@@ -83459,7 +83517,6 @@ For an external server, use Redis 7.0 or later, or Valkey 7.2 or later.
   For ClickHouse, prioritize memory over CPU. ClickHouse benefits from large memory for caching and
   merge operations.
 </Tip>
-
 ---
 
 # FILE: ./self-hosting/configuration/sso.mdx
@@ -83703,6 +83760,74 @@ Installations that configure a sign-in provider in the deployment settings
 keep working after an upgrade, with the same redirect URI. To move to a
 connection set up in **Settings**, follow
 [Move to your own identity provider](/platform/sso-update).
+
+---
+
+# FILE: ./self-hosting/configuration/storage-sizing.mdx
+
+---
+title: Storage Sizing
+description: "How much disk ClickHouse, PostgreSQL and Redis need for your traces, and when to use S3 cold storage"
+---
+
+ClickHouse holds your traces and needs most of the disk. PostgreSQL and Redis stay small. For CPU, memory and throughput, see [Sizing & Scaling](/self-hosting/configuration/sizing-and-scaling).
+
+## ClickHouse hot storage
+
+Disk use depends on how many spans a trace has and how long its inputs and outputs are. These are compressed sizes on one replica, for the tables that hold traces, spans and their events:
+
+| Spans per trace | GB per million traces, short texts | GB per million traces, average | Disk to provision, average |
+| --- | --- | --- | --- |
+| 1 | ~3 | ~6 | ~9 GB |
+| 3 | ~7 | ~16 | ~22 GB |
+| 6 | ~12 | ~30 | ~42 GB |
+| 10 | ~19 | ~48 | ~69 GB |
+| 20 | ~37 | ~95 | ~136 GB |
+| 50 | ~91 | ~236 | ~338 GB |
+
+- The average is about 1.4 KB per trace plus 4.7 KB per span, measured across all kinds of traffic, coding agents included. Short texts take about 1.8 KB per span. Long prompts, long tool results and retrieved documents can take 10 KB per span or more.
+- "Disk to provision" leaves 30% of the volume free. ClickHouse writes a merged copy before it deletes the originals, so a full disk stops merges and then inserts.
+- Each replica stores all the data. With `clickhouse.replicas: 3`, provision this size three times.
+- An online evaluation that runs on every trace adds at least 1 GB per million runs, more when it reads long inputs.
+- Not included: log records and metrics, which coding agents also send, stored files, and ClickHouse's own system logs.
+
+Multiply by the traces you keep. For 1 million traces a month at the average size, one replica needs:
+
+| Spans per trace | Disk, 90 days | Disk, 1 year | Disk, 5 years |
+| --- | --- | --- | --- |
+| 3 | ~65 GB | ~270 GB | ~1.3 TB |
+| 6 | ~125 GB | ~510 GB | ~2.5 TB |
+| 10 | ~210 GB | ~830 GB | ~4.1 TB |
+| 20 | ~400 GB | ~1.6 TB | ~8.2 TB |
+
+Set the size with `clickhouse.storage.size` when you install. On a running install, grow the `data` PersistentVolumeClaim of each ClickHouse pod: Kubernetes refuses a new size through the chart, and the storage class must allow volume expansion.
+
+## ClickHouse cold storage (S3, optional)
+
+Cold storage moves older data to S3. It is off by default, and we recommend leaving it off: it usually costs more than it saves. Give ClickHouse a larger local disk instead.
+
+- S3 charges for every request. ClickHouse rewrites whole parts on S3 when it merges them and when rows in them expire, and those requests can cost far more than storing the data.
+- Every replica writes its own copy to S3, so 3 replicas store the cold data three times and pay for the requests three times.
+- Queries without a date range read the old data from S3, which is much slower than local disk.
+
+If you still want it, set `clickhouse.cold.enabled: true`, plus `clickhouse.objectStorage.bucket` and its `region` or `endpoint`. Data older than `clickhouse.cold.defaultTtlDays` (49) then moves to S3. Keep it a multiple of 7, to match ClickHouse's weekly partitions, and size the local disk for the days before the move.
+
+<Warning>
+  Decide before the first start. ClickHouse refuses to switch an existing table to the cold storage policy. It also can't start once `clickhouse.cold.enabled` goes back to `false`, because the tables still use that policy. To stop moving data by age, raise `clickhouse.cold.defaultTtlDays` to `9999` instead.
+  Raise or remove any `CLICKHOUSE_COLD_STORAGE_<TABLE>_TTL_DAYS` you set too, since it takes precedence, then check the result with `SHOW CREATE TABLE`.
+
+  Keep the bucket: data already on S3 stays there, and new data still goes there when the local disk is full.
+</Warning>
+
+## PostgreSQL
+
+- Grows slowly: metadata only (users, projects, configurations)
+- 10-20 GB is sufficient for the [size profiles](/self-hosting/configuration/sizing-and-scaling#size-profiles)
+
+## Redis
+
+- Minimal storage: job queue, cache and sessions
+- 1-5 GB is sufficient
 
 ---
 
@@ -86165,7 +86290,7 @@ The `clickhouse-serverless` subchart auto-tunes internal parameters from two inp
 
 The `langwatch/clickhouse-serverless` Docker image is a performance-tweaked ClickHouse build optimized for LangWatch's traffic patterns, high-throughput event ingestion with concurrent analytical queries.
 
-**Storage**: all data on local SSD by default, with native `BACKUP`/`RESTORE` to S3. Moving older data to S3 is [optional and off by default](/self-hosting/configuration/sizing-and-scaling#clickhouse-cold-storage-s3-optional).
+**Storage**: all data on local SSD by default, with native `BACKUP`/`RESTORE` to S3. Moving older data to S3 is [optional and off by default](/self-hosting/configuration/storage-sizing#clickhouse-cold-storage-s3-optional).
 
 ### Redis
 
@@ -89187,7 +89312,7 @@ LangWatch includes Skynet, an internal event debugging tool that lets you inspec
 
 ### How much disk space does ClickHouse need?
 
-Roughly 2 to 5 KB per span (compressed), more with long texts. See [Sizing & Scaling](/self-hosting/configuration/sizing-and-scaling#storage-sizing) for detailed estimates.
+Roughly 2 to 5 KB per span (compressed), more with long texts. See [Storage Sizing](/self-hosting/configuration/storage-sizing) for detailed estimates.
 
 ### Can I use an existing PostgreSQL, Redis?
 
@@ -90299,7 +90424,7 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 This applies only with `clickhouse.cold.enabled: true`, which is off by default. New data used to go straight to S3. It now stays on the local disk until it is older than `clickhouse.cold.defaultTtlDays` (49 days by default), and then moves to S3. Data already on S3 stays there.
 
-Before you upgrade, grow the `data` PersistentVolumeClaim of each ClickHouse pod so it holds that many days. See [Storage sizing](/self-hosting/configuration/sizing-and-scaling#storage-sizing) for how much that is.
+Before you upgrade, grow the `data` PersistentVolumeClaim of each ClickHouse pod so it holds that many days. See [Storage sizing](/self-hosting/configuration/storage-sizing) for how much that is.
 
 If the disk can't grow, make ClickHouse move its largest parts to S3 early. With `0.2` it does so once less than 20% of the disk is free:
 
@@ -90489,7 +90614,7 @@ Sent with every report. `DISABLE_USAGE_STATS=true` stops the report as a whole.
 
 What it takes to support this install: how it is divided up, how people sign in, and whether the license names a hosted service.
 
-Sent with every report. `DISABLE_USAGE_STATS=true` stops the report as a whole.
+Sent with every report, except a field whose count failed that day. `DISABLE_USAGE_STATS=true` stops the report as a whole.
 
 | Field | Window | Why it is collected | Read from |
 |---|---|---|---|
@@ -90517,7 +90642,7 @@ No field of this category is in the usage report at this schema version.
 
 Who runs the install, how far they got, what they do with it and how they run it. This is the part you can switch off on the Checkup page without touching the rest.
 
-Switched off as a whole from **Settings, Checkup**. `hostname` has a switch of its own on the same page.
+Switched off as a whole from **Settings, Checkup**. `hostname` has a switch of its own on the same page. A field is left out on a day when its count failed.
 
 | Field | Window | Why it is collected | Read from |
 |---|---|---|---|
@@ -90589,7 +90714,7 @@ Switched off as a whole from **Settings, Checkup**. `hostname` has a switch of i
 | `instant_eval_judged_results` | lifetime | How many results Instant Evals judged, one per question per judged text (recalls add no row). | eval_results rows with Status judged, counted per organization and added up |
 | `instant_eval_judged_results_7d` | last 7 days | How many results Instant Evals judged, one per question per judged text (recalls add no row). Over the last seven days. | eval_results rows with Status judged, counted per organization and added up |
 | `instant_eval_judged_results_28d` | last 28 days | How many results Instant Evals judged, one per question per judged text (recalls add no row). Over the last twenty-eight days. | eval_results rows with Status judged, counted per organization and added up |
-| `online_evaluation_runs_7d` | last 7 days | How many online evaluations the install's evaluators answered or failed. Skipped runs are counted apart. | evaluation_runs of each project's own online evaluations, counted per project |
+| `online_evaluation_runs_7d` | last 7 days | How many online evaluations the install's evaluators answered or failed. Skipped runs are counted apart. | evaluation_runs recorded as online, or of an online evaluation the project still has, counted per project |
 | `online_evaluation_errors_7d` | last 7 days | How many of those runs failed, so an install whose judges stopped answering can be helped before somebody notices missing results. | evaluation_runs with Status error, counted per project |
 | `online_evaluations_skipped_7d` | last 7 days | How many online evaluations were skipped rather than run, because a judge with no model to call can show as skipped and not as failed. | evaluation_runs with Status skipped, counted per project |
 | `online_evaluations_by_engine_7d` | last 7 days | The same three counts per kind of evaluator (LLM judge, decision model, code and so on), which says whether one kind is failing or all of them. Under our own names for the kinds, never the name of an evaluation or a model. | evaluation_runs.Engine, or the kind the evaluator type runs on where none is recorded |
@@ -91457,6 +91582,10 @@ Discover the installed CLI contract first:
 langwatch monitor create --help
 ```
 
+With the LangWatch MCP server connected and no CLI, the same steps are tools: `platform_create_evaluator`, `platform_check_monitor_query`, `platform_create_monitor`, `platform_update_monitor`, `run_query` and `platform_create_trigger`.
+
+A ready-made one may already fit. `langwatch monitor templates` lists them, and `langwatch monitor apply-template <templateId>` creates the evaluator and an online evaluation that runs at once. One that calls a model gets a daily cap of 1 USD. One that judges a tool needs `--span <toolName>`.
+
 An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
 1. **Level.** Use `trace` for per-interaction quality, `conversation` for multi-message outcomes such as whether the request was solved, and `batch` with `--schedule` for a periodic review.
@@ -91469,6 +91598,8 @@ An online evaluation has three parts: a level, a query that chooses what to judg
      --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
+   `langwatch/query` judges with the query alone and costs nothing. `--code check.py --input output` saves a Python check. A judge whose `model` is a decision model can answer more questions in the same call with `--decision-asks`.
+
 3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition. At `trace` and `conversation` level the online evaluation sets the period itself, so add no time condition:
 
    ```sql online-evaluation
@@ -91477,13 +91608,15 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    WHERE Origin IN ('', 'application') AND TraceCount > 3
    ```
 
-   Check it before saving. The answer names each issue and what to change, and about how much matched. Nothing matched means the condition is wrong or there is no such traffic: say which.
+   Check it before saving. The answer names each issue and what to change, about how much matched, and what judging it costs a day. Nothing matched means the condition is wrong or there is no such traffic: say which.
 
    ```bash
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
    ```
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+   To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
+
+4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
 
    ```bash
    langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
@@ -91511,6 +91644,10 @@ langwatch monitor get <idOrSlugOrName> --format json
 ```
 
 The task is complete only when the created monitor appears with the intended evaluator, query, execution mode, level, sample rate, and enabled state. The API answers level `thread` for a conversation.
+
+## Change the Evaluator
+
+Each `langwatch evaluator update` that changes something saves a new version, and the online evaluation runs the latest one unless it names a label. Say what changed with `--commit-message`. `langwatch evaluator versions <id>` lists them and `langwatch evaluator restore <id> <version>` brings a whole old one back as the newest, or says it already is the same. Labels do not move by themselves.
 
 ## Add a Guardrail
 
@@ -91541,9 +91678,12 @@ Treat the snippet as a shape, not a substitute for the installed docs. Preserve 
 
 For an online evaluation:
 
-1. Send or reuse a representative traced interaction in the target project.
+1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Confirm a real evaluation result appears in Online Evaluations analytics.
+3. Check every 15 seconds, for up to 3 minutes, until the result of that trace has the status `processed`. Without one, sampling or the query may have left the trace out: try up to 3 other interactions the query matches, then tell the user the evaluation is not verified yet. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+   ```bash
+   langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
+   ```
 
 For a guardrail:
 
@@ -95275,6 +95415,10 @@ Discover the installed CLI contract first:
 langwatch monitor create --help
 ```
 
+With the LangWatch MCP server connected and no CLI, the same steps are tools: `platform_create_evaluator`, `platform_check_monitor_query`, `platform_create_monitor`, `platform_update_monitor`, `run_query` and `platform_create_trigger`.
+
+A ready-made one may already fit. `langwatch monitor templates` lists them, and `langwatch monitor apply-template <templateId>` creates the evaluator and an online evaluation that runs at once. One that calls a model gets a daily cap of 1 USD. One that judges a tool needs `--span <toolName>`.
+
 An online evaluation has three parts: a level, a query that chooses what to judge, and a saved evaluator.
 
 1. **Level.** Use `trace` for per-interaction quality, `conversation` for multi-message outcomes such as whether the request was solved, and `batch` with `--schedule` for a periodic review.
@@ -95287,6 +95431,8 @@ An online evaluation has three parts: a level, a query that chooses what to judg
      --settings '{"model":"openai/gpt-6-luna","prompt":"Did the agent solve what the user asked for?\n\n{{conversation}}"}' --format json
    ```
 
+   `langwatch/query` judges with the query alone and costs nothing. `--code check.py --input output` saves a Python check. A judge whose `model` is a decision model can answer more questions in the same call with `--decision-asks`.
+
 3. **Query.** Without `--query` the default one is saved when the evaluator can read it: application traffic only, with simulations and tests left out. At trace level an evaluator that cannot read it judges every trace, tests included. Write a query when the user wants a narrower set or must leave tests out, and keep the origin condition. At `trace` and `conversation` level the online evaluation sets the period itself, so add no time condition:
 
    ```sql online-evaluation
@@ -95295,13 +95441,15 @@ An online evaluation has three parts: a level, a query that chooses what to judg
    WHERE Origin IN ('', 'application') AND TraceCount > 3
    ```
 
-   Check it before saving. The answer names each issue and what to change, and about how much matched. Nothing matched means the condition is wrong or there is no such traffic: say which.
+   Check it before saving. The answer names each issue and what to change, about how much matched, and what judging it costs a day. Nothing matched means the condition is wrong or there is no such traffic: say which.
 
    ```bash
    langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --format json
    ```
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`.
+   To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
+
+4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
 
    ```bash
    langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
@@ -95329,6 +95477,10 @@ langwatch monitor get <idOrSlugOrName> --format json
 ```
 
 The task is complete only when the created monitor appears with the intended evaluator, query, execution mode, level, sample rate, and enabled state. The API answers level `thread` for a conversation.
+
+## Change the Evaluator
+
+Each `langwatch evaluator update` that changes something saves a new version, and the online evaluation runs the latest one unless it names a label. Say what changed with `--commit-message`. `langwatch evaluator versions <id>` lists them and `langwatch evaluator restore <id> <version>` brings a whole old one back as the newest, or says it already is the same. Labels do not move by themselves.
 
 ## Add a Guardrail
 
@@ -95359,9 +95511,12 @@ Treat the snippet as a shape, not a substitute for the installed docs. Preserve 
 
 For an online evaluation:
 
-1. Send or reuse a representative traced interaction in the target project.
+1. Send or reuse a representative traced interaction in the target project, and note its trace id.
 2. Confirm the monitor is enabled.
-3. Confirm a real evaluation result appears in Online Evaluations analytics.
+3. Check every 15 seconds, for up to 3 minutes, until the result of that trace has the status `processed`. Without one, sampling or the query may have left the trace out: try up to 3 other interactions the query matches, then tell the user the evaluation is not verified yet. `error` or `skipped` means it gave no verdict. `EvaluatorId` is the monitor's id. At conversation level the result comes once the conversation ended, on one of its traces: use `TraceId IN (...)` with all of them:
+   ```bash
+   langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"
+   ```
 
 For a guardrail:
 

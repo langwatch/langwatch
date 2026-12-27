@@ -124,9 +124,6 @@ export class InstantEvalJudgeStepLegsService {
   }): Promise<Leg> {
     const { backend } = steps[at]!;
     const others = steps.map((step) => step.backend).filter((name) => name !== backend);
-    const answeredAll = [
-      ...new Set([...answeredBy.values()].flatMap((names) => [...names])),
-    ].filter((name) => unsure.every(({ id }) => answeredBy.get(id)?.has(name)));
     const behind = steps.slice(at + 1).map((step) => step.backend);
     const isMiddleStep = behind.length > 0;
     if (at === 1 && !held) this.input.flag("primary_failed");
@@ -134,9 +131,10 @@ export class InstantEvalJudgeStepLegsService {
       backend,
       questions: unsure,
       text: this.input.plan.fullText,
-      skip: [...new Set([...others, ...answeredAll])],
+      skip: others,
       isFirstTry: this.input.tries.state === 0,
       answeredBy,
+      isRestPassedOn: true,
       ...(held ? { held } : {}),
       ...(isMiddleStep
         ? {
