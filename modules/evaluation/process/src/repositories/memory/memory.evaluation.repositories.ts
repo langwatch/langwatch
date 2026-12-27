@@ -181,7 +181,7 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
     const evaluatorIds = new Set(input.evaluatorIds);
     const rows = new Map<string, OnlineRunTallyRow>();
     for (const run of this.runs.findTenantRuns({ tenantId: input.tenantId })) {
-      if (!evaluatorIds.has(run.evaluatorId) || !isOnlineRun(run)) continue;
+      if (!isTalliedRun({ run, evaluatorIds })) continue;
       if ((run.scheduledAt ?? run.createdAt) < input.since) continue;
       if (run.status === "scheduled" || run.status === "in_progress") continue;
       const engine = run.engine ?? null;
@@ -300,4 +300,15 @@ export class MemoryEvaluationRepositories {
       }),
     };
   }
+}
+
+/** Recorded as online, or without an origin under an evaluation that still exists. */
+function isTalliedRun({
+  run,
+  evaluatorIds,
+}: {
+  run: EvaluationRunData;
+  evaluatorIds: ReadonlySet<string>;
+}): boolean {
+  return isOnlineRun(run) && (run.origin != null || evaluatorIds.has(run.evaluatorId));
 }
