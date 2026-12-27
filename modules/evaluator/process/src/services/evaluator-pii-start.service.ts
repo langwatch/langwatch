@@ -58,6 +58,26 @@ export class EvaluatorPiiStartService {
     await this.assertPriced({ evaluatorId, projectId, follows });
   }
 
+  /** Asked before an older version is saved as the latest; a missing one asks nothing. */
+  async assertRestore({
+    evaluatorId,
+    projectId,
+    version,
+  }: {
+    evaluatorId: string;
+    projectId: string;
+    version: number;
+  }): Promise<void> {
+    const old = await this.deps.repository.findVersion({ projectId, evaluatorId, version });
+    if (!old) return;
+    const { type, config, engine, workflowId } = old;
+    await this.assertNewVersion({
+      evaluatorId,
+      projectId,
+      next: { type, config, engine, workflowId },
+    });
+  }
+
   /** Asked before a label is moved, or taken off, which leaves its checks on the latest version. */
   async assertLabelMove({
     evaluatorId,

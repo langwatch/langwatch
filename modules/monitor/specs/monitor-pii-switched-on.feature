@@ -217,7 +217,7 @@ Feature: PII detection runs only once someone switches it on with its price know
   Scenario: An admin accepts the price for the organization where a check is switched on
     Given an organization where no admin has accepted the price of PII checks
     When an organization admin switches PII detection on, or saves it switched on, and says yes to the price
-    Then the dialog said that from now on the organization pays for its PII checks: online evaluations, gateway guardrails and API calls, up to its monthly maximum
+    Then the dialog said that from now on the organization pays for its PII checks: online evaluations, gateway guardrails and API calls, and that checks pause for the month at about its monthly maximum
     And the price is accepted for the whole organization first, and then the check is switched on
     And no other check in the organization asks an admin again
 

@@ -92,8 +92,9 @@ export function piiChecksHavePrice({ kind }: Pick<MonitorPiiCheckTerms, "kind">)
 export function piiYesTextOf({
   monthlyMaximumNanoUsd: maximum,
 }: Pick<MonitorPiiCheckTerms, "monthlyMaximumNanoUsd">): string {
-  const limit = maximum === null ? "" : `, up to ${dollarsOf(maximum)} a month`;
-  return `From now on your organization pays for its PII checks: online evaluations, gateway guardrails and API calls${limit}.`;
+  const pause =
+    maximum === null ? "" : ` Checks pause for the month at about ${dollarsOf(maximum)}.`;
+  return `From now on your organization pays for its PII checks: online evaluations, gateway guardrails and API calls.${pause}`;
 }
 
 /** The price in the reader's currency; only the euro price leaves VAT out. */

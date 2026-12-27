@@ -415,9 +415,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
-  restoreVersion(
+  async restoreVersion(
     input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorVersionRestore> {
+    await this.#dependencies.piiStart.assertRestore(input);
     return this.#dependencies.restores.restoreVersion(input);
   }
 

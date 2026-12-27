@@ -117,6 +117,21 @@ describe("given a price of PII checks that no admin accepted", () => {
     expect(await latest()).toMatchObject({ version: 2 });
   });
 
+  /** @scenario "A new version starts PII detection only once an admin accepted the price" */
+  it("refuses to restore an older version that detects PII", async () => {
+    const { app, plan, latest } = await evaluatorWith({
+      versions: [PII, JUDGE],
+      monitors: [{ evaluatorLabel: null }],
+    });
+    const restore = () => app.restoreVersion({ projectId, evaluatorId, version: 1, caller: ada });
+
+    await expect(restore()).rejects.toMatchObject(ADMIN_ONLY);
+    expect(await latest()).toMatchObject({ version: 2 });
+
+    plan.terms = { kind: "charged", by: "checks_price", since: 0 };
+    await expect(restore()).resolves.toEqual({ saved: true, version: 3 });
+  });
+
   /** @scenario "A label moves to PII detection only once an admin accepted the price" */
   it.each([
     { by: "an online evaluation", monitors: [{ evaluatorLabel: "production" }] },

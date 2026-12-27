@@ -81,7 +81,7 @@ Feature: Evaluator versions and deploy labels
   Scenario: A new version starts PII detection only once an admin accepted the price
     Given an evaluator on an LLM judge that an online evaluation that is on or a gateway guardrail runs
     And an organization where no admin has accepted the price of PII checks
-    When its new version detects PII, from the app, the API or a copy that is brought up to date
+    When its new version detects PII, from the app, the API, an older version that is restored or a copy that is brought up to date
     Then it is refused with "pii_checks_price_admin_only" and no version is written
     And the same holds when what runs the evaluator cannot be read
 

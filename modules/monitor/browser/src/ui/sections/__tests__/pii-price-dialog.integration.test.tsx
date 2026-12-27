@@ -182,7 +182,7 @@ describe("given an organization where no admin has accepted the price", () => {
     reads.accept.mockReturnValue(new Promise<void>((resolve) => (accepted = resolve)));
     const user = await turnOn({ isAdmin: true });
     expect(await screen.findByTestId("pii-price-dialog")).toHaveTextContent(
-      `${DOLLARS} From now on your organization pays for its PII checks: online evaluations, gateway guardrails and API calls, up to $100 a month.`,
+      `${DOLLARS} From now on your organization pays for its PII checks: online evaluations, gateway guardrails and API calls. Checks pause for the month at about $100.`,
     );
 
     await user.click(screen.getByRole("button", { name: "Switch on" }));
