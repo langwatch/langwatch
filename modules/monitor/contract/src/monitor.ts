@@ -510,7 +510,14 @@ export type MonitorModelSettings = {
 };
 
 /** The models a monitor calls, and whether they are its own rather than its saved evaluator's. */
-export function monitorModelsOf({ evaluator, parameters }: MonitorModelSettings): {
+export function monitorModelsOf({
+  evaluator,
+  parameters,
+  recoveryDisabled,
+}: MonitorModelSettings & {
+  /** The operator's rollback switch for settings an evaluator saved at its config's top level. */
+  recoveryDisabled?: boolean;
+}): {
   models: string[];
   isOwn: boolean;
 } {
@@ -519,6 +526,7 @@ export function monitorModelsOf({ evaluator, parameters }: MonitorModelSettings)
     config: settingsRecordSchema.safeParse(evaluator?.config).data,
     parameters: settingsRecordSchema.safeParse(parameters).data,
     evaluatorRecordType: type,
+    recoveryDisabled,
   });
   const models = evaluatorModelsOf({ type, config: settings });
   return { models, isOwn: source === "monitor-parameters" };

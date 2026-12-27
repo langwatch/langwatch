@@ -44,6 +44,18 @@ def count_tokens(model: str, text: str) -> int:
     return len(litellm.encode(model=model, text=text))  # type: ignore
 
 
+def model_max_tokens(model: str, default: int) -> int:
+    """The model's own token limit, or `default` when litellm does not know the
+    model: a name an organization gave a model behind its own gateway."""
+    import litellm
+
+    try:
+        known = litellm.get_max_tokens(model)
+    except Exception:
+        known = None
+    return int(known) if known else default
+
+
 def judge_token_budget(model: str, max_tokens: Optional[int]) -> int:
     """The evaluator's max tokens setting (DEFAULT_MAX_TOKENS when unset), capped
     by the hard limit and by the model's own input window less room for the answer."""

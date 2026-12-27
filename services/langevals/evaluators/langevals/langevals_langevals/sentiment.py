@@ -9,7 +9,7 @@ from langevals_core.base_evaluator import (
 )
 from pydantic import Field
 import litellm
-from litellm.utils import get_max_tokens
+from langevals_core.token_budget import model_max_tokens
 import numpy as np
 
 EMBEDDING_MAX_TOKENS_FALLBACK = 8192
@@ -69,8 +69,7 @@ class SentimentEvaluator(
 
         model = self.settings.embeddings_model
 
-        max_tokens_retrieved = get_max_tokens(model)
-        max_tokens = int(max_tokens_retrieved) if max_tokens_retrieved else EMBEDDING_MAX_TOKENS_FALLBACK
+        max_tokens = model_max_tokens(model, default=EMBEDDING_MAX_TOKENS_FALLBACK)
         total_tokens = len(litellm.encode(model=model, text=entry.input))
         if total_tokens > max_tokens:
             return EvaluationResultSkipped(

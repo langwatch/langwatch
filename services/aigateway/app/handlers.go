@@ -88,9 +88,9 @@ func (a *App) HandleGeminiDecisions(ctx context.Context, bundle *domain.Bundle, 
 	})
 }
 
-// HandleSystemOne dispatches POST /v1/systemone (TypeSafe Jev's System One
-// wire). The route pins TypeSafe credentials through its surface, and the
-// body reaches the provider as the caller sent it apart from the resolved model.
+// HandleSystemOne dispatches POST /v1/systemone (the System One wire of
+// TypeSafe's Jev and Microsoft's decision models on Azure). The route pins
+// those two providers through its surface, and the body reaches the provider as the caller sent it apart from the resolved model.
 //
 //nolint:revive // argument-limit: the same four values every Handle method beside it takes.
 func (a *App) HandleSystemOne(ctx context.Context, bundle *domain.Bundle, body []byte, model string) (*CompletionResult, error) {

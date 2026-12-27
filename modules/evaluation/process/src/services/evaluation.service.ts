@@ -20,6 +20,7 @@ import {
   type EvaluationRunLookup,
   type EvaluatorOutcomeCount,
   type EvaluatorOutcomeCountQuery,
+  type ProjectLastEvaluation,
   type EvaluatorProjectUsageList,
   type EvaluatorProjectUsageQuery,
   type EvaluatorTypeUsage,
@@ -267,6 +268,10 @@ export class EvaluationService {
 
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]> {
     return this.evaluatorOutcomes.countEvaluatorOutcomes(input);
+  }
+
+  findLastEvaluations(input: EvaluatorOutcomeCountQuery): Promise<ProjectLastEvaluation[]> {
+    return this.evaluatorOutcomes.findLastEvaluations(input);
   }
 
   countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]> {

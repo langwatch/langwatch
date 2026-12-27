@@ -13,14 +13,17 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { InstantEvalJudgeChannel } from "../../channels/instant-eval-judging.channel.ts";
 import { DeterministicInstantEvalJudgeChannel } from "../../channels/memory/memory.instant-eval-judging.channel.ts";
+import type { InstantEvalOutcomeCommands } from "../../eventing/instant-eval-processing.intent.ts";
 import { InstantEvalFinishService } from "../instant-eval-finish.service.ts";
 import { InstantEvalJudgeRowsService } from "../instant-eval-judge-rows.service.ts";
 import { InstantEvalJudgedSpendService } from "../instant-eval-judged-spend.service.ts";
 import { InstantEvalQueryJudgingService } from "../instant-eval-query-judging.service.ts";
+
+const logger = { error: vi.fn() };
 
 const PROJECT_ID = "project-unknown-to-the-judge";
 const ORGANIZATION_ID = "organization-resolved-here";
@@ -35,13 +38,23 @@ const JUDGEMENT = {
   instructions: "Is it polite?",
 } as LangWatchQLJudgementCall;
 
+type BesideBilled = Parameters<InstantEvalOutcomeCommands["recordSpendBesideBilled"]>[0];
+
 /** The judge as a fixture answering only `recordSpend`, and what it was told. */
-function judging({ fails = false }: { fails?: boolean } = {}) {
+function judging({
+  fails = false,
+  failsFirst = 0,
+  addFails = false,
+}: { fails?: boolean; failsFirst?: number; addFails?: boolean } = {}) {
+  const tried: string[] = [];
+  const added: BesideBilled[] = [];
   const recorded: InstantEvalJudgeSpendRecord[] = [];
   const lookedUp: string[] = [];
   const judges = createApiFixture<InstantEvalJudgeApi>({
     recordSpend: async (record) => {
-      if (fails) throw new Error("the judge could not store the priced fact");
+      tried.push(record.requestId);
+      if (fails || tried.length <= failsFirst)
+        throw new Error("the judge could not store the priced fact");
       recorded.push(record);
     },
   });
@@ -52,9 +65,18 @@ function judging({ fails = false }: { fails?: boolean } = {}) {
         return ORGANIZATION_ID;
       },
       judges,
+      runs: {
+        recordSpendBesideBilled: async (billed) => {
+          added.push(billed);
+          if (addFails) throw new Error("the queue is unreachable");
+        },
+      },
+      pricing: INSTANT_EVAL_PRICING,
+      wait: async () => undefined,
+      logger,
     },
   });
-  return { spend, recorded, lookedUp };
+  return { spend, recorded, lookedUp, tried, added };
 }
 
 function finishOver(spend: InstantEvalJudgedSpendService): InstantEvalFinishService {
@@ -190,6 +212,8 @@ describe("given a project with no organization", () => {
             recorded.push(record);
           },
         }),
+        runs: createApiFixture<InstantEvalOutcomeCommands>({}),
+        pricing: INSTANT_EVAL_PRICING,
       },
     });
 
@@ -287,5 +311,80 @@ describe("given a run and a judged query whose judgements reported output tokens
     await finishRun(spend, "finished");
 
     expect(recorded[0]).not.toHaveProperty("outputTokens");
+  });
+});
+
+describe("given a charge beside a run", () => {
+  const spent = { inputTokens: 40, outputTokens: 2, costNanoUsd: 1_000_000 };
+  const beside = { projectId: PROJECT_ID, runId: RUN_ID, spent };
+
+  beforeEach(() => logger.error.mockClear());
+
+  /** @scenario "What is billed beside a run is added to the run's price" */
+  it("adds what its spend row bills to the run, under the same id", async () => {
+    const { spend, recorded, added } = judging();
+
+    await spend.recordBeside(beside);
+
+    expect(recorded).toHaveLength(1);
+    expect(added).toEqual([
+      expect.objectContaining({ tenantId: PROJECT_ID, runId: RUN_ID, costUsd: 0.001 }),
+    ]);
+    expect(added[0]?.priceUsd).toBeCloseTo(0.0013, 12);
+    expect(recorded[0]?.requestId).toBe(`instanteval_${RUN_ID}_beside_${added[0]?.besideId}`);
+  });
+
+  /** @scenario "What is billed beside a run is added to the run's price" */
+  it("adds a judged query's charge to no run", async () => {
+    const { spend, recorded, added } = judging();
+
+    await spend.recordBeside({ projectId: PROJECT_ID, spent });
+
+    expect(recorded).toHaveLength(1);
+    expect(added).toEqual([]);
+  });
+
+  /** @scenario "A charge beside a run is tried again before it is given up as lost" */
+  it("tries again under one request id, and bills it once", async () => {
+    const { spend, recorded, tried, added } = judging({ failsFirst: 2 });
+
+    await spend.recordBeside(beside);
+
+    expect(tried).toHaveLength(3);
+    expect(new Set(tried).size).toBe(1);
+    expect(recorded).toHaveLength(1);
+    expect(added).toHaveLength(1);
+    expect(logger.error).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A charge beside a run is tried again before it is given up as lost" */
+  it("adds nothing to the run when its spend row never lands, and does not throw", async () => {
+    const { spend, tried, added } = judging({ fails: true });
+
+    await expect(spend.recordBeside(beside)).resolves.toBeUndefined();
+
+    expect(tried).toHaveLength(3);
+    expect(added).toEqual([]);
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ projectId: PROJECT_ID, runId: RUN_ID, ...spent }),
+      "Instant Eval spend beside its run or query could not be recorded",
+    );
+    const [lost] = logger.error.mock.calls[0] ?? [];
+    expect(tried[0]).toBe(`instanteval_${RUN_ID}_beside_${lost?.besideId}`);
+  });
+
+  /** @scenario "A charge beside a run is tried again before it is given up as lost" */
+  it("tries the run's price again under the same id, and does not throw when it never lands", async () => {
+    const { spend, recorded, added } = judging({ addFails: true });
+
+    await expect(spend.recordBeside(beside)).resolves.toBeUndefined();
+
+    expect(recorded).toHaveLength(1);
+    expect(added).toHaveLength(3);
+    expect(new Set(added.map(({ besideId }) => besideId)).size).toBe(1);
+    expect(logger.error).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ runId: RUN_ID, besideId: added[0]?.besideId, ...spent }),
+      "Instant Eval spend beside its run was billed but not added to the run's price",
+    );
   });
 });
