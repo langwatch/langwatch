@@ -1,8 +1,9 @@
 /**
  * @vitest-environment jsdom
  *
- * Settings → Topic Clustering: what the card says about a run that failed vs. one already underway.
- * Actionable failures use fixed copy; "already running" is a success notice, not an error.
+ * Settings → Topic Clustering: where the project's topics come from, the way to add an online
+ * evaluation that finds them, and the runs the daily clustering left behind.
+ * @see modules/topic/specs/topic-readers-switch.feature
  */
 
 import { cleanup, fireEvent, screen } from "@testing-library/react";
@@ -11,26 +12,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { state, calls } = vi.hoisted(() => ({
   state: {
     status: void 0 as Record<string, unknown> | undefined,
-    triggerResult: { started: true } as { started: boolean; reason?: string },
+    isStatusError: false,
     pages: [{ outcome: "page", entries: [], hasMore: false, nextCursor: null }] as Record<
       string,
       unknown
     >[],
   },
-  calls: { trigger: vi.fn(), invalidate: vi.fn(), fetchNextPage: vi.fn() },
+  calls: { fetchNextPage: vi.fn(), refetchStatus: vi.fn() },
 }));
 
 vi.mock("../../../behavior/topic-api.ts", () => ({
   topicApi: {
-    useUtils: () => ({
-      topics: {
-        getClusteringStatus: { invalidate: calls.invalidate },
-        getClusteringRunHistoryPage: { invalidate: calls.invalidate },
-      },
-    }),
     topics: {
       getClusteringStatus: {
-        useQuery: () => ({ data: state.status, isLoading: false }),
+        useQuery: () => ({
+          data: state.status,
+          isLoading: false,
+          isError: state.isStatusError,
+          refetch: calls.refetchStatus,
+        }),
       },
       getClusteringRunHistoryPage: {
         useInfiniteQuery: (
@@ -49,15 +49,6 @@ vi.mock("../../../behavior/topic-api.ts", () => ({
           };
         },
       },
-      triggerTopicClustering: {
-        useMutation: (options?: { onSuccess?: (result: { started: boolean }) => void }) => ({
-          isPending: false,
-          mutate: (input: unknown) => {
-            calls.trigger(input);
-            options?.onSuccess?.(state.triggerResult);
-          },
-        }),
-      },
     },
   },
 }));
@@ -65,26 +56,12 @@ vi.mock("../../../behavior/topic-api.ts", () => ({
 import { FakeTopicHost, renderWithTopicHost } from "../../../testing.tsx";
 import TopicClusteringScreen from "../topic-clustering.screen.tsx";
 
-const settledStatus = (overrides: Record<string, unknown>) => ({
-  isRunInFlight: false,
-  lastRunAt: null,
-  lastRunOutcome: null,
-  lastRunMode: null,
-  lastRunSkippedReason: null,
-  lastRunErrorCode: null,
-  isLastRunErrorUserActionable: false,
-  lastRunTracesProcessed: 0,
-  lastRunTopicsCount: 0,
-  lastRunSubtopicsCount: 0,
-  nextRunAt: null,
-  topicsEvaluationId: null,
-  ...overrides,
-});
+const TOPICS_FROM = (topicsEvaluationId: string | null) => ({ topicsEvaluationId });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.status = settledStatus({});
-  state.triggerResult = { started: true };
+  state.status = TOPICS_FROM(null);
+  state.isStatusError = false;
   state.pages = [{ outcome: "page", entries: [], hasMore: false, nextCursor: null }];
 });
 
@@ -101,110 +78,45 @@ describe("given no project is in scope", () => {
   });
 });
 
-describe("given the last run failed for a reason the customer can fix", () => {
-  it("names the reason in our own words", () => {
-    state.status = settledStatus({
-      lastRunOutcome: "failed",
-      lastRunErrorCode: "model_not_configured",
-      isLastRunErrorUserActionable: true,
-    });
+const acme = () => new FakeTopicHost({ project: { id: "project-1", slug: "acme" } });
 
-    renderWithTopicHost(<TopicClusteringScreen />);
+describe("given an online evaluation finds the project's topics", () => {
+  /** @scenario "The topic settings show where a project's topics come from" */
+  it("links to the evaluation instead of offering to add one", () => {
+    state.status = TOPICS_FROM("monitor_topics");
 
-    expect(screen.getByText("No model is set up for topic clustering")).toBeTruthy();
-  });
+    renderWithTopicHost(<TopicClusteringScreen />, acme());
 
-  describe("when the model is restricted to coding-assistant features", () => {
-    /** @scenario "A clustering run refused for its Codex model is recorded as failed" */
-    it("explains the restriction and where to pick another model", () => {
-      state.status = settledStatus({
-        lastRunOutcome: "failed",
-        lastRunErrorCode: "model_restricted",
-        isLastRunErrorUserActionable: true,
-      });
-
-      renderWithTopicHost(<TopicClusteringScreen />);
-
-      expect(screen.getByText("This model can't run topic clustering")).toBeTruthy();
-      expect(screen.getByText(/licensed for coding-assistant features only/)).toBeTruthy();
-    });
-  });
-});
-
-describe("given the last run failed for a reason the customer cannot fix", () => {
-  it("says so once and offers no action", () => {
-    state.status = settledStatus({
-      lastRunOutcome: "failed",
-      lastRunErrorCode: "unexpected",
-      isLastRunErrorUserActionable: false,
-    });
-
-    renderWithTopicHost(<TopicClusteringScreen />);
-
-    expect(screen.getByText(/failed on our side/i)).toBeTruthy();
-  });
-});
-
-describe("when a run is asked for while one is already underway", () => {
-  it("reports it as information rather than as a failure", () => {
-    state.triggerResult = { started: false };
-    const { host } = renderWithTopicHost(<TopicClusteringScreen />);
-
-    fireEvent.click(screen.getByRole("button", { name: /run topic clustering/i }));
-
-    expect(host.failures).toHaveLength(0);
-    expect(host.successes).toHaveLength(0);
-    expect(host.infos.at(-1)?.title).toBe("A run is already in progress");
-  });
-});
-
-describe("given the project's topics come from its topic clustering evaluation", () => {
-  /** @scenario "The topic settings show where a moved project's topics come from" */
-  it("links to the evaluation instead of offering a manual run", () => {
-    state.status = settledStatus({ topicsEvaluationId: "monitor_topics" });
-
-    renderWithTopicHost(
-      <TopicClusteringScreen />,
-      new FakeTopicHost({ project: { id: "project-1", slug: "acme" } }),
-    );
-
-    expect(screen.queryByRole("button", { name: /run topic clustering/i })).toBeNull();
-    expect(screen.queryByText("Next scheduled run")).toBeNull();
     expect(
-      screen.getByRole("link", { name: "Open the Topics evaluation" }).getAttribute("href"),
+      screen.getByRole("link", { name: "Open the online evaluation" }).getAttribute("href"),
     ).toBe("/acme/online-evaluations/monitor_topics");
-  });
-
-  it("says no run started when a page opened before the switch asks for one", () => {
-    state.triggerResult = { started: false, reason: "topics_from_evaluation" };
-    const { host } = renderWithTopicHost(<TopicClusteringScreen />);
-
-    fireEvent.click(screen.getByRole("button", { name: /run topic clustering/i }));
-
-    expect(host.successes).toHaveLength(0);
-    expect(host.infos.at(-1)?.title).toBe("Topics now come from an online evaluation");
+    expect(screen.queryByRole("link", { name: "Add topic clustering" })).toBeNull();
   });
 });
 
-describe("when a run is asked for and starts", () => {
-  it("asks for the project in scope and says the run began", () => {
-    const { host } = renderWithTopicHost(<TopicClusteringScreen />);
+describe("given no online evaluation finds the project's topics", () => {
+  /** @scenario "The topic settings offer the topic clustering template when nothing finds topics" */
+  it("offers one button, which opens the topic clustering template", () => {
+    renderWithTopicHost(<TopicClusteringScreen />, acme());
 
-    fireEvent.click(screen.getByRole("button", { name: /run topic clustering/i }));
-
-    expect(calls.trigger).toHaveBeenCalledWith({ projectId: "project-1" });
-    expect(host.successes.at(-1)?.title).toBe("Topic clustering started");
+    expect(screen.getByText("New traces get no topics")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Add topic clustering" }).getAttribute("href")).toBe(
+      "/acme/online-evaluations/new?template=topic-clustering",
+    );
+    expect(screen.queryByRole("button", { name: /run topic clustering/i })).toBeNull();
   });
 });
 
-describe("given the last run completed without finding any topic", () => {
-  it("says no new topics were found instead of organizing into zero", () => {
-    state.status = settledStatus({ lastRunOutcome: "completed", lastRunTracesProcessed: 51 });
+describe("given where the topics come from could not be read", () => {
+  it("says so with a retry, and does not claim the project has none", () => {
+    state.status = void 0;
+    state.isStatusError = true;
 
-    renderWithTopicHost(<TopicClusteringScreen />);
+    renderWithTopicHost(<TopicClusteringScreen />, acme());
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 
-    expect(screen.getByText(/found no new topics in 51 traces/i)).toBeTruthy();
-    expect(screen.queryByText(/into 0 topics/i)).toBeNull();
+    expect(calls.refetchStatus).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("New traces get no topics")).toBeNull();
   });
 });
 
@@ -223,48 +135,43 @@ const run = (runId: string, overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-describe("given a failed daily run in the history", () => {
-  const failed = () => {
+describe("given runs the daily clustering left behind", () => {
+  const show = (overrides: Record<string, unknown>) => {
     state.pages = [
-      {
-        outcome: "page",
-        entries: [run("run-1", { outcome: "failed", errorCode: "unexpected" })],
-        hasMore: false,
-        nextCursor: null,
-      },
+      { outcome: "page", entries: [run("run-1", overrides)], hasMore: false, nextCursor: null },
     ];
+    renderWithTopicHost(<TopicClusteringScreen />);
   };
 
-  it("says it retries at the next scheduled run for a project on the daily clustering", () => {
-    failed();
+  /** @scenario "The topic settings promise no further daily run" */
+  it("says a failed run failed and promises no retry", () => {
+    show({ outcome: "failed", errorCode: "unexpected" });
 
-    renderWithTopicHost(<TopicClusteringScreen />);
-
-    expect(screen.getAllByText(/retries automatically at the next scheduled run/i)).toHaveLength(1);
+    expect(screen.getByText("Failed on our side.")).toBeTruthy();
+    expect(screen.queryByText(/next scheduled run|retries/i)).toBeNull();
   });
 
-  /** @scenario "The topic settings show where a moved project's topics come from" */
-  it("promises no retry once the project's topics come from its evaluation", () => {
-    failed();
-    state.status = settledStatus({ topicsEvaluationId: "monitor_topics" });
+  /** @scenario "A clustering run refused for its Codex model is recorded as failed" */
+  it("names a reason the member could fix in our own words", () => {
+    show({ outcome: "failed", errorCode: "model_restricted", isErrorUserActionable: true });
 
-    renderWithTopicHost(<TopicClusteringScreen />);
+    expect(screen.getByText("This model can't run topic clustering.")).toBeTruthy();
+  });
 
-    expect(screen.queryByText(/retries automatically/i)).toBeNull();
-    expect(
-      screen.getByText(/the topics evaluation has replaced the daily clustering/i),
-    ).toBeTruthy();
+  it("says no new topics were found instead of organizing into zero", () => {
+    show({ mode: null, tracesProcessed: 51, topicsCount: 0, subtopicsCount: 0 });
+
+    expect(screen.getByText(/found no new topics in 51 traces/i)).toBeTruthy();
+    expect(screen.queryByText(/into 0 topics/i)).toBeNull();
   });
 });
 
-describe("given a run history with no runs", () => {
-  it("names what makes the first run and links the topic clustering docs", () => {
+describe("given a project the daily clustering never ran for", () => {
+  /** @scenario "The topic settings promise no further daily run" */
+  it("shows no run history", () => {
     renderWithTopicHost(<TopicClusteringScreen />);
 
-    expect(screen.getByText(/no runs yet/i)).toBeTruthy();
-    expect(screen.getByRole("link", { name: /about topic clustering/i }).getAttribute("href")).toBe(
-      "https://docs.langwatch.ai/features/topic-clustering",
-    );
+    expect(screen.queryByText("Earlier daily runs")).toBeNull();
   });
 });
 

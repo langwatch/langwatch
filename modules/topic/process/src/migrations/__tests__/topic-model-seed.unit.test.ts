@@ -163,20 +163,16 @@ function makeMigration(prisma: PrismaClient, recordTopics = vi.fn().mockResolved
   const migration = LegacyImportTopicClusteringMigration.create({
     repository: PrismaTopicClusteringRepository.create({ database: prisma }),
     claims: MemoryTopicClusteringClaimRepository.create(),
-    commands: {
-      recordTopics,
-      requestClustering: vi.fn().mockResolvedValue(undefined),
-    },
-    schedule: { findNextWakeAt: vi.fn().mockResolvedValue(null) },
+    commands: { recordTopics },
   });
   return { migration, recordTopics };
 }
 
 describe("seedProjectTopicModel", () => {
   describe("given a project whose topics predate ownership and no projected model", () => {
-    /** @scenario "A rebuild's later page is not released by the seed of a project's first run" */
+    /** @scenario "The seed is recorded at the time of the project's newest topic" */
     it("stores the seed with its newest topic's creation time as the model's cursor", async () => {
-      const pipeline = topicPipelineOverMemory({ projectId: "p1" });
+      const pipeline = topicPipelineOverMemory();
       const legacyRow = (id: string, createdAt: string) => ({
         id,
         name: `topic-${id}`,
@@ -187,18 +183,19 @@ describe("seedProjectTopicModel", () => {
         automaticallyGenerated: true,
         createdAt: Temporal.Instant.from(createdAt),
       });
-      pipeline.holdLegacyRows([
+      pipeline.memory.clusteringProject("p1").seedTopics = [
         legacyRow("t1", "2026-01-01T00:00:00Z"),
         legacyRow("t2", "2026-02-01T00:00:00Z"),
-      ]);
+      ];
 
-      await expect(pipeline.deps.migration.seedProjectTopicModel("p1")).resolves.toBe("seeded");
+      await expect(pipeline.migration.seedProjectTopicModel("p1")).resolves.toBe("seeded");
 
       await expect(pipeline.repository.findTopicModelCursor("p1")).resolves.toEqual({
         id: expect.any(String),
         occurredAtMs: Date.parse("2026-02-01T00:00:00Z"),
       });
-      expect(await pipeline.storedTopicNames()).toEqual(["topic-t1", "topic-t2"]);
+      const stored = await pipeline.repository.findSeedTopicRows("p1");
+      expect(stored.map((row) => row.name)).toEqual(["topic-t1", "topic-t2"]);
     });
   });
 });

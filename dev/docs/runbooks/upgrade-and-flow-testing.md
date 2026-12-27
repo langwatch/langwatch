@@ -430,20 +430,13 @@ to run each flow. It does not copy the rows.
 
 ### 4.11 Topic clustering
 
-**Verified 2026-10-09:**
-
-| Engine                             | Where                                                                                                                         | On this branch?                                                                               | Started by                                                                                                                 |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Python langevals (production path) | `services/langevals/evaluators/topic_clustering`                                                                              | ✅                                                                                            | `haven up +langevals` (sets `LANGEVALS_ENDPOINT`)                                                                          |
-| Pure Go                            | `services/nlpgo/modules/evaluators` (`POST /go/evaluators/topics/{batch,incremental}_clustering`, behind the internal secret) | ❌ only on `feat/langevals-go` (commit `f34ed27cee`, worktree `.worktrees/feat-langevals-go`) | the nlp lane (`go`) on that branch; ❌ no TS engine switch selects Go yet (`specs/evaluators/topic-clustering-go.feature`) |
-
-|                    |                                                                                                                                                            |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pre                | `+langevals +llm` (embeddings `text-embedding-llmsim`, naming via llmsim); at least 10 traces with input for batch mode (incremental needs 1,200 assigned) |
-| Steps              | `haven sim telemetry send --preset llm-trace --seed 7 --batches 200`, then trigger a clustering run by hand                                                |
-| Assert             | run history shows a finished run; traces carry topic and subtopic names (`analytics-topics-page`)                                                          |
-| Failure signatures | warn-and-skip when `LANGEVALS_ENDPOINT` is unset; outbox retries (3 attempts, 12 min deadline)                                                             |
-| Bind to            | `modules/topic/specs/topic-manual-trigger.feature`, `run-history.feature`, `trace-assignment.feature`, `specs/nlp-go/topic-clustering.feature`             |
+|                    |                                                                                                                                        |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Pre                | `+llm` (embeddings and topic names answer from llmsim)                                                                                 |
+| Steps              | `haven sim telemetry send --preset llm-trace --seed 7 --batches 200`, add topic clustering from Settings, press **Test it**, then save |
+| Assert             | Test it groups the latest window into topics; after the first window, traces carry a topic name                                        |
+| Failure signatures | the window is skipped as not configured (no embeddings model), or `nlp_service_not_configured` on the move                             |
+| Bind to            | `modules/evaluation/specs/online-evaluation-topic-clustering.feature`, `modules/topic/specs/topic-readers-switch.feature`              |
 
 ---
 

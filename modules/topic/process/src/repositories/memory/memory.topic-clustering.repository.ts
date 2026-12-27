@@ -1,18 +1,13 @@
-import { nowInstant } from "@langwatch/time";
-
 import { maxDailySpend } from "../../rules/topic-move.rules.ts";
 import {
   TopicClusteringRepository,
-  type TopicClusteringModelRow,
   type TopicClusteringSeedTopicRow,
-  type TopicClusteringTopicIndexRow,
 } from "../topic-clustering.repository.ts";
 import type { MemoryClusteringProject, TopicMemoryStore } from "./topic-memory.store.ts";
 
 /**
  * The Prisma clustering repository's observable behaviour over the shared
- * store: the same keyset paging, the same "unknown project answers nothing",
- * and a cost ledger that reads back what was recorded.
+ * store: the same keyset paging and the same "unknown project answers nothing".
  */
 export class MemoryTopicClusteringRepository extends TopicClusteringRepository {
   static create(store: TopicMemoryStore): MemoryTopicClusteringRepository {
@@ -21,36 +16,6 @@ export class MemoryTopicClusteringRepository extends TopicClusteringRepository {
 
   private constructor(private readonly store: TopicMemoryStore) {
     super();
-  }
-
-  findProject(projectId: string): Promise<{ id: string } | null> {
-    const project = this.store.clustering.get(projectId);
-    return Promise.resolve(project?.exists ? { id: projectId } : null);
-  }
-
-  findTopicIndexRows(projectId: string): Promise<TopicClusteringTopicIndexRow[]> {
-    return Promise.resolve([...(this.store.clustering.get(projectId)?.topicIndex ?? [])]);
-  }
-
-  findModelTopics(projectId: string): Promise<TopicClusteringModelRow[]> {
-    return Promise.resolve([...(this.store.clustering.get(projectId)?.modelTopics ?? [])]);
-  }
-
-  findModelSubtopics(projectId: string): Promise<TopicClusteringModelRow[]> {
-    return Promise.resolve([...(this.store.clustering.get(projectId)?.modelSubtopics ?? [])]);
-  }
-
-  recordClusteringCost(params: {
-    projectId: string;
-    amount: number;
-    currency: "USD" | "EUR";
-    tracesCount: number;
-    topicsCount: number;
-    subtopicsCount: number;
-    isIncremental: boolean;
-  }): Promise<void> {
-    this.store.costs.push({ ...params, recordedAtMs: nowInstant().epochMilliseconds });
-    return Promise.resolve();
   }
 
   findMaxDailyClusteringSpend(params: { projectId: string; sinceMs: number }): Promise<number> {
@@ -78,19 +43,7 @@ export class MemoryTopicClusteringRepository extends TopicClusteringRepository {
     afterId: string | null;
     take: number;
   }): Promise<{ id: string }[]> {
-    return Promise.resolve(
-      this.page(
-        params,
-        (project) => project.topicIndex.length > 0 || project.seedTopics.length > 0,
-      ),
-    );
-  }
-
-  findEligibleProjectsPage(params: {
-    afterId: string | null;
-    take: number;
-  }): Promise<{ id: string }[]> {
-    return Promise.resolve(this.page(params, (project) => project.eligible));
+    return Promise.resolve(this.page(params, (project) => project.seedTopics.length > 0));
   }
 
   findOwnedTopicModelProjectIds(projectIds: string[]): Promise<string[]> {

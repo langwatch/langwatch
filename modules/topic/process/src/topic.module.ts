@@ -5,7 +5,6 @@ import { defineMigrationStep, type MigrationStepCheckpoint } from "@langwatch/up
 import { TopicModule } from "./app/topic.app.ts";
 import { topicClusteringEventing } from "./eventing/topic-clustering-processing.pipeline.ts";
 import { topicRepositories } from "./repositories/topic-repositories.registry.ts";
-import { TopicClusteringRunTask } from "./tasks/topic-clustering-run.task.ts";
 import { topicTrpcTransport } from "./transport/topic.trpc.ts";
 
 export const topicProcessModule: PublishedProcessModule<"topic", TopicApi> = defineProcessModule(
@@ -15,7 +14,6 @@ export const topicProcessModule: PublishedProcessModule<"topic", TopicApi> = def
   .withApi(TopicModule)
   .withTransports(topicTrpcTransport)
   .withEventing(topicClusteringEventing)
-  .withTasks(({ app }) => [TopicClusteringRunTask.create({ topics: app })])
   .withMigrations(({ app }) => [
     defineMigrationStep({
       id: "topic:seed-topic-model-history",
@@ -27,17 +25,16 @@ export const topicProcessModule: PublishedProcessModule<"topic", TopicApi> = def
       run: ({ checkpoint, dryRun, signal }) =>
         app.seedTopicModelHistoryStep({ ...resumeOf(checkpoint), dryRun, signal }),
     }),
+    // Release 3.21 lists this step, so an upgrade that passes over it still has to finish it.
     defineMigrationStep({
       id: "topic:seed-clustering-schedules",
       kind: "data",
       mode: "background",
-      description: "Schedules daily topic clustering for every eligible project that has none yet.",
-      needsOldWritersGone: true,
-      run: ({ checkpoint, dryRun, signal }) =>
-        app.seedClusteringSchedulesStep({ ...resumeOf(checkpoint), dryRun, signal }),
+      description: "Changes nothing: the daily topic clustering it scheduled no longer runs.",
+      run: () => Promise.resolve({ scheduled: 0 }),
     }),
     // Moves a project once its organization's editor flag is on; until then the project keeps
-    // the daily clustering and its readers read it (ADR-266).
+    // the topics it has and gets no new ones (ADR-266).
     defineMigrationStep({
       id: "topic:move-daily-to-evaluation",
       kind: "tenant",

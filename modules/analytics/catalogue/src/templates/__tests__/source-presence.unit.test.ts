@@ -51,6 +51,17 @@ describe.each(SOURCES)("given a widget that reads %s", (source) => {
   });
 });
 
+describe("given the widgets that read topics", () => {
+  const topicWidgets = ["topics", "ask-rising", "ans-topics"];
+
+  /** @scenario "A topics widget without topics offers the topic clustering template" */
+  it.each(topicWidgets)("offers the topic clustering template in %s when it has none", (id) => {
+    const code = implementedWidget(id)?.definition.code ?? "";
+    expect(emptyFace(code)).toContain('LW.navigate("topicClusteringTemplate", {})');
+    expect(code).toContain(".data.length === 0) return <Panel><CallToAction /></Panel>;");
+  });
+});
+
 describe("given every built catalogue widget with a source to set up", () => {
   const widgets = IMPLEMENTED_WIDGET_IDS.flatMap((id) => implementedWidget(id) ?? []).filter(
     ({ definition }) => definition.code.includes("function CallToAction()"),

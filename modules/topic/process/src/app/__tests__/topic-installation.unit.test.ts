@@ -52,8 +52,8 @@ describe("topic app installation", () => {
     }
   });
 
-  describe("when no clustering wake is scheduled in the memory tier", () => {
-    it("reports no next run rather than reaching for a database", async () => {
+  describe("when no clustering run was ever recorded", () => {
+    it("reports an empty status rather than reaching for a database", async () => {
       const runtime = await process("worker");
 
       try {
@@ -61,9 +61,7 @@ describe("topic app installation", () => {
           projectId: "project-1",
         });
 
-        expect(status.nextRunAt).toBeNull();
-        expect(status.isInProgress).toBe(false);
-        expect(status.isRunInFlight).toBe(false);
+        expect(status).toMatchObject({ lastRunAt: null, isInProgress: false });
       } finally {
         await runtime.stop();
       }

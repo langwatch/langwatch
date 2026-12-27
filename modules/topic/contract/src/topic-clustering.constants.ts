@@ -1,5 +1,5 @@
 /**
- * Event and command type constants for the topic-clustering-processing
+ * Event type constants for the topic-clustering-processing
  * pipeline (ADR-051). Taxonomy: `lw.obs.topic_clustering.<identifier>` —
  * aggregateId is the projectId (one stream per project, TenantId = projectId).
  */
@@ -22,25 +22,6 @@ export const TOPIC_CLUSTERING_PROCESSING_EVENT_TYPES = [
 
 export type TopicClusteringProcessingEventType =
   (typeof TOPIC_CLUSTERING_PROCESSING_EVENT_TYPES)[number];
-
-export const TOPIC_CLUSTERING_COMMAND_TYPES = {
-  REQUEST: "lw.obs.topic_clustering.request",
-  RECORD_RUN_STARTED: "lw.obs.topic_clustering.record_run_started",
-  RECORD_RUN_COMPLETED: "lw.obs.topic_clustering.record_run_completed",
-  RECORD_RUN_FAILED: "lw.obs.topic_clustering.record_run_failed",
-  RECORD_TOPICS: "lw.obs.topic_clustering.record_topics",
-} as const;
-
-export const TOPIC_CLUSTERING_PROCESSING_COMMAND_TYPES = [
-  TOPIC_CLUSTERING_COMMAND_TYPES.REQUEST,
-  TOPIC_CLUSTERING_COMMAND_TYPES.RECORD_RUN_STARTED,
-  TOPIC_CLUSTERING_COMMAND_TYPES.RECORD_RUN_COMPLETED,
-  TOPIC_CLUSTERING_COMMAND_TYPES.RECORD_RUN_FAILED,
-  TOPIC_CLUSTERING_COMMAND_TYPES.RECORD_TOPICS,
-] as const;
-
-export type TopicClusteringProcessingCommandType =
-  (typeof TOPIC_CLUSTERING_PROCESSING_COMMAND_TYPES)[number];
 
 /** Event schema versions using calendar versioning (YYYY-MM-DD). */
 export const TOPIC_CLUSTERING_EVENT_VERSIONS = {

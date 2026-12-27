@@ -41,9 +41,6 @@ export const HISTOGRAM_BOUNDARIES: Readonly<Record<string, readonly number[]>> =
   // --- work ---
   job_processing_duration_milliseconds: JOB_MS,
   evaluation_duration_milliseconds: JOB_MS,
-  topic_clustering_page_duration_milliseconds: [
-    1_000, 5_000, 15_000, 30_000, 60_000, 120_000, 300_000, 600_000, 1_200_000,
-  ],
   // A long span waits for a PII model slot up to its 15 minutes; a guardrail up to 15 seconds.
   pii_redaction_model_slot_wait_milliseconds: [
     1, 10, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000, 15_000, 30_000, 60_000, 120_000, 300_000,

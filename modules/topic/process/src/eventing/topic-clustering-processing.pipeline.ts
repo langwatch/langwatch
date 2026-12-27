@@ -11,20 +11,14 @@ import {
   defineEventingModule,
   definePipeline,
   type EventingSetup,
+  type LaneAlias,
   type RetentionPolicyResolver,
   type StateProjectionStore,
 } from "@langwatch/eventing";
-import {
-  FIRST_TRACE_RECORDED_EVENT_TYPE,
-  firstTraceRecordedEventDataSchema,
-  TRACE_RECEIVED_EVENT_TYPE,
-  traceReceivedEventDataSchema,
-} from "@langwatch/trace-contract";
 
 import type { TopicModule } from "../app/topic.app.ts";
 import type { TopicRepositories } from "../repositories/topic.repositories.ts";
 import { TOPIC_CLUSTERING_PROCESS_NAME } from "../rules/topic-clustering-process.rules.ts";
-import type { TopicClusteringBootstrapService } from "../services/topic-clustering-bootstrap.service.ts";
 import type { TopicEvaluationAssignmentService } from "../services/topic-evaluation-assignment.service.ts";
 import {
   type TopicClusteringRunHistoryData,
@@ -34,11 +28,7 @@ import {
   type TopicClusteringRunStatusData,
   TopicClusteringRunStatusFoldProjection,
 } from "./topic-clustering-run-status.projection.ts";
-import {
-  runClusteringScheduleSeed,
-  runTopicModelSeed,
-  type TopicClusteringSeeds,
-} from "./topic-clustering-seed.intent.ts";
+import { runTopicModelSeed, type TopicClusteringSeeds } from "./topic-clustering-seed.intent.ts";
 import {
   TOPIC_CLUSTERING_SEED_INITIAL_STATE,
   TOPIC_CLUSTERING_SEED_INTERVAL_MS,
@@ -54,23 +44,22 @@ import {
   TopicClusteringRunFailedEventSchema,
   TopicClusteringTopicsRecordedEventSchema,
 } from "./topic-clustering.events.ts";
-import {
-  RecordClusteringRunCompletedCommand,
-  RecordClusteringRunFailedCommand,
-  RecordClusteringRunStartedCommand,
-  RecordTopicsCommand,
-  RequestTopicClusteringCommand,
-  recordTopicsDedupeId,
-  type TopicClusteringDispatchDeps,
-} from "./topic-clustering.intent.ts";
+import { RecordTopicsCommand, recordTopicsDedupeId } from "./topic-clustering.intent.ts";
 import { topicClusteringProcessManager } from "./topic-clustering.process.ts";
 import { type TopicModelData, TopicModelFoldProjection } from "./topic-model.projection.ts";
 
 const TOPIC_CLUSTERING_PIPELINE_NAME = "topic_clustering_processing";
 
-/** Only the executor dependencies are injected — the process-manager
- *  topology itself (state, intents, handlers, outbox tuning) is declared
- *  in `topicClusteringProcessManager`, ADR-052 "Approved builder API", like automations. */
+/** What the releases that ran the daily clustering may have left queued: acknowledged unrun. */
+const RETIRED_LANES: readonly LaneAlias[] = [
+  "topic_clustering_processing:command:requestClustering",
+  "topic_clustering_processing:command:recordClusteringRunStarted",
+  "topic_clustering_processing:command:recordClusteringRunCompleted",
+  "topic_clustering_processing:command:recordClusteringRunFailed",
+  "global:subscriber:topic_clustering_processing.topicClusteringFirstTraceBootstrap",
+  "global:subscriber:topic_clustering_processing.topicClusteringTraceReceivedBootstrap",
+].map((from) => ({ from, tombstone: "the daily topic clustering no longer runs (ADR-266)" }));
+
 interface TopicClusteringProcessingPipelineDeps {
   /** Each tenant's retention, stamped on the clustering event rows. */
   retention?: RetentionPolicyResolver;
@@ -80,11 +69,8 @@ interface TopicClusteringProcessingPipelineDeps {
   topicClusteringRunHistoryStore: StateProjectionStore<TopicClusteringRunHistoryData>;
   /** Write-through store for the topic model (the Topic table + cursor). */
   topicModelStore: StateProjectionStore<TopicModelData>;
-  dispatch: TopicClusteringDispatchDeps;
-  /** The legacy topic-model and schedule seeds, run once across the fleet per wake. */
+  /** The legacy topic-model seed, run once across the fleet per wake. */
   seeds: TopicClusteringSeeds;
-  /** Asserts a project's clustering schedule when trace records one of its milestones. */
-  bootstrap: Pick<TopicClusteringBootstrapService, "bootstrap">;
   /** Lands the default topic evaluation's results on the topic model and TopicId (ADR-266). */
   evaluationTopics: Pick<TopicEvaluationAssignmentService, "assign">;
 }
@@ -115,10 +101,6 @@ const buildTopicClusteringProcessingPipeline = (deps: TopicClusteringProcessingP
       }),
     )
     .withPostgresProjection(TopicModelFoldProjection.create({ store: deps.topicModelStore }))
-    .withCommand("requestClustering", RequestTopicClusteringCommand)
-    .withCommand("recordClusteringRunStarted", RecordClusteringRunStartedCommand)
-    .withCommand("recordClusteringRunCompleted", RecordClusteringRunCompletedCommand)
-    .withCommand("recordClusteringRunFailed", RecordClusteringRunFailedCommand)
     .withCommand("recordTopics", RecordTopicsCommand, {
       // Suppress duplicate appends for the same dedupeKey at enqueue (the
       // boot seed racing the write-path seed, or a retried page). TTL-bound
@@ -129,26 +111,16 @@ const buildTopicClusteringProcessingPipeline = (deps: TopicClusteringProcessingP
         ttlMs: 60_000,
       },
     })
-    .withProcessManager(TOPIC_CLUSTERING_PROCESS_NAME, topicClusteringProcessManager(deps.dispatch))
+    .withProcessManager(TOPIC_CLUSTERING_PROCESS_NAME, topicClusteringProcessManager())
     .withProcessManager(TOPIC_CLUSTERING_SEED_PROCESS_NAME, (pm) =>
       pm
         .state(topicClusteringSeedStateSchema, TOPIC_CLUSTERING_SEED_INITIAL_STATE)
         .intent("seedTopicModels", topicClusteringSeedSchema, runTopicModelSeed(deps.seeds))
-        .intent("seedSchedules", topicClusteringSeedSchema, runClusteringScheduleSeed(deps.seeds))
+        // Only an earlier release's last wake asks for this pass; accepting it keeps it off retries.
+        .intent("seedSchedules", topicClusteringSeedSchema, () => Promise.resolve())
         .schedule({ everyMs: TOPIC_CLUSTERING_SEED_INTERVAL_MS })
         .onWake(topicClusteringSeedWake),
     )
-    // Trace records a project's first and later traces; the claim makes a redelivery a no-op.
-    .withPeerSubscriber("topicClusteringFirstTraceBootstrap", {
-      eventType: FIRST_TRACE_RECORDED_EVENT_TYPE,
-      data: firstTraceRecordedEventDataSchema.pick({ projectId: true }),
-      handle: ({ projectId }) => deps.bootstrap.bootstrap({ projectId }),
-    })
-    .withPeerSubscriber("topicClusteringTraceReceivedBootstrap", {
-      eventType: TRACE_RECEIVED_EVENT_TYPE,
-      data: traceReceivedEventDataSchema.pick({ projectId: true }),
-      handle: ({ projectId }) => deps.bootstrap.bootstrap({ projectId }),
-    })
     // The readers read the default topic evaluation's topics through the topic model and TopicId.
     .withPeerSubscriber("topicDefaultEvaluationAssignment", {
       eventType: EVALUATION_REPORTED_EVENT_TYPE,
@@ -168,7 +140,8 @@ const buildTopicClusteringProcessingPipeline = (deps: TopicClusteringProcessingP
           occurredAt: context.occurredAt,
           result,
         }),
-    });
+    })
+    .withLaneAliases(RETIRED_LANES);
   return (deps.retention ? pipeline.withRetention(deps.retention) : pipeline).build();
 };
 
@@ -182,7 +155,7 @@ export function createTopicClusteringProcessingPipeline(
   return buildTopicClusteringProcessingPipeline(deps);
 }
 
-/** Passive in the api process, which only sends; the worker folds and drives the runs. */
+/** Passive in the api process, which only sends; the worker folds. */
 export const topicClusteringEventing = defineEventingModule({
   pipeline: TOPIC_CLUSTERING_PIPELINE_NAME,
   build: ({ app }: EventingSetup<TopicRepositories, TopicModule>) => app.eventingPipeline(),

@@ -297,14 +297,6 @@ Feature: A failed AI call leaves its facts in the log, never its content
     And the child ends with exit code 1
 
   @unit
-  Scenario: A failed topic clustering page is logged without the service's answer
-    Given a clustering page whose service fails with an answer that holds the marker
-    When the page is tried again, and when it was the last attempt
-    Then the line holds the error's type and its code
-    And the marker is nowhere in the line
-    And the run's record keeps the whole sentence
-
-  @unit
   Scenario: A warning email that could not be sent is logged without its address
     Given a usage warning whose email is refused with a sentence that holds the address
     When the refusal and the summary of the warning are logged

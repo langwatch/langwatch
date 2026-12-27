@@ -42,4 +42,5 @@ export const PRESENCE_SQL: Readonly<Record<WidgetSource, string>> = {
   }),
   gateway: presenceSql({ view: "gateway_request_spend", column: "OccurredAt" }),
   codingAgents: presenceSql({ view: "coding_sessions", column: "StartedAt" }),
+  topics: presenceSql({ view: "trace_metrics", column: "OccurredAt", also: "TopicId != ''" }),
 };

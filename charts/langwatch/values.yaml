@@ -347,7 +347,7 @@ app:
   ## @extra app.features Feature flags for the app.
   ## @param app.features.skipEnvValidation [default: false] Deprecated and inert: no process reads SKIP_ENV_VALIDATION any more.
   ## @param app.features.disableStrictPiiRedaction [default: false] Skip the strict PII redaction pass (Presidio analysis service). Native secrets and essential PII redaction still run.
-  ## @param app.features.topicClustering [default: true] Enable automatic topic clustering.
+  ## @param app.features.topicClustering [default: true] Deprecated and inert: topics come from a topic clustering online evaluation.
   features:
     # Deprecated and inert. Kept so existing values files still render.
     skipEnvValidation: false

@@ -333,7 +333,6 @@ describe("given the routes that change a project's own settings", () => {
       "project.revokeProjectApiKey",
       "project.update",
       "share.revokeAllTraceShares",
-      "topics.triggerTopicClustering",
     ];
 
     expect(namesOf(routesOf(installed))).toEqual(expect.arrayContaining(settings));

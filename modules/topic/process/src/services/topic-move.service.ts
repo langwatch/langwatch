@@ -97,7 +97,7 @@ export class TopicMoveService {
 
   /**
    * The default topic evaluation while it still exists and is enabled: the project's topics come
-   * from it, and the daily clustering writes none. Deleted or paused, the daily clustering resumes.
+   * from it. Deleted or paused, the project gets no new topics until another one reports.
    */
   async findActiveDefaultEvaluations({
     projectId,

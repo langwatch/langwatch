@@ -1,5 +1,5 @@
 /**
- * The provider usage langevals reports on an evaluation or a clustering answer is written to
+ * The provider usage langevals reports on an evaluation answer is written to
  * the gateway spend ledger under the project, one row per call and model (ADR-193).
  */
 import type { GatewayApi } from "@langwatch/gateway-contract";
@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 
 import type { LangevalsChannel } from "../../../../channels/langevals.channel.ts";
 import { MemoryProviderSpendChannel } from "../../../../channels/memory/memory.provider-spend.channel.ts";
-import { LangevalsClusteringService } from "../langevals-clustering.service.ts";
 import { LangevalsEvaluatorService } from "../langevals-evaluator.service.ts";
 import { LangevalsProviderSpendService } from "../langevals-provider-spend.service.ts";
 
@@ -37,86 +36,6 @@ const noStaging = {
     throw new Error("nothing is parked in this test");
   },
 };
-
-describe("LangevalsClusteringService provider usage", () => {
-  /** @scenario A topic clustering run reports the provider usage of its embeddings */
-  it("writes the embedding usage the answer reports to the ledger under the project", async () => {
-    const ledger = MemoryProviderSpendChannel.create();
-    const service = LangevalsClusteringService.create({
-      endpoint: "https://langevals.example",
-      langevals: answering({
-        topics: [],
-        subtopics: [],
-        traces: [],
-        cost: { amount: 0, currency: "USD" },
-        usage: [EMBEDDINGS_USAGE],
-      }),
-      staging: noStaging,
-      spend: LangevalsProviderSpendService.create({ spend: ledger, handOff: noHandOff }),
-    });
-
-    const outcome = await service.request({
-      projectId: "project-1",
-      signal: new AbortController().signal,
-      mode: "batch",
-      params: {
-        project_id: "project-1",
-        litellm_params: { model: "openai/gpt-5-mini" },
-        embeddings_litellm_params: { model: "openai/text-embedding-3-large" },
-        traces: [],
-      },
-    });
-
-    expect(outcome.kind).toBe("clustered");
-    expect(ledger.recorded).toEqual([
-      expect.objectContaining({
-        projectId: "project-1",
-        model: "openai/text-embedding-3-large",
-        requestType: "topic_clustering",
-        requestId: expect.stringMatching(/^topic_clustering:.+:openai\/text-embedding-3-large$/),
-        usage: expect.objectContaining({ input_tokens: 1_200_000, output_tokens: 0 }),
-      }),
-    ]);
-  });
-
-  /** @scenario A retried topic clustering page reports its provider usage under the same request id */
-  it("keys the usage on the page it serves, so a retry repeats the same request id", async () => {
-    const ledger = MemoryProviderSpendChannel.create();
-    const service = LangevalsClusteringService.create({
-      endpoint: "https://langevals.example",
-      langevals: answering({
-        topics: [],
-        subtopics: [],
-        traces: [],
-        cost: { amount: 0, currency: "USD" },
-        usage: [EMBEDDINGS_USAGE],
-      }),
-      staging: noStaging,
-      spend: LangevalsProviderSpendService.create({ spend: ledger, handOff: noHandOff }),
-    });
-    const attempt = () =>
-      service.request({
-        projectId: "project-1",
-        signal: new AbortController().signal,
-        requestKey: "run:run-7:page-2",
-        mode: "batch",
-        params: {
-          project_id: "project-1",
-          litellm_params: { model: "openai/gpt-5-mini" },
-          embeddings_litellm_params: { model: "openai/text-embedding-3-large" },
-          traces: [],
-        },
-      });
-
-    await attempt();
-    await attempt();
-
-    expect(ledger.recorded.map((entry) => entry.requestId)).toEqual([
-      "topic_clustering:run:run-7:page-2:openai/text-embedding-3-large",
-      "topic_clustering:run:run-7:page-2:openai/text-embedding-3-large",
-    ]);
-  });
-});
 
 describe("LangevalsEvaluatorService provider usage", () => {
   function evaluatorOver(spend: Pick<GatewayApi, "recordProviderUsage">, body: unknown) {

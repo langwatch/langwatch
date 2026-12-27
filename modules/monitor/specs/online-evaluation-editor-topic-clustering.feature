@@ -59,6 +59,13 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     Given Topic clustering is picked
     Then Test it can run, and groups the traces of the latest window into topics
 
+  @integration
+  Scenario: The topic clustering template opens ready to save
+    Given a page without topics links to the topic clustering template
+    When the member opens it and saves
+    Then an online evaluation named Topics is saved at batch level on a daily schedule
+    And it groups the inputs of the project's traces into topics
+
   # --- The Results tab ---
 
   @integration

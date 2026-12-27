@@ -88,14 +88,14 @@ async function assign({ traceId, occurredAt }: { traceId: string; occurredAt: nu
   await flushWrites();
 }
 
-async function incrementalPage(window?: { occurredSinceMs?: number; occurredBeforeMs?: number }) {
-  return readService.readPage({
+async function labelledTraceIds(): Promise<string[]> {
+  const page = await readService.readAssignmentPage({
     projectId: tenantId,
-    isIncrementalProcessing: true,
-    topicIds: ["topic_a"],
-    subtopicIds: ["subtopic_a1"],
-    ...window,
+    occurredSinceMs: NOW - 49 * DAY_MS,
+    occurredBeforeMs: Date.now() + DAY_MS,
+    limit: 500,
   });
+  return page.assignments.map((assignment) => assignment.traceId);
 }
 
 beforeAll(async () => {
@@ -132,16 +132,15 @@ describe.skipIf(!testClickHouseConfigured())(
   "topic assignments on trace_summaries (integration)",
   () => {
     /** @scenario "A topic assignment lands on a trace older than the summary read window" */
-    it("an assignment stamped with the trace's own time lands, so the next incremental run skips the trace", async () => {
+    it("an assignment stamped with the trace's own time lands", async () => {
       const traceId = `trace-old-${nanoid()}`;
       const occurredAtMs = NOW - 40 * DAY_MS;
       await ingestTrace({ traceId, occurredAtMs });
-      expect((await incrementalPage()).traces.map((t) => t.trace_id)).toContain(traceId);
+      expect(await labelledTraceIds()).not.toContain(traceId);
 
-      const page = await incrementalPage();
-      await assign({ traceId, occurredAt: page.occurredAtMsByTraceId[traceId]! });
+      await assign({ traceId, occurredAt: occurredAtMs });
 
-      expect((await incrementalPage()).traces.map((t) => t.trace_id)).not.toContain(traceId);
+      expect(await labelledTraceIds()).toContain(traceId);
     });
 
     /** @scenario "A topic assignment lands on a trace older than the summary read window" */
@@ -151,27 +150,7 @@ describe.skipIf(!testClickHouseConfigured())(
 
       await assign({ traceId, occurredAt: Date.now() });
 
-      expect((await incrementalPage()).traces.map((t) => t.trace_id)).toContain(traceId);
-    });
-
-    /** @scenario "A finished run moves the clustering watermark so the next run skips what it read" */
-    it("reads only the traces inside the run's OccurredAt window", async () => {
-      const before = `trace-before-${nanoid()}`;
-      const inside = `trace-inside-${nanoid()}`;
-      const settling = `trace-settling-${nanoid()}`;
-      await ingestTrace({ traceId: before, occurredAtMs: NOW - 3 * DAY_MS });
-      await ingestTrace({ traceId: inside, occurredAtMs: NOW - DAY_MS });
-      await ingestTrace({ traceId: settling, occurredAtMs: NOW - 10 * 60 * 1000 });
-
-      const page = await incrementalPage({
-        occurredSinceMs: NOW - 2 * DAY_MS,
-        occurredBeforeMs: NOW - 60 * 60 * 1000,
-      });
-
-      const ids = page.traces.map((t) => t.trace_id);
-      expect(ids).toContain(inside);
-      expect(ids).not.toContain(before);
-      expect(ids).not.toContain(settling);
+      expect(await labelledTraceIds()).not.toContain(traceId);
     });
   },
 );

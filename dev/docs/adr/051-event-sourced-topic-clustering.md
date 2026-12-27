@@ -2,7 +2,8 @@
 
 **Date:** 2026-07-17
 
-**Status:** Accepted
+**Status:** Superseded by [ADR-266](266-topic-move-to-evaluation.md) decision 11: the daily clustering is gone. The topic model
+and the run history it recorded are still projected from its events.
 
 **Extends:** ADR-049's process-manager substrate to a second domain.
 ADR-049 deferred generalization "until a second domain proves the same
@@ -52,8 +53,8 @@ wake-ups. `ProcessStore.findDueWakes` and
 `ProcessManagerService.handleWake` exist, but no production code calls
 them — the Langy pilot deliberately schedules no wakes.
 
-See [specs/topic-clustering/event-sourced-scheduling.feature](../../../specs/topic-clustering/event-sourced-scheduling.feature)
-for the behavioural contract this decision supports.
+What is left of its schedules drains as in
+[daily-clustering-retired.feature](../../../modules/topic/specs/daily-clustering-retired.feature).
 
 ## Decision
 

@@ -15,7 +15,7 @@ import {
 } from "../rules/langevals-engine-route.rules.ts";
 
 /**
- * The model calls langevals makes for the app (evaluators, topic clustering). langevals runs
+ * The model calls langevals makes for the app (evaluators). langevals runs
  * litellm, which resolves a host through DNS, so a call to a bound host goes through nlpgo's proxy
  * instead, with the signed bindings; nlpgo pins it (ADR-203). Any other call is left as it was.
  */

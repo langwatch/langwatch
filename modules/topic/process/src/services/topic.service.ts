@@ -14,7 +14,6 @@ import {
   TOPIC_CLUSTERING_STALE_RUN_MS,
 } from "@langwatch/topic-contract";
 
-import type { TopicClusteringScheduleReader } from "../app/topic.app.ts";
 import type { TopicRepository } from "../repositories/topic.repository.ts";
 
 type ActiveEvaluations = (input: TopicProjectInput) => Promise<TopicDefaultEvaluation[]>;
@@ -22,32 +21,27 @@ type ActiveEvaluations = (input: TopicProjectInput) => Promise<TopicDefaultEvalu
 export class TopicService {
   static create(options: {
     repository: TopicRepository;
-    schedule: TopicClusteringScheduleReader;
-    /** The evaluation the project's topics come from once it moved (ADR-266). */
+    /** The evaluation the project's topics come from (ADR-266). */
     activeEvaluations?: ActiveEvaluations;
     now?: () => number;
   }): TopicService {
     return new TopicService({
       repository: options.repository,
-      schedule: options.schedule,
       activeEvaluations: options.activeEvaluations ?? (() => Promise.resolve([])),
       now: options.now ?? Date.now,
     });
   }
 
   private readonly repository: TopicRepository;
-  private readonly schedule: TopicClusteringScheduleReader;
   private readonly activeEvaluations: ActiveEvaluations;
   private readonly now: () => number;
 
   private constructor(deps: {
     repository: TopicRepository;
-    schedule: TopicClusteringScheduleReader;
     activeEvaluations: ActiveEvaluations;
     now: () => number;
   }) {
     this.repository = deps.repository;
-    this.schedule = deps.schedule;
     this.activeEvaluations = deps.activeEvaluations;
     this.now = deps.now;
   }
@@ -62,23 +56,20 @@ export class TopicService {
 
   async getClusteringStatus(input: TopicProjectInput): Promise<TopicClusteringStatus> {
     const parsed = topicProjectInputSchema.parse(input);
-    const [result, nextWakeAt, [evaluation]] = await Promise.all([
+    const [result, [evaluation]] = await Promise.all([
       this.repository.findClusteringStatus(parsed),
-      this.schedule.findNextWakeAt(parsed),
       this.activeEvaluations(parsed),
     ]);
     const { projection } = result;
-    const lastRequestedAt = projection?.lastRequestedAt ?? null;
-    const lastRunAt = projection?.lastRunAt ?? null;
     const isInProgress =
       projection?.inProgressRunId !== null &&
       projection?.inProgressRunId !== undefined &&
       this.now() - (projection.inProgressStartedAt ?? projection.occurredAt) <
         TOPIC_CLUSTERING_STALE_RUN_MS;
     const status = {
-      lastRequestedAt,
+      lastRequestedAt: projection?.lastRequestedAt ?? null,
       lastRequestTrigger: projection?.lastRequestTrigger ?? null,
-      lastRunAt,
+      lastRunAt: projection?.lastRunAt ?? null,
       lastRunOutcome: projection?.lastRunOutcome ?? null,
       lastRunMode: projection?.lastRunMode ?? null,
       lastRunSkippedReason: projection?.lastRunSkippedReason ?? null,
@@ -88,14 +79,6 @@ export class TopicService {
       lastRunTopicsCount: projection?.lastRunTopicsCount ?? 0,
       lastRunSubtopicsCount: projection?.lastRunSubtopicsCount ?? 0,
       isInProgress,
-      isRunInFlight:
-        isInProgress ||
-        this.hasUnansweredRequest({
-          lastRequestedAt,
-          lastRunAt,
-          lastRequestTrigger: projection?.lastRequestTrigger ?? null,
-        }),
-      nextRunAt: nextWakeAt?.epochMilliseconds ?? null,
       topicsEvaluationId: evaluation?.monitorId ?? null,
     };
 
@@ -143,25 +126,5 @@ export class TopicService {
         ? { ...run, outcome: "abandoned" }
         : run,
     );
-  }
-
-  private hasUnansweredRequest(input: {
-    lastRequestedAt: number | null;
-    lastRunAt: number | null;
-    lastRequestTrigger: string | null;
-  }): boolean {
-    if (input.lastRequestedAt === null) {
-      return false;
-    }
-
-    if (input.lastRequestTrigger !== "manual") {
-      return false;
-    }
-
-    if (input.lastRunAt !== null && input.lastRunAt >= input.lastRequestedAt) {
-      return false;
-    }
-
-    return this.now() - input.lastRequestedAt < TOPIC_CLUSTERING_STALE_RUN_MS;
   }
 }

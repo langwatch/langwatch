@@ -223,9 +223,6 @@ import {
   type ScenarioRoleMetricsInput,
   type TraceQueryEvaluationRun,
   type TraceTopicAssignment,
-  type TraceTopicClusteringCounts,
-  type TraceTopicClusteringPage,
-  type TraceTopicClusteringPageInput,
   type TraceTopicLabelCounts,
   type TraceTopicLabelCountsInput,
   type TraceConversationPresence,
@@ -986,7 +983,7 @@ export interface TraceAppDependencies {
   shareReadLimiter?: TraceRateLimitRepository | undefined;
   /** Per-role scenario cost and latency over stored spans; absent, the derivation refuses. */
   scenarioRoleMetrics?: ScenarioRoleMetricsDerivationService | undefined;
-  /** Topic clustering's reads of trace summaries; absent, both reads refuse. */
+  /** Topic's reads of trace summaries; absent, they refuse. */
   topicClustering?: TraceTopicClusteringReadService | undefined;
   /** trace_processing's assignTopic sender; absent, a topic assignment refuses. */
   topicAssignment?: TraceTopicAssignment | undefined;
@@ -3130,18 +3127,6 @@ export class TraceModule implements TraceApi, CollectorApp {
     events: DerivedTraceEvent[] | null;
   }): boolean {
     return this.#legacyFilterMatching.matchesTraceFilters(input);
-  }
-
-  async readTopicClusteringCounts(input: {
-    projectId: string;
-  }): Promise<TraceTopicClusteringCounts> {
-    return this.#composed("topicClustering", "A topic clustering read").readCounts(input);
-  }
-
-  async readTopicClusteringPage(
-    input: TraceTopicClusteringPageInput,
-  ): Promise<TraceTopicClusteringPage> {
-    return this.#composed("topicClustering", "A topic clustering read").readPage(input);
   }
 
   async readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts> {

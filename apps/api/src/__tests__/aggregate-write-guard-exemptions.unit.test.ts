@@ -122,17 +122,16 @@ describe("the aggregate write guard's exemptions", () => {
   });
 
   describe("when a write under an exempt permission lands under the project's tenant", () => {
-    /** @scenario "Pinning a trace or starting topic clustering is refused on the aggregate" */
-    it.each([
-      "topics.triggerTopicClustering",
-      "storedObjects.createUpload",
-      "storedObjects.confirmUpload",
-    ])("declares %s refused on the aggregate", (path) => {
-      const mutation = find(path);
-      expect(mutation, path).toBeDefined();
-      expect(mutation?.refusedOnAggregate, path).toBe(true);
-      expect(mutation && letThrough(mutation), path).toBe(false);
-    });
+    /** @scenario "Pinning a trace is refused on the aggregate" */
+    it.each(["storedObjects.createUpload", "storedObjects.confirmUpload"])(
+      "declares %s refused on the aggregate",
+      (path) => {
+        const mutation = find(path);
+        expect(mutation, path).toBeDefined();
+        expect(mutation?.refusedOnAggregate, path).toBe(true);
+        expect(mutation && letThrough(mutation), path).toBe(false);
+      },
+    );
   });
 
   describe("when PII redaction is turned on from an evaluator", () => {

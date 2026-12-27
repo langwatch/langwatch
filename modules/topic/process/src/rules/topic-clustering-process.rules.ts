@@ -1,5 +1,5 @@
 import { dailySlotMinuteOf } from "@langwatch/monitor-contract";
-import { Temporal, toDate } from "@langwatch/time";
+import { Temporal } from "@langwatch/time";
 
 export const TOPIC_CLUSTERING_PROCESS_NAME = "topicClustering" as const;
 
@@ -29,39 +29,4 @@ export function nextDailySlot({
     .startOfDay().epochMilliseconds;
   const candidate = dayStart + dailySlotOffsetMs(projectId);
   return candidate > afterMs ? candidate : candidate + DAY_MS;
-}
-
-/**
- * `20260717T093000` — the scheduled run identity, from the instant the wake actually started
- * the run (second precision). The instant — not just the UTC date — must be part of the
- * identity.
- */
-export function runIdForSlot(slotMs: number): string {
-  return toDate(Temporal.Instant.fromEpochMilliseconds(slotMs))
-    .toISOString()
-    .slice(0, 19)
-    .replace(/[-:]/g, "");
-}
-
-/** Traces younger than this at a run's start wait for the next run, so their input has landed. */
-export const TOPIC_CLUSTERING_TRACE_SETTLE_MS = 60 * 60 * 1000;
-
-/** A run reads the traces that occurred after the last finished run and settled before it began. */
-export function runWindowFor({
-  clusteredThroughMs,
-  startedAtMs,
-}: {
-  clusteredThroughMs: number | null;
-  startedAtMs: number;
-}): { sinceMs: number | null; untilMs: number } {
-  return { sinceMs: clusteredThroughMs, untilMs: startedAtMs - TOPIC_CLUSTERING_TRACE_SETTLE_MS };
-}
-
-/** A walk that ended unconfigured, gate-skipped or suspended leaves its window open. */
-export function walkClusteredItsWindow(skippedReason: string | null | undefined): boolean {
-  return (
-    skippedReason !== "not_configured" &&
-    skippedReason !== "recently_clustered" &&
-    skippedReason !== "organization_suspended"
-  );
 }

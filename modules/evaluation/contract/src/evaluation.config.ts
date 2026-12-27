@@ -47,10 +47,6 @@ export const evaluationConfig = Config.define((c) => ({
   stagingThresholdBytes: langevalsStagingThresholdBytes,
   stagingTtlSeconds: langevalsStagingTtlSeconds,
   evaluationMaxPayloadBytes: c.env("EVAL_MAX_PAYLOAD_BYTES", positiveInteger.default(16_000_000)),
-  topicClusteringMaxPayloadBytes: c.env(
-    "TOPIC_CLUSTERING_MAX_PAYLOAD_BYTES",
-    positiveInteger.default(180_000_000),
-  ),
   inputsInlineMaxBytes: c.env(
     "LANGWATCH_EVAL_INPUTS_INLINE_MAX_BYTES",
     byteBudget(EVAL_INPUTS_INLINE_MAX_BYTES),

@@ -3,6 +3,7 @@
  * Spec: modules/topic/specs/topic-readers-switch.feature
  */
 import { TOPIC_CLUSTERING_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
+import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   type Topic,
@@ -16,8 +17,11 @@ import { describe, expect, it } from "vitest";
 import { MemoryEvaluationTopicRepository } from "../../repositories/memory/memory.evaluation-topic.repository.ts";
 import { MemoryTopicDefaultEvaluationRepository } from "../../repositories/memory/memory.topic-default-evaluation.repository.ts";
 import { TopicMemoryStore } from "../../repositories/memory/topic-memory.store.ts";
+import type { TopicDefaultEvaluationDraft } from "../../repositories/topic-default-evaluation.repository.ts";
 import { evaluationTopicIdOf } from "../../rules/topic-evaluation-assignment.rules.ts";
+import { isTopicMoveMonitor } from "../../rules/topic-move.rules.ts";
 import type { EventingTopicClusteringCommandsService } from "../topic-clustering-commands.service.ts";
+import { TopicDefaultAdoptionService } from "../topic-default-adoption.service.ts";
 import {
   TOPIC_ASSIGNMENT_CACHE_MS,
   TopicEvaluationAssignmentService,
@@ -31,30 +35,53 @@ const NOW = 1_800_000_000_000;
 
 type RecordedTopics = Parameters<EventingTopicClusteringCommandsService["recordTopics"]>[0];
 
+/** An online evaluation as the monitor module answers it: a member's enabled topic one. */
+function monitor(id: string, overrides: Partial<MonitorWithEvaluator> = {}): MonitorWithEvaluator {
+  return {
+    id,
+    projectId: PROJECT,
+    evaluatorId: `evaluator_of_${id}`,
+    checkType: TOPIC_CLUSTERING_EVALUATOR_TYPE,
+    level: "batch",
+    enabled: true,
+    ...overrides,
+  } as MonitorWithEvaluator;
+}
+
+const MOVED: TopicDefaultEvaluationDraft = {
+  projectId: PROJECT,
+  evaluatorId: "evaluator_topics",
+  monitorId: MONITOR,
+  monitorCreated: true,
+  backfillAfter: null,
+  movedAtMs: null,
+};
+
 async function harness({
   topics = [],
-  monitorCreated = true,
+  row = MOVED,
+  monitors = [],
+  keptBy = MONITOR,
   kept = [],
   centroid = [0.1, 0.2],
 }: {
   topics?: Topic[];
-  monitorCreated?: boolean;
+  /** The project's default topic evaluation; null when it never had one. */
+  row?: TopicDefaultEvaluationDraft | null;
+  monitors?: MonitorWithEvaluator[];
+  /** The evaluation `kept` belongs to. */
+  keptBy?: string;
   kept?: string[];
   centroid?: number[];
 } = {}) {
   const defaults = MemoryTopicDefaultEvaluationRepository.create(TopicMemoryStore.create());
-  await defaults.create({
-    projectId: PROJECT,
-    evaluatorId: "evaluator_topics",
-    monitorId: MONITOR,
-    monitorCreated,
-    backfillAfter: null,
-    movedAtMs: null,
-  });
+  if (row) await defaults.create(row);
+  const find: MonitorApi["findById"] = ({ id }) =>
+    Promise.resolve(monitors.find((each) => each.id === id));
   const evaluationTopics = MemoryEvaluationTopicRepository.create();
   await evaluationTopics.replaceForEvaluation({
     projectId: PROJECT,
-    monitorId: MONITOR,
+    monitorId: keptBy,
     topics: kept.map((name) => ({
       name,
       centroid,
@@ -74,6 +101,17 @@ async function harness({
         return defaults.find(input);
       },
     },
+    adoption: TopicDefaultAdoptionService.create({
+      defaults,
+      monitors: { findById: find },
+      provisioning: {
+        isActive: async ({ projectId, monitorId, evaluatorId }) => {
+          const found = await find({ id: monitorId, projectId });
+          return found?.enabled === true && isTopicMoveMonitor({ monitor: found, evaluatorId });
+        },
+      },
+      now: () => nowMs,
+    }),
     topics: {
       findAll: () => {
         reads.topics += 1;
@@ -105,7 +143,7 @@ async function harness({
   const advance = (ms: number) => {
     nowMs += ms;
   };
-  return { service, assigned, recorded, seeded, reads, advance };
+  return { service, defaults, assigned, recorded, seeded, reads, advance };
 }
 
 function result(overrides: Partial<TopicResultEvent["result"]> = {}): TopicResultEvent {
@@ -125,10 +163,10 @@ function result(overrides: Partial<TopicResultEvent["result"]> = {}): TopicResul
   };
 }
 
-const derivedId = (name: string) =>
+const derivedId = (name: string, monitorId = MONITOR) =>
   evaluationTopicIdOf({
     name,
-    monitorId: MONITOR,
+    monitorId,
     projectId: PROJECT,
     environment: ENVIRONMENT,
     topLevelTopics: [],
@@ -252,14 +290,109 @@ describe("TopicEvaluationAssignmentService", () => {
   });
 
   describe("when the move created no evaluation for the project", () => {
-    /** @scenario "A project the move has not created an evaluation for keeps its readers on the daily clustering" */
+    /** @scenario "A project the move has not created an evaluation for keeps the topics it has" */
     it("labels no trace", async () => {
-      const h = await harness({ monitorCreated: false });
+      const h = await harness({ row: { ...MOVED, monitorCreated: false } });
 
       await h.service.assign(result());
       await h.service.assign({ ...result(), projectId: "project_unmoved" });
 
       expect(h.assigned).toEqual([]);
+    });
+  });
+
+  describe("when a member's own topic clustering evaluation reports a topic", () => {
+    const OWN = "monitor_own";
+    const FINISHED = { ...MOVED, movedAtMs: NOW - 1 };
+    const own = (overrides: Partial<TopicResultEvent["result"]> = {}) =>
+      result({ evaluatorId: OWN, ...overrides });
+
+    /** @scenario "A project without topics takes them from the topic clustering evaluation a member created" */
+    it("makes it the default evaluation of a project that had no topics", async () => {
+      const h = await harness({
+        row: null,
+        monitors: [monitor(OWN)],
+        keptBy: OWN,
+        kept: ["Billing"],
+      });
+
+      await h.service.assign(own());
+      await h.service.assign(own({ traceId: "trace_2" }));
+
+      await expect(h.defaults.find({ projectId: PROJECT })).resolves.toMatchObject({
+        monitorId: OWN,
+        evaluatorId: `evaluator_of_${OWN}`,
+        monitorCreated: true,
+        movedAtMs: NOW,
+      });
+      expect(h.recorded).toHaveLength(1);
+      expect(h.assigned.map((each) => [each.traceId, each.topicId])).toEqual([
+        ["trace_1", derivedId("Billing", OWN)],
+        ["trace_2", derivedId("Billing", OWN)],
+      ]);
+    });
+
+    /** @scenario "A member's topic clustering evaluation takes over from a deleted or paused one" */
+    it.each([
+      ["deleted", []],
+      ["paused", [monitor(MONITOR, { evaluatorId: MOVED.evaluatorId, enabled: false })]],
+    ])("takes over from a %s default and keeps the topic ids", async (_state, previous) => {
+      const h = await harness({
+        row: FINISHED,
+        monitors: [...previous, monitor(OWN)],
+        topics: [topic("topic_old", "Billing")],
+      });
+
+      await h.service.assign(own());
+
+      await expect(h.defaults.find({ projectId: PROJECT })).resolves.toMatchObject({
+        monitorId: OWN,
+        evaluatorId: `evaluator_of_${OWN}`,
+      });
+      expect(h.assigned.map((each) => each.topicId)).toEqual(["topic_old"]);
+    });
+
+    /** @scenario "Another topic clustering evaluation changes nothing while the default one is enabled" */
+    it("labels no trace while the project's default evaluation is enabled", async () => {
+      const h = await harness({
+        row: FINISHED,
+        monitors: [monitor(MONITOR, { evaluatorId: MOVED.evaluatorId }), monitor(OWN)],
+      });
+
+      await h.service.assign(own());
+
+      await expect(h.defaults.find({ projectId: PROJECT })).resolves.toMatchObject(FINISHED);
+      expect(h.assigned).toEqual([]);
+    });
+
+    /** @scenario "A project that waits for its move is left to the move" */
+    it.each([
+      ["has topics and no move row", null],
+      ["has an unfinished move", MOVED],
+    ])("labels no trace of a project that %s", async (_state, row) => {
+      const h = await harness({
+        row,
+        monitors: [monitor(OWN)],
+        topics: [topic("topic_old", "Billing")],
+      });
+
+      await h.service.assign(own());
+
+      expect(h.assigned).toEqual([]);
+      const saved = await h.defaults.find({ projectId: PROJECT });
+      expect(saved?.monitorId ?? null).toBe(row?.monitorId ?? null);
+    });
+
+    /** @scenario "A project without topics takes them from the topic clustering evaluation a member created" */
+    it("adopts no evaluation that is disabled or gone", async () => {
+      for (const monitors of [[], [monitor(OWN, { enabled: false })]]) {
+        const h = await harness({ row: null, monitors, keptBy: OWN, kept: ["Billing"] });
+
+        await h.service.assign(own());
+
+        await expect(h.defaults.find({ projectId: PROJECT })).resolves.toBeNull();
+        expect(h.assigned).toEqual([]);
+      }
     });
   });
 
