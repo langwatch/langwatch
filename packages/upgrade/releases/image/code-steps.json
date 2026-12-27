@@ -830,7 +830,8 @@
     "kind": "data",
     "mode": "background",
     "owner": "topic",
-    "description": "Changes nothing: the daily topic clustering it scheduled no longer runs."
+    "description": "Schedules daily topic clustering for every eligible project that has none yet.",
+    "needsOldWritersGone": true
   },
   {
     "id": "topic:move-daily-to-evaluation",

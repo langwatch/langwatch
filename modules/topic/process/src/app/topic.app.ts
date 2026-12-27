@@ -117,6 +117,14 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     return this.#seeds.seedTopicModelHistoryStep(input);
   }
 
+  /** The released `topic:seed-clustering-schedules` step's pass: there is nothing to schedule. */
+  seedClusteringSchedulesStep({
+    afterId,
+    dryRun,
+  }: TopicSeedStepInput): Promise<TopicSeedStepReport> {
+    return Promise.resolve({ afterId, seeded: 0, skipped: 0, failed: 0, dryRun });
+  }
+
   static create(setup: TopicSetup): TopicModule {
     const { repositories, dependencies } = setup;
     const commands = EventingTopicClusteringCommandsService.create();
@@ -134,14 +142,15 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
       traces: dependencies.traces,
       now,
     });
+    const adoption = TopicDefaultAdoptionService.create({
+      defaults: repositories.defaultEvaluations,
+      provisioning,
+      monitors: dependencies.monitors,
+      now,
+    });
     const evaluationTopics = TopicEvaluationAssignmentService.create({
       defaults: repositories.defaultEvaluations,
-      adoption: TopicDefaultAdoptionService.create({
-        defaults: repositories.defaultEvaluations,
-        provisioning,
-        monitors: dependencies.monitors,
-        now,
-      }),
+      adoption,
       topics: repositories.topics,
       evaluationTopics: repositories.evaluationTopics,
       seed: migration,
@@ -165,6 +174,7 @@ export class TopicModule implements TopicApi, TopicBrowserApi {
     const topics = TopicService.create({
       repository: repositories.topics,
       activeEvaluations: (input) => move.findActiveDefaultEvaluations(input),
+      nextEvaluations: (input) => adoption.findAwaitingFirstResult(input),
     });
 
     return new TopicModule({

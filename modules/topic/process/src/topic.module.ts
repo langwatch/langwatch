@@ -25,13 +25,15 @@ export const topicProcessModule: PublishedProcessModule<"topic", TopicApi> = def
       run: ({ checkpoint, dryRun, signal }) =>
         app.seedTopicModelHistoryStep({ ...resumeOf(checkpoint), dryRun, signal }),
     }),
-    // Release 3.21 lists this step, so an upgrade that passes over it still has to finish it.
+    // Release 3.21 shipped this step, so its declaration stays; its run changes nothing now.
     defineMigrationStep({
       id: "topic:seed-clustering-schedules",
       kind: "data",
       mode: "background",
-      description: "Changes nothing: the daily topic clustering it scheduled no longer runs.",
-      run: () => Promise.resolve({ scheduled: 0 }),
+      description: "Schedules daily topic clustering for every eligible project that has none yet.",
+      needsOldWritersGone: true,
+      run: ({ checkpoint, dryRun, signal }) =>
+        app.seedClusteringSchedulesStep({ ...resumeOf(checkpoint), dryRun, signal }),
     }),
     // Moves a project once its organization's editor flag is on; until then the project keeps
     // the topics it has and gets no new ones (ADR-266).

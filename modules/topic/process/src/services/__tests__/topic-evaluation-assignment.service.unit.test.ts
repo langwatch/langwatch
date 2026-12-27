@@ -103,7 +103,7 @@ async function harness({
     },
     adoption: TopicDefaultAdoptionService.create({
       defaults,
-      monitors: { findById: find },
+      monitors: createApiFixture<MonitorApi>({ findById: find }),
       provisioning: {
         isActive: async ({ projectId, monitorId, evaluatorId }) => {
           const found = await find({ id: monitorId, projectId });

@@ -89,6 +89,13 @@ Feature: The readers of a moved project's topics read its topic clustering evalu
     When a topic clustering evaluation a member created reports a topic
     Then the project's topics do not come from that evaluation
 
+  @unit
+  Scenario: The clustering status names an evaluation a member just added
+    Given a project whose topics come from no enabled evaluation, and which waits for no move
+    When a member adds a topic clustering evaluation that has not reported yet
+    Then the project's clustering status names that evaluation
+    And it names none while the evaluation is paused, or while the project waits for its move
+
   # --- Nothing else writes topics ---
 
   @unit

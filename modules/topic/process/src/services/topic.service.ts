@@ -17,32 +17,42 @@ import {
 import type { TopicRepository } from "../repositories/topic.repository.ts";
 
 type ActiveEvaluations = (input: TopicProjectInput) => Promise<TopicDefaultEvaluation[]>;
+type NextEvaluations = (input: {
+  projectId: string;
+  hasTopics: boolean;
+}) => Promise<TopicDefaultEvaluation[]>;
 
 export class TopicService {
   static create(options: {
     repository: TopicRepository;
     /** The evaluation the project's topics come from (ADR-266). */
     activeEvaluations?: ActiveEvaluations;
+    /** The evaluations the topics will come from once they report their first result. */
+    nextEvaluations?: NextEvaluations;
     now?: () => number;
   }): TopicService {
     return new TopicService({
       repository: options.repository,
       activeEvaluations: options.activeEvaluations ?? (() => Promise.resolve([])),
+      nextEvaluations: options.nextEvaluations ?? (() => Promise.resolve([])),
       now: options.now ?? Date.now,
     });
   }
 
   private readonly repository: TopicRepository;
   private readonly activeEvaluations: ActiveEvaluations;
+  private readonly nextEvaluations: NextEvaluations;
   private readonly now: () => number;
 
   private constructor(deps: {
     repository: TopicRepository;
     activeEvaluations: ActiveEvaluations;
+    nextEvaluations: NextEvaluations;
     now: () => number;
   }) {
     this.repository = deps.repository;
     this.activeEvaluations = deps.activeEvaluations;
+    this.nextEvaluations = deps.nextEvaluations;
     this.now = deps.now;
   }
 
@@ -56,9 +66,9 @@ export class TopicService {
 
   async getClusteringStatus(input: TopicProjectInput): Promise<TopicClusteringStatus> {
     const parsed = topicProjectInputSchema.parse(input);
-    const [result, [evaluation]] = await Promise.all([
+    const [result, evaluations] = await Promise.all([
       this.repository.findClusteringStatus(parsed),
-      this.activeEvaluations(parsed),
+      this.topicEvaluations(parsed),
     ]);
     const { projection } = result;
     const isInProgress =
@@ -79,10 +89,17 @@ export class TopicService {
       lastRunTopicsCount: projection?.lastRunTopicsCount ?? 0,
       lastRunSubtopicsCount: projection?.lastRunSubtopicsCount ?? 0,
       isInProgress,
-      topicsEvaluationId: evaluation?.monitorId ?? null,
+      topicsEvaluationId: evaluations[0]?.monitorId ?? null,
     };
 
     return topicClusteringStatusSchema.parse(status);
+  }
+
+  private async topicEvaluations(input: TopicProjectInput): Promise<TopicDefaultEvaluation[]> {
+    const active = await this.activeEvaluations(input);
+    if (active.length > 0) return active;
+    const topics = await this.repository.findAll(input);
+    return this.nextEvaluations({ ...input, hasTopics: topics.length > 0 });
   }
 
   async getClusteringRunHistory(

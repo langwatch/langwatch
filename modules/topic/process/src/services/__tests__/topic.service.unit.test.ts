@@ -90,6 +90,26 @@ describe("TopicService", () => {
   });
 });
 
+/** @scenario "The clustering status names an evaluation a member just added" */
+it.each([
+  { active: [], expected: "monitor_next" },
+  { active: ["monitor_active"], expected: "monitor_active" },
+])("names $expected in the status when $active is active", async ({ active, expected }) => {
+  const evaluationOf = (monitorId: string) => ({
+    projectId: "project-1",
+    monitorId,
+    evaluatorId: "evaluator",
+  });
+  const service = TopicService.create({
+    repository: new FakeTopicRepository(),
+    activeEvaluations: async () => active.map(evaluationOf),
+    nextEvaluations: async ({ hasTopics }) => (hasTopics ? [evaluationOf("monitor_next")] : []),
+  });
+  await expect(service.getClusteringStatus({ projectId: "project-1" })).resolves.toMatchObject({
+    topicsEvaluationId: expected,
+  });
+});
+
 function runOf(runId: string, overrides: Partial<TopicClusteringRunHistoryEntry> = {}) {
   return {
     runId,

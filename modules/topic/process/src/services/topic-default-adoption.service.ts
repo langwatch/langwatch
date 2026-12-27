@@ -1,4 +1,5 @@
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import type { TopicDefaultEvaluation } from "@langwatch/topic-contract";
 
 import type {
   TopicDefaultEvaluationRepository,
@@ -11,7 +12,7 @@ import type { TopicMoveProvisioningService } from "./topic-move-provisioning.ser
 type TopicDefaultAdoptionDeps = Readonly<{
   defaults: TopicDefaultEvaluationRepository;
   provisioning: Pick<TopicMoveProvisioningService, "isActive">;
-  monitors: Pick<MonitorApi, "findById">;
+  monitors: Pick<MonitorApi, "findById" | "list">;
   now: () => number;
 }>;
 
@@ -21,6 +22,24 @@ export type TopicDefaultAdoption =
   | Readonly<{ adopted: false }>;
 
 const NOT_ADOPTED: TopicDefaultAdoption = { adopted: false };
+
+/** A project with topics and no finished move belongs to the move. */
+function awaitsMove({
+  row,
+  hasTopics,
+}: {
+  row: TopicDefaultEvaluationRow | null;
+  hasTopics: boolean;
+}): boolean {
+  return row === null ? hasTopics : row.movedAtMs === null;
+}
+
+function findsTopics(
+  monitor: Pick<MonitorWithEvaluator, "enabled" | "level" | "checkType" | "evaluatorId">,
+): boolean {
+  const { evaluatorId } = monitor;
+  return monitor.enabled && !!evaluatorId && isTopicMoveMonitor({ monitor, evaluatorId });
+}
 
 /**
  * Makes a topic clustering evaluation a member created the project's default one, once it reports
@@ -47,13 +66,10 @@ export class TopicDefaultAdoptionService {
     row: TopicDefaultEvaluationRow | null;
     hasTopics: boolean;
   }): Promise<TopicDefaultAdoption> {
-    const awaitsMove = row === null ? hasTopics : row.movedAtMs === null;
-    if (awaitsMove || (await this.hasEnabledDefault(row))) return NOT_ADOPTED;
+    if (awaitsMove({ row, hasTopics }) || (await this.hasEnabledDefault(row))) return NOT_ADOPTED;
     const monitor = await this.deps.monitors.findById({ id: monitorId, projectId });
     const evaluatorId = monitor?.evaluatorId;
-    if (!monitor?.enabled || !evaluatorId || !isTopicMoveMonitor({ monitor, evaluatorId })) {
-      return NOT_ADOPTED;
-    }
+    if (!monitor || !evaluatorId || !findsTopics(monitor)) return NOT_ADOPTED;
     const adopted = {
       projectId,
       evaluatorId,
@@ -69,6 +85,27 @@ export class TopicDefaultAdoptionService {
     return readsEvaluationTopics(saved) && saved.monitorId === monitorId
       ? { adopted: true, row: saved }
       : NOT_ADOPTED;
+  }
+
+  /**
+   * The enabled topic clustering evaluations that become the project's default at their first
+   * result, so a member who just added one sees it named before it ran.
+   */
+  async findAwaitingFirstResult({
+    projectId,
+    hasTopics,
+  }: {
+    projectId: string;
+    hasTopics: boolean;
+  }): Promise<TopicDefaultEvaluation[]> {
+    const row = await this.deps.defaults.find({ projectId });
+    if (awaitsMove({ row, hasTopics })) return [];
+    const monitors = await this.deps.monitors.list({ projectId });
+    return monitors.flatMap((monitor) =>
+      monitor.evaluatorId && findsTopics(monitor)
+        ? [{ projectId, monitorId: monitor.id, evaluatorId: monitor.evaluatorId }]
+        : [],
+    );
   }
 
   private async hasEnabledDefault(row: TopicDefaultEvaluationRow | null): Promise<boolean> {
