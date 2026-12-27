@@ -3,6 +3,7 @@ import {
   type StoredErrorRedactionReport,
 } from "@langwatch/evaluation-contract";
 import {
+  type DeleteExpiredParams,
   deleteExpiredStoredErrors,
   listStoredErrorLeftovers,
   type StoredErrorLeftovers,
@@ -57,8 +58,8 @@ export class EvaluationStoredErrorRedactionService {
     return surveyStoredErrors({ ...this.leftovers, ...params });
   }
 
-  /** Deletes a project's rows that hold a key and are past their retention, and counts them. */
-  deleteExpired(params: { tenantId: string; signal: AbortSignal }): Promise<number> {
+  /** Deletes a project's rows that hold a key and are past their retention. */
+  deleteExpired(params: DeleteExpiredParams): Promise<void> {
     return deleteExpiredStoredErrors({ ...this.leftovers, ...params });
   }
 

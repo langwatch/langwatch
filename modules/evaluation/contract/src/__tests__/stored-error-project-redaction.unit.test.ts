@@ -8,9 +8,14 @@ import {
 } from "../stored-error-project-redaction.ts";
 import { redactStoredErrorTexts, type StoredErrorRow } from "../stored-error-redaction.ts";
 
-type Row = StoredErrorRow & { text: string; isExpired?: boolean };
+type Row = StoredErrorRow & { text: string; version: string; week?: number; isExpired?: boolean };
 
-const leaked = (key: string): Row => ({ key, traceIds: [`trace_${key}`], text: "leaked" });
+const leaked = (key: string): Row => ({
+  key,
+  traceIds: [`trace_${key}`],
+  version: "1",
+  text: "leaked",
+});
 
 /** Two projects over the real sweep; a rewrite of the row `failing` throws, naming its key. */
 function world({
@@ -19,26 +24,40 @@ function world({
   failedLookups = 0,
   refusal = "Error",
   isExpired = false,
+  failingDelete,
 }: {
   failing?: string;
   erased?: string[];
   failedLookups?: number;
   refusal?: string;
   isExpired?: boolean;
+  /** Which delete fails, counted from one; each project's rows are then a row a week. */
+  failingDelete?: number;
 } = {}) {
   const tables: Record<string, Row[]> = {
     project_a: [leaked("a1"), leaked("a2")],
     project_b: [leaked("b1")],
   };
+  if (failingDelete !== undefined) {
+    tables.project_a = tables.project_a!.map((row, at) => ({
+      ...row,
+      week: at + 1,
+      isExpired: true,
+    }));
+  }
   if (isExpired) for (const rows of Object.values(tables)) rows[0]!.isExpired = true;
   const outcomes: StoredErrorProjectOutcome[] = [];
   let reads = 0;
   let lookups = 0;
+  let deletes = 0;
   const waits: number[] = [];
-  const findWeeks = async ({ afterWeek }: { afterWeek: number }) => (afterWeek < 1 ? [1] : []);
-  const findLeaked = async ({ tenantId }: { tenantId: string }) => {
+  const findWeeks = async ({ afterWeek }: { afterWeek: number }) =>
+    [1, 2].filter((week) => week > afterWeek);
+  const findLeaked = async ({ tenantId, week }: { tenantId: string; week: number }) => {
     reads += 1;
-    const rows = tables[tenantId]!.filter(({ text }) => text === "leaked");
+    const rows = tables[tenantId]!.filter(
+      (row) => row.text === "leaked" && (row.week ?? 1) === week,
+    );
     return { rows, nextKey: null };
   };
   const leftovers = {
@@ -48,9 +67,9 @@ function world({
       findWeeks,
       findRowsWithSecretShapedErrors: findLeaked,
       findVersions: async ({ tenantId }: { tenantId: string }) =>
-        tables[tenantId]!.map(({ key, isExpired: isPastRetention = false }) => ({
+        tables[tenantId]!.map(({ key, week = 1, isExpired: isPastRetention = false }) => ({
           key,
-          week: 1,
+          week,
           version: "1",
           isPastRetention,
           isWeekEdge: false,
@@ -58,11 +77,14 @@ function world({
       findNewestRows: async () => [],
       deleteExpiredRows: async ({
         tenantId,
-        keys,
+        versions,
       }: {
         tenantId: string;
-        keys: readonly string[];
+        versions: readonly { key: string }[];
       }) => {
+        deletes += 1;
+        if (deletes === failingDelete) throw new Error("a text that says leaked");
+        const keys = versions.map(({ key }) => key);
         tables[tenantId] = tables[tenantId]!.filter(({ key }) => !keys.includes(key));
       },
     },
@@ -102,6 +124,7 @@ function world({
               findRowsWithSecretShapedErrors: findLeaked,
               rewriteErrorTexts: async ({ tenantId, row }) => {
                 if (row.key === failing) throw new Error(`row ${row.key} says leaked`);
+                if (row.isExpired) return "kept";
                 tables[tenantId] = tables[tenantId]!.map((old) =>
                   old.key === row.key ? row : old,
                 );
@@ -147,21 +170,48 @@ describe("redactStoredErrorsOfProjects", () => {
     const { run, texts, outcomes } = world({ isExpired: true });
 
     await run("project_a");
-    expect(texts("project_a")).toHaveLength(2);
+    expect(texts("project_a")).toEqual(["leaked", "leaked"]);
+    await run("--apply", "project_a");
+    expect(texts("project_a")).toEqual(["leaked", "redacted"]);
     await run("--delete-expired", "project_a");
 
-    expect(texts("project_a")).toEqual(["leaked"]);
+    expect(texts("project_a")).toEqual(["redacted"]);
     expect(texts("project_b")).toEqual(["leaked"]);
     expect(outcomes).toMatchObject([
       { deleteExpired: false, rowsDeleted: 0, before: { pastRetention: 1, deletable: 1 } },
       {
+        apply: true,
+        rowsRewritten: 1,
+        rowsKept: 1,
+        rowsDeleted: 0,
+        after: { keyLikeRows: 1, pastRetention: 1, deletable: 1 },
+      },
+      {
         deleteExpired: true,
         rowsDeleted: 1,
         rowsRewritten: 0,
-        before: { keyLikeRows: 2, deletable: 1 },
-        after: { keyLikeRows: 1, pastRetention: 0, deletable: 0 },
+        before: { keyLikeRows: 1, deletable: 1 },
+        after: { keyLikeRows: 0, pastRetention: 0, deletable: 0 },
       },
     ]);
+  });
+
+  /** @scenario "A failed delete of expired rows reports the rows already deleted" */
+  it("counts the week it deleted and what is left when the next delete fails", async () => {
+    const { run, texts, outcomes } = world({ failingDelete: 2 });
+
+    await expect(run("--delete-expired", "project_a")).rejects.toThrow(/^Failed for project_a/);
+
+    expect(texts("project_a")).toEqual(["leaked"]);
+    expect(outcomes).toMatchObject([
+      {
+        rowsDeleted: 1,
+        failure: "Error",
+        before: { deletable: 2 },
+        after: { keyLikeRows: 1, deletable: 1 },
+      },
+    ]);
+    expect(JSON.stringify(outcomes)).not.toMatch(/a1|a2|leaked/);
   });
 
   /** @scenario "The stored-error task deletes expired rows only when told to, for one project" */

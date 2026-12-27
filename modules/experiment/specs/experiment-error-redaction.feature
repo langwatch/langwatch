@@ -77,6 +77,12 @@ Feature: Experiment runs keep no key text in their errors
     Then ClickHouse holds no version of the expired result, and every other result as it was
 
   @integration
+  Scenario: Deleting an expired version of a result leaves its retained version
+    Given one experiment result with an expired version and one within its retention, stored in the same week
+    When the task's delete names both
+    Then only the expired version is gone
+
+  @integration
   Scenario: The stored-error task keeps an expired result on its week's edge until a clean version exists
     Given an expired leaked experiment result on its week's last millisecond
     When an operator runs the "experiment-redact-stored-errors" task with --delete-expired for the project

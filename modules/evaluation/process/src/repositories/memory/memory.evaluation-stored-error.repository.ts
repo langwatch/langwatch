@@ -143,9 +143,29 @@ export class MemoryEvaluationStoredErrorRepository extends EvaluationStoredError
         entry.row.key === row.key &&
         entry.row.version === version,
     );
-    if (tied) return "kept";
+    if (tied || this.isPastRetention({ tenantId, week, row })) return "kept";
     this.versions.push({ tenantId, week, isPastRetention: false, row: { ...row, version } });
     return "written";
+  }
+
+  /** A copy of an expired version is past its retention too, so ClickHouse keeps the one read. */
+  private isPastRetention({
+    tenantId,
+    week,
+    row,
+  }: {
+    tenantId: string;
+    week: number;
+    row: EvaluationStoredErrorRow;
+  }): boolean {
+    return this.versions.some(
+      (entry) =>
+        entry.tenantId === tenantId &&
+        entry.week === week &&
+        entry.row.key === row.key &&
+        entry.row.version === row.version &&
+        entry.isPastRetention,
+    );
   }
 
   async findVersions({
@@ -181,18 +201,20 @@ export class MemoryEvaluationStoredErrorRepository extends EvaluationStoredError
   async deleteExpiredRows({
     tenantId,
     week,
-    keys,
+    versions,
   }: {
     tenantId: string;
     week: number;
-    keys: readonly string[];
+    versions: readonly { key: string; version: string }[];
   }): Promise<void> {
     const kept = this.versions.filter(
       (entry) =>
         entry.tenantId !== tenantId ||
         entry.week !== week ||
         !entry.isPastRetention ||
-        !keys.includes(entry.row.key),
+        !versions.some(
+          ({ key, version }) => key === entry.row.key && version === entry.row.version,
+        ),
     );
     this.versions.splice(0, this.versions.length, ...kept);
   }

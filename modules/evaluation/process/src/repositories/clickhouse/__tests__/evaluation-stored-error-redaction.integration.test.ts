@@ -147,6 +147,7 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
       {
         query: (request) => client.query(request),
         command: (request) => client.command(request),
+        mutate: (request) => client.mutate(request),
         insert: async (request) => {
           if (erased) return client.insert(request);
           erased = true;
@@ -205,6 +206,7 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
       {
         query: (request) => client.query(request),
         command: (request) => client.command(request),
+        mutate: (request) => client.mutate(request),
         insert: async () => {
           await ch.insert({
             table: "evaluation_runs",
@@ -254,6 +256,7 @@ describe("given stored evaluation runs whose errors quote a provider key", () =>
         return result;
       },
       command: (request) => client.command(request),
+      mutate: (request) => client.mutate(request),
       insert: (request) => client.insert(request),
     };
     const repository = ClickHouseEvaluationStoredErrorRepository.create({ client: cancelling });
@@ -509,6 +512,7 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
     const dropping: StoredErrorClient = {
       query: (request) => queries.query(request),
       command: (request) => queries.command(request),
+      mutate: (request) => queries.mutate(request),
       insert: async (request) => {
         await queries.insert(request);
         await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
@@ -620,6 +624,56 @@ describe("given a leaked run past its retention that ClickHouse has not deleted 
       ]);
     } finally {
       written.mockRestore();
+      await client.command({ query: "SYSTEM START TTL MERGES evaluation_runs" });
+    }
+  });
+
+  /** @scenario "Deleting an expired version of a run leaves its retained version" */
+  it("deletes a key's expired version and keeps the retained one stored beside it", async () => {
+    await client.command({ query: "SYSTEM STOP TTL MERGES evaluation_runs" });
+    try {
+      await deleteRows();
+      for (const days of [49, 400]) {
+        await client.insert({
+          table: "evaluation_runs",
+          format: "JSONEachRow",
+          values: [
+            stored("a_expired", {
+              ScheduledAt: daysAgo(10),
+              UpdatedAt: daysAgo(100),
+              _retention_days: days,
+            }),
+          ],
+          clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+        });
+      }
+      const versions = async () => {
+        const rows = await client.query({
+          query: `
+            SELECT toUInt32(_retention_days) AS days, toUInt32(toYearWeek(ScheduledAt)) AS week,
+              toString(toUnixTimestamp64Milli(UpdatedAt)) AS version
+            FROM evaluation_runs WHERE TenantId = {tenantId:String} ORDER BY days
+          `,
+          query_params: { tenantId: RETENTION_TENANT },
+          format: "JSONEachRow",
+        });
+        return rows.json<{ days: number; week: number; version: string }>();
+      };
+      const both = await versions();
+      expect(both.map(({ days }) => days)).toEqual([49, 400]);
+      const [{ week } = { week: 0 }] = both;
+
+      await ClickHouseEvaluationStoredErrorRepository.create({
+        client: vendorQueryClient({ vendor: client, indexes: [] }),
+      }).deleteExpiredRows({
+        tenantId: RETENTION_TENANT,
+        week,
+        versions: both.map(({ version }) => ({ key: "a_expired", version })),
+        nowSeconds: Math.floor(Date.now() / 1_000),
+      });
+
+      expect(await versions()).toEqual(both.slice(1));
+    } finally {
       await client.command({ query: "SYSTEM START TTL MERGES evaluation_runs" });
     }
   });

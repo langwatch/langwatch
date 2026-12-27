@@ -90783,7 +90783,7 @@ It prints one JSON line for the project, with counts and never an error text. Th
 | `tiedVersion` | Rows with another version in a second week that the cleaned copy would tie with |
 | `deletable` | Rows `--delete-expired` can delete |
 
-`keptByWeek` lists the last three reasons by week, as year and week number.
+`keptByWeek` lists the rows `--apply` can't clean by week, as year and week number. Its `reason` is `past_retention`, `week_edge` or `tied_version`, for the counts `pastRetention`, `weekEdge` and `tiedVersion`.
 
 To clean the rows that can be rewritten, add `--apply`. You can name several projects:
 
@@ -90802,6 +90802,10 @@ Deleted rows can't be restored. Run the command without an option first and chec
 </Warning>
 
 It deletes only rows that hold a key and are past their storage time. A row counted under `weekEdge` or `tiedVersion` is deleted only when a newer version of it without a key is stored. The JSON line then has the counts from before and after, and `rowsDeleted`.
+
+A row can have older versions in the same week. They are deleted with it, once they are all past their storage time. An older version in another week stays, so an older result can show again until ClickHouse deletes that one too.
+
+If a delete fails, the line has a `failure` code, `rowsDeleted` counts the rows of the deletes that finished, and `after` counts what is left. Run the same command again to continue. While ClickHouse still works on a delete, the command waits for it.
 
 ## Known Issues
 

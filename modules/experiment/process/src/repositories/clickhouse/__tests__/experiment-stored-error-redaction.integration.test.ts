@@ -218,6 +218,7 @@ describe("given stored experiment results whose errors quote a provider key", ()
       {
         query: (request) => client.query(request),
         command: (request) => client.command(request),
+        mutate: (request) => client.mutate(request),
         insert: async (request) => {
           if (erased) return client.insert(request);
           erased = true;
@@ -293,6 +294,7 @@ describe("given stored experiment results whose errors quote a provider key", ()
       {
         query: (request) => client.query(request),
         command: (request) => client.command(request),
+        mutate: (request) => client.mutate(request),
         insert: async (request) => {
           if (erased) return client.insert(request);
           erased = true;
@@ -547,6 +549,7 @@ describe("given a leaked result past its retention that ClickHouse has not delet
     return {
       query: (request) => queries.query(request),
       command: (request) => queries.command(request),
+      mutate: (request) => queries.mutate(request),
       insert: async (request) => {
         await queries.insert(request);
         await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
@@ -705,6 +708,50 @@ describe("given a leaked result past its retention that ClickHouse has not delet
     }
   });
 
+  /** @scenario "Deleting an expired version of a result leaves its retained version" */
+  it("deletes a key's expired version and keeps the retained one stored beside it", async () => {
+    await client.command({ query: "SYSTEM STOP TTL MERGES experiment_run_items" });
+    try {
+      await deleteRows();
+      for (const days of [49, 400]) {
+        await client.insert({
+          table: "experiment_run_items",
+          format: "JSONEachRow",
+          values: [stored("a_expired", days)],
+          clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+        });
+      }
+      const versions = async () => {
+        const rows = await client.query({
+          query: `
+            SELECT toUInt32(_retention_days) AS days, toUInt32(toYearWeek(OccurredAt)) AS week,
+              toString(toUnixTimestamp64Milli(OccurredAt)) AS version
+            FROM experiment_run_items WHERE TenantId = {tenantId:String} ORDER BY days
+          `,
+          query_params: { tenantId: RETENTION_TENANT },
+          format: "JSONEachRow",
+        });
+        return rows.json<{ days: number; week: number; version: string }>();
+      };
+      const both = await versions();
+      expect(both.map(({ days }) => days)).toEqual([49, 400]);
+      const [{ week } = { week: 0 }] = both;
+
+      await ClickHouseExperimentStoredErrorRepository.create({
+        client: vendorQueryClient({ vendor: client, indexes: [] }),
+      }).deleteExpiredRows({
+        tenantId: RETENTION_TENANT,
+        week,
+        versions: both.map(({ version }) => ({ key: "run_1\na_expired", version })),
+        nowSeconds: Math.floor(Date.now() / 1_000),
+      });
+
+      expect(await versions()).toEqual(both.slice(1));
+    } finally {
+      await client.command({ query: "SYSTEM START TTL MERGES experiment_run_items" });
+    }
+  });
+
   /** @scenario "The stored-error task keeps an expired result on its week's edge until a clean version exists" */
   it("deletes an expired result on its week's edge only once a clean version exists", async () => {
     await client.command({ query: "SYSTEM STOP TTL MERGES experiment_run_items" });
@@ -735,12 +782,15 @@ describe("given a leaked result past its retention that ClickHouse has not delet
       await put(week!.edge, LEAKED);
 
       expect(await service.survey(run)).toMatchObject({ weekEdge: 1, deletable: 0 });
-      expect(await service.deleteExpired(run)).toBe(0);
+      const onDeleted = vi.fn();
+      await service.deleteExpired({ ...run, onDeleted });
+      expect(onDeleted).not.toHaveBeenCalled();
       expect(await expiredVersions()).toBe(1);
 
       await put(week!.after, REDACTED);
       expect(await service.survey(run)).toMatchObject({ weekEdge: 1, deletable: 1 });
-      expect(await service.deleteExpired(run)).toBe(1);
+      await service.deleteExpired({ ...run, onDeleted });
+      expect(onDeleted.mock.calls).toEqual([[1]]);
       expect(await storedErrors()).toEqual([{ id: "a_expired", error: REDACTED }]);
     } finally {
       await client.command({ query: "SYSTEM START TTL MERGES experiment_run_items" });

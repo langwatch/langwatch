@@ -1,3 +1,6 @@
+import { nowInstant } from "@langwatch/time";
+
+import { pause } from "./stored-error-pause.ts";
 import { isUnroutableTenant } from "./stored-error-redaction.ts";
 import type { StoredErrorRow, StoredErrorRows } from "./stored-error-redaction.ts";
 
@@ -13,8 +16,11 @@ export interface StoredErrorVersion {
   isWeekEdge: boolean;
 }
 
+/** A row with the version its texts were read at. */
+export type VersionedStoredErrorRow = StoredErrorRow & { version: string };
+
 /** The reads and the one delete a survey of the rows still holding a key needs. */
-export interface StoredErrorLeftoverRows<Row extends StoredErrorRow> extends Pick<
+export interface StoredErrorLeftoverRows<Row extends VersionedStoredErrorRow> extends Pick<
   StoredErrorRows<Row>,
   "findTenantsWithSecretShapedErrors" | "findWeeks" | "findRowsWithSecretShapedErrors"
 > {
@@ -29,11 +35,15 @@ export interface StoredErrorLeftoverRows<Row extends StoredErrorRow> extends Pic
     week: number;
     keys: readonly string[];
   }): Promise<Row[]>;
-  /** Deletes the versions past their retention of the rows named, in one week, and no other. */
+  /**
+   * Deletes the versions named, in one week, that are past their retention at `nowSeconds`. May
+   * throw an error with `waiting` and `retryAfterMs`: the same is asked again then.
+   */
   deleteExpiredRows(params: {
     tenantId: string;
     week: number;
-    keys: readonly string[];
+    versions: readonly { key: string; version: string }[];
+    nowSeconds: number;
   }): Promise<void>;
 }
 
@@ -62,15 +72,19 @@ interface LeftoverRow {
   key: string;
   reason: StoredErrorKeptReason | null;
   isDeletable: boolean;
+  /** The row's stored versions in the week: a delete names them, so a later one stays. */
+  versions: { key: string; version: string }[];
 }
 
-interface LeftoverReads<Row extends StoredErrorRow> {
+interface LeftoverReads<Row extends VersionedStoredErrorRow> {
   rows: StoredErrorLeftoverRows<Row>;
   /** The row with its error texts redacted; equal to it when none held a key. */
   redact: (row: Row) => Row;
 }
 
 const ROW_PAGE = 200;
+/** Versions one delete names: ClickHouse rewrites the week's parts once for each delete. */
+const VERSIONS_PER_DELETE = 500;
 
 const holdsKey = <Row>(row: Row, redact: (row: Row) => Row): boolean =>
   JSON.stringify(redact(row)) !== JSON.stringify(row);
@@ -90,49 +104,59 @@ const isNewer = (left: StoredErrorVersion, right: StoredErrorVersion): boolean =
 const newestFirst = (versions: readonly StoredErrorVersion[]): StoredErrorVersion[] =>
   versions.toSorted((left, right) => Number(BigInt(right.version) - BigInt(left.version)));
 
-/** What stands in the way of replacing one row in its week, from its stored versions. */
+/**
+ * What stands in the way of replacing one row in its week, from its stored versions. A copy keeps
+ * the newest version's retention, so that one alone says whether the copy would be past it too.
+ */
 function standingOf({ versions, week }: { versions: StoredErrorVersion[]; week: number }): {
   reason: StoredErrorKeptReason | null;
+  /** Whether every version a delete would show in its place has expired as well. */
   isExpired: boolean;
+  /** The newest version of this week. */
+  own: StoredErrorVersion | undefined;
   /** The newest version of another week, when it is newer than this week's own. */
   successor: StoredErrorVersion | undefined;
 } {
   const [own] = newestFirst(versions.filter((version) => version.week === week));
-  if (own === undefined) return { reason: null, isExpired: false, successor: undefined };
+  if (own === undefined) {
+    return { reason: null, isExpired: false, own, successor: undefined };
+  }
   const next = String(BigInt(own.version) + 1n);
   const isTied = versions.some((version) => version.week !== week && version.version === next);
-  // Deleting the newest version shows the one before it, so that one must have expired as well.
   const isExpired = versions
     .filter((version) => !isNewer(version, own))
     .every((version) => version.isPastRetention);
   const [newest] = newestFirst(versions.filter((version) => version.week !== week));
-  let reason: StoredErrorKeptReason | null = isExpired ? "past_retention" : null;
+  let reason: StoredErrorKeptReason | null = own.isPastRetention ? "past_retention" : null;
   if (isTied) reason = "tied_version";
   if (own.isWeekEdge) reason = "week_edge";
   return {
     reason,
     isExpired,
+    own,
     successor: newest && isNewer(newest, own) ? newest : undefined,
   };
 }
 
 /** Each of one week's rows holding a key, with why it is kept and whether it may be deleted. */
-async function classify<Row extends StoredErrorRow>({
+async function classify<Row extends VersionedStoredErrorRow>({
   rows,
   redact,
   tenantId,
   week,
-  keys,
+  leaked,
 }: LeftoverReads<Row> & {
   tenantId: string;
   week: number;
-  keys: readonly string[];
+  leaked: readonly Row[];
 }): Promise<LeftoverRow[]> {
-  const versions = groupedBy(await rows.findVersions({ tenantId, keys }), ({ key }) => key);
-  const standings = keys.map((key) => ({
-    key,
-    ...standingOf({ versions: versions.get(key) ?? [], week }),
-  }));
+  const keys = leaked.map(({ key }) => key);
+  const stored = groupedBy(await rows.findVersions({ tenantId, keys }), ({ key }) => key);
+  const standings = leaked.map(({ key, version }) => {
+    const { own, isExpired, ...standing } = standingOf({ versions: stored.get(key) ?? [], week });
+    // A version stored since the texts were read may hold no key: the next run reads that one.
+    return { key, ...standing, isExpired: isExpired && own?.version === version };
+  });
   const isEdge = (reason: StoredErrorKeptReason | null) =>
     reason === "week_edge" || reason === "tied_version";
   const successors = standings.flatMap(({ key, reason, isExpired, successor }) =>
@@ -148,11 +172,14 @@ async function classify<Row extends StoredErrorRow>({
     key,
     reason,
     isDeletable: isExpired && (!isEdge(reason) || cleanKeys.has(key)),
+    versions: (stored.get(key) ?? [])
+      .filter((version) => version.week === week)
+      .map(({ version }) => ({ key, version })),
   }));
 }
 
-/** A project's rows holding a key, a page of one week at a time. */
-async function* leftoverPages<Row extends StoredErrorRow>({
+/** A project's rows holding a key, a page of one week at a time; a page without rows is passed. */
+async function* leftoverPages<Row extends VersionedStoredErrorRow>({
   rows,
   redact,
   tenantId,
@@ -160,8 +187,9 @@ async function* leftoverPages<Row extends StoredErrorRow>({
 }: LeftoverReads<Row> & {
   tenantId: string;
   signal: AbortSignal;
-}): AsyncGenerator<{ week: number; found: LeftoverRow[] }> {
-  for (const week of await rows.findWeeks({ tenantId, afterWeek: 0 })) {
+}): AsyncGenerator<{ week: number; found: LeftoverRow[]; hasMore: boolean }> {
+  const weeks = await rows.findWeeks({ tenantId, afterWeek: 0 });
+  for (const week of weeks) {
     let afterKey: string | null = "";
     while (afterKey !== null) {
       signal.throwIfAborted();
@@ -171,22 +199,24 @@ async function* leftoverPages<Row extends StoredErrorRow>({
         afterKey,
         limit: ROW_PAGE,
       });
-      const keys = page.rows.filter((row) => holdsKey(row, redact)).map((row) => row.key);
-      const found = keys.length === 0 ? [] : await classify({ rows, redact, tenantId, week, keys });
-      yield { week, found };
       afterKey = page.nextKey;
+      if (page.rows.length === 0) continue;
+      const leaked = page.rows.filter((row) => holdsKey(row, redact));
+      const found =
+        leaked.length === 0 ? [] : await classify({ rows, redact, tenantId, week, leaked });
+      yield { week, found, hasMore: afterKey !== null || week !== weeks.at(-1) };
     }
   }
 }
 
 /** Counts a project's rows that still hold a key, and why each is kept. It writes nothing. */
-export async function surveyStoredErrors<Row extends StoredErrorRow>({
+export async function surveyStoredErrors<Row extends VersionedStoredErrorRow>({
   maxPages = Infinity,
   ...reads
 }: LeftoverReads<Row> & {
   tenantId: string;
   signal: AbortSignal;
-  /** Pages of rows read at most; a survey stopped by it is not complete. */
+  /** Pages with rows read at most; a survey stopped by it is not complete. */
   maxPages?: number;
 }): Promise<StoredErrorLeftovers> {
   const counts = { past_retention: 0, week_edge: 0, tied_version: 0 };
@@ -196,11 +226,7 @@ export async function surveyStoredErrors<Row extends StoredErrorRow>({
   let oldestWeek: number | null = null;
   let isComplete = true;
   let pages = 0;
-  for await (const { week, found } of leftoverPages(reads)) {
-    if (pages === maxPages) {
-      isComplete = false;
-      break;
-    }
+  for await (const { week, found, hasMore } of leftoverPages(reads)) {
     pages += 1;
     if (found.length > 0) oldestWeek ??= week;
     keyLikeRows += found.length;
@@ -210,6 +236,10 @@ export async function surveyStoredErrors<Row extends StoredErrorRow>({
       counts[reason] += 1;
       const at = `${week}/${reason}`;
       kept.set(at, { week, reason, rows: (kept.get(at)?.rows ?? 0) + 1 });
+    }
+    if (pages >= maxPages && hasMore) {
+      isComplete = false;
+      break;
     }
   }
   const { past_retention: pastRetention, week_edge: weekEdge, tied_version: tiedVersion } = counts;
@@ -226,22 +256,80 @@ export async function surveyStoredErrors<Row extends StoredErrorRow>({
   };
 }
 
+/** ClickHouse still works on the delete, which is no failure: the same is asked again later. */
+const isStillRunning = (error: unknown): error is Error & { retryAfterMs: number } =>
+  error instanceof Error &&
+  "waiting" in error &&
+  error.waiting === true &&
+  "retryAfterMs" in error &&
+  typeof error.retryAfterMs === "number";
+
+/** Deletes the versions of the rows found, and resolves once ClickHouse has finished. */
+async function deleteRows<Row extends VersionedStoredErrorRow>({
+  rows,
+  tenantId,
+  week,
+  found,
+  signal,
+  wait,
+}: Pick<LeftoverReads<Row>, "rows"> & {
+  tenantId: string;
+  week: number;
+  found: readonly LeftoverRow[];
+  signal: AbortSignal;
+  wait: typeof pause;
+}): Promise<void> {
+  // One time for every try: the delete asked for again is the one already sent.
+  const nowSeconds = Math.floor(nowInstant().epochMilliseconds / 1_000);
+  const versions = found.flatMap((row) => row.versions);
+  for (;;) {
+    signal.throwIfAborted();
+    try {
+      return await rows.deleteExpiredRows({ tenantId, week, versions, nowSeconds });
+    } catch (error) {
+      if (!isStillRunning(error)) throw error;
+      await wait(error.retryAfterMs, signal);
+    }
+  }
+}
+
+/** What a run that deletes expired rows is asked for, and how it reports. */
+export interface DeleteExpiredParams {
+  tenantId: string;
+  signal: AbortSignal;
+  /** Told the rows of each delete once it has finished, so a later failure loses no count. */
+  onDeleted: (rows: number) => void;
+}
+
 /**
  * Deletes a project's rows that hold a key and are past their retention. A row no copy could
- * replace goes only when a newer version without a key exists. Returns how many it deleted.
+ * replace goes only when a newer version without a key exists.
  */
-export async function deleteExpiredStoredErrors<Row extends StoredErrorRow>(
-  reads: LeftoverReads<Row> & { tenantId: string; signal: AbortSignal },
-): Promise<number> {
-  let deleted = 0;
-  for await (const { week, found } of leftoverPages(reads)) {
-    const keys = found.filter(({ isDeletable }) => isDeletable).map(({ key }) => key);
-    if (keys.length === 0) continue;
-    reads.signal.throwIfAborted();
-    await reads.rows.deleteExpiredRows({ tenantId: reads.tenantId, week, keys });
-    deleted += keys.length;
+export async function deleteExpiredStoredErrors<Row extends VersionedStoredErrorRow>({
+  onDeleted,
+  wait = pause,
+  ...reads
+}: LeftoverReads<Row> & DeleteExpiredParams & { wait?: typeof pause }): Promise<void> {
+  const { rows, tenantId, signal } = reads;
+  const deleteBatch = async (batch: { week: number; found: readonly LeftoverRow[] }) => {
+    if (batch.found.length === 0) return;
+    await deleteRows({ rows, tenantId, signal, wait, ...batch });
+    onDeleted(batch.found.length);
+  };
+  const sizeOf = (found: readonly LeftoverRow[]): number =>
+    found.reduce((size, { versions }) => size + versions.length, 0);
+  let next: { week: number; found: LeftoverRow[] } = { week: 0, found: [] };
+  for await (const page of leftoverPages(reads)) {
+    const found = page.found.filter(({ isDeletable }) => isDeletable);
+    const isFull = sizeOf(next.found) + sizeOf(found) > VERSIONS_PER_DELETE;
+    if (page.week === next.week && !isFull) {
+      next.found.push(...found);
+      continue;
+    }
+    await deleteBatch(next);
+    next = { week: page.week, found };
   }
-  return deleted;
+  await deleteBatch(next);
 }
 
 export interface StoredErrorLeftoversQuery {
@@ -264,6 +352,10 @@ export interface StoredErrorLeftoversPage {
 
 /** Pages of rows a listing reads of one project, so one answer stays bounded. */
 const LISTED_PROJECT_PAGES = 25;
+/** Projects one listing asks for: finding them reads every project's rows, so it asks once. */
+const LISTED_TENANTS = 10_000;
+/** A listing starts no further project after this long, and says where to read on. */
+const LISTING_MS = 20_000;
 
 const NOTHING_COUNTED: StoredErrorLeftovers = {
   keyLikeRows: 0,
@@ -277,30 +369,50 @@ const NOTHING_COUNTED: StoredErrorLeftovers = {
   isComplete: false,
 };
 
-/** Surveys up to `limit` projects; one without a key in its texts is left out of the answer. */
-export async function listStoredErrorLeftovers<Row extends StoredErrorRow>({
+/** One project's counts, or that no ClickHouse route reaches it. */
+async function surveyListedProject<Row extends VersionedStoredErrorRow>({
+  tenantId,
+  ...reads
+}: LeftoverReads<Row> & { tenantId: string }): Promise<
+  StoredErrorLeftoversPage["projects"][number]
+> {
+  const { signal } = new AbortController();
+  try {
+    const survey = { ...reads, tenantId, signal, maxPages: LISTED_PROJECT_PAGES };
+    return { projectId: tenantId, isReachable: true, ...(await surveyStoredErrors(survey)) };
+  } catch (error) {
+    if (!isUnroutableTenant({ error, tenantId })) throw error;
+    return { projectId: tenantId, isReachable: false, ...NOTHING_COUNTED };
+  }
+}
+
+/**
+ * Surveys projects until `limit` of them hold a key, the time is up or none is left. A project
+ * without a key in its texts is left out of the answer.
+ */
+export async function listStoredErrorLeftovers<Row extends VersionedStoredErrorRow>({
   projectId,
   afterProjectId = "",
   limit,
+  clock = () => performance.now(),
   ...reads
-}: LeftoverReads<Row> & StoredErrorLeftoversQuery): Promise<StoredErrorLeftoversPage> {
-  const looked =
+}: LeftoverReads<Row> &
+  StoredErrorLeftoversQuery & { clock?: () => number }): Promise<StoredErrorLeftoversPage> {
+  const stopAt = clock() + LISTING_MS;
+  const page = { afterTenantId: afterProjectId, limit: LISTED_TENANTS };
+  const candidates =
     projectId === undefined
-      ? await reads.rows.findTenantsWithSecretShapedErrors({ afterTenantId: afterProjectId, limit })
+      ? await reads.rows.findTenantsWithSecretShapedErrors(page)
       : [projectId];
   const projects: StoredErrorLeftoversPage["projects"] = [];
-  for (const tenantId of looked) {
-    const { signal } = new AbortController();
-    try {
-      const survey = { ...reads, tenantId, signal, maxPages: LISTED_PROJECT_PAGES };
-      const leftovers = await surveyStoredErrors(survey);
-      if (leftovers.keyLikeRows === 0 && leftovers.isComplete) continue;
-      projects.push({ projectId: tenantId, isReachable: true, ...leftovers });
-    } catch (error) {
-      if (!isUnroutableTenant({ error, tenantId })) throw error;
-      projects.push({ projectId: tenantId, isReachable: false, ...NOTHING_COUNTED });
-    }
+  let looked = 0;
+  for (const tenantId of candidates) {
+    if (projects.length === limit || (looked > 0 && clock() >= stopAt)) break;
+    looked += 1;
+    const project = await surveyListedProject({ ...reads, tenantId });
+    if (project.keyLikeRows > 0 || !project.isComplete) projects.push(project);
   }
-  const isLast = projectId !== undefined || looked.length < limit;
-  return { projects, nextProjectId: isLast ? null : looked.at(-1)! };
+  const isLast =
+    projectId !== undefined || (looked === candidates.length && candidates.length < LISTED_TENANTS);
+  return { projects, nextProjectId: isLast ? null : candidates[looked - 1]! };
 }

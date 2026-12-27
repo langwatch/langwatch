@@ -1,4 +1,5 @@
-import type { StoredErrorLeftovers } from "./stored-error-leftovers.ts";
+import type { DeleteExpiredParams, StoredErrorLeftovers } from "./stored-error-leftovers.ts";
+import { pause } from "./stored-error-pause.ts";
 import { isUnroutableTenant, type StoredErrorRedactionReport } from "./stored-error-redaction.ts";
 
 /** What an operator's task sweeps with: a module's own cleanup, and the project directory. */
@@ -13,8 +14,8 @@ export interface StoredErrorProjectSources {
     }): Promise<StoredErrorRedactionReport>;
     /** Counts the project's rows that still hold a key; it writes nothing. */
     survey(params: { tenantId: string; signal: AbortSignal }): Promise<StoredErrorLeftovers>;
-    /** Deletes the project's rows that hold a key and are past their retention, and counts them. */
-    deleteExpired(params: { tenantId: string; signal: AbortSignal }): Promise<number>;
+    /** Deletes the project's rows that hold a key and are past their retention. */
+    deleteExpired(params: DeleteExpiredParams): Promise<void>;
   };
   projects: {
     findOrganizationIds(input: { projectIds: readonly string[] }): Promise<{ id: string }[]>;
@@ -47,14 +48,6 @@ const owedTraceIds = (report: StoredErrorRedactionReport): string[] => {
 
 /** Waits before each new try of an erasure check: about four minutes in all. */
 const ERASURE_CHECK_WAITS_MS = [1_000, 5_000, 15_000, 30_000, 60_000, 60_000, 60_000];
-
-/** Resolves after `ms`, or at once when the operator stops the task. */
-const pause = (ms: number, signal: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
-    if (signal.aborted) return resolve();
-    const timer = setTimeout(resolve, ms);
-    signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
-  });
 
 const codeOf = (error: unknown): string => {
   if (!(error instanceof Error)) return "unknown";
@@ -150,6 +143,10 @@ async function outcomeOfProject({
   wait: typeof pause;
 }): Promise<StoredErrorProjectOutcome> {
   const survey = { tenantId: asked.projectId, signal };
+  const failureOf = (error: unknown) =>
+    isUnroutableTenant({ error, tenantId: asked.projectId })
+      ? "no_clickhouse_route"
+      : codeOf(error);
   let outcome: StoredErrorProjectOutcome = {
     ...asked,
     rowsRewritten: 0,
@@ -164,7 +161,13 @@ async function outcomeOfProject({
       return { ...outcome, rowsRewritten: rewritable, rowsKept: keyLikeRows - rewritable };
     }
     if (asked.deleteExpired) {
-      outcome = { ...outcome, rowsDeleted: await redaction.deleteExpired(survey) };
+      const onDeleted = (rows: number) => {
+        outcome = { ...outcome, rowsDeleted: outcome.rowsDeleted + rows };
+      };
+      // Deletes that finished before a failure stay counted, and the rows left are counted too.
+      await redaction.deleteExpired({ ...survey, onDeleted }).catch((error: unknown) => {
+        outcome = { ...outcome, failure: failureOf(error) };
+      });
     } else {
       const { projectId } = asked;
       outcome = { ...outcome, ...(await redactProject({ redaction, projectId, signal, wait })) };
@@ -172,8 +175,7 @@ async function outcomeOfProject({
     }
     return { ...outcome, after: await redaction.survey(survey) };
   } catch (error) {
-    const isUnroutable = isUnroutableTenant({ error, tenantId: asked.projectId });
-    return { ...outcome, failure: isUnroutable ? "no_clickhouse_route" : codeOf(error) };
+    return { ...outcome, failure: outcome.failure ?? failureOf(error) };
   }
 }
 

@@ -9,7 +9,6 @@ import {
   type StoredErrorRow,
 } from "@langwatch/evaluation-contract";
 import type { StoredErrorVersion } from "@langwatch/evaluation-contract/stored-error-leftovers";
-import { nowInstant } from "@langwatch/time";
 
 import {
   EvaluationStoredErrorRepository,
@@ -38,7 +37,7 @@ const CANDIDATE = `(
   OR (Status = 'error' AND match(ifNull(Details, ''), {pattern:String}))
 )`;
 
-type StoredErrorClient = Pick<ClickHouseQueryClient, "query" | "command" | "insert">;
+type StoredErrorClient = Pick<ClickHouseQueryClient, "query" | "command" | "insert" | "mutate">;
 
 /** The error texts a rewrite writes, as read back from the newest version. */
 type StoredTexts = Pick<
@@ -407,27 +406,39 @@ export class ClickHouseEvaluationStoredErrorRepository extends EvaluationStoredE
   async deleteExpiredRows({
     tenantId,
     week,
-    keys,
+    versions,
+    nowSeconds,
   }: {
     tenantId: string;
     week: number;
-    keys: readonly string[];
+    versions: readonly { key: string; version: string }[];
+    nowSeconds: number;
   }): Promise<void> {
-    const nowSeconds = Math.floor(nowInstant().epochMilliseconds / 1_000);
-    await this.client.command({
-      tenantId,
-      table: TABLE_NAME,
-      kind: "write",
-      sql: `
-        ALTER TABLE ${TABLE_NAME} DELETE
-        WHERE TenantId = {tenantId:String}
-          AND ${IN_WEEK}
-          AND EvaluationId IN {keys:Array(String)}
-          AND _retention_days > 0
-          AND toDateTime(UpdatedAt) + toIntervalDay(_retention_days) <= toDateTime({nowSeconds:UInt32})
-      `,
-      params: { tenantId, week, nowSeconds, keys },
-      settings: { mutations_sync: 2 },
+    const keys = [...new Set(versions.map(({ key }) => key))];
+    await this.client.mutate({
+      mutations: [
+        {
+          tenantId,
+          table: TABLE_NAME,
+          change: "DELETE",
+          where: `
+            TenantId = {tenantId:String}
+              AND ${IN_WEEK}
+              AND EvaluationId IN {keys:Array(String)}
+              AND concat(EvaluationId, '\\n', toString(toUnixTimestamp64Milli(UpdatedAt)))
+                IN {versions:Array(String)}
+              AND _retention_days > 0
+              AND toDateTime(UpdatedAt) + toIntervalDay(_retention_days) <= toDateTime({nowSeconds:UInt32})
+          `,
+          params: {
+            tenantId,
+            week: String(week),
+            nowSeconds: String(nowSeconds),
+            keys,
+            versions: versions.map(({ key, version }) => `${key}\n${version}`),
+          },
+        },
+      ],
     });
   }
 

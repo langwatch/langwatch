@@ -67,6 +67,7 @@ export abstract class EvaluationStoredErrorRepository
   abstract deleteExpiredRows(params: {
     tenantId: string;
     week: number;
-    keys: readonly string[];
+    versions: readonly { key: string; version: string }[];
+    nowSeconds: number;
   }): Promise<void>;
 }

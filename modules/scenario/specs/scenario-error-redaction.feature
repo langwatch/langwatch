@@ -99,6 +99,12 @@ Feature: Scenario runs keep no key text in their errors
     Then ClickHouse holds no version of the expired run, and the other run as it was
 
   @integration
+  Scenario: Deleting an expired version of a run leaves its retained version
+    Given one scenario run with an expired version and one within its retention, stored in the same week
+    When the task's delete names both
+    Then only the expired version is gone
+
+  @integration
   Scenario: A run the stored-error cleanup kept still opens and lists
     Given a leaked scenario run past its retention that ClickHouse has not deleted yet
     When the background step "scenario:redact-stored-evaluator-errors" has finished and kept it

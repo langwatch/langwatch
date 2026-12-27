@@ -295,6 +295,27 @@ Feature: Evaluation service boundary
     Given a leaked row past its retention whose earlier version is not, and a leaked row on its week's edge within its retention
     When an operator runs the task with --delete-expired
     Then both rows stay
+    And the first is counted as kept for its retention, and as not to be deleted
+
+  @unit
+  Scenario: The stored-error task deletes only the versions it read
+    Given a leaked row past its retention
+    And a newer version of it without a key, stored after the task read its texts
+    When an operator runs the task with --delete-expired
+    Then no version of the row is deleted
+
+  @unit
+  Scenario: The stored-error task sends one delete per week and waits for each
+    Given expired leaked rows over several pages of one week, and others in later weeks
+    When an operator runs the task with --delete-expired
+    Then each week's rows go in one delete, or in several when they hold over 500 versions
+    And a delete ClickHouse still runs is asked for again after the wait it names, and not sent twice
+
+  @unit
+  Scenario: A failed delete of expired rows reports the rows already deleted
+    Given expired leaked rows in two weeks, and a second delete that fails
+    When an operator runs the task with --delete-expired
+    Then it fails, and its line has the rows of the first delete and the counts of what is left
 
   @unit
   Scenario: The stored-error task deletes a row no copy could replace only when a clean one exists
@@ -308,12 +329,32 @@ Feature: Evaluation service boundary
     When an operator runs the "evaluation-redact-stored-errors" task with --delete-expired for the project
     Then ClickHouse holds no version of the expired run, and every other run as it was
 
+  @integration
+  Scenario: Deleting an expired version of a run leaves its retained version
+    Given one run with an expired version and one within its retention, stored in the same week
+    When the task's delete names both
+    Then only the expired version is gone
+
   @unit
   Scenario: Projects whose stored errors still hold a key are listed with counts only
     Given a project with leaked rows, one whose rows are clean, and one no ClickHouse route reaches
     When the module lists the leftovers of its stored errors
     Then it answers the first with its counts and the last as not reachable, and leaves the clean one out
     And a project with more pages than one answer reads is answered as not complete
+
+  @unit
+  Scenario: A listing of stored-error leftovers counts only pages with rows towards its limit
+    Given a project whose only leaked row is in its fortieth week
+    When the module lists the leftovers of its stored errors
+    Then the row is counted and the project is answered as complete
+    And no page is read once the limit is reached
+
+  @unit
+  Scenario: A listing of stored-error leftovers finds its projects once and stops when its time is up
+    Given many projects whose rows are clean and one with a leaked row after them
+    When the module lists the leftovers of its stored errors
+    Then one call passes the clean ones and answers the last
+    And a call that runs out of time answers what it has, with the project to read on from
 
   @integration
   Scenario: A run the stored-error cleanup kept still opens and lists
