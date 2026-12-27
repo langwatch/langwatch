@@ -182,6 +182,8 @@ function routedProject() {
       peers: {
         findOrganizationId: ({ projectId }) => projects.findOrganizationId(projectId),
         judges,
+        runs: { recordSpendBesideBilled: async () => undefined },
+        pricing: INSTANT_EVAL_PRICING,
       },
     }),
     holdPricing: () => judges.queryHoldPricing(),

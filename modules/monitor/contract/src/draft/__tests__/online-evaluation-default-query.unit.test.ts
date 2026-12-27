@@ -3,9 +3,9 @@
  * @see modules/monitor/specs/online-evaluation-query-api.feature
  */
 import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
-import { monitorQueryDefaultsOf } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
+import { monitorQueryDefaultsOf } from "../../index.ts";
 import { DEFAULT_END_RULE, endRuleOf } from "../online-evaluation-end-rule.ts";
 import { defaultPartsFor, printStatement } from "../online-evaluation-query-words.ts";
 
