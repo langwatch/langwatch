@@ -36,6 +36,9 @@ const parsed = (update: object): MonitorUpdate =>
 
 type Base = NonNullable<Parameters<typeof monitorDraftOf>[0]["base"]>;
 
+/** A named judge, with the evaluator it was opened from. */
+type JudgeRow = [string, Partial<JudgeDraft>, Base?];
+
 /** The judge as monitor.getState answers it. */
 const readJudgeOf = (draft: EditorDraft, base?: Base) =>
   monitorDraftOf({ draft, variables: NAMES, base }).fields.judge;
@@ -207,7 +210,7 @@ describe("writing an update", () => {
   };
 
   /** @scenario "A judge sent back as Langy read it is taken" */
-  it.each<[string, Partial<JudgeDraft>, Base?]>([
+  it.each<JudgeRow>([
     ["a score", { ...LLM, resultType: "score", failOn: [] }],
     ["code, with its inputs", CODE],
     ["a saved judge, with a limit the form does not show", LLM, SAVED],
