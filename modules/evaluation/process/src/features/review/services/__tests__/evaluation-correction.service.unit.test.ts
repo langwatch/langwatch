@@ -2,7 +2,8 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-review.feature
  */
-import { describe, expect, it } from "vitest";
+import { AnnotationCorrectionExistsError } from "@langwatch/annotation-contract";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ANN,
@@ -300,6 +301,27 @@ describe("Feature: People correct what an online evaluation answered", () => {
       const { annotationId } = await set.corrections.correct(SHOULD_FAIL, ANN);
       return { ...set, annotationId, follows: { projectId: PROJECT_ID, annotationId } };
     };
+
+    /** @scenario "Correcting the same result again changes the correction" */
+    it("follows the winning annotation when another tab creates it during the save", async () => {
+      const { corrections, annotations, annotationApi, followed } = setUpReviews();
+      const create = annotationApi.createReview;
+      vi.spyOn(annotationApi, "createReview").mockImplementationOnce(async (input) => {
+        await create({ ...input, comment: "From the other tab" });
+        throw new AnnotationCorrectionExistsError();
+      });
+
+      const { annotationId } = await corrections.correct(SHOULD_FAIL, ANN);
+
+      expect(annotations).toMatchObject([{ id: annotationId, comment: SHOULD_FAIL.note }]);
+      expect(followed).toEqual([
+        {
+          annotationId,
+          correction: { expected: SHOULD_FAIL.correction, note: SHOULD_FAIL.note },
+          caller,
+        },
+      ]);
+    });
 
     /** @scenario "An example follows the correction it was made from" */
     it("gives the judges the changed answer and note before the change is answered", async () => {
