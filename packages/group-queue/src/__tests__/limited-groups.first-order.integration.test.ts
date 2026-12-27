@@ -128,10 +128,35 @@ describe("given a full share with older evaluations and a follow-up job waiting"
     });
   });
 
+  describe("when it is restored and an earlier job is staged into it before its claim", () => {
+    /** @scenario "An earlier job staged into a restored follow-up group moves its due time" */
+    it("goes first at the earlier due time", async () => {
+      const { worker, nowMs, claims, dueMs } = await shareIsFull();
+      await worker.complete(claims[0]!);
+
+      await stage({ worker, groupIds: [followUp], atMs: dueMs - 20, job: "earlier" });
+
+      expect(Number(await redis.zscore(`${prefix}ready`, followUp))).toBe(dueMs - 20 - 1e13);
+      const next = await dispatch({ worker, nowMs: nowMs + 1 });
+      expect(next).toMatchObject([{ groupId: followUp, originalScore: dueMs - 20 }]);
+    });
+  });
+
   describe("when the workers restart with a cap of 0", () => {
     /** @scenario "Turning the cap off gives a follow-up job its due time back" */
     it("dispatches everything that waits in the order it was due", async () => {
       const { nowMs } = await shareIsFull();
+      const worker = new GroupStagingScripts(redis, queueName, { tenantConcurrencyCap: 0 });
+
+      const next = await dispatch({ worker, nowMs: nowMs + RECONCILE_INTERVAL_MS });
+
+      expect(groupsOf(next)).toEqual([evaluation(2), evaluation(3), followUp]);
+    });
+
+    /** @scenario "Turning the cap off gives a follow-up job its due time back" */
+    it("does so for a follow-up job that was restored before the restart", async () => {
+      const { worker: capped, nowMs, claims } = await shareIsFull();
+      await capped.complete(claims[0]!);
       const worker = new GroupStagingScripts(redis, queueName, { tenantConcurrencyCap: 0 });
 
       const next = await dispatch({ worker, nowMs: nowMs + RECONCILE_INTERVAL_MS });

@@ -104,8 +104,14 @@ Feature: Slow jobs hold only part of a tenant's slots
       And the time it was due has not changed
 
     @integration
+    Scenario: An earlier job staged into a restored follow-up group moves its due time
+      Given a follow-up job that left the parked set for a free slot
+      When a job that is due earlier is staged into its group before the claim
+      Then the group is dispatched first, at the earlier due time
+
+    @integration
     Scenario: Turning the cap off gives a follow-up job its due time back
-      Given older evaluations and a follow-up job waiting over the share
+      Given older evaluations and a follow-up job waiting over the share, or restored for a free slot
       When the workers restart with a cap of 0
       Then all of them are dispatched in the order they were due
 

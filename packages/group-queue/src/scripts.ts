@@ -299,10 +299,14 @@ local function addToReadyOrParked(readyKey, groupId, score, useLT)
   local target = readyKey
   if redis.call("ZSCORE", parkedKey, groupId) then
     target = parkedKey
-  else
-    local limitedScore = redis.call("ZSCORE", limitedKey, groupId)
-    if limitedScore then target = limitedKey end
-    if limitedScore and tonumber(limitedScore) < 0 then
+  elseif redis.call("ZSCORE", limitedKey, groupId) then
+    target = limitedKey
+  end
+  -- A group that goes first keeps a score below 0 until its claim. A write to ready that is not LT
+  -- comes after that claim and replaces the score.
+  if useLT or target ~= readyKey then
+    local current = redis.call("ZSCORE", target, groupId)
+    if current and tonumber(current) < 0 then
       score = dueOfLimitedScore(score) - ${GOES_FIRST_SHIFT_MS}
     end
   end
@@ -426,6 +430,13 @@ end
 --     groups parked out of the dispatch scan, so drain the whole tenant.
 -- Self-limiting via unparkTenant (bounded by the tenant's room), so it never over-unparks.
 local function reconcileParked(readyKey, keyPrefix, tenantCap, nowMs)
+  if tenantCap <= 0 then
+    -- With no cap nothing goes first, a group restored before the cap was turned off included.
+    local first = redis.call("ZRANGEBYSCORE", readyKey, "-inf", "(0", "WITHSCORES", "LIMIT", 0, ${PARK_RECONCILE_MAX_DRAIN})
+    for i = 1, #first, 2 do
+      redis.call("ZADD", readyKey, dueOfLimitedScore(first[i + 1]), first[i])
+    end
+  end
   local seen = {}
   for _, entry in ipairs(redis.call("SMEMBERS", keyPrefix .. "parked-tenants")) do
     local tenantId = tenantOfParkedEntry(entry)
