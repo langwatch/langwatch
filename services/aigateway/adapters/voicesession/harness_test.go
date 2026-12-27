@@ -37,6 +37,8 @@ type fakeVendor struct {
 	received    []string
 	// refuseAttach answers every attach with this status when set.
 	refuseAttach int
+	// failHangups is how many hangups answer 503 before one is accepted.
+	failHangups int
 	attached     chan *websocket.Conn
 	gotMessage   chan string
 	gotHangup    chan string
@@ -61,8 +63,13 @@ func (v *fakeVendor) serve(w http.ResponseWriter, r *http.Request) {
 		v.hangups = append(v.hangups, r.URL.Path)
 		v.hangupAuth = append(v.hangupAuth, r.Header.Get("Authorization"))
 		v.apiKeys = append(v.apiKeys, r.Header.Get("api-key"))
+		fail := len(v.hangups) <= v.failHangups
 		v.mu.Unlock()
 		v.gotHangup <- r.URL.Path
+		if fail {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 		return
 	}

@@ -844,6 +844,12 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And a final report closes the session
 
     @unit
+    Scenario: A hangup the vendor fails is tried again
+      When the vendor answers a hangup with an error
+      Then the supervisor calls the hangup route up to three times
+      And the session is closed whether or not the last one is accepted
+
+    @unit
     Scenario: A call the gateway's own budget check blocks is ended
       When the gateway's periodic budget check blocks the key
       Then the call is hung up with reason budget_exceeded

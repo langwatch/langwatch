@@ -27,6 +27,8 @@ const (
 	liveCreationSeconds = 15
 	// eventHeadBytes is how much of a frame is read to learn its type.
 	eventHeadBytes = 512
+	// hangupAttempts is how often the hangup route is called before giving up.
+	hangupAttempts = 3
 )
 
 // session is one supervised call. Its goroutine owns every field below the
@@ -547,12 +549,22 @@ func (s *session) awaitClose(l *link, wait time.Duration) bool {
 	}
 }
 
+// hangup ends the call at the vendor. It tries again when that fails: media
+// runs client to vendor, so nothing else in the gateway can stop it.
 func (s *session) hangup() {
-	ctx, cancel := context.WithTimeout(context.Background(), s.manager.timing.CallTimeout)
-	defer cancel()
-	if err := s.manager.vendor.Hangup(ctx, s.BrokeredVoiceSession); err != nil {
+	for attempt := 1; ; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), s.manager.timing.CallTimeout)
+		err := s.manager.vendor.Hangup(ctx, s.BrokeredVoiceSession)
+		cancel()
+		if err == nil {
+			return
+		}
 		s.manager.logger.Warn("voice_session_hangup_failed",
-			zap.String("session_id", s.SessionID), zap.Error(err))
+			zap.String("session_id", s.SessionID), zap.Int("attempt", attempt), zap.Error(err))
+		if attempt == hangupAttempts {
+			return
+		}
+		time.Sleep(s.manager.timing.FinalBackoff)
 	}
 }
 
