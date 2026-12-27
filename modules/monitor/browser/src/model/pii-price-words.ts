@@ -1,6 +1,7 @@
 /** The price of PII detection, as the page says it before switching it on. */
 import { PII_REDACTION_USD_PER_MILLION_CHARACTERS } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { type Currency, usagePriceIn } from "@langwatch/enterprise-billing-contract";
+import type { EvaluatorUnavailability } from "@langwatch/evaluation-contract";
 import type { MonitorPiiCheckTerms } from "@langwatch/monitor-contract";
 
 import { engineBadgeOf, type PiiStatus } from "./online-evaluation-results-words.ts";
@@ -52,6 +53,17 @@ export function piiPausedTextOf({
   const day = new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "long" });
   const reached = maximumReachedTextOf(use);
   return `${reached} They start again on ${day.format(pausedUntil)}. ${CHECKS_NOTHING[checks]}`;
+}
+
+/** Why PII detection that is on cannot run here, and what happens to the text until it can. */
+export function piiCannotRunTextOf({
+  unavailable: { reason, howToEnable },
+  checks,
+}: {
+  unavailable: EvaluatorUnavailability;
+  checks: keyof typeof CHECKS_NOTHING;
+}): string {
+  return `${reason} ${howToEnable} ${CHECKS_NOTHING[checks]}`;
 }
 
 /** A guardrail that is off, or PII detection that is on and that its price or maximum stops. */

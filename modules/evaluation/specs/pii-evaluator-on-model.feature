@@ -8,6 +8,8 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
   `presidio/pii_detection` call. data-privacy sends every check to the model: a paid organization
   on Cloud, billed per character at the PII rate (ADR-201), or a licensed one self-hosted. An
   organization on the free plan is refused with an upgrade error. Presidio never answers a check: a model failure ends the evaluation in error, and a guardrail follows its on-error policy.
+  On a deployment with no model, every check is skipped with the reason and a guardrail lets the text
+  through.
 
   Rule: A paid organization's check runs on the model and is billed
 
@@ -271,8 +273,15 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then data-privacy answers that the check failed as not configured
 
     @unit
+    Scenario: An online PII evaluation on a deployment without the model is skipped, not failed
+      Given a deployment that names no PII model, with or without the licence
+      When an online PII evaluation runs on a trace
+      Then it is skipped, saying the PII model is not set up, and it never counts as an error
+      And a backfill can still judge that trace once the model is there
+
+    @unit
     Scenario: A failed check ends the evaluation in error status
-      Given data-privacy answers that the check failed
+      Given data-privacy answers that the check of a model that is set up failed
       When the evaluation runs
       Then the result has the error status and names the reason
       And langevals is not called
@@ -283,19 +292,26 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
-  Rule: A PII guardrail on the evaluate API blocks when its check fails, not when it is unpaid
+  Rule: A PII guardrail on the evaluate API blocks when its check fails, not when it cannot run
 
     The evaluate API's guardrail mode answers `passed: true` for most evaluators that error, so a
-    judge outage does not block the caller's traffic. A PII check that did not run has not read the
-    text, so letting it through would leak exactly what the guardrail is there to stop. One that is not
-    paid for is skipped instead: a price that was never accepted must not stop the caller's traffic.
+    judge outage does not block the caller's traffic. A PII check whose model failed has not read the
+    text, so letting it through would leak exactly what the guardrail is there to stop. One that
+    cannot run at all is skipped instead: a price that was never accepted, or a model that was never
+    set up, must not stop the caller's traffic.
 
     @integration
-    Scenario: A PII guardrail on a deployment without the model does not pass
-      Given a self-hosted deployment that names no PII model
+    Scenario: A PII guardrail on a deployment without the model lets text through
+      Given a self-hosted deployment that names no PII model, with or without the licence
+      When the guardrails API or the gateway checks a text with PII detection
+      Then the answer is skipped with passed true, with the editor flag on or off
+      And the details say the PII model is not set up on this server
+
+    @integration
+    Scenario: A PII guardrail whose model fails still blocks
+      Given a deployment whose PII model is set up and does not answer
       When the guardrails API checks a text with PII detection
-      Then the answer has the error status and passed is false
-      And the details say the deployment has no PII model configured
+      Then the answer has the error status and passed is false, with the editor flag on or off
 
     @integration
     Scenario: A PII guardrail that is not paid for lets text through

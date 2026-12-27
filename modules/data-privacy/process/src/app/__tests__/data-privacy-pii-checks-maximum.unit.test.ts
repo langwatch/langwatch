@@ -751,35 +751,3 @@ describe("given an organization told that its free checks paused", () => {
     expect(alertsOf(org)).toEqual([["warning", 100]]);
   });
 });
-
-describe("when it is asked whether a project's checks may stay on", () => {
-  /** @scenario "Whether a project's PII checks may stay on" */
-  it("is yes for either price and for kept free, and no otherwise", async () => {
-    const neither = await dataPrivacyOverMemory({ freeListed: true });
-    await expect(neither.app.isPiiCheckLeftOn(PROJECT)).resolves.toBe(false);
-
-    const organizationWide = await dataPrivacyOverMemory({ accepted: true });
-    await expect(organizationWide.app.isPiiCheckLeftOn(PROJECT)).resolves.toBe(true);
-
-    const checksOnly = await dataPrivacyOverMemory();
-    await checksOnly.app.acceptPiiChecksPrice(ACCEPT);
-    await expect(checksOnly.app.isPiiCheckLeftOn(PROJECT)).resolves.toBe(true);
-
-    const keptFree = await dataPrivacyOverMemory();
-    await keptFree.app.setPiiCheckTerms({
-      ...ORGANIZATION,
-      kind: "kept_free",
-      monthlyMaximumUsd: 2.35,
-    });
-    await expect(keptFree.app.isPiiCheckLeftOn(PROJECT)).resolves.toBe(true);
-  });
-
-  /** @scenario "Whether a project's PII checks may stay on" */
-  it("fails when the terms cannot be read, instead of answering no", async () => {
-    const org = await dataPrivacyOverMemory({
-      acceptancesRead: () => Promise.reject(new Error("the store is down")),
-    });
-
-    await expect(org.app.isPiiCheckLeftOn(PROJECT)).rejects.toThrow("the store is down");
-  });
-});

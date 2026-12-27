@@ -13,6 +13,7 @@ import {
 } from "@langwatch/data-privacy-contract";
 import { convertTo } from "@langwatch/dataset-contract";
 import {
+  EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
   EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
   type EvaluatorUnavailability,
   PII_CHECKS_MAXIMUM_MAIL,
@@ -78,9 +79,11 @@ export function piiEvaluationResultOf({
   };
 }
 
+/** Why a model that is set up gave no answer. */
+type PiiModelFailure = Exclude<PiiEvaluationFailure, "not_configured">;
+
 /** What each failure tells the reader of the evaluation. */
-const FAILURE_DETAILS: Readonly<Record<PiiEvaluationFailure, string>> = {
-  not_configured: "this deployment has no PII model configured",
+const FAILURE_DETAILS: Readonly<Record<PiiModelFailure, string>> = {
   busy: "the PII model has too many long texts waiting, try again shortly",
   breaker_open: "the PII model is unavailable, try again shortly",
   timeout: "the PII model did not answer before the evaluation deadline",
@@ -90,7 +93,7 @@ const FAILURE_DETAILS: Readonly<Record<PiiEvaluationFailure, string>> = {
 };
 
 /** A check the model did not answer, as an error result: never a Presidio one (ADR-213). */
-export function piiEvaluationErrorOf(reason: PiiEvaluationFailure): SingleEvaluationResult {
+export function piiEvaluationErrorOf(reason: PiiModelFailure): SingleEvaluationResult {
   return {
     status: "error",
     error_type: `pii_model_${reason}`,
@@ -98,6 +101,13 @@ export function piiEvaluationErrorOf(reason: PiiEvaluationFailure): SingleEvalua
     traceback: [],
   };
 }
+
+/** A check on a server with no PII model, which cannot run at all: skipped, never an error. */
+const PII_MODEL_MISSING_RESULT = {
+  status: "skipped",
+  details: "PII detection did not check this text: the PII model is not set up on this server.",
+  reason: EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
+} as const satisfies CausedEvaluationResult;
 
 /** A guardrail that is not paid for: skipped with the reason, its text goes through unchecked. */
 export function piiNotPaidResultOf({ message }: { message: string }): SingleEvaluationResult {
@@ -121,8 +131,9 @@ export function piiEvaluationResultOfAnswer({
   minThreshold: number;
 }): SingleEvaluationResult {
   if (answer.kind === "answered") return piiEvaluationResultOf({ answer, minThreshold });
-  return answer.kind === "not_paid"
-    ? piiRefusedResultOf(answer.reason)
+  if (answer.kind === "not_paid") return piiRefusedResultOf(answer.reason);
+  return answer.reason === "not_configured"
+    ? PII_MODEL_MISSING_RESULT
     : piiEvaluationErrorOf(answer.reason);
 }
 

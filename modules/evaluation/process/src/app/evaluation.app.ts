@@ -943,6 +943,7 @@ export class EvaluationModule implements EvaluationApiContract {
         settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
         pages: backfillPages,
         preconditions,
+        privacy: dependencies.privacy,
       }),
       clock: EvaluationBatchClockService.create({
         backfills: repositories.backfills,

@@ -23,6 +23,6 @@ The `{evaluator}` segment takes any of three things:
 
 The call answers within 30 seconds. An evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`.
 
-PII detection that is not paid for, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked.
+PII detection that is not paid for or has no PII model on the server, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked.
 
 To tell an error from a verdict, read the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.

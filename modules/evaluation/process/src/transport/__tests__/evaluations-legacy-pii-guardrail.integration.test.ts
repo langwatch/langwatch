@@ -22,6 +22,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   piiEvaluationErrorOf,
+  piiEvaluationResultOfAnswer,
   piiNotPaidResultOf,
 } from "../../rules/pii-evaluation-on-model.rules.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
@@ -88,19 +89,24 @@ const TIMED_OUT: SingleEvaluationResult = {
 };
 const PII_TEXT = { input: "My name is Jane Doe and my email is jane@example.com" };
 
-describe("given a PII guardrail on a deployment without the PII model", () => {
-  /** @scenario "A PII guardrail on a deployment without the model does not pass" */
-  it("answers the error with passed false and says the model is not configured", async () => {
+describe.each([
+  { flag: "on", failsClosed: true },
+  { flag: "off", failsClosed: false },
+])("given no PII model on the deployment, with the editor flag $flag", ({ failsClosed }) => {
+  /** @scenario "A PII guardrail on a deployment without the model lets text through" */
+  it("answers skipped with passed true and says the model is not set up", async () => {
+    const answer = { kind: "failed", reason: "not_configured" } as const;
     const call = guardrailDoor({
-      runEvaluator: async () => piiEvaluationErrorOf("not_configured"),
+      failsClosed,
+      runEvaluator: async () => piiEvaluationResultOfAnswer({ answer, minThreshold: 0.5 }),
     });
 
     const response = await call({ path: PII_GUARDRAIL_PATH, data: PII_TEXT });
 
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({ status: "error", passed: false });
-    expect(String(body.details)).toContain("no PII model configured");
+    expect(body).toMatchObject({ status: "skipped", passed: true });
+    expect(String(body.details)).toContain("the PII model is not set up on this server");
   });
 });
 
@@ -135,7 +141,7 @@ describe.each([
     });
   });
 
-  /** @scenario "A PII guardrail on a deployment without the model does not pass" */
+  /** @scenario "A PII guardrail whose model fails still blocks" */
   it("still blocks when the check fails", async () => {
     const call = guardrailDoor({
       failsClosed,

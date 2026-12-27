@@ -103,16 +103,14 @@ describe.skipIf(!liveStoresConfigured)(
             item.query.outcome === "left"
               ? queryLeftReasons.includes(item.query.reason ?? "")
               : ["mapped", "already_has_query"].includes(item.query.outcome);
-          const keepsState = item.enabled || item.checkTypeBefore === PII_TYPE;
-          return !engineExplained || !queryExplained || !keepsState;
+          return !engineExplained || !queryExplained || !item.enabled;
         });
         expect(unexplained.map((item) => item.checkTypeBefore)).toEqual([]);
-        const switchedOff = await worker?.application
+        const stored = await worker?.application
           .service(MonitorApi)
           .list({ projectId: seeded.projectId });
-        expect(
-          switchedOff?.filter(({ enabled }) => !enabled).map(({ checkType }) => checkType),
-        ).toEqual([PII_TYPE]);
+        expect(stored?.map(({ checkType }) => checkType)).toContain(PII_TYPE);
+        expect(stored?.filter(({ enabled }) => !enabled)).toEqual([]);
         const judges = others.filter((item) => item.checkTypeBefore === "langevals/llm_boolean");
         expect(
           judges.filter((item) => item.query.outcome === "left").map((item) => item.query.reason),

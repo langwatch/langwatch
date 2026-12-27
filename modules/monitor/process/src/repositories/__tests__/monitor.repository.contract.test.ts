@@ -811,7 +811,7 @@ function contractCases(backend: Backend): void {
       expect(marked?.updatedAt).toEqual(withQuery.updatedAt);
     });
 
-    /** @scenario "A save that read PII detection on does not undo the move's switch-off" */
+    /** @scenario "A save that read PII detection on does not undo a switch-off made meanwhile" */
     it("switches off at a new revision, which a save that read it on is refused by", async () => {
       const input = creation();
       const created = await backend.repository().create({ ...input, enabled: true });

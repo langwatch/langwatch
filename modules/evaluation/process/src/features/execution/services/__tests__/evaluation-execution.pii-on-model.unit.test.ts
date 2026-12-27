@@ -5,7 +5,10 @@
  */
 import { PII_CHECK_REFUSAL_TEXTS } from "@langwatch/data-privacy-contract";
 import { dataPrivacyOverMemory } from "@langwatch/data-privacy-process/testing";
-import { EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON } from "@langwatch/evaluation-contract";
+import {
+  EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
+  EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
+} from "@langwatch/evaluation-contract";
 import type {
   EvaluatorApi,
   EvaluatorResultAugmentationInput,
@@ -17,6 +20,7 @@ import { describe, expect, it } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
+import { UNJUDGED_SKIP_REASONS } from "../../../../rules/evaluation-backfill.rules.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import {
   EvaluationExecutionService,
@@ -440,6 +444,53 @@ describe("given the PII evaluator on the PII model", () => {
 
       expect(outcome).toMatchObject({ result: { status: "error" } });
       expect(run.langevalsCalls).toEqual([]);
+    });
+  });
+
+  describe.each([
+    { licence: "with the licence", paid: true },
+    { licence: "without a licence", paid: false },
+  ])("when the self-hosted server has no PII model, $licence", ({ paid }) => {
+    const NO_MODEL = { selfHosted: true, modelConfigured: false, paid };
+    const SKIPPED = {
+      status: "skipped",
+      reason: EVALUATION_PII_MODEL_MISSING_SKIP_REASON,
+      details: "PII detection did not check this text: the PII model is not set up on this server.",
+    };
+
+    /** @scenario "An online PII evaluation on a deployment without the model is skipped, not failed" */
+    it("skips an online evaluation with the reason, and leaves its trace to a backfill", async () => {
+      const run = await executionOver(NO_MODEL);
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+        settings: {},
+        onlineEvaluation: { id: "monitor-1", name: "No PII" },
+      });
+
+      expect(result).toEqual(SKIPPED);
+      expect(UNJUDGED_SKIP_REASONS).toContain(SKIPPED.reason);
+      expect(run.langevalsCalls).toEqual([]);
+    });
+
+    /** @scenario "A PII guardrail on a deployment without the model lets text through" */
+    it.each([
+      { door: "the guardrails API", as: { isGuardrail: true } },
+      { door: "the gateway", as: { guardrailDirection: "request" as const } },
+    ])("skips a guardrail called through $door, never an error", async ({ as }) => {
+      const run = await executionOver(NO_MODEL);
+
+      const result = await run.service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: PII,
+        data: { type: "default", data: DATA },
+        settings: {},
+        ...as,
+      });
+
+      expect(result).toEqual(SKIPPED);
     });
   });
 
