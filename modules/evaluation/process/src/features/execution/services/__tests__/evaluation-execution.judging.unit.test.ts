@@ -4,7 +4,10 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import type { EvaluationCostRecord } from "@langwatch/evaluation-contract";
+import {
+  evaluatorResultErrorTextOf,
+  type EvaluationCostRecord,
+} from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
   instantEvalSkipped,
@@ -1080,6 +1083,9 @@ describe("EvaluationExecutionService for an organization LangWatch switched its 
       expect(result.status).toBe("error");
       const error = result.status === "error" ? result.error : "";
       expect(error).toContain("instant_eval_hosted_disabled");
+      const shown = evaluatorResultErrorTextOf({ details: error });
+      expect(shown).toContain("contact LangWatch");
+      expect(shown).not.toContain("Model Providers");
     });
   });
 

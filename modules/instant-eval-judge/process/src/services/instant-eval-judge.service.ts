@@ -5,7 +5,6 @@
  */
 
 import {
-  instantEvalSkipped,
   InstantEvalJudgeStoppedError,
   isInstantEvalSpendBillable,
   pickInstantEvalJudgementRoutedSpend,
@@ -27,10 +26,7 @@ import type { Instant } from "@langwatch/time";
 import type { InstantEvalJudgeChannels } from "../channels/instant-eval-judge.channels.ts";
 import type { InstantEvalJudgePosted } from "../repositories/instant-eval-judge-hold.repository.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
-import {
-  instantEvalSkipReasonOf,
-  type InstantEvalJudgeAdmission,
-} from "../rules/instant-eval-judge-refusal.rules.ts";
+import type { InstantEvalJudgeAdmission } from "../rules/instant-eval-judge-refusal.rules.ts";
 import {
   instantEvalJudgeSpendPricedOf,
   instantEvalJudgeSpendRequestId,
@@ -47,6 +43,7 @@ import {
   InstantEvalJudgeSpendAppendService,
   type InstantEvalJudgeSpendOutbox,
 } from "./instant-eval-judge-spend-append.service.ts";
+import { InstantEvalJudgeUnmeteredService } from "./instant-eval-judge-unmetered.service.ts";
 
 const defaultLogger: Logger = createLogger("langwatch:instant-eval-judge:judge");
 
@@ -99,6 +96,7 @@ export class InstantEvalJudgeService {
   private readonly logger: InstantEvalJudgeLogger;
   private readonly classify: InstantEvalJudgeClassifyService;
   private readonly admission: InstantEvalJudgeAdmissionService;
+  private readonly unmetered: InstantEvalJudgeUnmeteredService;
   private readonly spendAppend: InstantEvalJudgeSpendAppendService;
 
   private constructor(private readonly deps: InstantEvalJudgeServiceDeps) {
@@ -118,23 +116,22 @@ export class InstantEvalJudgeService {
       logger: this.logger,
     });
     this.classify = InstantEvalJudgeClassifyService.create({ ...deps, logger: this.logger });
+    this.unmetered = InstantEvalJudgeUnmeteredService.create({
+      admission: this.admission,
+      classify: this.classify,
+      defaultRoute: deps.defaultRoute,
+      pricing: deps.pricing,
+      logger: this.logger,
+    });
   }
 
   static create(deps: InstantEvalJudgeServiceDeps): InstantEvalJudgeService {
     return new InstantEvalJudgeService(deps);
   }
 
-  /**
-   * One unmetered classify for a caller that records its own spend. LangWatch's hosted models obey
-   * the organization's switches as a metered call does, and a refusal is a skip here.
-   */
-  async classifyUnmetered(input: InstantEvalClassification): Promise<InstantEvalJudgement> {
-    if (input.decisionModel) return this.classify.classify(input);
-    const { projectId, organizationId } = input;
-    const isRouted = (input.route ?? this.deps.defaultRoute) !== undefined;
-    const placed = await this.admission.placed({ projectId, organizationId, isRouted });
-    if (placed.outcome === "refused") return instantEvalSkipped(instantEvalSkipReasonOf(placed));
-    return this.classify.classify(placed.isClassifierOnly ? withoutRoute(input) : input);
+  /** One unmetered classify for a caller that records its own spend. */
+  classifyUnmetered(input: InstantEvalClassification): Promise<InstantEvalJudgement> {
+    return this.unmetered.classify(input);
   }
 
   async judge({

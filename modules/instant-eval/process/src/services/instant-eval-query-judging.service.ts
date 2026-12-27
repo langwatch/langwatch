@@ -80,7 +80,7 @@ export class InstantEvalQueryJudgingService {
     budget: Pick<InstantEvalFreeBudgetService, "reserve" | "release" | "forgetSpent">;
     gatewayBudget: Pick<InstantEvalGatewayBudgetService, "assertWithinGatewayBudget">;
     spend: Pick<InstantEvalJudgedSpendService, "recordSpend" | "recordBeside">;
-    /** The judge's hold rates: the dearest input rate a routed call could reach. */
+    /** The judge's hold rates: the hosted classifier's where it answers, else the dearest. */
     holdPricing: () => Promise<InstantEvalPricing>;
     /** Input tokens one query may send: the ceiling it is held at and refused past. */
     queryTokenBudget: number;
@@ -228,8 +228,8 @@ export class InstantEvalQueryJudgingService {
   }
 
   /**
-   * The token budget at the dearest base input rate a routed call could reach: an unrouted query's
-   * hold, which no routed send reaches (ADR-190 decision 7).
+   * An unrouted query's hold: the token budget at the hosted classifier's rate where it answers
+   * the query, else at the dearest base input rate a route could reach (ADR-190 decision 7).
    */
   async #holdPriceOf(inputTokens: number): Promise<number> {
     const pricing = await this.options.holdPricing();

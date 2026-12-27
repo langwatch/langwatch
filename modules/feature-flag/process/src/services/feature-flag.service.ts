@@ -430,14 +430,9 @@ export class FeatureFlagService {
       return context;
     }
 
-    try {
-      const organizationCreatedAt = await this.organizationAges.readCreatedAt(
-        context.organizationId,
-      );
-      return { ...context, organizationCreatedAt };
-    } catch {
-      return UNREADABLE_ROW;
-    }
+    const read = await this.organizationAges.readCreatedAt(context.organizationId);
+    if (read.outcome === "unreadable") return UNREADABLE_ROW;
+    return { ...context, organizationCreatedAt: read.createdAt };
   }
 
   /**

@@ -12,6 +12,10 @@ import { nowInstant, type Instant } from "@langwatch/time";
 const ORGANIZATION_CREATED_AT_TTL_MS = 10 * 60_000;
 const ORGANIZATION_CREATED_AT_MAX_KEYS = 10_000;
 
+export type OrganizationCreatedAtRead =
+  | Readonly<{ outcome: "read"; createdAt: Instant | null }>
+  | Readonly<{ outcome: "unreadable" }>;
+
 export class OrganizationCreatedAtCacheService {
   static create(options: { organizations: OrganizationApi }): OrganizationCreatedAtCacheService {
     return new OrganizationCreatedAtCacheService(options.organizations);
@@ -26,20 +30,24 @@ export class OrganizationCreatedAtCacheService {
 
   /**
    * An organization's creation date, memoised per process; null for an organization that has none.
-   * A failed read rejects and is not kept: it is a blip, not an answer.
+   * A failed read is unreadable and is not kept: it is a blip, not an answer.
    */
-  async readCreatedAt(organizationId: string): Promise<Instant | null> {
+  async readCreatedAt(organizationId: string): Promise<OrganizationCreatedAtRead> {
     const now = nowInstant().epochMilliseconds;
     const cached = this.organizationCreatedAt.get(organizationId);
     if (cached && cached.expiresAt > now) {
-      return cached.createdAt;
+      return { outcome: "read", createdAt: cached.createdAt };
     }
 
-    const summary = await this.organizations.findProvisioningSummary(organizationId);
-    const createdAt = summary?.createdAt ?? null;
-    this.rememberOrganizationCreatedAt({ organizationId, createdAt, now });
+    try {
+      const summary = await this.organizations.findProvisioningSummary(organizationId);
+      const createdAt = summary?.createdAt ?? null;
+      this.rememberOrganizationCreatedAt({ organizationId, createdAt, now });
 
-    return createdAt;
+      return { outcome: "read", createdAt };
+    } catch {
+      return { outcome: "unreadable" };
+    }
   }
 
   private rememberOrganizationCreatedAt({

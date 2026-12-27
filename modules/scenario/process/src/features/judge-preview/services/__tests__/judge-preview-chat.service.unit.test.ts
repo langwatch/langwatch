@@ -20,11 +20,7 @@ import { describe, expect, it } from "vitest";
 
 import { verdictRequest } from "../../../../__tests__/support/judge-preview-requests.fixture.ts";
 import { judgePreviewAvailabilityFixture } from "../../../../__tests__/support/judge-preview.fixture.ts";
-import {
-  JUDGE_PREVIEW_HOSTED_OFF,
-  JUDGE_PREVIEW_NOT_ON_CLOUD,
-  JUDGE_PREVIEW_RESTRICTED,
-} from "../judge-preview-availability.service.ts";
+import { JUDGE_PREVIEW_NOT_ON_CLOUD } from "../judge-preview-availability.service.ts";
 import { JudgePreviewChatService } from "../judge-preview-chat.service.ts";
 
 const PROJECT_ID = "project-1";
@@ -178,17 +174,17 @@ describe("JudgePreviewChatService", () => {
   });
 
   describe("given the judge leaf refuses for a hosted model switch", () => {
-    it.each([
-      { code: "instant_eval_hosted_disabled", message: JUDGE_PREVIEW_HOSTED_OFF },
-      { code: "instant_eval_hosted_classifier_only", message: JUDGE_PREVIEW_RESTRICTED },
-    ] as const)("refuses $code in the words used before a run", async ({ code, message }) => {
-      const { complete } = chat({ answer: { outcome: "refused", code, message: "leaf words" } });
+    it.each(["instant_eval_hosted_disabled", "instant_eval_hosted_classifier_only"] as const)(
+      "refuses %s as not available, not to be retried",
+      async (code) => {
+        const { complete } = chat({ answer: { outcome: "refused", code, message: "leaf words" } });
 
-      await expect(complete()).rejects.toMatchObject({
-        code: "judge_preview_not_available",
-        message,
-      });
-    });
+        await expect(complete()).rejects.toMatchObject({
+          code: "judge_preview_not_available",
+          httpStatus: 403,
+        });
+      },
+    );
 
     it("answers unavailable, to be retried, while a switch cannot be read", async () => {
       const { complete } = chat({

@@ -10,6 +10,13 @@ Feature: An organization can be kept on one hosted model, or off all of them
   forget them: evaluators, guardrails, online evaluations, runs, judged queries, scenarios, the
   LangWatch models API and calls through a license. An own decision model answers to neither.
 
+  LangWatch PII Redaction is not covered by either switch. It is LangWatch's own model on
+  LangWatch's own servers, with no outside provider, and it has its own settings. A PII call on the
+  LangWatch models API, a PII evaluator or guardrail and the redaction of traces run as before.
+
+  A server keeps each flag for up to 5 seconds. To move an organization from one switch to the
+  other, turn the new one on, wait a minute, then turn the old one off; both may be on.
+
   Rule: An organization kept on the hosted classifier is never routed
 
     @unit
@@ -30,6 +37,14 @@ Feature: An organization can be kept on one hosted model, or off all of them
       Given an organization kept on the hosted classifier
       When a run or a judged query classifies a text with a route
       Then the hosted classifier answers it and no other model is called
+
+    @unit
+    Scenario: A run that loses its route keeps its cost ceiling
+      Given an organization kept on the hosted classifier
+      And a run or judged query that sends a route and a cost ceiling
+      When it classifies a text
+      Then the classifier's worst case is held on the ceiling before the send, and settled at its cost
+      And a send the ceiling has no room for is skipped as query_cost_ceiling and never sent
 
     @unit
     Scenario: What only an LLM answers is refused
@@ -92,7 +107,7 @@ Feature: An organization can be kept on one hosted model, or off all of them
     @unit
     Scenario: A judge call is refused while a switch cannot be read
       Given the organization's switches cannot be read
-      When a judge call arrives
+      When a judge call, a completion, a scenario judgement or a classify arrives
       Then it is refused as instant_eval_hosted_unreadable, to be retried
       And nothing is sent and nothing is charged
 

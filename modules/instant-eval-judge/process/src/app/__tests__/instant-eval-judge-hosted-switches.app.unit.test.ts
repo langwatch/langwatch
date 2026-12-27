@@ -8,7 +8,9 @@ import {
   INSTANT_EVAL_HOSTED_DISABLED_MESSAGE,
   INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG,
   INSTANT_EVALS_HOSTED_DISABLED_FLAG,
+  instantEvalCostUsd,
   type InstantEvalJudgeRouteTable,
+  NANO_USD_PER_USD,
   SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
 import { createTestLogger } from "@langwatch/test-harness";
@@ -179,6 +181,44 @@ describe("given an organization kept on the hosted classifier", () => {
     expect(kept.routedSends()).toBe(0);
   });
 
+  /** @scenario "A run that loses its route keeps its cost ceiling" */
+  it("holds the classifier's send on the ceiling a routed classify came with", async () => {
+    const kept = await boot({ switches });
+    const hold = vi.fn(async (_nanoUsd: number) => true);
+    const settle = vi.fn();
+    const costCeiling = { hold, settle };
+
+    await kept.app.classify({ ...CALL, route: SEARCH_ROUTE, costCeiling });
+
+    const heldNanoUsd = hold.mock.calls[0]?.[0] ?? 0;
+    expect(hold).toHaveBeenCalledTimes(1);
+    expect(heldNanoUsd).toBeGreaterThan(0);
+    // 1,000 input tokens at the published rate, before the markup.
+    const costNanoUsd = Math.ceil(instantEvalCostUsd({ inputTokens: 1_000 }) * NANO_USD_PER_USD);
+    expect(settle).toHaveBeenCalledExactlyOnceWith({ heldNanoUsd, costNanoUsd });
+  });
+
+  /** @scenario "A run that loses its route keeps its cost ceiling" */
+  it("sends nothing where the ceiling has no room for the classifier", async () => {
+    const kept = await boot({ switches });
+    const costCeiling = { hold: async () => false, settle: vi.fn() };
+
+    const judgement = await kept.app.classify({ ...CALL, route: SEARCH_ROUTE, costCeiling });
+
+    expect(judgement.skippedReason).toBe("query_cost_ceiling");
+    expectNothingSent(kept);
+  });
+
+  it("holds nothing where the caller sent no route and holds the send itself", async () => {
+    const kept = await boot({ switches });
+    const hold = vi.fn(async () => true);
+
+    await kept.app.classify({ ...CALL, costCeiling: { hold, settle: vi.fn() } });
+
+    expect(hold).not.toHaveBeenCalled();
+    expect(kept.classified).toHaveBeenCalledTimes(1);
+  });
+
   /** @scenario "What only an LLM answers is refused" */
   it.each([
     {
@@ -338,6 +378,31 @@ describe("given an organization whose switches cannot be read", () => {
       expectNothingSent(unread);
     },
   );
+
+  /** @scenario "A judge call is refused while a switch cannot be read" */
+  it.each([
+    {
+      name: "a completion",
+      ask: ({ app }: Booted) =>
+        app.complete(completion({ job: "evals", schema: politeCompletion })),
+    },
+    {
+      name: "a scenario verdict",
+      ask: ({ app }: Booted) => app.judgeScenario(scenarioJudgeCall()),
+    },
+    {
+      name: "a scenario turn decision",
+      ask: ({ app }: Booted) => app.judgeScenario(scenarioJudgeCall({ phase: "decision" })),
+    },
+  ])("refuses $name while a switch is unreadable", async ({ ask }) => {
+    const unread = await boot({ switches: { [HOSTED_DISABLED]: "unreadable" } });
+
+    expect(await ask(unread)).toMatchObject({
+      outcome: "refused",
+      code: "instant_eval_hosted_unreadable",
+    });
+    expectNothingSent(unread);
+  });
 
   it("judges nothing when the read throws", async () => {
     const unread = await boot();
