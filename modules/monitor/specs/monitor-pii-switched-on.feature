@@ -13,9 +13,24 @@ Feature: PII detection runs only once someone switches it on with its price know
 
   @unit
   Scenario: The move switches PII detection off whether or not the project may run it
-    Given an organization with the paid plan, and one without it
+    Given an organization with the paid plan, and one without it, that accepted no price
     When the move runs on each
     Then the PII evaluation is off in both
+
+  @unit
+  Scenario: The move leaves PII detection on where its price is accepted or staff keep it free
+    Given an organization whose admin accepted a price that covers checks, or whose checks staff keep free
+    When the move runs
+    Then its PII detection stays on, with any yes given before
+    And the report notes "pii_left_on" for it
+
+  @unit
+  Scenario: Terms that cannot be read leave PII detection for the next pass
+    Given PII detection that is on, in an organization whose terms cannot be read
+    When the move runs
+    Then nothing is written on it, the report says "pii_terms_unreadable" and the organization is held as pending
+    And every other evaluation moves
+    And the next pass that reads the terms decides it
 
   @unit
   Scenario: A second move leaves PII detection someone switched on
