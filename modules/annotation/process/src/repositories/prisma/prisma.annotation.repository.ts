@@ -168,13 +168,16 @@ export class PrismaAnnotationRepository
       where: {
         projectId: input.projectId,
         ...(input.traceIds ? { traceId: { in: input.traceIds } } : {}),
-        ...(input.anchor === "trace" ? { anchorKind: null } : {}),
         ...(input.startDate || input.endDate
           ? { createdAt: { gte: input.startDate, lte: input.endDate } }
           : {}),
-        ...(input.isCorrection
-          ? { anchorKind: "evaluation", correction: { not: Prisma.AnyNull } }
-          : {}),
+        // Both name the anchor, so asked together they match nothing rather than one of the two.
+        AND: [
+          ...(input.anchor === "trace" ? [{ anchorKind: null }] : []),
+          ...(input.isCorrection
+            ? [{ anchorKind: "evaluation", correction: { not: Prisma.AnyNull } }]
+            : []),
+        ],
       },
       ...(input.order === void 0 ? {} : { orderBy: { createdAt: input.order } }),
       ...(input.limit === void 0 ? {} : { take: input.limit }),

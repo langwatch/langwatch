@@ -129,7 +129,7 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
     if (parsed.order) {
       rows.sort(
         (a, b) =>
-          (parsed.order === "asc" ? -1 : 1) * (a.createdAt.getTime() - b.createdAt.getTime()),
+          (parsed.order === "asc" ? 1 : -1) * (a.createdAt.getTime() - b.createdAt.getTime()),
       );
     }
 
@@ -147,7 +147,9 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
 
     if (input.endDate && annotation.createdAt > input.endDate) return false;
 
-    if (input.isCorrection && !annotation.correction) return false;
+    if (input.isCorrection && (annotation.anchorKind !== "evaluation" || !annotation.correction)) {
+      return false;
+    }
 
     return true;
   }

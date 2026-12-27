@@ -83,4 +83,13 @@ describe.skipIf(!databaseUrl)("given corrections, comments on results and on tra
     expect(listed.map(({ traceId }) => traceId)).toEqual(["trace-newest", "trace-middle"]);
     expect(listed[0]?.correction).toEqual(correction);
   });
+
+  /** @scenario A project's corrections are listed newest first */
+  it("answers none when only comments on traces are asked for", async () => {
+    const annotations = PrismaAnnotationRepository.create({ prisma });
+
+    const listed = await annotations.findAll({ projectId, anchor: "trace", isCorrection: true });
+
+    expect(listed).toEqual([]);
+  });
 });

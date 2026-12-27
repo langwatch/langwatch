@@ -38,6 +38,7 @@ Feature: A person corrects an evaluation result with an annotation
     Given corrections of results, plain comments on results and comments on traces
     When the newest corrections of the project are asked for
     Then only the corrections are answered, newest first, up to the number asked
+    And asked for on traces only, none is answered
 
   @unit
   Scenario: A correction names at least one answer
