@@ -1254,6 +1254,7 @@
               "api-reference/evaluators-config/get-evaluators",
               "api-reference/evaluators-config/update-labels",
               "api-reference/evaluators-config/update-evaluators",
+              "api-reference/evaluators-config/restore-an-evaluator-version",
               "api-reference/evaluators-config/delete-labels",
               "api-reference/evaluators-config/delete-evaluators"
             ]

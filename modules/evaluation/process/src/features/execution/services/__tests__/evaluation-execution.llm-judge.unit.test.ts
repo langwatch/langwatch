@@ -149,6 +149,7 @@ function buildService({
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
+    projectModels: { findModelToCall: async () => null },
     decisionModels: {
       resolveDecisionModel: async () => ({ kind: "langwatch" }),
       listDecisionModelsForProject: async () => [],

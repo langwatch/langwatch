@@ -83,6 +83,7 @@ function buildService({ flag = async () => true }: { flag?: () => Promise<boolea
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
+    projectModels: { findModelToCall: async () => null },
     decisionModels: {
       resolveDecisionModel: async () => ({ kind: "langwatch" }),
       listDecisionModelsForProject: async () => [],

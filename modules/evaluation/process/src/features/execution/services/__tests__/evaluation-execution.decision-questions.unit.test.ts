@@ -116,6 +116,7 @@ function buildService({
       },
     },
     judges: { judge: judgeSpy, routedSearchCall: async () => ({ outcome: "unrouted" }) },
+    projectModels: { findModelToCall: async () => null },
     decisionModels: {
       resolveDecisionModel: async () => ({ kind: "langwatch" }),
       listDecisionModelsForProject: async () => [],
