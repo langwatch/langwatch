@@ -172,18 +172,26 @@ describe("given a comparison asked by either of its ids", () => {
 
   /** @scenario "A pairwise call to the evaluate API reads the pairwise defaults" */
   it.each([
-    { settings: {}, calls: 2, isGoldenShown: true },
+    {
+      settings: {},
+      calls: 2,
+      isGoldenShown: true,
+      reads: /Candidate_1: Lyon[^]*Candidate_2: Paris/,
+    },
     {
       settings: { swap_and_confirm: false, has_golden_answer: false },
       calls: 1,
       isGoldenShown: false,
+      reads: /Candidate_1: Lyon[^]*Candidate_2: Paris/,
     },
     {
       settings: { prompt: "{golden}? {candidate_a_output} or {candidate_b_output}" },
       calls: 2,
       isGoldenShown: true,
+      reads: /"PARIS\? Candidate_1: Lyon or Candidate_2: Paris/,
     },
-  ])("answers a pairwise call with $settings", async ({ settings, calls, isGoldenShown }) => {
+  ])("answers a pairwise call with $settings", async (called) => {
+    const { settings, calls, isGoldenShown, reads } = called;
     const { call, shown } = composed();
     const [, { evaluatorType, data }] = COMPARISONS;
 
@@ -192,6 +200,6 @@ describe("given a comparison asked by either of its ids", () => {
     expect(answered).toMatchObject({ status: 200, body: { label: "variant_2" } });
     expect(shown).toHaveLength(calls);
     expect(shown[0]?.includes("PARIS")).toBe(isGoldenShown);
-    expect(shown[0]).not.toContain("candidate_a_output");
+    expect(shown[0]).toMatch(reads);
   });
 });

@@ -95,9 +95,9 @@ export const translateLegacyPairwisePayload = (
 };
 
 /**
- * A pairwise evaluator's settings as `select_best_compare` reads them: a reference answer is used
- * unless it was switched off, the second check follows `swap_and_confirm`, and a prompt somebody
- * wrote is kept. The comparison fills the places such a prompt names for its two candidates.
+ * A pairwise evaluator's settings as `select_best_compare` reads them: unless they say otherwise
+ * a reference answer is used and the two candidates keep their order, the second check follows
+ * `swap_and_confirm`, and a prompt somebody wrote is kept with both candidates in its places.
  */
 export const translateLegacyPairwiseSettings = ({
   swap_and_confirm,
@@ -105,6 +105,7 @@ export const translateLegacyPairwiseSettings = ({
   ...settings
 }: Record<string, unknown>): Record<string, unknown> => ({
   has_golden_answer: true,
+  randomize_order: false,
   ...(swap_and_confirm === undefined ? {} : { swap_and_reconcile: swap_and_confirm }),
   ...settings,
   ...(typeof prompt === "string" && isPairwisePromptWritten(prompt)

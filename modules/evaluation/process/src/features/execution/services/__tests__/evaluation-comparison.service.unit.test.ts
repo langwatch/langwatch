@@ -249,14 +249,18 @@ describe("given the row as a caller sends it", () => {
   });
 
   /** @scenario "The model settings saved with a comparison reach its judge" */
-  it("asks with the saved temperature and reasoning effort", async () => {
+  it.each([
+    { saved: { temperature: 0.4 }, temperature: 0.4 },
+    { saved: { temperature: 0 }, temperature: 0 },
+    { saved: {}, temperature: 0 },
+  ])("asks at temperature $temperature where $saved is saved", async ({ saved, temperature }) => {
     const { run, asks } = setup(pickingFirst);
 
-    await run({ settings: { temperature: 0.4, reasoning_effort: "high" } });
+    await run({ settings: { ...saved, reasoning_effort: "high" } });
 
     expect(asks).toHaveLength(2);
     for (const ask of asks) {
-      expect(ask).toMatchObject({ temperature: 0.4, reasoningEffort: "high" });
+      expect(ask).toMatchObject({ temperature, reasoningEffort: "high" });
     }
   });
 });
@@ -298,6 +302,34 @@ describe("given a pairwise evaluator saved before Comparison", () => {
 
     expect(asks).toHaveLength(calls);
     expect(textOf().includes("PARIS")).toBe(isGoldenShown);
+  });
+
+  /** @scenario "A pairwise evaluator keeps its own defaults and its own score" */
+  it.each([0, 1, 2, 3, 4, 5])(
+    "shows the first candidate first on row %i where one check is made",
+    async (row_index) => {
+      const { run, textOf } = setup(pickingFirst);
+      const settings = { swap_and_confirm: false };
+
+      const result = await run({ ...pairwise, settings, data: { ...PAIR, row_index } });
+
+      expect(textOf()).toMatch(/Candidate_1: Paris\n[^]*Candidate_2: The capital is Paris/);
+      expect(result).toMatchObject({ label: "variant_1" });
+    },
+  );
+
+  /** @scenario "A pairwise evaluator keeps its own defaults and its own score" */
+  it("shuffles a pair where the settings ask for it", async () => {
+    const labels = await Promise.all(
+      Array.from({ length: 12 }, async (_, row_index) => {
+        const settings = { swap_and_confirm: false, randomize_order: true };
+        const { run } = setup(pickingFirst);
+        const result = await run({ ...pairwise, settings, data: { ...PAIR, row_index } });
+        return result.status === "processed" ? result.label : result.status;
+      }),
+    );
+
+    expect(new Set(labels)).toEqual(new Set(["variant_1", "variant_2"]));
   });
 
   /** @scenario "A pairwise evaluator keeps its own defaults and its own score" */

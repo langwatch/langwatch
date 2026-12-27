@@ -118,7 +118,7 @@ export class EvaluationComparisonService {
         messages: [{ role: "user", content: [{ type: "text", text: user }] }],
         schema,
         timeoutMs: COMPARISON_TIMEOUT_MS,
-        ...(temperature === 0 ? { deterministic: true } : { temperature }),
+        temperature,
         ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
         ...(signal ? { signal } : {}),
         ...(isQueued ? { maxRetries: 0 } : {}),

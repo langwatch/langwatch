@@ -339,6 +339,7 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
     And one check is made where "swap_and_confirm" is off, and two otherwise
     And it scores 0 for the first candidate, 1 for the second and 0.5 for a tie
     And two checks that disagree are a tie
+    And the first candidate is shown first, unless "randomize_order" is on
 
   @unit
   Scenario: A pairwise call to the evaluate API reads the pairwise defaults
@@ -346,7 +347,7 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
     When the call names no reference setting
     Then the reference answer is shown to the judge
     And "swap_and_confirm" decides whether there is a second check
-    And a prompt written for two slots is kept
+    And a prompt written for two slots is kept, with each candidate in its own place
 
   @unit
   Scenario: A prompt written for a pairwise evaluator still judges
@@ -372,9 +373,10 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
 
   @unit
   Scenario: The model settings saved with a comparison reach its judge
-    Given a comparison saved with a temperature and a reasoning effort
+    Given a comparison saved with a temperature, which can be 0, and a reasoning effort
     When it judges a row
-    Then every judge call carries both
+    Then every judge call asks for both
+    And the model provider sends the effort only to an OpenAI model that always reasons
 
   Scenario: A legacy pairwise experiment's structured-output field selection survives translation
     Given a saved pairwise experiment where "variantA" is narrowed to output field "answer"

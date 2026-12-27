@@ -89535,7 +89535,9 @@ See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-depl
 
 ### Can I run without LangEvals or NLP?
 
-Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. Comparison and LLM judge evaluators call their model through the NLP service, so keep `langwatch_nlp` on if you use them. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes, if you do not need what they run. LLM judge and comparison evaluators call their model through the NLP service, never through LangEvals. Regex rules, format and context checks and code evaluators run in the NLP service too. Without one, each of these answers with an error that says what is missing, and a guardrail that uses it blocks.
+
+If you run the NLP service outside this chart, set `langwatch_nlp.enabled: false` and point `app.upstreams.nlp` at it. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:
