@@ -181,6 +181,20 @@ describe("pieceAnswersOf", () => {
         }),
       ).toEqual(["<PERSON> called", "<PERSON>"]);
     });
+
+    it("masks the found name's later repeat too, though only the name rule answers", () => {
+      const text = "Patient: Moreau, Lucie. Lucie called back";
+
+      expect(
+        maskedFrom({
+          texts: [text, "thanks"],
+          found: [
+            { value: "Moreau, Lucie", source: "name_rule" },
+            { value: "Lucie", at: 24, source: "name_rule" },
+          ],
+        }),
+      ).toEqual(["Patient: <PERSON>. <PERSON> called back", "thanks"]);
+    });
   });
 
   describe("when a name stands after an escaped line break", () => {
