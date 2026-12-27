@@ -72,8 +72,6 @@ export type LlmJudgeCategory = { name: string; description: string };
 /** One message of a judge written as messages, as the Prompts page's messages editor writes it. */
 export type LlmJudgeMessage = { role: "system" | "user" | "assistant"; content: string };
 
-const LLM_JUDGE_ROLES: ReadonlySet<unknown> = new Set(["system", "user", "assistant"]);
-
 /** The turn that asks for the verdict after a last assistant message. */
 const VERDICT_TURN = "Give your verdict on the above.";
 
@@ -132,8 +130,9 @@ export function findLlmJudgeMessages(value: unknown): LlmJudgeMessage[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item: unknown): LlmJudgeMessage[] => {
     const { role, content } = (item ?? {}) as { role?: unknown; content?: unknown };
-    if (typeof content !== "string" || !content.trim() || !LLM_JUDGE_ROLES.has(role)) return [];
-    return [{ role: role as LlmJudgeMessage["role"], content }];
+    if (typeof content !== "string" || !content.trim()) return [];
+    if (role !== "system" && role !== "user" && role !== "assistant") return [];
+    return [{ role, content }];
   });
 }
 

@@ -8,6 +8,7 @@ import {
   pickGenerationParams,
   withSavedPiiSwitchesRead,
 } from "../evaluator-settings.rules.ts";
+import { findMissingGuardrailVariables } from "../guardrail-call.rules.ts";
 
 const judgeSchema = z.object({ model: z.string(), prompt: z.string() });
 
@@ -123,6 +124,8 @@ describe("parseDispatchSettings, given settings with judge messages", () => {
       });
 
       expect(settings).toEqual({ model: "langwatch/instant-evals", prompt: "joined" });
+      const asked = { checkType: "langevals/llm_boolean", requiredFields: [], settings };
+      expect(findMissingGuardrailVariables({ ...asked, sent: { input: "hi" } })).toEqual([]);
     });
   });
 
@@ -148,6 +151,22 @@ describe("callSettingsOver", () => {
       expect(callSettingsOver({ saved, call: { prompt: "mine" } })).toEqual({
         model: "openai/gpt-5",
         prompt: "mine",
+      });
+    });
+  });
+
+  describe("when a call sends messages and no prompt", () => {
+    /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
+    it("makes its messages the prompt too, joined as the editor saves them", () => {
+      const messages = [
+        { role: "system", content: "Grade it." },
+        { role: "user", content: "Is {{output}} polite?" },
+      ];
+
+      expect(callSettingsOver({ saved, call: { messages } })).toEqual({
+        model: "openai/gpt-5",
+        prompt: "Grade it.\n\nIs {{output}} polite?",
+        messages,
       });
     });
   });

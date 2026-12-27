@@ -71,8 +71,9 @@ export function parseDispatchSettings({
 }
 
 /**
- * The saved settings under a call's own: a call that sends a prompt and no messages is judged
- * by that prompt, so the saved messages, which an LLM judge reads first, go with it.
+ * The saved settings under a call's own. A call's prompt alone drops the saved messages, which
+ * a judge reads first; its messages alone become the prompt too, joined as the editor saves it,
+ * so a judge that reads only the prompt reads the same text.
  */
 export function callSettingsOver({
   saved,
@@ -83,7 +84,9 @@ export function callSettingsOver({
 }): Record<string, unknown> {
   const { messages: _savedMessages, ...savedWithoutMessages } = saved;
   const promptAlone = call?.prompt !== undefined && call.messages === undefined;
-  return { ...(promptAlone ? savedWithoutMessages : saved), ...call };
+  const sent = call?.prompt === undefined ? findLlmJudgeMessages(call?.messages) : [];
+  const joined = sent.length > 0 ? { prompt: sent.map(({ content }) => content).join("\n\n") } : {};
+  return { ...(promptAlone ? savedWithoutMessages : saved), ...joined, ...call };
 }
 
 /**
