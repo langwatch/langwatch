@@ -528,3 +528,33 @@ hand-offs named no lane, no counter covered rebuilds, and neither was on the all
   read its history in many pages, or again when it is incomplete, so it is no count of queries.
 - Hand-offs counted before this change carry no lane or reason, so those parts read `unset`.
 - The counters say which projection and why, not which project: that stays with `platform.traces`.
+
+## Amendment 2026-12-27: proof that nothing calls langevals
+
+**Status:** Accepted
+
+### Context
+
+langevals is removed only after production ran for hours without one call to it.
+`evaluators.platform_usage` counts runs per evaluator type, and one type may run on langevals or in
+LangWatch, so it can't show that. It also leaves out experiments, guardrails and topic clustering.
+
+### Decision
+
+- **`langevals_requests_total` joins the allowlist**, by `kind` (`evaluation`,
+  `topic_clustering_batch`, `topic_clustering_incremental`) and `evaluator`, the evaluator's id
+  with `_` for `/`. The evaluation module counts each request as it leaves, retries included; one
+  refused as too large is not counted.
+- **Each kind and each evaluator reports 0 from boot.** An evaluation counts under its own
+  evaluator, never under `none`, so the kind is unused only when all its evaluators are at 0. A
+  missing series was not counted, so it proves no absence.
+- **`pii_presidio_calls_total` joins it too**, by `level`: Presidio runs inside langevals.
+
+### Consequences
+
+- langevals is unused over a window when every series of all three kinds answers 0 at every step,
+  and `pii_presidio_calls_total` answers 0 or no series.
+- Ask for a window that is a whole number of steps: a rest at its end is not read. The rates sum
+  over the pods Prometheus scraped, so check that every app and worker pod was scraped meanwhile.
+- The counters cover LangWatch's own processes. Someone calling a self-hosted langevals directly is
+  not counted.

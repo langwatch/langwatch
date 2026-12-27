@@ -116,6 +116,7 @@ import { LangevalsClusteringService } from "../features/evaluators/services/lang
 import { LangevalsEvaluatorService } from "../features/evaluators/services/langevals-evaluator.service.ts";
 import { LangevalsProviderSpendHandOffService } from "../features/evaluators/services/langevals-provider-spend-hand-off.service.ts";
 import { LangevalsProviderSpendService } from "../features/evaluators/services/langevals-provider-spend.service.ts";
+import { LangevalsRequestCountService } from "../features/evaluators/services/langevals-request-count.service.ts";
 import { WorkflowEvaluationService } from "../features/evaluators/services/workflow-evaluation.service.ts";
 import { EvaluationConfirmedOrganizationService } from "../features/execution/services/evaluation-confirmed-organization.service.ts";
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
@@ -698,6 +699,7 @@ export class EvaluationModule implements EvaluationApiContract {
     });
     const staging = repositories.langevalsStaging;
     const telemetry = EvaluationExecutionMetricsService.create();
+    const langevalsRequests = LangevalsRequestCountService.create();
     const unavailable = createUnavailableEvaluationInfrastructure(EVALUATION_PROCESS_NAME);
     const monitorLookup = EvaluationMonitorLookupService.create({
       monitors: dependencies.monitors,
@@ -847,6 +849,7 @@ export class EvaluationModule implements EvaluationApiContract {
         },
         telemetry,
         spend: providerSpend,
+        requests: langevalsRequests,
       }),
       evaluators: dependencies.evaluators,
       workflowExecutor: WorkflowEvaluationService.create(dependencies.workflows),
@@ -998,6 +1001,7 @@ export class EvaluationModule implements EvaluationApiContract {
         langevals,
         staging,
         spend: providerSpend,
+        requests: langevalsRequests,
       }),
       executionIntent: EvaluationExecutionIntentService.create({
         monitors: dependencies.monitors,
