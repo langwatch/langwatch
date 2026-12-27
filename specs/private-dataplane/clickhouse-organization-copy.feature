@@ -179,6 +179,95 @@ Feature: Moving an organization's ClickHouse data to its own server
     When the copy runs with 384 MiB of memory for each statement
     Then every row is on the target
 
+  # The server's limits in bytes go by the average row, so many large payloads beside each other pass
+  # them. Only the number of rows read at once holds.
+  @integration
+  Scenario: A week with many large payloads is copied row by row
+    Given a week with 24 payloads of 10 to 60 MB beside each other, between two weeks of small ones
+    When the full copy runs with 500 MiB of memory for each statement
+    Then it copies each week by itself, and that week a second time, one row at a time
+    And what the first try stored is deleted first, so the target stores every row once
+    And a second failure stops the copy and names the table and the partition
+
+  @integration
+  Scenario: A full copy that failed goes on where it stopped
+    Given a full copy to the staged server that stopped at the third of four weeks
+    And a row of the second week that was deleted since, two that were added, and a new week
+    When the same move runs again
+    Then both servers are compared, and the first week stays as it was copied
+    And the staged server holds what the old one does, in the tables its views fill as well
+    And the first delta starts from the time the first run began
+
+  @integration
+  Scenario: A row written or deleted late in a week that stays reaches the new server
+    Given a copied week that differs only in rows written after the first run began
+    When the same move runs again
+    Then the week is not copied again
+    And the deltas add its late rows and repeat its late deletes
+
+  @integration
+  Scenario: The start of a copy that failed can be told, and never moves forward
+    Given a full copy that failed and kept no time
+    When the operator runs the move with --copy-began-at
+    Then the first delta starts from that time
+    And a time in the future is refused, and of two times the earlier one is kept
+
+  @integration
+  Scenario: A table whose view keeps a sum starts again as a whole
+    Given a stopped copy that left one of two debits, which the view added to its sum
+    When the same move runs again
+    Then the table and its sum are deleted and copied as a whole
+    And the sum is the old server's
+
+  @integration
+  Scenario: A sum is right after a copy that took too much memory
+    Given a table whose view keeps a sum, and a copy that runs out of memory in its second month
+    When the full copy runs
+    Then the table and its sum are deleted, and copied from the first month on, one row at a time
+    And each row is stored once and the sum is the old server's
+
+  # The old server forgets its deletes after 100 later ones, and the table is then copied as a whole.
+  @integration
+  Scenario: A delta that copies a whole table goes on after it took too much memory
+    Given two tables, one of them with a sum
+    When a delta copies both as a whole and runs out of memory in each
+    Then a table that takes its rows twice is copied one partition at a time
+    And what took too much memory is deleted and copied again, one row at a time
+    And the staged server holds what the old one does, and the sum is right
+
+  # Such a value keeps its key and its version, so a comparison would not find it.
+  @integration
+  Scenario: A copy that stopped while it deleted the old rows keeps none of them
+    Given rows of an earlier copy on the staged server, and a value that changed in place since
+    When the full copy stops before those rows are deleted, and runs again
+    Then the first run stored no start, so the second one trusts no row that lies there
+    And it deletes them and copies every row, and the staged server has the new value
+
+  @integration
+  Scenario: An insert of a stopped copy ends before the next one begins
+    Given an insert of an earlier run that still runs on the old server
+    When the full copy runs
+    Then it ends that insert before it deletes or compares anything
+    And no row of it is on the staged server
+
+  @integration
+  Scenario: An insert of a stopped delta ends before the next delta begins
+    Given a recorded full copy, and an insert of a later run that still runs
+    When the move runs again
+    Then it ends that insert before its first delta, and the sums are right
+
+  @integration
+  Scenario: A move ends no insert of another organization's copy
+    Given an insert of the copy of another organization to the same database
+    When a move ends what its own stopped runs left
+    Then that insert runs to its end
+
+  @unit
+  Scenario: The server that was sent an insert is told to end it
+    Given an insert of a stopped copy that one of the servers was sent
+    When the next copy begins
+    Then that server is told to end it
+
   # FINAL opens every part it reads at once, so one statement over all weeks needs more memory with
   # every week. A row can count once in each week, on both servers alike.
   @integration
@@ -206,6 +295,14 @@ Feature: Moving an organization's ClickHouse data to its own server
     When the driver adds the late rows
     Then the managed server has every one of them once
     And no statement took more than its limit
+
+  @integration
+  Scenario: Rows that came back are deleted again, however many there are
+    Given rows that the server in use deleted and the move added again
+    And more of them than one statement holds the keys of
+    When the move deletes them again
+    Then every one of them is gone from the server in use
+    And its other rows and the rows of the old server stay
 
   @integration
   Scenario: Adding what a table gained takes the same memory for a table of any size

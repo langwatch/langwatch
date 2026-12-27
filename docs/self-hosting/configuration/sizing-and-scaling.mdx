@@ -217,6 +217,64 @@ Evaluations running for a project, with the jobs that store their results, use a
 
 The other 20% also needs free slots on the workers: one worker starts with 100, shared by all projects. Before you raise the limit, or when several projects run many evaluations at once, add up 80% of the limit for each busy project and keep the total below 100 for each worker replica.
 
+### Traces per second with online evaluations
+
+Highest steady rate of one project, with the default settings:
+
+| LLM evaluations on each trace | Traces per second | Evaluations per second | New trace processed within (p50 / p95) | ClickHouse CPU used |
+| --- | --- | --- | --- | --- |
+| 0 | 16 (about 1.4 million a day) | 0 | 1.8 / 2.2 s | 3.7 to 4.3 |
+| 10 | 1.4 (about 120,000 a day) | 14 | 1.7 / 2.6 s | 3.7 to 4.4 |
+
+- **Setup.** 3 workers with 2 CPUs and 4Gi each, and one ClickHouse server with 5 CPUs, on nodes with 8 CPUs and 32Gi. The traces were small, with 3 spans each, and a test model answered each evaluation in 0.9 s.
+- **Version.** These rates need the release that added `clickhouse.asyncInsertBusyTimeoutMs`, or a later one. Earlier releases handle less than half.
+- **Above the limit.** At 22 traces per second without evaluations, the project completed about 20 and its delay kept growing. A small project beside it still had its traces within 1.9 s.
+- **Small traces.** Spans per second are much lower here than in [Throughput by size](#throughput-by-size). If your traces have few spans, size by traces per second with this section.
+
+To size ClickHouse, estimate the CPU it needs at your busiest hour:
+
+```text
+ClickHouse CPUs = traces per second x (0.25 + 0.25 x LLM evaluations per trace)
+```
+
+Then leave 20 to 30% of the CPU free. For example, 2 traces per second with 5 evaluations each need 3 CPUs, so set `clickhouse.cpu: 4`. The formula fits a busy server. At 8 traces per second without evaluations it gives 2 CPUs, and ClickHouse used 2.7 to 3.5.
+
+### How long a write waits
+
+ClickHouse holds small writes for a moment and stores them together. A worker waits until its write is stored before it finishes the job, so the wait takes up one of its job slots. `clickhouse.asyncInsertBusyTimeoutMs` sets the longest time ClickHouse holds a write before it starts to store it, in milliseconds (default `200`). Storing the batch comes on top.
+
+Measured with 1.8 traces per second and 10 LLM evaluations on each trace, on 3 workers and one ClickHouse server limited to 5 CPUs. One project could use 150 job slots:
+
+| | `1000` | `500` | `200` |
+| --- | --- | --- | --- |
+| Evaluations done per second (18 needed) | 10 to 11 | about 18 | 18 |
+| Job slots used, of 150 | 150 | 150 | 60 to 110 |
+| New trace processed within (p50 / p95) | 4.0 / 12.4 s | 2.6 / 7.0 s | 1.7 / 2.3 s |
+| New parts per second, whole server | 20 | 36 | 77 |
+| Most active parts in one weekly partition | 13 to 19 | 14 | 13 |
+| ClickHouse CPU used | 2.6 to 2.9 | 3.5 to 4.3 | 4.8 to 4.9 |
+
+With the default of 50 slots per project, `200` completed about 14 evaluations per second for that project, and its new traces took 2.7 s at p95.
+
+- **More, smaller parts.** A shorter wait makes ClickHouse store more parts, each with fewer rows, and merge them in the background. Merges kept up at every setting here, and at `200` ClickHouse delayed and rejected no inserts in 30 minutes.
+- **CPU.** Each evaluation costs the same ClickHouse CPU at every setting. ClickHouse uses more in total at `200` because it completes more work, so give it room.
+- **When to raise it.** The bundled ClickHouse slows writes down at 150 active parts in one partition and refuses them at 250 with `Too many parts`. If you get near 150, give it more CPU first, then raise the wait.
+- **Object storage.** With the default settings the chart stores new parts on the local disk, with cold storage on too, so a shorter wait adds no S3 request for each write. New parts go straight to S3 in two cases: the local disk is almost full, or you set `MAX_DATA_PART_SIZE_BYTES` and the part is larger than that.
+- **Your own ClickHouse.** The chart value doesn't apply: set `async_insert_busy_timeout_ms` on that server. If its new data goes straight to object storage, every part costs at least one write request, and 77 parts per second is about 6.7 million a day. Keep `1000` there.
+
+An `ASYNC_INSERT_BUSY_TIMEOUT_MS` under `clickhouse.env` wins over the chart value. Changing either restarts the ClickHouse pods.
+
+To see how many active parts the fullest partitions hold:
+
+```sql
+SELECT table, partition, count() AS parts
+FROM system.parts
+WHERE active AND database = 'langwatch'
+GROUP BY table, partition
+ORDER BY parts DESC
+LIMIT 10
+```
+
 ### Background work and a busy PostgreSQL
 
 Workers and the app share one PostgreSQL. Each worker times a small test query to see when the database is busy. By default it only measures, and holds no background work back.
@@ -259,23 +317,41 @@ To stop any single statement from a worker running too long, add `statement_time
 | UI is slow, many concurrent users                   | LangWatch App      | Increase `app.replicaCount`                                          |
 | Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](#background-work-and-a-busy-postgresql) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
+| Traces wait while the workers' CPU is low           | ClickHouse         | Check `clickhouse.asyncInsertBusyTimeoutMs`; see [How long a write waits](#how-long-a-write-waits) |
 | Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
-| Code, exact match, basic rule, blocklist or format evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once). Exact match, basic rule, blocklist and format guardrails run on LangEvals: for those, increase `langevals.replicaCount` |
+| Code, regex rule, blocklist, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
 | Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
 
 ### Code runs at once
 
-Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and exact match, basic rule, blocklist and format evaluations. Each replica starts a limited number of them at once, and the rest wait their turn.
+Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and regex rule, blocklist, format and context evaluations, also as guardrails. Each replica starts a limited number of them at once, and the rest wait their turn.
 
-Exact match, basic rule, blocklist and format guardrails run on LangEvals and do not count here.
+Exact match evaluations and basic rules without a regular expression run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, and many rules on a long text. Guardrails with a regex rule, blocklist, format or context check on streamed chunks run on LangEvals and do not count here.
 
 - The limit is 8 for each CPU the replica may use, counting at least 2 CPUs. A replica with the chart's 1 CPU limit runs 16 at once.
 - To change it, set `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS` in `langwatch_nlp.extraEnvs`. Each process takes about 14 MB before the memory your code uses, so raise the memory limit with it.
 - One short run takes about 0.25 CPU seconds, nearly all of it to start Python. A replica completes about 2 runs a second with a 500m CPU limit, 3 with 1 CPU and 6 with 2 CPUs. Plan for half of that: a replica that receives runs as fast as it can complete them does not catch up after a burst. Your own code adds to it.
 - A run waits for at most half of its time limit, or half of the time its caller waits if that is shorter.
-- A queued online evaluation with a code evaluator, a workflow evaluator or an exact check that gets no turn is tried again after 5 seconds, until its retry window ends. Every other run ends with an error that asks to try again.
+- A queued online evaluation with a code evaluator, a workflow evaluator or an exact check that gets no turn is tried again after 5 seconds, until its retry window ends. A gateway guardrail that gets no turn answers a `503` the caller can send again, or lets the request through if you set it to fail open. Every other run ends with an error that asks to try again.
 - The limit is soft. Code with an open connection to the host and port of the configured `LANGWATCH_ENDPOINT` does not count towards it, so that code which calls a workflow does not hold back that workflow's own code. When the connection closes the code counts again, and a replica can run more processes than the limit until enough of them end.
+
+### Exact checks used as guardrails
+
+A guardrail that runs a regex rule, blocklist, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, LangEvals runs these checks: the numbers and the limit below do not apply, and `langevals.replicaCount` is the setting to raise.
+
+The more code runs at once, the longer a check waits. On one CPU and 1 GiB:
+
+| Checks at once | Regex rule, typical and slowest 5% | SQL format, typical and slowest 5% |
+| -------------- | --------------------------------- | --------------------------------- |
+| 1              | 0.06 s, 0.07 s                    | 0.12 s, 0.14 s                    |
+| 8              | 0.7 s, 0.8 s                      | 1.3 s, 1.5 s                      |
+| 16             | 1.5 s, 2 s                        | 2.8 s, 3.7 s                      |
+| 32, half waiting | 3 s, 5 s                          | 5.5 s, 9 s                        |
+
+That is about 11 regex rules or 6 SQL checks a second for each CPU. A check waits up to 5 seconds for its turn and is stopped after 10 seconds of running. In both cases the gateway answers a `503` the caller can send again, or lets the request through if you set the guardrail to fail open.
+
+If your guarded traffic runs 8 or more checks at once, raise `langwatch_nlp.replicaCount` or give the service more CPU. Guardrails on streamed chunks do not use the NLP service.
 
 ### Horizontal Pod Autoscaler (HPA)
 
