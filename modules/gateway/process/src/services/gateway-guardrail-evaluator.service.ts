@@ -219,10 +219,12 @@ export class GatewayGuardrailEvaluatorService {
   async findStoppedBy<T extends StoppableGuardrail>({
     evaluator,
     label,
+    nothingRuns,
     guardrails,
   }: {
     evaluator: Evaluator;
     label: string | undefined;
+    nothingRuns: boolean;
     guardrails: readonly T[];
   }): Promise<T[]> {
     const { id, projectId } = evaluator;
@@ -243,7 +245,7 @@ export class GatewayGuardrailEvaluatorService {
       following.map(
         async (guardrail) =>
           (await this.canRun({ guardrail, evaluator: running })) &&
-          !(await this.canRun({ guardrail, evaluator })),
+          (nothingRuns || !(await this.canRun({ guardrail, evaluator }))),
       ),
     );
     return following.filter((_, index) => stopped[index]);

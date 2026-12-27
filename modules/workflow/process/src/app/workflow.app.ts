@@ -1050,7 +1050,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
 
   /** Withdraws the published version. */
   unpublish(input: { id: string; projectId: string }): Promise<Workflow> {
-    return this.#infrastructure.workflows.unpublish(input);
+    return this.#publication.unpublish(input);
   }
 
   /** Archives one workflow, or restores it when `unarchive` is set. */

@@ -5,7 +5,7 @@ Feature: A write of an evaluator keeps the gateway guardrails that run it
   name in its prompt, and an LLM judge does not run on the gateway. So each save that changes an
   evaluator's type, config or workflow asks the gateway first, and is refused when a guardrail on
   the latest version could no longer run it. A label that is moved or removed, and a workflow version
-  that is published, ask the same about the guardrails that run what they change. The gateway answers through a channel bound to its API, so it keeps
+  that is published or a workflow that is unpublished, ask the same about the guardrails that run what they change. The gateway answers through a channel bound to its API, so it keeps
   depending on evaluator without a cycle.
 
   Background:
@@ -135,6 +135,18 @@ Feature: A write of an evaluator keeps the gateway guardrails that run it
     Scenario: The refusal of a publish says how to keep the guardrail running
       When publishing a workflow version is refused for a guardrail
       Then the message names the guardrail and says to keep the evaluator on the version it runs
+
+    @unit
+    Scenario: Unpublishing a workflow that a guardrail runs is refused, pinned or not
+      Given a workflow evaluator that a gateway guardrail runs, following its workflow or pinned
+      When workflow asks whether the workflow can be unpublished
+      Then it is refused with "evaluator_guardrails_stopped", the workflow and the guardrail's name
+      And it is not refused when no guardrail runs an evaluator on that workflow
+
+    @unit
+    Scenario: The refusal of an unpublish says what to change in the gateway
+      When unpublishing a workflow is refused for a guardrail
+      Then the message names the guardrail and says to choose another evaluator for it or remove it
 
   Rule: A label is moved or removed only when the guardrails on it keep running
 

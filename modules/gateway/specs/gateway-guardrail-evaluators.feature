@@ -413,6 +413,12 @@ Feature: A gateway guardrail runs an evaluator at a label
       And the answer is empty for code that requires the input alone
 
     @unit
+    Scenario: Every guardrail that checks calls is named when nothing can run its evaluator
+      Given one guardrail that runs the evaluator
+      When evaluator asks which guardrails stop once no run of the evaluator can answer
+      Then the guardrail is named, and it is not when it cannot run the evaluator today
+
+    @unit
     Scenario: A guardrail that cannot run the version at its label today is not named
       Given a guardrail on "production", which points at code that reads something it does not map
       When evaluator asks about "production" at code it cannot run either

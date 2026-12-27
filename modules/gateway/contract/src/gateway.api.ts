@@ -907,10 +907,12 @@ export interface GatewayApi extends GatewayInternalProtocol {
   /**
    * The guardrails on this evaluator that check calls today and could not once it is as given:
    * those on its latest version, or those on the named label. Evaluator asks before it writes.
+   * `nothingRuns` says no run of it can answer any more, so each one that checks calls stops.
    */
   findGuardrailsStoppedBy(input: {
     evaluator: Evaluator;
     label?: string;
+    nothingRuns?: boolean;
   }): Promise<GatewayStoppedGuardrail[]>;
 
   // ── Virtual keys: visibility, projection, and the writes ─────────────────

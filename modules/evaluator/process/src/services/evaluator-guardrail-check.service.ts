@@ -46,6 +46,22 @@ export class EvaluatorGuardrailCheckService {
     });
   }
 
+  /** The guardrails that run this version, at the label or as the latest: all it stops for. */
+  findRunning({
+    evaluator,
+    label,
+  }: {
+    evaluator: GuardrailWrite["after"];
+    label: string | undefined;
+  }): Promise<GatewayStoppedGuardrail[]> {
+    const given = { ...evaluator, config: evaluator.config as Evaluator["config"] };
+    return this.deps.guardrails.findGuardrailsStoppedBy({
+      evaluator: given,
+      label,
+      nothingRuns: true,
+    });
+  }
+
   /** The guardrails the write would stop. */
   async findStopped({ before, after, label }: GuardrailWrite): Promise<GatewayStoppedGuardrail[]> {
     const ran = runOf(before);

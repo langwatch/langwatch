@@ -765,6 +765,25 @@ describe("GatewayGuardrailService", () => {
       await expect(askAbout({ ...moved, after: codeTaking("input") })).resolves.toEqual([]);
     });
 
+    /** @scenario "Every guardrail that checks calls is named when nothing can run its evaluator" */
+    it("names the ones that run the evaluator today, when no run of it can answer", async () => {
+      const check: SeededEvaluator = { versions: [textCheck] };
+      const catalogue = catalogueWith({ seeds: { check } });
+      const { id } = await catalogue.create({
+        evaluatorId: "check",
+        variables: { input: "input" },
+      });
+      const ask = async () => {
+        const at = { id: "check", projectId: PROJECT_ID };
+        const evaluator = (await catalogue.evaluators.findById(at))!;
+        return catalogue.service().findStoppedBy({ evaluator, nothingRuns: true });
+      };
+
+      await expect(ask()).resolves.toEqual([{ id, name: "Guardrail" }]);
+      check.versions = [codeTaking("question")];
+      await expect(ask()).resolves.toEqual([]);
+    });
+
     /** @scenario "A guardrail that cannot run the version at its label today is not named" */
     it("does not name a guardrail that its label stopped already", async () => {
       const check: SeededEvaluator = { versions: [textCheck], labels: { production: 1 } };

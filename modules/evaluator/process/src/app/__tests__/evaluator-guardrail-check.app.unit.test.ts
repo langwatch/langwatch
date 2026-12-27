@@ -285,6 +285,37 @@ describe("Feature: A write of an evaluator keeps the gateway guardrails that run
     });
   });
 
+  describe("given a workflow about to be unpublished", () => {
+    /** @scenario "Unpublishing a workflow that a guardrail runs is refused, pinned or not" */
+    it("refuses it while a guardrail runs an evaluator on it, pinned too", async () => {
+      const asked = vi.fn<GatewayApi["findGuardrailsStoppedBy"]>(async () => []);
+      const { app, createEvaluator } = setup({
+        guardrails: {
+          findGuardrailsStoppedBy: asked,
+          listGuardrails: async () => [{ evaluatorId: "evaluator_workflow_1" }] as never,
+        },
+      });
+      const { id } = await createEvaluator();
+      const unpublish = (workflowId = "workflow_1") =>
+        app.assertWorkflowUnpublishable({ projectId, workflowId });
+
+      await expect(unpublish()).resolves.toBeUndefined();
+      asked.mockResolvedValue([{ id: "guardrail_1", name: "Block refunds" }]);
+      const refused = {
+        code: "evaluator_guardrails_stopped",
+        meta: { workflowId: "workflow_1", unpublishes: true, guardrails: ["Block refunds"] },
+      };
+      await expect(unpublish()).rejects.toMatchObject(refused);
+      expect(asked.mock.lastCall?.[0]).toMatchObject({ evaluator: { id }, nothingRuns: true });
+
+      asked.mockResolvedValue([]);
+      await app.useWorkflowVersion({ id, projectId, caller: ada });
+      asked.mockResolvedValue([{ id: "guardrail_1", name: "Block refunds" }]);
+      await expect(unpublish()).rejects.toMatchObject(refused);
+      await expect(unpublish("workflow_2")).resolves.toBeUndefined();
+    });
+  });
+
   describe("given guardrails that can run what is saved", () => {
     /** @scenario "A save the guardrails can run goes through" */
     it("saves the evaluator as code, with a new version", async () => {

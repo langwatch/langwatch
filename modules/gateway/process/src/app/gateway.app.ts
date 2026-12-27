@@ -2447,6 +2447,7 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   findGuardrailsStoppedBy(input: {
     evaluator: Evaluator;
     label?: string;
+    nothingRuns?: boolean;
   }): Promise<GatewayStoppedGuardrail[]> {
     return this.#dependencies.budgetDecisions.findGuardrailsStoppedBy(input);
   }

@@ -50,7 +50,10 @@ type WorkflowLambdaEngine = Readonly<{
 export type WorkflowProviderSpend = Pick<GatewayApi, "recordProviderUsage">;
 
 /** Asked before a publish, which changes what the evaluators following a workflow run. */
-export type WorkflowEvaluators = Pick<EvaluatorApi, "assertWorkflowPublishable">;
+export type WorkflowEvaluators = Pick<
+  EvaluatorApi,
+  "assertWorkflowPublishable" | "assertWorkflowUnpublishable"
+>;
 
 /** Every channel workflow holds, as the container hands them to the module class. */
 export interface WorkflowChannels {

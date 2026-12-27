@@ -273,21 +273,33 @@ export class EvaluatorVersionSelectorConflictError extends HandledError {
   }
 }
 
-/** What would stop the guardrails: the latest version, a label, or a workflow's new version. */
+/** What would stop the guardrails: an evaluator's version or label, or a workflow's publication. */
 type StoppingChange =
-  | { evaluatorId: string; label?: string; workflowId?: undefined }
-  | { workflowId: string; evaluatorId?: undefined; label?: undefined };
+  | { evaluatorId: string; label?: string; workflowId?: undefined; unpublishes?: undefined }
+  | { workflowId: string; unpublishes?: true; evaluatorId?: undefined; label?: undefined };
 
-function stoppingChangeWords({ workflowId, label }: StoppingChange): [runs: string, fix: string] {
+function stoppingChangeWords({
+  workflowId,
+  unpublishes,
+  label,
+}: StoppingChange): [refused: string, runs: string, fix: string] {
+  if (unpublishes) {
+    return ["unpublished", "evaluators on this workflow", "Choose another evaluator for them"];
+  }
   if (workflowId !== undefined) {
     return [
+      "published",
       "evaluators that follow this workflow",
       "Keep those evaluators on the workflow version they run",
     ];
   }
   return label === undefined
-    ? ["the latest version of this evaluator", "Point them at a label on the current version"]
-    : [`this evaluator at "${label}"`, "Point them at another label"];
+    ? [
+        "saved",
+        "the latest version of this evaluator",
+        "Point them at a label on the current version",
+      ]
+    : ["saved", `this evaluator at "${label}"`, "Point them at another label"];
 }
 
 /** A write after which gateway guardrails that run an evaluator now could not run it. */
@@ -295,12 +307,12 @@ export class EvaluatorGuardrailsStoppedError extends HandledError {
   declare readonly code: "evaluator_guardrails_stopped";
 
   constructor({ guardrails, ...change }: StoppingChange & { guardrails: string[] }) {
-    const { evaluatorId, label, workflowId } = change;
+    const { evaluatorId, label, workflowId, unpublishes } = change;
     const names = guardrails.map((name) => `"${name}"`).join(", ");
-    const [runs, fix] = stoppingChangeWords(change);
+    const [refused, runs, fix] = stoppingChangeWords(change);
     super(
       "evaluator_guardrails_stopped",
-      `Not ${workflowId === undefined ? "saved" : "published"}: gateway guardrails run ${runs} and could not run after this change (${names}). ${fix}, or remove them, then try again.`,
+      `Not ${refused}: gateway guardrails run ${runs} and could not run after this change (${names}). ${fix}, or remove them, then try again.`,
       {
         httpStatus: 409,
         fault: "customer",
@@ -309,6 +321,7 @@ export class EvaluatorGuardrailsStoppedError extends HandledError {
           ...(evaluatorId === undefined ? {} : { evaluatorId }),
           ...(label === undefined ? {} : { label }),
           ...(workflowId === undefined ? {} : { workflowId }),
+          ...(unpublishes ? { unpublishes } : {}),
         },
       },
     );

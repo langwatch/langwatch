@@ -22,7 +22,11 @@ const projectId = "project_1";
 const workflowId = "workflow_1";
 const versionId = "version_1";
 
-async function setup(asked: EvaluatorApi["assertWorkflowPublishable"]) {
+async function setup(
+  evaluators: Partial<
+    Pick<EvaluatorApi, "assertWorkflowPublishable" | "assertWorkflowUnpublishable">
+  >,
+) {
   const repositories = MemoryWorkflowRepositories.create();
   const { workflows } = repositories;
   const named = { name: "Judge", icon: null, description: null };
@@ -38,6 +42,7 @@ async function setup(asked: EvaluatorApi["assertWorkflowPublishable"]) {
     authorId: "author_1",
     dsl: {} as WorkflowDsl,
   });
+  const channels = MemoryWorkflowChannels.create();
   const app = await WorkflowModule.create({
     dependencies: {
       modelProviders: createApiFixture<ModelProviderApi>({}, "ModelProviderApi"),
@@ -63,14 +68,15 @@ async function setup(asked: EvaluatorApi["assertWorkflowPublishable"]) {
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
     channels: {
-      ...MemoryWorkflowChannels.create(),
-      evaluators: { assertWorkflowPublishable: asked },
+      ...channels,
+      evaluators: { ...channels.evaluators, ...evaluators },
     },
     repositories,
   });
   const publish = () => app.publish({ id: workflowId, projectId, versionId }, { id: "user_ada" });
   const publishedId = async () => (await app.getById({ id: workflowId, projectId })).publishedId;
-  return { publish, publishedId };
+  const unpublish = () => app.unpublish({ id: workflowId, projectId });
+  return { publish, unpublish, publishedId };
 }
 
 describe("given a workflow version to publish", () => {
@@ -80,7 +86,7 @@ describe("given a workflow version to publish", () => {
     asked.mockRejectedValueOnce(
       new EvaluatorGuardrailsStoppedError({ workflowId, guardrails: ["Block refunds"] }),
     );
-    const { publish, publishedId } = await setup(asked);
+    const { publish, publishedId } = await setup({ assertWorkflowPublishable: asked });
 
     await expect(publish()).rejects.toMatchObject({
       code: "evaluator_guardrails_stopped",
@@ -91,5 +97,31 @@ describe("given a workflow version to publish", () => {
 
     await publish();
     expect(await publishedId()).toBe(versionId);
+  });
+});
+
+describe("given a published workflow", () => {
+  /** @scenario "Unpublishing a workflow a guardrail runs is refused and it stays published" */
+  it("stays published when evaluator refuses, and asks nothing once it is not", async () => {
+    const asked = vi.fn<EvaluatorApi["assertWorkflowUnpublishable"]>(async () => void 0);
+    const guardrails = ["Block refunds"];
+    asked.mockRejectedValueOnce(
+      new EvaluatorGuardrailsStoppedError({ workflowId, unpublishes: true, guardrails }),
+    );
+    const { publish, unpublish, publishedId } = await setup({ assertWorkflowUnpublishable: asked });
+    await publish();
+
+    await expect(unpublish()).rejects.toMatchObject({
+      code: "evaluator_guardrails_stopped",
+      meta: { workflowId, unpublishes: true, guardrails },
+    });
+    expect(asked).toHaveBeenCalledWith({ projectId, workflowId });
+    expect(await publishedId()).toBe(versionId);
+
+    await unpublish();
+    expect(await publishedId()).toBeNull();
+    asked.mockClear();
+    await unpublish();
+    expect(asked).not.toHaveBeenCalled();
   });
 });

@@ -850,6 +850,13 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.workflowPins.followLatestWorkflowVersion(input);
   }
 
+  /** Refuses an unpublish while a guardrail runs an evaluator on the workflow, pinned or not. */
+  assertWorkflowUnpublishable(
+    input: Omit<EvaluatorWorkflowPublish, "workflowVersionId">,
+  ): Promise<void> {
+    return this.#dependencies.workflowPublishes.assertUnpublishable(input);
+  }
+
   /** Refuses a publish that would stop a guardrail on an evaluator following the workflow. */
   assertWorkflowPublishable(input: EvaluatorWorkflowPublish): Promise<void> {
     return this.#dependencies.workflowPublishes.assertPublishable(input);

@@ -304,6 +304,14 @@ export interface EvaluatorApi {
    */
   assertWorkflowPublishable(input: EvaluatorWorkflowPublish): Promise<void>;
   /**
+   * Asked by workflow before it withdraws its published version: then no run of it is answered, so
+   * an evaluator on it stops too, pinned or not.
+   * @throws EvaluatorGuardrailsStoppedError when a gateway guardrail checks calls with one.
+   */
+  assertWorkflowUnpublishable(
+    input: Omit<EvaluatorWorkflowPublish, "workflowVersionId">,
+  ): Promise<void>;
+  /**
    * The workflow version a run of `workflowId` as an evaluator uses: the one `evaluatorId` (else
    * the evaluator found by its workflow) recorded at `version` (the latest when absent), read only
    * when that version ran `workflowId`. `published` when none is recorded.

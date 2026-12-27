@@ -1492,6 +1492,9 @@ const presentations = {
       let which = `These guardrails run: ${names.join(", ")}. Each runs`;
       if (names.length === 0) which = "A guardrail runs";
       if (names.length === 1) which = `The guardrail ${names[0]} runs`;
+      if (error.meta?.unpublishes === true) {
+        return `${which} an evaluator on this workflow, which runs only while the workflow is published. In the gateway, choose another evaluator for it, or remove it, then unpublish again.`;
+      }
       if (str(error, "workflowId", "") !== "") {
         return `${which} an evaluator that follows this workflow and could not run it at this version. In the evaluator, choose to stay on the version it runs now, or remove the guardrail in the gateway, then publish again.`;
       }

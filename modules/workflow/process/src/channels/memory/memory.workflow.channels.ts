@@ -13,7 +13,10 @@ export class MemoryWorkflowChannels {
   static create(): WorkflowChannels {
     return {
       spend: MemoryWorkflowProviderSpendChannel.create(),
-      evaluators: { assertWorkflowPublishable: async () => void 0 },
+      evaluators: {
+        assertWorkflowPublishable: async () => void 0,
+        assertWorkflowUnpublishable: async () => void 0,
+      },
       engine: {
         kind: "single",
         stream: UnconfiguredWorkflowStudioStreamAdapter.create({ reason: REASON }),

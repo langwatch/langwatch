@@ -10,7 +10,7 @@ import type { WorkflowService } from "./workflow.service.ts";
 
 type WorkflowPublicationOptions = Readonly<{
   publications: WorkflowPublicationReads;
-  workflows: Pick<WorkflowService, "publish">;
+  workflows: Pick<WorkflowService, "publish" | "unpublish">;
   evaluators: WorkflowEvaluators;
 }>;
 
@@ -38,6 +38,17 @@ export class WorkflowPublicationService {
       workflowVersionId,
     });
     return this.#options.workflows.publish(command);
+  }
+
+  /**
+   * Withdraws the published version once evaluator says no guardrail runs an evaluator on it.
+   * @throws EvaluatorGuardrailsStoppedError when one does, and then it stays published.
+   */
+  async unpublish(input: { id: string; projectId: string }): Promise<Workflow> {
+    const workflow = { workflowId: input.id, projectId: input.projectId };
+    const flags = await this.#options.publications.findFlags(workflow);
+    if (flags?.publishedId) await this.#options.evaluators.assertWorkflowUnpublishable(workflow);
+    return this.#options.workflows.unpublish(input);
   }
 
   async getPublished(input: {

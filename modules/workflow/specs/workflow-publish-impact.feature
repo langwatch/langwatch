@@ -84,3 +84,11 @@ Feature: The Publish dialog says what a new workflow version changes
     When the person publishes that version
     Then the publish is refused with "evaluator_guardrails_stopped" and the workflow publishes nothing new
     And the version is published once evaluator no longer refuses it
+
+  @unit
+  Scenario: Unpublishing a workflow a guardrail runs is refused and it stays published
+    Given a published workflow, and evaluator refuses as a gateway guardrail runs an evaluator on it
+    When the person unpublishes the workflow
+    Then it is refused with "evaluator_guardrails_stopped" and the version stays published
+    And it is unpublished once evaluator no longer refuses it
+    And evaluator is not asked about a workflow that publishes nothing
