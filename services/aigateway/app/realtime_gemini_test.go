@@ -8,7 +8,6 @@ import (
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
-// @scenario "A Google Cloud key does not serve the duplex socket"
 func TestGeminiAPICredentialsLeaveOutGoogleCloudKeys(t *testing.T) {
 	t.Parallel()
 	cloud := domain.Credential{ID: "cloud", ProviderID: domain.ProviderGemini,

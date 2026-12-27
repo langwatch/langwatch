@@ -21,10 +21,15 @@ const (
 	interactionEventStatus    = "interaction.status_update"
 	interactionEventCompleted = "interaction.completed"
 	interactionEventCancelled = "interaction.cancelled"
+	interactionEventCanceled  = "interaction.canceled"
 	interactionEventReconnect = "interaction.requires_reconnection"
 	interactionEventCreated   = "interaction.created"
 	interactionEventConnected = "interaction.connected"
 	interactionEventError     = "error"
+
+	// interactionDisconnect is the client leaving an interaction it means to
+	// come back to.
+	interactionDisconnect = "interaction.disconnect"
 
 	interactionCompleteFrame = `{"event_type":"interaction.complete"}`
 	interactionBudgetFrame   = `{"event_type":"error","error":{"code":"budget_exceeded",` +
@@ -80,7 +85,7 @@ func observeInteractionEvent(root gjson.Result) Event {
 	event := Event{}
 	switch root.Get("event_type").String() {
 	case interactionEventStatus:
-	case interactionEventCompleted, interactionEventCancelled:
+	case interactionEventCompleted, interactionEventCancelled, interactionEventCanceled:
 		event.Closed = true
 	case interactionEventReconnect:
 		return Event{Reconnect: true}
@@ -105,7 +110,7 @@ func observeInteractionEvent(root gjson.Result) Event {
 // head that does not show the event type yet is not skipped.
 func skipsInteraction(head []byte) bool {
 	switch gjson.GetBytes(head, "event_type").String() {
-	case "", interactionEventStatus, interactionEventCompleted, interactionEventCancelled,
+	case "", interactionEventStatus, interactionEventCompleted, interactionEventCancelled, interactionEventCanceled,
 		interactionEventReconnect, interactionEventCreated, interactionEventConnected, interactionEventError:
 		return false
 	default:

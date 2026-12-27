@@ -1066,7 +1066,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
     @unit
     Scenario: A duplex first frame the gateway cannot book is refused
       When the first frame opens nothing, names no model, or names a model the key does not allow
-      Or it names a Google live model that is billed by token
+      Or it names a Google live model that has no price per second
       Then the client receives an error event in Google's shape and close 1008
       And nothing is booked and Google is not dialed
 
@@ -1080,6 +1080,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
     Scenario: A duplex session is billed by the seconds Google reports
       When Google reports 15, 30 and finally 42 seconds of audio
       Then the session's reports add up to 42 seconds
+      And the gateway closes both sockets once Google states the interaction has ended
 
     @unit
     Scenario: Video, standby and thinking are billed at their own rates
@@ -1116,7 +1117,7 @@ Feature: Brokered realtime voice sessions on the AI Gateway
 
     @unit
     Scenario: Leaving for the next connection does not end the interaction
-      Given Google asked the client to reconnect
+      Given Google asked the client to reconnect, or the client sent interaction.disconnect
       When the client closes its socket
       Then the interaction is not completed
 

@@ -73,9 +73,9 @@ func TestInteractionIsBilledByTheSecondsGoogleStates(t *testing.T) {
 	r.registry.awaitReports(t, 1)
 	pass(t, vendor, client, usageEvent("interaction.status_update", 30, ""))
 	pass(t, vendor, client, usageEvent("interaction.completed", 42, ""))
-	require.NoError(t, vendor.Close(websocket.StatusNormalClosure, ""))
 
-	assert.Equal(t, websocket.StatusNormalClosure, readClose(t, client).Code)
+	assert.Equal(t, websocket.StatusNormalClosure, readClose(t, client).Code, "the relay ends with the interaction")
+	require.Error(t, r.vendor.closeError(), "and takes no second interaction on the same socket")
 	assert.Equal(t, ReasonVendorClosed, r.metrics.awaitEnded(t))
 	reports := r.registry.snapshot()
 	assert.InDelta(t, 42, billed(reports)[""].AudioSeconds, 0.001, "running totals are never added up")
@@ -94,7 +94,6 @@ func TestInteractionPartsAreRatedApart(t *testing.T) {
 	pass(t, vendor, client, usageEvent("interaction.status_update", 10, fmt.Sprintf(thinking, 5, 400, 40)))
 	r.registry.awaitReports(t, 4)
 	pass(t, vendor, client, usageEvent("interaction.completed", 10, fmt.Sprintf(thinking, 20, 900, 40)))
-	require.NoError(t, vendor.Close(websocket.StatusNormalClosure, ""))
 	readClose(t, client)
 	r.metrics.awaitEnded(t)
 
@@ -109,18 +108,37 @@ func TestInteractionPartsAreRatedApart(t *testing.T) {
 }
 
 // @scenario "A duplex session that drops is billed by the gateway's clock"
-func TestInteractionThatDropsIsBilledByOurClock(t *testing.T) {
+func TestInteractionWithoutFinalTotalsIsSettledByOurClock(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	for name, tc := range map[string]struct {
+		event Event
+		want  float64
+	}{
+		"dropped after it opened": {Event{Started: true}, 61},
+		"refused by Google":       {Event{Failed: true}, 0},
+		"final totals stated":     {Event{Closed: true, Totals: &InteractionTotals{AudioSeconds: 42}}, 42},
+	} {
+		s := &session{
+			manager: NewManager(Options{}), seen: map[string]struct{}{},
+			interaction: newInteractionMeter(InteractionCall{Model: "gemini-live-duplex-1"}, now.Add(-61*time.Second)),
+		}
+		s.observeInteraction(tc.event)
+		s.settleInteraction(now)
+		assert.InDelta(t, tc.want, s.meter.Seconds(), 0.001, name)
+	}
+}
+
+func TestInteractionThatDropsClosesTheClient(t *testing.T) {
 	t.Parallel()
 	r := newInteractionRig(t, false, nil)
 	client, vendor := r.dial()
 	pass(t, vendor, client, `{"event_type":"interaction.created","interaction_id":"int_1"}`)
-	time.Sleep(1100 * time.Millisecond)
 	require.NoError(t, vendor.CloseNow())
 
 	closed := readClose(t, client)
 	assert.Equal(t, "provider_connection_lost", closed.Reason)
 	assert.Equal(t, ReasonVendorClosed, r.metrics.awaitEnded(t))
-	assert.GreaterOrEqual(t, billed(r.registry.snapshot())[""].AudioSeconds, 1.0)
 }
 
 // @scenario "A session Google refuses is not billed"
@@ -129,7 +147,6 @@ func TestInteractionGoogleRefusesIsFree(t *testing.T) {
 	r := newInteractionRig(t, false, nil)
 	client, vendor := r.dial()
 	pass(t, vendor, client, `{"event_type":"error","error":{"code":"quota_exceeded","message":"No session left."}}`)
-	time.Sleep(1100 * time.Millisecond)
 	require.NoError(t, vendor.Close(websocket.StatusInternalError, "quota"))
 
 	assert.Equal(t, websocket.StatusInternalError, readClose(t, client).Code, "Google's close code is passed on")
@@ -185,6 +202,21 @@ func TestInteractionGoesOnAcrossAReconnection(t *testing.T) {
 	client, vendor := r.dial()
 	r.vendor.frame()
 	pass(t, vendor, client, `{"event_type":"interaction.requires_reconnection","interaction_id":"int_1"}`)
+	go func() { _ = client.Close(websocket.StatusNormalClosure, "") }()
+
+	require.Error(t, r.vendor.closeError())
+	assert.Empty(t, r.vendor.frames, "Google is not asked to end it")
+	assert.Equal(t, ReasonClientClosed, r.metrics.awaitEnded(t))
+}
+
+// @scenario "Leaving for the next connection does not end the interaction"
+func TestInteractionGoesOnAfterTheClientDetaches(t *testing.T) {
+	t.Parallel()
+	r := newInteractionRig(t, false, nil)
+	client, _ := r.dial()
+	r.vendor.frame()
+	send(t, client, websocket.MessageText, []byte(`{"event_type":"interaction.disconnect"}`))
+	assert.JSONEq(t, `{"event_type":"interaction.disconnect"}`, string(r.vendor.frame().data))
 	go func() { _ = client.Close(websocket.StatusNormalClosure, "") }()
 
 	require.Error(t, r.vendor.closeError())

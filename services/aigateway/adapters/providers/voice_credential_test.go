@@ -13,6 +13,14 @@ import (
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
+func TestGoogleSocketAddressTakesABaseURLWithOrWithoutItsVersion(t *testing.T) {
+	t.Parallel()
+	for _, base := range []string{"https://google.acme.example", "https://google.acme.example/v1beta", "https://google.acme.example/v1beta/", "https://google.acme.example/v1"} {
+		cred := domain.Credential{ProviderID: domain.ProviderGemini, Extra: map[string]string{"base_url": base}}
+		assert.Equal(t, "https://google.acme.example/v1beta/interactions/live", VoiceRelayEndpoint(cred, "/v1beta/interactions/live"), base)
+	}
+}
+
 func TestARelayedGoogleSocketFollowsTheEndpointPolicy(t *testing.T) {
 	t.Parallel()
 	router, err := NewBifrostRouter(context.Background(), BifrostOptions{

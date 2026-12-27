@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
 
+	"github.com/langwatch/langwatch/services/aigateway/app"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -85,10 +86,34 @@ func TestInteractionsSocketResumesAnInteraction(t *testing.T) {
 	assert.Equal(t, "gemini-live-duplex-1", g.reservation().Model)
 }
 
+// @scenario "A Google Cloud key does not serve the duplex socket"
+func TestInteractionsSocketRefusesAGoogleCloudKey(t *testing.T) {
+	t.Parallel()
+	g := newSocketGateway(t, &brokerWorld{}, nil, app.WithAuth(&mockAuth{
+		resolveFn: func(context.Context, string) (*domain.Bundle, error) {
+			bundle := testBundle()
+			bundle.Credentials = []domain.Credential{{ID: "cred-cloud", ProviderID: domain.ProviderGemini, APIKey: "cloud-key",
+				Extra: map[string]string{"project_id": "acme", "region": "europe-west4"}}}
+			return bundle, nil
+		},
+	}))
+	client, _, err := g.dial(interactionsRoute, bearer(socketVirtualKey))
+	require.NoError(t, err)
+	create := `{"event_type":"interaction.create","model":"gemini-live-duplex-1"}`
+	require.NoError(t, client.Write(context.Background(), websocket.MessageText, []byte(create)))
+
+	frame, err := readSocket(t, client)
+	require.NoError(t, err)
+	assert.Equal(t, "model_provider_not_bound", gjson.Get(frame, "error.code").String(), frame)
+	_, err = readSocket(t, client)
+	assert.Equal(t, websocket.StatusPolicyViolation, websocket.CloseStatus(err))
+	assert.Zero(t, g.vendor.dialed())
+}
+
 // @scenario "A duplex first frame the gateway cannot book is refused"
 func TestInteractionsSocketRefusesAFirstFrameItCannotBook(t *testing.T) {
 	t.Parallel()
-	world := &brokerWorld{config: domain.BundleConfig{AllowedModels: []string{"gemini-live-duplex-1", "gemini-live-1"}}}
+	world := &brokerWorld{config: domain.BundleConfig{AllowedModels: []string{"gemini-live-duplex-1", "gemini-live-duplex-2", "gemini-live-1"}}}
 	g := newSocketGateway(t, world, nil)
 
 	for name, tc := range map[string]struct{ frame, code string }{
@@ -96,6 +121,7 @@ func TestInteractionsSocketRefusesAFirstFrameItCannotBook(t *testing.T) {
 		"create without a model":      {`{"event_type":"interaction.create"}`, "bad_request"},
 		"connect without a model":     {`{"event_type":"interaction.connect","id":"int_1"}`, "bad_request"},
 		"model outside the allowlist": {`{"event_type":"interaction.create","model":"gemini-live-duplex-9"}`, "model_not_allowed"},
+		"duplex model with no price":  {`{"event_type":"interaction.create","model":"gemini-live-duplex-2"}`, "bad_request"},
 		"model billed by token":       {`{"event_type":"interaction.create","model":"gemini-live-1"}`, "bad_request"},
 	} {
 		client, _, err := g.dial(interactionsRoute, bearer(socketVirtualKey))

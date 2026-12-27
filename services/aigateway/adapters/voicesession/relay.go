@@ -302,6 +302,11 @@ type relay struct {
 	sessionOver bool
 	// clientLeft is set when the client ended the call itself.
 	clientLeft bool
+	// detached is set when the client said it will come back to the interaction.
+	detached atomic.Bool
+	// interactionOver is the vendor pump's own note that Google ended the
+	// interaction. Nothing sent after that is metered, so the relay ends too.
+	interactionOver bool
 }
 
 // newRelay takes the two sockets as client, then vendor.
@@ -463,7 +468,7 @@ func (r *relay) closeRequest() string {
 		return ""
 	case meter == nil:
 		return `{"type":"session.close"}`
-	case r.sessionOver, r.clientLeft && meter.reconnecting:
+	case r.sessionOver, r.clientLeft && (meter.reconnecting || r.detached.Load()):
 		return ""
 	default:
 		return interactionCompleteFrame
@@ -489,8 +494,7 @@ func (r *relay) endVendor(code websocket.StatusCode, text string) {
 }
 
 // awaitVendor keeps recording until the vendor pump stops or the wait runs
-// out, and reports whether it stopped. It stops waiting on an interaction
-// that stated its end, whose socket may stay open.
+// out, and reports whether it stopped.
 func (r *relay) awaitVendor(wait time.Duration) bool {
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
@@ -498,9 +502,6 @@ func (r *relay) awaitVendor(wait time.Duration) bool {
 		select {
 		case event := <-r.events:
 			r.record(event)
-			if r.sessionOver && r.s.interaction != nil {
-				return false
-			}
 		case end := <-r.ended:
 			if end.pump == sideVendor {
 				r.drain()
@@ -560,7 +561,7 @@ func (r *relay) pump(from relaySide) {
 			r.loseClient(reader)
 			err = nil
 		}
-		if err != nil {
+		if err != nil || (from == sideVendor && r.interactionOver) {
 			r.ended <- pumpEnd{pump: from, side: side, err: err}
 			return
 		}
@@ -612,13 +613,24 @@ func (r *relay) forward(message relayMessage, reader io.Reader, buf *bytes.Buffe
 		}
 	}
 	frame := buf.Bytes()
-	if from == sideVendor && r.carriesEvents(message) {
+	switch {
+	case from == sideClient:
+		r.noteDetach(frame)
+	case r.carriesEvents(message):
 		r.observe(frame)
 	}
 	if err := r.write(from.other(), message.kind, r.outgoing(message, frame)); err != nil {
 		return from.other(), err
 	}
 	return from, nil
+}
+
+// noteDetach notes a client that leaves an interaction to resume it later.
+func (r *relay) noteDetach(frame []byte) {
+	if r.s.interaction != nil && len(frame) <= eventHeadBytes &&
+		gjson.GetBytes(frame, "event_type").String() == interactionDisconnect {
+		r.detached.Store(true)
+	}
 }
 
 // outgoing is the frame as it leaves: a client text frame counted and
@@ -668,6 +680,7 @@ func (r *relay) observe(frame []byte) {
 	if event.empty() {
 		return
 	}
+	r.interactionOver = r.interactionOver || (event.Closed && r.s.interaction != nil)
 	select {
 	case r.events <- event:
 	case <-r.ctx.Done():

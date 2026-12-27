@@ -2,9 +2,9 @@ package domain
 
 import "strings"
 
-// geminiLiveDuplexPrefix is the family billed by the second of open session.
-// Google's other live models are billed by token and stay on their own routes.
-const geminiLiveDuplexPrefix = "gemini-live-duplex"
+// geminiLiveDuplexModel is the one model billed by the second of open session
+// that has a price. A model without one would count as free.
+const geminiLiveDuplexModel = "gemini-live-duplex-1"
 
 // The parts of a Live Interactions session that are not priced as a second of
 // audio. Each is rated under a catalog id of its own.
@@ -17,7 +17,7 @@ const (
 // IsGeminiLiveDuplexModel reports whether a resolved model is one the Live
 // Interactions relay can meter.
 func IsGeminiLiveDuplexModel(model string) bool {
-	return strings.HasPrefix(bareGeminiModel(model), geminiLiveDuplexPrefix)
+	return bareGeminiModel(model) == geminiLiveDuplexModel
 }
 
 // GeminiLiveRateID is the catalog id one part of a session is rated under.

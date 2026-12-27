@@ -7448,7 +7448,7 @@ x-goog-api-key: vk-lw-<ULID>
 
 Every path under `/v1beta` is forwarded to Google as written: method, path, query string and body. The gateway does not translate the body and returns Google's answer, headers included. It removes your client credential and the hop-by-hop headers, sends Google's own credential in their place, and adds its own response headers. `Authorization: Bearer <key>` works in place of `x-goog-api-key`.
 
-The one exception is `POST /v1beta/decisions`. It takes its model from the body, sets `model` to the resolved id, and drops the query string and client headers. See [Decisions](/ai-gateway/api/decisions#gemini-decisions-api).
+There are two exceptions. `GET /v1beta/interactions/live` is a WebSocket with its own rules, see [Gemini Live Duplex](/ai-gateway/api/realtime#gemini-live-duplex). `POST /v1beta/decisions` takes its model from the body, sets `model` to the resolved id, and drops the query string and client headers. See [Decisions](/ai-gateway/api/decisions#gemini-decisions-api).
 
 This is the route for gemini-cli and the `@google/genai` SDK. Set `GOOGLE_GEMINI_BASE_URL=https://gateway.langwatch.ai` and use the virtual key as the Gemini API key; see [Gemini CLI](/coding-agents/gemini-cli).
 
@@ -8923,7 +8923,7 @@ Duration is reported from OpenAI's cumulative seconds and delegated responses un
 
 ### Gemini Live Duplex
 
-`GET /v1beta/interactions/live` with a WebSocket upgrade relays Google's [Live Interactions](https://ai.google.dev/gemini-api/docs/live-api/live-interactions) socket for `gemini-live-duplex-1`. The events are Google's own. The first frame must be `interaction.create`:
+`GET /v1beta/interactions/live` with a WebSocket upgrade relays Google's [Live Interactions](https://ai.google.dev/gemini-api/docs/live-api/live-interactions) socket for `gemini-live-duplex-1`. The events are Google's own. The first frame is `interaction.create`, or `interaction.connect` to resume a session:
 
 ```bash
 wscat -c "wss://gateway.langwatch.ai/v1beta/interactions/live" \
@@ -8931,14 +8931,15 @@ wscat -c "wss://gateway.langwatch.ai/v1beta/interactions/live" \
 > {"event_type":"interaction.create","model":"gemini/gemini-live-duplex-1","store":false,"system_instruction":"Be brief."}
 ```
 
-The Google GenAI SDK opens this path when its base URL is `https://gateway.langwatch.ai` and its API key is the virtual key. The virtual key can also be sent as a bearer token, or as the `openai-insecure-api-key.` subprotocol from a browser.
+Open the socket with a WebSocket client. The Google GenAI SDK cannot start a session through the gateway: it creates the interaction with an HTTP request the gateway does not serve. The virtual key can also be sent as a bearer token. A browser offers it as a subprotocol next to `realtime`, as on the [Realtime socket](#openai-realtime).
 
-The gateway reads that one frame, resolves `model`, writes the resolved model back and sends the frame to Google. A frame of another type, or one that names no model or a model the key does not allow, gets an `error` event and close `1008`. So does a Google live model other than the duplex ones. The client has 15 seconds to send it.
+The gateway reads that one frame, resolves `model`, writes the resolved model back and sends the frame to Google. A frame of another type, or one that names no model or a model the key does not allow, gets an `error` event and close `1008`. So does any other Google live model. The client has 15 seconds to send it.
 
 - **Provider key.** The route needs a Gemini row with a Google AI Studio key. A row with `GEMINI_PROJECT` and `GEMINI_LOCATION` answers `model_provider_not_bound`, because Google Cloud does not serve this model.
 - **Region.** Google serves this model from the global Gemini API only. There is no EU endpoint. Google uses the content of unpaid Gemini API keys to improve its products, so use a key on a paid project.
 - **Idle sessions.** Google closes a session after 60 seconds without input. Keep sending audio, silence included.
-- **Reconnecting.** Google sends `interaction.requires_reconnection` before it ends a connection. Open a new socket with the model in the URL, `/v1beta/interactions/live?model=gemini/gemini-live-duplex-1`, and send `{"event_type":"interaction.connect","id":"<interaction id>"}` as the first frame. The new socket is a new voice session in LangWatch and is billed for its own time. Thinking tokens used in its first seconds, before Google's first usage statement, are not counted.
+- **Reconnecting.** Google sends `interaction.requires_reconnection` before it ends a connection. Open a new socket with the model in the URL, `/v1beta/interactions/live?model=gemini/gemini-live-duplex-1`, and send `{"event_type":"interaction.connect","id":"<interaction id>"}` as the first frame. The new socket is a new voice session in LangWatch and is billed for its own time. Thinking tokens used between Google's last statement on the old socket and its first on the new one are not counted.
+- **Interaction ids.** Virtual keys that share one Google project can resume each other's interactions. Keep an interaction id as private as the key.
 
 A session is billed for every second it is open, silence included:
 
@@ -8951,14 +8952,14 @@ A session is billed for every second it is open, silence included:
 
 Google states its totals about every 15 seconds and at the end. When it states none for 45 seconds, or the socket drops before the final totals, the gateway bills the time the socket was open. Google Search grounding is billed by Google apart and is not counted.
 
-When the budget is spent the client receives `{"event_type":"error","error":{"code":"budget_exceeded","message":"..."}}` and close `1008`, and the gateway ends the interaction at Google. It also ends it when the client leaves without `interaction.complete`, except after `interaction.requires_reconnection`.
+When the budget is spent the client receives `{"event_type":"error","error":{"code":"budget_exceeded","message":"..."}}` and close `1008`, and the gateway ends the interaction at Google. It also ends it when the client leaves without `interaction.complete`, except after `interaction.requires_reconnection` or the client's own `interaction.disconnect`. When Google states that the interaction has ended, the gateway closes the socket with `1000`.
 
 ### What the relay reads
 
 | Frames | What the gateway does |
 | --- | --- |
-| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Two exceptions: the `session.start` frame of a Live socket, and on Azure a `session.update` that names a transcription model, when its deployment has another name. |
-| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model. |
+| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Exceptions: the first frame of an OpenAI Live or Gemini socket, `interaction.disconnect`, which is read, and on Azure a `session.update` that names a transcription model whose deployment has another name. |
+| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model. On a Gemini socket Google's status, completed, cancelled, reconnection and error events are read. |
 
 Audio and transcripts are not logged or stored. A message can be up to 16 MiB.
 

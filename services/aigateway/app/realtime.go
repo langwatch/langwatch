@@ -191,7 +191,7 @@ func refuseUnmeteredGeminiModel(ctx context.Context, req *domain.Request) error 
 		return nil
 	}
 	return herr.New(ctx, domain.ErrBadRequest, herr.M{
-		"message": "this route serves Google's gemini-live-duplex models only, and the request resolved to " + resolvedModelID(req),
+		"message": "this route serves Google's gemini-live-duplex-1 only, and the request resolved to " + resolvedModelID(req),
 		"fault":   "customer",
 	})
 }
