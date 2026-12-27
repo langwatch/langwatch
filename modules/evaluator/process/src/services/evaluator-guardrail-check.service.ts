@@ -15,9 +15,9 @@ function runOf({ type, config, workflowId, workflowVersionId }: WrittenEvaluator
 }
 
 /**
- * Asks the gateway about each save, restore, push and sync that changes what an evaluator runs: a
- * guardrail that follows its latest version keeps checking calls, or the write is refused. A save
- * of the same type, config and workflow, such as a new name, asks nothing.
+ * Asks the gateway about each write that changes what a guardrail runs of an evaluator, at its
+ * latest version or at a label: the guardrail keeps checking calls, or the write is refused.
+ * The same type, config and workflow, such as a new name, asks nothing.
  * @see modules/evaluator/specs/evaluator-guardrail-check.feature
  */
 export class EvaluatorGuardrailCheckService {
@@ -27,23 +27,27 @@ export class EvaluatorGuardrailCheckService {
 
   private constructor(private readonly deps: EvaluatorChannels) {}
 
-  /** @throws EvaluatorGuardrailsStoppedError naming the guardrails the save would stop. */
+  /** @throws EvaluatorGuardrailsStoppedError naming the guardrails the write would stop. */
   async assertKeepsRunning({
     before,
     after,
+    label,
   }: {
     before: Evaluator;
     after: WrittenEvaluator;
+    /** The label that is moved or removed; none when the latest version changes. */
+    label?: string;
   }): Promise<void> {
     const ran = runOf(before);
     const runs = runOf(after);
     if (isDeepStrictEqual(ran, runs)) return;
     const evaluator = { ...after, config: after.config as Evaluator["config"] };
-    const stopped = await this.deps.guardrails.findGuardrailsStoppedBy({ evaluator });
+    const stopped = await this.deps.guardrails.findGuardrailsStoppedBy({ evaluator, label });
     if (stopped.length === 0) return;
     throw new EvaluatorGuardrailsStoppedError({
       evaluatorId: after.id,
       guardrails: stopped.map(({ name }) => name),
+      label,
     });
   }
 }

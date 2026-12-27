@@ -1,11 +1,12 @@
-Feature: A save of an evaluator keeps the gateway guardrails that run it
+Feature: A write of an evaluator keeps the gateway guardrails that run it
   A gateway guardrail runs an evaluator's latest version, or the version at a label, and gives it
   parts of the call (modules/gateway/specs/gateway-guardrail-evaluators.feature). A built-in check
   takes what it is given; code requires every variable it declares, a decision model needs every
   name in its prompt, and an LLM judge does not run on the gateway. So each save that changes an
   evaluator's type, config or workflow asks the gateway first, and is refused when a guardrail on
-  the latest version could no longer run it. The gateway answers through a channel bound to its
-  API, so it keeps depending on evaluator without a cycle.
+  the latest version could no longer run it. A label that is moved or removed asks the same about
+  the guardrails on that label. The gateway answers through a channel bound to its API, so it keeps
+  depending on evaluator without a cycle.
 
   Background:
     Given a project whose gateway guardrails run its evaluators
@@ -82,6 +83,21 @@ Feature: A save of an evaluator keeps the gateway guardrails that run it
       Then the gateway is asked about the evaluator at the pinned workflow version
 
     @unit
+    Scenario: Pinning a workflow version that stops a guardrail is refused
+      Given a workflow evaluator that follows its workflow
+      And a gateway guardrail that runs it and could not run the version to pin
+      When the published version is pinned
+      Then the pin is refused with "evaluator_guardrails_stopped" and it still follows its workflow
+      And it is pinned once the guardrail can run that version
+
+    @unit
+    Scenario: Following the latest workflow version is refused when it stops a guardrail
+      Given a workflow evaluator pinned to a version of its workflow
+      And a gateway guardrail that runs it and could not run it unpinned
+      When it is set to follow the latest version
+      Then the change is refused the same way and the pin stays
+
+    @unit
     Scenario: A copy becomes code when its source did
       Given an evaluator changed into code, with a copy
       When it is pushed to the copy
@@ -92,3 +108,44 @@ Feature: A save of an evaluator keeps the gateway guardrails that run it
       Given an evaluator changed into a workflow evaluator, with a copy made before that
       When it is pushed to the copy, or the copy is synced
       Then the write is refused for its missing workflow and the copy is as it was
+
+  Rule: A label is moved or removed only when the guardrails on it keep running
+
+    @unit
+    Scenario: Moving a label that stops a guardrail is refused
+      Given a check with "production" on its first version, and a second version that is code
+      And a gateway guardrail at "production" that could not run the code
+      When "production" is moved to the second version
+      Then the move is refused with "evaluator_guardrails_stopped", the label and the guardrail's name
+      And "production" is still on the first version
+
+    @unit
+    Scenario: Removing a label that stops a guardrail is refused
+      Given a check with "production" on its first version, and a second version that is code
+      And a gateway guardrail at "production" that could not run the code
+      When "production" is removed, so the guardrail would run the latest version
+      Then the removal is refused the same way and the label stays
+
+    @unit
+    Scenario: A card is not shown for a label that would stop a guardrail
+      Given a check with "production" on its first version, and a second version that is code
+      And a gateway guardrail at "production" that could not run the code
+      When Langy asks what moving "production" to the second version would cost
+      Then it is refused, so no card is shown, and it is answered once the guardrail can run the code
+
+    @unit
+    Scenario: A label the guardrails keep running at is moved and removed
+      Given a gateway guardrail at "production" that can run both versions
+      When "production" is moved to the second version, then removed
+      Then both writes go through
+
+    @unit
+    Scenario: A label that changes nothing a guardrail runs asks nothing of the gateway
+      Given a check whose second version has only a new name
+      When "production" is moved from the first version to the second
+      Then the gateway is not asked and the label moves
+
+    @unit
+    Scenario: The refusal says which label the guardrail runs at
+      When moving "production" is refused for a guardrail
+      Then the message names the guardrail and "production", and says to choose another label for it

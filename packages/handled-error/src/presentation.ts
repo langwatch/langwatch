@@ -1492,6 +1492,10 @@ const presentations = {
       let which = `These guardrails run: ${names.join(", ")}. Each runs`;
       if (names.length === 0) which = "A guardrail runs";
       if (names.length === 1) which = `The guardrail ${names[0]} runs`;
+      const label = str(error, "label", "");
+      if (label !== "") {
+        return `${which} this evaluator at the label "${label}" and could not run it after this change. In the gateway, choose another label for it, or remove it, then save again.`;
+      }
       return `${which} the latest version of this evaluator and could not run it after this change. In the gateway, choose a label on the current version for it, or remove it, then save again.`;
     },
   },

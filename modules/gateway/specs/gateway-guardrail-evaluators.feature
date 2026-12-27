@@ -404,6 +404,20 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then the answer is empty
       And a guardrail on a label the evaluator does not have is named, as it runs the latest version
 
+    @unit
+    Scenario: Only the guardrails on a label that moves are named
+      Given guardrails on "production" and on the latest version of a text check, both reading the
+        input
+      When evaluator asks about "production" at code that requires input and output
+      Then the guardrail on "production" is named and the other is not
+      And the answer is empty for code that requires the input alone
+
+    @unit
+    Scenario: A guardrail that cannot run the version at its label today is not named
+      Given a guardrail on "production", which points at code that reads something it does not map
+      When evaluator asks about "production" at code it cannot run either
+      Then the answer is empty
+
   Rule: The data plane sends the request after the model call only when it is read
 
     @unit

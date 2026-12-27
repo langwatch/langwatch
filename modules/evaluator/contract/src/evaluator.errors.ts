@@ -273,16 +273,33 @@ export class EvaluatorVersionSelectorConflictError extends HandledError {
   }
 }
 
-/** A save after which gateway guardrails on the evaluator's latest version could not run it. */
+/** A write after which gateway guardrails, on the latest version or on a label, could not run. */
 export class EvaluatorGuardrailsStoppedError extends HandledError {
   declare readonly code: "evaluator_guardrails_stopped";
 
-  constructor({ evaluatorId, guardrails }: { evaluatorId: string; guardrails: string[] }) {
+  constructor({
+    evaluatorId,
+    guardrails,
+    label,
+  }: {
+    evaluatorId: string;
+    guardrails: string[];
+    /** The label that would move or go; none when the latest version would change. */
+    label?: string;
+  }) {
     const names = guardrails.map((name) => `"${name}"`).join(", ");
+    const [runs, fix] =
+      label === undefined
+        ? ["the latest version of this evaluator", "Point them at a label on the current version"]
+        : [`this evaluator at "${label}"`, "Point them at another label"];
     super(
       "evaluator_guardrails_stopped",
-      `Not saved: gateway guardrails run the latest version of this evaluator and could not run it after this change (${names}). Point them at a label on the current version, or remove them, then save again.`,
-      { httpStatus: 409, fault: "customer", meta: { evaluatorId, guardrails } },
+      `Not saved: gateway guardrails run ${runs} and could not run it after this change (${names}). ${fix}, or remove them, then save again.`,
+      {
+        httpStatus: 409,
+        fault: "customer",
+        meta: { evaluatorId, guardrails, ...(label === undefined ? {} : { label }) },
+      },
     );
     this.name = "EvaluatorGuardrailsStoppedError";
   }

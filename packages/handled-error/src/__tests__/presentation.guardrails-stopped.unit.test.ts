@@ -8,10 +8,10 @@ import { explainHandledError } from "../presentation.ts";
 
 const LONG = "g".repeat(128);
 
-const describeRefusal = (guardrails: unknown) =>
+const describeRefusal = (guardrails: unknown, label?: string) =>
   explainHandledError({
     code: "evaluator_guardrails_stopped",
-    meta: { guardrails },
+    meta: { guardrails, label },
     httpStatus: 409,
     fault: "customer",
     retryable: false,
@@ -30,5 +30,13 @@ describe("given an evaluator_guardrails_stopped refusal", () => {
     { given: "Tone", says: "A guardrail runs the latest version" },
   ])("says which guardrails run it, given $given", ({ given, says }) => {
     expect(describeRefusal(given)).toContain(says);
+  });
+
+  /** @scenario "The refusal says which label the guardrail runs at" */
+  it("names the label it runs at and says to choose another", () => {
+    const text = describeRefusal(["Tone"], "production");
+    expect(text).toContain('The guardrail Tone runs this evaluator at the label "production"');
+    expect(text).toContain("choose another label");
+    expect(text).not.toContain("latest version");
   });
 });

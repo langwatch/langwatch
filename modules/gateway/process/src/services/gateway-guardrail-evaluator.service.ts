@@ -212,27 +212,37 @@ export class GatewayGuardrailEvaluatorService {
   }
 
   /**
-   * The guardrails, of those given on this evaluator, that its latest version runs today and could
-   * not once it is as given. One that refuses already, or that a label holds, is not stopped by it.
+   * The guardrails, of those given on this evaluator, that run it today and could not once it is
+   * as given: those on the label that moves, else those on its latest version. One that refuses
+   * already is not stopped by it.
    */
   async findStoppedBy<T extends StoppableGuardrail>({
     evaluator,
+    label,
     guardrails,
   }: {
     evaluator: Evaluator;
+    label: string | undefined;
     guardrails: readonly T[];
   }): Promise<T[]> {
     const { id, projectId } = evaluator;
     const latest = await this.deps.evaluators.findByIdWithFields({ id, projectId });
     if (!latest) return [];
-    const labels = new Set((latest.labels ?? []).map(({ label }) => label));
-    const following = guardrails.filter(
-      ({ evaluatorLabel }) => evaluatorLabel === null || !labels.has(evaluatorLabel),
+    const labels = new Set((latest.labels ?? []).map((row) => row.label));
+    const following = guardrails.filter(({ evaluatorLabel }) =>
+      label === undefined
+        ? evaluatorLabel === null || !labels.has(evaluatorLabel)
+        : evaluatorLabel === label,
     );
+    if (following.length === 0) return [];
+    const running =
+      label === undefined
+        ? latest
+        : await this.deps.evaluators.atLabelOrLatest({ evaluator: latest, label });
     const stopped = await Promise.all(
       following.map(
         async (guardrail) =>
-          (await this.canRun({ guardrail, evaluator: latest })) &&
+          (await this.canRun({ guardrail, evaluator: running })) &&
           !(await this.canRun({ guardrail, evaluator })),
       ),
     );

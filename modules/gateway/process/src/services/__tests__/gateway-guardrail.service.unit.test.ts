@@ -599,11 +599,13 @@ describe("GatewayGuardrailService", () => {
       service,
       evaluators,
       after,
+      label,
     }: Pick<ReturnType<typeof catalogueWith>, "service" | "evaluators"> & {
       after: SeededEvaluator["versions"][0];
+      label?: string;
     }) => {
       const latest = await evaluators.findById({ id: "check", projectId: PROJECT_ID });
-      return service().findStoppedBy({ evaluator: { ...latest!, ...after } });
+      return service().findStoppedBy({ evaluator: { ...latest!, ...after }, label });
     };
 
     /** @scenario "A guardrail that could no longer run the saved evaluator is named" */
@@ -740,6 +742,43 @@ describe("GatewayGuardrailService", () => {
 
       labelled.versions = [codeTaking("question")];
       await expect(askAbout({ ...catalogue, after })).resolves.toEqual([]);
+    });
+
+    /** @scenario "Only the guardrails on a label that moves are named" */
+    it("names only a guardrail on the label that moves", async () => {
+      const catalogue = catalogueWith({
+        seeds: { check: { versions: [textCheck], labels: { production: 1 } } },
+      });
+      const variables = { input: "input" } as const;
+      await catalogue.create({ evaluatorId: "check", variables });
+      const { id } = await catalogue.create({
+        evaluatorId: "check",
+        evaluatorLabel: "production",
+        name: "On production",
+        variables,
+      });
+      const moved = { ...catalogue, label: "production" };
+
+      await expect(askAbout({ ...moved, after: codeTaking("input", "output") })).resolves.toEqual([
+        { id, name: "On production" },
+      ]);
+      await expect(askAbout({ ...moved, after: codeTaking("input") })).resolves.toEqual([]);
+    });
+
+    /** @scenario "A guardrail that cannot run the version at its label today is not named" */
+    it("does not name a guardrail that its label stopped already", async () => {
+      const check: SeededEvaluator = { versions: [textCheck], labels: { production: 1 } };
+      const catalogue = catalogueWith({ seeds: { check } });
+      await catalogue.create({
+        evaluatorId: "check",
+        evaluatorLabel: "production",
+        variables: { input: "input" },
+      });
+      check.versions = [codeTaking("question"), textCheck];
+
+      await expect(
+        askAbout({ ...catalogue, label: "production", after: codeTaking("input", "output") }),
+      ).resolves.toEqual([]);
     });
   });
 

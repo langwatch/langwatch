@@ -905,10 +905,13 @@ export interface GatewayApi extends GatewayInternalProtocol {
     evaluatorIds: readonly string[];
   }): Promise<GatewayAttachedGuardrail[]>;
   /**
-   * The guardrails on this evaluator's latest version that check calls today and could not once
-   * the evaluator is as given. Evaluator asks before it saves one.
+   * The guardrails on this evaluator that check calls today and could not once it is as given:
+   * those on its latest version, or those on the named label. Evaluator asks before it writes.
    */
-  findGuardrailsStoppedBy(input: { evaluator: Evaluator }): Promise<GatewayStoppedGuardrail[]>;
+  findGuardrailsStoppedBy(input: {
+    evaluator: Evaluator;
+    label?: string;
+  }): Promise<GatewayStoppedGuardrail[]>;
 
   // ── Virtual keys: visibility, projection, and the writes ─────────────────
 

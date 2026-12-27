@@ -332,7 +332,10 @@ export class GatewayService {
     return this.guardrails.findAttached({ evaluatorIds });
   }
 
-  findGuardrailsStoppedBy(input: { evaluator: Evaluator }): Promise<GatewayStoppedGuardrail[]> {
+  findGuardrailsStoppedBy(input: {
+    evaluator: Evaluator;
+    label?: string;
+  }): Promise<GatewayStoppedGuardrail[]> {
     return this.guardrails.findStoppedBy(input);
   }
 
