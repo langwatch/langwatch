@@ -15,9 +15,9 @@ Feature: The evaluator page
     Then the browser goes to /:project/evaluators/new and no drawer opens
 
   @integration
-  Scenario: A judge, code or PII evaluator opens its page
+  Scenario: A judge, code, exact check or PII evaluator opens its page
     Given release_online_evaluations_editor is on
-    When the member opens an LLM judge, a code evaluator or a PII detection evaluator
+    When the member opens an LLM judge, a code evaluator, an exact match, a basic or a PII detection evaluator
     Then the browser goes to that evaluator's page and no drawer opens
 
   @integration

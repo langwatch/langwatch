@@ -340,7 +340,7 @@ Answers at `/api/data-privacy/rules`, `/api/v1/data-privacy/rules`; also, undocu
 
 ```typescript
 type Body = z.infer<typeof dataPrivacyRestPutRuleSchema>; // ../contract/src/data-privacy.rest.ts:56
-type Response = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:274
+type Response = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:280
 ```
 
 #### `DELETE /rules` · `deleteDataPrivacyRule`
@@ -379,7 +379,7 @@ Answers at `/api/data-privacy/projects/:projectId/effective`, `/api/v1/data-priv
 interface Params {
   projectId: string;
 }
-type Response = z.infer<typeof resolvedDataPrivacySchema>; // ../contract/src/data-privacy.ts:215
+type Response = z.infer<typeof resolvedDataPrivacySchema>; // ../contract/src/data-privacy.ts:221
 ```
 
 ## tRPC transport
@@ -410,7 +410,7 @@ type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data
 
 // dataPrivacy.setForScope
 // Input: z .object({ ...dataPrivacyScopeTargetInputSchema.shape, ...acceptsPaidPii, config: dataPr… (inline, ../contract/src/data-privacy.trpc.ts:121)
-type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:274
+type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:280
 
 // dataPrivacy.removeForScope
 // Input: inline, ../contract/src/data-privacy.trpc.ts:135
@@ -433,7 +433,7 @@ type Output = z.infer<typeof dataPrivacySnapshotSchema>; // ../contract/src/data
 
 // dataPrivacy.setForOrganizationScope
 // Input: z .object({ ...dataPrivacyOrganizationScopeTargetInputSchema.shape, ...acceptsPaidPii, co… (inline, ../contract/src/data-privacy.trpc.ts:153)
-type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:274
+type Output = z.infer<typeof dataPrivacyPolicySchema>; // ../contract/src/data-privacy.ts:280
 
 // dataPrivacy.removeForOrganizationScope
 // Input: inline, ../contract/src/data-privacy.trpc.ts:167

@@ -1041,6 +1041,38 @@ function contractCases(backend: Backend): void {
       expect(read).toMatchObject({ id: runs.id, projectId: backend.projectId(), schedule });
     });
 
+    /** @scenario "The daily clock lists every enabled evaluation of arriving traces" */
+    it("lists the enabled evaluations of arriving traces by id, across projects", async () => {
+      const create = (over: Partial<Parameters<MonitorRepository["create"]>[0]> = {}) =>
+        backend.repository().create({ ...creation(), ...over });
+      const plain = await create();
+      const conversation = await create({ ...query, level: "thread" });
+      const left = [
+        await create({ enabled: false }),
+        await create({ executionMode: "AS_GUARDRAIL" }),
+        await create({ ...query, level: "batch" }),
+      ];
+      const ours = new Set([plain, conversation, ...left].map((monitor) => monitor.id));
+
+      const listed: string[] = [];
+      let afterId: string | undefined;
+      for (;;) {
+        const page = await backend
+          .repository()
+          .findOnMessagePlaces({ ...(afterId ? { afterId } : {}), limit: 50 });
+        listed.push(
+          ...page
+            .filter(({ projectId }) => projectId === backend.projectId())
+            .map((monitor) => monitor.id),
+        );
+        if (page.length < 50) break;
+        afterId = page.at(-1)?.id;
+      }
+
+      expect(listed.filter((id) => ours.has(id))).toEqual([plain.id, conversation.id].toSorted());
+      expect(new Set(listed).size).toBe(listed.length);
+    });
+
     /** @scenario "The query fields are stored beside the monitor and read back as written" */
     it("keeps the fields an update leaves out and clears the ones it sends as null", async () => {
       const written = await backend.repository().create({ ...creation(), ...query });

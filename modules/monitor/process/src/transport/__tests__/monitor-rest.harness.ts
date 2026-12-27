@@ -25,6 +25,7 @@ import {
   FakeRecoverySwitch,
   FakeMonitorEvaluators,
 } from "../../app/__tests__/monitor.fixture.ts";
+import type { MonitorChannels } from "../../channels/monitor.channels.ts";
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
 import { createMonitorsRest } from "../monitor.rest.ts";
 
@@ -50,6 +51,8 @@ export function mountMonitorRest(
     /** The real evaluator module, in place of the evaluators double. */
     evaluatorApi?: EvaluatorApi;
     modelProviders?: ModelProviderApi;
+    /** What an estimate quoted a moment ago; nothing when absent. */
+    estimates?: MonitorChannels["estimates"];
     /** Which route permissions the member holds; all of them when absent. */
     holds?: (permission: string) => boolean;
     /** The key every request carries, and where its clicks are kept; a member's when absent. */
@@ -62,7 +65,10 @@ export function mountMonitorRest(
 
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(repository),
-    evaluators: new FakeMonitorEvaluators(["evaluator-1", "evaluator-2"], options.evaluatorConfigs),
+    evaluators: new FakeMonitorEvaluators(
+      ["evaluator-1", "evaluator-2", ...Object.keys(options.evaluatorConfigs ?? {})],
+      options.evaluatorConfigs,
+    ),
     recoverySwitch,
     permissions: createApiFixture<AuthzApi>({
       hasProjectPermission: async () => options.permits ?? true,
@@ -70,6 +76,7 @@ export function mountMonitorRest(
     analytics: options.analytics,
     evaluatorApi: options.evaluatorApi,
     modelProviders: options.modelProviders,
+    ...(options.estimates ? { estimates: options.estimates } : {}),
   });
 
   const runtime = createRestRuntime({

@@ -689,7 +689,7 @@ describe("given the online evaluations editor is on", () => {
 
     /** @scenario A built-in check that follows fixed rules shows Code as its engine */
     it("names a rule-based check's engine Code", () => {
-      state.monitors = [monitor({ checkType: "langevals/exact_match" })];
+      state.monitors = [monitor({ checkType: "langevals/competitor_blocklist" })];
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       expect(within(rowOf("mon_judge")).getByText("Code")).toBeInTheDocument();
@@ -728,7 +728,7 @@ describe("given the online evaluations editor is on", () => {
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       const row = rowOf("mon_judge");
-      expect(within(row).getByText("Deterministic")).toBeInTheDocument();
+      expect(within(row).getByText("Exact checks")).toBeInTheDocument();
       expect(within(row).getByText("42 matched of 2,140")).toBeInTheDocument();
       expect(within(row).getByTestId("monitor-cost-mon_judge")).toHaveTextContent("$0.00");
     });

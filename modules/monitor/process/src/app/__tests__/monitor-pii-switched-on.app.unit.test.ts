@@ -132,11 +132,12 @@ describe("given an organization without the plan PII detection needs", () => {
     const { app, isOn } = appWithPlan(NOT_PAID);
     const { id } = await app.create(creation({ enabled: false }));
     const target = { id, projectId: PROJECT_ID };
+    const asker = { askerId: null };
 
-    await expect(app.previewCreate(creation())).rejects.toMatchObject(PLAN_REQUIRED);
-    await expect(app.previewEnable(target)).rejects.toMatchObject(PLAN_REQUIRED);
+    await expect(app.previewCreate(creation(), asker)).rejects.toMatchObject(PLAN_REQUIRED);
+    await expect(app.previewEnable(target, asker)).rejects.toMatchObject(PLAN_REQUIRED);
     await expect(
-      app.previewEnable({ ...target, changes: { enabled: true } }),
+      app.previewPatch({ ...target, changes: { enabled: true } }, asker),
     ).rejects.toMatchObject(PLAN_REQUIRED);
     expect(await isOn(id)).toBe(false);
   });
@@ -240,7 +241,7 @@ describe("given an organization whose admin has not accepted the price of PII ch
       () => app.toggle({ ...target, enabled: true }),
       () => app.patch({ ...target, changes: { enabled: true } }),
       () => app.update({ ...creation({ enabled: true }), mappings: {}, id }),
-      () => app.previewCreate(creation()),
+      () => app.previewCreate(creation(), { askerId: null }),
     ];
     for (const write of writes) await expect(write()).rejects.toMatchObject(ADMIN_ONLY);
 

@@ -4,6 +4,7 @@ import type { RestIdentity } from "@langwatch/api/hosting/door";
  * call, plus the one budget-resolution read the spend graph makes. Replaces
  * the abstract `GatewayService` — an interface plus its token, not a class.
  */
+import type { Evaluator } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 import type { Instant } from "@langwatch/time";
 import type { z } from "zod";
@@ -735,6 +736,9 @@ export type GatewayAttachedGuardrail = Readonly<{
   usesMonitor: boolean;
 }>;
 
+/** A guardrail an evaluator's save would leave without a verdict, as its refusal names it. */
+export type GatewayStoppedGuardrail = Readonly<Pick<GatewayGuardrailResource, "id" | "name">>;
+
 export interface GatewayApi extends GatewayInternalProtocol {
   /**
    * The door that verifies the Go data plane's signed calls. A peer family the
@@ -900,6 +904,11 @@ export interface GatewayApi extends GatewayInternalProtocol {
   findAttachedGuardrails(input: {
     evaluatorIds: readonly string[];
   }): Promise<GatewayAttachedGuardrail[]>;
+  /**
+   * The guardrails on this evaluator's latest version that check calls today and could not once
+   * the evaluator is as given. Evaluator asks before it saves one.
+   */
+  findGuardrailsStoppedBy(input: { evaluator: Evaluator }): Promise<GatewayStoppedGuardrail[]>;
 
   // ── Virtual keys: visibility, projection, and the writes ─────────────────
 
