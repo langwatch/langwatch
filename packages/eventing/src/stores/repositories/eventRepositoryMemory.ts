@@ -12,6 +12,8 @@ import {
 } from "../eventEraseScope.ts";
 import { parseEventPayload } from "../eventStoreUtils.ts";
 import type {
+  EventKey,
+  EventKeyHolder,
   EventLogProbe,
   EventOccurredAtWindow,
   EventRecord,
@@ -352,6 +354,40 @@ export class EventRepositoryMemory implements EventRepository {
             (record.EventTimestamp === eventTimestamp && record.EventId < eventId)),
       ),
     };
+  }
+
+  async findFirstKeyHolders({
+    tenantId,
+    aggregateType,
+    keys,
+    occurredAtFromMs = 0,
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    keys: readonly EventKey[];
+    occurredAtFromMs?: number;
+  }): Promise<EventKeyHolder[]> {
+    return keys.flatMap(({ aggregateId, idempotencyKey }) => {
+      const [first] = (this.eventsByKey.get(`${tenantId}:${aggregateType}:${aggregateId}`) ?? [])
+        .filter(
+          (record) =>
+            record.IdempotencyKey === idempotencyKey &&
+            (!record.EventOccurredAt || record.EventOccurredAt >= occurredAtFromMs),
+        )
+        .toSorted(
+          (a, b) => a.EventTimestamp - b.EventTimestamp || compareOrdinal(a.EventId, b.EventId),
+        );
+      return first
+        ? [
+            {
+              aggregateId,
+              idempotencyKey,
+              eventId: first.EventId,
+              eventTimestamp: first.EventTimestamp,
+            },
+          ]
+        : [];
+    });
   }
 
   async insertEventRecords(records: EventRecord[]): Promise<void> {

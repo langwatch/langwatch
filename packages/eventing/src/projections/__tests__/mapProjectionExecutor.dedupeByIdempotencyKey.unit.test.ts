@@ -8,6 +8,7 @@ import {
   createTestTenantId,
   TEST_CONSTANTS,
 } from "../../services/__tests__/testHelpers.ts";
+import type { EventKeyHolder } from "../../stores/repositories/eventRepository.types.ts";
 import { MapProjectionExecutor } from "../mapProjectionExecutor.ts";
 import type { ProjectionStoreContext } from "../projectionStoreContext.ts";
 
@@ -117,6 +118,84 @@ describe("MapProjectionExecutor dedupeByIdempotencyKey", () => {
 
       expect(result).toEqual({ n: 1 });
       expect(mapDef.eventLoaderUpTo).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("given the event log answers who first held a key", () => {
+    const at = (event: Event, createdAt: number): Event => ({ ...event, createdAt });
+
+    function keyedProjection(holders: EventKeyHolder[]) {
+      const store = createMockAppendStore<{ id: string }>();
+      const mapDef = createMockMapProjectionDefinition("rollup", {
+        store,
+        map: (event: Event) => ({ id: event.id }),
+        options: { dedupeByIdempotencyKey: true },
+      });
+      const keyHolderLoader = vi.fn().mockResolvedValue(holders);
+      mapDef.keyHolderLoader = keyHolderLoader;
+      mapDef.eventLoaderUpTo = vi.fn();
+      return { mapDef, keyHolderLoader };
+    }
+    const heldBy = (event: Event): EventKeyHolder => ({
+      aggregateId: event.aggregateId,
+      idempotencyKey: event.idempotencyKey ?? "",
+      eventId: event.id,
+      eventTimestamp: event.createdAt,
+    });
+
+    /** @scenario "A batch checks its redeliveries with one read of the log's keys" */
+    it("asks once for a whole batch and skips only the later copies", async () => {
+      const first = at(makeEvent("e-1", "key-1"), 1000);
+      const copy = at(makeEvent("e-2", "key-1"), 2000);
+      const other = at({ ...makeEvent("e-3", "key-1"), aggregateId: "aggregate-2" }, 3000);
+      const plain = at(makeEvent("e-4"), 4000);
+      const events = [first, copy, other, plain];
+      const { mapDef, keyHolderLoader } = keyedProjection([heldBy(first), heldBy(other)]);
+
+      const mapped = await executor.executeBatch(
+        mapDef,
+        events,
+        events.map(({ aggregateId }) => ({ aggregateId, tenantId })),
+      );
+
+      expect(mapped.map(({ event }) => event.id)).toEqual(["e-1", "e-3", "e-4"]);
+      expect(keyHolderLoader).toHaveBeenCalledTimes(1);
+      expect(keyHolderLoader).toHaveBeenCalledWith({ tenantId, events: [first, copy, other] });
+      expect(mapDef.eventLoaderUpTo).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A batch checks its redeliveries with one read of the log's keys" */
+    it("maps an event whose key the log shows only on a later copy", async () => {
+      const event = at(makeEvent("e-1", "key-1"), 1000);
+      const { mapDef } = keyedProjection([heldBy(at(makeEvent("e-2", "key-1"), 2000))]);
+
+      expect(await executor.execute(mapDef, event, context)).toEqual({ id: "e-1" });
+    });
+
+    it("orders two copies accepted in the same millisecond by id, as the log does", async () => {
+      const event = at(makeEvent("e-2", "key-1"), 1000);
+
+      const later = keyedProjection([heldBy(at(makeEvent("e-3", "key-1"), 1000))]);
+      expect(await executor.execute(later.mapDef, event, context)).toEqual({ id: "e-2" });
+      const earlier = keyedProjection([heldBy(at(makeEvent("e-1", "key-1"), 1000))]);
+      expect(await executor.execute(earlier.mapDef, event, context)).toBeNull();
+    });
+
+    it("maps every event when the log shows none of the keys, and asks nothing without keys", async () => {
+      const { mapDef, keyHolderLoader } = keyedProjection([]);
+
+      expect(await executor.execute(mapDef, makeEvent("e-1", "key-1"), context)).not.toBeNull();
+      expect(await executor.execute(mapDef, makeEvent("e-2"), context)).not.toBeNull();
+      expect(keyHolderLoader).toHaveBeenCalledTimes(1);
+    });
+
+    it("fails the batch when the log cannot be read, so the queue retries it", async () => {
+      const { mapDef, keyHolderLoader } = keyedProjection([]);
+      keyHolderLoader.mockRejectedValue(new Error("event_log unavailable"));
+
+      await expect(
+        executor.executeBatch(mapDef, [makeEvent("e-1", "key-1")], [context]),
+      ).rejects.toThrow("event_log unavailable");
     });
   });
 
