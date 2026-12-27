@@ -13,6 +13,7 @@ import {
 import {
   instantEvalJudgeComparedOf,
   instantEvalJudgeUnsureQuestionsOf,
+  type InstantEvalJudgeAnsweredBy,
   type InstantEvalJudgeCompared,
   type InstantEvalJudgeStepLeg,
 } from "../rules/instant-eval-judge-compared.rules.ts";
@@ -32,8 +33,8 @@ export type InstantEvalJudgeQuestionsAsk = InstantEvalJudgeAsk &
     questions: readonly InstantEvalQuestion[];
     /** The questions whose answers the run compares; the last step's are compared with nothing. */
     compared?: InstantEvalJudgeCompared;
-    /** A later step's: the backend that already answered a question, not asked it again. */
-    answeredBy?: ReadonlyMap<string, string>;
+    /** A later step's: the backends that already answered a question, not asked it again. */
+    answeredBy?: InstantEvalJudgeAnsweredBy;
   }>;
 
 type InstantEvalJudgeStepLegsInput = Readonly<{
@@ -50,6 +51,20 @@ type InstantEvalJudgeStepLegs = Readonly<{
   last: Leg;
   escalated: number;
 }>;
+
+/** Which of a step's questions, or of the run's, already have an answer to return. */
+function heldOf({
+  unsure,
+  answeredBy,
+  isAnyAnswered,
+}: {
+  unsure: readonly InstantEvalQuestion[];
+  answeredBy: InstantEvalJudgeAnsweredBy;
+  isAnyAnswered: boolean;
+}): InstantEvalJudgeAsk["held"] {
+  if (!isAnyAnswered) return undefined;
+  return unsure.every(({ id }) => answeredBy.has(id)) ? "every" : "some";
+}
 
 export class InstantEvalJudgeStepLegsService {
   private constructor(private readonly input: InstantEvalJudgeStepLegsInput) {}
@@ -73,12 +88,12 @@ export class InstantEvalJudgeStepLegsService {
     for (let at = 1; at < steps.length; at++) {
       const step = instantEvalJudgeUnsureQuestionsOf({ steps, at, questions, answered });
       if (step.unsure.length === 0) continue;
-      const isAnswerKept = answered.length > 0;
-      if (!this.input.tries.isStepLeft({ at, isAnswerKept })) {
-        if (isAnswerKept) this.input.flag("escalation_skipped");
+      const held = heldOf({ ...step, isAnyAnswered: answered.length > 0 });
+      if (!this.input.tries.isStepLeft({ at, held })) {
+        if (held) this.input.flag("escalation_skipped");
         break;
       }
-      last = await this.askStep({ steps, at, ...step, isAnswerKept });
+      last = await this.askStep({ steps, at, ...step, held });
       if (last.outcome === "answered") answered.unshift({ at, leg: last });
     }
     const later = answered.filter(({ at }) => at > 0);
@@ -97,27 +112,28 @@ export class InstantEvalJudgeStepLegsService {
     at,
     unsure,
     answeredBy,
-    isAnswerKept,
+    held,
   }: {
     steps: readonly InstantEvalJudgeRouteStep[];
     at: number;
     unsure: readonly InstantEvalQuestion[];
-    answeredBy: ReadonlyMap<string, string>;
-    isAnswerKept: boolean;
+    answeredBy: InstantEvalJudgeAnsweredBy;
+    held: InstantEvalJudgeAsk["held"];
   }): Promise<Leg> {
     const { backend } = steps[at]!;
     const others = steps.map((step) => step.backend).filter((name) => name !== backend);
-    const hasAnsweredAll = (name: string) => unsure.every(({ id }) => answeredBy.get(id) === name);
+    const answeredAll = [
+      ...new Set([...answeredBy.values()].flatMap((names) => [...names])),
+    ].filter((name) => unsure.every(({ id }) => answeredBy.get(id)?.has(name)));
     const behind = steps.slice(at + 1).map((step) => step.backend);
     const isMiddleStep = behind.length > 0;
-    if (at === 1 && !isAnswerKept) this.input.flag("primary_failed");
+    if (at === 1 && !held) this.input.flag("primary_failed");
     const leg = await this.input.ask({
       backend,
       questions: unsure,
-      skip: [...new Set([...others, ...[...answeredBy.values()].filter(hasAnsweredAll)])],
+      skip: [...new Set([...others, ...answeredAll])],
       isFirstTry: this.input.tries.state === 0,
-      isAnswerKept,
-      ...(isAnswerKept ? { answeredBy } : {}),
+      ...(held ? { held, answeredBy } : {}),
       ...(isMiddleStep
         ? {
             isMiddleStep,
@@ -127,7 +143,7 @@ export class InstantEvalJudgeStepLegsService {
         : {}),
     });
     const answers = leg.outcome === "answered" ? leg.answers.size : 0;
-    if (!isMiddleStep && isAnswerKept && answers < unsure.length) {
+    if (!isMiddleStep && held && answers < unsure.length) {
       this.input.flag("escalation_failed");
     }
     return leg;

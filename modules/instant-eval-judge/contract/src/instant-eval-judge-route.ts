@@ -882,15 +882,15 @@ export type InstantEvalJudgeRouteRequest = z.infer<typeof instantEvalJudgeRouteR
 export const SEARCH_ROUTE: InstantEvalJudgeRouteRequest = { job: "search" };
 
 /**
- * A guardrail check's limits: in all, its first send while a retry is free for it (a gate's
- * included), and until when an unsure answer's escalation runs, so that answer is still returned.
- * Of three steps the second ends by `middleStepByMs`; the third starts only with `lastStepMinMs`
- * left (ADR-190 decisions 18 and 21). */
+ * A guardrail check's limits: in all, its first send while a retry is free (a gate's included),
+ * until when unsure answers escalate, and until when questions with no answer wait beside answered
+ * ones (`answerByMs`). Steps: ADR-190 decisions 18 and 21. */
 export const GUARDRAIL_JUDGE_LIMITS = {
   totalMs: 12_000,
   firstSendMs: 5_000,
   gateSendMs: 2_000,
   escalateByMs: 9_000,
+  answerByMs: 11_500,
   middleStepByMs: 6_000,
   lastStepMinMs: 2_500,
 } as const;

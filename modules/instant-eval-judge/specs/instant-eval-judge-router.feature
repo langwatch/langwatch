@@ -277,6 +277,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a backend whose table entry sets one retry
     When the provider answers 429 or a 5xx
     Then the same call is sent once more within the backend's own timeout, before the next step is asked
+    And a wait on the rate limiter is not counted in that timeout
     And any other refusal, or a backend that sets no retry, is sent once
 
   @unit
@@ -304,6 +305,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a route of steps whose later steps name the share of calls expected to reach them
     When the price of a call on it is estimated
     Then each later step adds its price times that share, and a step that names none counts in full
+    And a decision step is priced on the text it is sent, the full one where its kind is refused the view
     And the charge is what the steps that were asked cost, never the estimate
 
   @unit
@@ -451,6 +453,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And a fallback of the escalation is still asked the questions it did not answer
     And the questions that fallback leaves out go to the next one, a decision model as an LLM
     And no failed escalation is named when the escalation's own model already answered
+    And on a route of steps, a fallback that answered for one step is not asked behind another
 
   @unit
   Scenario: How sure an LLM says it is never reaches a verdict
@@ -750,13 +753,21 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a guardrail on a route of three steps
     When its steps answer unsure, fail or give no answer
     Then it asks the same steps as the same check run directly, and answers alike
-    And the first step has at most 5 seconds and the second ends by 6 seconds into the check
+    And the first step has at most 5 seconds and the second ends by 6 seconds into the check, fallbacks included
+    And a fallback is asked only in what is left of its step's time, and never takes a later step's turn
 
   @unit
   Scenario: A guardrail returns its latest answer when time runs out before the last step
     Given a guardrail on a route of three steps that holds an unsure answer
     When the third step has given no answer 9 seconds into the check, or under 2.5 seconds are left to start it in
     Then the latest answer is the guardrail's answer, flagged, and the check is not a timeout
+
+  @unit
+  Scenario: A guardrail waits longer for a question that has no answer yet
+    Given a guardrail of two questions on a route of three steps
+    When a step answers one question and nothing has answered the other
+    Then the last step may take until 11.5 seconds into the check to answer it
+    And when it gives none, the answers the guardrail has are returned
 
   @unit
   Scenario: A guardrail with no answer from any step is not judged

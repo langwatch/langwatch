@@ -320,6 +320,31 @@ describe("the routed judge call's expected price", () => {
       expect(estimateOf({ table, mode: "instant" })).toEqual(estimateOf({ mode: "accurate" }));
     });
 
+    /** @scenario "An LLM asked how sure it is is estimated with the longer prompt it is sent" */
+    it("prices a middle step that answers first with the sureness words", () => {
+      const steps = [
+        { backend: "decision-a", threshold: 0.3 },
+        { backend: "llm-b", threshold: 0.6 },
+        { backend: "llm-a", expectedShare: 1e-9 },
+      ];
+      const firstOff = (listed: unknown[]) =>
+        estimateOf({
+          mode: "instant",
+          table: tableOf({
+            backends: { "decision-a": { ...off, fallbacks: [] } },
+            entry: syntheticRouteTable({ llmJudge: { instant: { steps: listed } } }).routes
+              .llm_judge["short"]!.instant,
+          }),
+        });
+      const entry = { primary: "llm-b", escalateTo: "llm-a", threshold: 0.6 };
+      const compared = estimateOf({ table: tableOf({ backends: {}, entry }), mode: "instant" });
+      const asLast = firstOff([steps[0], { backend: "llm-b" }]);
+
+      expect(asLast).toEqual(estimateOf({ mode: "accurate" }));
+      expect(priceOf(compared)).toBeGreaterThan(priceOf(asLast));
+      expect(priceOf(firstOff(steps))).toBeCloseTo(priceOf(compared), 8);
+    });
+
     /** @scenario "A switched-off backend is estimated as the one that answers for it" */
     it("prices the escalation and no gate for a gated entry whose gate is off", () => {
       const { backends, routes } = gatedRouteTable();
@@ -427,6 +452,25 @@ describe("the routed judge call's expected price", () => {
     const estimate = estimateOf({ mode: "instant", pricing: withOutputRates });
 
     expect(priceOf(estimate)).toBeCloseTo(priceOf(estimateOf({ mode: "instant" })), 12);
+  });
+
+  /** @scenario "A route of steps is estimated at the share of calls each step gets" */
+  it("prices a later step on the full text where the table refuses its kind the planned view", () => {
+    const steps = [{ backend: "decision-a", threshold: 0.3 }, { backend: "decision-b" }];
+    const tokensWith = (allowed: string[]) => {
+      const table = syntheticRouteTable({
+        backends: { "decision-a": { kind: "decisions", model: "decision-model-a" } },
+        inputViews: { default: "text", byCategory: {}, allowedKinds: { text: allowed, tools: [] } },
+        llmJudge: { instant: { steps } },
+      });
+      const views = { text: "late" };
+      const estimate = estimateOf({ table, route: { job: "llm_judge", mode: "instant", views } });
+      return estimate.outcome === "estimated" ? estimate.judgedTokens : Number.NaN;
+    };
+    const tokensOf = (text: string) => estimateInstantEvalRequestTokens({ text, questions: [Q] });
+
+    expect(tokensWith(["decisions", "jev"])).toBe(2 * tokensOf("late"));
+    expect(tokensWith(["decisions"])).toBe(tokensOf("late") + tokensOf(TEXT));
   });
 
   /** @scenario "A route of steps is estimated at the share of calls each step gets" */

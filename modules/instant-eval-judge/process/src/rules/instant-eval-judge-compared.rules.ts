@@ -44,13 +44,16 @@ export function instantEvalJudgeComparedIdsOn({
   return new Set([...compared].flatMap(([id, last]) => (last === backend ? [] : [id])));
 }
 
+/** Per question, every backend that answered it: none of them is asked it again. */
+export type InstantEvalJudgeAnsweredBy = ReadonlyMap<string, ReadonlySet<string>>;
+
 /** What a step's ask answered: the step's place in the plan, and its answers. */
 export type InstantEvalJudgeStepLeg = Readonly<{ at: number; leg: InstantEvalJudgeAnsweredLeg }>;
 
 /**
- * The questions the step at `at` is asked, and the backend that gave each one's latest answer. An
- * answer is held to the threshold of the step whose backend gave it, even one standing in for an
- * earlier step, and is final from the last step. A step is never asked what it answered.
+ * The questions the step at `at` is asked, and every backend that answered each so far. An answer
+ * is held to the threshold of the step whose backend gave it, even one standing in for an earlier
+ * step, and is final from the last step. A step is never asked what it answered.
  */
 export function instantEvalJudgeUnsureQuestionsOf({
   steps,
@@ -63,23 +66,29 @@ export function instantEvalJudgeUnsureQuestionsOf({
   questions: readonly InstantEvalQuestion[];
   /** The steps that answered so far, the latest first. */
   answered: readonly InstantEvalJudgeStepLeg[];
-}): Readonly<{ unsure: readonly InstantEvalQuestion[]; answeredBy: ReadonlyMap<string, string> }> {
+}): Readonly<{
+  unsure: readonly InstantEvalQuestion[];
+  answeredBy: InstantEvalJudgeAnsweredBy;
+}> {
   const unsure: InstantEvalQuestion[] = [];
-  const answeredBy = new Map<string, string>();
+  const answeredBy = new Map<string, ReadonlySet<string>>();
   for (const question of questions) {
-    const latest = answered.find(({ leg }) => leg.answers.has(question.id));
-    const answer = latest?.leg.answers.get(question.id);
-    if (!latest || !answer) {
+    const given = answered.flatMap((step) => {
+      const answer = step.leg.answers.get(question.id);
+      const backend = answer?.backend ?? step.leg.backend;
+      return answer ? [{ at: step.at, backend, sureness: answer.sureness }] : [];
+    });
+    const [latest] = given;
+    if (!latest) {
       unsure.push(question);
       continue;
     }
-    const backend = answer.backend ?? latest.leg.backend;
-    const ownStep = steps.findIndex((step) => step.backend === backend);
+    const ownStep = steps.findIndex((step) => step.backend === latest.backend);
     const threshold = steps[ownStep === -1 ? latest.at : ownStep]?.threshold;
-    if (threshold === undefined || backend === steps[at]?.backend) continue;
-    if (!isUnsureAnswer({ sureness: answer.sureness, threshold })) continue;
+    if (threshold === undefined || latest.backend === steps[at]?.backend) continue;
+    if (!isUnsureAnswer({ sureness: latest.sureness, threshold })) continue;
     unsure.push(question);
-    answeredBy.set(question.id, backend);
+    answeredBy.set(question.id, new Set(given.map(({ backend }) => backend)));
   }
   return { unsure, answeredBy };
 }

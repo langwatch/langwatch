@@ -126,15 +126,26 @@ export class InstantEvalJudgeLlmLegService {
   }): Promise<InstantEvalLlmJudgeAnswer> {
     const { retries = 0, limitMs } = this.input;
     const startedAt = performance.now();
-    let answer = await this.sendOne({ call, question, asksSureness, limitMs });
+    // A wait on the limiter is not the provider's time, but it is a guardrail's.
+    let waitedMs = 0;
+    const onWaited = (ms: number) => {
+      waitedMs += ms;
+    };
+    let answer = await this.sendOne({ call, question, asksSureness, limitMs, onWaited });
     for (let retry = 0; retry < retries; retry++) {
       if (answer.outcome !== "skipped" || !answer.isRetryable) return answer;
       const spentMs = Math.ceil(performance.now() - startedAt);
-      const timeoutMs = call.timeoutMs - spentMs;
+      const timeoutMs = Math.floor(call.timeoutMs - spentMs + waitedMs);
       const leftMs = limitMs === undefined ? undefined : limitMs - spentMs;
       if (Math.min(timeoutMs, leftMs ?? timeoutMs) <= 0) return answer;
       const again = { ...call, timeoutMs };
-      answer = await this.sendOne({ call: again, question, asksSureness, limitMs: leftMs });
+      answer = await this.sendOne({
+        call: again,
+        question,
+        asksSureness,
+        limitMs: leftMs,
+        onWaited,
+      });
     }
     return answer;
   }
@@ -145,11 +156,14 @@ export class InstantEvalJudgeLlmLegService {
     question,
     asksSureness,
     limitMs,
+    onWaited,
   }: {
     call: InstantEvalJudgeLlmCall;
     question: InstantEvalQuestion;
     asksSureness: boolean;
     limitMs: number | undefined;
+    /** Told how long the send waited on the limiter. */
+    onWaited: (ms: number) => void;
   }): Promise<InstantEvalLlmJudgeAnswer> {
     const { llmJudge, limiter, projectId, job, text, signal, onLateUsage } = this.input;
     const limit = limitMs === undefined ? undefined : AbortSignal.timeout(limitMs);
@@ -164,7 +178,9 @@ export class InstantEvalJudgeLlmLegService {
       });
       const stops = [signal, limit].filter((stop) => stop !== undefined);
       await limiter.acquire(permit, stops.length > 0 ? AbortSignal.any(stops) : undefined);
-      const leftMs = Math.floor((limitMs ?? Infinity) - (performance.now() - startedAt));
+      const waitedMs = performance.now() - startedAt;
+      onWaited(waitedMs);
+      const leftMs = Math.floor((limitMs ?? Infinity) - waitedMs);
       if (leftMs <= 0) return WAITED_TOO_LONG;
       const answer = await llmJudge.judge(
         {

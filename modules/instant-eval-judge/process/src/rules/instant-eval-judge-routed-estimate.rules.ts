@@ -33,6 +33,7 @@ import {
   instantEvalJudgeKindGroupsOf,
 } from "./instant-eval-judge-route-merge.rules.ts";
 import {
+  instantEvalJudgeDecisionTextOf,
   instantEvalJudgeRoutePlanOf,
   isInstantEvalJudgeFirstSendCompared,
 } from "./instant-eval-judge-route.rules.ts";
@@ -156,16 +157,20 @@ function sendsOfPlan({
   if (legs.length > 0) {
     return [...gateSends, ...legs.flatMap((backend) => sendsOf({ ...ask, backend, comparedIds }))];
   }
-  // With no first leg to ask, the next step answers, and its answer is compared with nothing.
-  const next = instantEvalJudgeStepsOf(plan).slice(1);
-  const last = [
-    ...next.flatMap((step) => askedBackendsOf({ backend: step.backend, plan, table })),
-    ...(gate ? askedBackendsOf({ backend: primary, plan, table }) : []),
-  ].slice(0, 1);
-  return [
-    ...gateSends,
-    ...last.flatMap((backend) => sendsOf({ ...ask, backend, comparedIds: new Set() })),
+  // With no first leg to ask, the next step answers; the last step's is compared with nothing.
+  const steps = instantEvalJudgeStepsOf(plan);
+  const next = steps.slice(1).flatMap((step) =>
+    askedBackendsOf({ backend: step.backend, plan, table }).map((backend) => ({
+      backend,
+      comparedIds: step === steps.at(-1) ? new Set<string>() : comparedIds,
+    })),
+  );
+  const standIns = gate ? askedBackendsOf({ backend: primary, plan, table }) : [];
+  const asked = [
+    ...next,
+    ...standIns.map((backend) => ({ backend, comparedIds: new Set<string>() })),
   ];
+  return [...gateSends, ...asked.slice(0, 1).flatMap((leg) => sendsOf({ ...ask, ...leg }))];
 }
 
 /** The steps after the first one that can answer, where the entry lists its steps. */
@@ -255,8 +260,10 @@ function sendsOf({
   questions: readonly InstantEvalQuestion[];
   comparedIds: ReadonlySet<string>;
 }): Send[] {
-  if (!isInstantEvalJudgeLlmKind(table.backends[backend]?.kind)) {
-    const inputTokens = estimateInstantEvalRequestTokens({ text: plan.text, questions });
+  const kind = table.backends[backend]?.kind;
+  if (!isInstantEvalJudgeLlmKind(kind)) {
+    const { text } = instantEvalJudgeDecisionTextOf({ plan, table, kind });
+    const inputTokens = estimateInstantEvalRequestTokens({ text, questions });
     return [{ backend, inputTokens, outputTokens: 0 }];
   }
   return questions.map((question) => {

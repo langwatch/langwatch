@@ -21,6 +21,7 @@ import type { InstantEvalHostedDecisionsChannel } from "../channels/instant-eval
 import { untilAborted } from "../channels/instant-eval-late-answer.channel.ts";
 import {
   instantEvalDecisionAnswersOf,
+  instantEvalJudgeDecisionTextOf,
   instantEvalJudgeLegPermitOf,
   isInstantEvalJudgeLegStop,
   type InstantEvalJudgeLeg as Leg,
@@ -228,10 +229,7 @@ export class InstantEvalJudgeDecisionLegService {
     );
   }
 
-  /**
-   * The planned view for a leg whose kind the table allows on it, else the full trace: the plan
-   * checks only the primary and pair, so a fallback or a decision-kind escalation is checked here.
-   */
+  /** The planned view, or the full trace, flagged, for a kind the table refuses it. */
   private textFor({
     backend,
     kind,
@@ -239,11 +237,9 @@ export class InstantEvalJudgeDecisionLegService {
     backend: string;
     kind: InstantEvalJudgeDecisionKind;
   }): string {
-    const { inputView, text, fullText } = this.input.plan;
-    if (inputView === "full" || text === fullText) return text;
-    const allowed: readonly string[] = this.input.table.inputViews.allowedKinds[inputView];
-    if (allowed.includes(kind)) return text;
-    this.input.flag(`${inputView}_view_refused:${backend}`);
-    return fullText;
+    const { plan, table } = this.input;
+    const { text, isViewRefused } = instantEvalJudgeDecisionTextOf({ plan, table, kind });
+    if (isViewRefused) this.input.flag(`${plan.inputView}_view_refused:${backend}`);
+    return text;
   }
 }

@@ -29,13 +29,16 @@ export type InstantEvalJudgeAsk = Readonly<{
   next?: string | undefined;
   /** The ask beside this one keeps a guardrail's one retry, so this one has its full time. */
   isRetryHeld?: boolean;
-  /** An unsure answer stands when this gives none, so a guardrail leaves the time to return it. */
-  isAnswerKept?: boolean;
+  /**
+   * Whether `every` question asked already has an answer that stands when this gives none, or only
+   * `some` question of the run has one: how long a guardrail may still wait before returning it.
+   */
+  held?: "every" | "some" | undefined;
   /** A step after the first with one behind it, so a guardrail leaves that one its time. */
   isMiddleStep?: boolean;
 }>;
 
-/** The models a guardrail may ask in turn when its entry lists no steps. */
+/** Models a guardrail may ask in turn when its entry lists no steps; steps have the time only. */
 const GUARDRAIL_TRIES = 2;
 
 export class InstantEvalJudgeGuardrailTriesService {
@@ -56,21 +59,21 @@ export class InstantEvalJudgeGuardrailTriesService {
     return this.asked;
   }
 
-  /** False once a guardrail has asked all the models it may; always true for any other run. */
+  /** False once a guardrail without steps has asked all the models it may; else always true. */
   get isRetryLeft(): boolean {
-    const tries = Math.max(GUARDRAIL_TRIES, this.input.plan.steps?.length ?? 0);
-    return !this.isGuardrail || this.asked < tries;
+    return !this.isGuardrail || this.input.plan.steps !== undefined || this.asked < GUARDRAIL_TRIES;
   }
 
   /**
    * Whether the step at `at` may still be asked: a try is left and, where an unsure answer would be
    * returned without it, time too. A third step is not started with too little to finish in.
    */
-  isStepLeft({ at, isAnswerKept }: { at: number; isAnswerKept: boolean }): boolean {
+  isStepLeft({ at, held }: { at: number; held: InstantEvalJudgeAsk["held"] }): boolean {
     if (!this.isRetryLeft) return false;
-    const leftMs = this.escalationLimitMs;
-    if (leftMs === undefined || !isAnswerKept) return true;
-    return at < GUARDRAIL_TRIES ? leftMs > 0 : leftMs >= GUARDRAIL_JUDGE_LIMITS.lastStepMinMs;
+    const leftMs = this.heldLimitMs(held);
+    if (leftMs === undefined) return true;
+    const needsLastStepTime = at >= GUARDRAIL_TRIES && held === "every";
+    return needsLastStepTime ? leftMs >= GUARDRAIL_JUDGE_LIMITS.lastStepMinMs : leftMs > 0;
   }
 
   /** The first of these backends that is switched on, else the first; empty when there is none. */
@@ -92,7 +95,7 @@ export class InstantEvalJudgeGuardrailTriesService {
 
   /**
    * The backends to ask in turn, each with the most its send may take. It ends when a guardrail's
-   * retry is spent; a first try is short only while a retry of another model is free for it.
+   * retry or the ask's time is spent; a first try is short only while another model is free to ask.
    */
   *turnsOf(
     ask: InstantEvalJudgeAsk,
@@ -101,41 +104,58 @@ export class InstantEvalJudgeGuardrailTriesService {
     const later = ask.isRetryHeld ? [] : this.laterOf(ask);
     let isFirst = ask.isFirstTry ?? false;
     for (const [at, candidate] of candidates.entries()) {
+      const behind = [...candidates.slice(at + 1), ...later];
+      const isAnotherLeft = behind.some((name) => name !== candidate && this.isOn(name));
+      const isFirstSend = isFirst;
       // A switched-off backend sends nothing, so it is no try.
       if (this.isOn(candidate)) {
         if (!isFirst && !this.isRetryLeft) return;
-        this.asked = isFirst ? Math.max(this.asked, 1) : Math.max(this.asked, 1) + 1;
+        this.count({ isFirst });
         isFirst = false;
       }
-      const isAnotherLeft = [...candidates.slice(at + 1), ...later].some(
-        (name) => name !== candidate && this.isOn(name),
-      );
-      yield { candidate, limitMs: this.limitOf({ ask, isAnotherLeft }) };
+      const limitMs = this.limitOf({ ask, isAnotherLeft, isFirstSend });
+      // Once an ask's time is spent, none is left for a fallback.
+      if (at > 0 && limitMs === 0) return;
+      yield { candidate, limitMs: limitMs === 0 ? 1 : limitMs };
     }
+  }
+
+  /** Counts a model asked; a first try beside another counts once. */
+  private count({ isFirst }: { isFirst: boolean }): void {
+    this.asked = Math.max(this.asked, 1) + (isFirst ? 0 : 1);
   }
 
   private limitOf({
     ask,
     isAnotherLeft,
+    isFirstSend,
   }: {
     ask: InstantEvalJudgeAsk;
     isAnotherLeft: boolean;
+    isFirstSend: boolean;
   }): number | undefined {
-    if (ask.isMiddleStep && isAnotherLeft && this.isGuardrail) {
-      return Math.max(1, this.leftUntil(GUARDRAIL_JUDGE_LIMITS.middleStepByMs));
+    const heldLimitMs = this.heldLimitMs(ask.held);
+    if (!isAnotherLeft) return heldLimitMs;
+    if (ask.isMiddleStep && this.isGuardrail) {
+      return this.leftUntil(GUARDRAIL_JUDGE_LIMITS.middleStepByMs);
     }
-    const firstLimitMs = isAnotherLeft ? this.shortLimitMs : undefined;
-    return firstLimitMs ?? (ask.isAnswerKept ? this.escalationLimitMs : undefined);
+    const { steps, firstSendLimitMs } = this.input.plan;
+    if (!steps || isFirstSend) return this.shortLimitMs ?? heldLimitMs;
+    // A first step's fallbacks share its time, so it ends by then whoever answers for it.
+    const isFirstStep = ask.next !== undefined && firstSendLimitMs !== undefined;
+    return isFirstStep ? this.leftUntil(firstSendLimitMs) : heldLimitMs;
   }
 
-  /** What is left for a guardrail's escalation. */
-  private get escalationLimitMs(): number | undefined {
-    return this.isGuardrail ? this.leftUntil(GUARDRAIL_JUDGE_LIMITS.escalateByMs) : undefined;
+  /** What is left for a guardrail's ask before the answers it holds are returned. */
+  private heldLimitMs(held: InstantEvalJudgeAsk["held"]): number | undefined {
+    if (!this.isGuardrail || !held) return undefined;
+    const { escalateByMs, answerByMs } = GUARDRAIL_JUDGE_LIMITS;
+    return this.leftUntil(held === "every" ? escalateByMs : answerByMs);
   }
 
-  /** The time left until `ms` into the run; whole ms, as a timeout signal takes no less. */
+  /** The time left until `ms` into the run, none below 0; whole ms, as a timeout signal takes. */
   private leftUntil(ms: number): number {
-    return Math.floor(ms - (performance.now() - this.startedAt));
+    return Math.max(0, Math.floor(ms - (performance.now() - this.startedAt)));
   }
 
   /** A guardrail's gate's limit: its part of the first try's time, so the retry keeps its own. */

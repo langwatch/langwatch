@@ -291,7 +291,7 @@ export class InstantEvalJudgeRouteRunService {
     let answered: InstantEvalJudgeAnsweredLeg | undefined;
     let pending = questions;
     for (const { candidate, limitMs } of this.tries.turnsOf(ask)) {
-      const asked = pending.filter(({ id }) => answeredBy?.get(id) !== candidate);
+      const asked = pending.filter(({ id }) => !answeredBy?.get(id)?.has(candidate));
       if (asked.length === 0) continue;
       const comparedIds =
         compared && instantEvalJudgeComparedIdsOn({ compared, backend: candidate });

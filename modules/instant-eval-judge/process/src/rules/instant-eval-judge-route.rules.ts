@@ -146,6 +146,27 @@ function isViewAllowed({
     .every((name) => kinds.includes(table.backends[name]?.kind ?? ""));
 }
 
+/**
+ * What a decision backend is sent: the planned view when the table allows its kind on it, else the
+ * full trace. The plan checks only the primary and pair, so a fallback or a later step is checked
+ * here.
+ */
+export function instantEvalJudgeDecisionTextOf({
+  plan,
+  table,
+  kind,
+}: {
+  plan: Pick<InstantEvalJudgeRoutePlan, "inputView" | "text" | "fullText">;
+  table: Pick<InstantEvalJudgeRouteTable, "inputViews">;
+  kind: string | undefined;
+}): Readonly<{ text: string; isViewRefused: boolean }> {
+  const { inputView, text, fullText } = plan;
+  if (inputView === "full" || text === fullText) return { text, isViewRefused: false };
+  const allowed: readonly string[] = table.inputViews.allowedKinds[inputView];
+  const isViewRefused = !allowed.includes(kind ?? "");
+  return { text: isViewRefused ? fullText : text, isViewRefused };
+}
+
 function planForView({
   route,
   text,

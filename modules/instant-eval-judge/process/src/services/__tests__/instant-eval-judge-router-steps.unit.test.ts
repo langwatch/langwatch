@@ -38,6 +38,7 @@ const PRICING: InstantEvalJudgeRoutePricing = {
     "one-a": { usdPerMillionInputTokens: 0.1, usdPerMillionOutputTokens: 0 },
     "two-b": { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 0 },
     "three-c": { usdPerMillionInputTokens: 2, usdPerMillionOutputTokens: 8 },
+    "spare-f": { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 0 },
   },
 };
 /** Nano-USD of one answer: 1,000 tokens in, and 100 out on the last step. */
@@ -73,6 +74,22 @@ function stepsTable(backend: Record<string, unknown> = {}): InstantEvalJudgeRout
   });
 }
 
+/** The three steps, with one decision model that stands in for each backend named here. */
+function tableWithFallback(...owners: string[]): InstantEvalJudgeRouteTable {
+  const table = stepsTable(slow);
+  const backends = Object.fromEntries(
+    Object.entries(table.backends).map(([name, backend]) => [
+      name,
+      owners.includes(name) ? { ...backend, fallbacks: ["spare-f"] } : backend,
+    ]),
+  );
+  const spare = { ...table.backends["two-b"]!, model: "model-fallback" };
+  return { ...table, backends: { ...backends, "spare-f": spare } };
+}
+
+/** A timeout no test reaches, so only a guardrail's own limits end a send. */
+const slow = { timeoutMs: 120_000 };
+
 /** One probability for every question a decision model is asked. */
 const says =
   (probability: number): Decide =>
@@ -103,11 +120,25 @@ function harness({
   first = says(0.55),
   second = says(0.6),
   third = llmSays(true),
+  fallback = says(0.5),
   table = stepsTable(),
-}: { first?: Decide; second?: Decide; third?: Judge; table?: InstantEvalJudgeRouteTable } = {}) {
+  limiterWaitMs = 0,
+}: {
+  first?: Decide;
+  second?: Decide;
+  third?: Judge;
+  /** The fallback that `tableWithFallback` adds. */
+  fallback?: Decide;
+  table?: InstantEvalJudgeRouteTable;
+  limiterWaitMs?: number;
+} = {}) {
+  const decides: Record<string, Decide> = {
+    "model-one": first,
+    "model-two": second,
+    "model-fallback": fallback,
+  };
   const hostedDecisions = ScriptedInstantEvalHostedDecisionsChannel.create({
-    answer: (request, signal) =>
-      (request.model === "model-one" ? first : second)(request, request.stop ?? signal),
+    answer: (request, signal) => decides[request.model]!(request, request.stop ?? signal),
   });
   const llmJudge = ScriptedInstantEvalLlmJudgeChannel.create({ answer: third });
   const router = InstantEvalJudgeRouterService.create({
@@ -116,7 +147,7 @@ function harness({
     classifier: undefined,
     hostedDecisions,
     llmJudge,
-    limiter: MemoryInstantEvalRateLimiter.create(),
+    limiter: MemoryInstantEvalRateLimiter.create({ waitMs: limiterWaitMs }),
     logger: { error: vi.fn(), warn: vi.fn() },
   });
   const classify = (
@@ -239,6 +270,20 @@ describe("a route of three steps", () => {
     });
   });
 
+  describe("when one fallback stands behind two steps", () => {
+    /** @scenario "A model that already answered a question is not asked it again" */
+    it("is not asked again behind the last step once it answered for the first", async () => {
+      const { classify, asked } = harness({
+        first: down,
+        third: llmDown,
+        table: tableWithFallback("one-a", "three-c"),
+      });
+
+      expect(await classify()).toMatchObject({ verdicts: [{ probability: 0.6 }] });
+      expect(asked().filter((model) => model === "model-fallback")).toHaveLength(1);
+    });
+  });
+
   describe("when a backend retries a refusal", () => {
     const refusedOnce = <T>(refusal: T, answer: T) => {
       let sends = 0;
@@ -279,6 +324,28 @@ describe("a route of three steps", () => {
       expect(await classify()).toMatchObject({ verdicts: [{ probability: 1 }] });
       expect(llmJudge.requests).toHaveLength(2);
       expect(llmJudge.requests[1]!.timeoutMs).toBeLessThanOrEqual(8_000);
+    });
+
+    /** @scenario "A backend sends a refused call once more when its table entry says so" */
+    it("does not count a wait on the rate limiter as the LLM's own time", async () => {
+      const next = refusedOnce<InstantEvalLlmJudgeAnswer>(
+        {
+          outcome: "skipped",
+          reason: "classifier_rate_limited",
+          isRetryable: true,
+          inputTokens: 0,
+          outputTokens: 0,
+        },
+        { outcome: "answered", verdict: true, inputTokens: 1_000, outputTokens: 100 },
+      );
+      const { classify, llmJudge } = harness({
+        third: next,
+        table: stepsTable({ retries: 1, timeoutMs: 100 }),
+        limiterWaitMs: 150,
+      });
+
+      expect(await classify()).toMatchObject({ verdicts: [{ probability: 1 }] });
+      expect(llmJudge.requests).toHaveLength(2);
     });
 
     /** @scenario "A backend sends a refused call once more when its table entry says so" */
@@ -333,7 +400,6 @@ describe("a guardrail on a route of three steps", () => {
     vi.useRealTimers();
   });
 
-  const slow = { timeoutMs: 120_000 };
   const hangs = (_request: unknown, signal?: AbortSignal) => hangUntilAborted<never>(signal);
   /** The LLM leg's own timeout, as its channel applies it. */
   const llmTimesOut: Judge = ({ timeoutMs }) =>
@@ -379,6 +445,97 @@ describe("a guardrail on a route of three steps", () => {
     expect(llmJudge.requests).toHaveLength(1);
   });
 
+  /** @scenario "A guardrail takes every step of its route within its 12 seconds" */
+  it("still asks the last step when a fallback was asked before it", async () => {
+    const { classify, asked } = harness({
+      first: down,
+      second: down,
+      fallback: down,
+      table: tableWithFallback("one-a"),
+    });
+
+    expect(await classify(GUARDRAIL)).toMatchObject({ verdicts: [{ probability: 1 }] });
+    expect(asked()).toEqual(["model-one", "model-fallback", "model-two", "model-three"]);
+  });
+
+  /** @scenario "A guardrail takes every step of its route within its 12 seconds" */
+  it("gives a first step and its fallback 5 seconds together", async () => {
+    const { classify, asked } = harness({
+      first: late(3_000, down),
+      fallback: hangs,
+      second: says(0.9),
+      table: tableWithFallback("one-a"),
+    });
+
+    const judgement = classify(GUARDRAIL);
+    await vi.advanceTimersByTimeAsync(4_999);
+    expect(asked()).toEqual(["model-one", "model-fallback"]);
+    await vi.advanceTimersByTimeAsync(1);
+
+    await expect(judgement).resolves.toMatchObject({ verdicts: [{ probability: 0.9 }] });
+  });
+
+  /** @scenario "A guardrail returns its latest answer when time runs out before the last step" */
+  it("asks no fallback of the last step once its time is spent", async () => {
+    const { classify, asked } = harness({
+      third: llmTimesOut,
+      fallback: says(0.9),
+      table: tableWithFallback("three-c"),
+    });
+
+    const judgement = classify(GUARDRAIL);
+    await vi.advanceTimersByTimeAsync(9_000);
+
+    await expect(judgement).resolves.toMatchObject({ verdicts: [{ probability: 0.6 }] });
+    expect(asked()).not.toContain("model-fallback");
+  });
+
+  /** Sure of the first question, silent on the second. */
+  const firstOnly: Decide = () => ({
+    verdicts: [{ questionId: "q", probability: 0.99 }],
+    inputTokens: 1_000,
+    isTextTruncated: false,
+  });
+
+  /** @scenario "A guardrail waits longer for a question that has no answer yet" */
+  it("waits past 9 seconds for a question nothing has answered", async () => {
+    const { classify, llmJudge } = harness({
+      first: late(4_000, firstOnly),
+      second: hangs,
+      third: async (request) => {
+        await new Promise((resolve) => setTimeout(resolve, 4_000));
+        return llmSays(true)(request);
+      },
+      table: stepsTable(slow),
+    });
+
+    const judgement = classify(GUARDRAIL, [Q, Q2]);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect((await judgement).verdicts).toEqual([
+      { questionId: "q", probability: 0.99 },
+      { questionId: "q2", probability: 1 },
+    ]);
+    expect(llmJudge.requests[0]?.timeoutMs).toBe(5_500);
+  });
+
+  /** @scenario "A guardrail waits longer for a question that has no answer yet" */
+  it("returns the answers it has at 11.5 seconds, before the check runs out", async () => {
+    const { classify } = harness({
+      first: firstOnly,
+      second: hangs,
+      third: llmTimesOut,
+      table: stepsTable(slow),
+    });
+
+    const judgement = classify(GUARDRAIL, [Q, Q2]);
+    await vi.advanceTimersByTimeAsync(11_500);
+
+    const answer = await judgement;
+    expect(answer.verdicts).toEqual([{ questionId: "q", probability: 0.99 }]);
+    expect(answer).not.toHaveProperty("skippedReason");
+  });
+
   /** @scenario "A guardrail returns its latest answer when time runs out before the last step" */
   it("gives the third step only what is left until 9 seconds", async () => {
     const { classify, llmJudge } = harness({
@@ -403,10 +560,10 @@ describe("a guardrail on a route of three steps", () => {
     const tries = InstantEvalJudgeGuardrailTriesService.create({ plan, table } as never);
 
     vi.advanceTimersByTime(6_500);
-    expect(tries.isStepLeft({ at: 2, isAnswerKept: true })).toBe(true);
+    expect(tries.isStepLeft({ at: 2, held: "every" })).toBe(true);
     vi.advanceTimersByTime(1);
-    expect(tries.isStepLeft({ at: 2, isAnswerKept: true })).toBe(false);
-    expect(tries.isStepLeft({ at: 2, isAnswerKept: false })).toBe(true);
+    expect(tries.isStepLeft({ at: 2, held: "every" })).toBe(false);
+    expect(tries.isStepLeft({ at: 2, held: undefined })).toBe(true);
   });
 
   /** @scenario "A guardrail returns its latest answer when time runs out before the last step" */
