@@ -6,6 +6,7 @@
 
 import {
   INSTANT_EVAL_QUESTION_KINDS,
+  isInstantEvalJudgeDecisionKind,
   type InstantEvalJudgeRouteTable,
   type InstantEvalJudgeRouting,
   type InstantEvalJudgement,
@@ -55,8 +56,7 @@ export function instantEvalJudgeFirstSendLeadsOf({
 }): number[] {
   const isShareable = (plan: InstantEvalJudgeRoutePlan) => {
     if (plan.gate) return false;
-    const kind = table.backends[plan.primary]?.kind;
-    return kind === "jev" || kind === "decisions";
+    return isInstantEvalJudgeDecisionKind(table.backends[plan.primary]?.kind);
   };
   return plans.map((plan, at) =>
     isShareable(plan) ? plans.findIndex((lead) => isSameFirstSend(lead, plan)) : at,

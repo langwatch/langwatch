@@ -29,7 +29,6 @@ import {
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
   type MonitorsOfEvaluatorInput,
-  type MonitorModelCount,
   type MonitorModelRunQuery,
   type MonitorPromptConditionsQuery,
   type MonitorUsageCount,
@@ -39,8 +38,9 @@ import { type Instant, nowInstant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
 import {
-  countMonitorsByOwnModel,
   type MonitorModelRunRow,
+  type MonitorOwnModelRow,
+  namesOwnModel,
 } from "../../rules/monitor-model-count.rules.ts";
 import { piiSwitchOf, type PiiSwitch, switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
 import type { MonitorPromptRow } from "../../rules/monitor-prompt-conditions.rules.ts";
@@ -105,8 +105,17 @@ export class MemoryMonitorRepository implements MonitorRepository {
     };
   }
 
-  async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
-    return countMonitorsByOwnModel({ rows: this.#rows, models });
+  async findNamingModels({ models }: { models: readonly string[] }): Promise<MonitorOwnModelRow[]> {
+    return this.#rows
+      .filter(({ parameters }) => namesOwnModel({ parameters, models }))
+      .map((row) => this.#withEvaluator(row))
+      .map(({ projectId, parameters, evaluator, evaluatorId, evaluatorLabel = null }) => ({
+        projectId,
+        parameters,
+        evaluatorId,
+        evaluatorLabel,
+        evaluator: evaluator ? { type: evaluator.type, config: evaluator.config } : null,
+      }));
   }
 
   async findWithPromptTags({
@@ -148,11 +157,7 @@ export class MemoryMonitorRepository implements MonitorRepository {
         const { projectId, executionMode, parameters, evaluatorLabel = null, evaluator } = row;
         const evaluatorId = row.evaluatorId ?? null;
         const isAsked = evaluatorId !== null && evaluatorIds.includes(evaluatorId);
-        const own: Record<string, unknown> = { ...Object(parameters) };
-        const isNamed = [own.model, own.embeddings_model].some(
-          (model) => typeof model === "string" && models.includes(model),
-        );
-        if (!isAsked && !isNamed) return [];
+        if (!isAsked && !namesOwnModel({ parameters, models })) return [];
         const saved = evaluator ? { type: evaluator.type, config: evaluator.config } : null;
         return [
           {

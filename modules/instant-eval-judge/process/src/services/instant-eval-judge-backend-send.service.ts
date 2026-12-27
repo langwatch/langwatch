@@ -5,13 +5,14 @@
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 
-import type {
-  InstantEvalJudgeLlmKind,
-  InstantEvalJudgeReasoningEffort,
-  InstantEvalClassification,
-  InstantEvalJudgeRoutePricing,
-  InstantEvalJudgeRouteTable,
-  InstantEvalQuestion,
+import {
+  isInstantEvalJudgeLlmKind,
+  type InstantEvalJudgeLlmKind,
+  type InstantEvalJudgeReasoningEffort,
+  type InstantEvalClassification,
+  type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteTable,
+  type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
 
@@ -26,6 +27,7 @@ import type {
   InstantEvalJudgeLeg as Leg,
   InstantEvalJudgeRoutePlan,
 } from "../rules/instant-eval-judge-route.rules.ts";
+import { instantEvalLlmPromptJobOf } from "../rules/instant-eval-llm-judge-wire.rules.ts";
 import { instantEvalLlmSurenessOf } from "../rules/instant-eval-llm-sureness.rules.ts";
 import { instantEvalScenarioLlmVerdictOf } from "../rules/instant-eval-scenario-judge.rules.ts";
 import { InstantEvalJudgeDecisionLegService } from "./instant-eval-judge-decision-leg.service.ts";
@@ -80,8 +82,9 @@ export class InstantEvalJudgeBackendSendService {
   }
 
   /**
-   * `text` in place of the plan's view is the gate's framing of the case. `limitMs`, a guardrail's,
-   * bounds the send and its wait on the limiter. An LLM says how sure it is for `comparedIds`.
+   * `text` in place of the plan's view is the gate's framing of the case, or a later step's full
+   * trace. `limitMs`, a guardrail's, bounds the send and its wait on the limiter. An LLM says how
+   * sure it is for `comparedIds`.
    */
   async send({
     backend,
@@ -103,7 +106,7 @@ export class InstantEvalJudgeBackendSendService {
     // Switched off, by the table or at start for want of a price or a key: never called.
     if (!config.enabled) return { outcome: "failed", reason: "classifier_not_configured" };
     const timeoutMs = Math.min(config.timeoutMs, limitMs ?? Infinity);
-    if (config.kind !== "jev" && config.kind !== "decisions") {
+    if (isInstantEvalJudgeLlmKind(config.kind)) {
       return this.askLlm({
         backend,
         wire: config.kind,
@@ -134,8 +137,8 @@ export class InstantEvalJudgeBackendSendService {
       onLateUsage,
       logger,
     });
-    const { kind, model } = config;
-    return leg.ask({ backend, kind, model, timeoutMs, limitMs, questions, text });
+    const { kind, model, retries } = config;
+    return leg.ask({ backend, kind, model, timeoutMs, limitMs, retries, questions, text });
   }
 
   /** One LLM call per question, in parallel, or a scenario's shared verdict call. */
@@ -174,15 +177,17 @@ export class InstantEvalJudgeBackendSendService {
     const { scenario } = this.input;
     if (scenario)
       return this.readScenarioVerdict({ scenario, backend, call, questions, comparedIds, paid });
-    const { llmJudge, limiter, projectId, plan, signal, logger } = this.input;
+    const { llmJudge, limiter, projectId, plan, signal, logger, table } = this.input;
     const { onLateUsage } = this;
+    const config = table.backends[backend];
     const leg = InstantEvalJudgeLlmLegService.create({
       llmJudge,
       limiter,
       projectId,
-      job: plan.job,
+      job: instantEvalLlmPromptJobOf({ backend: config, job: plan.job, kind: plan.kind }),
       text: plan.fullText,
       signal,
+      retries: config?.retries,
       limitMs,
       logger,
       paid: (spend) => paid({ backend, ...spend }),

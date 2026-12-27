@@ -203,6 +203,25 @@ Feature: Fold projections read back their own state
     Then the rejected write is counted against the cache's write errors
     And the read reports a plain cache miss, which no expiry preceded
 
+  # The entry of the state before is still there when its replacement is rejected. The fold keeps
+  # it: it records which events it holds, and the durable row may not.
+  Scenario: a reader outside the fold is not given a state older than the row
+    Given a fold cached a state, and a newer state was stored whose cache write was rejected
+    When a reader outside the fold asks the same process for the cached state
+    Then it is told that nothing is cached, so it asks the durable store
+    And it is given the cached state again after the next write that reaches the cache, or a replay
+
+  Scenario: a batch delivered again after a rejected fold cache write is counted once
+    Given a fold cached a state, and a batch was stored whose cache write was rejected
+    And the durable store does not record which events it holds
+    When the same batch is delivered again
+    Then the fold continues from the cached state, and each event is counted once
+
+  Scenario: a rejected fold cache write keeps a state that only the cache holds
+    Given a fold cached a state that its durable store declines to write, such as a trace with no span
+    When the cache write of a later state is rejected
+    Then the cached state is still there for the next event of that aggregate
+
   Scenario: the event log is read only for a deliberate rebuild
     Given a projection whose logic version has changed
     When an operator replays the projection

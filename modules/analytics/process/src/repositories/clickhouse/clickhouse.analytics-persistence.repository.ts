@@ -112,13 +112,16 @@ export class ClickHouseAnalyticsEvaluationRepository extends AnalyticsEvaluation
     if (!this.clickhouse) {
       throw new Error("The evaluation analytics repository was built without its routed client");
     }
-    await this.clickhouse.command({
-      tenantId,
-      table: "evaluation_analytics",
-      kind: "write",
-      sql: "ALTER TABLE evaluation_analytics DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
-      params: { tenantId, traceIds: [...traceIds] },
-      settings: { mutations_sync: 2 },
+    await this.clickhouse.mutate({
+      mutations: [
+        {
+          tenantId,
+          table: "evaluation_analytics",
+          change: "DELETE",
+          where: "TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
+          params: { tenantId, traceIds: [...traceIds] },
+        },
+      ],
     });
   }
 

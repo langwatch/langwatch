@@ -311,6 +311,22 @@ describe("the routed judge call's expected price", () => {
     });
 
     /** @scenario "A switched-off backend is estimated as the one that answers for it" */
+    it("prices a fallback that two switched-off steps share once", () => {
+      const spareOnly = { ...off, fallbacks: ["decision-b"] };
+      const steps = [{ backend: "decision-a", threshold: 0.3 }, { backend: "llm-a" }];
+      const table = tableOf({
+        backends: { "decision-a": spareOnly, "llm-a": spareOnly },
+        entry: syntheticRouteTable({ llmJudge: { instant: { steps } } }).routes.llm_judge["short"]!
+          .instant,
+      });
+
+      expect(estimateOf({ table, mode: "instant" })).toMatchObject({
+        outcome: "estimated",
+        judgedTokens: tokens,
+      });
+    });
+
+    /** @scenario "A switched-off backend is estimated as the one that answers for it" */
     it("prices the escalation when no first leg can be asked, without the sureness words", () => {
       const table = tableOf({
         backends: { "decision-a": { ...off, fallbacks: [] } },
@@ -318,6 +334,31 @@ describe("the routed judge call's expected price", () => {
       });
 
       expect(estimateOf({ table, mode: "instant" })).toEqual(estimateOf({ mode: "accurate" }));
+    });
+
+    /** @scenario "An LLM asked how sure it is is estimated with the longer prompt it is sent" */
+    it("prices a middle step that answers first with the sureness words", () => {
+      const steps = [
+        { backend: "decision-a", threshold: 0.3 },
+        { backend: "llm-b", threshold: 0.6 },
+        { backend: "llm-a", expectedShare: 1e-9 },
+      ];
+      const firstOff = (listed: unknown[]) =>
+        estimateOf({
+          mode: "instant",
+          table: tableOf({
+            backends: { "decision-a": { ...off, fallbacks: [] } },
+            entry: syntheticRouteTable({ llmJudge: { instant: { steps: listed } } }).routes
+              .llm_judge["short"]!.instant,
+          }),
+        });
+      const entry = { primary: "llm-b", escalateTo: "llm-a", threshold: 0.6 };
+      const compared = estimateOf({ table: tableOf({ backends: {}, entry }), mode: "instant" });
+      const asLast = firstOff([steps[0], { backend: "llm-b" }]);
+
+      expect(asLast).toEqual(estimateOf({ mode: "accurate" }));
+      expect(priceOf(compared)).toBeGreaterThan(priceOf(asLast));
+      expect(priceOf(firstOff(steps))).toBeCloseTo(priceOf(compared), 8);
     });
 
     /** @scenario "A switched-off backend is estimated as the one that answers for it" */
@@ -427,5 +468,52 @@ describe("the routed judge call's expected price", () => {
     const estimate = estimateOf({ mode: "instant", pricing: withOutputRates });
 
     expect(priceOf(estimate)).toBeCloseTo(priceOf(estimateOf({ mode: "instant" })), 12);
+  });
+
+  /** @scenario "A route of steps is estimated at the share of calls each step gets" */
+  it("prices a later step on the full text, whatever view the first step reads", () => {
+    const steps = [{ backend: "decision-a", threshold: 0.3 }, { backend: "decision-b" }];
+    const allowedKinds = { text: ["decisions", "jev"], tools: [] };
+    const table = syntheticRouteTable({
+      backends: { "decision-a": { kind: "decisions", model: "decision-model-a" } },
+      inputViews: { default: "text", byCategory: {}, allowedKinds },
+      llmJudge: { instant: { steps } },
+    });
+    const views = { text: "late" };
+    const tokensOf = (text: string) => estimateInstantEvalRequestTokens({ text, questions: [Q] });
+
+    expect(
+      estimateOf({ table, route: { job: "llm_judge", mode: "instant", views } }),
+    ).toMatchObject({ judgedTokens: tokensOf("late") + tokensOf(TEXT) });
+  });
+
+  /** @scenario "A route of steps is estimated at the share of calls each step gets" */
+  it("adds each later step at its expected share, and at every call where it names none", () => {
+    const withSteps = (shares: { second?: number; third?: number }) => {
+      const steps = [
+        { backend: "decision-a", threshold: 0.3 },
+        { backend: "decision-b", threshold: 0.6, expectedShare: shares.second },
+        { backend: "llm-a", expectedShare: shares.third },
+      ];
+      const table = syntheticRouteTable({
+        backends: { "decision-a": { kind: "decisions", model: "decision-model-a" } },
+        llmJudge: { instant: { steps } },
+      });
+      return priceOf(estimateOf({ mode: "instant", table }));
+    };
+    const alone = (primary: string) =>
+      priceOf(
+        estimateOf({
+          mode: "instant",
+          table: syntheticRouteTable({ llmJudge: { instant: { primary } } }),
+        }),
+      );
+    const [first, second, third] = [alone("decision-a"), alone("decision-b"), alone("llm-a")];
+
+    expect(withSteps({ second: 0.2, third: 0.05 })).toBeCloseTo(
+      first + second * 0.2 + third * 0.05,
+      8,
+    );
+    expect(withSteps({})).toBeCloseTo(first + second + third, 8);
   });
 });

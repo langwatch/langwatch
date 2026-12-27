@@ -14,6 +14,7 @@ export function defineGroupQueue<
   deduplication?: GroupQueueDefinition<Payload>["deduplication"];
   coalescing?: GroupQueueDefinition<Payload>["coalescing"];
   onExhausted?: GroupQueueDefinition<Payload>["onExhausted"];
+  keepsPlace?: GroupQueueDefinition<Payload>["keepsPlace"];
   limitedGroups?: GroupQueueDefinition<Payload>["limitedGroups"];
 }): GroupQueueDefinition<Payload, Name> {
   const name = options.name.trim();

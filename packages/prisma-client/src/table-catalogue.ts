@@ -835,6 +835,8 @@ export const prismaModelFieldCatalogue = {
     "instantEvalsEnabledByUserId",
     "piiRedactionModelAcceptedAt",
     "piiRedactionModelAcceptedByUserId",
+    "piiChecksPriceAcceptedAt",
+    "piiChecksPriceAcceptedByUserId",
     "connectLastSyncAt",
     "connectLastSyncError",
     "issuedLicenses",
@@ -4285,6 +4287,11 @@ export const prismaModelFieldCatalogue = {
     "endedByUserId",
     "keptFree",
     "capNoticedMonth",
+    "checksFreeMonthlyNanoUsd",
+    "checksMaximumNanoUsd",
+    "checksNoticedMonth",
+    "checksNoticedMaximumNanoUsd",
+    "checksNoticedCharged",
     "updatedAt"
   ]
 } as const;

@@ -46,6 +46,8 @@ const gatewayGuardrailEvaluatorSchemaDefinition = z.object({
   slug: z.string().nullable(),
   /** The engine's kind; null when this release does not know it. */
   engineKind: z.string().nullable(),
+  /** Whether it detects personal data, which has a price of its own. */
+  detectsPii: z.boolean(),
   /** Null when it can run on the gateway. */
   refusal: gatewayGuardrailRefusalSchema.nullable(),
   /** The deploy labels a guardrail can pin. */

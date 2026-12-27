@@ -140,6 +140,25 @@ export function vendorClickHouseClientOptions({
   };
 }
 
+/**
+ * The name a server's replicas are asked together by. None on a managed server: it refuses the
+ * app's user a query to other replicas, so the one that answers speaks for them.
+ */
+export function clusterNameOf(server: {
+  config: ClickHouseConfig;
+  instance: string;
+}): string | undefined {
+  return isManagedServer(server) ? undefined : server.config.cluster;
+}
+
+function warnClusterUnknown(server: { cluster: string; replicas: number }): void {
+  createLogger("langwatch:clickhouse:mutations").warn(
+    server,
+    "this ClickHouse server does not know the cluster CLICKHOUSE_CLUSTER names, so a delete is " +
+      "checked on one of its replicas only",
+  );
+}
+
 function isManagedServer({
   config,
   instance,
@@ -876,6 +895,8 @@ export function buildClickHouse(options: {
     routeTenantSet: ({ tenantIds, organizationId }) =>
       connection.routeTenantSet({ tenantId: tenantIds[0] ?? "", tenantIds, organizationId }),
     placementOf: (tenantId) => connection.placementOf(tenantId),
+    clusterOf: (target) => clusterNameOf({ config, instance: target }),
+    onClusterUnknown: warnClusterUnknown,
   });
 
   return {

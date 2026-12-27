@@ -161,12 +161,14 @@ export abstract class AbstractEventStore<
     aggregateType,
     anchorOccurredAtMs,
     everyCopy,
+    shouldApplyDeletes,
   }: {
     aggregateId: string;
     context: EventStoreReadContext<EventType>;
     aggregateType: AggregateType;
     anchorOccurredAtMs?: number;
     everyCopy?: boolean;
+    shouldApplyDeletes?: boolean;
   }): Promise<readonly EventType[]> {
     // For time-local aggregate types, lower-bound the event_log scan to a
     // window around the triggering work's time so ClickHouse prunes old weekly
@@ -180,6 +182,7 @@ export abstract class AbstractEventStore<
       aggregateType,
       occurredAtFromMs: rehydrationLowerBoundMs(aggregateType, anchorOccurredAtMs),
       everyCopy,
+      shouldApplyDeletes,
     });
   }
 
@@ -247,6 +250,7 @@ export abstract class AbstractEventStore<
     aggregateType,
     occurredAtFromMs,
     everyCopy,
+    shouldApplyDeletes,
   }: {
     operation: "getEvents" | "getEventsOccurredSince";
     aggregateId: string;
@@ -254,6 +258,7 @@ export abstract class AbstractEventStore<
     aggregateType: AggregateType;
     occurredAtFromMs: number | undefined;
     everyCopy?: boolean;
+    shouldApplyDeletes?: boolean;
   }): Promise<readonly EventType[]> {
     const label = `${this.constructor.name}.${operation}`;
     EventUtils.validateTenantId(context, label);
@@ -281,6 +286,7 @@ export abstract class AbstractEventStore<
             aggregateType,
             aggregateId,
             occurredAtFromMs,
+            shouldApplyDeletes,
           });
 
           const events = records.map((record) => recordToEvent<EventType>(record, aggregateId));

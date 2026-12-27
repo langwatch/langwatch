@@ -1513,6 +1513,12 @@ model Organization {
   piiRedactionModelAcceptedAt DateTime?
   /// The admin who accepted it, so the record names a person.
   piiRedactionModelAcceptedByUserId String?
+  /// When an organization admin accepted the PII price for checks alone: PII
+  /// evaluators, guardrails and /v1/pii (ADR-201 decision 15). Traces keep
+  /// waiting for the acceptance above. Billing counts from the earlier one.
+  piiChecksPriceAcceptedAt DateTime?
+  /// The admin who accepted it.
+  piiChecksPriceAcceptedByUserId String?
   /// When the last license sync succeeded.
   connectLastSyncAt       DateTime?
   /// The code of the failure the last sync ended on, cleared on the next
@@ -9376,5 +9382,14 @@ model PiiModelFinancing {
   endedByUserId   String?
   keptFree        Boolean   @default(false)
   capNoticedMonth DateTime? @db.Date
+  /// Staff keep PII checks free up to this much a month at list price; null when not.
+  checksFreeMonthlyNanoUsd BigInt?
+  /// The monthly maximum staff set on PII checks; null for the default.
+  checksMaximumNanoUsd     BigInt?
+  /// The last maximum notice sent for checks, kept as capNoticedMonth is.
+  checksNoticedMonth       DateTime? @db.Date
+  /// The maximum that notice named, and whether the checks were paid for; another has its own.
+  checksNoticedMaximumNanoUsd BigInt?
+  checksNoticedCharged        Boolean?
   updatedAt       DateTime  @updatedAt
 }
