@@ -27,6 +27,7 @@ export {
   vendorQueryClient,
   vendorQueryDriver,
 } from "./vendorQueryClient.ts";
+export { dropPartitionsOfTenant } from "./dropPartitionsOfTenant.ts";
 export { filledTestRow } from "./filledTestRow.ts";
 export { routedTestQueryClient } from "./routedTestQueryClient.ts";
 export {

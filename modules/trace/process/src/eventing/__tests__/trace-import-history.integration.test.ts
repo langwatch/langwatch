@@ -4,6 +4,7 @@
  * @see modules/trace/specs/trace-import.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
+import { dropPartitionsOfTenant } from "@langwatch/clickhouse-client/testing";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import {
@@ -21,7 +22,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import type { CollectorEvaluationReceivedEventData } from "@langwatch/trace-contract";
 import { nanoid } from "nanoid";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { ownProofAuthorizer } from "../../__tests__/support/authorization-proofs.fixture.ts";
 import type { TraceTokenCounter } from "../../channels/token-counter.channel.ts";
@@ -626,6 +627,7 @@ describe.skipIf(!testClickHouseConfigured())("given old traces with evaluations 
     /** @scenario "Old traces of many weeks are all stored" */
     it("cuts the commands to what ClickHouse takes in one insert", async () => {
       const tenant = tenantOf();
+      onTestFinished(() => dropPartitionsOfTenant({ client, tenantId: tenant }));
       const door = importer({ client, tenant, keptDays: 2_000 });
 
       await door.sendHistory(

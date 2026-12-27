@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { ClickHouseClient } from "@clickhouse/client";
-import { vendorQueryClient } from "@langwatch/clickhouse-client/testing";
+import { dropPartitionsOfTenant, vendorQueryClient } from "@langwatch/clickhouse-client/testing";
 import type { ReportEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { EventSourcing } from "@langwatch/eventing";
 import {
@@ -19,7 +19,7 @@ import {
 import { SteppedQueue } from "@langwatch/eventing/testing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { nowEpochMs } from "@langwatch/time";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { ownProofAuthorizer } from "../../__tests__/support/authorization-proofs.fixture.ts";
 import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
@@ -361,6 +361,7 @@ describe.skipIf(!enabled)("given the finished evaluations of old traces", () => 
     /** @scenario "Evaluations of many weeks are all stored" */
     it("cuts the commands to what ClickHouse takes in one insert", async () => {
       const { tenantId, dispatcher, queue, held } = worker();
+      onTestFinished(() => dropPartitionsOfTenant({ client: clickHouse, tenantId }));
       const [first] = evaluationsOf(tenantId);
 
       await dispatcher.importEvaluations({
